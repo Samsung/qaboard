@@ -3,6 +3,8 @@ GET /api/v1/commit/<sha>/compare?project=&reference=&batch=
 
 A commit's runs against a reference, with the numbers of the commit page's Summary and Metrics diff views:
 the average of each metric (or its `aggregation`) and its change, each run next to its reference run, and how many runs failed.
+What the numbers can't say is there too: the reference's tests that didn't run (`reference_only`), and the values its runs have
+and the commit's don't (`tests[].lost_metrics`).
 `qa gate` uses it, and so can scripts and agents. See backend/backend/compare.py for the numbers.
 
 Query parameters:
@@ -11,7 +13,9 @@ Query parameters:
 - `reference`: a shared milestone (its label, or `#<number>` for any milestone of the project, from its link; its public id too), a commit sha or a branch (its latest commit with runs in the batch).
    Default: the commit's `gate.reference` in qaboard.yaml, else `project.reference_branch`.
 - `reference_batch`: the reference's batch label, default `batch` (for a milestone: its batch)
-- `metrics`: a comma-separated list of metrics, default all those with numbers in the commit's runs
+- `metrics`: a comma-separated list of metrics, default all those with numbers in the commit's runs (in the reference's runs, for
+   `reference_only` and `lost_metrics`). Names only: `commit.metrics` and `reference.metrics` list the names there are,
+   whatever is asked, for `qa gate`'s rules on patterns.
 - `bit_accuracy`: `true` to compare the runs' output files, like `qa check-bit-accuracy`
 """
 import re
@@ -301,12 +305,15 @@ def compare_commit(commit_id):
     'project': project_id,
     'status': status,
     'messages': messages,
-    'commit': {**describe_commit(commit), 'batch': batch.label if batch else label, 'runs': new_counts, 'reruns': rerun_counts(compared_dicts)},
+    'commit': {**describe_commit(commit), 'batch': batch.label if batch else label, 'runs': new_counts, 'reruns': rerun_counts(compared_dicts),
+               'metrics': comparison['new_metrics']},
     'reference': {
       **ref_info,
       **(describe_commit(ref_commit) if ref_commit else {'id': None}),
       'batch': ref_batch.label if ref_batch else ref_label,
       'runs': ref_counts,
+      # `metrics` below may only have the commit's, or those asked: `qa gate` must know what the reference has and it doesn't
+      'metrics': comparison['ref_metrics'],
       # The gate's rules at the reference, as its qaboard.yaml had them: `qa gate` says when a change loosens them.
       # Only the commit's own configuration: the project's latest would be someone else's rules.
       'gate': own_gate_config(ref_commit),
@@ -316,6 +323,8 @@ def compare_commit(commit_id):
     'count_failed_runs': count_failed_runs,
     'target_changes': target_changes([o for o in new_dicts if o.get('output_type') != 'optim_iteration'], definitions, ref_definitions),
     'tests': comparison['tests'],
+    # The tests of the reference that didn't run. Servers from before it leave it out: `qa gate` can't check a limit on them
+    'reference_only': comparison['reference_only'],
     'bit_accuracy': bit_accuracy,
     # The rules the project's owners set in the web app (docs/rfcs/project-admin.md): `qa gate` checks them on top of
     # the commit's own, and no commit can change them. None if they set none.

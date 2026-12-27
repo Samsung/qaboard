@@ -1585,6 +1585,9 @@ paths:
         The reference's `value` and `pass_rate` are over its runs matched with the commit's, its `median` and `count` over all its
         runs on the same inputs. Failed runs aren't in these numbers, unless `count_failed_runs`: they are in `tests`.
 
+        Numbers can hide what's gone: `reference_only` lists the reference's tests that didn't run, and `lost_metrics`, in
+        `tests`, the values the reference run has and the commit's run doesn't.
+
         Check `status` first: the numbers are final only when it is `complete`.
       parameters:
         - name: commit
@@ -1612,7 +1615,9 @@ paths:
           schema: {type: string}
         - name: metrics
           in: query
-          description: "Comma-separated metrics to compare. Default: all those with numbers in the commit's runs."
+          description: >-
+            Comma-separated metrics to compare. Default: all those with numbers in the commit's runs, and in the reference's for
+            `lost_metrics` and `reference_only`.
           schema: {type: string}
           example: mAP,latency_ms
         - name: bit_accuracy
@@ -6145,6 +6150,7 @@ paths:
                   - {metric: latency_ms, max: 30, batch: "perf-*"}
                 max_failed_runs: 0
                 max_missed_runs: 3
+                max_missing_tests: 0
                 require_bit_accuracy: false
                 on_looser_rules: fail
                 expect_batches: [ci, perf]
@@ -9527,6 +9533,12 @@ components:
             missed: {type: integer, description: "Among `valid`, the runs that miss their targets."}
             pending: {type: integer}
             running: {type: integer}
+        metrics:
+          type: array
+          items: {type: string}
+          description: >-
+            The names of the metrics its runs have numbers for, whatever `metrics` asks for. Finished runs, and not those that
+            failed unless they count (`count_failed_runs`).
 
     Comparison:
       type: object
@@ -9671,6 +9683,12 @@ components:
                     delta: {type: [number, "null"]}
                     delta_relative: {type: [number, "null"]}
                     within_tolerance: {type: boolean, description: Only for metrics with a `tolerance`.}
+              lost_metrics:
+                type: object
+                additionalProperties: {type: number}
+                description: >-
+                  Only when there are some: the metrics the reference run has a number for and this run doesn't, with the
+                  reference's value. The run didn't return them, or returned `null`, NaN, infinity or a text. In failed runs too.
               bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared."}
               bit_accuracy_mismatch: {type: array, items: {type: string}, description: The files that differ.}
               bit_accuracy_unknown:
@@ -9678,6 +9696,28 @@ components:
                 items: {type: string}
                 description: >-
                   The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed.
+        reference_only:
+          type: array
+          description: >-
+            The tests of the reference that didn't run: its finished runs that worked, that no run of the commit is compared with, and
+            that aren't the same test (input, configurations, tuning parameters, platform) as one that is or as a run of the commit,
+            even failed or pending. Its other seeds or reruns of a test aren't there. Sorted by `id`. Older servers don't have it.
+          items:
+            type: object
+            properties:
+              id: {type: integer, description: The reference run's id.}
+              public_id: {type: [string, "null"]}
+              test_input_path: {type: string}
+              test_input_database: {type: string}
+              label: {type: [string, "null"]}
+              platform: {type: string}
+              configurations: {type: array, items: {}}
+              extra_parameters: {type: object, additionalProperties: true}
+              batch: {type: [string, "null"], description: "The batch of *qaboard.yaml* it comes from."}
+              metrics:
+                type: object
+                additionalProperties: {type: number}
+                description: "Its metrics that are numbers, among those asked with `metrics`."
         bit_accuracy:
           type: [object, "null"]
           description: >-
@@ -9692,7 +9732,7 @@ components:
           type: [object, "null"]
           description: >-
             The gate settings the project's owners set in the web app (**Admin → Quality**), `null` if they set
-            none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `max_missed_runs` (only when
+            none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `max_missed_runs` and `max_missing_tests` (only when
             set), `require_bit_accuracy`, and `on_looser_rules` (`warn` or `fail`). `qa gate` checks them on top of the commit's own rules.
           additionalProperties: true
 
@@ -10978,17 +11018,25 @@ components:
       description: "A limit on a metric, as in qaboard.yaml's `gate.rules`. Give one of the limits."
       required: [metric]
       properties:
-        metric: {type: string}
+        metric: {description: "A metric, a list of metrics, or shell patterns like `latency_*`: a rule per metric.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
         max_regression: {description: "e.g. `1%`, `1 dB` in the metric's unit, or a number.", oneOf: [{type: string}, {type: number}]}
         per_test_max_regression: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
         max_change: {description: "e.g. `0.1%` or `0.5 dB`, or a number: how much it may move, up or down.", oneOf: [{type: string}, {type: number}]}
         per_test_max_change: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
         min: {type: number}
         max: {type: number}
+        per_test_min: {type: number, description: "The same, for each run."}
+        per_test_max: {type: number, description: "The same, for each run."}
+        allowed_tests: {description: "With per-test limits, how many tests may be over: a count, or a percentage of the tests compared, e.g. `5%`.", oneOf: [{type: integer, minimum: 0}, {type: string}]}
+        missing_values: {type: string, enum: [fail, ignore], default: fail, description: "When a run doesn't return the metric, or returns NaN or infinity, and its reference run has it. For limits on changes."}
+        reference: {type: string, description: "What this rule compares with rather than the gate's reference: a branch, a shared milestone or a commit. Only for limits on changes."}
+        on_fail: {type: string, enum: [fail, warn], default: fail, description: "`warn`: a broken rule is said, and doesn't fail the gate."}
         aggregate: {type: string, description: "How runs are aggregated: `median` (the default), `mean`, `geomean`, `sum`, `min`, `max`, or a percentile like `p99`. Not with per-test limits."}
         batch: {description: "Only the runs of these batches (`qa batch <name>`): names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
         label: {description: "Only the runs with these labels (`qa --label`): names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
         input: {description: "Only the runs on these inputs: paths, labels or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        configuration: {description: "Only the runs with these configurations: names or patterns, `key=value` for those that are objects.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        platform: {description: "Only the runs on these platforms: names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
 
     GateSettings:
       type: object
@@ -10998,6 +11046,7 @@ components:
         rules: {type: array, maxItems: 200, items: {$ref: "#/components/schemas/GateRule"}}
         max_failed_runs: {type: [integer, "null"], description: "`null`: the commit's own limit applies."}
         max_missed_runs: {type: [integer, "null"], minimum: 0, description: "How many runs may miss their targets. Absent or `null`: the commit's own limit applies, if it has one."}
+        max_missing_tests: {type: [integer, "null"], minimum: 0, description: "How many tests of the reference may not run (`reference_only` of the comparison). Absent or `null`: the commit's own limit applies, if it has one."}
         require_bit_accuracy: {type: boolean, default: false}
         on_looser_rules:
           type: string
@@ -11170,16 +11219,23 @@ components:
               items:
                 type: object
                 properties:
-                  metric: {type: string}
-                  kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max]}
+                  metric: {type: string, description: A metric, or a pattern.}
+                  kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max, per_test_min, per_test_max]}
                   limit: {type: number}
                   unit: {type: string, description: "Of limits on changes: `%` (`limit` is then a fraction), or the metric's unit, e.g. `dB`. Without it, a value like those runs return."}
                   aggregate: {type: [string, "null"]}
                   batch: {type: [array, "null"], items: {type: string}}
                   label: {type: [array, "null"], items: {type: string}}
                   input: {type: [array, "null"], items: {type: string}}
+                  configuration: {type: [array, "null"], items: {type: string}}
+                  platform: {type: [array, "null"], items: {type: string}}
+                  allowed_tests: {type: [integer, string, "null"], description: "How many tests may be over a per-test limit: a count, or e.g. `5%`."}
+                  missing_values: {type: string, enum: [fail, ignore]}
+                  reference: {type: [string, "null"], description: "`null`: the gate's."}
+                  on_fail: {type: string, enum: [fail, warn]}
             max_failed_runs: {type: [integer, "null"]}
             max_missed_runs: {type: [integer, "null"], description: "How many runs may miss their targets, `null`: not checked."}
+            max_missing_tests: {type: [integer, "null"], description: "How many tests of its reference a commit may not run, `null`: not checked."}
             require_bit_accuracy: {type: boolean}
             reference: {type: [string, "null"]}
             labels: {type: array, items: {type: string}}

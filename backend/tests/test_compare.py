@@ -288,6 +288,111 @@ def test_only_the_runs_that_can_match_are_looked_at():
 
 
 # ==========================================
+# What's gone: tests that didn't run, values that aren't returned
+# ==========================================
+
+def run(id, path='a', config=(), value=1.0, **fields):
+  metrics = fields.pop('metrics', {'m': value})
+  return {'id': id, 'public_id': f'public{id}', 'test_input_database': '/db', 'test_input_path': path, 'platform': 'linux',
+          'configurations': list(config), 'extra_parameters': {}, 'metrics': metrics, **fields}
+
+
+def missing(new, ref, **kwargs):
+  return [o['id'] for o in compare_outputs(new, ref, **kwargs)['reference_only']]
+
+
+def test_the_references_tests_that_did_not_run():
+  ref = [run(12, 'b', ['hard', {'gain': 2}], 3.0, data={'batch': 'ci', 'params': {'k': 1}}, test_input_metadata={'label': 'B'},
+             metrics={'m': 3.0, 'other': 4, 'is_failed': False, 'name': 'x', 'nan': float('nan'), 'null': None}),
+         run(11, 'a', ['easy']), run(13, 'a', ['hard'])]
+  # an input and a configuration dropped, whatever the order of the runs
+  comparison = compare_outputs([run(1, 'a', ['easy'])], ref)
+  assert [o['id'] for o in comparison['reference_only']] == [12, 13]
+  assert comparison['reference_only'][0] == {
+    'id': 12, 'public_id': 'public12', 'test_input_path': 'b', 'test_input_database': '/db', 'label': 'B', 'platform': 'linux',
+    'configurations': ['hard', {'gain': 2}], 'extra_parameters': {'k': 1}, 'batch': 'ci', 'metrics': {'m': 3.0, 'other': 4},
+  }
+  # the metrics asked, even those that the new runs don't have
+  assert [o['metrics'] for o in compare_outputs([run(1, 'a', ['easy'])], ref, metrics=['other', 'unknown'])['reference_only']] == [{'other': 4}, {}]
+  # nothing in common, no new run, no reference
+  assert missing([run(1, 'renamed')], ref) == missing([], ref) == [11, 12, 13]
+  assert missing([run(1)], []) == []
+  # another platform is another test
+  assert missing([run(1)], [run(11), run(12, platform='windows')]) == [12]
+
+
+def test_the_closest_match_of_a_run_is_not_missing():
+  ref = [run(11, 'a', ['v1']), run(12, 'a', ['v1']), run(13, 'a', ['other', 'configuration'])]
+  # its configuration was renamed: it's compared with 11, whose rerun isn't missing either
+  comparison = compare_outputs([run(1, 'a', ['v2'])], ref)
+  assert comparison['tests'][0]['reference_id'] == 11 and comparison['tests'][0]['reference_mismatch']
+  assert [o['id'] for o in comparison['reference_only']] == [13]
+  # an input that was renamed, with the same id
+  assert missing([run(1, 'new-name', test_input_metadata={'id': 7})], [run(11, 'a', test_input_metadata={'id': 7}), run(12, 'a')]) == []
+
+
+def test_seeds_and_reruns_are_not_missing():
+  ref = [run(id, 'a', ['base', {'gain': 1, 'isp': {'awb': 'auto'}}]) for id in range(11, 16)]
+  assert missing([run(1, 'a', ['base', {'gain': 1, 'isp': {'awb': 'auto'}}])], ref) == []
+  # numbers and keys written another way, and what viewers read, don't make another test; the order of the configurations does
+  same = [run(12, 'a', ['base', {'isp': {'awb': 'auto'}, 'gain': 1.0}]), run(13, 'a', ['base', {'gain': 1, 'isp': {'awb': 'auto'}, 'roi': [1, 2]}])]
+  assert missing([run(1, 'a', ['base', {'gain': 1, 'isp': {'awb': 'auto'}}])], [ref[0], *same]) == []
+  assert missing([run(1, 'a', ['base', 'night'])], [run(11, 'a', ['base', 'night']), run(12, 'a', ['night', 'base'])]) == [12]
+
+
+@pytest.mark.parametrize('state', [{'is_pending': True}, {'is_pending': True, 'is_running': True}, {'is_failed': True}])
+def test_tests_that_failed_or_are_still_running_did_run(state):
+  ref = [run(11, 'a'), run(12, 'b'), run(13, 'c', ['v1'])]
+  assert missing([run(1, 'a'), run(2, 'b', **state), run(3, 'c', ['v2'], **state)], ref) == []
+  # in the reference, only those that worked are missed
+  assert missing([run(1, 'a')], [run(11, 'a'), run(12, 'b', **state)]) == []
+  assert missing([run(1, 'a')], [run(11, 'a'), run(12, 'b', **state)], count_failed=True) == []
+
+
+def test_tuning_iterations_are_not_tests():
+  assert missing([run(1, 'a')], [run(11, 'a'), run(12, 'b', output_type='optim_iteration')]) == []
+  # nor do the commit's stand for its tests
+  assert missing([run(1, 'a'), run(2, 'b', output_type='optim_iteration')], [run(11, 'a'), run(12, 'b')]) == [12]
+
+
+@pytest.mark.parametrize('value', [None, float('nan'), float('inf'), float('-inf'), 'n/a', True])
+def test_values_that_are_gone(value):
+  [test] = compare_outputs([run(1, metrics={'m': value, 'kept': 1})], [run(11, metrics={'m': 0, 'kept': 2, 'dropped': 3.5, 'text': 'x', 'nan': float('nan')})])['tests']
+  # including of metrics that no new run returns
+  assert test['lost_metrics'] == {'m': 0, 'dropped': 3.5}
+  assert set(test['metrics']) == {'kept'}
+  [test] = compare_outputs([run(1, metrics={'m': value})], [run(11, metrics={'m': 0, 'dropped': 3.5})], metrics=['m', 'unknown'])['tests']
+  assert test['lost_metrics'] == {'m': 0}
+
+
+def test_lost_metrics_only_when_there_are_some():
+  tests = compare_outputs([run(1, metrics={'m': 1, 'new': 2}), run(2, 'b'), run(3, 'c', metrics={}, is_failed=True)],
+                          [run(11), run(13, 'c')])['tests']
+  assert [t.get('lost_metrics') for t in tests] == [None, None, {'m': 1.0}]
+  assert ['lost_metrics' in t for t in tests] == [False, False, True]
+
+
+def test_the_metrics_each_side_has():
+  new = [run(1, metrics={'m': 1, 'text': 'x'}), run(2, 'b', metrics={'crashed': 1}, is_failed=True), run(3, 'c', metrics={'pending': 1}, is_pending=True)]
+  ref = [run(11, metrics={'m': 1, 'dropped': 2}), run(12, 'elsewhere', metrics={'only_there': 3}), run(13, metrics={'crashed': 1}, is_failed=True)]
+  for metrics in (None, ['m']):
+    comparison = compare_outputs(new, ref, metrics=metrics)
+    assert (comparison['new_metrics'], comparison['ref_metrics']) == (['m'], ['m', 'dropped', 'only_there'])
+  comparison = compare_outputs(new, ref, count_failed=True)
+  assert (comparison['new_metrics'], comparison['ref_metrics']) == (['m', 'crashed'], ['m', 'dropped', 'only_there', 'crashed'])
+
+
+def test_big_batches_are_compared_quickly(monkeypatch):
+  """Sweeps compare the same configurations on every input: each pair of them once, not once per input"""
+  from backend import compare
+  calls = []
+  monkeypatch.setattr(compare, 'config_distance', lambda a, b: calls.append(1) or (0 if a == b else 1))
+  sweep = lambda start: [run(start + i, f'{i // 10}', [{'gain': i % 10}]) for i in range(2000)]
+  assert missing(sweep(1), sweep(10_000)[:-1]) == []
+  assert len(calls) <= 10 * 10 + 1
+
+
+# ==========================================
 # The endpoint
 # ==========================================
 
@@ -421,6 +526,20 @@ def test_compare_endpoint(compare_api, dummy_app):
   # run 106 is still running
   assert data['status'] == 'running'
   compare_api.find_branch_commit.assert_called_once_with('kitefin/camera-isp', 'main', 'default', new)
+
+
+def test_compare_says_what_is_gone(compare_api, dummy_app):
+  new = make_commit(HEXSHA, {'default': [{**o, 'is_pending': False} for o in (run(1, 'a', metrics={'m': None}, is_failed=False),)]})
+  ref = make_commit(REF_HEXSHA, {'default': [{**o, 'is_pending': False} for o in (run(11, 'a', is_failed=False), run(12, 'b', metrics={'m': 2, 'n': 3}, is_failed=False))]}, id=2)
+  commits = {HEXSHA: new, REF_HEXSHA: ref}
+  data = call(compare_api, dummy_app, commits, f'project=p&reference={REF_HEXSHA[:8]}&metrics=m').get_json()
+  assert data['status'] == 'complete'
+  assert [(o['id'], o['test_input_path'], o['metrics']) for o in data['reference_only']] == [(12, 'b', {'m': 2})]
+  assert data['tests'][0]['lost_metrics'] == {'m': 1.0}
+  assert (data['commit']['metrics'], data['reference']['metrics']) == ([], ['m', 'n'])
+  # without a reference
+  data = call(compare_api, dummy_app, commits, 'project=p&reference=main').get_json()
+  assert (data['status'], data['reference_only'], data['reference']['metrics']) == ('missing', [], [])
 
 
 def test_compare_says_which_runs_miss_their_targets(compare_api, dummy_app):

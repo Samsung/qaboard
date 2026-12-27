@@ -65,6 +65,15 @@ def fixture_comparison(status='complete', count_failed=True):
   }
 
 
+def with_values(comparison, metric, factor):
+  """The runs' values are their reference run's times `factor`"""
+  for test in comparison['tests']:
+    if cell := test['metrics'].get(metric):
+      cell['new'] = cell['ref'] * factor
+      cell['delta'], cell['delta_relative'] = cell['new'] - cell['ref'], factor - 1
+  return comparison
+
+
 def evaluate(rules, comparison=None, local_metrics=None, **gate):
   g = gate_module()
   config = g.parse_config({'gate': {'rules': rules, 'max_failed_runs': None, **gate}})
@@ -148,13 +157,14 @@ class TestGateRules(unittest.TestCase):
     return [(c['kind'], c['metric'], c['status']) for c in evaluation['checks']]
 
   def test_medians(self):
-    # PSNR's median improved 2.5% (30.5 vs 29.75 dB), latency's 4.2% (11.5 vs 12 ms)
-    evaluation = evaluate([{'metric': 'psnr', 'max_regression': '1%'}, {'metric': 'latency_p99', 'max_regression': '0%'}])
-    self.assertEqual(evaluation['verdict'], 'pass')
+    # PSNR's median improved 2.5% (30.5 vs 29.75 dB). Every run is 1 ms slower than its reference run: the medians of the pairs
+    # say it (11 vs 10 ms), those of all the runs didn't (11.5 vs 12 ms), as the commit has a fast run the reference hasn't
+    evaluation = evaluate([{'metric': 'psnr', 'max_regression': '1%'}, {'metric': 'latency_p99', 'max_regression': '5%'}])
+    self.assertEqual(self.checks(evaluation), [('max_regression', 'psnr', 'pass'), ('max_regression', 'latency_p99', 'fail')])
     psnr, latency = evaluation['checks']
     self.assertAlmostEqual(psnr['regression'], -0.025210084033613446)
-    self.assertAlmostEqual(latency['regression'], -0.041666666666666664)
-    self.assertEqual((psnr['new'], psnr['ref']), (30.5, 29.75))
+    self.assertAlmostEqual(latency['regression'], 0.1)
+    self.assertEqual((psnr['new'], psnr['ref'], psnr['tests_compared']), (30.5, 29.75, 6))
 
   def test_the_tolerance_is_said_and_never_loosens_a_limit(self):
     g = gate_module()
@@ -171,27 +181,27 @@ class TestGateRules(unittest.TestCase):
     self.assertEqual(g.check_change(without['checks'][0]), '3.0% worse')
 
   def test_direction_comes_from_the_metrics_definitions(self):
-    # if a bigger latency were better, the 4.2% drop of the median would be a regression
+    # latency's median goes from 10 to 11 ms: if a bigger one were better, it wouldn't be a regression
     comparison = fixture_comparison()
     comparison['metrics']['latency_p99']['smaller_is_better'] = False
     evaluation = evaluate([{'metric': 'latency_p99', 'max_regression': '4%'}], comparison)
-    self.assertEqual(self.checks(evaluation), [('max_regression', 'latency_p99', 'fail')])
-    self.assertAlmostEqual(evaluation['checks'][0]['regression'], 0.041666666666666664)
+    self.assertEqual(self.checks(evaluation), [('max_regression', 'latency_p99', 'pass')])
+    self.assertAlmostEqual(evaluation['checks'][0]['regression'], -0.1)
     # what the server knows wins: it has the metrics declared in code, which win over the metrics file
     comparison = fixture_comparison()
     comparison['metrics']['latency_p99']['smaller_is_better'] = False
     evaluation = evaluate([{'metric': 'latency_p99', 'max_regression': '4%'}], comparison, local_metrics={'latency_p99': {'label': 'p99'}})
-    self.assertEqual(evaluation['verdict'], 'fail')
+    self.assertEqual(evaluation['verdict'], 'pass')
 
   def test_direction_from_the_local_metrics_file(self):
     # when the server doesn't know
     comparison = fixture_comparison()
     comparison['metrics']['latency_p99'].update(declared=False, smaller_is_better=None)
     evaluation = evaluate([{'metric': 'latency_p99', 'max_regression': '4%'}], comparison, local_metrics={'latency_p99': {'smaller_is_better': False}})
-    self.assertEqual(evaluation['verdict'], 'fail')
+    self.assertEqual(evaluation['verdict'], 'pass')
     # the metrics file says nothing: smaller is better
     evaluation = evaluate([{'metric': 'latency_p99', 'max_regression': '4%'}], comparison, local_metrics={'latency_p99': None})
-    self.assertEqual(evaluation['verdict'], 'pass')
+    self.assertEqual(evaluation['verdict'], 'fail')
 
   def test_undeclared_metrics(self):
     g = gate_module()
@@ -214,7 +224,8 @@ class TestGateRules(unittest.TestCase):
     g = gate_module()
     rules = [{'metric': 'psnr', 'max_regression': '1%'}]
     comparison = fixture_comparison()
-    comparison['metrics']['psnr'].update(declared=False, direction_guessed=True, delta=-6.0, delta_relative=-0.2)
+    comparison = with_values(comparison, 'psnr', 0.8)
+    comparison['metrics']['psnr'].update(declared=False, direction_guessed=True)
     evaluation = evaluate(rules, comparison)
     # the report says that nobody declared it
     self.assertEqual((evaluation['verdict'], evaluation['checks'][0]['direction_guessed']), ('fail', True))
@@ -333,7 +344,9 @@ class TestGateRules(unittest.TestCase):
   def test_missing_values(self):
     comparison = fixture_comparison()
     comparison['metrics']['runtime']['ref'] = {'median': None, 'count': 0, 'pass_rate': None}
-    comparison['metrics']['runtime']['delta'] = comparison['metrics']['runtime']['delta_relative'] = None
+    for test in comparison['tests']:
+      if cell := test['metrics'].get('runtime'):
+        cell.update(ref=None, delta=None, delta_relative=None)
     evaluation = evaluate([{'metric': 'runtime', 'max_regression': '1%'}, {'metric': 'mtf50', 'min': 0.2}], comparison)
     # a new metric: nothing to compare with. But a metric the new runs don't have fails.
     self.assertEqual(self.checks(evaluation), [('max_regression', 'runtime', 'skip'), ('min', 'mtf50', 'fail')])
@@ -415,13 +428,15 @@ class TestGateRules(unittest.TestCase):
     self.assertEqual((evaluation['verdict'], check['status'], check['over_limit']), ('pass', 'pass', len(check['over_limit_tests'])))
     worst = check['over_limit_tests'][0]
     self.assertIn(f"the limit: {worst['test']}, {worst['value']:g}", check['note'])
-    self.assertRegex(check['note'], r'^psnr: the median passes, but \d+ runs? (is|are) under the limit: .*\. Use `aggregate: min` to check each run\.$')
-    self.assertEqual(g.over_limit_lines(check), [check['note']])
+    self.assertRegex(check['note'], r'^psnr: the median passes, but \d+ runs? (is|are) under the limit: .*\. Use `per_test_min: 30` to check each run\.$')
+    # once: in the note, not in the list of the runs over the limits
+    self.assertEqual(g.over_limit_lines(check), [])
+    self.assertEqual(g.render({'verdict': 'pass', 'project': 'p', 'batches': [{'batch': 'default', **evaluation}]}, 'text').count('photos/night.jpg'), 1)
     # a long list is cut
     over = {'over_limit': 5, 'over_limit_tests': [{'test': f't{i}', 'value': 9 - i} for i in range(5)]}
     rule = g.parse_config({'gate': {'rules': [{'metric': 'late', 'max': 2}]}}).rules[0]
     self.assertEqual(g.over_limit_note(rule, over, {'kind': 'max', 'suffix': ' ms'}),
-                     'late: the median passes, but 5 runs are over the limit: t0, 9 ms; t1, 8 ms; t2, 7 ms; and 2 more. Use `aggregate: max` to check each run.')
+                     'late: the median passes, but 5 runs are over the limit: t0, 9 ms; t1, 8 ms; t2, 7 ms; and 2 more. Use `per_test_max: 2` to check each run.')
     # nothing over, or a mean or a percentile, chosen because some runs may be
     for quiet in ({}, {'aggregate': 'mean'}, {'aggregate': 'p75'}):
       value = evaluate([{'metric': 'psnr', 'min': 0, **quiet}])['checks'][0]['new']
@@ -521,10 +536,17 @@ class TestGateAggregates(unittest.TestCase):
     self.assertEqual(g.tests_values(comparison['tests'], 'score'), ([1, 2, 3, 10], [4, 2]))
     check = evaluate([{'metric': 'score', 'max': 4, 'aggregate': 'mean'}], comparison)['checks'][0]
     self.assertEqual((check['new'], check['ref'], check['status']), (4, 3, 'pass'))
+    # regressions are over the pairs: the new test doesn't count, the reference run of two runs counts twice
+    comparison = comparison_with('score', [(1, 4), (2, 4), (3, 2), (10, None)])
+    check = evaluate([{'metric': 'score', 'max_regression': '1%', 'aggregate': 'mean'}], comparison)['checks'][0]
+    self.assertEqual((check['new'], check['ref'], check['status']), (2, 10 / 3, 'pass'))
     # no reference run has values: regressions are skipped
     comparison = comparison_with('score', [(1, None), (2, None)])
-    comparison['metrics']['score']['ref']['count'] = 1   # e.g. on a reference run that matches none of the new runs
-    self.assertEqual(evaluate([{'metric': 'score', 'max_regression': '1%', 'aggregate': 'mean'}], comparison)['checks'][0]['status'], 'skip')
+    rule = {'metric': 'score', 'max_regression': '1%', 'aggregate': 'mean'}
+    self.assertEqual(evaluate([rule], comparison)['checks'][0]['status'], 'skip')
+    # ...unless one that matches none of the new runs has: we can't tell
+    comparison['metrics']['score']['ref']['count'] = 1
+    self.assertEqual(evaluate([rule], comparison)['checks'][0]['status'], 'unknown')
 
   def test_outputs(self):
     g = gate_module()
@@ -535,7 +557,7 @@ class TestGateAggregates(unittest.TestCase):
     text = g.render(result, 'text')
     self.assertRegex(text, r'unsafe_actions, max +1 \(charts/flat\.png\) +at most 0 +FAIL')
     self.assertRegex(text, r'unsafe_actions, mean +0\.3333 +0 +worse \(reference: 0\) +10% worse +FAIL')
-    self.assertIn('| unsafe_actions, max | 1 (charts/flat.png) |  |  | at most 0 | FAIL |', g.render(result, 'markdown'))
+    self.assertIn('| unsafe_actions, max | 1 (charts/flat.png) |  |  | at most 0 | **FAIL** |', g.render(result, 'markdown'))
     data = json.loads(g.render(result, 'json'))
     self.assertEqual([c['aggregate'] for c in data['batches'][0]['checks']], ['max', 'mean'])
     self.assertEqual(g.status_description(result), 'fail: unsafe_actions, max: 1 (charts/flat.png) vs 0 (limit: at most 0)')
@@ -619,7 +641,7 @@ class TestGateAggregates(unittest.TestCase):
     self.assertNotIn('regression', checks[1])
     self.assertRegex(text, r'drag, each test \(moved most: charts/flat\.png\) +0\.997 +1 +0\.3% lower +±0\.01% +FAIL')
     self.assertIn('    drag on photos/night.jpg: 0.1% higher', text)
-    self.assertEqual(g.status_description(result), 'fail: drag, each test (moved most: charts/flat.png): 0.3% lower (limit: ±0.01%)')
+    self.assertEqual(g.status_description(result), 'fail: drag, each test (moved most: charts/flat.png): 0.3% lower, 1 other test over (limit: ±0.01%)')
     # tiny limits, tiny changes: said with their digits
     checks, text, _ = gate([(1 + 3e-11, 1)], [{'per_test_max_change': '1e-9%'}, {'per_test_max_change': '1e-8%'}, {'max_change': '0%'}], smaller_is_better=None)
     self.assertEqual([c['status'] for c in checks], ['fail', 'pass', 'fail'])
@@ -731,6 +753,7 @@ class TestGateAggregates(unittest.TestCase):
       comparison['commit']['runs']['total'], comparison['reference']['runs']['total'] = runs or (len(values), len(values))
       result = evaluate(rules, comparison)
       return result['checks'][:2], [row[-1] for row in g.table_rows(result)][:2]
+    note = lambda found: [c.get('note') for c in found]
     found, results = checks([(10, 9), (18, 19), (0, 0)])
     self.assertEqual([(c['new'], c['ref'], c['status']) for c in found], [(28, 28, 'pass')] * 2)
     self.assertEqual(results, ['pass', 'pass'])
@@ -739,9 +762,11 @@ class TestGateAggregates(unittest.TestCase):
     self.assertEqual(g.describe_check(found[0]), 'exceedances, sum: 32 vs 28 (limit: at most 28)')
     # floats that add up to the limit
     self.assertEqual(g.aggregate_of([0.1] * 10, 'sum'), 1)
-    # a new test, then a test that is gone: the sums compare different things
-    self.assertEqual(checks([(10, 9), (18, 19), (5, None)])[1], ['FAIL (sum over 3 runs, 2 in the reference)'] * 2)
-    self.assertEqual(checks([(10, 9), (18, 19)], runs=(2, 3))[1], ['pass (sum over 2 runs, 3 in the reference)'] * 2)
+    # a new test, then a test that is gone: the total says so. How much it changed is over the runs that both have
+    found, _ = checks([(10, 9), (18, 19), (5, None)])
+    self.assertEqual([(c['new'], c['ref'], c['status']) for c in found], [(33, 28, 'fail'), (28, 28, 'pass')])
+    self.assertEqual(note(found), ['sum over 3 runs, 2 in the reference', None])
+    self.assertEqual(note(checks([(10, 9), (18, 19)], runs=(2, 3))[0]), ['sum over 2 runs, 3 in the reference', None])
     # without a reference there is nothing to compare
     self.assertNotIn('note', checks([(10, None), (18, None)], runs=(2, 0))[0][0])
 
@@ -770,7 +795,7 @@ class TestGateRun(unittest.TestCase):
     markdown = g.render(result, 'markdown')
     self.assertIn('### Quality gate: fail', markdown)
     self.assertIn('| Check | New | Reference | Change | Limit | Result |', markdown)
-    self.assertIn('| psnr, each test (worst: photos/night.jpg) | 20 dB | 25 dB | 20.0% worse | 5% worse | FAIL |', markdown)
+    self.assertIn('| psnr, each test (worst: photos/night.jpg) | 20 dB | 25 dB | 20.0% worse | 5% worse | **FAIL** |', markdown)
     self.assertIn(f'[Metrics diff]({url})', markdown)
     self.assertIn('experimental', markdown)
 
@@ -836,7 +861,7 @@ class TestProjectGate(unittest.TestCase):
     text = g.render(result, 'text')
     self.assertRegex(text, r'psnr, each test \(worst: photos/night\.jpg\) \[project rule\] +20 dB')
     self.assertRegex(text, r'failed runs \[project rule\] +1 +0 +at most 0 +FAIL')
-    self.assertIn('| failed runs [project rule] | 1 | 0 |  | at most 0 | FAIL |', g.render(result, 'markdown'))
+    self.assertIn('| failed runs [project rule] | 1 | 0 |  | at most 0 | **FAIL** |', g.render(result, 'markdown'))
     # one request: the project's rules use the metric we asked for
     self.assertEqual(self.asked, [(['psnr'], False)])
 
@@ -859,7 +884,7 @@ class TestProjectGate(unittest.TestCase):
     self.assertRegex(text, r'runs that miss their targets \[project rule\] +2 +1 +at most 0 +FAIL')
     self.assertIn('    charts/flat.png: no face found', text)
     markdown = g.render(result, 'markdown')
-    self.assertIn('| runs that miss their targets [project rule] | 2 | 1 |  | at most 0 | FAIL |', markdown)
+    self.assertIn('| runs that miss their targets [project rule] | 2 | 1 |  | at most 0 | **FAIL** |', markdown)
     self.assertIn('- charts/flat.png: no face found', markdown)
     # the commit's own is stricter, and passes
     result = self.run_gate(with_missed(), [], {'rules': [], 'max_missed_runs': 5}, max_failed_runs=1, max_missed_runs=2)
@@ -957,10 +982,10 @@ class TestProjectGate(unittest.TestCase):
   def test_commits_that_say_worse_is_better(self):
     g = gate_module()
     def flipped(now, reference=False):
-      # psnr's median got worse by a lot, and the commit changes which way is better in its code
-      comparison = fixture_comparison()
+      # psnr got 20% worse, and the commit changes which way is better in its code
+      comparison = with_values(fixture_comparison(), 'psnr', 0.8)
       psnr = comparison['metrics']['psnr']
-      psnr.update(delta=-6.0, delta_relative=-0.2, smaller_is_better=now, reference_smaller_is_better=reference)
+      psnr.update(smaller_is_better=now, reference_smaller_is_better=reference)
       return comparison
     rules = [{'metric': 'psnr', 'max_regression': '1%'}]
     options = dict(max_failed_runs=None, reference_gate={'rules': [], 'max_failed_runs': None})
@@ -1056,7 +1081,7 @@ class TestGateServer(unittest.TestCase):
   def test_gitlab_status(self):
     g = gate_module()
     env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42', 'CI_PIPELINE_ID': '7', 'CI_COMMIT_REF_NAME': 'feature'}
-    with mock.patch.dict(os.environ, env), mock.patch('qaboard.gate.credentials_stay_on_host') as session:
+    with mock.patch.dict(os.environ, env), mock.patch('qaboard.gate_forges.credentials_stay_on_host') as session:
       self.assertIsNone(g.post_commit_status('gitlab', self.result('pass'), 'qaboard/gate', 'kitefin/camera-isp'))
     post = session.return_value.__enter__.return_value.post
     self.assertEqual(post.call_args.args[0], f'https://gitlab.example/api/v4/projects/42/statuses/{SHA}')
@@ -1067,7 +1092,7 @@ class TestGateServer(unittest.TestCase):
     self.assertEqual(post.call_args.kwargs['headers'], {'PRIVATE-TOKEN': 'token'})
     # outside of GitLab CI
     env = {'GITLAB_ACCESS_TOKEN': 'token', 'GITLAB_HOST': 'https://gitlab.example'}
-    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate.credentials_stay_on_host') as session:
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host') as session:
       g.post_commit_status('gitlab', self.result('undecidable'), 'qaboard/gate', 'kitefin/camera-isp')
     post = session.return_value.__enter__.return_value.post
     self.assertEqual(post.call_args.args[0], f'https://gitlab.example/api/v4/projects/kitefin%2Fcamera-isp/statuses/{SHA}')
@@ -1200,7 +1225,7 @@ class TestGateComments(unittest.TestCase):
       ('GET', f'{api}/repository/commits/{SHA}/merge_requests'): [{'iid': 5, 'state': 'opened'}, {'iid': 3, 'state': 'merged'}],
       ('GET', f'{api}/merge_requests/5/notes'): [{'id': 7, 'body': 'nice'}],
     })
-    with mock.patch.dict(os.environ, env), mock.patch('qaboard.gate.credentials_stay_on_host', return_value=session):
+    with mock.patch.dict(os.environ, env), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       self.assertEqual(g.post_comment('gitlab', self.result(), 'qaboard/gate', 'kitefin/camera-isp'), (['!5'], None))
     self.assertEqual(session.headers, {'PRIVATE-TOKEN': 'token'})
     method, url, payload = session.calls[-1]
@@ -1208,7 +1233,7 @@ class TestGateComments(unittest.TestCase):
     self.assertTrue(payload['body'].startswith('<!-- qaboard/gate -->\n### Quality gate: pass'))
     # in a merge request's pipeline, and with our note there already: it's updated
     session = FakeSession({('GET', f'{api}/merge_requests/8/notes'): [{'id': 7, 'body': 'nice'}, {'id': 9, 'body': '<!-- qaboard/gate -->\nold'}]})
-    with mock.patch.dict(os.environ, {**env, 'CI_MERGE_REQUEST_IID': '8'}), mock.patch('qaboard.gate.credentials_stay_on_host', return_value=session):
+    with mock.patch.dict(os.environ, {**env, 'CI_MERGE_REQUEST_IID': '8'}), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       self.assertEqual(g.post_comment('gitlab', self.result(), 'qaboard/gate', 'kitefin/camera-isp'), (['!8'], None))
     # the note is read again right before it's written: another job may have added its section
     self.assertEqual([(m, u) for m, u, _ in session.calls], [
@@ -1216,7 +1241,7 @@ class TestGateComments(unittest.TestCase):
     ])
     # a subproject's gate has its own comment
     session = FakeSession({('GET', f'{api}/merge_requests/8/notes'): [{'id': 9, 'body': '<!-- qaboard/gate -->\nold'}]})
-    with mock.patch.dict(os.environ, {**env, 'CI_MERGE_REQUEST_IID': '8'}), mock.patch('qaboard.gate.credentials_stay_on_host', return_value=session):
+    with mock.patch.dict(os.environ, {**env, 'CI_MERGE_REQUEST_IID': '8'}), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       g.post_comment('gitlab', self.result(), 'qaboard/gate/isp', 'kitefin/camera-isp')
     self.assertEqual(session.calls[-1][0], 'POST')
     self.assertTrue(session.calls[-1][2]['body'].startswith('<!-- qaboard/gate/isp -->'))
@@ -1354,7 +1379,7 @@ class TestCommentInjection(unittest.TestCase):
     env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '99',
            'CI_MERGE_REQUEST_IID': '8', 'CI_MERGE_REQUEST_PROJECT_ID': '42'}
     session = FakeSession({})
-    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate.credentials_stay_on_host', return_value=session):
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       self.assertEqual(g.post_comment('gitlab', gate_result('default', 'pass'), 'qaboard/gate', 'p'), (['!8'], None))
     self.assertEqual(session.calls[-1][:2], ('POST', 'https://gitlab.example/api/v4/projects/42/merge_requests/8/notes'))
 
@@ -1412,7 +1437,7 @@ class TestGateLedger(unittest.TestCase):
     self.assertIsNone(g.reruns_summary({'commit': {}, 'tests': tests}))
     self.assertIsNone(g.reruns_summary({'commit': {'reruns': {'runs': 0}}, 'tests': []}))
     self.assertEqual(g.describe_reruns(None), [])
-    with mock.patch.object(g, 'MAX_LISTED', 1):
+    with mock.patch('qaboard.gate_checks.MAX_LISTED', 1):
       self.assertEqual(g.describe_reruns(g.reruns_summary(data))[-1], 'and 2 more')
 
   def test_rules_changes(self):
@@ -1517,9 +1542,12 @@ class TestGateLabels(unittest.TestCase):
 
   def test_rules_on_the_runs_of_a_batch(self):
     g = gate_module()
-    # the photos' p99 latency is 10% worse (11 vs 10 ms), while the median of all the runs improves (11.5 vs 12)
+    # the photos' p99 latency is 10% worse (11 vs 10 ms), while the median of all the runs improves, as the charts are faster
     rules = [{'metric': 'latency_p99', 'max_regression': '5%'}, {'metric': 'latency_p99', 'max_regression': '5%', 'batch': 'perf'}]
-    evaluation = evaluate(rules, with_batches())
+    comparison = with_batches()
+    for test in comparison['tests'][:2]:
+      test['metrics']['latency_p99']['new'] = 5
+    evaluation = evaluate(rules, comparison)
     overall, perf = evaluation['checks']
     self.assertEqual((overall['status'], perf['status'], evaluation['verdict']), ('pass', 'fail', 'fail'))
     # computed over the photos, and the reference runs they're compared with: not the server's medians
@@ -1687,7 +1715,7 @@ class TestGateLabels(unittest.TestCase):
     # the union of the commit's and the project's
     self.assertEqual(checks[2]['limit'], ['ci', 'perf'])
     self.assertEqual(g.check_label(checks[1]), 'latency_p99, median [perf, project rule]')
-    self.assertIn('| latency_p99, median [perf, project rule] | 11 ms | 10 ms | 10.0% worse | 5% worse | FAIL |', g.render(result, 'markdown'))
+    self.assertIn('| latency_p99, median [perf, project rule] | 11 ms | 10 ms | 10.0% worse | 5% worse | **FAIL** |', g.render(result, 'markdown'))
     self.assertEqual(result['project_expect_batches'], {'default': ['perf']})
     # only the project's: marked so
     config = g.parse_config({'project': {'reference_branch': 'main'}, 'gate': {'max_failed_runs': None}})
@@ -1892,7 +1920,7 @@ class TestSharedComment(unittest.TestCase):
     api = 'https://gitlab.example/api/v4/projects/42'
     session = FakeSession({('GET', f'{api}/merge_requests/8/notes'): Answers([[{'id': i, 'body': 'hi'} for i in range(100)], [{'id': 5, 'body': ours['body'], 'system': True}]])})
     env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42', 'CI_MERGE_REQUEST_IID': '8'}
-    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate.credentials_stay_on_host', return_value=session):
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       self.assertEqual(g.post_comment('gitlab', gate_result('default', 'pass'), 'qaboard/gate', 'p'), (['!8'], None))
     self.assertEqual(session.params[:2], [{'sort': 'asc', 'order_by': 'created_at', 'per_page': 100, 'page': 1}, {'sort': 'asc', 'order_by': 'created_at', 'per_page': 100, 'page': 2}])
     self.assertEqual(session.calls[-1][:2], ('POST', f'{api}/merge_requests/8/notes'))
@@ -1920,7 +1948,7 @@ class TestSharedComment(unittest.TestCase):
     api = 'https://gitlab.example/api/v4/projects/42'
     session = FakeSession({('GET', f'{api}/repository/commits/{SHA}/merge_requests'): [{'iid': 5, 'state': 'opened'}]})
     env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42'}
-    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate.credentials_stay_on_host', return_value=session):
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       self.assertEqual(g.post_comment('gitlab', gate_result('default', 'pass'), 'qaboard/gate', 'p'), (['!5'], None))
     self.assertEqual(session.params[0], {'state': 'opened', 'per_page': 100})
 
