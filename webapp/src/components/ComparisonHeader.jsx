@@ -766,6 +766,7 @@ const why_text = (reference, commit, new_label, fields) => {
     case 'latest': return then(`Latest on ${origin.branch}`);
     case 'behind': return then(`Older on ${origin.branch}`);
     case 'on-branch': return then(`On ${origin.branch}`);
+    case 'experiment': return then("Previous runs");
     case 'earlier': return then('Earlier on this branch');
     case 'later': return then('Later on this branch');
     case 'same-commit': return <><b>Same commit as {new_label}</b><span className="qa-text">, another batch or filter</span></>;

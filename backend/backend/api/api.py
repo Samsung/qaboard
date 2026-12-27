@@ -29,6 +29,7 @@ from ..git_refs import on_branch, branches_query
 from ..metrics_aggregation import parse_metrics_arg
 from ..metrics_definitions import available_metrics
 from ..date_args import date_arg
+from ..runs_list import USER_PREFIX, normalized
 from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
@@ -478,6 +479,7 @@ def get_batches():
   - ?scope=mine|others|all, ?origin=webapp,local,ci (backend/mine.py), ?branch=
   - ?user=<user name or email> with ?scope=mine: someone else's batches, e.g. a colleague's tunings, still only in the
     projects the caller can read
+  - ?experiment=loss/focal: this experiment's, whoever ran it ("@ada| loss/focal" too), not those under it
   - ?person=ada: of commits whose author's name has it, or started by a user whose name has it. Unlike ?user=, for
     people we only know from git
   - ?status=pending: with runs that wait or run, failed: with failed runs, missed: with runs that worked and
@@ -487,7 +489,7 @@ def get_batches():
     ?metrics=default: each project's first key metric (qaboard/key_metrics.py), its name is the batch's `default_metric`,
     its definition `default_metric_info` (label, unit...): lists across projects don't fetch each project
   - Pages: ?limit= (default 50) &offset=. The X-Has-More header says if there are more.
-  - ?with_deleted=true, with ?project= and no ?status=: also the batches that had runs and were deleted
+  - ?with_deleted=true, with ?project= and no ?status= nor ?experiment=: also the batches that had runs and were deleted
     (models/DeletedBatch.py), where they were in the list, with `deleted: {at, by, runs}` and no runs
   """
   project_id = request.args.get('project')
@@ -543,6 +545,9 @@ def get_batches():
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
     query = query.filter(on_branch(db_session, branch, project_id or project_ids or None))
+  experiment = normalized(request.args.get('experiment'))
+  if experiment:
+    query = query.filter(is_experiment(experiment))
   person = (request.args.get('person') or '').strip()
   if person:
     query = query.filter(batch_is_by(person))
@@ -562,7 +567,7 @@ def get_batches():
     query = query.filter(Batch.outputs.any(and_(Output.missed.isnot(None), Output.is_failed.isnot(True), Output.is_pending.isnot(True), Output.deleted.isnot(True))))
   query = query.order_by(Batch.latest_output_datetime.desc().nulls_last(), Batch.id.desc())
 
-  with_deleted = request.args.get('with_deleted') == 'true' and bool(project_id) and not status
+  with_deleted = request.args.get('with_deleted') == 'true' and bool(project_id) and not status and not experiment
   if with_deleted:
     # the first pages of both lists, merged: the page is in them
     deleted = deleted_batches_query(project_id, identity, origins, branch, since_days, person, from_date, to_date).limit(offset + limit + 1).all()
@@ -656,6 +661,12 @@ def serialize_commit(commit):
     'committer_name': commit.committer_name,
     'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
   }
+
+
+def is_experiment(experiment):
+  """Batches of this experiment (normalized), whoever ran it: EXPERIMENT_SQL (backend/runs_list.py) for the ORM"""
+  label = func.regexp_replace(func.regexp_replace(Batch.label, USER_PREFIX, ''), '/+', '/', 'g')
+  return func.btrim(label, '/') == experiment
 
 
 def batch_is_by(person, model=Batch):

@@ -19,6 +19,7 @@ import { useSelected, updateSelected, reference_names, side_colors, is_default_n
 import { available_batch, compute_batches, compute_config, reference_matcher } from "./selectors/batches";
 import { shared_rules } from "./matching/rules";
 import { default_project, reference_branch_of } from "./defaults";
+import { useDefaultReference } from "./comparison/defaultReference";
 import { milestonesQuery, milestones_of, milestone_name, no_milestones } from "./milestones/api";
 import { side_color } from "./sideColors";
 import { sharesPaths, exportDestinations, readsFolders, is_bucket_url } from "./utils/paths";
@@ -598,7 +599,8 @@ function useComparisonState() {
   const ref_id = pick(selected.ref_commit_id, 1);
   const from_list = id => on_commit_page ? undefined : (default_list.data?.find(c => c.id === id) ?? searched_list.data?.find(c => c.id === id));
   const new_commit = useCommit({ project: new_project, id: new_id, enabled: on_commit_page, placeholder: from_list(new_id) });
-  const ref_commit = useCommit({ project: selected.ref_project, id: ref_id, enabled: on_commit_page, placeholder: from_list(ref_id) });
+  const default_ref_commit = useCommit({ project: selected.ref_project, id: ref_id, enabled: on_commit_page, placeholder: from_list(ref_id) });
+  const ref_commit = useDefaultReference({ selected, new_commit, ref_commit: default_ref_commit, enabled: on_commit_page });
   useCommitIdsInUrl(selected, new_commit, ref_commit);
   // to name what we compare
   const { data: milestones = no_milestones, isFetched: has_milestones } = useQuery({ ...milestonesQuery(project), enabled: !!project && on_commit_page });

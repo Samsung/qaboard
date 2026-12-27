@@ -85,10 +85,8 @@ What each section means: [README.md](README.md).
   scroll 60 ms after the panel opens, and it may not have its height yet. Seen in e2e tests under load, about 1 time in 20: the histogram stayed below
   the window. Decide again when the panel's height changes, until people scroll. [S, behaviour]
 
-- **Experiments and their reference**: when the reference's commit doesn't have the batch asked for, commit pages show its
-  CI's one, else its first (`available_batch` in `src/selectors/batches.js`): in a project without CI, an experiment can be
-  compared with another, unrelated, and on the latest commit with itself (the header says "nothing to compare", the cards still say "Fails in
-  same runs too"). Better: no reference, or the experiment's previous runs. [M, behaviour]
+- **Experiments and their reference**: the page picks an experiment's previous runs when it opens (`comparison/defaultReference.js`). Picking
+  another batch of the commit in the header keeps that reference, the other experiment's: it could follow. [S, behaviour]
 - **Trends** has nothing for projects without CI batches: it plots the batch called `default`, commit after commit. An
   experiment's best run over time would fit them. [M, feature]
 - The experiments' tree on the Runs page follows the dates, whose runs and the status, not the text filter: the server
