@@ -76,8 +76,8 @@ def is_normalized_path(location: str) -> bool:
 def serialize_output(columns, test_input, batch_dir):
   """
   A run as the API sends it.
-  `columns`: its READ_COLUMNS (a dict), `test_input`: its input_info(), `batch_dir`: its batch's folder
-  (only used without output_dir_override).
+  `columns`: its READ_COLUMNS and test_input_public_id (a dict), `test_input`: its input_info(), `batch_dir`: its
+  batch's folder (only used without output_dir_override).
   """
   output_dir_override = columns['output_dir_override']
   if output_dir_override is not None and is_normalized_path(output_dir_override):
@@ -91,6 +91,10 @@ def serialize_output(columns, test_input, batch_dir):
   test_input_database, test_input_path, test_input_metadata = test_input
   return {
     **{c: columns[c] for c in SERIALIZED_COLUMNS},
+    # the input's public id (null until the public_ids job gave it one): the web app asks for its facts
+    # (GET /inputs/<id>/facts) and opens it in the Inputs page. Not its integer id: servers that hide them would look
+    # up the public id of each run's input (backend/integer_ids.py), and the history page has 25k runs.
+    'test_input_public_id': columns.get('test_input_public_id'),
     'created_date': columns['created_date'].isoformat(),
     'queued_at': iso_utc(columns['queued_at']),
     'started_at': iso_utc(columns['started_at']),
@@ -127,12 +131,16 @@ def outputs_of_batches(session, batches):
   # runs of different batches share their inputs: we read each once
   test_inputs = TestInput.__table__
   test_input_ids = list({row[-1] for row in rows})
-  infos = {id: input_info(database, path, data) for id, database, path, data in session.execute(
-    select(test_inputs.c.id, test_inputs.c.database, test_inputs.c.path, test_inputs.c.data)
+  infos, public_ids = {}, {}
+  for id, public_id, database, path, data in (session.execute(
+    select(test_inputs.c.id, test_inputs.c.public_id, test_inputs.c.database, test_inputs.c.path, test_inputs.c.data)
     .where(test_inputs.c.id == any_(bindparam('test_input_ids', test_input_ids, type_=ARRAY(Integer))))
-  )} if test_input_ids else {}
+  ) if test_input_ids else ()):
+    infos[id] = input_info(database, path, data)
+    public_ids[id] = public_id
   for row in rows:
     columns = dict(zip(names, row))
+    columns['test_input_public_id'] = public_ids.get(columns['test_input_id'])
     batch_id = columns['batch_id']
     test_input = infos[columns['test_input_id']]
     result[batch_id][columns['id']] = serialize_output(columns, test_input, None if columns['output_dir_override'] is not None else batch_dir(batch_id))
@@ -298,7 +306,9 @@ class Output(Base):
     if batch_dir is None and self.output_dir_override is None:
       batch_dir = self.batch.batch_dir
     test_input = self.test_input
-    return serialize_output({c: getattr(self, c) for c in READ_COLUMNS}, input_info(test_input.database, test_input.path, test_input.data), batch_dir)
+    columns = {c: getattr(self, c) for c in READ_COLUMNS}
+    columns['test_input_public_id'] = test_input.public_id
+    return serialize_output(columns, input_info(test_input.database, test_input.path, test_input.data), batch_dir)
 
   @staticmethod
   def get_or_create(session, **kwargs):

@@ -25,6 +25,7 @@ CATEGORIES = {
   'ci': Category("CI", 'build'),
   'milestones': Category("Milestones", 'flag'),
   'collections': Category("Collections", 'folder-close'),
+  'facts': Category("Annotations", 'annotation'),
   'projects': Category("Project settings", 'projects'),
   'storage': Category("Storage", 'database'),
   'jobs': Category("Jobs", 'time'),
@@ -156,6 +157,13 @@ ACTIONS = {
   'project.archive': Action("Archived a project", 'projects', project=True),
   'project.unarchive': Action("Unarchived a project", 'projects', project=True),
   'namespace.create': Action("Created a namespace", 'projects'),
+  # Facts about inputs, in sets (api/input_facts.py): boxes for now. Each change also has its history (fact_changes)
+  'fact_set.create': Action("Created a set of annotations", 'facts', project=True),
+  'fact_set.update': Action("Changed a set of annotations", 'facts', project=True),
+  'fact.create': Action("Added a box", 'facts', project=True),
+  'fact.update': Action("Changed a box", 'facts', project=True),
+  'fact.delete': Action("Deleted a box", 'facts', project=True),
+  'fact.restore': Action("Restored a box", 'facts', project=True),
   # Project settings
   'project_settings.update': Action("Changed the project's settings", 'projects', project=True),
   # Storage

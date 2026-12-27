@@ -72,6 +72,12 @@ class TestInput(Base):
   # page hides these inputs. NULL: found, or never checked. Cleared when the file is found again or a run records it.
   file_missing_since = Column(DateTime(), nullable=True)
 
+  # The size of the input's image as shown (EXIF orientation applied; a video's frames), when the server knows it:
+  # recorded when it decodes the input for a thumbnail, or reads its header (backend/thumbnails.py image_size).
+  # Annotations are in these pixels, whatever the size of the preview they were drawn on. Migration a6c8e0f2b4d6.
+  image_width = Column(Integer(), nullable=True)
+  image_height = Column(Integer(), nullable=True)
+
   @property
   def abs_path(self):
     return (self.database + "/" + self.path).replace("//", "/")

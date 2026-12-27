@@ -29,3 +29,4 @@ from .BatchRequest import *
 from .AgentDispatch import *
 from .InputMetadata import *
 from .RunCounter import *
+from .Fact import *

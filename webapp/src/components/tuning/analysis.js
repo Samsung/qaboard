@@ -42,7 +42,7 @@ const test_key = (output, flat, is_varying) => {
 };
 
 // Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`)
-const REGION = /(^|\.)(rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)(\.(x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
+const REGION = /(^|\.)(input_region|rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)(\.(x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
 
 // The parameters that change which describe the input rather than how it's processed: [{name, reason}]
 // - 'region': named like a region of the input

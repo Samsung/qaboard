@@ -70,6 +70,15 @@ class TestMake(unittest.TestCase):
         self.assertEqual(preview.size, (8, 8))
     self.assertIsNone(input_previews.make(raw))
 
+  def test_decoders_say_the_full_size(self):
+    """from_pixels' images are small, and say the values' size: the server records it as the input's (annotations are in it)"""
+    import numpy as np
+    from qaboard import thumbnails
+    raw = thumbnails.from_pixels(np.full((400, 600), 100, dtype=np.uint16), {"isBW": True}, 64)
+    self.assertEqual(raw.info['qaboard_size'], (600, 400))
+    self.assertLess(raw.size[0], 600)
+    self.assertEqual(thumbnails.from_pixels(np.zeros((30, 40, 3), dtype=np.uint8)).info['qaboard_size'], (40, 30))
+
   def test_images_are_small_jpegs(self):
     from PIL import Image
     Image.new('RGBA', (3000, 1000), (255, 0, 0, 128)).save(self.folder / 'wide.png')

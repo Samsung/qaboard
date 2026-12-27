@@ -199,6 +199,14 @@ yours anyway.
 
 The version picker on the collection's page shows each version's inputs, who saved it, and when.
 
+### Crops: regions of inputs {/* #crops */}
+A member of a collection can be a region of an input rather than the whole input: a defect, a patch to train on. Make
+them from [annotations](/docs/user-guide/annotations#crops): tick boxes in the viewer's **Annotations** panel,
+then **Save as collection** or **Add to collection…**. Two regions of the same input are two members.
+
+The collection's page shows each region cropped, with its size on the tile. Removing a crop while editing removes only
+that region. Batches on the collection run once per member: each run gets its region (below).
+
 ### The Collections page {/* #find-collections */}
 Open **Collections**, under **Data** in the project's sidebar. It lists the collections the project can use: pinned ones first, then
 your favorites, then all of the project's, by group (`night/hard-cases` is in `night`). Collections of parent projects
@@ -241,7 +249,20 @@ for item in collection:
 ```
 
 Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `absolute_path`: where the machine
-that runs the script finds the file (on Windows, the share's path). Scripts also find inputs and save collections:
+that runs the script finds the file (on Windows, the share's path). For [crops](#crops), `item.region` is the region,
+`{x, y, w, h, image_width, image_height}` in the input's pixels (rotated by its EXIF orientation), else `None`.
+
+In a batch, a crop's run gets its region as `context.input_region` (`{x, y, w, h}`, also in `context.params`): crop the
+input there in your `run()`. It's another run than the whole input's, or another region's:
+
+```python title="qa/main.py"
+def run(context):
+    image = load(context.input_path)
+    if region := context.input_region:
+        x, y, w, h = region['x'], region['y'], region['w'], region['h']
+        image = image[y:y + h, x:x + w]
+    ...
+``` Scripts also find inputs and save collections:
 see [managing data](/docs/data-lifecycle#curate).
 
 From the shell: `qa collections show night/hard-cases@2` prints the inputs, one per line.

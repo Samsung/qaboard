@@ -183,6 +183,7 @@ Run `qa batch import-standard-benchmark`, then make that batch a
 | `database` | The folder with your inputs (absolute), see [Inputs](/docs/inputs#the-database). |
 | `type` | The input type, see [input types](/docs/inputs#advanced-handling-multiple-input-types). |
 | `input_metadata` | The input's metadata, if your entrypoint has a `metadata()` function: see [Metadata](/docs/metadata-integration-external-databases). |
+| `input_region` | `{x, y, w, h}` in the input's pixels when the batch runs on a [collection's crop](/docs/user-guide/inputs-and-collections#crops), a region of the input, else `None`. |
 | `configs` | The list of configurations, then the tuning parameters. Your code decides what they mean: see [Configurations](/docs/specifying-configurations). |
 | `params` | The mappings of `configs`, merged: often all you need. |
 | `platform` | `linux` or `windows`, or what `qa --platform` sets, e.g. `hw-model`. |

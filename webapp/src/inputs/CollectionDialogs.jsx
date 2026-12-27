@@ -13,10 +13,10 @@ import { toaster } from "../toaster";
 import { match_query } from "../utils";
 import {
   normalize_name, name_problem, pretty_name, collection_path, collection_ref, fetchMemberIds, next_members, is_conflict,
-  collection_search_text, input_name, conflict_data,
+  collection_search_text, conflict_data, key_of_member,
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
-import { Thumbnail } from "./InputGrid";
+import { TileThumbnail } from "./InputGrid";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
@@ -53,7 +53,7 @@ const Strip = styled.div`
 export const InputsStrip = ({ project, inputs = [], count }) => {
   const shown = inputs.slice(0, 6);
   return <Strip aria-label={`${count} input${count === 1 ? '' : 's'}`}>
-    {shown.map(input => <span key={input.id} className="qa-strip-thumb" title={input.path}><Thumbnail project={project} input={input} alt={input_name(input)}/></span>)}
+    {shown.map((input, i) => <span key={`${input.member_key ?? input.id}-${i}`} className="qa-strip-thumb" title={input.path}><TileThumbnail project={project} input={input}/></span>)}
     <span className={Classes.TEXT_MUTED} style={{ marginLeft: 4 }}>
       <strong style={{ color: 'var(--qa-text, inherit)' }}>{count.toLocaleString()}</strong> input{count === 1 ? '' : 's'}
       {count > shown.length && shown.length > 0 && <>, {shown.length} shown</>}
@@ -282,8 +282,9 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs = [], no
     enabled: !!picked,
     staleTime: 60 * 1000,
   });
-  const already = members.data ? new Set(members.data) : null;
-  const new_count = already ? new Set(ids.filter(i => !already.has(i))).size : null;
+  // members: input ids, or {input, region} for crops (compared by key_of_member)
+  const already = members.data ? new Set(members.data.map(key_of_member)) : null;
+  const new_count = already ? new Set(ids.map(key_of_member).filter(key => !already.has(key))).size : null;
   const already_count = new_count === null ? null : count - new_count;
 
   const add = async event => {

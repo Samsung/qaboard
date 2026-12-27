@@ -25,14 +25,21 @@ import {
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
 import { usePagedInputs } from "./usePaged";
-import { InputGrid, missing_badge } from "./InputGrid";
+import { InputGrid, missing_badge, crop_badge } from "./InputGrid";
+import { item_key } from "./gridSelection";
 import { InputViewer } from "./InputViewer";
-import { Page } from "./InputsPage";
+import { Page, annotations_badge } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
 import { CodeBlock } from "../components/CodeBlock";
 import { CannotShow, ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref } from '../publicIds';
 import { Callout } from "../components/headings";
+
+// A member's badges: a region of its input (a crop), its annotations, its file missing
+const member_badges = input => {
+  const badges = [crop_badge(input), annotations_badge(input), missing_badge(input)].filter(Boolean);
+  return badges.length ? <>{badges.map((badge, i) => <span key={i} style={{ marginLeft: i ? 4 : 0 }}>{badge}</span>)}</> : null;
+};
 
 
 const Columns = styled.div`
@@ -480,7 +487,7 @@ const CollectionPage = () => {
                   onSelectionChange={setSelection}
                   onOpen={openViewer}
                   removed={removed}
-                  badge={missing_badge}
+                  badge={member_badges}
                 />}
         </>}
 
@@ -490,8 +497,8 @@ const CollectionPage = () => {
             {selected.length > 0 ? `${plural(selected.length, 'input')} selected` : 'Select inputs to remove them'}
             {removed.size > 0 && ` · ${removed.size.toLocaleString()} to remove`}
           </span>
-          {selected.length > 0 && !selected.every(i => removed.has(i.id)) && <Button intent={Intent.DANGER} icon="remove" text={`Remove ${selected.length}`} onClick={removeSelected}/>}
-          {selected.some(i => removed.has(i.id)) && <Button icon="undo" text="Keep them" onClick={restoreSelected}/>}
+          {selected.length > 0 && !selected.every(i => removed.has(item_key(i))) && <Button intent={Intent.DANGER} icon="remove" text={`Remove ${selected.length}`} onClick={removeSelected}/>}
+          {selected.some(i => removed.has(item_key(i))) && <Button icon="undo" text="Keep them" onClick={restoreSelected}/>}
           <AnchorButton icon="add" text="Add inputs" href={inputs_path(project, { add_to: ref(collection) })} onClick={event => { event.preventDefault(); history.push(inputs_path(project, { add_to: ref(collection) })); }} title="Pick inputs on the Inputs page: they're added as a new version"/>
           <span style={{ flex: 1 }}/>
           <TextArea

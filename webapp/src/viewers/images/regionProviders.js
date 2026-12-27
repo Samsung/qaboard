@@ -39,6 +39,7 @@ import { colorAt } from '../../image-viewer/colormaps';
 import { run_view } from '../runView';
 import { LABEL_COLORS, colorIndex } from '../media/media';
 import { resetAfterEachTest } from '../../testState';
+import { inputs_path } from '../../inputs/api';
 
 
 // The presets of the input (in its metadata), and of the configurations: `roi`, or `view.images.roi` (../runView.js)
@@ -138,6 +139,81 @@ const autoRegions = (diff_type, label, description) => ({
   },
 });
 
+// QA-Board's own annotations of the run's input (docs/rfcs/input-facts.md): the sets seen from the project, read-only
+// here (they're drawn and edited in the Inputs viewer: each region links there). On the run's input and its outputs:
+// they're in the input's pixels, scaled to the images shown. Runs say their input's public id (`test_input_public_id`).
+// Only offered when the project has sets the user sees (`has_fact_sets` in the context, QaboardImageViewer.jsx): else
+// every viewer of every run would ask for nothing.
+export const QABOARD_ANNOTATIONS = 'qaboard';
+const qaboard_annotations = {
+  id: 'annotations-qaboard',
+  source: QABOARD_ANNOTATIONS,
+  label: 'QA-Board annotations',
+  group_noun: 'set',
+  description: "The annotations of the run's input in QA-Board's sets. Draw and edit them in the Inputs page's viewer",
+  section: 'Annotations',
+  noun: 'annotations',
+  auto: true,
+  overview: true,
+  staleTime: 60 * 1000,
+  empty: 'No QA-Board annotations of this input',
+  // older servers don't say the input's public id, and projects without sets have none
+  available: ({ output_new, has_fact_sets }) => !!has_fact_sets && !output_new.deleted && !!output_new.test_input_public_id,
+  key: ({ output_new, project }) => [output_new.test_input_public_id, project ?? null],
+  find: async ({ output_new, project }, { signal }) => {
+    const input_id = output_new.test_input_public_id;
+    try {
+      const { data } = await http.get(`/api/v1/inputs/${input_id}/facts`, { params: { project: project ?? undefined }, signal });
+      return qaboardAnnotationsToRegions(data, { project, input_id });
+    } catch (error) {
+      // a server without facts, or the input isn't seen from this project: none
+      if (error?.response?.status === 404) return { groups: [], regions: [] };
+      throw error;
+    }
+  },
+};
+
+// {facts, sets} (GET /inputs/<id>/facts) as {groups, regions}: the sets with boxes on the input, shown unless users hid
+// them (in the Inputs viewer too), each region linking to the input in the Inputs page.
+// Boxes are in the input's pixels: their own size, else the input's (`image_width`, `image_height` of the answer).
+// Without either they aren't drawn: the image shown may be any size. A box's labels: its key, then its value's.
+export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width, image_height } = {}, { project, input_id } = {}) => {
+  const boxes = facts.filter(f => f?.region)
+    .map(f => ({ ...f, ...f.region, group: f.set_id, labels: [f.key, ...(f.value?.labels ?? [])].filter(Boolean), note: f.value?.note }))
+    .filter(a => (a.image_width && a.image_height) || (image_width && image_height));
+  const counts = {};
+  for (const a of boxes) counts[a.group] = (counts[a.group] ?? 0) + 1;
+  const annotated = sets.filter(set => counts[set.id] > 0);
+  const colors = groupColors(annotated);
+  const href = project && input_id !== undefined && input_id !== null ? inputs_path(project, { input: input_id }) : undefined;
+  const by_id = Object.fromEntries(annotated.map(set => [set.id, set]));
+  return {
+    groups: annotated.map(set => ({
+      id: set.id,
+      label: set.name,
+      detail: set.shared === false ? 'personal' : set.inherited ? set.project : undefined,
+      count: counts[set.id],
+      color: colors[set.id],
+      shown: true,
+      url: href,
+    })),
+    regions: boxes.filter(a => by_id[a.group]).map(a => ({
+      id: a.id,
+      group: a.group,
+      x: a.x, y: a.y, w: a.w, h: a.h,
+      imageWidth: a.image_width ?? image_width,
+      imageHeight: a.image_height ?? image_height,
+      label: a.labels.join(', ') || by_id[a.group].name,
+      tags: a.labels.length ? a.labels : undefined,
+      fields: a.note ? { note: a.note } : undefined,
+      color: colors[a.group],
+      detail: by_id[a.group].name,
+      href,
+      hrefLabel: href ? 'Edit in Inputs' : undefined,
+    })),
+  };
+};
+
 const providers = [
   logged,
   logged_ref,
@@ -145,6 +221,7 @@ const providers = [
   autoRegions('yiq', 'Where they differ: perceptual', 'The server compares the full images by perceived color difference (YIQ, like the viewer\'s), pixel by pixel, and finds where they differ most'),
   autoRegions('ssim', 'Where they differ: structure (SSIM)', 'The server compares the full images by structural similarity (SSIM), about 1000 pixels wide, and finds where they differ most'),
   autoRegions('ciede2000', 'Where they differ: ΔE 2000', 'The server compares the full images by CIEDE2000 color difference, about 1000 pixels wide, and finds where they differ most'),
+  qaboard_annotations,
 ];
 
 
@@ -220,8 +297,8 @@ export const annotationsToRegions = ({ groups = [], annotations = [] }, source_l
   };
 };
 
-// The groups users see: what they picked, else theirs
-export const isGroupShown = (group, choices) => choices?.[group.id] ?? !!group.mine;
+// The groups users see: what they picked, else those shown by default (QA-Board's), else theirs
+export const isGroupShown = (group, choices) => choices?.[group.id] ?? group.shown ?? !!group.mine;
 
 export const registerRegionProvider = provider => {
   const index = providers.findIndex(p => p.id === provider.id);

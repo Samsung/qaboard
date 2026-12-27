@@ -114,7 +114,7 @@ def test_site_decoders_come_first(tmp_path, monkeypatch):
   Image.new('RGB', (10, 10), (255, 0, 0)).save(tmp_path / 'a.png')
   (tmp_path / 'a.raw').write_bytes(b'\x01' * 100)
   calls = []
-  def failing(path, size):
+  def failing(path, size, *rest, **kwargs):
     calls.append('failing')
     raise RuntimeError("can't")
   def raw_only(path, size):
@@ -176,7 +176,7 @@ def test_only_small_thumbnails_are_cached(tmp_path, monkeypatch):
   """Without the disk cache: the grid's sizes go in the hybrid cache (Redis), the viewer's bigger ones are made each time"""
   thumbnails.disk_cache.cache_clear()
   made = []
-  monkeypatch.setattr(thumbnails, 'make_thumbnail', lambda path, size: made.append(size) or b'jpeg')
+  monkeypatch.setattr(thumbnails, 'make_thumbnail', lambda path, size, *rest, **kwargs: made.append(size) or b'jpeg')
   cached = []
   monkeypatch.setattr(thumbnails, 'cached_thumbnail', lambda path, mtime_ns, size: cached.append(size) or b'cached')
   assert thumbnails.thumbnail_of('/a.png', 1, 256) == b'cached'
@@ -197,7 +197,7 @@ def disk(tmp_path, monkeypatch):
 
 def test_thumbnails_are_kept_on_disk(disk, monkeypatch):
   made = []
-  monkeypatch.setattr(thumbnails, 'make_thumbnail', lambda path, size: made.append((path, size)) or (None if path.endswith('.raw') else b'jpeg'))
+  monkeypatch.setattr(thumbnails, 'make_thumbnail', lambda path, size, *rest, **kwargs: made.append((path, size)) or (None if path.endswith('.raw') else b'jpeg'))
   monkeypatch.setattr(thumbnails, 'site_decoders', lambda: ())
   assert disk is not None and thumbnails.is_cached(1024)
   for _ in range(3):
@@ -220,7 +220,7 @@ def test_decoder_failures_are_remembered_a_few_minutes(disk, monkeypatch):
   import os, time
   monkeypatch.setattr(thumbnails, 'site_decoders', lambda: ())
   made = []
-  def failing(path, size):
+  def failing(path, size, *rest, **kwargs):
     made.append(size)
     raise thumbnails.DecodeFailed('raw', 'out of memory')
   monkeypatch.setattr(thumbnails, 'make_thumbnail', failing)
@@ -232,7 +232,7 @@ def test_decoder_failures_are_remembered_a_few_minutes(disk, monkeypatch):
   file = disk.key('/a.raw', 1, 256)
   old = time.time() - disk.FAILED_TTL_S - 1
   os.utime(file, (old, old))
-  monkeypatch.setattr(thumbnails, 'make_thumbnail', lambda path, size: b'jpeg')
+  monkeypatch.setattr(thumbnails, 'make_thumbnail', lambda path, size, *rest, **kwargs: b'jpeg')
   assert thumbnails.thumbnail_of('/a.raw', 1, 256) == b'jpeg'
   assert disk.get(file) == (True, b'jpeg')
 
@@ -299,7 +299,7 @@ def test_concurrent_decodes_are_capped(tmp_path, monkeypatch):
   Image.new('RGB', (10, 10)).save(tmp_path / 'a.png')
   monkeypatch.setattr(thumbnails, 'decodes', threading.BoundedSemaphore(2))
   started, release = threading.Barrier(3), threading.Event()
-  def slow(path, size):
+  def slow(path, size, *rest, **kwargs):
     started.wait()
     release.wait(5)
     return None
@@ -315,7 +315,7 @@ def test_concurrent_decodes_are_capped(tmp_path, monkeypatch):
   for thread in threads:
     thread.join(5)
   # the slots are free again
-  monkeypatch.setattr(thumbnails, 'decode_thumbnail', lambda path, size: b'ok')
+  monkeypatch.setattr(thumbnails, 'decode_thumbnail', lambda path, size, *rest, **kwargs: b'ok')
   assert thumbnails.make_thumbnail(str(tmp_path / 'a.png'), 64, wait_s=0.05) == b'ok'
 
 

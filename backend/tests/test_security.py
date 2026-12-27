@@ -1756,7 +1756,7 @@ PROJECT_CHECKS = {
   "read_request",
   # exports made later, and those agents write (api/export_agents.py): read_request again, as who asked (export_jobs.plan_again)
   "plan_again",
-  "get_milestone", "get_collection", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
+  "get_milestone", "get_collection", "get_fact_set", "get_fact", "editable_fact", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
 }
 UNCHECKED_PROJECT_ROUTES = {
   # the first admin of a new server saves the recommended projects.* settings: no project yet, the setup token checks

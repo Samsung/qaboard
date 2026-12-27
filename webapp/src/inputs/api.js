@@ -12,10 +12,11 @@ import { ref, is_ref } from '../publicIds';
 // -- Inputs
 
 // What the Inputs page asks for, from its URL: ?q=&folder=&database=&meta=&live=0&missing=show|only&unreachable=show|only&origin=runs&sort=path
+// and by annotations, facts about inputs in sets (docs/rfcs/input-facts.md): &fact_set=<id>&label=<label>&has_facts=1
 // `folder`: a folder of the inputs' full paths (/data/night), `meta`: filters on their metadata (JSON in the URL), each
 // key {key: [values]} (any of them, compared as text), {key: {not: [values]}} (none of them: the inputs without the key
 // stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
-export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run' };
+export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', fact_set: '', label: '', has_facts: false };
 // where inputs come from: 'runs', those made from runs (exported files saved as a collection), or '' for all
 export const origin_filters = ['', 'runs'];
 // what to do with the inputs whose file the server found missing (Input.file_missing_since): hide them, show them, only them
@@ -125,13 +126,17 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
   unreachable: shared_paths && unreachable_filters.includes(query.unreachable) ? query.unreachable : inputs_defaults_of({ shared_paths }).unreachable,
   origin: origin_filters.includes(query.origin) ? query.origin : inputs_defaults.origin,
   sort: is_sort(query.sort) ? query.sort : inputs_defaults.sort,
+  // a set's integer or public id
+  fact_set: /^(\d+|[a-z2-7]{16})$/.test(text(query.fact_set)) ? text(query.fact_set) : '',
+  label: text(query.label),
+  has_facts: query.has_facts === '1' || query.has_facts === 'true',
 });
 
 // Pages of inputs: the grid loads them as users scroll
 export const inputs_page_size = 200;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
-export const inputs_params = (project, { q, folder, database, meta, live, missing, unreachable, origin, sort } = {}) => ({
+export const inputs_params = (project, { q, folder, database, meta, live, missing, unreachable, origin, sort, fact_set, label, has_facts } = {}) => ({
   project,
   q: q?.trim() || undefined,
   folder: folder || undefined,
@@ -143,6 +148,9 @@ export const inputs_params = (project, { q, folder, database, meta, live, missin
   unreachable: unreachable === 'show' ? undefined : unreachable || 'hide',
   origin: origin || undefined,
   sort: sort || inputs_defaults.sort,
+  fact_set: fact_set || undefined,
+  label: label || undefined,
+  has_facts: has_facts ? 1 : undefined,
 });
 
 // "Check files": whether the files of the inputs that match the filters are still there, a chunk per request (POST
@@ -165,7 +173,7 @@ export const add_checks = (total, chunk) => {
   };
 };
 
-// {inputs: [Input]}, by pages, without what the server counts (facets=0: total, folders and metadata are null): counting
+// {inputs: [Input]}, by pages (each Input has `facts`: how many annotations it has in the sets shown), without what the server counts (facets=0: total, folders and metadata are null): counting
 // reads every matching input's metadata, seconds for 60k inputs, when a page takes 0.1 s. The page shows the inputs at
 // once and asks for the counts apart (facetsQuery).
 // Other servers' pages may have a total on pages[0]:
@@ -259,11 +267,15 @@ export const fetchMatchingIds = async (project, filters, { signal } = {}) => {
 export const filters_key = filters => JSON.stringify({ ...inputs_params('', filters), project: undefined, sort: undefined });
 
 // The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow', 'hiding inputs whose runs were deleted']
-export const describe_filters = ({ q, folder, database, meta, live, missing, unreachable, origin } = {}) => [
+// `fact_set_name`: the name of the set filtered by, when known
+export const describe_filters = ({ q, folder, database, meta, live, missing, unreachable, origin, fact_set, fact_set_name, label, has_facts } = {}) => [
   q?.trim() && `search "${q.trim()}"`,
   folder && `folder ${folder}`,
   database && `database ${database}`,
   ...Object.entries(clean_meta(meta)).map(([key, filter]) => describe_meta(key, filter)),
+  fact_set && `annotations of ${fact_set_name || `set ${fact_set}`}`,
+  label && `label "${label}"`,
+  has_facts && !fact_set && !label && 'with annotations',
   live !== false && 'hiding inputs whose runs were deleted',
   missing === 'only' && 'only inputs whose file is missing',
   unreachable === 'only' && 'only inputs not on the server',
@@ -450,7 +462,18 @@ export const collectionQuery = (id, version, project) => queryOptions({
 export const collection_keys = collection => [String(collection?.id ?? ''), collection?.public_id].filter(Boolean);
 
 // The inputs of a version, in their order. The server answers {inputs, total}, or a list
-const as_members = data => Array.isArray(data) ? { inputs: data, total: data.length } : { ...data, inputs: data?.inputs ?? [], total: data?.total ?? data?.inputs?.length ?? 0 };
+// -- Members of a collection's version: an input, or a region of it (a crop: `region`, {x, y, w, h} in the input's
+// pixels). The same input with two regions is two members: the grid and the editing key them by `member_key`.
+const region_text = region => ['x', 'y', 'w', 'h'].map(k => region?.[k]).join(',');
+export const member_key = input => input?.region ? `${input.id}@${region_text(input.region)}` : input?.id;
+// what POST /collections and /versions take for it: its id, or {input, region}
+export const member_of = input => input?.region ? { input: input.id, region: input.region } : input.id;
+export const key_of_member = member => typeof member === 'object' && member !== null ? `${member.input}@${region_text(member.region)}` : member;
+const keyed = input => input?.region ? { ...input, member_key: member_key(input) } : input;
+const as_members = data => {
+  const answer = Array.isArray(data) ? { inputs: data, total: data.length } : { ...data, inputs: data?.inputs ?? [], total: data?.total ?? data?.inputs?.length ?? 0 };
+  return { ...answer, inputs: answer.inputs.map(keyed) };
+};
 export const collectionInputsQuery = (id, version, { q, project } = {}) => infiniteQueryOptions({
   queryKey: ['collection-inputs', String(id), version ? Number(version) : 'latest', { q: q?.trim() || undefined, project: project || undefined }],
   queryFn: async ({ pageParam, signal }) => as_members((await http.get(`/api/v1/collections/${id}/inputs`, {
@@ -466,11 +489,12 @@ export const collectionInputsQuery = (id, version, { q, project } = {}) => infin
 });
 
 // Every input id of a version, in order: to save the next version with all of them
+// Every member of a version, as POST /versions takes them back (member_of): input ids, and {input, region} for crops
 export const fetchMemberIds = async (id, version, { page = 5000, project } = {}) => {
   const ids = [];
   for (let offset = 0; ; offset += page) {
     const { inputs, total } = as_members((await http.get(`/api/v1/collections/${id}/inputs`, { params: { version: version || undefined, project: project || undefined, limit: page, offset } })).data);
-    ids.push(...inputs.map(i => i.id));
+    ids.push(...inputs.map(member_of));
     if (inputs.length === 0 || ids.length >= total) return ids;
   }
 };
@@ -494,11 +518,12 @@ export const setPin = async (id, group, pinned) => {
 };
 
 // The next version's inputs: the version's, without `removed`, then `added` (once each, in order)
+// `ids`: members (ids, or {input, region}); `removed`: member keys (member_key); `added`: members
 export const next_members = (ids, { removed = [], added = [] } = {}) => {
   const removing = new Set(removed);
-  const kept = ids.filter(id => !removing.has(id));
-  const seen = new Set(kept);
-  return [...kept, ...added.filter(id => !seen.has(id) && seen.add(id))];
+  const kept = ids.filter(member => !removing.has(key_of_member(member)));
+  const seen = new Set(kept.map(key_of_member));
+  return [...kept, ...added.filter(member => !seen.has(key_of_member(member)) && seen.add(key_of_member(member)))];
 };
 
 export const is_conflict = error => error?.response?.status === 409;

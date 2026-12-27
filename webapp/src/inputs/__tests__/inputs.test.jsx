@@ -117,7 +117,7 @@ describe('the API', () => {
   });
 
   test('unknown sorts and folders are normalized from the URL', () => {
-    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run' });
+    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', fact_set: '', label: '', has_facts: false });
     expect(inputs_filters_from_query({ meta: '{"iso": [800, true], "x": [], "w": "rain"}' }).meta).toEqual({ iso: ['800', 'true'], w: ['rain'] });
   });
 

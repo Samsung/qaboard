@@ -1,7 +1,7 @@
 """
 The SQL of inputs and collections (backend/input_catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
 (postgresql://user:password@host/db). It works in temporary tables, in a transaction that is rolled back: nothing is
-written. The tables are those of the migration b8d0f2a4c6e1, and the columns of the others that the SQL reads.
+written. The tables are those of the migrations b8d0f2a4c6e1 and a6c8e0f2b4d6, and the columns of the others that the SQL reads.
 """
 import os
 import re
@@ -44,7 +44,7 @@ def db(request, monkeypatch):
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
-        file_missing_since timestamp
+        file_missing_since timestamp, image_width integer, image_height integer
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
@@ -103,6 +103,34 @@ def db(request, monkeypatch):
         test_input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE, key_id integer NOT NULL,
         value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
       ) ON COMMIT DROP;
+
+      -- the migration a6c8e0f2b4d6 (docs/rfcs/input-facts.md)
+      CREATE TEMPORARY TABLE fact_sets (
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text NOT NULL REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
+        kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '',
+        created_by integer REFERENCES users (id) ON DELETE SET NULL,
+        created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
+        CONSTRAINT uq_fact_sets_project_id_name UNIQUE (project_id, name),
+        CONSTRAINT ck_fact_sets_kind CHECK (kind IN ('base', 'project', 'personal') AND (kind = 'personal') = (NOT shared))
+      ) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE facts (
+        id bigserial PRIMARY KEY, public_id varchar(32) UNIQUE, set_id integer NOT NULL REFERENCES fact_sets (id) ON DELETE CASCADE,
+        input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,
+        region jsonb, key text NOT NULL DEFAULT '', value jsonb, method text NOT NULL DEFAULT 'manual',
+        output_id integer REFERENCES outputs (id) ON DELETE SET NULL,
+        created_by integer REFERENCES users (id) ON DELETE SET NULL, created_at timestamp NOT NULL,
+        updated_by integer REFERENCES users (id) ON DELETE SET NULL, updated_at timestamp NOT NULL,
+        deleted_at timestamp, version integer NOT NULL DEFAULT 1
+      ) ON COMMIT DROP;
+      CREATE INDEX ON facts (input_id) WHERE deleted_at IS NULL;
+      CREATE INDEX ON facts (set_id, input_id);
+      CREATE INDEX ON facts (set_id, key);
+      CREATE TEMPORARY TABLE fact_changes (
+        id bigserial PRIMARY KEY, fact_id bigint NOT NULL REFERENCES facts (id) ON DELETE CASCADE,
+        version integer NOT NULL, action text NOT NULL, changed_by integer REFERENCES users (id) ON DELETE SET NULL,
+        changed_at timestamp NOT NULL, before jsonb, after jsonb NOT NULL
+      ) ON COMMIT DROP;
+      CREATE INDEX ON fact_changes (fact_id, version);
     """)
     # the triggers that fill input_metadata (backend/metadata_sync.py), on the temporary test_inputs
     cursor.execute(sync_sql('pg_temp.'))

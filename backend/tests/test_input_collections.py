@@ -191,7 +191,7 @@ class TestAnswers:
       'id': 7, 'public_id': None, 'database': '/data', 'path': 'night/street a.png', 'name': 'street a.png', 'folder': 'night', 'data': {},
       'full_path': '/data/night/street a.png',
       'runs': 3, 'first_run_at': "2026-11-20T10:30:00Z", 'last_run_at': "2026-11-20T10:30:00Z",
-      'file_missing_since': None, 'thumbnail_url': "/api/v1/inputs/7/thumbnail?project=group%2Frepo", 'url': "/s/data/night/street%20a.png",
+      'file_missing_since': None, 'thumbnail_url': "/api/v1/inputs/7/thumbnail?project=group%2Frepo", 'url': "/s/data/night/street%20a.png", 'image_width': None, 'image_height': None,
     }
     flat = serialize_input({'id': 1, 'database': 'rel', 'path': 'a.png', 'data': {'metadata': {'x': 1}}, 'position': 0}, 'a')
     assert (flat['name'], flat['folder'], flat['runs'], flat['url'], flat['position'], flat['data']) == ('a.png', '', 0, None, 0, {'metadata': {'x': 1}})

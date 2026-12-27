@@ -1,0 +1,88 @@
+---
+id: annotations
+title: Annotations
+sidebar_label: Annotations
+description: "Draw and label boxes on your inputs, in sets you keep for yourself or share with your project, find inputs by their annotations, and save their regions as crops in collections."
+---
+Mark regions of your inputs, like the defects you see or the patches you want to train on: draw boxes on an input,
+label them, add a note, and keep them in a set, like `review/flare`, for yourself or shared with your project. Then
+find the inputs that have them, see them on your runs' images, and run batches on just those regions.
+
+You'll do four things:
+
+1. [Draw boxes](#draw): open an input on the **Inputs** page, pick a set, press <kbd>R</kbd> and drag.
+2. [Label and edit them](#edit): select one to move, resize, label or delete it.
+3. [Find inputs by their annotations](#find): filter the Inputs page by set and label.
+4. [Save regions as crops in a collection](#crops): pick boxes, then **Save as collection**.
+
+QA-Board keeps boxes, labels and notes: what a review needs. For polygons, masks or labeling queues, use a
+labeling tool next to it.
+
+## Draw boxes {/* #draw */}
+1. On the [Inputs page](/docs/user-guide/inputs-and-collections), open an input: double-click it, or press
+   <kbd>Enter</kbd>.
+2. In the **Annotations** panel, choose the set they go in with **Draw into**. The first time, pick **New set…**.
+3. Press <kbd>R</kbd> (or click **Draw**) and drag on the image. Drawing stops after one box: press <kbd>R</kbd>
+   again for the next.
+
+Boxes are saved as you draw them, in the input's own pixels. **Add rectangle** puts one in the middle of the image,
+to place by typing its coordinates instead of dragging.
+
+### Sets {/* #sets */}
+Every box is in a set, named like a path: `review/flare`, `labels/pedestrians`. A set belongs to your project, and
+its subprojects see it. Like collections, a new set is **personal**: only you see it and draw into it. When it's
+ready for others, share it: tick **Shared with** *your project* when you create it, or later from the gear next to its
+name. Everyone who sees the project then sees its boxes, and its developers add and change them. Only who created a set
+shares it, or makes it personal again; sharing needs the developer role.
+
+Sets you can't change show without handles. The gear also renames a set, describes it, or archives it: archived sets
+leave the pickers, their boxes stay. The project's developers write in its shared sets from its subprojects too.
+
+## Label and edit them {/* #edit */}
+Click a box, or its row in the panel, to select it. Then:
+
+- Drag it to move it, or drag a handle to resize it. Arrows move it by a pixel, with <kbd>Shift</kbd> by ten.
+- Type its exact **Rectangle**: `x`, `y`, width and height, in the input's pixels.
+- Add **Labels**: suggestions come from the labels already used in the set. The first one is the box's main label.
+- Write a **Note**, e.g. *banding in the sky*, for anything else to remember.
+- **Delete** it (<kbd>Del</kbd>), and **Undo** from the message if it was a mistake.
+
+<kbd>Esc</kbd> unselects. **History** lists every change to a box: who made it, when, and what it was before.
+If someone changed the same box meanwhile, you see their version, and which of your changes wasn't saved.
+
+## Find inputs by their annotations {/* #find */}
+On the Inputs page, the **Annotations** filters list the sets with how many inputs have boxes in each, and their
+labels. **With annotations** keeps the inputs that have any. Thumbnails show how many annotations an input has.
+The page's link keeps these filters.
+
+## Save regions as crops in a collection {/* #crops */}
+A collection can list regions of inputs, not just whole inputs: the defects to check, or the patches to train on.
+1. In the **Annotations** panel, tick the boxes you want.
+2. Click **Save as collection**, or **Add to collection…** to add them to one you have.
+
+Each box becomes a member of the collection: its input and the region, `x`, `y`, `w`, `h` in the input's pixels,
+copied when you save it: moving the box later doesn't change the collection's versions. Two boxes of the same input
+are two members. The collection's page shows each region cropped, and batches on the
+collection give each run its region: see [crops in collections](/docs/user-guide/inputs-and-collections#crops).
+
+## On your runs' images {/* #in-runs */}
+When your project has sets you see, a run's image viewer lists **QA-Board annotations** in its regions menu, on the
+run's input and on its outputs: a box shows at the same place on images of another size. They're read-only there: edit them from the Inputs page.
+
+<details>
+<summary>Annotations from other apps</summary>
+
+If your administrators connected other annotation apps ([annotations](/docs/backend-admin/annotations)), their groups
+show in the same panel, below QA-Board's sets, read-only. Copying them into a QA-Board set comes later.
+</details>
+
+<details>
+<summary>Raw inputs, and images the browser can't open</summary>
+
+The viewer shows the server's preview of inputs browsers can't decode, like raw sensor files: at most 1024 pixels wide.
+Boxes are always saved in the input's own pixels, as the image is shown (rotated by its EXIF orientation): the
+panel says which, e.g. *In the input's pixels, 4000×3000: shown on its 1024×768 preview, scaled*.
+QA-Board learns an input's size when the server makes its preview. Until it knows it, you can't draw on the preview,
+and the panel says why. If it stays unknown for a raw format, ask your administrators: their
+[thumbnail decoder](/docs/backend-admin/thumbnails) must say the image's size.
+</details>

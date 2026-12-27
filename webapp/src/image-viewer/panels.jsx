@@ -885,10 +885,16 @@ export const SHORTCUTS = [
   ['o', 'Show / hide the outlines of the regions on the images'],
   ['f', 'Full screen, Esc or f again to leave'],
 ];
+// Only where regions can be edited (editableRegions, onRegionCreate)
+export const EDITING_SHORTCUTS = [
+  ['r', 'Draw a rectangle: drag on the image. Esc stops'],
+  ['← ↑ → ↓', 'With an editable region selected (click it): move it by a pixel, Shift+arrows by 10. Delete deletes it, Esc unselects it'],
+];
 
-export const Shortcuts = () => <table className="qiv-shortcuts">
+// `editing`: whether regions can be edited (drawn, moved): their shortcuts are listed only then
+export const Shortcuts = ({ editing = false, drawing = editing } = {}) => <table className="qiv-shortcuts">
   <tbody>
-    {SHORTCUTS.map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>)}
+    {[...SHORTCUTS, ...(editing ? EDITING_SHORTCUTS.filter(([keys]) => drawing || keys !== 'r') : [])].map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>)}
   </tbody>
 </table>;
 

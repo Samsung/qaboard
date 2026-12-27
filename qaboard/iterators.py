@@ -23,7 +23,7 @@ import click
 from .conventions import pretty_hash, get_settings, location_from_spec
 from .utils import input_metadata, entrypoint_module
 from .compat import cased_path
-from .run import RunContext
+from .run import RunContext, INPUT_REGION
 
 
 # Keys of batch files that are settings for their batches, not batches
@@ -374,6 +374,9 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
       continue
     found += 1
     context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
+    if region := region_of(input_):
+      # a member about a region of its input (a crop): the run's (RunContext.input_region), another run than the input's
+      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region})
     if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
       metadata = input_metadata(context, qatools_config)
       if only and not match(metadata, only): continue
@@ -383,6 +386,17 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     click.secho(f'WARNING: The collection "{entry.ref}" (version {collection.version}) has no inputs.', fg='yellow', err=True)
   elif not found and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
+
+
+def region_of(collection_input) -> dict | None:
+  """A collection member's region, {x, y, w, h} (the input's pixels), as runs get it; None for a whole input"""
+  region = getattr(collection_input, 'region', None)
+  if not isinstance(region, dict):
+    return None
+  try:
+    return {k: int(region[k]) for k in ('x', 'y', 'w', 'h')}
+  except (KeyError, TypeError, ValueError):
+    return None
 
 
 def _iter_inputs(path, database, inputs_settings, qatools_config, only=None, exclude=None, run_context=None):

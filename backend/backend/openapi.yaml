@@ -56,6 +56,10 @@ tags:
     description: The inputs runs used, their thumbnails and files.
   - name: Collections
     description: Named, versioned lists of inputs, for batches (`collections:` in batch files).
+  - name: Facts
+    description: >-
+      Facts about inputs, in sets (`review/flare`, personal until shared): for now boxes drawn on inputs, with labels
+      and a note, and the history of their changes. The web app calls them annotations.
   - name: Exports
     description: >-
       Runs' files gathered and named to compare them side by side, as the commit page's **Export** does: downloaded as
@@ -1567,6 +1571,9 @@ paths:
         - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
         - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above).", schema: {type: string, enum: [id]}}
+        - {name: fact_set, in: query, description: "Only the inputs with facts (boxes) in this set (integer or public id; one you see from the project, archived or not).", schema: {type: string}}
+        - {name: label, in: query, description: "Only the inputs with facts that have this label, as their key or in their value's labels (in `fact_set`, else in the sets you see).", schema: {type: string, maxLength: 100}}
+        - {name: has_facts, in: query, description: "`1`: only the inputs with facts (in `fact_set`, else in the sets you see).", schema: {type: string, enum: ["0", "1"], default: "0"}}
         - $ref: "#/components/parameters/pageLimit"
         - $ref: "#/components/parameters/offset"
       responses:
@@ -1603,6 +1610,18 @@ paths:
                         folder: {type: string, description: "The folder's full path, e.g. `/data/night/street`: send it as `folder`."}
                         name: {type: string, description: "Its last part, e.g. `street`."}
                         count: {type: integer}
+                  fact_sets:
+                    type: [array, "null"]
+                    description: >-
+                      With the metadata (`facets=metadata`): the sets you see from the project, with how many inputs
+                      that match the other filters have facts in each (the label filter applies, not the set's), by
+                      name. Only sets with some.
+                    items: {type: object, properties: {id: {type: integer}, public_id: {type: [string, "null"]}, name: {type: string}, count: {type: integer}}}
+                  labels:
+                    type: [array, "null"]
+                    description: >-
+                      With the metadata: the labels of their facts (in `fact_set`, else in the sets you see), with how many matching inputs have each, the most frequent first (at most 200).
+                    items: {type: object, properties: {label: {type: string}, count: {type: integer}}}
                   limit: {type: integer}
                   offset: {type: integer}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -1876,6 +1895,301 @@ paths:
                     properties:
                       thumbnail_url: {type: string}
 
+  /inputs/{input_id}/facts:
+    get:
+      tags: [Facts]
+      operationId: listInputFacts
+      summary: List an input's facts (boxes)
+      description: >-
+        The input's facts (not deleted) in the sets you see from the project: its and its ancestors' shared sets, and
+        your personal ones. Only for inputs that runs of the project (or of its subprojects you read) used, or in its
+        collections. A run's input is its `test_input_public_id`: ask with the run's project. Without any set, the
+        answer is empty and the server doesn't read the input's file for its size.
+      parameters:
+        - $ref: "#/components/parameters/inputId"
+        - $ref: "#/components/parameters/project"
+        - {name: sets, in: query, description: "Only the facts of these sets (integer or public ids), e.g. `1,2`.", schema: {type: string}}
+      responses:
+        "200":
+          description: >-
+            Its facts, the sets seen from the project (not archived, and archived ones that have facts on it) with
+            `count`, their facts on this input, and the input's size when the server knows it: boxes are in its pixels.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  facts: {type: array, items: {$ref: "#/components/schemas/Fact"}}
+                  sets: {type: array, items: {$ref: "#/components/schemas/FactSet"}}
+                  image_width: {type: [integer, "null"], description: "The input's width as shown (EXIF orientation applied), when known."}
+                  image_height: {type: [integer, "null"]}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      tags: [Facts]
+      operationId: createFact
+      summary: Add a box to an input
+      description: >-
+        A box: a `region` in the input's pixels, as the image is shown (EXIF orientation applied): integers, `w` and
+        `h` above 0, inside the image. When the server knows the input's size (`image_width` of `Input`), a region sent
+        with another size is refused (`image_size_mismatch`: send the input's pixels, not a preview's), and one sent
+        without a size gets the input's. Its labels: the main one in `key` (`""` for a box without labels), the others
+        and a note in `value`. You write in personal sets you created, and in shared sets with the developer role on
+        their project. At most 10,000 boxes per input and set (`413`). `409` (`archived_set`) in an archived set.
+      parameters:
+        - $ref: "#/components/parameters/inputId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [set, region]
+              properties:
+                set: {description: "The set's integer or public id.", oneOf: [{type: integer}, {type: string}]}
+                project: {type: string, description: "The project you look from, a subproject of the set's (default: the set's own)."}
+                region: {$ref: "#/components/schemas/FactRegion"}
+                key: {$ref: "#/components/schemas/FactKey"}
+                value: {$ref: "#/components/schemas/FactValue"}
+                method: {type: string, default: manual, description: "`manual`, `script`, `import` or `model:<name>`."}
+      responses:
+        "201":
+          description: The fact.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Fact"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: "The set is archived (`archived_set`)."}
+        "413": {description: "Too many boxes on this input in this set (`too_many_facts`), or a note too long (`too_long`)."}
+
+  /fact-sets:
+    get:
+      tags: [Facts]
+      operationId: listFactSets
+      summary: List the sets a project sees
+      description: >-
+        The shared sets of the project and of its ancestors, and your personal ones, by name. Archived ones only with
+        `archived=1`. Without counts: an input's are in `GET /inputs/{input_id}/facts`.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - {name: archived, in: query, description: "`1`: also the archived sets.", schema: {type: string, enum: ["0", "1"], default: "0"}}
+      responses:
+        "200":
+          description: The sets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sets: {type: array, items: {$ref: "#/components/schemas/FactSet"}}
+                  can_create: {type: boolean, description: "You can create sets: personal ones, and shared ones if `can_share`."}
+                  can_share: {type: boolean, description: You can share sets with the project (the developer role).}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [Facts]
+      operationId: createFactSet
+      summary: Create a set
+      description: >-
+        Names like collections' (`review/flare`), unique in the project, personal sets included. Personal by default:
+        only you see it and write in it, and anyone who reads the project makes them. `shared: true` shares it with the
+        project (the developer role). `409` (`name_taken`) if the project has a set with this name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, name]
+              properties:
+                project: {type: string}
+                name: {type: string, maxLength: 200}
+                description: {type: string, maxLength: 20000}
+                shared: {type: boolean, default: false}
+      responses:
+        "201":
+          description: The set.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FactSet"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/NameTaken"}
+
+  /fact-sets/{set_id}:
+    patch:
+      tags: [Facts]
+      operationId: editFactSet
+      summary: Rename, describe, share or archive a set
+      description: >-
+        Who writes in it renames, describes and archives it (personal sets: their creator; shared ones: the project's
+        developers). Its creator shares it (the developer role) or makes it personal again (`not_the_owner` for the
+        others). Archived sets are hidden from lists and pickers; their facts stay readable. `POST` does the same, for
+        proxies that drop the body of `PATCH`.
+      parameters:
+        - $ref: "#/components/parameters/factSetId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, maxLength: 200}
+                description: {type: string, maxLength: 20000}
+                shared: {type: boolean}
+                archived: {type: boolean}
+                project: {type: string, description: "The project you look from (by default the set's)."}
+      responses:
+        "200":
+          description: The set.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FactSet"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/NameTaken"}
+
+  /fact-sets/{set_id}/labels:
+    get:
+      tags: [Facts]
+      operationId: listFactSetLabels
+      summary: List the labels of a set
+      description: For autocomplete. The labels (keys and value's labels) that contain `q` (those starting with it first), the most used first.
+      parameters:
+        - $ref: "#/components/parameters/factSetId"
+        - {name: q, in: query, schema: {type: string, maxLength: 100}}
+        - {name: limit, in: query, schema: {type: integer, default: 20, maximum: 200}}
+        - {name: project, in: query, required: false, description: "The project you look from: the set's, or a subproject (a team working there writes in a set of the parent project). By default the set's.", schema: {type: string}}
+      responses:
+        "200":
+          description: The labels.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  labels:
+                    type: array
+                    items: {type: object, properties: {label: {type: string}, count: {type: integer}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /facts/{fact_id}:
+    patch:
+      tags: [Facts]
+      operationId: editFact
+      summary: Move, resize or relabel a box
+      description: >-
+        Send the `version` you saw: `409` (`stale_version`) with the current `fact` when someone changed it meanwhile.
+        A moved box is checked like a new one (the input's pixels, inside its size); the image size it was drawn on
+        stays. `key` or `value` alone keeps the other. `POST` does the same, for proxies that drop the body of `PATCH`.
+      parameters:
+        - $ref: "#/components/parameters/factId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: {type: integer}
+                project: {type: string, description: "The project you look from (by default the set's)."}
+                region: {type: object, description: "Some of x, y, w, h.", properties: {x: {type: integer, minimum: 0}, y: {type: integer, minimum: 0}, w: {type: integer, minimum: 1}, h: {type: integer, minimum: 1}}}
+                key: {$ref: "#/components/schemas/FactKey"}
+                value: {$ref: "#/components/schemas/FactValue"}
+      responses:
+        "200":
+          description: The fact.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Fact"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/StaleFact"}
+    delete:
+      tags: [Facts]
+      operationId: deleteFact
+      summary: Delete a box
+      description: Hides it, with its history. `POST /facts/{fact_id}/restore` undoes it.
+      parameters:
+        - $ref: "#/components/parameters/factId"
+        - {name: version, in: query, required: true, description: The version you saw., schema: {type: integer}}
+        - {name: project, in: query, required: false, description: "The project you look from: the set's, or a subproject. By default the set's.", schema: {type: string}}
+      responses:
+        "200":
+          description: The fact, with `deleted_at`.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Fact"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/StaleFact"}
+
+  /facts/{fact_id}/restore:
+    post:
+      tags: [Facts]
+      operationId: restoreFact
+      summary: Restore a deleted box
+      parameters:
+        - $ref: "#/components/parameters/factId"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version: {type: integer, description: "The version you saw (optional)."}
+                project: {type: string, description: "The project you look from (by default the set's)."}
+      responses:
+        "200":
+          description: The fact.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Fact"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/StaleFact"}
+
+  /facts/{fact_id}/history:
+    get:
+      tags: [Facts]
+      operationId: getFactHistory
+      summary: Get the history of a fact
+      description: Every change, the latest first, with who made it and what it was before. Deleted facts too.
+      parameters:
+        - $ref: "#/components/parameters/factId"
+        - {name: project, in: query, required: false, description: "The project you look from: the set's, or a subproject. By default the set's.", schema: {type: string}}
+      responses:
+        "200":
+          description: Its changes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes: {type: array, items: {$ref: "#/components/schemas/FactChange"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /collections:
     get:
       tags: [Collections]
@@ -1924,7 +2238,7 @@ paths:
                 project: {type: string}
                 name: {type: string, maxLength: 200, description: "Letters, digits, spaces, `.`, `-`, `_`, with `/` for groups, e.g. `night/hard-cases`."}
                 description: {type: string, maxLength: 20000}
-                inputs: {type: array, maxItems: 50000, items: {type: integer}, description: Input ids, in order. Duplicates are dropped.}
+                inputs: {type: array, maxItems: 50000, items: {description: "An input's integer or public id, or `{input, region}`: a member about a region of the input (a crop). The same input with two regions is two members.", oneOf: [{type: integer}, {type: string}, {$ref: "#/components/schemas/Member"}]}, description: "The members, in order. Duplicates (the same input, the same x, y, w, h) are dropped."}
                 notes: {type: string, maxLength: 20000, description: About version 1.}
                 shared: {type: boolean, default: true, description: "With the project: needs the developer role. `false`: personal, only you see it, anyone who reads the project makes them."}
       responses:
@@ -1974,6 +2288,9 @@ paths:
                         id: {type: integer}
                         database: {type: string}
                         path: {type: string}
+                        region:
+                          description: "Members about a region of their input (crops) only: `qa batch` gives it to their run (`RunContext.input_region`)."
+                          allOf: [{$ref: "#/components/schemas/Region"}]
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -2117,7 +2434,7 @@ paths:
               type: object
               required: [inputs, base_version]
               properties:
-                inputs: {type: array, maxItems: 50000, items: {type: integer}}
+                inputs: {type: array, maxItems: 50000, items: {description: "An input's integer or public id, or `{input, region}`: a member about a region of the input (a crop). The same input with two regions is two members.", oneOf: [{type: integer}, {type: string}, {$ref: "#/components/schemas/Member"}]}, description: "Every member of the new version, crops included."}
                 base_version: {type: integer, description: The version the changes start from.}
                 notes: {type: string, maxLength: 20000}
       responses:
@@ -2928,6 +3245,24 @@ components:
         oneOf:
           - {type: string, pattern: '^[a-z2-7]{16}$'}
           - {type: integer}
+    factSetId:
+      name: set_id
+      in: path
+      required: true
+      description: The set's public id (`public_id`), or its integer id (`id`).
+      schema:
+        oneOf:
+          - {type: string, pattern: '^[a-z2-7]{16}$'}
+          - {type: integer}
+    factId:
+      name: fact_id
+      in: path
+      required: true
+      description: The fact's public id (`public_id`), or its integer id (`id`).
+      schema:
+        oneOf:
+          - {type: string, pattern: '^[a-z2-7]{16}$'}
+          - {type: integer}
     collectionVersion:
       name: version
       in: query
@@ -3126,6 +3461,19 @@ components:
             notify: false
 
   responses:
+    StaleFact:
+      description: >-
+        Someone changed the fact meanwhile (`stale_version`, with the current `fact` and its `version`),
+        it is deleted (`deleted`, `already_deleted`), or isn't (`not_deleted`).
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - type: object
+                properties:
+                  version: {type: integer}
+                  fact: {$ref: "#/components/schemas/Fact"}
     NameTaken:
       description: "The project has a collection with this name (`name_taken`): `id` is its id."
       content:
@@ -4030,6 +4378,121 @@ components:
         thumbnail_url: {type: string, description: "`/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`."}
         file_missing_since: {type: [string, "null"], format: date-time, description: "When the server found its file missing (its folder reachable). `null`: found, or not checked."}
         url: {type: [string, "null"], description: "The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path."}
+        image_width: {type: [integer, "null"], description: "The size of its image as shown (EXIF orientation applied), when the server knows it: recorded when it decodes the input (thumbnails) or reads its header. Boxes and regions are in these pixels."}
+        image_height: {type: [integer, "null"]}
+        facts: {type: integer, description: "On the Inputs page and collections' pages: how many facts (boxes) it has in the sets shown."}
+        region:
+          description: "In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input."
+          allOf: [{$ref: "#/components/schemas/Region"}]
+
+    FactSet:
+      type: object
+      description: >-
+        A set of facts about inputs, of a project, seen from it and its subprojects. Like collections: personal (its
+        creator's only) until its creator shares it with the project; the project's developers write in shared sets.
+      properties:
+        id: {type: integer}
+        public_id: {type: [string, "null"], description: What links and clients use to name it. Endpoints take either.}
+        project: {type: string}
+        name: {type: string, example: review/flare}
+        kind: {type: string, enum: [personal, project, base], description: "`personal` until shared, then `project` (`base`: sets the project's runs write, later)."}
+        shared: {type: boolean, description: "Shared with the project; false: personal."}
+        mine: {type: boolean, description: "You created it: you share it, or make it personal again."}
+        description: {type: string}
+        created_by: {$ref: "#/components/schemas/UserRef"}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        archived: {type: boolean}
+        archived_at: {type: [string, "null"], format: date-time}
+        can_edit: {type: boolean, description: "You add, change and delete its facts, rename, describe and archive it."}
+        inherited: {type: boolean, description: "It's an ancestor's set."}
+        count: {type: integer, description: "Its facts on the input, with an input's facts only (lists of sets don't count them)."}
+
+    Fact:
+      type: object
+      description: >-
+        Something said about an input, in a set: for now a box (`region`) with labels and a note. With
+        `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
+      properties:
+        id: {type: integer, format: int64}
+        public_id: {type: [string, "null"]}
+        set_id: {type: integer, description: Its set's id.}
+        set_public_id: {type: [string, "null"]}
+        input_id: {type: integer, description: The input's id.}
+        input_public_id: {type: [string, "null"]}
+        region:
+          description: "Null for the whole input; else the box, in the input's pixels, with the input's size when it was drawn."
+          oneOf: [{type: "null"}, {$ref: "#/components/schemas/FactRegion"}]
+        key: {$ref: "#/components/schemas/FactKey"}
+        value: {$ref: "#/components/schemas/FactValue"}
+        method: {type: string, description: "`manual`, `script`, `import` or `model:<name>`."}
+        output_id: {type: [integer, "null"], description: The run that made it.}
+        output_public_id: {type: [string, "null"]}
+        created_by: {$ref: "#/components/schemas/UserRef"}
+        created_at: {type: string, format: date-time}
+        updated_by: {$ref: "#/components/schemas/UserRef"}
+        updated_at: {type: string, format: date-time}
+        deleted_at: {type: [string, "null"], format: date-time}
+        version: {type: integer, description: "+1 per change: send it with edits."}
+        can_edit: {type: boolean}
+
+    FactRegion:
+      type: object
+      description: "A box in the input's pixels, as the image is shown (EXIF orientation applied): integers."
+      required: [x, y, w, h]
+      properties:
+        x: {type: integer, minimum: 0}
+        y: {type: integer, minimum: 0}
+        w: {type: integer, minimum: 1}
+        h: {type: integer, minimum: 1}
+        image_width: {type: integer, minimum: 1, description: "The input's size it's in: to scale it on images of other sizes."}
+        image_height: {type: integer, minimum: 1}
+
+    FactKey:
+      type: string
+      maxLength: 100
+      description: "A box's main label (`flare`); `\"\"` for a box without labels."
+
+    FactValue:
+      type: [object, "null"]
+      description: "A box's other labels and its note; null without either. Labels are trimmed, without duplicates (50 at most, the key included)."
+      additionalProperties: false
+      properties:
+        labels: {type: array, maxItems: 49, items: {type: string, maxLength: 100}}
+        note: {type: string, maxLength: 10000}
+
+    FactChange:
+      type: object
+      properties:
+        version: {type: integer, description: The fact's version after the change.}
+        action: {type: string, enum: [create, update, delete, restore]}
+        changed_by: {$ref: "#/components/schemas/UserRef"}
+        changed_at: {type: string, format: date-time}
+        before: {type: [object, "null"], description: "`region, key, value, method` before (null for create)."}
+        after: {type: object, description: The same, after.}
+
+    Region:
+      type: object
+      description: >-
+        A region of an input, in its pixels as shown (EXIF orientation applied). When the server knows the input's size,
+        a region of another size is refused (`image_size_mismatch`), one without a size gets the input's.
+      required: [x, y, w, h]
+      properties:
+        x: {type: integer, minimum: 0}
+        y: {type: integer, minimum: 0}
+        w: {type: integer, minimum: 1}
+        h: {type: integer, minimum: 1}
+        image_width: {type: integer, minimum: 1}
+        image_height: {type: integer, minimum: 1}
+        fact: {description: "The box it came from (integer or public id; stored as its public id): one you see from the project, on this input.", oneOf: [{type: integer}, {type: string}]}
+
+    Member:
+      type: object
+      required: [input, region]
+      properties:
+        input: {description: "The input's integer or public id.", oneOf: [{type: integer}, {type: string}]}
+        region: {$ref: "#/components/schemas/Region"}
+
 
     InputRun:
       type: object

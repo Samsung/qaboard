@@ -141,6 +141,9 @@ hard-cases:
   `isp/camera:night/hard-cases@2`.
 - `only` and `exclude` filter the collections' inputs too. A missing collection stops the batch; a missing input is
   skipped with a warning, like other inputs.
+- A collection's [crops](/docs/user-guide/inputs-and-collections#crops), regions of inputs, are runs of their own: each
+  gets its region as `context.input_region`, `{x, y, w, h}` in the input's pixels (an extra parameter: it's in
+  `context.params` too). Your `run()` crops the input there.
 - From scripts: `for item in qaboard.collections.get("night/hard-cases@2"): item.path`, or
   `qa collections show night/hard-cases@2`.
 

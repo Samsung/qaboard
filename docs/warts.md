@@ -38,7 +38,9 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   (`remember_file_state` in `api/inputs.py`) marks an input missing, or its folder unreachable, which hides it here
   and in the projects that share it. It is what is on the disk, one input per request, but a viewer of a public
   project can make the server look at its inputs' folders. ("Check files", the same for every input at once, needs
-  the developer role since December 2026.) [S]
+  the developer role since December 2026.) Thumbnails and `GET /inputs/<id>/facts` also record the size of the input's
+  image (`record_image_size`, read from its header or its decoding), which boxes are then checked against: the file's
+  own size, also one input per request. [S]
 - **SSH session tasks on servers set up before December 2026**: `POST /api/v1/task/celery/<id>` (`api/tasks.py`, for
   WebCDE) starts a task that holds a Celery worker for any signed-in user: the task has no project to check a role
   against. New servers save `actions.ssh_sessions` off; older ones keep it on until admins turn it off. [S]
@@ -478,6 +480,24 @@ Design: `docs/design/inputs-and-collections.md`.
   mount point is gone: those files are marked missing, then cleared once found again. `qa batch` on a collection
   still tries the missing members and fails on each, instead of skipping them or refusing up front. The "file
   missing" date is when the server first saw it gone, not when it was deleted. [S, behaviour]
+
+### Annotations and crops (`backend/api/input_facts.py`, `docs/design/annotations.md`, `docs/rfcs/input-facts.md`, December 2026)
+- **Every thumbnail is decoded again once after the upgrade**: thumbnails now apply the EXIF orientation, and the disk
+  cache's keys and the ETags carry `thumbnails.THUMBNAILS_VERSION` so that unrotated ones don't mix with rotated ones.
+  The old files stay in the cache until it's pruned.
+- **Inputs only a site decoder reads, without `image.info['qaboard_size']`**: their size stays unknown, and nobody
+  draws on their preview. The viewer's preview is decoded once more per process to learn it (`sizes_unknown`); header
+  reads that said nothing aren't tried again for the same file version (`probes_failed`, per process).
+- **The facts' facets join every match's facts** (an EXISTS per input for the filters, a join for the counts), not
+  measured on 100k annotated inputs. They're cached apart from the metadata facets, by the generation of their sets'
+  projects (bumped by adds, deletes, restores, relabels, and sets shared or archived); without Redis, other processes
+  see changes within FACETS_TTL_ALONE.
+- **Personal sets' names are the project's**, like personal collections': a name someone took for a personal set
+  can't be used for another, and the 409 doesn't say whose it is.
+- **A crop's run is a parameter** (`input_region` in `extra_parameters`): the Runs and commit pages show it among the
+  run's parameters; the tuning analysis counts it as part of the test.
+- **Facts of an input deleted** (`test_inputs` row removed) go with it (ON DELETE CASCADE); crops of a collection keep
+  the input (collection members restrict its deletion), and the public id of the box they came from, which may be gone.
 
 ## Local changes (`data.local_changes`, `qa restore`, November 2026)
 Design: `docs/rfcs/local-changes.md` ("Later" lists the features left out).

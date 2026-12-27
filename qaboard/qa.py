@@ -30,7 +30,7 @@ if completion.is_completing():
   with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     from . import config as _config # noqa: F401
 
-from .run import RunContext
+from .run import RunContext, INPUT_REGION
 
 from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
@@ -1673,6 +1673,9 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       # Each run from --runs-file has its own tuning parameters and forwarded arguments
       extra_parameters = {**ctx.obj['extra_parameters'], **run_context.extra_parameters}
       input_forwarded_args = [*forwarded_args, *extra_parameters.pop('forwarded_args', [])]
+    elif INPUT_REGION in run_context.extra_parameters:
+      # a collection's member about a region of its input (a crop): the region is the run's (RunContext.input_region)
+      extra_parameters = {**ctx.obj['extra_parameters'], INPUT_REGION: run_context.extra_parameters[INPUT_REGION]}
     for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
       if not prefix_outputs_path:
           batch_conf_dir = make_batch_conf_dir(

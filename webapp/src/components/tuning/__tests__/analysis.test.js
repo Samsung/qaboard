@@ -81,6 +81,8 @@ describe('analyze', () => {
     expect(Object.values(with_roi.names)).toContain('a.jpg · base · [5,5,10,10]');
     // even on a single image
     expect(analyze([run('a.jpg', { crop: { x: 0 } }, {}), run('a.jpg', { crop: { x: 9 } }, {})]).inputs).toEqual([{ name: 'crop.x', reason: 'region' }]);
+    // a collection's crops: `qa batch` gives each run its region (RunContext.input_region)
+    expect(analyze([run('a.jpg', { input_region: { x: 0, y: 0, w: 5, h: 5 } }, {}), run('a.jpg', { input_region: { x: 9, y: 0, w: 5, h: 5 } }, {})]).inputs).toEqual([{ name: 'input_region.x', reason: 'region' }]);
 
     // values tried on several tests are parameters, even if one ran on a single test
     const modes = [run('a.jpg', { mode: 'fast' }, {}), run('b.jpg', { mode: 'fast' }, {}), run('a.jpg', { mode: 'slow' }, {}),

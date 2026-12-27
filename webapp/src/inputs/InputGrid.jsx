@@ -5,14 +5,14 @@
 // button that shows on each tile under the pointer opens.
 // Thumbnails the server can't make say why on their tile, and above the grid when it's the server's setup (a folder
 // it doesn't read, files it doesn't find...): ThumbnailNotice, with what to do.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks";
-import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
+import { click_selection, toggle_selection, select_all, move_focus, empty_selection, item_key } from "./gridSelection";
 import { input_name, thumbnail_url, full_path, in_repository } from "./api";
 import { Callout } from "../components/headings";
 
@@ -131,6 +131,7 @@ const Grid = styled.div`
   &.qa-has-selection .qa-input-pick {
     opacity: 1;
   }
+  .qa-input-crop { display: block; width: 100%; height: 100%; }
   .qa-input-badge {
     position: absolute;
     bottom: 6px;
@@ -343,6 +344,41 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
   </Callout>;
 };
 
+// A region of the input's image (a collection's member about a crop): the SVG viewBox that shows it over the input's
+// thumbnail, drawn at the input's size (the thumbnail has its aspect ratio: no pixel of the preview is needed).
+// null without the input's size.
+export const crop_view = (region, input) => {
+  const width = input?.image_width, height = input?.image_height;
+  if (!region || !width || !height || !(region.w > 0) || !(region.h > 0)) return null;
+  return { viewBox: `${region.x} ${region.y} ${region.w} ${region.h}`, width, height };
+};
+const region_words = region => `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px`;
+
+// The tile's image: the thumbnail, or for a crop the region of it (a bigger preview when the region is small)
+export const TileThumbnail = ({ project, input, onProblem }) => {
+  const [failed, setFailed] = useState(false);
+  // what's outside the region doesn't show, also where the tile's shape leaves room around it
+  const clip = `qa-crop-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const view = crop_view(input?.region, input);
+  if (!input?.region || !view || failed) {
+    const whole = <Thumbnail project={project} input={input} onProblem={onProblem}/>;
+    return input?.region
+      ? <span className="qa-input-crop-unknown" title={`A region of the input (${region_words(input.region)}): ${failed ? 'its preview failed' : "the input's size isn't known yet"}, so the whole image is shown`}>{whole}</span>
+      : whole;
+  }
+  const small = input.region.w / view.width < 0.5 || input.region.h / view.height < 0.5;
+  return <svg className="qa-input-crop" viewBox={view.viewBox} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`A region of the input: ${region_words(input.region)}`}>
+    <title>{`A region of the input: ${region_words(input.region)}`}</title>
+    <defs><clipPath id={clip}><rect x={input.region.x} y={input.region.y} width={input.region.w} height={input.region.h}/></clipPath></defs>
+    <image href={thumbnail_url(project, input, small ? 1024 : 256)} x={0} y={0} width={view.width} height={view.height} preserveAspectRatio="none" clipPath={`url(#${clip})`} onError={() => setFailed(true)}/>
+  </svg>;
+};
+
+// On the tiles of collections' members about a region of their input
+export const crop_badge = input => input?.region
+  ? <Tag minimal icon="widget" title={`A region of the input: ${region_words(input.region)}`}>{input.region.w}×{input.region.h}</Tag>
+  : null;
+
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
 export const missing_badge = input => input.file_missing_since
   ? <Tag minimal intent={Intent.WARNING} icon="search" title={`Its file was missing on ${new Date(input.file_missing_since).toLocaleDateString()}`}>file missing</Tag>
@@ -510,17 +546,17 @@ export const InputGrid = ({
             <div className="qa-input-caption"><span className={`qa-input-name ${Classes.SKELETON}`}>loading</span></div>
           </div>;
           const name = input_name(input);
-          const is_selected = selection.selected.has(input.id);
-          const is_removed = removed?.has(input.id);
+          const is_selected = selection.selected.has(item_key(input));
+          const is_removed = removed?.has(item_key(input));
           // the grid handles the keys (arrows, space, Enter): clicks are the pointer's way to do the same
           // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
           return <div
-            key={input.id}
+            key={item_key(input)}
             role="gridcell"
             data-index={index}
             aria-colindex={column + 1}
             aria-selected={selectable ? is_selected : undefined}
-            aria-label={`${name}${is_removed ? ', removed' : ''}`}
+            aria-label={`${name}${is_removed ? ', removed' : ''}${input.facts > 0 ? `, ${input.facts} annotation${input.facts === 1 ? '' : 's'}` : ''}`}
             tabIndex={index === focus_index ? 0 : -1}
             className={`qa-input-tile${is_removed ? ' qa-removed' : ''}`}
             title={input.path}
@@ -529,7 +565,7 @@ export const InputGrid = ({
             onFocus={() => setFocused(index)}
           >
             <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>
-              <Thumbnail project={project} input={input} onProblem={onProblem}/>
+              <TileThumbnail project={project} input={input} onProblem={onProblem}/>
               {/* its clicks don't reach the tile: they add or remove it, like ctrl+click */}
               {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops clicks, the checkbox inside is the control */}
               {selectable && <span className="qa-input-pick" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>

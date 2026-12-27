@@ -71,7 +71,8 @@ def _stretch(values, low=None, gamma: float = 1.0):
 def from_pixels(pixels, meta=None, size: int = 256):
   """
   An 8-bit PIL image, about 2*size pixels wide, from pixel values (numpy-like) and their reader's metadata: for site
-  decoders of raw formats. None when the values aren't an image.
+  decoders of raw formats. None when the values aren't an image. Its `info['qaboard_size']` is the values' size
+  (width, height): the server records it as the input's size, which annotations are drawn in.
   - 8-bit values are shown as they are (gray, RGB or RGBA).
   - Other 3-channel values are stretched to their range.
   - Other 2D values are raw sensor data: averaged over each period of their color filter array (CFA), so the mosaic
@@ -81,13 +82,21 @@ def from_pixels(pixels, meta=None, size: int = 256):
   Only the values shown are read: the image is subsampled before any computation.
   """
   import numpy as np
-  from PIL import Image
-  from .sensor import sensor_info
   array = np.asarray(pixels)
   if array.ndim == 3 and array.shape[2] == 1:
     array = array[:, :, 0]
   if array.size == 0 or array.ndim not in (2, 3) or (array.ndim == 3 and array.shape[2] not in (3, 4)):
     return None
+  image = _from_array(array, meta, size)
+  if image is not None:
+    image.info['qaboard_size'] = (int(array.shape[1]), int(array.shape[0]))
+  return image
+
+
+def _from_array(array, meta, size: int):
+  import numpy as np
+  from PIL import Image
+  from .sensor import sensor_info
   height, width = array.shape[:2]
 
   if array.ndim == 3 or array.dtype == np.uint8:

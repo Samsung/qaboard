@@ -3,7 +3,7 @@
 // It maps runs, their files and the site's image servers to the viewer's props (src/image-viewer/README.md).
 import { useEffect, useRef, useState } from 'react';
 import { Tag } from '@blueprintjs/core';
-import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { create } from 'zustand';
 
@@ -21,6 +21,7 @@ import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
 import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, pickCompared, runInput } from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
+import { annotationGroupsQuery } from '../../inputs/annotations';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
@@ -281,8 +282,12 @@ const useRegionSets = (context, signed_in, onDiffSizeChange) => {
   const { annotation_sources } = useSiteConfig();
   // the groups of annotations users see, e.g. workspaces
   const group_choices = usePrefsStore(state => state.annotationGroups);
+  // QA-Board's annotations are asked for only when the project has sets the user sees: one request per project, not
+  // one per run's viewer for nothing
+  const { data: fact_sets } = useQuery({ ...annotationGroupsQuery(context.project, { archived: true }), staleTime: 5 * 60 * 1000 });
+  const with_sets = { ...context, has_fact_sets: (fact_sets?.groups?.length ?? 0) > 0 };
   const providers = [...regionProviders(), ...(annotation_sources ?? []).map(annotationProvider)]
-    .filter(provider => !provider.available || provider.available(context));
+    .filter(provider => !provider.available || provider.available(with_sets));
   const finders = providers.filter(provider => !provider.regions && provider.find);
   // what's found, without searching: only when users pick the set. Annotations are fetched right away (auto).
   const found = useQueries({ queries: finders.map(provider => ({ ...regionsQuery(provider, context), enabled: !!provider.auto })) });
@@ -465,12 +470,12 @@ const ImageViewerForRuns = ({
   // the regions where the images differ: of the image and the other image of the run, or its reference
   const [diff_size, setDiffSize] = useDiffSize();
   const names = { new: labels?.new ?? 'new', reference: labels?.reference ?? 'reference' };
-  // the input is in its own folder: the server compares the files of two folders
+  // project: what QA-Board's annotation groups are seen from. The input is in its own folder: the server compares the files of two folders
   const region_context = other === INPUT
-    ? { output_new, output_ref: { id: INPUT, output_dir_url: input.dir_url }, path, path_ref: input.name, diff_size, boxes, names }
+    ? { output_new, output_ref: { id: INPUT, output_dir_url: input.dir_url }, path, path_ref: input.name, diff_size, boxes, names, project }
     : other
-    ? { output_new, output_ref: output_new, path, path_ref: other, diff_size, boxes, names }
-    : { output_new, output_ref: has_reference ? output_ref : null, path, path_ref, diff_size, boxes, boxes_ref: has_reference ? boxes_ref : undefined, names };
+    ? { output_new, output_ref: output_new, path, path_ref: other, diff_size, boxes, names, project }
+    : { output_new, output_ref: has_reference ? output_ref : null, path, path_ref, diff_size, boxes, boxes_ref: has_reference ? boxes_ref : undefined, names, project };
   const region_sets = useRegionSets(region_context, signed_in, setDiffSize);
   const page = usePageKey();
   const chosen = useRegionSetStore(state => state.by_path[path]);

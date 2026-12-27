@@ -13,6 +13,7 @@ this machine: then the run stays in `output/`, and `qa` says why).
 | `database` | The inputs' folder (absolute). |
 | `type` | The input type, when `inputs.types` is used. |
 | `input_metadata` | From the entrypoint's `metadata()` function, if any. |
+| `input_region` | `{x, y, w, h}`, in the input's pixels, when the batch runs on a collection's crop (a region of the input), else `None`. Crop the input there. |
 | `configs` | The configurations as given (strings and mappings), then the tuning parameters. |
 | `params` | The mappings of `configs` merged, last wins. Usually all you need. |
 | `configurations`, `extra_parameters` | `configs` split: the configurations, and the tuning parameters. |
