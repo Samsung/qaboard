@@ -757,6 +757,9 @@ class TofOutputCard extends Component {
           pointcloud_ref.visible = focus === 'reference';
         break;
       case "g":
+        // the runs' are see-through to show the ground truth in them: not without one
+        if (pointcloud_gt === undefined)
+          return;
         if (pointcloud_ref !== undefined) {
           pointcloud_ref.material.transparent = !pointcloud_ref.material.transparent;
           pointcloud_ref.material.opacity = pointcloud_gt.visible ? 1 : 0.5;
@@ -767,9 +770,7 @@ class TofOutputCard extends Component {
           pointcloud_new.material.opacity = pointcloud_gt.visible ? 1 : 0.5;
           pointcloud_new.material.needsUpdate = true;   // opaque materials are compiled without opacity
         }
-        if (pointcloud_gt !== undefined) {
-          pointcloud_gt.visible = !pointcloud_gt.visible;
-        }
+        pointcloud_gt.visible = !pointcloud_gt.visible;
         break;
       default:
         return;
