@@ -9,7 +9,9 @@ import styled from "styled-components";
 
 import { commitCountsQuery } from "../api/queries";
 import { updateSelected } from "../selection";
-import { useUser } from "../hooks";
+import { useProjectData, useUser } from "../hooks";
+import { has_runs_page } from "../runs/state";
+import { ProjectViews, useProjectView } from "./ProjectViews";
 import { usePageCommands } from "../palette/pageCommands";
 import { useCommitListDensity, usePrefsStore } from "../stores/prefs";
 
@@ -43,7 +45,6 @@ export const ListScopeToolbar = ({ list, branch, committer, view, children }) =>
   const user = useUser();
   const setListScope = usePrefsStore(state => state.setListScope);
   const setListHideCi = usePrefsStore(state => state.setListHideCi);
-  const setListView = usePrefsStore(state => state.setListView);
   const { project, scope, has_scope, hide_ci, date_range, search, user: someone } = list;
   // the list of batches isn't about these dates: we don't count commits there
   const counted = !search && view !== 'batches';
@@ -62,10 +63,8 @@ export const ListScopeToolbar = ({ list, branch, committer, view, children }) =>
     if (has_scope) setListHideCi(project, hide);
     updateSelected({ hide_ci: hide }, { replace: true });
   };
-  const onView = new_view => {
-    setListView(new_view);
-    updateSelected({ list_view: new_view });
-  };
+  const has_runs = has_runs_page(useProjectData(project));
+  const onView = useProjectView({ project, value: view, has_runs });
   const show_scope = has_scope && user.is_logged;
   const density = useCommitListDensity();
   const setDensity = usePrefsStore(state => state.setCommitListDensity);
@@ -76,6 +75,7 @@ export const ListScopeToolbar = ({ list, branch, committer, view, children }) =>
     !search && (hide_ci
       ? { key: 'ci', title: "Show the CI's batches", icon: 'build', keywords: 'pipelines jobs', run: () => onHideCi(false) }
       : { key: 'ci', title: 'Hide the CI', icon: 'build', keywords: 'pipelines jobs batches', run: () => onHideCi(true) }),
+    !search && view && has_runs && { key: 'list-runs', title: 'List the runs, across commits', icon: 'lab-test', keywords: 'view experiments', run: () => onView('runs') },
     !search && view === 'commits' && { key: 'list-batches', title: 'List the batches', icon: 'layers', keywords: 'view', run: () => onView('batches') },
     !search && view === 'batches' && { key: 'list-commits', title: 'List the commits', icon: 'git-commit', keywords: 'view', run: () => onView('commits') },
     density === 'compact'
@@ -88,6 +88,7 @@ export const ListScopeToolbar = ({ list, branch, committer, view, children }) =>
       {children}
     </Toolbar>;
   return <Toolbar>
+    {view && <ProjectViews value={view} has_runs={has_runs} onView={onView}/>}
     {counted ? <Counts counts={counts} scope={scope} hide_ci={hide_ci} someone={someone}/> : <span className="qa-scope-counts"/>}
     {show_scope && <SegmentedControl
       aria-label="Whose commits"
@@ -107,13 +108,6 @@ export const ListScopeToolbar = ({ list, branch, committer, view, children }) =>
         onChange={event => onHideCi(event.target.checked)}
       />
     </Tooltip>
-    {view && <SegmentedControl
-      aria-label="List batches or commits"
-      size="small"
-      options={[{ value: 'batches', label: 'Batches', icon: 'layers' }, { value: 'commits', label: 'Commits', icon: 'git-commit' }]}
-      value={view}
-      onValueChange={onView}
-    />}
     {children}
   </Toolbar>;
 };

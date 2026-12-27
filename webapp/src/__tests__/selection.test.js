@@ -208,7 +208,8 @@ describe('changing the selection', () => {
   test('branches and committers have their own pages', () => {
     expect(roundtrip('/p/commit/a', { branch: 'feature/x', committer: null }).url.split('?')[0]).toBe('/p/commits/feature/x');
     expect(roundtrip('/p', { branch: null, committer: 'Alice' }).url.split('?')[0]).toBe('/p/committer/Alice');
-    expect(roundtrip('/p/commits/x', { branch: null, committer: null }).url.split('?')[0]).toBe('/p');
+    // not /p, that may open on the runs
+    expect(roundtrip('/p/commits/x', { branch: null, committer: null }).url.split('?')[0]).toBe('/p/commits');
   });
 
   test('dates are written as days', () => {

@@ -65,7 +65,7 @@ export const run_labels = outputs => {
   return labels;
 };
 
-// The color of each run: its own, or with `color_by` (a parameter) the color of its value, so that the runs that
+// The color of each run: its own, or with `color_by` (a parameter, or a function that gives a run's value) the color of its value, so that the runs that
 // share it look alike. { styles: { [id]: {color, dash} }, groups: [{ value, style, ids }] } (groups only with color_by)
 export const run_styles = (outputs, color_by) => {
   const styles = {};
@@ -76,7 +76,7 @@ export const run_styles = (outputs, color_by) => {
   const groups = new Map();
   for (const output of outputs) {
     const params = run_params(output);
-    const value = color_by in params ? text(params[color_by]) : '—';
+    const value = typeof color_by === 'function' ? color_by(output) : color_by in params ? text(params[color_by]) : '—';
     if (!groups.has(value)) groups.set(value, { value, style: { ...run_style(groups.size), dash: 'solid' }, ids: [] });
     groups.get(value).ids.push(output.id);
     styles[output.id] = groups.get(value).style;

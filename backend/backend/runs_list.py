@@ -66,6 +66,15 @@ class RunsFilter:
   statuses: Sequence[str] = field(default_factory=tuple)
   # only the batches of runs started from code (qaboard.start_run()), see Batch.data['sdk']
   from_code: bool = False
+  # only runs that started before, naive UTC
+  until: Optional[datetime.datetime] = None
+  # with exact dates, a run that runs now but started before them is left out. "The last 30 days" has it.
+  exact: bool = False
+
+  def in_window(self) -> str:
+    """When the runs (o) started. A batch with a recent run can have old runs: we keep the window"""
+    since = f"{STARTED} >= :since" if self.exact else f"({STARTED} >= :since OR {RUNNING})"
+    return f"{since} AND {STARTED} < :until" if self.until else since
 
   def batches_where(self) -> Tuple[List[str], Dict[str, Any]]:
     """The conditions on the batches (b) and their commits (c), with their parameters"""
@@ -73,6 +82,9 @@ class RunsFilter:
     where = ["c.project_id = :project", """(b.latest_output_datetime >= :since OR EXISTS (
       SELECT 1 FROM outputs active WHERE active.batch_id = b.id AND active.is_pending AND active.is_running))"""]
     params: Dict[str, Any] = {'project': self.project, 'since': self.since}
+    if self.until:
+      # not on the batches: runs logged offline started before theirs exists here (`qa sync`)
+      params['until'] = self.until
     if self.experiment:
       experiment = normalized(self.experiment)
       where.append(f"({EXPERIMENT_SQL} = :experiment OR {EXPERIMENT_SQL} LIKE :experiment_prefix ESCAPE '\\')")
@@ -102,8 +114,7 @@ class RunsFilter:
     """...and on their runs (o)"""
     where, params = self.batches_where()
     where.append("o.output_type IS DISTINCT FROM 'optim_iteration'")
-    # a batch with a recent run can have old runs: we keep the window
-    where.append(f"({STARTED} >= :since OR {RUNNING})")
+    where.append(self.in_window())
     where.extend(self.statuses_where())
     return where, params
 
@@ -155,7 +166,7 @@ def experiments_sql(selection: RunsFilter) -> Tuple[str, Dict[str, Any]]:
     -- not a LEFT JOIN: an experiment whose runs were all deleted isn't one anymore
     JOIN outputs o ON o.batch_id = r.id
       AND o.output_type IS DISTINCT FROM 'optim_iteration'
-      AND ({STARTED} >= :since OR {RUNNING})
+      AND {' AND '.join([selection.in_window(), *selection.statuses_where()])}
     GROUP BY r.experiment
     ORDER BY latest DESC NULLS LAST, r.experiment
     LIMIT {MAX_EXPERIMENTS + 1}
@@ -251,7 +262,7 @@ MAX_OLDER = 1000
 
 def count_older_sql(selection: RunsFilter) -> Tuple[str, Dict[str, Any]]:
   # the same selection, whenever the runs started
-  where, params = replace(selection, since=datetime.datetime(1970, 1, 1)).batches_where()
+  where, params = replace(selection, since=datetime.datetime(1970, 1, 1), until=None).batches_where()
   sql = f"""
     SELECT count(*) FROM (
       SELECT 1
@@ -260,7 +271,7 @@ def count_older_sql(selection: RunsFilter) -> Tuple[str, Dict[str, Any]]:
       JOIN outputs o ON o.batch_id = b.id
       WHERE {' AND '.join([*where, *selection.statuses_where()])}
         AND o.output_type IS DISTINCT FROM 'optim_iteration'
-        AND {STARTED} < :older_than AND NOT {RUNNING}
+        AND {STARTED} < :older_than{'' if selection.exact else f' AND NOT {RUNNING}'}
       LIMIT {MAX_OLDER + 1}
     ) older
   """

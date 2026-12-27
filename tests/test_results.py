@@ -1,12 +1,14 @@
 """
 Tests for qaboard/results.py: the runs a web app page shows, as `Run` objects, from Python and `qa runs`.
 """
+import datetime
 import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path, PurePosixPath
@@ -832,6 +834,23 @@ class TestRunsPageUrl(unittest.TestCase):
     self.assertNotIn('experiment', params)
     with self.assertRaisesRegex(ValueError, 'Runs page'):
       runs("https://qaboard/kitefin/detector/runs", commit='abc')
+
+  def test_the_dates_of_a_page(self):
+    with mock_get([]) as get, mock.patch.dict(os.environ, {'TZ': 'UTC'}):
+      time.tzset()
+      self.addCleanup(time.tzset)
+      runs("https://qaboard/kitefin/detector/runs?from=2026-12-01&to=2026-12-05&days=7")
+      params = get.call_args.kwargs['params']
+      self.assertEqual((params['from'], params['to']), ('2026-12-01T00:00:00Z', '2026-12-06T00:00:00Z'))
+      # other dates replace both, and what isn't a date is ignored like in the page
+      runs("https://qaboard/kitefin/detector/runs?from=2026-12-01&to=2026-12-05", since=3)
+      self.assertEqual((get.call_args.kwargs['params'].get('from'), get.call_args.kwargs['params'].get('to')), (None, None))
+      runs("https://qaboard/kitefin/detector/runs?from=soon&days=7")
+      self.assertEqual((get.call_args.kwargs['params'].get('from'), get.call_args.kwargs['params']['since_days']), (None, 7))
+      runs(project='kitefin/detector', until=datetime.datetime(2026, 12, 5, 10, tzinfo=datetime.timezone.utc))
+      self.assertEqual(get.call_args.kwargs['params']['to'], '2026-12-05T10:00:00Z')
+    with self.assertRaisesRegex(TypeError, 'until'):
+      runs(project='kitefin/detector', until=7)
 
   def test_the_longest_time_window(self):
     with mock_get([]) as get:

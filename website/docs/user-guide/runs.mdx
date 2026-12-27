@@ -7,14 +7,13 @@ description: Find your trainings and experiments whatever their commit, compare 
 The **Runs** page lists a project's runs whatever their commit, by experiment: where your trainings from this week
 are, which run of a sweep is the best and what it used, how today's run compares with Tuesday's. It's for projects
 whose code [creates runs](/docs/log-from-code) as it goes, like a training loop or a notebook: open **Runs** in the
-project's sidebar, under **Trends**.
+project's sidebar, or **Runs** in the switch on top of its batches and commits.
 
 <details>
 <summary>No Runs in the sidebar?</summary>
 
 The sidebar shows **Runs** once a run started from code (`qaboard.start_run()`, also [`qa upload`](/docs/upload-results)
-and code [written for W&B](/docs/from-wandb) or [MLflow](/docs/from-mlflow)) has reached the project's server, or
-when the project [makes it its home](#home), then first. In projects whose runs all come from `qa run`, neither the
+and code [written for W&B](/docs/from-wandb) or [MLflow](/docs/from-mlflow)) has reached the project's server. In projects whose runs all come from `qa run`, neither the
 sidebar nor the <kbd>Ctrl</kbd> <kbd>K</kbd> search offers it.
 
 The page is there for every project all the same: open `/<project>/runs` in the web app's address, or **All the runs
@@ -38,26 +37,31 @@ The Runs page is new, like `qaboard.start_run()`: its layout, its columns and th
 ## Find your experiment {/* #experiments */}
 On the left, the project's **experiments** form a tree: the names your code gives them, folded by their slashes.
 `detector/lr-sweep` is under `detector`, `detector/lr-sweep/warmup` under `detector/lr-sweep`. Each level says how many
-runs it has, how many run now (blue) and failed (red). Click a level to see its runs **and those of every
+runs it has, how many run now (blue) and failed (red), in the dates and with the status you picked. Click a level to see its runs **and those of every
 experiment under it**; **All runs** shows everything.
 
 - **Everyone's runs are one experiment.** Alice's and Bob's runs of `detector/lr-sweep` are in the same level, whoever
   ran them: the **Who** column and the **Yours** / **Everyone** switch tell them apart.
 - **Every level has its address**: copy it from the level's **⋯** menu, or with the link button at the top right,
   to share exactly what you see.
-- **The time window** (*Last 30 days* by default) keeps the page fast on big projects. When it hides runs, the table
+- **The dates** (*Last 30 days* by default) keep the page fast on big projects. When they hide runs, the table
   says how many are older: click it to show them, or pick **All time**. Runs that are still running always show.
+  Pick **Between two dates** for a given week: both days are included.
 - **The CI's runs are hidden**: experiments are what people run. Turn off **Hide the CI** to see them too, over at
   most 90 days.
+- **The page remembers** whose runs, which last days and which metrics you picked in each project. Links say what they show, and
+  open the same for everyone.
 
 Name experiments `<area>/<question>`, like `backbone/lr-sweep` or `quantization/int8-calibration`, with seeds and
 trials in the configurations, not in the name: see [name your experiments](/docs/log-from-code#experiments).
 
 ## See how the trainings went {/* #plots */}
-Above the table, **Logged series** plots what each run logged as it ran (`run.log()`), one line per run in the color
+Under the table, **Logged series** plots what each run logged as it ran (`run.log()`), one line per run in the color
 of its row, one plot per series: the validation metrics first, then the training ones, the system's last. As in a
 batch's Summary, smooth the curves, switch to a log scale, plot by step, by time or by a series like the epoch,
 and filter the series by name ([the options](/docs/user-guide/other-viewers#logged-series)).
+
+Click its title to fold the plots: the table gets their room, until you unfold them.
 
 The table drives the plots:
 - **Hover a row** and its curves come forward in every plot, the others fade.
@@ -68,7 +72,7 @@ The table drives the plots:
 
 <Shot id="runs/hover-curves" />
 
-**Group by** a parameter (e.g. `lr`) gives each of its values a color, and splits the table in groups. Pick
+**Group by** a parameter above the table (e.g. `lr`): each of its values gets [a group](#groups) and a color. Then pick
 **Mean and range** to draw each group as one line, the mean of its runs, with a band from the lowest to the highest:
 what a learning rate gives over several seeds, rather than what one seed gave.
 
@@ -89,10 +93,11 @@ One row per run, the running first, then the latest:
 | Column | What it shows |
 |---|---|
 | Run | What tells it apart from the others: its input when they differ, its configurations and the parameters that vary |
-| Experiment | Its experiment under the level you opened, when it's a deeper one |
+| Started | When, the latest first |
 | Metrics | The project's main metrics, else those it declared, then the validation metrics. **Metrics** at the top right picks them |
+| Experiment | Its experiment under the level you opened, when it's a deeper one |
 | Parameters | One column per parameter whose value differs between the runs |
-| Who, Started, Duration | Who ran it (click the name to see only their runs), when, how long it ran or has been running (**live**) |
+| Who, Duration | Who ran it (click the name to see only their runs), how long it ran or has been running (**live**) |
 | Commit | Its commit, a link to its page. `*` when the code had changes that were not committed |
 
 - **Runs have no random ids**: a run is named by what it ran, its experiment, input and configuration. The same
@@ -108,6 +113,18 @@ One row per run, the running first, then the latest:
 - **Only running**, **Only failed**, **Only missed** (the runs that worked and
   [miss their targets](/docs/computing-quantitative-metrics#missed-targets), marked in amber: hover the mark to read
   why) and **Hide failed** are one click away.
+
+### Group runs: by commit, experiment, person, day {/* #groups */}
+**Group by** above the table puts together the runs of a commit, an experiment, a person, a day, or with the same value
+of a parameter. Each group has a row with:
+
+- **Each metric's mean ± standard deviation** over its runs, in the metric's column, with the best mean in bold: does this
+  commit beat the previous one, over 3 seeds? Runs that failed, diverged or still run don't count.
+- How many runs it has and how many failed, the parameters they share, when the last one started.
+- For a commit, its message, a link to its page.
+
+Fold a group with its arrow, tick it to select all its runs, or click **Only these** to plot them alone.
+Groups have the runs loaded: the page says when there are more.
 
 ### Filter {/* #filter */}
 Type words in **Filter**: they must all match the run's input, configurations, parameters, experiment, who ran it or
@@ -196,16 +213,10 @@ state = torch.load(run.local_path("checkpoints/best.pt"), map_location="cpu")
 `run.local_path()` gives the file in the run's folder where the storage is mounted, and otherwise downloads it once.
 See [results in scripts](/docs/apis#runs-in-scripts).
 
-## Make it the project's home {/* #home */}
-For projects that train, open the project on its runs rather than its commits: in *qaboard.yaml*,
-
-```yaml title="qaboard.yaml"
-project:
-  home: runs
-```
-
-**Runs** then comes first in the sidebar, and the project's page opens on it. The commits list is still one click
-away, under it.
+## Runs, batches or commits first {/* #home */}
+On top of a project's pages, a switch goes between its **Runs**, its **Batches** and its **Commits**. A project whose results
+all come from code opens on its runs: there is nothing to configure. Once your CI sends results, it opens on its
+batches or commits, where each commit is compared with its reference. What you last picked with the switch wins, for you.
 
 ## What it doesn't do yet {/* #limits */}
 - **Pin a set of runs as a milestone**, to make it a reference with a name and notes.

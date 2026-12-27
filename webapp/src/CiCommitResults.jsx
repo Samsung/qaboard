@@ -74,7 +74,7 @@ import { usePointOfView } from "./pointOfView/PointOfView";
 import { usePrefsStore } from "./stores/prefs";
 import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
 import { HeadingLevel } from "./components/headings";
-import { project_url, url_for_selection } from "./selection";
+import { path_segment, url_for_selection } from "./selection";
 import { chosen_metrics } from "./keyMetrics";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
@@ -389,7 +389,7 @@ const CiCommitResults = () => {
         name={(new_commit.id ?? new_commit_id) ? String(new_commit.id ?? new_commit_id).slice(0, 8) : undefined}
         hint="Check the commit id, or whether its runs belong to another project."
         ask="the project's owners"
-        list={{ to: project_url(new_project), text: 'All commits' }}
+        list={{ to: `/${path_segment(new_project)}/commits`, text: 'All commits' }}
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'artifacts'];

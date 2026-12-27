@@ -484,6 +484,7 @@ class TestSharedRuns(ActiveRunTestCase):
     self.assertRegex(public_id, r'^[a-z2-7]{16}$')
     self.assertEqual(server.run_public_id, public_id)
     self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3A{public_id}", result.stderr)
+    self.assertEqual(result.stderr.count(f"all the runs of lr-sweep: {server.url}/kitefin/detector/runs/lr-sweep\n"), 1, result.stderr)
     started, *_, finished = server.outputs()
     run_dir = self.shared_dir()
 

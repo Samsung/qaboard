@@ -231,7 +231,7 @@ export const settings_tabs = [
 export function app_items({ user, docs_root = '/', is_dark = false, project = null, has_runs = false }) {
   const logged = !!user?.is_logged;
   const pages = [
-    project && { key: 'commits', title: 'Commits and batches', subtitle: project, icon: 'git-commit', url: project_url(project), keywords: 'project results all list latest' },
+    project && { key: 'commits', title: 'Commits and batches', subtitle: project, icon: 'git-commit', url: `/${path_segment(project)}/commits`, keywords: 'project results all list latest' },
     project && { key: 'trends', title: 'Trends', subtitle: project, icon: 'timeline-line-chart', url: `/${path_segment(project)}/trends`, keywords: 'history evolution metrics tests benchmarks over time' },
     // the project's runs across commits, for projects whose code creates runs (src/runs/)
     // its data (src/inputs/): the sidebar's Data entry

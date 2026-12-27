@@ -152,6 +152,10 @@ describe('compute_batches', () => {
 test('available_batch falls back to the only batch', () => {
   expect(available_batch(commit('x', [], 'tuning'), 'default')).toBe('tuning');
   expect(available_batch(undefined, 'default')).toBe('default');
+  // someone's experiment that the reference doesn't have: the CI's results rather than another experiment's
+  const reference = { batches: { '@bob| other': {}, default: {} } };
+  expect(available_batch(reference, '@alice| lr-sweep')).toBe('default');
+  expect(available_batch({ batches: { '@bob| other': {}, nightly: {} } }, '@alice| lr-sweep')).toBe('@bob| other');
 });
 
 test('matching with an index gives the same results', () => {

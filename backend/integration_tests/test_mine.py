@@ -137,6 +137,30 @@ def test_my_commits(make_user, make_client, client):
   assert batches[0]['valid_outputs'] == 1
 
 
+def test_batches_between_two_dates(client):
+  """By their latest run: what the list is sorted by. Deleted batches too"""
+  import datetime
+  from backend.database import db_session
+  from backend.models import Batch
+  for letter, day in [('a', 1), ('b', 5), ('c', 9)]:
+    commit(client, letter * 40)
+    db_session.remove()
+    batch = Batch.query.filter(Batch.ci_commit.has(hexsha=letter * 40)).one()
+    batch.latest_output_datetime = datetime.datetime(2026, 11, day, 12)
+    db_session.commit()
+
+  def listed(**params):
+    response = client.get('/api/v1/batches', query_string={"project": PROJECT, "with_deleted": "true", **params})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return ''.join(b['commit']['id'][:1] for b in response.get_json())
+  assert listed() == 'cba'
+  assert listed(**{"from": "2026-11-05"}) == 'cb'
+  assert listed(to="2026-11-05") == 'ba'  # the last day is included
+  assert listed(**{"from": "2026-11-02", "to": "2026-11-08"}) == 'b'
+  assert listed(**{"from": "2026-11-05T14:00:00+01:00"}) == 'c'
+  assert client.get('/api/v1/batches', query_string={"project": PROJECT, "from": "soon"}).status_code == 400
+
+
 def test_scope_mine_needs_users(client):
   assert client.get('/api/v1/commits', query_string={"project": PROJECT, "scope": "mine"}).status_code == 401
   assert client.get('/api/v1/batches', query_string={"scope": "mine"}).status_code == 401

@@ -3,10 +3,11 @@
 // run compare with Tuesday's?", whatever the commit. Design: docs/rfcs/python-sdk-runs-follow-ups.md, part A.
 //
 // /<project>/runs/<experiment>: on the left the experiments as a tree, on the right the runs of the level selected
-// and of everything under it: their logged series on the same plots, above a table that drives them. A run opens in
+// and of everything under it: a table, and under it their logged series on the same plots, that it drives. A run opens in
 // a panel, with the card of its commit's page. Everything is in the address (state.js): links restore the view.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
+import { DateTime } from "luxon";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Button, Card, Checkbox, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup,
@@ -19,6 +20,9 @@ import { useProjectData, useSelected, useSiteConfig, useUser, useUrlText } from 
 import { errorMessage } from "../api/http";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { CopyLinkButton } from "../components/CopyLinkButton";
+import { ProjectViews, useProjectView } from "../components/ProjectViews";
+import { usePrefsStore } from "../stores/prefs";
+import { format_local_date, parse_local_date } from "../selection";
 import { LoadMore } from "../components/LoadMore";
 import { SectionErrorBoundary } from "../components/ErrorFallback";
 import { copyWithToast } from "../utils/clipboard";
@@ -29,9 +33,9 @@ import { MAX_RUNS } from "../viewers/SeriesComparison";
 import { started_from_code } from "../viewers/runView";
 import { MAX_IDS, experiment_params, experimentsQuery, filter_params, is_sorted_by_server, runsByIdQuery, runsPagesQuery, runs_of } from "./api";
 import { build_tree, find_node, path_parts } from "./tree";
-import { MAX_DAYS, WINDOWS, has_runs_page, level_search, runs_path, runs_state, updateRuns } from "./state";
+import { MAX_DAYS, WINDOWS, has_runs_page, level_search, remembered_query, runs_path, runs_state, updateRuns } from "./state";
 import { window_label } from "./format";
-import { MAX_PARAM_COLUMNS, best_values, display_labels, first_sort, group_runs, metric_columns, metric_keys, param_columns, python_snippet, sort_runs, start_snippet } from "./table";
+import { GROUPINGS, MAX_PARAM_COLUMNS, best_values, display_labels, first_sort, group_runs, group_title, group_value, metric_columns, metric_keys, param_columns, python_snippet, sort_runs, start_snippet } from "./table";
 import { ExperimentTree, describe } from "./ExperimentTree";
 import { RunsTable } from "./RunsTable";
 import { DeleteRunsDialog, runs_text } from "./DeleteRuns";
@@ -139,12 +143,28 @@ const ColumnsMenu = ({ keys, shown, onChange }) => {
   </PopoverNext>;
 };
 
+const DateRangeInput = lazy(() => import("../components/DateRangeInput"));
+const DATE_INPUTS = ['First day', 'Last day'].map(label => ({ 'aria-label': label, placeholder: label, style: { width: 120 } }));
+// between the address (2026-12-05) and the date picker
+const from_day = day => day ? DateTime.fromISO(day).toJSDate() : null;
+const to_day = date => date ? DateTime.fromJSDate(date).toISODate() : '';
+const default_dates = () => ({ from: DateTime.now().minus({ days: 6 }).toISODate(), to: DateTime.now().toISODate() });
+// Projects have many more runs from their CI: the server gives those of the last 90 days. What to change to see them
+const first_ci_day = () => DateTime.now().minus({ days: MAX_DAYS_WITH_CI - 1 }).toISODate();
+const with_ci = state => {
+  if (!state.from && !state.to) return { ci: true, days: Math.min(state.days, MAX_DAYS_WITH_CI) };
+  const first = first_ci_day();
+  // dates that are all too old: the last days
+  if (state.to && state.to < first) return { ci: true, days: MAX_DAYS_WITH_CI };
+  return { ci: true, from: state.from > first ? state.from : first, to: state.to };
+};
+
 // How many runs the time window hides: the server counts them up to 1000
 const older_text = older => older > 1000 ? 'more than 1,000' : older.toLocaleString('en-US');
 
 // When the page has nothing to show: say why, and how to get runs here
 const Empty = ({ state, experiment, docs_root, user, has_runs, older }) => {
-  const when = state.days >= MAX_DAYS ? 'yet' : state.days === 1 ? 'in the last 24 hours' : state.days === 365 ? 'in the last year' : `in the last ${state.days} days`;
+  const when = state.from || state.to ? 'in these dates' : state.days >= MAX_DAYS ? 'yet' : state.days === 1 ? 'in the last 24 hours' : state.days === 365 ? 'in the last year' : `in the last ${state.days} days`;
   const filtered = state.status.length > 0 || !!state.q || !!state.user;
   if (filtered)
     return <NonIdealState icon="filter" title="No run matches the filters"
@@ -168,7 +188,7 @@ const Empty = ({ state, experiment, docs_root, user, has_runs, older }) => {
     action={<span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
       {wider && <Button icon="history" text={older > 0 ? `Show ${older_text(older)} older` : window_label(wider)} onClick={() => updateRuns({ days: wider })}/>}
       {state.scope === 'mine' && user.is_logged && <Button icon="people" text="Everyone's" onClick={() => updateRuns({ scope: 'all' })}/>}
-      {!state.ci && <Button icon="build" intent={has_runs ? Intent.PRIMARY : undefined} text="With the CI's runs" onClick={() => updateRuns({ ci: true, days: Math.min(state.days, MAX_DAYS_WITH_CI) })}/>}
+      {!state.ci && <Button icon="build" intent={has_runs ? Intent.PRIMARY : undefined} text="With the CI's runs" onClick={() => updateRuns(with_ci(state))}/>}
     </span>}
   />;
 };
@@ -181,6 +201,15 @@ const RunsPage = () => {
   const project_data = useProjectData(project);
   const user = useUser();
   const { docs_root } = useSiteConfig();
+  const plots_folded = usePrefsStore(prefs => !!prefs.runsPlotsFolded);
+  const setPlotsFolded = usePrefsStore(prefs => prefs.setRunsPlotsFolded);
+  const rememberRunsView = usePrefsStore(prefs => prefs.rememberRunsView);
+  const onView = useProjectView({ project, value: 'runs', has_runs: true });
+  // what people find again when they come back
+  const choose = (changes, options = { replace: false }) => {
+    updateRuns(changes, options);
+    rememberRunsView(project, remembered_query(changes));
+  };
   usePageTitle(join_title(experiment || 'Runs', project_name(project)));
   const [python, setPython] = useState(null);
 
@@ -202,10 +231,10 @@ const RunsPage = () => {
   const find_run = id => id === null ? null : known.find(run => run.id === id) ?? null;
 
   // what tells the runs apart: their names, the parameters' columns, the groups
-  const labels = useMemo(() => display_labels(known), [known]);
+  const labels = useMemo(() => display_labels(known, { q: state.q }), [known, state.q]);
   const varying = useMemo(() => varying_params(loaded), [loaded]);
   const params = param_columns(varying, loaded).slice(0, MAX_PARAM_COLUMNS);
-  const group_by = varying.includes(state.group_by) ? state.group_by : '';
+  const group_by = varying.includes(state.group_by) || GROUPINGS.some(({ key }) => key === state.group_by) ? state.group_by : '';
   const runs = useMemo(() => sort_runs(loaded, state.sort, labels), [loaded, state.sort, labels]);
 
   // The plots: the runs started from code (only they log series), the selected ones if any, at most MAX_RUNS
@@ -215,10 +244,10 @@ const RunsPage = () => {
   const pool = selected.length > 0 ? candidates.filter(run => selected.includes(run.id)) : candidates;
   const plottable = pool.slice(0, MAX_RUNS);
   const plotted = new Set(plottable.map(run => run.id));
-  const { styles, groups: color_groups } = run_styles(plottable, group_by);
+  const { styles, groups: color_groups } = run_styles(plottable, group_by && (run => group_value(run, group_by)));
   const visible = plottable.filter(run => !state.hidden.has(run.id));
   const plot_runs = visible.map(run => ({ id: run.id, label: labels[run.id], style: styles[run.id], output: run }));
-  const plot_groups = color_groups.map(group => ({ ...group, label: `${group_by}=${group.value}` }));
+  const plot_groups = color_groups.map(group => ({ ...group, label: group_title(group_by, group.value, find_run(group.ids[0])) }));
   const group_of = new Map(color_groups.flatMap(group => group.ids.map(id => [id, group.value])));
   const table_groups = group_by ? group_runs(runs, group_by).map(group => ({ ...group, style: color_groups.find(c => c.value === group.value)?.style })) : null;
 
@@ -264,6 +293,8 @@ const RunsPage = () => {
   const delete_experiment = path => setDeleting({ target: experiment_params({ project, experiment: path }), title: <>the experiment <code>{path}</code></>, experiment: path });
   const delete_run = (run, { soft }) => setDeleting({ target: { project, ids: [run.id] }, soft });
 
+  const has_dates = !!state.from || !!state.to;
+  const [today] = useState(() => new Date());
   const live = loaded.some(run => run.is_running);
   const node_totals = node?.totals ?? tree.totals;
   const crumbs = experiment && [
@@ -332,6 +363,7 @@ const RunsPage = () => {
   return <RunDeletionContext value={user.is_logged ? delete_run : null}><Page>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
       <h1 className={`${Classes.HEADING} qa-h2`} style={{ margin: 0, fontSize: 22 }}>Runs</h1>
+      <ProjectViews value="runs" has_runs onView={onView}/>
       {crumbs && <Breadcrumbs items={crumbs} minVisibleItems={2}/>}
       {live && <Tooltip content="Some runs run now: the page follows them">
         <Tag minimal intent={Intent.PRIMARY} icon={<Spinner size={10}/>}>Live</Tag>
@@ -358,18 +390,34 @@ const RunsPage = () => {
         size="small"
         options={[{ value: 'mine', label: 'Yours', icon: 'person' }, { value: 'all', label: 'Everyone', icon: 'people' }]}
         value={state.scope}
-        onValueChange={scope => updateRuns({ scope }, { replace: false })}
+        onValueChange={scope => choose({ scope })}
       />}
       {state.user && <Tag large minimal icon="person" onRemove={() => updateRuns({ user: '' }, { replace: false })} title="Only this person's runs">Runs of {state.user}</Tag>}
       <HTMLSelect
         aria-label="Time window"
-        value={WINDOWS.includes(state.days) ? state.days : ''}
-        onChange={e => updateRuns({ days: Number(e.target.value) }, { replace: false })}
+        value={has_dates ? 'dates' : WINDOWS.includes(state.days) ? state.days : ''}
+        onChange={e => e.target.value === 'dates' ? updateRuns(default_dates(), { replace: false }) : choose({ days: Number(e.target.value) })}
         options={[
           ...(WINDOWS.includes(state.days) ? [] : [{ value: '', label: window_label(state.days) }]),
           ...WINDOWS.map(days => ({ value: days, label: window_label(days), disabled: state.ci && days > MAX_DAYS_WITH_CI })),
+          { value: 'dates', label: 'Between two dates' },
         ]}
       />
+      {has_dates && <Suspense fallback={<Spinner size={16}/>}>
+        <DateRangeInput
+          startInputProps={DATE_INPUTS[0]}
+          endInputProps={DATE_INPUTS[1]}
+          value={[from_day(state.from), from_day(state.to)]}
+          minDate={state.ci ? from_day(first_ci_day()) : undefined}
+          maxDate={today}
+          allowSingleDayRange
+          closeOnSelection
+          shortcuts={false}
+          formatDate={date => format_local_date(date)}
+          parseDate={str => parse_local_date(str)}
+          onChange={([from, to]) => (from || to) && updateRuns({ from: to_day(from), to: to_day(to) }, { replace: false })}
+        />
+      </Suspense>}
       <span style={{ display: 'flex', gap: 4 }} role="group" aria-label="Quick filters">
         {STATUS_CHIPS.map(chip => <Button
           key={chip.key} size="small" icon={chip.icon} text={chip.label} title={chip.title}
@@ -379,7 +427,7 @@ const RunsPage = () => {
         />)}
       </span>
       <Tooltip content="Leave out the runs sent by CI pipelines: experiments are what people run, from their terminal, a notebook or the web app." placement="bottom" openOnTargetFocus={false}>
-        <Switch label="Hide the CI" checked={!state.ci} onChange={e => updateRuns({ ci: !e.target.checked, days: e.target.checked ? state.days : Math.min(state.days, MAX_DAYS_WITH_CI) }, { replace: false })}/>
+        <Switch label="Hide the CI" checked={!state.ci} onChange={e => choose(e.target.checked ? { ci: false } : with_ci(state))}/>
       </Tooltip>
     </div>
 
@@ -408,28 +456,6 @@ const RunsPage = () => {
           <Button text="Close" onClick={() => updateRuns({ run: null, compare: null })}/>
         </Callout>}
         <div aria-busy={runs_query.isPlaceholderData} style={{ opacity: runs_query.isPlaceholderData ? 0.6 : 1, transition: 'opacity 150ms' }}>
-        {plottable.length > 0 && <SectionErrorBoundary title="The plots failed">
-          <Suspense fallback={<Card compact style={{ marginBottom: 12, height: 80 }}><Spinner size={16}/></Card>}>
-            <RunsPlots
-              runs={plot_runs}
-              plotted={plottable.length}
-              total={pool.length}
-              groups={plot_groups}
-              group_by={group_by}
-              params={varying}
-              lines={state.lines}
-              onState={changes => updateRuns(changes)}
-              options={options}
-              setOptions={setOptions}
-              preview={preview}
-              register={register}
-              metrics={metrics_config}
-              selected_count={selected.length}
-              onClearSelection={() => updateRuns({ selected: [] })}
-              onShowAll={() => updateRuns({ hidden: [] })}
-            />
-          </Suspense>
-        </SectionErrorBoundary>}
         <Card compact style={{ padding: 0 }}>
           {(runs.length > 0 || selected.length > 0) && <div className={`qa-table-bar${selected.length > 0 ? ' qa-selection' : ''}`} {...(selected.length > 0 ? { role: 'group', 'aria-label': 'Selected runs' } : {})}>
             {selected.length > 0
@@ -446,7 +472,17 @@ const RunsPage = () => {
                 <Button icon="comparison" intent={Intent.PRIMARY} text="Compare the 2 selected" onClick={compare_selected}/>
               </Tooltip>}
               {selected.length > 0 && user.is_logged && <Button icon="trash" intent={Intent.DANGER} variant="outlined" text={`Delete ${selected.length}…`} title="Asks you to confirm, with what goes and whose runs they are" onClick={delete_selected}/>}
-              <ColumnsMenu keys={all_metric_keys} shown={metrics} onChange={chosen => updateRuns({ metrics: chosen })}/>
+              <HTMLSelect
+                aria-label="Group the runs by"
+                value={group_by}
+                onChange={e => updateRuns({ group_by: e.target.value })}
+                options={[
+                  { value: '', label: 'No groups' },
+                  ...GROUPINGS.map(({ key, label }) => ({ value: key, label: `Group by ${label}` })),
+                  ...varying.map(param => ({ value: param, label: `Group by ${param}` })),
+                ]}
+              />
+              <ColumnsMenu keys={all_metric_keys} shown={metrics} onChange={chosen => choose({ metrics: chosen }, { replace: true })}/>
             </span>
           </div>}
           {/* every row is ticked, and there are more: their ids don't fit in an address */}
@@ -484,21 +520,46 @@ const RunsPage = () => {
             onClearSelection={() => updateRuns({ selected: [] })}
             onSelectOnly={ids => updateRuns({ selected: ids })}
             onHover={onHover}
+            max_height={plottable.length > 0 && !plots_folded ? 'max(340px, 52vh)' : 'max(340px, calc(100vh - 130px))'}
+            footer={runs_query.hasNextPage && !runs_query.error && <LoadMore
+              onLoadMore={() => !runs_query.isFetchingNextPage && runs_query.fetchNextPage()}
+              loading={runs_query.isFetchingNextPage}
+              loaded={loaded.length}
+              text="More runs"
+            />}
           />}
         </Card>
+        {plottable.length > 0 && <SectionErrorBoundary title="The plots failed">
+          <Suspense fallback={<Card compact style={{ marginTop: 12, height: 80 }}><Spinner size={16}/></Card>}>
+            <RunsPlots
+              runs={plot_runs}
+              plotted={plottable.length}
+              total={pool.length}
+              groups={plot_groups}
+              group_by={group_by}
+              folded={plots_folded}
+              onFold={setPlotsFolded}
+              lines={state.lines}
+              onState={changes => updateRuns(changes)}
+              options={options}
+              setOptions={setOptions}
+              preview={preview}
+              register={register}
+              metrics={metrics_config}
+              selected_count={selected.length}
+              onClearSelection={() => updateRuns({ selected: [] })}
+              onShowAll={() => updateRuns({ hidden: [] })}
+            />
+          </Suspense>
+        </SectionErrorBoundary>}
         </div>
-        {runs_query.hasNextPage && !runs_query.error && <LoadMore
-          onLoadMore={() => !runs_query.isFetchingNextPage && runs_query.fetchNextPage()}
-          loading={runs_query.isFetchingNextPage}
-          loaded={loaded.length}
-          text="More runs"
-        />}
         {scanned && <p className={Classes.TEXT_MUTED} style={{ marginTop: 8, fontSize: 12 }}>
           <Icon icon="info-sign" size={12}/> The filter looked at the {scanned} latest runs. Open an experiment or shorten the time window to search older ones.
         </p>}
         {runs.length > 0 && <p className={Classes.TEXT_MUTED} style={{ marginTop: 8, fontSize: 12 }}>
           Click a run to open it. On the focused row, <kbd className={Classes.KEY}>Space</kbd> selects it and <kbd className={Classes.KEY}>h</kbd> hides it from the plots. <kbd className={Classes.KEY}>Shift</kbd>-click ticks every row since the last one.
           {state.sort && runs_query.hasNextPage && !is_sorted_by_server(state.sort) && <> <strong>This column only orders the {runs.length} runs loaded</strong>: metrics, dates and durations order them all.</>}
+          {group_by && runs_query.hasNextPage && <> <strong>Groups have the {runs.length} runs loaded</strong>: scroll to the end of the table for more.</>}
         </p>}
       </div>
     </div>

@@ -117,13 +117,80 @@ test('runs grouped by a parameter: the mean and range of each group', async ({ p
   await expect(loss.locator('.scatterlayer .trace')).toHaveCount(11);
 });
 
-test('a project that trains opens on its runs', async ({ page }) => {
-  await mockRunsApi(page, { home: 'runs' });
+test('a project opens on its runs when the CI never sent any, or as people left it', async ({ page }) => {
+  await mockRunsApi(page);
   await page.goto(`/${project}`);
   await expect(page).toHaveURL(new RegExp(`/${project}/runs$`));
   // Runs comes first in the sidebar
   const items = page.getByRole('navigation', { name: 'Navigation' }).locator('.bp6-menu-item');
   await expect(items.first()).toContainText('Runs');
+
+  // what people pick on the page is there when they come back
+  await page.getByRole('combobox', { name: 'Time window' }).selectOption('7');
+  await expect(page).toHaveURL(/days=7/);
+  const views = page.getByRole('radiogroup', { name: 'List runs, batches or commits' });
+  await views.getByRole('radio', { name: 'Commits' }).click();
+  await expect(page).toHaveURL(new RegExp(`/${project}/commits\\?view=commits$`));
+  await page.goto(`/${project}`);
+  await expect(views.getByRole('radio', { name: 'Commits' })).toBeChecked();
+  await expect(page).not.toHaveURL(/runs/);
+  await views.getByRole('radio', { name: 'Runs' }).click();
+  await expect(page).toHaveURL(new RegExp(`/${project}/runs\\?days=7$`));
+});
+
+test('a project whose CI sends results opens on its commits', async ({ page }) => {
+  await mockRunsApi(page, { has_ci: true });
+  await page.goto(`/${project}`);
+  await expect(page.getByRole('radio', { name: 'Runs' })).not.toBeChecked();
+  await expect(page).toHaveURL(new RegExp(`/${project}$`));
+});
+
+test('runs grouped by commit: the mean and spread of each metric, folded or not', async ({ page }) => {
+  await mockRunsApi(page);
+  await page.goto(`/${project}/runs/detector/lr-sweep`);
+  const rows = page.getByRole('table', { name: 'Runs' }).locator('tbody tr.qa-run');
+  await expect(rows).toHaveCount(11);
+  await page.getByRole('combobox', { name: 'Group the runs by' }).selectOption('@commit');
+  const groups = page.locator('tr.qa-group');
+  await expect(groups.first()).toContainText(/\d+ runs/);
+  await expect(groups.first()).toContainText('±');
+  await expect(groups.first().getByRole('link')).toHaveAttribute('href', new RegExp(`^/${project}/commit/`));
+  // every group folded: only their rows
+  for (let nb = await groups.count(); nb > 0; nb--) await groups.getByRole('button', { name: /^Fold / }).first().click();
+  await expect(rows).toHaveCount(0);
+  await expect(page).toHaveURL(/group_by=/);
+});
+
+test('the runs between two dates, the header in view, the plots folded', async ({ page }) => {
+  const runs = await mockRunsApi(page);
+  await page.goto(`/${project}/runs?days=3650`);
+  const rows = page.getByRole('table', { name: 'Runs' }).locator('tbody tr.qa-run');
+  await expect(rows).toHaveCount(17);
+  await expect(plot(page, 'val/loss')).toBeVisible();
+  await page.getByRole('button', { name: 'Logged series' }).click();
+  await expect(page.locator('.js-plotly-plot')).toHaveCount(0);
+
+  // the table scrolls under its header, next to the runs' names
+  await page.getByTestId('runs-scroll').evaluate(element => element.scrollTo(400, 200));
+  await expect(page.getByRole('columnheader', { name: /^Run/ })).toBeInViewport();
+  await expect(rows.nth(8).locator('td.qa-pinned')).toBeInViewport();
+
+  const local_day = run => { const date = new Date(run.started_at); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+  const day = local_day(runs.toSorted((a, b) => a.started_at.localeCompare(b.started_at))[0]);
+  await page.goto(`/${project}/runs?from=${day}&to=${day}`);
+  await expect(page.getByRole('combobox', { name: 'Time window' })).toHaveValue('dates');
+  await expect(page.getByRole('textbox', { name: 'First day' })).not.toHaveValue('');
+  await expect(rows).toHaveCount(runs.filter(run => local_day(run) === day).length);
+  // folded for good
+  await expect(page.locator('.js-plotly-plot')).toHaveCount(0);
+  // the CI's runs are those of the last 90 days: dates before start there
+  await page.goto(`/${project}/runs?from=2020-01-01&to=${day}`);
+  await page.getByText('Hide the CI').click();
+  await expect(page).toHaveURL(/ci=1/);
+  await expect(page).not.toHaveURL(/2020/);
+  // back to the last days
+  await page.getByRole('combobox', { name: 'Time window' }).selectOption('30');
+  await expect(page).not.toHaveURL(/from=/);
 });
 
 test('the best run first, never one that diverged, and why a run failed', async ({ page }) => {

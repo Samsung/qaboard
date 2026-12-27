@@ -259,11 +259,11 @@ const is_pending = batch => batch.pending_outputs > 0 || isStarting(batch);
 export const batches_page_size = 50;
 // `with_deleted`: also the batches that had runs and were deleted, with `deleted: {at, by, runs}` (one project only)
 // `user`: with scope "mine", someone else's (their user name). `status`: "pending" for those whose runs wait or run.
-export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, user, status, page_size = batches_page_size, with_deleted }) => infiniteQueryOptions({
-  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, user, status, page_size, with_deleted }],
+export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, user, status, from, to, page_size = batches_page_size, with_deleted }) => infiniteQueryOptions({
+  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, user, status, from, to, page_size, with_deleted }],
   queryFn: async ({ signal, pageParam }) => {
     const { data, headers } = await http.get('/api/v1/batches', {
-      params: { project, branch, scope, origin, user, status, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam, with_deleted: with_deleted ? 'true' : undefined },
+      params: { project, branch, scope, origin, user, status, from, to, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam, with_deleted: with_deleted ? 'true' : undefined },
       signal,
     });
     // servers that don't know this endpoint answer with something else: no batches

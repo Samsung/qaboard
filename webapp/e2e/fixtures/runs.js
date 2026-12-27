@@ -154,6 +154,8 @@ const select = (runs, params) => runs.filter(run =>
   && (!params.get('user') || run.batch.user_name === params.get('user'))
   && (!params.get('status') || params.get('status').split(',').some(status => status === status_of(run) || (status === 'missed' && run.missed)))
   && (!params.get('origin') || params.get('origin').split(',').includes(run.batch.origin))
+  && (!params.get('from') || run.started_at >= params.get('from'))
+  && (!params.get('to') || run.started_at < params.get('to'))
   && (!params.get('since_days') || run.is_running || Date.parse(run.started_at) > Date.now() - Number(params.get('since_days')) * 24 * HOUR)
 );
 
@@ -181,10 +183,10 @@ const experiments_of = runs => {
   return [...rows.values()].sort((a, b) => b.latest.localeCompare(a.latest));
 };
 
-export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', home } = {}) => {
+export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', has_ci = false } = {}) => {
   const public_run = ({ _series, ...run }) => run;
   const me = { is_authenticated: true, user_id: 1, user_name: user, full_name: 'Alice Martin', email: 'alice@example.com', login_type: 'local' };
-  const config = home ? { ...qatools_config, project: { ...qatools_config.project, home } } : qatools_config;
+  const config = qatools_config;
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/v1/**', route => {
     const url = new URL(route.request().url());
@@ -220,7 +222,7 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ho
       const node = searchParams.get('experiment');
       const q = (searchParams.get('q') ?? '').toLowerCase();
       const all_time = new URLSearchParams(searchParams);
-      all_time.delete('since_days');
+      for (const key of ['since_days', 'from', 'to']) all_time.delete(key);
       const in_node = list => list.filter(run => prefix_of(run.batch.experiment, node));
       const older = in_node(select(runs, all_time)).length - in_node(select(runs, searchParams)).length;
       const found = sorted_by(in_node(select(runs, searchParams))
@@ -241,6 +243,9 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ho
     }
     const manifest = pathname.match(/^\/api\/v1\/output\/(\d+)\/manifest/);
     if (manifest) return json(files_of(runs.find(run => run.id === Number(manifest[1]))));
+    // has_ci: the CI sent a batch, once
+    if (pathname.startsWith('/api/v1/batches') && has_ci && searchParams.get('origin') === 'ci')
+      return json([{ id: 1, label: 'default', origin: 'ci', user_name: 'ci', project, latest_output_datetime: new Date().toISOString(), created_date: new Date().toISOString(), valid_outputs: 3, failed_outputs: 0, pending_outputs: 0, running_outputs: 0, data: {}, commit: Object.values(commits)[0] }]);
     if (pathname.startsWith('/api/v1/commits') || pathname.startsWith('/api/v1/batches')) return json([]);
     if (pathname.startsWith('/api/v1/project/branches')) return json(['main']);
     if (pathname.startsWith('/api/v1/milestones')) return json([]);

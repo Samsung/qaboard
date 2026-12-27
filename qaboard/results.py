@@ -154,6 +154,7 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
     return None
   query = parse_qs(parts.query, keep_blank_values=True)
   days = _text(query, 'days')
+  start, end = _day(_text(query, 'from')), _day(_text(query, 'to'))
   statuses = [s for s in (_text(query, 'status') or '').split(',') if s in STATUSES]
   # the runs' public ids, or integer ids in links from before them
   selected = [i.strip() for i in (_text(query, 'selected') or '').split(',') if RUN_REF.fullmatch(i.strip())]
@@ -165,7 +166,8 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
     'experiment': '/'.join(segments[index + 1:]) or None,
     # like the web app (webapp/src/runs/state.js): what it doesn't know is the default
     'scope': 'mine' if _text(query, 'scope') == 'mine' else 'all',
-    'since': min(int(days), MAX_DAYS) if days and days.isdigit() and int(days) > 0 else 30,
+    'since': start or (min(int(days), MAX_DAYS) if days and days.isdigit() and int(days) > 0 else 30),
+    'until': end,
     'status': statuses or None,
     'filter': _text(query, 'q'),
     'user': _text(query, 'user'),
@@ -181,6 +183,14 @@ MAX_DAYS = 3650
 FIRST_ROUTES = ('committer', 'commits', 'commit', 'dashboard', 'trends', 'history', 'milestone')
 # a run in the Runs page's address: its public id, or its integer id
 RUN_REF = re.compile(r'[a-z2-7]{16}|\d+')
+
+
+def _day(text: str | None) -> datetime.date | None:
+  """A day of a page's address, 2026-12-05. Like the web app, what isn't one is ignored"""
+  try:
+    return datetime.date.fromisoformat(text) if text and len(text) == 10 else None
+  except ValueError:
+    return None
 
 
 def _exact_route(segments: list[str]) -> bool:
@@ -609,7 +619,14 @@ def _since_days(since: int | datetime.timedelta | datetime.datetime | datetime.d
   return max(1, math.ceil(days))
 
 
-def _project_runs(project: str, *, experiment: str | None, since: Any, scope: str | None, user: str | None,
+def _moment(date: datetime.datetime | datetime.date, end: bool = False) -> str:
+  """A date for the server, in this machine's time zone unless it says: the start of a day, or its end"""
+  if not isinstance(date, datetime.datetime):
+    date = datetime.datetime.combine(date + datetime.timedelta(days=1) if end else date, datetime.time())
+  return date.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _project_runs(project: str, *, experiment: str | None, since: Any, until: datetime.datetime | datetime.date | None = None, scope: str | None, user: str | None,
                   status: str | Sequence[str] | None, include_ci: bool | None, filter: str | None,
                   limit: int | None, server: str | None, token: str | None, include_deleted: bool,
                   include_hidden: bool, dry_run: bool, ids: Sequence[str] = ()) -> Runs:
@@ -629,6 +646,13 @@ def _project_runs(project: str, *, experiment: str | None, since: Any, scope: st
   days = _since_days(since)
   if days:
     params['since_days'] = days
+  if isinstance(since, datetime.date):
+    # the exact date. Older servers only know the days
+    params['from'] = _moment(since)
+  if until is not None:
+    if not isinstance(until, datetime.date):
+      raise TypeError(f"until={until!r}: a date, or a date and time")
+    params['to'] = _moment(until, end=True)
   if scope:
     params['scope'] = scope
   if user:
@@ -683,7 +707,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
          batch: str | None = None, filter: str | None = None, side: str = 'new', server: str | None = None,
          token: str | None = None, include_deleted: bool = False, include_hidden: bool = False, dry_run: bool = False,
          experiment: str | None = None, since: int | datetime.timedelta | datetime.datetime | datetime.date | None = None,
-         scope: str | None = None, user: str | None = None, status: str | Sequence[str] | None = None,
+         until: datetime.datetime | datetime.date | None = None, scope: str | None = None, user: str | None = None, status: str | Sequence[str] | None = None,
          include_ci: bool | None = None, limit: int | None = None) -> Runs:
   """
   The runs a web app page shows, as `Run` objects.
@@ -696,7 +720,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
   Runs across commits, like the web app's Runs page (whose address works too): give the project and `experiment=`, `since=`, `scope=`, `user=` or
   `status=`, without a commit or a URL. `runs(project='group/repo', experiment='backbone/lr-sweep', since=7)`: the runs
   of that experiment and of those under it, whoever ran them, on any commit, the running first, then the latest.
-  `since`: days, a timedelta or a date (default: 30 days). `scope`: "mine", "others" or "all". `status`: "running",
+  `since`: days, a timedelta or a date (default: 30 days). `until`: a date, included: the runs that started before its end. `scope`: "mine", "others" or "all". `status`: "running",
   "pending", "failed", "finished", "missed" (finished, and it misses its targets), or several. `include_ci=True`: the CI's runs too, left out by default like on
   the page. `filter` is the web app's filter: it looks at the 5000 latest runs of the selection, and warns when there were
   more. `limit`: at most this many runs (default: all of them), before runs whose files were deleted are left out.
@@ -712,12 +736,14 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
     # the Runs page's address: what it lists, unless arguments say otherwise
     if side != 'new' or commit is not None or branch is not None or batch is not None:
       raise ValueError(f"{url} is a Runs page: it lists runs across commits, without commit=, branch=, batch= or side=")
-    narrowed = any(value is not None for value in (experiment, since, scope, user, status, include_ci, filter, limit))
+    narrowed = any(value is not None for value in (experiment, since, until, scope, user, status, include_ci, filter, limit))
     found = _project_runs(
       project or page['project'],
       ids=() if narrowed or len(page['selected']) > MAX_IDS else page['selected'],
       experiment=experiment if experiment is not None else page['experiment'],
       since=since if since is not None else page['since'],
+      # other dates replace the page's
+      until=until if until is not None or since is not None else page['until'],
       scope=scope if scope is not None else page['scope'],
       user=user if user is not None else page['user'],
       status=status if status is not None else page['status'],
@@ -729,7 +755,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
       # the run open in the page, else the runs selected in the table: the page plots those
       found = Runs([r for r in found if r.public_id in page['selected'] or str(r.id) in page['selected']], server=found.server)
     return found
-  across = {'experiment': experiment, 'since': since, 'scope': scope, 'user': user, 'status': status, 'include_ci': include_ci, 'limit': limit}
+  across = {'experiment': experiment, 'since': since, 'until': until, 'scope': scope, 'user': user, 'status': status, 'include_ci': include_ci, 'limit': limit}
   if any(value is not None for value in across.values()):
     given = [name for name, value in (('url', url), ('commit', commit), ('branch', branch), ('batch', batch)) if value is not None]
     if given or side != 'new':
@@ -737,7 +763,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
                        "For the runs of one commit, use runs(project=, commit=, batch=), or a web app URL.")
     if not project:
       raise ValueError("Which project? runs(project='group/repo', experiment='backbone/lr-sweep')")
-    return _project_runs(project, experiment=experiment, since=since, scope=scope, user=user, status=status,
+    return _project_runs(project, experiment=experiment, since=since, until=until, scope=scope, user=user, status=status,
                          include_ci=include_ci, filter=filter, limit=limit, server=server, token=token,
                          include_deleted=include_deleted, include_hidden=include_hidden, dry_run=dry_run)
   if side not in SIDES:

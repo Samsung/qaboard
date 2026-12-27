@@ -538,10 +538,13 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/project"}
         - {$ref: "#/components/parameters/RunsSinceDays"}
+        - {$ref: "#/components/parameters/RunsFrom"}
+        - {$ref: "#/components/parameters/RunsTo"}
         - {$ref: "#/components/parameters/RunsScope"}
         - {$ref: "#/components/parameters/RunsOrigin"}
         - {$ref: "#/components/parameters/RunsUser"}
         - {$ref: "#/components/parameters/RunsFromCode"}
+        - {$ref: "#/components/parameters/RunsStatus"}
       responses:
         "200":
           description: Experiments. The `X-Has-More` header says if there were more than the 2000 listed.
@@ -584,15 +587,13 @@ paths:
           schema: {type: string}
           example: backbone/lr-sweep
         - {$ref: "#/components/parameters/RunsSinceDays"}
+        - {$ref: "#/components/parameters/RunsFrom"}
+        - {$ref: "#/components/parameters/RunsTo"}
         - {$ref: "#/components/parameters/RunsScope"}
         - {$ref: "#/components/parameters/RunsOrigin"}
         - {$ref: "#/components/parameters/RunsUser"}
         - {$ref: "#/components/parameters/RunsFromCode"}
-        - name: status
-          in: query
-          description: "Comma-separated, among `running`, `pending`, `failed`, `finished` (without failing) and `missed` (finished, and it misses its targets)."
-          schema: {type: string}
-          example: running,failed
+        - {$ref: "#/components/parameters/RunsStatus"}
         - name: q
           in: query
           description: >-
@@ -631,7 +632,7 @@ paths:
               schema: {type: string}
             X-Older:
               description: >-
-                On the first page, without the CI's runs: how many runs `since_days` leaves out (1001: more than 1000).
+                On the first page, without the CI's runs: how many runs are older than `since_days` or `from` (1001: more than 1000).
               schema: {type: string}
           content:
             application/json:
@@ -691,6 +692,8 @@ paths:
                 dry_run: {type: boolean, default: false, description: "Delete nothing, say what would go."}
                 experiment: {type: string, description: "With `dry_run`: this experiment and those under it."}
                 since_days: {type: integer, default: 30, description: "With `dry_run`: use 3650 for all the runs."}
+                from: {type: string, description: "With `dry_run`."}
+                to: {type: string, description: "With `dry_run`."}
                 origin: {type: string, description: "With `dry_run`: `webapp,local` leaves out the CI's runs."}
                 scope: {type: string, enum: [all, mine, others], description: "With `dry_run`."}
                 user: {type: string, description: "With `dry_run`."}
@@ -8538,6 +8541,26 @@ components:
       in: query
       description: Only runs from the last days. At most 90 with the CI's runs (no `origin`, or one with `ci`).
       schema: {type: integer, minimum: 1, maximum: 3650, default: 30}
+    RunsFrom:
+      name: from
+      in: query
+      description: >-
+        Instead of `since_days`: only runs that started since then. A day, or a date and time (in UTC unless it says).
+        At most 90 days ago with the CI's runs.
+      schema: {type: string}
+      example: "2026-12-01"
+    RunsTo:
+      name: to
+      in: query
+      description: Only runs that started before then. A day is included.
+      schema: {type: string}
+      example: "2026-12-05"
+    RunsStatus:
+      name: status
+      in: query
+      description: "Comma-separated, among `running`, `pending`, `failed`, `finished` (without failing) and `missed` (finished, and it misses its targets)."
+      schema: {type: string}
+      example: running,failed
     RunsScope:
       name: scope
       in: query

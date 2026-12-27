@@ -28,6 +28,7 @@ from ..search import parse_query, commits_search_filter, escape_like
 from ..git_refs import on_branch, branches_query
 from ..metrics_aggregation import parse_metrics_arg
 from ..metrics_definitions import available_metrics
+from ..date_args import date_arg
 from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
@@ -480,7 +481,8 @@ def get_batches():
   - ?person=ada: of commits whose author's name has it, or started by a user whose name has it. Unlike ?user=, for
     people we only know from git
   - ?status=pending: with runs that wait or run, failed: with failed runs, missed: with runs that worked and
-    miss their targets. ?since_days=7: with runs in the last days.
+    miss their targets. ?since_days=7: with runs in the last days. ?from=&to=: whose latest run is between two dates, days
+    (the last one included) or dates and times, like /api/v1/runs.
   - ?metrics={"name": target}: aggregate those metrics over each batch's runs, like /api/v1/commits.
     ?metrics=default: each project's first key metric (qaboard/key_metrics.py), its name is the batch's `default_metric`,
     its definition `default_metric_info` (label, unit...): lists across projects don't fetch each project
@@ -502,6 +504,7 @@ def get_batches():
     # lists are scrolled, not paged: deep offsets would only be slow
     offset = int_arg('offset', default=0, max_value=10000)
     since_days = int_arg('since_days', min_value=1, max_value=3650)
+    from_date, to_date = date_arg('from', request.args), date_arg('to', request.args, end=True)
     status = request.args.get('status') or None
     if status not in (None, 'pending', 'failed', 'missed'):
       raise ValueError(f"Unknown status {status!r}: use pending, failed or missed")
@@ -546,6 +549,10 @@ def get_batches():
   if since_days:
     # naive UTC, like the batches' dates
     query = query.filter(Batch.latest_output_datetime >= clock.utcnow() - datetime.timedelta(days=since_days))
+  if from_date:
+    query = query.filter(Batch.latest_output_datetime >= from_date)
+  if to_date:
+    query = query.filter(Batch.latest_output_datetime < to_date)
   if status == 'pending':
     query = query.filter(Batch.outputs.any(Output.is_pending == True))  # noqa: E712
   elif status == 'failed':
@@ -558,7 +565,7 @@ def get_batches():
   with_deleted = request.args.get('with_deleted') == 'true' and bool(project_id) and not status
   if with_deleted:
     # the first pages of both lists, merged: the page is in them
-    deleted = deleted_batches_query(project_id, identity, origins, branch, since_days, person).limit(offset + limit + 1).all()
+    deleted = deleted_batches_query(project_id, identity, origins, branch, since_days, person, from_date, to_date).limit(offset + limit + 1).all()
     live = query.limit(offset + limit + 1).all()
     by_date = lambda b: (b.latest_output_datetime or datetime.datetime.min, b.id)  # noqa: E731
     batches = sorted([*live, *deleted], key=by_date, reverse=True)[offset:]
@@ -657,7 +664,7 @@ def batch_is_by(person, model=Batch):
   return or_(CiCommit.committer_name.ilike(pattern, escape='\\'), model.user_name.ilike(pattern, escape='\\'))
 
 
-def deleted_batches_query(project_id, identity, origins, branch, since_days, person=''):
+def deleted_batches_query(project_id, identity, origins, branch, since_days, person='', from_date=None, to_date=None):
   """The batches of a project that had runs and were deleted, like the live ones get_batches lists"""
   from ..deleted_batches import not_replaced
   query = (db_session.query(DeletedBatch)
@@ -674,6 +681,10 @@ def deleted_batches_query(project_id, identity, origins, branch, since_days, per
     query = query.filter(batch_is_by(person, DeletedBatch))
   if since_days:
     query = query.filter(DeletedBatch.latest_output_datetime >= clock.utcnow() - datetime.timedelta(days=since_days))
+  if from_date:
+    query = query.filter(DeletedBatch.latest_output_datetime >= from_date)
+  if to_date:
+    query = query.filter(DeletedBatch.latest_output_datetime < to_date)
   return query.order_by(DeletedBatch.latest_output_datetime.desc().nulls_last(), DeletedBatch.id.desc())
 
 
