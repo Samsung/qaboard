@@ -58,7 +58,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   SwiftShader for it (`e2e/recordings.spec.js`), and Playwright's emulated device scale factor breaks its UI: screenshots at
   2x need a real one (`docs-media/standins/make.py`).
 - **The app of `qa mcp`** (`src/mcp-app/`) is one HTML file built apart (`npm run build:mcp-app`, part of `npm run build`): the
-  build fails when it imports a file of the web app other than the standalone viewers. What it shows is written by whoever sent
+  build fails when it imports a file of the web app other than the standalone viewers and those listed in `vite.mcp-app.config.js`. What it shows is written by whoever sent
   the results, maybe with a `qa` of another version: render it as text (`text()` in `format.js`), never as HTML. Checked in a
   real host by CI: `tests/mcp_app/README.md`.
 
@@ -89,6 +89,8 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Plots compared** (`viewers/plotly/`): on the same axes or side by side, `compare.js`; what people chose, `choice.js`; whose
   curves are drawn how, `merge.js` and `styles.js`; side by side, the same ranges, `align.js`. `gallery.js` has a figure of
   each kind, for the tests and `/plotly-viewer.html`: add one with a new kind.
+- **Runs' local changes** (`components/LocalChanges/`): which files matter, the lines shown and what differs between two patches
+  come from `patch.js`; whether runs ran the same code, from `state_key` and `compare_code` in `localChanges.js`.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
   elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`.

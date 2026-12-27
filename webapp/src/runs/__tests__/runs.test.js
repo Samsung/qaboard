@@ -5,7 +5,7 @@
 import { DEFAULT_DAYS, has_runs_page, level_search, remembered_query, runs_home_url, runs_path, runs_state, runs_url } from '../state';
 import { ancestors, build_tree, experiment_of, find_node, relative_experiment } from '../tree';
 import {
-  best_groups, best_values, by_interest, commit_page_url, display_labels, duration_seconds, first_sort, format_duration, group_metric, group_runs, group_title, ids_between, metric_columns,
+  best_groups, best_values, by_interest, code_hint, code_text, code_texts, commit_page_url, run_code, display_labels, duration_seconds, first_sort, format_duration, group_metric, group_runs, group_title, ids_between, metric_columns,
   metric_direction, metric_keys, python_snippet, sort_runs,
 } from '../table';
 import { group_band, group_traces, highlight_update, runs_axis } from '../../viewers/series/comparison';
@@ -224,6 +224,38 @@ describe('the table', () => {
     expect(group_title('@day', '2026-12-05')).toBe('Dec 5, 2026');
     expect(group_title('lr', '0.1')).toBe('lr = 0.1');
     expect(group_title('@user', '—')).toBe('No person');
+  });
+
+  describe('their code', () => {
+    const head = 'c'.repeat(40);
+    const with_code = (id, sha256, local_changes = {}) => run(id, {}, {}, { commit: { id: head }, data: { sdk: { script: 'train.py' }, local_changes: {
+      dirty: !!sha256, head, sha256: sha256?.padEnd(64, '0'), files_total: 2, added: 4, deleted: 2,
+      files: sha256 ? [{ path: 'uv.lock', status: 'M', added: 3, deleted: 1 }, { path: 'src/train.py', status: 'M', added: 1, deleted: 1 }] : [], ...local_changes,
+    } } });
+    const ci = run(8, {}, {}, { commit: { id: head }, data: {}, batch: { origin: 'ci' } });
+
+    it('names the file that matters first, and tells apart edits that read the same', () => {
+      const runs = [with_code(1, 'aaaaaaa'), with_code(2, 'aaaaaaa'), with_code(3, null)];
+      expect(code_texts(runs)).toEqual({ 1: 'train.py +1 −1, 1 more file', 2: 'train.py +1 −1, 1 more file', 3: '' });
+      expect(code_texts([...runs, with_code(4, 'bbbbbbb')])).toMatchObject({ 1: 'train.py +1 −1, 1 more file · aaaaaaa', 4: 'train.py +1 −1, 1 more file · bbbbbbb' });
+      expect(code_hint(runs[0])).toBe('Not in the commit: 2 files, +4 −2\nsrc/train.py\nuv.lock');
+    });
+
+    it('groups the runs that ran the same code', () => {
+      const runs = [with_code(1, 'aaaaaaa'), with_code(2, 'bbbbbbb'), with_code(3, 'aaaaaaa'), with_code(4, null), ci, run(6, {}, {}), with_code(7, null, { dirty: null })];
+      const groups = group_runs(runs, '@code');
+      // the CI runs the commit as it is. Runs that can't say what they ran aren't said to have run the same thing
+      expect(groups.map(group => group.runs.map(r => r.id))).toEqual([[1, 3], [2], [4, 8], [6, 7]]);
+      expect(groups.map(group => group_title('@code', group.value, group.runs[0]))).toEqual([
+        'train.py +1 −1, 1 more file · aaaaaaa · on ccccccc', 'train.py +1 −1, 1 more file · bbbbbbb · on ccccccc', 'As committed · ccccccc', 'Unknown code',
+      ]);
+    });
+
+    it('knows runs from before local changes were recorded', () => {
+      expect(run_code(run(1, {}, {}, { data: { dirty: true } }))).toMatchObject({ dirty: true, key: null });
+      expect(code_text(run(1, {}, {}, { data: { dirty: true } }))).toBe('changed');
+      expect(run_code(run(1, {}, {}))).toMatchObject({ dirty: null, key: null });
+    });
   });
 
   it("gives a group's mean and spread, without the runs that failed, diverged or still run", () => {

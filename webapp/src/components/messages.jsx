@@ -162,9 +162,10 @@ const MixedArtifactsCallout = ({ runs }) => {
   </Callout>;
 };
 
-// local_changes: group_local_changes(the runs shown), when the page computed it already
+// local_changes: group_local_changes(the runs shown), when the page computed it already. shows_code: false when a view of the
+// page lists the versions of the code
 // point_of_view: usePointOfView(), or null
-const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_changes: local_changes_, point_of_view = null }) => {
+const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_changes: local_changes_, shows_code = true, point_of_view = null }) => {
   const [waiting_stop, setWaitingStop] = useState(false);
   const [waiting_redo, setWaitingRedo] = useState(false);
   const refreshCommit = useRefreshCommit();
@@ -230,8 +231,10 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
   // alarm. Runs outside git have no commit their code could differ from: nothing to say.
   const local_changes = local_changes_ ?? group_local_changes(outputs)
   const find_reference = output => ref_batch?.outputs?.[output.reference_id]
-  let local_batch_message = local_changes.has_data
-    ? <LocalChangesCallout groups={local_changes} find_reference={find_reference}/>
+  // the code of what they are compared with matters as much
+  const ref_changes = group_local_changes(outputs.map(find_reference).filter(Boolean))
+  let local_batch_message = !shows_code ? null : local_changes.has_data || ref_changes.groups.some(group => group.kind === 'changes')
+    ? <LocalChangesCallout groups={local_changes} ref_groups={ref_changes} find_reference={find_reference}/>
     : batch.data?.type === 'local' && !is_placeholder_commit(commit?.id) && (
     <Callout icon="desktop" title="Local runs">
       They ran on a computer, not in the CI: their code may differ from the commit.

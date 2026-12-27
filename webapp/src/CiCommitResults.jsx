@@ -62,7 +62,7 @@ import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
 import { shared_configuration, reference_pairs, changes_in_all_runs } from "./configurations/tokens";
 import { useCommitTab } from "./pageTitle";
 import { RunOriginsContext, useRunOriginsValue } from "./components/runNames";
-import { LocalChangesSharedContext, group_local_changes, local_changes_view } from "./components/LocalChanges/localChanges";
+import { LocalChangesLettersContext, LocalChangesSharedContext, code_letters, group_local_changes, local_changes_view } from "./components/LocalChanges/localChanges";
 import { NoMetricsGuide, SetupGuideCallout } from "./components/SetupGuide";
 import { batch_facts, has_result_metrics } from "./defaultViews";
 import { VIEWS, is_metrics_view, metrics_views, results_views } from "./views";
@@ -353,8 +353,9 @@ const CiCommitResults = () => {
   const run_origins = useRunOriginsValue(shown_outputs);
   // the local changes all the runs shown share, if any: the batch's callout says it, the runs' tags don't repeat it
   const local_changes = group_local_changes(shown_outputs);
+  const code_versions = code_letters(local_changes);
   // ...only when the callout shows (BatchStatusMessages below): otherwise nothing would say it
-  const shows_batch_messages = !!new_commit && !selected_views.includes('test-lists') && new_batch?.batch_dir_url !== undefined;
+  const shows_batch_messages = !!new_commit && !selected_views.includes('test-lists') && !selected_views.includes(local_changes_view) && new_batch?.batch_dir_url !== undefined;
   const docs_link = <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/visualizations`}>Read the docs</a>;
 
   // Until the commit loads, if it doesn't exist, or if it has no results yet, views of its results would look empty
@@ -498,6 +499,7 @@ const CiCommitResults = () => {
     <SharedConfigurationContext value={shared}>
     <RunOriginsContext value={run_origins}>
     <LocalChangesSharedContext value={shows_batch_messages ? local_changes.shared : null}>
+    <LocalChangesLettersContext value={code_versions}>
     <OpensRunsContext value={opens_runs}>
     <RunsLayoutContext value={runs_layout}>
     {/* --qa-sticky-top: what stays at the top of run cards (e.g. the logged media's timeline) stays under the header */}
@@ -517,7 +519,7 @@ const CiCommitResults = () => {
               {show_ref_navbar && <LastReferences/>}
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
-              {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
+              {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} shows_code={!selected_views.includes(local_changes_view)} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
               {/* a batch that tried several parameters: the analysis compares them */}
               {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} on_cards={views.includes('visualizations')} metrics={selected_metrics_keys} available_metrics={available_metrics}/>}
@@ -765,6 +767,7 @@ const CiCommitResults = () => {
     </Container>
     </RunsLayoutContext>
     </OpensRunsContext>
+    </LocalChangesLettersContext>
     </LocalChangesSharedContext>
     </RunOriginsContext>
     </SharedConfigurationContext>

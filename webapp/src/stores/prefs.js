@@ -103,6 +103,8 @@ export const usePrefsStore = create()(persist(
     runsView: {},
     // the Runs page's plots are folded
     runsPlotsFolded: false,
+    // the lines runs' local changes changed, above the runs and in the run's panel, are folded
+    codeFolded: false,
     // other emails in users' git config: their commits are theirs too (the server reads it, see backend/mine.py)
     git_emails: [],
     // batch id => {failed, at}: the batches users dismissed from the home page's "Needs attention", with how many
@@ -204,6 +206,7 @@ export const usePrefsStore = create()(persist(
     setListHideCi: (project, hide) => set(state => ({ listHideCi: { ...state.listHideCi, [project]: !!hide } })),
     setProjectHome: (project, page) => set(state => ({ projectHome: { ...state.projectHome, [project]: page === 'runs' ? 'runs' : 'commits' } })),
     rememberRunsView: (project, query) => set(state => ({ runsView: { ...state.runsView, [project]: { ...state.runsView?.[project], ...query } } })),
+    setCodeFolded: folded => set({ codeFolded: !!folded }),
     setRunsPlotsFolded: folded => set({ runsPlotsFolded: !!folded }),
     setListView: view => set({ listView: ['batches', 'commits'].includes(view) ? view : null }),
     setExportLast: (project, settings) => set(state => ({ exportLast: { ...state.exportLast, [project]: settings } })),

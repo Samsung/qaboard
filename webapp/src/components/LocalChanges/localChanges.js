@@ -68,6 +68,9 @@ export const unpushed_text = changes => {
   return n > 0 ? `${n} unpushed commit${n === 1 ? '' : 's'}` : 'not pushed';
 };
 
+// The patch's content address, short, to tell sets of changes apart. null without one
+export const patch_id = changes => typeof changes?.sha256 === 'string' && /^[0-9a-f]{7,}$/.test(changes.sha256) ? changes.sha256.slice(0, 7) : null;
+
 // What identifies a set of changes: the commit, and the patch's content address. Runs with the same key ran the same
 // code. Without a content address (summary only, unknown, a commit that isn't a sha) we can't tell: each run has its own
 // key (`id`), and is never "shared". { key, exact }
@@ -119,6 +122,30 @@ export const group_local_changes = outputs => {
   const single = groups.length === 1 && missing === 0;
   const shared = single && groups[0].exact ? groups[0].key : null;
   return { groups, missing, single, shared, has_data: groups.length > 0 };
+};
+
+// Short names for the versions of the code the runs ran: Map(key => 'A', 'B'...), when there are several to tell apart.
+// Only those with changes: the others are "no local changes".
+export const code_letters = groups => {
+  const changed = (groups?.groups ?? []).filter(group => group.kind === 'changes');
+  if ((groups?.groups.length ?? 0) < 2 || changed.length === 0) return new Map();
+  return new Map(changed.slice(0, 26).map((group, i) => [group.key, String.fromCharCode(65 + i)]));
+};
+export const LocalChangesLettersContext = createContext(new Map());
+
+// Two runs' code, from what they recorded: 'same', 'comparable' (each runs its commit, or saved its patch, and they differ), or
+// null when we can't tell. same_commit: the difference is then exact, else it leaves out what changed between the commits
+export const compare_code = (output, output_ref) => {
+  const [a, b] = [output_ref, output].map(o => {
+    const changes = local_changes_of(o);
+    return { changes, state: state_key(changes, o?.id), dirty: is_dirty(changes), url: patch_url(o, changes) };
+  });
+  if (!a.changes || !b.changes) return { status: null };
+  const same_commit = is_sha(a.changes.head) && a.changes.head === b.changes.head;
+  if (a.state.exact && b.state.exact && a.state.key === b.state.key) return { status: 'same', same_commit };
+  const known = side => side.dirty === false || (side.dirty === true && !!side.url && submodules_of(side.changes).length === 0);
+  const some_changes = a.dirty === true || b.dirty === true;
+  return { status: known(a) && known(b) && some_changes ? 'comparable' : null, same_commit, url_ref: a.dirty ? a.url : null, url: b.dirty ? b.url : null };
 };
 
 // Whether any run says its commit isn't pushed: { sha } of the first, or null. Stops at the first.

@@ -17,7 +17,11 @@ import { missed_of, misses_targets } from "../missed";
 import { SectionErrorBoundary } from "../components/ErrorFallback";
 import { copyLink } from "../utils/clipboard";
 import { side_color } from "../sideColors";
-import { commit_page_url, duration_seconds, format_duration, started } from "./table";
+import { commit_page_url, duration_seconds, format_duration, run_code, started } from "./table";
+import { CodeChanges, has_code_changes } from "../components/LocalChanges/CodeChanges";
+import { LocalChangesDialogLoader } from "../components/LocalChanges/LocalChangesTag";
+import { changes_sentence, local_changes_of, unpushed_text } from "../components/LocalChanges/localChanges";
+import { usePrefsStore } from "../stores/prefs";
 import { absolute } from "./format";
 import { file_url } from "./files";
 import { RunConfiguration, RunFiles, RunLinks, useRunFiles, useRunLinks } from "./RunDetails";
@@ -62,6 +66,39 @@ const CompareWith = ({ runs, run, compare, labels, onCompare }) => {
   >
     <Button icon="comparison" text="Compare with…" disabled={others.length === 0} title="Pick another run of the table as the reference: two runs side by side, with every viewer"/>
   </Select>;
+};
+
+// The run's code, when it isn't its commit's, or when the run it is compared with ran something else
+const limits = { max_files: 3, per_file: 12, lines: 24 };
+const RunCode = ({ run, compare, labels }) => {
+  const folded = usePrefsStore(prefs => !!prefs.codeFolded);
+  const setFolded = usePrefsStore(prefs => prefs.setCodeFolded);
+  const [open, setOpen] = useState(false);
+  const changes = local_changes_of(run);
+  const code = run_code(run);
+  const compared = compare ? run_code(compare) : null;
+  const same = !!compared && code.key !== null && code.key === compared.key;
+  const shows_code = has_code_changes(run, compare);
+  if (code.dirty !== true && !compared && !unpushed_text(changes)) return null;
+  const names = { reference: compare ? labels?.[compare.id] ?? `run ${compare.id}` : 'the reference', new: labels?.[run.id] ?? 'this run' };
+  const says = [
+    code.dirty === true ? (changes ? `Uncommitted changes: ${changes_sentence(changes)}` : 'Changes that are not in the commit, not recorded') : code.dirty === false ? 'As committed' : "Unknown: it didn't record whether it had changes",
+    unpushed_text(changes),
+    same && `the same as ${names.reference}`,
+    compared && !same && !shows_code && run.commit?.id !== compare.commit?.id && 'another commit',
+  ].filter(Boolean).join(' · ');
+  return <>
+    <dt className={Classes.TEXT_MUTED}>Code</dt>
+    <dd style={{ margin: 0, minWidth: 0 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0 8px', marginBottom: shows_code && !folded ? 4 : 0 }}>
+        <span>{says}</span>
+        {shows_code && <Button size="small" variant="minimal" icon={folded ? 'chevron-right' : 'chevron-down'} aria-expanded={!folded} text={folded ? 'Show the code' : 'Hide the code'} onClick={() => setFolded(!folded)}/>}
+        {changes && (code.dirty === true || !!unpushed_text(changes)) && <Button size="small" variant="minimal" icon="eye-open" text="All the changes" title="Its files, its patch, and how to get this code" onClick={() => setOpen(true)}/>}
+      </div>
+      {shows_code && !folded && <SectionErrorBoundary><CodeChanges key={`${run.id} ${compare?.id}`} output={run} output_ref={compare} names={names} picked limits={limits}/></SectionErrorBoundary>}
+      <LocalChangesDialogLoader isOpen={open} onClose={() => setOpen(false)} output={run} output_ref={compare} names={names}/>
+    </dd>
+  </>;
 };
 
 export const RunPanel = ({ project, project_data, run, compare, runs, labels, onClose, onCompare }) => {
@@ -124,7 +161,7 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
           <Button variant="minimal" icon="link" aria-label="Copy a link to this run" onClick={() => copyLink({ url: link, text: labels?.[run.id] ?? `run ${run.id}` }, { what: 'the link to the run' })}/>
         </Tooltip>
       </div>
-      <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', margin: '0 0 12px', fontSize: 13 }}>
+      <dl style={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: '4px 14px', margin: '0 0 12px', fontSize: 13 }}>
         {!!why_failed(run) && <><dt className={Classes.TEXT_MUTED}>Failed</dt>
           <dd style={{ margin: 0, color: 'var(--qa-text-danger)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{why_failed(run)}</dd></>}
         {misses_targets(run) && <><dt className={Classes.TEXT_MUTED}>Missed</dt>
@@ -138,10 +175,8 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
           <Link to={commit_page_url(project, run)} className={Classes.MONOSPACE_TEXT}>{run.commit?.id?.slice(0, 8)}</Link>
           {run.commit?.branch && <> on <strong>{run.commit.branch}</strong></>}
           {!!commit_message(run.commit) && <span className={Classes.TEXT_MUTED}> · {commit_message(run.commit).split('\n')[0]}</span>}
-          {run.data?.dirty && <Tooltip content="The code had changes that are not in the commit: the commit alone may not give the same results">
-            <Tag minimal icon="git-new-branch" style={{ marginLeft: 6 }}>changes not committed</Tag>
-          </Tooltip>}
         </dd>}
+        <RunCode run={run} compare={compare} labels={labels} />
         <dt className={Classes.TEXT_MUTED}>Run by</dt>
         <dd style={{ margin: 0 }}>{run.batch?.user_name ?? '—'}, {absolute(started(run))}{duration !== null && <>, {run.is_running ? 'running for' : 'ran'} {format_duration(duration)}</>}</dd>
         {run.data?.sdk?.script && <><dt className={Classes.TEXT_MUTED}>Script</dt><dd style={{ margin: 0 }}><code>{run.data.sdk.script}</code></dd></>}

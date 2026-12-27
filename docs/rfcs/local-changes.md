@@ -143,15 +143,19 @@ capture until a git command of the user's refreshes it. `qa -v` logs how long ea
 ### In the web app
 - **A tag on runs with local changes**: "uncommitted +40 −12". It opens the changes.
 - **Batches whose runs share a state say it once**, above the runs, instead of the old warning:
-  "Local runs on 3f2a1b9c with uncommitted changes: 3 files, +40 −12 — View", or "Local runs on 3f2a1b9c, without
-  local changes", a fact instead of a doubt. When runs differ, the callout says how many states there are, and each
-  run carries its tag.
+  "Local runs on 3f2a1b9c with uncommitted changes: 3 files, +40 −12", with the lines that matter most
+  (`LocalChanges/patch.js` ranks the files, and picks the lines). Quiet when they and their references ran their commit. When runs
+  differ, the callout lists the states, A, B..., and each run carries its tag, with its letter.
 - **The changes viewer**: the files with their counts, the patch (Monaco, `diff` language: virtualized, so large
   patches stay fast), Download, and how to reproduce (`qa restore <run>`, or the `git` commands). It shows unpushed
   commits when there are, and says when the patch was too large or not allowed.
-- **Comparing two runs' changes**: when the run and its reference both have patches that differ, "Compare with
-  the reference's changes" shows the patches side by side (Monaco's diff editor).
-- **The sidebar's Source section** gets "Local changes": the batch's distinct states, with how many runs each.
+- **Comparing two runs' changes**: when the run and its reference both have patches that differ, what differs between their
+  code, computed from the patches alone (`compare_patches`): outside of the hunks, both files are the commit's. Exact when
+  they ran the same commit, or start from the same version of a file (git's ids in the patch say it). Else, what each changed.
+- **The Runs page**: a column with what each run changed, groups by code (`state_key`), and in the run's panel the lines it changed, or
+  what differs from the run it is compared with.
+- **The sidebar's Source section** gets "Local changes": the batch's distinct states, with how many runs each, a table of the files × the states, and what differs
+  between any two.
   "Code" links say when the commit isn't pushed (the git host doesn't know it).
 - **Filter**: `changes:local` and `changes:none` in the runs' filter.
 - `.patch` and `.diff` files open with highlighting in the Files views.

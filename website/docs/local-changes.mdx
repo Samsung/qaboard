@@ -17,9 +17,9 @@ Local changes: 3 files, +40 -12 (saved with each run)
 In CI, nothing is recorded: checkouts are clean.
 
 ## See a run's changes {/* #see */}
-Runs with local changes are tagged **uncommitted +40 −12** on their card: click it to see the changed files and the
-patch, download it, or compare it with the reference run's. A batch whose runs all ran the same code says it once,
-above the runs. The runs' filter takes `changes:local` and `changes:none`. **Redo** from the web app runs the commit without the local changes, and says so first. See
+A batch whose runs ran local changes says it above the runs, with the lines that matter most, and what differs from the
+reference's code when it had local changes too. When the runs ran different versions of the code, each is tagged on its
+card, like **uncommitted +40 −12**, and you can compare the versions. The Runs page has a **Changes** column. The runs' filter takes `changes:local` and `changes:none`. **Redo** from the web app runs the commit without the local changes, and says so first. See
 [what code a run ran](/docs/user-guide/local-changes).
 
 ## Get the code back {/* #restore */}

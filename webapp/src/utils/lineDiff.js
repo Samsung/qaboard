@@ -1,5 +1,6 @@
-// A line diff for the text viewer: small and fast enough for outputs of a few MB, without an editor (the web app's
-// Monaco is several MB by itself).
+// A line diff: small and fast enough for texts of a few MB, without an editor (the web app's Monaco is several MB by
+// itself). For the app of `qa mcp` (src/mcp-app/TextDiff.jsx) and for local changes (components/LocalChanges/patch.js):
+// it imports nothing.
 
 // The most edits we search for (Myers' O(ND), which remembers D² positions): past it, what's between the common
 // start and end is shown as replaced

@@ -66,6 +66,33 @@ const metrics_of = series => {
   };
 };
 
+// What Bob changed and didn't commit: the warmup's length, by hand, and notes. The same in all their runs but for the length
+const patch_of = warmup => `diff --git a/notes.md b/notes.md
+new file mode 100644
+index 0000000..77aa001
+--- /dev/null
++++ b/notes.md
+@@ -0,0 +1,2 @@
++# Warmup
++Try longer ones.
+diff --git a/train.py b/train.py
+index ba5e001..${String(warmup).padStart(7, 'a')} 100644
+--- a/train.py
++++ b/train.py
+@@ -12,5 +12,5 @@ def schedule(step):
+ EPOCHS = 12
+ BATCH_SIZE = 64
+-WARMUP_STEPS = 100
++WARMUP_STEPS = ${warmup}
+${' '}
+ def schedule(step):
+`;
+const local_changes_of = warmup => ({
+  level: 'patch', scope: 'run', dirty: true, pushed: true, head: commits.c2.id, branch: commits.c2.branch, sha256: `${String(warmup).padStart(7, 'a')}`.padEnd(64, '0'),
+  files: [{ path: 'notes.md', status: '?', added: 2, deleted: 0 }, { path: 'train.py', status: 'M', added: 1, deleted: 1 }], files_total: 2, added: 3, deleted: 1,
+  patch: { path: '.qaboard/local-changes.patch', bytes: 420 },
+});
+
 export const make_runs = (now = Date.now()) => {
   const iso = ago_hours => new Date(now - ago_hours * HOUR).toISOString();
   const runs = [];
@@ -76,7 +103,7 @@ export const make_runs = (now = Date.now()) => {
     runs.push({
       id, platform: 'linux', configurations: ['configs/detector.yaml', configs], extra_parameters: {},
       data: {
-        sdk: { script: 'train.py', qaboard_version: '1.9.0' }, user, origin, ...(commit === 'c2' && user === 'bob' ? { dirty: true } : {}),
+        sdk: { script: 'train.py', qaboard_version: '1.9.0' }, user, origin, ...(commit === 'c2' && user === 'bob' ? { dirty: true, local_changes: local_changes_of(configs.warmup ?? 0) } : {}),
         ...(failed ? { error: 'FloatingPointError: the loss is NaN at step 500', not_finite: { 'train/loss': 510, 'val/loss': 600, 'val/mAP': 600 } } : {}),
         // what run.log_params() and run.log_link() reported
         params: {
@@ -258,6 +285,7 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ha
     if (pathname.endsWith('/series.json'))
       return route.fulfill({ json: { format: 'qaboard-series', version: 1, started_at: Date.parse(run.started_at) / 1000, series: run._series } });
     if (pathname.endsWith('/manifest.outputs.json')) return route.fulfill({ json: files_of(run) });
+    if (pathname.endsWith('/.qaboard/local-changes.patch') && run.data.local_changes) return route.fulfill({ body: patch_of(run.configurations[1].warmup ?? 0), contentType: 'text/plain' });
     if (pathname.endsWith('/log.txt')) return route.fulfill({ body: `step 0 loss 2.4\n...\nfinished\n` });
     if (pathname.endsWith('/eval/pr_curves.png')) return route.fulfill({ body: png(pr_curves.width, pr_curves.height, pr_curves.pixel), contentType: 'image/png' });
     return route.fulfill({ status: 404 });

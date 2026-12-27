@@ -185,6 +185,10 @@ What each section means: [README.md](README.md).
   When only one of two files says its unit, they're still subtracted. Zoomed out in the difference, a value only one side has hides the differences
   around it. [M, behaviour]
 ### Pages and viewers
+- **Local changes** (`components/LocalChanges/`): what differs between two runs' code leaves out what changed between their commits, and
+  their unpushed commits: we only have patches, not the files. A version of the code without a saved patch can't be compared.
+  Patches over 256 KB wait for a click. Which files matter is guessed from their names: a project can't say it. `/api/v1/runs` sends each run's list of
+  changed files (up to 500), only to show the first ones.
 - **Events** (`viewers/events/`): events of the same name and severity are paired however far apart, so a collision at 0:10 and another at 5:00
   are "in both" when they say the same. It says when it *was* once unfolded. A threshold would call slower runs' events new. Only numbers are
   ignored in texts: errors that quote a hexadecimal id are "changed" at each run.

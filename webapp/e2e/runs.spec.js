@@ -274,3 +274,45 @@ test('runs older than the time window: how many, and a link to one', async ({ pa
   await expect(page).toHaveURL(/days=3650/);
   await expect(page.getByRole('table', { name: 'Runs' }).locator('tbody tr.qa-run')).toHaveCount(17);
 });
+
+test("what each run's code changed: in the table, by group, and between two runs", async ({ page }) => {
+  await mockRunsApi(page);
+  await page.goto(`/${project}/runs/detector/lr-sweep/warmup`);
+  const table = page.getByRole('table', { name: 'Runs' });
+  const rows = table.locator('tbody tr.qa-run');
+  await expect(rows).toHaveCount(2);
+  // the same number of lines, not the same edit: the patch's id says it
+  await expect(rows.filter({ hasText: 'warmup=500' })).toContainText('train.py +1 −1, 1 more file · aaaa500');
+  await expect(rows.filter({ hasText: 'warmup=0' })).toContainText('train.py +1 −1, 1 more file · aaaaaa0');
+
+  await page.getByRole('combobox', { name: 'Group the runs by' }).selectOption({ label: 'Group by code' });
+  await expect(page).toHaveURL(/group_by=(%40|@)code/);
+  await expect(table.locator('tbody tr.qa-group')).toHaveCount(2);
+
+  // the run: the lines that matter, the notes only named
+  await rows.filter({ hasText: 'warmup=500' }).click();
+  const panel = page.locator('.bp6-drawer');
+  const code = panel.getByRole('region', { name: 'train.py' });
+  await expect(code).toContainText('WARMUP_STEPS = 100');
+  await expect(code).toContainText('WARMUP_STEPS = 500');
+  await expect(panel.getByText(/Also changed:/)).toContainText('notes.md (documentation) +2');
+
+  // compared: only what differs between the two
+  await panel.getByRole('button', { name: 'Compare with…' }).click();
+  await page.getByRole('option', { name: /warmup=0/ }).click();
+  await expect(code).toContainText('WARMUP_STEPS = 0');
+  await expect(code).not.toContainText('WARMUP_STEPS = 100');
+  await expect(panel.getByText('Changed in the same way in both: notes.md')).toBeVisible();
+  await panel.getByRole('radio', { name: 'Against its commit' }).click({ force: true });
+  await expect(code).toContainText('WARMUP_STEPS = 100');
+  await panel.getByRole('button', { name: 'All the changes' }).click();
+  await expect(page.getByRole('dialog', { name: /Local changes of/ }).getByText(/qa restore/).first()).toBeVisible();
+});
+
+test('runs that ran their commit: nothing about their code', async ({ page }) => {
+  await mockRunsApi(page);
+  await page.goto(`/${project}/runs/detector/backbone`);
+  const table = page.getByRole('table', { name: 'Runs' });
+  await expect(table.locator('tbody tr.qa-run')).toHaveCount(3);
+  await expect(table.getByRole('columnheader', { name: 'Changes' })).toHaveCount(0);
+});

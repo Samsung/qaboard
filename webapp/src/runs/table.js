@@ -9,7 +9,10 @@ import { chosen_metrics, key_metrics } from "../keyMetrics";
 import { guessed_direction } from "../metricDirections";
 import { run_status } from "../runStatus";
 import { value_text } from "./format";
+import { changes_sentence, is_dirty, local_changes_of, patch_id, short_sha, state_key } from "../components/LocalChanges/localChanges";
+import { by_relevance } from "../components/LocalChanges/patch";
 import { MAX_DAYS } from "./state";
+import { plural } from "../utils/plural";
 
 // Run statuses and bookkeeping, not metrics to show
 const NOT_METRICS = new Set(['is_failed', 'compute_time', 'params']);
@@ -156,6 +159,7 @@ const sort_value = (run, key, labels) => {
   if (key === 'started') return started(run) ?? '';
   if (key === 'duration') return duration_seconds(run);
   if (key === 'commit') return run.commit?.authored_datetime ?? '';
+  if (key === 'code') return code_text(run);
   if (key === 'status') return status_order.indexOf(run_status(run));
   if (key.startsWith('metrics.')) return metric_value(run, key.slice('metrics.'.length));
   if (key.startsWith('params.')) return run_params(run)[key.slice('params.'.length)];
@@ -183,9 +187,49 @@ export const first_sort = (key, available_metrics) => {
   return { key, desc: ['started', 'duration', 'commit'].includes(key) };
 };
 
+// What a run's code is: { key, dirty, files, added, deleted }. key: runs with the same one ran the same code, null when we can't
+// tell. dirty: true, false or null (unknown). files: those it changed since its commit, those that matter first.
+export const run_code = run => {
+  const changes = local_changes_of(run);
+  if (!changes) {
+    // the CI runs commits as they are. Older runs only said whether they had changes
+    const clean = run.batch?.origin === 'ci' || run.data?.dirty === false;
+    return { key: clean && run.commit?.id ? `${run.commit.id}:clean` : null, dirty: run.data?.dirty === true ? true : clean ? false : null, files: [], added: 0, deleted: 0 };
+  }
+  const { key, exact } = state_key(changes, run.id);
+  const files = by_relevance((Array.isArray(changes.files) ? changes.files : []).filter(file => typeof file?.path === 'string'), { script: run.data?.sdk?.script });
+  return { key: exact ? key : null, dirty: is_dirty(changes), files, added: changes.added ?? 0, deleted: changes.deleted ?? 0 };
+};
+// "train.py +3 −1", the file that matters first, in a cell
+export const code_text = run => {
+  const { dirty, files } = run_code(run);
+  if (dirty !== true) return '';
+  const [file] = files;
+  if (!file) return 'changed';
+  return `${file.path.split('/').pop()} +${file.added} −${file.deleted}${files.length > 1 ? `, ${plural(files.length - 1, 'more file')}` : ''}`;
+};
+// Each run's: { [id]: text }. Different edits that read the same get their patch's id, "train.py +1 −1 · 4f2a91c"
+export const code_texts = runs => {
+  const keys = Map.groupBy(runs, code_text);
+  return Object.fromEntries(runs.map(run => {
+    const text = code_text(run);
+    const id = patch_id(local_changes_of(run));
+    const several = !!text && new Set(keys.get(text).map(other => run_code(other).key)).size > 1;
+    return [run.id, several && id ? `${text} · ${id}` : text];
+  }));
+};
+// "3 files, +40 −12: train.py, model.py...", on hover
+export const code_hint = run => {
+  const changes = local_changes_of(run);
+  if (!changes) return 'Run with changes that are not in the commit';
+  const { files } = run_code(run);
+  return `Not in the commit: ${changes_sentence(changes)}${files.length > 0 ? `\n${files.slice(0, 10).map(file => file.path).join('\n')}${files.length > 10 ? '\n…' : ''}` : ''}`;
+};
+
 // What runs can be grouped by, besides their parameters. @: no parameter is named so
 export const GROUPINGS = [
   { key: '@commit', label: 'commit', value: run => run.commit?.id },
+  { key: '@code', label: 'code', value: run => run_code(run).key },
   { key: '@experiment', label: 'experiment', value: run => run.batch?.experiment },
   { key: '@user', label: 'person', value: run => run.batch?.user_name },
   // the reader's days
@@ -201,6 +245,14 @@ export const group_value = (run, group_by) => {
 export const grouping_label = group_by => GROUPINGS.find(({ key }) => key === group_by)?.label ?? group_by;
 // "lr = 0.01", "Dec 5, 2026", "abc1234 · Try a warmup"
 export const group_title = (group_by, value, run) => {
+  if (group_by === '@code') {
+    // what was changed, and since which commit
+    if (value === '—') return 'Unknown code';
+    if (is_placeholder_commit(run?.commit?.id)) return 'Outside git';
+const commit = short_sha(run?.commit?.id).slice(0, 7);
+    const text = code_text(run);
+    return text ? [text, patch_id(local_changes_of(run)), `on ${commit}`].filter(Boolean).join(' · ') : `As committed · ${commit}`;
+  }
   if (value === '—') return `No ${grouping_label(group_by)}`;
   if (group_by === '@commit') return is_placeholder_commit(value) ? 'Outside git' : [value.slice(0, 7), commit_message(run?.commit).split('\n')[0]].filter(Boolean).join(' · ');
   if (group_by === '@day') return formatDateTime(DateTime.fromISO(value), DateTime.DATE_MED);

@@ -2,7 +2,7 @@
  * The text viewer's line diff. Run with: cd webapp && npm test -- mcp-app
  */
 import { describe, expect, it } from 'vitest';
-import { changedPart, diffLines, folded, paired } from '../diff';
+import { changedPart, diffLines, folded, paired } from '../lineDiff';
 
 const show = (ref, now) => diffLines(ref, now).map(o => `${{ same: ' ', removed: '-', added: '+' }[o.op]}${o.op === 'added' ? now[o.new] : ref[o.ref]}`);
 // applying the diff to the reference gives the new text, and the other way around
