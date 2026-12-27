@@ -113,6 +113,17 @@ export const planFor = (files, anyway = []) => {
   };
 };
 
+// What we say of a recording instead of opening it: too_large, may_not_fit (people can open it anyway), asked (it waits for a click)
+export const heldBack = (plan, side, { accepted } = {}) => {
+  const { too_large, can_try } = plan.files[side];
+  if (too_large) return can_try ? 'may_not_fit' : 'too_large';
+  return plan.ask && !accepted ? 'asked' : undefined;
+};
+
+// How large a file is, for usage events
+const SIZE_RANGES = [[100e6, 'under 100 MB'], [400e6, '100-400 MB'], [1e9, '400 MB-1 GB'], [2e9, '1-2 GB'], [Infinity, 'over 2 GB']];
+export const sizeRange = size => size === undefined ? 'unknown' : SIZE_RANGES.find(([below]) => size < below)[1];
+
 // "about 1.4 GB"
 export const formatMemory = bytes => `about ${bytes < GB ? `${Math.round(bytes / 1e8) * 100} MB` : formatSize(bytes)}`;
 

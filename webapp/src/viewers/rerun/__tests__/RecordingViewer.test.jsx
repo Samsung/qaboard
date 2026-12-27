@@ -225,6 +225,30 @@ describe('the recording viewer', () => {
     await waitFor(() => expect(started).toHaveLength(2));
   });
 
+  it('says what happened to each recording, once', async () => {
+    const outcomes = [];
+    const onOutcome = ({ side, outcome, anyway }) => outcomes.push(`${side} ${outcome}${anyway ? ' anyway' : ''}`);
+    const { loader } = fakeRerun();
+    const { container } = render(<RecordingViewer {...pair} sizes={{ new: 700e6, reference: 120e6 }} loader={loader} onOutcome={onOutcome}/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await settled(container);
+    expect(outcomes).toEqual(['new may_not_fit', 'reference asked', 'reference opened']);
+    fireEvent.click(screen.getByRole('button', { name: 'Open anyway' }));
+    await waitFor(() => expect(outcomes.slice(3)).toEqual(['new opened anyway']));
+    fireEvent.click(screen.getByRole('button', { name: 'B: main' }));
+    await settled(container);
+    expect(outcomes).toHaveLength(4);
+  });
+
+  it('says why a recording failed', async () => {
+    const onOutcome = vi.fn();
+    const { loader, started } = fakeRerun({ stuck: true });
+    render(<RecordingViewer src="/s/new/recording.mcap" sizes={{ new: 9e6 }} labels={labels} loader={loader} onOutcome={onOutcome}/>);
+    await waitFor(() => expect(started[0]?.viewer.opened).toHaveLength(1));
+    act(() => { window.dispatchEvent(new ErrorEvent('error', { error: new WebAssembly.RuntimeError('unreachable') })); });
+    await waitFor(() => expect(onOutcome.mock.calls).toEqual([[{ side: 'new', size: 9e6, outcome: 'out_of_memory', anyway: false }]]));
+  });
+
   it('formats sizes', () => {
     expect(formatSize(512)).toBe('512 B');
     expect(formatSize(17_904_834)).toBe('17.9 MB');

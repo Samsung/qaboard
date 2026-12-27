@@ -115,12 +115,12 @@ const useRerun = ({ container, src, size, blueprint, active, dark, compact, targ
       host.remove();
       callbacks.current.onStopped?.();
     };
-    const fail = (title, error) => {
+    const fail = (title, error, outcome = 'failed') => {
       if (signal.aborted) return;
       abort.abort();
       stop();
       setStatus({ step: 'failed', title, message: String(error?.message ?? error).replace(/\.$/, '') });
-      callbacks.current.onFailed?.();
+      callbacks.current.onFailed?.(outcome);
     };
     const start = async () => {
       const { WebViewer } = await (loader ?? (() => import('@rerun-io/web-viewer')))();
@@ -165,9 +165,9 @@ const useRerun = ({ container, src, size, blueprint, active, dark, compact, targ
       setStatus({ step: 'opening', direct: !object_url });
       // Rerun crashes when it runs out of memory: say so in our words
       watch = setInterval(() => {
-        if (!instance.ready) fail('Rerun stopped', 'Its viewer crashed, maybe because the page ran out of memory');
+        if (!instance.ready) fail('Rerun stopped', 'Its viewer crashed, maybe because the page ran out of memory', 'crashed');
       }, 1000);
-      stopListening = onWasmError(() => fail('Rerun stopped', 'It ran out of memory'));
+      stopListening = onWasmError(() => fail('Rerun stopped', 'It ran out of memory', 'out_of_memory'));
       try {
         // it shows the message of what can't be opened
         const source = object_url ?? absolute(src);

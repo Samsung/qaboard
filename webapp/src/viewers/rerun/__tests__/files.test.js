@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { download, formatMemory, measure, memoryOf, planFor, summaryStart, uncompressedSize } from '../files';
+import { download, formatMemory, measure, memoryOf, planFor, sizeRange, summaryStart, uncompressedSize } from '../files';
 
 const recording = new Uint8Array(readFileSync(path.join(import.meta.dirname, '../../../../../tests/fixtures/recordings/new.mcap')));
 // a server that knows range requests, or not
@@ -114,6 +114,12 @@ describe('what to open', () => {
   it('says the memory in round numbers', () => {
     expect(formatMemory(618e6)).toBe('about 600 MB');
     expect(formatMemory(2199e6)).toBe('about 2.2 GB');
+  });
+});
+
+describe('sizeRange', () => {
+  it('says how large a file is, not its size', () => {
+    expect([undefined, 0, 99e6, 100e6, 700e6, 1.5e9, 9e9].map(sizeRange)).toEqual(['unknown', 'under 100 MB', 'under 100 MB', '100-400 MB', '400 MB-1 GB', '1-2 GB', 'over 2 GB']);
   });
 });
 
