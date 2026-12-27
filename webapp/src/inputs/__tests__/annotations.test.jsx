@@ -273,6 +273,32 @@ describe('the Annotations panel', () => {
     expect(screen.getByTestId('annotations-frame')).toHaveTextContent("One annotation isn’t drawn: the input's size isn't known.");
   });
 
+  test("the first time a raw shows: its size is asked again once the server decoded it, then users draw", async () => {
+    const raw = { ...the_input, path: 'night/a.raw', name: 'a.raw', image_width: null, image_height: null };
+    // the server says the size only once it was asked for the preview again (it was in the browser's cache)
+    let looked = false;
+    const { calls } = renderPanel(server({
+      'GET /api/v1/inputs/5/facts': () => [200, { facts: [], sets: groups, ...(looked ? { image_width: 4096, image_height: 2048 } : {}) }],
+      'GET /api/v1/inputs/5/thumbnail': () => { looked = true; return [200, {}]; },
+    }), raw);
+    await waitFor(() => expect(editor.current.isPending).toBe(false));
+    // loading: neither why it can't be drawn on, nor that users can't
+    expect(screen.queryByText(/can't/)).not.toBeInTheDocument();
+    act(() => { editor.current.setPreview(true); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
+    await waitFor(() => expect(editor.current.can_draw).toBe(true));
+    expect(editor.current.frame).toEqual({ width: 4096, height: 2048 });
+    expect(calls.filter(c => c.url.includes('/thumbnail')).map(c => c.url)).toEqual(['/api/v1/inputs/5/thumbnail?project=p&size=1024']);
+    expect(calls.filter(c => c.url.includes('/inputs/5/facts'))).toHaveLength(3);
+  });
+
+  test("who can't write in any set is told so", async () => {
+    renderPanel(server({
+      'GET /api/v1/inputs/5/facts': { facts: [], sets: [] },
+      'GET /api/v1/fact-sets': { sets: [], can_create: false, can_share: false },
+    }));
+    expect(await screen.findByText("You can't add annotations to p's sets.")).toBeInTheDocument();
+  });
+
   test("on a preview, with the input's size: drawn rectangles are saved in the input's pixels, the panel says which", async () => {
     const raw = { ...the_input, path: 'night/a.raw', name: 'a.raw', image_width: null, image_height: null };
     const { calls } = renderPanel(server({ 'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9))], sets: groups, image_width: 4096, image_height: 2048 } }), raw);

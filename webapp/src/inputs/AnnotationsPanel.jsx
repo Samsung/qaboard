@@ -562,8 +562,10 @@ const NEW_GROUP = '__new__';
 const DrawTools = ({ editor }) => {
   const id = useId();
   if (!editor.user?.is_logged) return <p className="qa-muted" style={{ margin: 0 }}>Sign in to draw annotations.</p>;
+  if (!editor.can_write) return editor.isPending ? null : <p className="qa-muted" style={{ margin: 0 }}>You can't add annotations to {editor.project}'s sets.</p>;
   if (editor.frame_problem) return <p className="qa-muted" role="status" style={{ margin: 0 }}>{editor.frame_problem}</p>;
-  if (!editor.can_draw) return <p className="qa-muted" style={{ margin: 0 }}>You can't add annotations to {editor.project}'s sets.</p>;
+  // the image is loading
+  if (!editor.can_draw) return null;
   const options = [
     ...editor.drawable.map(group => ({ value: String(group.id), label: `${group.name}${group.personal ? ' (personal)' : ''}` })),
     ...(editor.can_create_groups ? [{ value: NEW_GROUP, label: 'New set…' }] : []),

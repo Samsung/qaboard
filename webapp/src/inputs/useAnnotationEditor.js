@@ -3,7 +3,7 @@
 // - QA-Board's sets ("groups" here, like the image viewer's) first: editable when users write in the set, else read-only
 // - then the site's external sources (backend/annotations.py), read-only, like in run viewers (regionProviders.js)
 // Region ids: QA-Board annotations keep theirs (a number, or "new-N" while being saved), external ones are "ext:<source>:<id>".
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
@@ -14,6 +14,7 @@ import { centeredRect } from "../image-viewer/regionEditing";
 import { annotationProvider, groupColors, isGroupShown } from "../viewers/images/regionProviders";
 import { regionsQuery } from "../viewers/images/regionSearch";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
+import { thumbnail_url } from "./api";
 import {
   annotation_region, default_draw_group, drawable_groups, input_size, is_group_visible, listed_groups, to_input_pixels, same_aspect,
 } from "./annotations";
@@ -117,9 +118,29 @@ export const useAnnotationEditor = ({ project, input }) => {
   const drawable = drawable_groups(all_groups);
   const draw_group = default_draw_group(all_groups, picked_group);
   const can_create_groups = group_info.can_create !== false && !!user?.is_logged;
+  const known = store.image_size ?? input_size(input);
   // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
-  const frame = annotation_frame({ known: store.image_size ?? input_size(input), shown: image_size, preview });
-  const can_draw = !!input && !!frame.size && (drawable.length > 0 || can_create_groups);
+  const frame = annotation_frame({ known, shown: image_size, preview });
+  const can_write = drawable.length > 0 || can_create_groups;
+  const can_draw = !!input && !!frame.size && can_write;
+  // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
+  // it said it doesn't know it, as both are asked for together. Asked again once the preview shows.
+  const { refetch, isPending } = store;
+  const learns_size = !!input && preview === true && !!image_size && !isPending && !known && can_write;
+  const preview_url = learns_size ? thumbnail_url(project, input, 1024) : null;
+  useEffect(() => {
+    if (!preview_url) return undefined;
+    let alive = true;
+    (async () => {
+      const { data } = await refetch();
+      if (!alive || data?.image_width) return;
+      // the preview came from the browser's cache, from before the server recorded sizes: the server looks at the file
+      await fetch(preview_url, { cache: 'no-cache' });
+      if (alive) await refetch();
+    })().catch(() => {});  // the panel says that the size isn't known
+    return () => { alive = false; };
+    // oxlint-disable-next-line react/exhaustive-deps -- once per preview shown
+  }, [preview_url]);
   const pickGroup = value => {
     const group = all_groups.find(g => String(g.id) === String(value)) ?? null;
     const id = group?.id ?? value;
@@ -238,6 +259,8 @@ export const useAnnotationEditor = ({ project, input }) => {
     drawing,
     setDrawing,
     can_draw,
+    // whether they have a set to draw in: `can_draw` is also false while the image loads
+    can_write,
     create,
     addRectangle,
     update,

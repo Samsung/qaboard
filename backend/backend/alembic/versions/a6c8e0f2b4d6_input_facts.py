@@ -76,6 +76,7 @@ def upgrade():
       sa.Column('deleted_at', sa.DateTime(), nullable=True),
       sa.Column('version', sa.Integer(), nullable=False, server_default='1'),
     )
+  # online: indexes of the tables created above, empty and not used yet
   for table in ('fact_sets', 'facts'):
     op.create_index(f'ix_{table}_public_id', table, ['public_id'], unique=True, if_not_exists=True)
   # an input's facts: the viewer, and the Inputs page's filters and counts (EXISTS per input)

@@ -94,7 +94,9 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   (`remember_file_state` in `api/inputs.py`) marks an input missing, or its folder unreachable, which hides it here
   and in the projects that share it. It is what is on the disk, one input per request, but a viewer of a public
   project can make the server look at its inputs' folders. ("Check files", the same for every input at once, needs
-  the developer role since December 2026.) [S]
+  the developer role since December 2026.) Thumbnails and `GET /inputs/<id>/facts` also record the size of the input's
+  image (`record_image_size`, read from its header or its decoding), which boxes are then checked against: the file's
+  own size, also one input per request. [S]
 - **SSH session tasks on servers set up before December 2026**: `POST /api/v1/task/celery/<id>` (`api/tasks.py`, for
   WebCDE) starts a task that holds a Celery worker for any signed-in user: the task has no project to check a role
   against. New servers save `actions.ssh_sessions` off; older ones keep it on until admins turn it off. [S]
