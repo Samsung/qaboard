@@ -453,7 +453,7 @@ def get_commit_dirs(commit, repo_root: Path | None=None) -> Path:
       commit_id = commit
     else:
       try:
-        commit_id = git_show(format='%H', reference=commit)
+        commit_id = git_show(format='%H', reference=f"{commit}^{{commit}}") # a tag's commit, not the tag
       except Exception:
         if repo_root is None:
           raise ValueError("Not enough information about the commit to know where to store its data.")

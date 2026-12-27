@@ -18,8 +18,8 @@ recreates deleted artifacts.
 Files exported from the web app are never deleted: delete them yourself when you don't need them anymore.
 
 :::caution
-A commit's branch is the first one QA-Board saw it on. If you merge rebased branches with fast-forward, commits keep
-their feature branch, not your reference branch.
+If you merge with fast-forward, have your CI run `qa` on the reference branch too: a commit keeps the first branch
+QA-Board saw it on, its feature branch, until [the CI tests it on the reference branch](/docs/ci-integration#branches).
 :::
 
 ## Choose how long results are kept {/* #retention */}

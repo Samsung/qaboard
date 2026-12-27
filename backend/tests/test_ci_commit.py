@@ -120,7 +120,7 @@ def test_only_reference_branch_updates_project_config(ci_commit_model, branch, c
   ({"qatools_config": NEW_CONFIG}, NEW_CONFIG),
 ])
 def test_existing_commit_gets_its_config_once(ci_commit_model, stored, kept):
-  existing = SimpleNamespace(hexsha=HEXSHA, data=dict(stored))
+  existing = SimpleNamespace(hexsha=HEXSHA, data=dict(stored), update_branch=lambda data: None)
   session = MagicMock()
   session.query.return_value.filter.return_value.one.return_value = existing
   ci_commit = ci_commit_model.CiCommit.get_or_create(session=session, hexsha=HEXSHA, project_id="group/project", data=cli_data())
@@ -133,7 +133,7 @@ def test_existing_commit_gets_its_config_once(ci_commit_model, stored, kept):
   ({"qatools_config": CONFIG, "qatools_metrics": {"old": True}}, {"old": True}),
 ])
 def test_existing_commit_gets_its_metrics_file_once(ci_commit_model, stored, kept):
-  existing = SimpleNamespace(hexsha=HEXSHA, data=dict(stored))
+  existing = SimpleNamespace(hexsha=HEXSHA, data=dict(stored), update_branch=lambda data: None)
   session = MagicMock()
   session.query.return_value.filter.return_value.one.return_value = existing
   ci_commit = ci_commit_model.CiCommit.get_or_create(session=session, hexsha=HEXSHA, project_id="group/project", data=cli_data())

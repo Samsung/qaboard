@@ -69,14 +69,18 @@ def escape_like(value, escape='\\'):
 def commits_search_filter(terms):
   """A SQLAlchemy filter on CiCommit that matches all the terms"""
   from sqlalchemy import and_, or_, not_, func
+  from . import commit_ids
   from .models import CiCommit, Batch
 
   def contains(column, value):
     # coalesce: NULLs would make "NOT (...)" unknown, and hide commits
     return func.coalesce(column, '').ilike(f'%{escape_like(value)}%', escape='\\')
 
-  def starts_with(column, value):
-    return func.coalesce(column, '').ilike(f'{escape_like(value)}%', escape='\\')
+  def id_starts_with(value):
+    if hex_pattern.fullmatch(value):
+      return commit_ids.starts_with(CiCommit.hexsha, value.lower())
+    # e.g. <local:alice>, the commit of runs outside git
+    return CiCommit.hexsha.ilike(f'{escape_like(value)}%', escape='\\')
 
   def matches(term):
     if term.field == 'branch':
@@ -88,7 +92,7 @@ def commits_search_filter(terms):
     if term.field == 'batch':
       return CiCommit.batches.any(contains(Batch.label, term.value))
     if term.field == 'id':
-      return starts_with(CiCommit.hexsha, term.value)
+      return id_starts_with(term.value)
     if term.field == 'origin':
       return CiCommit.batches.any(func.coalesce(Batch.origin, 'ci') == term.value.lower())
     if term.field == 'user':
@@ -100,7 +104,7 @@ def commits_search_filter(terms):
       CiCommit.batches.any(contains(Batch.label, term.value)),
     ]
     if len(term.value) >= min_free_text_id_length and hex_pattern.fullmatch(term.value):
-      anywhere.append(starts_with(CiCommit.hexsha, term.value))
+      anywhere.append(id_starts_with(term.value))
     return or_(*anywhere)
 
   return and_(*[not_(matches(t)) if t.negated else matches(t) for t in terms])

@@ -23,6 +23,7 @@ from qaboard.targets import missed_targets
 
 from backend import app, db_session
 from .auth import is_authorized_user, forbidden_project
+from ..commit_ids import id_filter
 from ..models import CiCommit, Batch, Milestone, Output, outputs_of_batches
 from ..reference_branch import reference_branch_of
 from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests, target_changes
@@ -52,7 +53,7 @@ def find_commit(project_id: str, hexsha: str):
   """The commit with this sha (or the start of its sha) in the project, or None"""
   return (db_session
           .query(CiCommit)
-          .filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(hexsha))
+          .filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, hexsha))
           .order_by(CiCommit.authored_datetime.desc())
           .first())
 

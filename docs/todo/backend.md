@@ -13,6 +13,12 @@ change with it.
   it for new commits): after a fast-forward merge, or when a developer's runs came before the CI's, the project keeps the
   old *qaboard.yaml*, gate and metrics file until the next commit. Update it from the reference branch's latest commit
   only: re-running an old commit must not bring its old configuration back. [M, behaviour]
+- **Tags, and all the branches of a commit, aren't saved**: `ci_commits.branch` is one branch (`CiCommit.update_branch`), and
+  the server doesn't read the `commit_tag` that `qa` sends but to ignore it as a branch. So a tag only finds a commit first
+  tested by the tag's pipeline (or with `git.clones`), and a commit merged by fast-forward leaves its branch's list. Save
+  refs once per repository, not per subproject: a table of repositories, one of refs (kind, name, commit) fed by `qa` and
+  by push webhooks (they receive them and drop them), one of the refs each commit was seen on. [L, behaviour]
+- `POST /api/v1/output` answers 500 without a `user` (`data['user']`, api/outputs.py): a 400 that says so. [S, API]
 - **Push webhooks read a subproject's metrics file from the repository's root** (`parsed_content(commit_id, metrics_path)`
   in `update_project`, models/Project.py): `outputs.metrics` is relative to the project's folder. [S, behaviour]
 - Lists of commits aggregate at most 20 metrics (`max_aggregated_metrics`, models/Batch.py) and drop the others without

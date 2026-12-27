@@ -14,7 +14,7 @@ from sqlalchemy import Column, Boolean, Integer, String, DateTime, JSON, Foreign
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import or_, text, UniqueConstraint, Index, orm
 from sqlalchemy.orm import relationship, selectinload
-from sqlalchemy.orm.exc import NoResultFound
+from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -26,6 +26,7 @@ from ..git_hosts import committer_avatar_url, committers
 from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
 from ..run_folders import MAX_LISTED, RunFolder, describe as describe_runs, other_runs_in
 from ..storage import check_storage_path, check_inside, shared_folders, UnsafePathError
+from ..commit_ids import id_filter, is_full_id
 from ..git_utils import find_branch, named_after
 from ..reference_branch import reference_branch_of
 from ..artifacts import UPLOADED_ARTIFACTS, MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
@@ -39,6 +40,20 @@ logger = logging.getLogger(__name__)
 def normalize_email(email):
   email = str(email or '').strip().lower()
   return email if '@' in email else None
+
+
+def known_branch(branch, hexsha) -> Optional[str]:
+  """The branch, or None. Older versions of `qa` give the commit's id as its branch when they don't know it"""
+  if not isinstance(branch, str) or not branch or (branch == hexsha and is_full_id(hexsha)):
+    return None
+  return branch
+
+
+def from_ci(data) -> bool:
+  """Sent by a CI job, not from someone's computer, nor by a batch started from QA-Board (they set CI too)"""
+  context = data.get('run_context')
+  origin = context.get('origin') if isinstance(context, dict) else None
+  return (origin or data.get('job_type')) == 'ci'
 
 
 class CiCommit(Base):
@@ -61,9 +76,9 @@ class CiCommit(Base):
   # who wrote it (the author's email, else the committer's, lowercase), to show users their commits (backend/mine.py)
   author_email = Column(String())
   message = Column(String())
-  # We use as branch the first branch that the commit was seen on, or the project's reference branch if it was used.
-  # TODO: we should also store the tags we witnessed the commit used with.
-  branch = Column(String(), index=True) # first added as.. we ignore tags?
+  # The first branch the commit was seen on, or the project's reference branch once the CI ran there (update_branch).
+  # For commits first seen in a tag's CI job, the tag. TODO: store all the branches and tags we saw it on.
+  branch = Column(String(), index=True)
 
   __table_args__ = (
     UniqueConstraint('project_id', 'hexsha', name='_project_hexsha'),
@@ -576,11 +591,13 @@ class CiCommit(Base):
       ci_commit =(session.query(CiCommit)
                          .filter(
                            CiCommit.project_id==project_id,
-                           CiCommit.hexsha.startswith(hexsha),
+                           id_filter(CiCommit.hexsha, hexsha),
                          )
                          .one())
+    except MultipleResultsFound:
+      # only for the start of an id. `qa` sends full ones
+      raise ValueError(f"several commits of {project_id} start with {hexsha}: give its full id")
     except NoResultFound:
-     # FIXME: if we have a short-hash, we should fail
       try:
         from backend.models import Project
         project = Project.get_or_create(session=session, id=project_id)
@@ -591,9 +608,11 @@ class CiCommit(Base):
           reference_branch = reference_branch_of(project.data, data["qaboard_config"])
           is_reference = data.get("commit_branch") == reference_branch
           if is_reference and not is_initialization:
-            # the branch is what the sender says: only those who speak for the project change its configuration
-            from backend.sender_trust import speaks_for_branch
+            # the branch is what the sender says: admins choose whom to believe
+            from backend.sender_trust import speaks_for_branch, warn_not_updated
             is_reference = speaks_for_branch(project_id, reference_branch)
+            if not is_reference and from_ci(data) and data['qaboard_config'] != project.data['qatools_config']:
+              warn_not_updated(project_id, reference_branch)
           if is_initialization or is_reference:
             # FIXME: We put in Project.data.git the content of
             #       https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#push-events
@@ -616,7 +635,7 @@ class CiCommit(Base):
           git_committer_name = data.get("commit_committer_name")
           git_author_email = data.get("commit_author_email") or data.get("commit_committer_email")
           git_authored_datetime = data["commit_authored_datetime"]
-          git_branch = data.get("commit_branch")
+          git_branch = known_branch(data.get("commit_branch"), hexsha)
         else:
           # If the project is connected to a git repo, we try to use it
           git_commit = project.repo.commit(hexsha)
@@ -665,7 +684,7 @@ class CiCommit(Base):
             session.query(CiCommit)
             .filter(
               CiCommit.project_id==project_id,
-              CiCommit.hexsha.startswith(hexsha),
+              CiCommit.hexsha == hexsha,
             )
             .one()
           )
@@ -675,6 +694,7 @@ class CiCommit(Base):
         raise ValueError(error)
     if not ci_commit.data:
       ci_commit.data = {}
+    ci_commit.update_branch(data)
     # The commit may have been created without its configuration (e.g. opened in the web app before `qa` ran on it).
     # Without it, QA-Board can't find its batch files.
     if data and data.get('qaboard_config') and not ci_commit.data.get('qatools_config'):
@@ -699,6 +719,28 @@ class CiCommit(Base):
        (data.get("commit_committer_name") or '').strip().lower() == (ci_commit.committer_name or '').strip().lower():
       ci_commit.author_email = normalize_email(sent_email)
     return ci_commit
+
+  def update_branch(self, data):
+    """
+    A commit keeps the first branch it was seen on, but takes the reference branch once the CI ran there: after a
+    fast-forward merge, or from a merge queue, it's the same commit. References, trends and cleanups find the
+    reference branch's commits by their branch.
+    """
+    branch = known_branch((data or {}).get('commit_branch'), self.hexsha)
+    # (jobs of tags send their tag as their branch)
+    if not branch or branch == self.branch or branch == data.get('commit_tag'):
+      return
+    # when we don't know its branch, any is better: like for new commits
+    if known_branch(self.branch, self.hexsha):
+      reference = reference_branch_of(self.project.data if self.project else None)
+      if branch != reference or self.branch == f'origin/{reference}' or not from_ci(data):
+        return
+      # the branch is what the CI's environment variables say. Its token can show it's not true
+      from backend.sender_trust import ran_elsewhere
+      if ran_elsewhere(reference):
+        return
+    logger.info("%s of %s is now on %s (was: %s)", self.hexsha, self.project_id, branch, self.branch)
+    self.branch = branch
 
   def _get_avatar_url(self):
     """The committer's avatar, from what we know about the git host and the committers. No network calls."""

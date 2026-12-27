@@ -153,6 +153,7 @@ def pytest_configure():
 
     sa_exc = types.ModuleType('sqlalchemy.orm.exc')
     sa_exc.NoResultFound = MockNoResultFound
+    sa_exc.MultipleResultsFound = type('MultipleResultsFound', (Exception,), {})
     sa_exc.UnmappedInstanceError = type('UnmappedInstanceError', (Exception,), {})
     sys.modules['sqlalchemy.orm.exc'] = sa_exc
 

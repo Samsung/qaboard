@@ -128,8 +128,9 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   "$QABOARD_URL/api/v1/commit/7622c337?project=kitefin/detector&batch=default"
 ```
 
-The commit can be a sha or its first characters, a branch (its latest commit with results), or a tag. Without
-`batch`, you get all the commit's batches. The answer, shortened:
+The commit can be a sha or its first characters (at least 4), or a branch (its latest commit with results). A tag works
+when its commit was [first tested by the tag's pipeline](/docs/ci-integration#branches), or when the server
+[clones your repositories](/docs/backend-admin/git-hosts). Without `batch`, you get all the commit's batches. The answer, shortened:
 
 ```json
 {

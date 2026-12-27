@@ -38,6 +38,7 @@ from backend import app, db_session
 from ..access import invalid_project
 from .auth import is_authorized_user, ingest_access, forbidden_project
 from ..actor import batch_token_refused
+from ..commit_ids import id_filter
 from ..models import CiCommit
 from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY, manifests, read_manifest, saved_files
 from .. import sender_trust
@@ -585,7 +586,7 @@ def get_project_artifacts():
       return forbidden_project(commit_project)
     ci_commit = find_commit(commit_project, milestone.commit_hexsha)
   elif re.fullmatch(r'[0-9a-fA-F]{7,40}', name):
-    matches = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(name.lower())).limit(2).all()
+    matches = CiCommit.query.filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, name.lower())).limit(2).all()
     if len(matches) > 1:
       return jsonify({"error": f"Several commits of {project_id} start with {name}: give more of its id."}), 400
     ci_commit = matches[0] if matches else None

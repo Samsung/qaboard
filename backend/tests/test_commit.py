@@ -163,6 +163,8 @@ class TestCommitLookup:
         monkeypatch.setattr(commit_api, 'commit_artifacts_info', MagicMock(return_value={'ok': True}))
         # the models are shared mocks
         monkeypatch.setattr(commit_api, 'Project', MagicMock())
+        # tested on a database, integration_tests/test_commit_ids.py
+        monkeypatch.setattr(commit_api, 'id_filter', MagicMock())
         return commit_api
 
     def results(self, api, *found):
