@@ -130,8 +130,7 @@ def test_who_moves_a_commit_to_the_reference_branch(team, client):
     assert ingest(client, headers=bearer(token), commit_sha=sha, commit_branch=branch, **{**config, **CI, **fields}).status_code == 200
     return commits()[sha].branch
   assert branch_after(ci, 'feature/x') == 'feature/x'
-  # a developer who says it's on main, or that their branch is the reference
-  assert branch_after(bob) == 'feature/x'
+  # the reference branch is the project's, whatever a commit says
   assert branch_after(bob, 'mine', qaboard_config={"project": {"name": PROJECT, "reference_branch": "mine"}}) == 'feature/x'
   # someone's checkout, and a batch started from QA-Board, aren't the CI
   alice = new_token(team['alice'])["token"]
@@ -139,7 +138,28 @@ def test_who_moves_a_commit_to_the_reference_branch(team, client):
   assert branch_after(alice, run_context={"origin": "webapp"}) == 'feature/x'
   # a tag named like the branch
   assert branch_after(ci, commit_tag='main') == 'feature/x'
-  assert branch_after(ci) == 'main'
+  # any CI job, also one that runs as a developer: its environment variables say the branch
+  assert branch_after(bob) == 'main'
+
+
+def test_a_ci_job_that_ran_elsewhere_doesnt_move_a_commit(team, client):
+  from backend.database import db_session
+  from backend.models import Token
+  ci, sha = service_token(team['alice']), '5' * 40
+  config = {"qaboard_config": {"project": {"name": PROJECT, "reference_branch": "main"}}}
+  send = lambda branch: ingest(client, headers=bearer(ci), commit_sha=sha, commit_branch=branch, **config, **CI)
+  assert send('feature/x').status_code == 200
+  # the token of a job, exchanged from its ID token (backend/ci_trust.py)
+  token = Token.query.order_by(Token.id.desc()).first()
+  token.kind, token.data = 'ci', {**(token.data or {}), "ref": "refs/heads/feature/x"}
+  db_session.commit()
+  assert send('main').status_code == 200
+  assert commits()[sha].branch == 'feature/x'
+  token = Token.query.order_by(Token.id.desc()).first()
+  token.data = {**token.data, "ref": "refs/heads/main"}
+  db_session.commit()
+  assert send('main').status_code == 200
+  assert commits()[sha].branch == 'main'
 
 
 def test_commits_whose_branch_we_didnt_know(client):
