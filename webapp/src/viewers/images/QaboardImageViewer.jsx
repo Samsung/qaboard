@@ -636,7 +636,8 @@ const ImageViewerForRuns = ({
     getDiffTile={signed_in ? getDiffTile : undefined}
     imageValuesUnavailable={signed_in ? undefined : SIGN_IN_VALUES}
     onUse={use}
-    maxHeight={height => height - (fullscreen ? 120 : 260)}
+    // (a number: other values, like "none", are for the viewers of documents)
+    maxHeight={!fullscreen && typeof style?.maxHeight === 'number' ? style.maxHeight : height => height - (fullscreen ? 120 : 260)}
     notice={<>
       {label && <span className="qaboard-image-viewer-label">{label}</span>}
       {/* no tooltips: they wouldn't show in full screen */}

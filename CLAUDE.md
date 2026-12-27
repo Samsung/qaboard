@@ -124,7 +124,8 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **Parameters projects describe** (`params(context)`): the contract is `qaboard/params_contract.py`, used by `qa batch --params`,
   the server (`backend/backend/api/tuning_params.py`) and agents (`qaboard/agent.py`, `kind: "params"`; server side:
   `backend/backend/params_agents.py`), and read by `webapp/src/components/tuning/params.js`. The `pending` of a `202`:
-  `ProjectParams.jsx`. Example project: `examples/tuning-params`.
+  `ProjectParams.jsx`. Its `blocks`, `label` and `flag` are for the simulation of a run (`webapp/src/simulation/`).
+  Example project: `examples/tuning-params`.
 - **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 

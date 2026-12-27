@@ -58,7 +58,7 @@ import { RunOriginsContext, useRunOriginsValue } from "./components/runNames";
 import { LocalChangesSharedContext, group_local_changes, local_changes_view } from "./components/LocalChanges/localChanges";
 import { NoMetricsGuide, SetupGuideCallout } from "./components/SetupGuide";
 import { batch_facts, has_result_metrics } from "./defaultViews";
-import { VIEWS, is_metrics_view, metrics_views, results_views } from "./views";
+import { VIEWS, has_view_options, is_metrics_view, metrics_views, results_views } from "./views";
 import { default_sort_order } from "./selectors/sorting";
 import { several_shown } from "./comparison/sides";
 import { usePrefsStore } from "./stores/prefs";
@@ -74,6 +74,7 @@ const LocalChangesView = lazy(() => import("./components/LocalChanges/LocalChang
 const BatchesEditor = lazy(() => import("./components/tuning/BatchesEditor").then(module => ({ default: module.BatchesEditor })));
 const TuningForm = lazy(() => import("./components/tuning/forms").then(module => ({ default: module.TuningForm })));
 const BatchLogs = lazy(() => import("./components/BatchLogs").then(module => ({ default: module.BatchLogs })));
+const SimulationView = lazy(() => import("./simulation/SimulationView").then(module => ({ default: module.SimulationView })));
 const TuningAnalysis = lazy(() => import("./components/tuning/TuningAnalysis"));
 
 
@@ -310,7 +311,7 @@ const CiCommitResults = () => {
   // the local changes all the runs shown share, if any: the batch's callout says it, the runs' tags don't repeat it
   const local_changes = group_local_changes(shown_outputs);
   // ...only when the callout shows (BatchStatusMessages below): otherwise nothing would say it
-  const shows_batch_messages = !!new_commit && !selected_views.includes('test-lists') && new_batch?.batch_dir_url !== undefined;
+  const shows_batch_messages = !!new_commit && !selected_views.includes('test-lists') && !selected_views.includes('simulation') && new_batch?.batch_dir_url !== undefined;
   const docs_link = <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/visualizations`}>Read the docs</a>;
 
   // Until the commit loads, if it doesn't exist, or if it has no results yet, views of its results would look empty
@@ -445,7 +446,7 @@ const CiCommitResults = () => {
             <Messages key="filters">
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
-              {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} />}
+              {!selected_views.includes('test-lists') && !selected_views.includes('simulation') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} />}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
               {/* a batch that tried several parameters: the analysis compares them */}
               {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} on_cards={views.includes('visualizations')}/>}
@@ -581,6 +582,20 @@ const CiCommitResults = () => {
                 </Card>}
             </ViewSection>}
 
+            {views.includes('simulation') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
+              <PrivateContent>
+                <SimulationView
+                  project={new_project}
+                  commit={new_commit}
+                  config={views_config}
+                  metrics={metrics}
+                  controls={controls}
+                  onControlsChange={updateControls}
+                  header_height={header_height}
+                />
+              </PrivateContent>
+            </ViewSection>}
+
             {/* as wide as the page, not as its widest log line or run configuration */}
             {views.includes('logs') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
                 <ViewTitle title={VIEWS.logs.label}/>
@@ -644,7 +659,7 @@ const CiCommitResults = () => {
 
       {/* Only the views of the runs' results have view options: elsewhere (editing batches, the tuning form...) they would
           only take room. Without results, there is nothing to change either. */}
-      {(!!new_commit) && has_batches && views.some(view => results_views.includes(view)) && (
+      {(!!new_commit) && has_batches && views.some(has_view_options) && (
         <ViewOptionsPanel
           project={new_project}
           top={header_height}

@@ -1,0 +1,104 @@
+/**
+ * The simulation of a run: its blocks, parameters and images, running it again and its history.
+ * Run with: cd webapp && npm test -- simulation
+ */
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
+
+import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
+
+import { history } from '../../router';
+import { SimulationView } from '../SimulationView';
+import { simulation_label, simulation_request, simulations_of } from '../request';
+import { renderWithProviders } from '../../test-utils';
+import { run_ref } from '../../utils';
+
+vi.mock('../../viewers/OutputCard', () => ({
+  OutputCard: ({ config, output_new, output_ref }) => <div data-testid="image">{config.outputs?.visualizations[0].path} {output_new.id}{output_ref && ` vs ${output_ref.id}`}</div>,
+}));
+
+const run = { id: 11, test_input_path: 'night/street.txt', test_input_database: '/db', platform: 'linux', configurations: ['base.yaml'], extra_parameters: { 'denoise.radius': 3 }, metrics: {}, is_pending: false };
+const simulated = (id, extra_parameters, more) => ({ ...run, id, extra_parameters, created_date: `2026-01-0${id - 20}T00:00:00`, ...more });
+const label = simulation_label(run);
+const commit_with = (...outputs) => ({ id: 'abcdef12', is_loaded: true, batches: { default: { outputs: { 11: run } }, [label]: { outputs: Object.fromEntries(outputs.map(o => [o.id, o])) } } });
+const answer = { version: 1, available: true, warnings: [], configurations: [{
+  configs: ['base.yaml'], tests: 1,
+  blocks: [{ path: ['sensor'], inputs: [], outputs: [{ name: 'raw', file: 'raw.png' }] }, { path: ['denoise'], inputs: [{ name: 'raw' }], outputs: [{ name: 'main', file: 'main.png' }] }],
+  params: [
+    { key: 'run.hw', type: 'Bool', value: true, flag: true, label: 'Run HW' },
+    { key: 'sensor.gain', type: 'Real', value: 1 },
+    { key: 'denoise.strength', type: 'Real', value: 0.35, min: 0, max: 1 },
+    { key: 'denoise.radius', type: 'Integer', value: 2 },
+  ],
+}] };
+const json = data => Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+describe('simulations of a run', () => {
+  it('are the runs of one batch, sent with the request', () => {
+    const request = simulation_request({ project: 'p', output: run, parameters: { 'color.matrix': [[1, 0]] }, user: 'alice' });
+    expect(request).toMatchObject({ batch_label: label, selected_group: 'simulation', platform: 'linux', tuning_search: { parameter_search: { 'color.matrix': [[[1, 0]]] } } });
+    expect(label).toBe(`sim-street-${run_ref(run)}`);
+    expect(JSON.parse(request.batches_files[0].content)).toEqual({ simulation: { inputs: ['night/street.txt'], database: '/db', configurations: ['base.yaml'] } });
+  });
+
+  it('are numbered from the oldest, with what changed from the run', () => {
+    const commit = commit_with(simulated(22, { 'denoise.radius': 3, 'denoise.strength': 1 }), simulated(21, { 'denoise.radius': 5 }), simulated(23, {}, { deleted: true }));
+    expect(simulations_of(commit, run).map(s => [s.number, s.output.id, s.changes])).toEqual([[1, 21, { 'denoise.radius': 5 }], [2, 22, { 'denoise.strength': 1 }]]);
+  });
+});
+
+describe('SimulationView', () => {
+  let started;
+  beforeEach(() => {
+    started = [];
+    history.replace(`/p/commit/abcdef12?selected_views=simulation&simulation=${run_ref(run)}`);
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
+      if (String(url).includes('/tests/params')) return json(answer);
+      if (options?.method === 'POST' && String(url).includes('/batch')) started.push(JSON.parse(options.body));
+      return json({});
+    });
+  });
+  afterEach(() => { vi.restoreAllMocks(); act(() => history.replace('/')); });
+
+  const show = commit => renderWithProviders(
+    <HistoryRouter history={history}><SimulationView project="p" commit={commit} config={{}} metrics={{ main_metrics: [], available_metrics: {} }} controls={{}} onControlsChange={() => {}} header_height={50}/></HistoryRouter>,
+    { user: { is_logged: true, user_name: 'alice' }, siteConfig: { batches: { start: null, redo: null } } },
+  );
+
+  it('shows the parameters and images of the block selected, and runs it with the values changed', async () => {
+    show(commit_with());
+    fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
+    expect(screen.getAllByTestId('image').map(i => i.textContent)).toEqual(['raw.png 11', 'main.png 11']);
+    // the run's own value, not its configuration's
+    expect(screen.getByLabelText('radius')).toHaveValue('3');
+    expect(screen.queryByLabelText('gain')).not.toBeInTheDocument();
+    expect(screen.getByTestId('simulation-history')).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('strength'), { target: { value: '3' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('3 is above the maximum, 1');
+    expect(screen.getByTestId('simulation-run')).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('strength'), { target: { value: '0.5' } });
+    fireEvent.click(screen.getByLabelText('Run HW'));
+    fireEvent.click(screen.getByTestId('simulation-run'));
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0].tuning_search.parameter_search).toEqual({ 'denoise.radius': [3], 'denoise.strength': [0.5], 'run.hw': [false] });
+  });
+
+  it('opens its simulations from the history, compared with the original', async () => {
+    show(commit_with(simulated(21, { 'denoise.radius': 5 }), simulated(22, { 'denoise.radius': 3, 'denoise.strength': 1 })));
+    fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
+    fireEvent.click(screen.getByTestId('simulation-history'));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Run 2strength 1', 'Run 1radius 5', 'Original run']);
+    fireEvent.click(within(menu).getByText('Run 1'));
+    await waitFor(() => expect(screen.getAllByTestId('image')[1]).toHaveTextContent('main.png 21 vs 11'));
+    expect(screen.getByLabelText('radius')).toHaveValue('5');
+    expect(new URLSearchParams(history.location.search).get('simulated')).toBe(String(run_ref(simulated(21, {}))));
+  });
+
+  it('says when the run is not on the commit', () => {
+    history.replace('/p/commit/abcdef12?selected_views=simulation&simulation=nope');
+    show(commit_with());
+    expect(screen.getByText('This run is not on this commit')).toBeInTheDocument();
+  });
+});

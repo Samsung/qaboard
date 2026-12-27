@@ -305,6 +305,8 @@ def params(context):
 | `source` | no | Where the value comes from: `{"path": ..., "comment": ...}` |
 | `structural` | no | `true` when changing it changes which parameters exist: the form asks again with the new value |
 | `readonly` | no | `true` when it is shown but can't be tuned |
+| `label` | no | The name to show in [the simulation of a run](#describe-your-blocks), instead of the key's last part |
+| `flag` | no | `true` for a `Bool` to show as a checkbox next to **Run chain** there, e.g. which parts to run |
 
 Leave out the optional fields you have no value for, or send them as `null`: the form treats both the same. Sending
 every key with `null` for the rest keeps entries uniform when your parameters come from a schema.
@@ -327,6 +329,28 @@ You can start the batch without waiting. The answer is kept for a week, for ever
 parameters were described. They are described again when what they depend on changes: another commit, batch files,
 structural values, *qaboard.yaml*, collections or artifacts. If the hook fails, the form shows its error, and asking again
 half a minute later calls it again.
+
+### Describe your blocks {/* #describe-your-blocks */}
+If your code is a pipeline of blocks, `params(context)` can also return them, in the order they run.
+[The simulation of a run](/docs/user-guide/running-from-the-webapp#simulation) lists them with the streams each reads and
+writes, and shows each block's parameters and images:
+
+```python title="qa/main.py"
+  return {"version": 1, "params": [...], "blocks": [
+    {"path": ["sensor"], "outputs": [{"name": "raw", "file": "streams/sensor.raw.png"}]},
+    {"path": ["denoise"], "inputs": ["raw"], "outputs": [{"name": "main", "file": "streams/denoise.main.png"}, "noise"]},
+  ]}
+```
+
+| Field | Required | What it is |
+|---|---|---|
+| `path` | yes | The block's name, after its groups if any: `["frontend", "denoise"]`. Parameters whose `path` starts with it are the block's |
+| `inputs`, `outputs` | no | Its streams: names, or `{"name": ..., "type": ..., "file": ...}` |
+| `enabled` | no | `false` when this configuration turns the block off |
+
+A stream's `file` is where `run()` saves it, relative to the run's output folder: the web app shows it. An input comes
+from the nearest block before it that writes a stream of that name, so only outputs need a `file`. Without `blocks`,
+the blocks are the parameters' `path`, without streams.
 
 ## Settings in *qaboard.yaml* {/* #settings */}
 ```yaml title="qaboard.yaml"

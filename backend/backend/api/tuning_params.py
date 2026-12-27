@@ -130,7 +130,8 @@ def get_params():
   # Everything the answer depends on, and nothing else: a commit's configuration, artifacts and batches files can
   # change, and collections hold what this user sees of them
   key = params_answers.key_of({
-    "contract": params_contract.VERSION, "project": project_id, "commit": ci_commit.hexsha, "names": names, "changes": changes,
+    # (answers kept before `blocks` existed don't have them)
+    "contract": [params_contract.VERSION, "blocks"], "project": project_id, "commit": ci_commit.hexsha, "names": names, "changes": changes,
     # (a file that defines nothing changes nothing: people's empty files are the same question)
     "files": [[str(f["path"]), batches] for f, batches in files_batches if batches],
     "entrypoint": digest_of(entrypoint), "config": digest_of(config), "collections": digest_of(collections),

@@ -116,6 +116,22 @@ For the detector, `tune-int8` searched the calibration percentile, the layers to
   caption="The tune-int8 experiment in the guided form: the parameters to tune, the metrics to improve and the budget."
 />
 
+## Change one run and run it again {/* #simulation */}
+**Tweak**, on a run's card, opens the simulation of that run:
+- **Blocks**: the blocks of the pipeline in the order they run, with the streams each one reads and writes. Select a
+  block, with a click or the arrow keys: the outputs that feed it light up.
+- **Parameters**: the values of the selected block, as the run had them. Changed values are highlighted; the arrow
+  next to one brings back the run's.
+- **Images**: what the block read and wrote.
+
+Change values, then click **Run chain**. Only this run is run again, and its images show next to the original's when it
+is done. The checkboxes on the left are what your project lets you choose, e.g. which parts to run.
+
+**History** lists what you ran from there, with the values changed. Pick one to see it again and to continue from its
+values. They are runs of the commit like others, in a batch named after the run (`sim-...`).
+
+The project has to [describe its parameters and blocks](/docs/tuning-from-the-webapp#describe-your-blocks).
+
 ## Look at the results {/* #tuning-analysis */}
 1. In the **new** row's batch selector, pick the new batch, `int8-nms`. Its runs show up as they start, and the page refreshes by itself while some are pending.
 2. A blue message above the results says the batch tried 4 parameter sets: click **See which is best**. Or select **Tuning analysis** in the sidebar, under **Run**: it's highlighted when the batch has parameters to compare.

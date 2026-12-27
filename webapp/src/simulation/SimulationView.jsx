@@ -1,0 +1,248 @@
+// The simulation of one run, opened by the Tweak button of its card: its blocks in order, the parameters of the one
+// selected and its images. "Run chain" runs it again with the values changed, as a batch of the commit (request.js).
+// ?simulation=<run> says which run, &simulated=<run> which of its simulations is open.
+import { useEffect, useMemo, useState } from "react";
+import { Button, Checkbox, Classes, Intent, Spinner, Tag } from "@blueprintjs/core";
+
+import { http, errorMessage } from "../api/http";
+import { useRefreshCommit, useSelected, useUser, updateSelected } from "../hooks";
+import { useBatchSituation } from "../batchSituation";
+import { track } from "../analytics";
+import { toaster } from "../toaster";
+import { run_ref } from "../utils";
+import { is_running, run_status } from "../runStatus";
+import { MetricsTags, card_metric_keys } from "../components/metrics";
+import { BatchesUnavailable } from "../components/BatchesUnavailable";
+import { NonIdealState } from "../components/states";
+import { batchSubmissions } from "../components/logs/submissions";
+import { useProjectParams } from "../components/tuning/ProjectParams";
+import { check_value } from "../components/tuning/values";
+import { no_catalog } from "../components/tuning/params";
+import { chain_from, input_streams } from "./chain";
+import { same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
+import { BlockList } from "./BlockList";
+import { BlockParams } from "./BlockParams";
+import { RunHistory } from "./RunHistory";
+import { StreamImages } from "./StreamImages";
+import "./simulation.css";
+
+const no_edits = {};
+const no_files = {};
+const no_parameters = {};
+
+const show_simulation = output => updateSelected({ simulated: output ? String(run_ref(output)) : undefined }, { replace: true, defaults: url_defaults });
+
+const find_run = (commit, ref) => {
+  for (const batch of Object.values(commit?.batches ?? {}))
+    for (const output of Object.values(batch.outputs ?? {})) if (String(run_ref(output)) === ref || String(output.id) === ref) return output;
+  return null;
+};
+
+/** `height`: the room under the page's headers, for the panels to scroll on their own */
+export const SimulationView = ({ project, commit, config, metrics, controls, onControlsChange, header_height }) => {
+  const { query } = useSelected();
+  const run = find_run(commit, String(query.simulation ?? ''));
+  if (!run) return commit?.is_loaded ? <NonIdealState
+    icon="search"
+    title={query.simulation ? 'This run is not on this commit' : 'Choose a run'}
+    description="Open the simulation of a run with the Tweak button of its card."
+    action={<Button icon="media" text="Visualizations" onClick={() => updateSelected({ selected_views: 'visualizations' })}/>}
+  /> : <Spinner/>;
+  // another run: nothing is kept from the previous one
+  return <Simulation key={run.id} {...{ run, project, commit, config, metrics, controls, onControlsChange, header_height }} opened_ref={query.simulated ?? null}/>;
+};
+
+const Simulation = ({ run, project, commit, config, metrics, controls, onControlsChange, header_height, opened_ref }) => {
+  const user = useUser();
+  const refresh = useRefreshCommit();
+  const situation = useBatchSituation(project, { commit });
+  const simulations = useMemo(() => simulations_of(commit, run), [commit, run]);
+  const opened = simulations.find(({ output }) => String(run_ref(output)) === opened_ref) ?? null;
+
+  // The values changed from the run's. A link to a simulation starts with its values.
+  const [edits, setEdits] = useState(opened?.changes ?? no_edits);
+  const [selected_id, setSelectedId] = useState(null);
+  // the simulation just started, until its run is there: {parameters, finished_at (of the same run before), at}
+  const [waiting, setWaiting] = useState(null);
+
+  const own = run.extra_parameters ?? no_parameters;
+  const sets = useMemo(() => [Object.entries({ ...own, ...edits }).map(([key, value]) => ({ key, values: [value] }))], [own, edits]);
+  const batches_files = useMemo(() => simulation_batches(run), [run]);
+  const { catalog: answered, loading, pending, error } = useProjectParams({
+    project, selection: simulation_selection, commit_id: commit.id, available_tests_files: no_files, is_logged: !!user.is_logged, batches_files, sets,
+  });
+  // The blocks stay while the project describes them again, e.g. for another version of one
+  const [catalog, setCatalog] = useState(no_catalog);
+  // ...and structural values as the run had them: the answer for another version says that version
+  const [structural, setStructural] = useState(no_parameters);
+  if (answered.available && answered !== catalog) {
+    setCatalog(answered);
+    const found = [...answered.params.values()].filter(p => p.structural).map(p => [p.key, p.values[0]?.value]);
+    setStructural(known => ({ ...Object.fromEntries(found), ...known }));
+  }
+
+  const { blocks, flags, has_streams } = useMemo(() => chain_from(catalog.configurations[0]?.blocks, catalog.params.values()), [catalog]);
+  const selected = Math.max(0, blocks.findIndex(block => block.id === selected_id));
+  const block = blocks[selected];
+  const { originals, values } = useMemo(() => {
+    const originals = { ...Object.fromEntries([...catalog.params.values()].map(p => [p.key, p.values[0]?.value])), ...structural, ...own };
+    return { originals, values: { ...originals, ...edits } };
+  }, [catalog, structural, own, edits]);
+
+  const reset = key => setEdits(edits => Object.fromEntries(Object.entries(edits).filter(([name]) => name !== key)));
+  const edit = (key, value) => same_value(value, originals[key]) ? reset(key) : setEdits(edits => ({ ...edits, [key]: value }));
+
+  // what another version of a block doesn't have anymore isn't sent, and comes back with that version
+  const changed = Object.keys(edits).filter(key => catalog.params.has(key));
+  const invalid = changed.filter(key => check_value(edits[key], catalog.params.get(key)));
+  const edited_blocks = new Set(blocks.filter(b => b.sections.some(s => s.params.some(p => p.key in edits))).map(b => b.id));
+
+  // The run we wait for: the simulation with the same parameters, once it's a new one or it finished again
+  const parameters_of = output => output.extra_parameters ?? {};
+  const awaited = waiting && simulations.find(({ output }) => same_value(parameters_of(output), waiting.parameters));
+  const arrived = awaited && (awaited.output.is_pending || awaited.output.finished_at !== waiting.finished_at);
+  const batch = commit.batches?.[simulation_label(run)];
+  const submission = batchSubmissions(batch)[0];
+  const failed_to_start = !!waiting && !arrived && submission && submission.id !== waiting.submission_id && submission.status === 'failed';
+  const starting = !!waiting && !arrived && !failed_to_start;
+  // it opens once, when it's there: people can then open another
+  const arrived_ref = arrived ? run_ref(awaited.output) : null;
+  useEffect(() => {
+    if (arrived_ref) updateSelected({ simulated: String(arrived_ref) }, { replace: true });
+  }, [waiting, arrived_ref]);
+  // one run is quick: asked again more often than whole batches
+  const polls = starting || !!opened?.output.is_pending;
+  useEffect(() => {
+    if (!polls) return;
+    const timer = setInterval(() => refresh(project, commit.id), 3000);
+    return () => clearInterval(timer);
+  }, [polls, refresh, project, commit.id]);
+
+  const start = () => {
+    const parameters = { ...own, ...Object.fromEntries(changed.map(key => [key, edits[key]])) };
+    const before = simulations.find(({ output }) => same_value(parameters_of(output), parameters));
+    setWaiting({ parameters, finished_at: before?.output.finished_at, submission_id: submission?.id });
+    http.post(`/api/v1/commit/${commit.id}/batch`, simulation_request({ project, output: run, parameters, user: user.user_name }), { params: { project } })
+      .then(({ data }) => {
+        track('batch_start', { kind: 'simulation', commit_id: commit.id, n_runs: 1 }, { project_id: project });
+        if (data?.warning) toaster.show({ message: data.warning, intent: Intent.WARNING, timeout: 15000 });
+        refresh(project, commit.id);
+      })
+      .catch(error => {
+        setWaiting(null);
+        toaster.show({ message: `Could not run it: ${errorMessage(error)}`, intent: Intent.DANGER, timeout: 10000 }, 'simulation');
+      });
+  };
+
+  const open = simulation => {
+    show_simulation(simulation?.output ?? null);
+    setEdits(simulation?.changes ?? no_edits);
+  };
+
+  const shown = opened?.output ?? run;
+  const ready = !shown.is_pending;
+  const name = opened ? `Run ${opened.number}` : 'original';
+  const why_not = !user.is_logged ? 'Sign in to run it' : situation.blocked ? 'Nothing runs batches from here' : !catalog.available ? "The project's parameters aren't known yet"
+    : loading ? 'Reading the parameters' : invalid.length ? `Not valid: ${invalid.join(', ')}` : undefined;
+  const metric_keys = card_metric_keys(metrics?.main_metrics, metrics?.available_metrics ?? {}, shown.metrics ?? {});
+
+  return <>
+    {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
+    <div className="qa-sim" style={{ '--qa-sim-height': `calc(100vh - ${header_height + 140}px)` }} data-testid="simulation">
+      <div className="qa-sim-bar">
+        <div className="qa-sim-run">
+          <Button size="small" variant="minimal" icon="arrow-left" text="Runs" onClick={() => updateSelected({ selected_views: 'visualizations', ...url_defaults })}/>
+          <h2>{run.test_input_path}</h2>
+          <span className={Classes.TEXT_MUTED}>{catalog.configurations[0]?.label}</span>
+        </div>
+      </div>
+      <div className="qa-sim-bar">
+        {flags.map(flag => <Checkbox
+          key={flag.key}
+          label={flag.label ?? flag.key}
+          title={flag.description}
+          checked={values[flag.key] === true}
+          disabled={flag.readonly}
+          onChange={event => edit(flag.key, event.target.checked)}
+        />)}
+        <RunHistory simulations={simulations} opened={opened} onOpen={open}/>
+        <div className="qa-sim-end">
+          {changed.length > 0 && <>
+            <span className={Classes.TEXT_MUTED}>{changed.length} change{changed.length === 1 ? '' : 's'}</span>
+            <Button size="small" variant="minimal" text="Reset" onClick={() => setEdits(no_edits)}/>
+          </>}
+          <Button
+            size="small"
+            intent={Intent.PRIMARY}
+            icon="play"
+            text="Run chain"
+            loading={starting}
+            disabled={!!why_not}
+            title={why_not}
+            onClick={start}
+            data-testid="simulation-run"
+          />
+        </div>
+      </div>
+      <div className="qa-sim-panels">
+        <div className="qa-sim-panel">
+          <h3>Blocks</h3>
+          <div className="qa-sim-scroll">
+            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index].id)} edited_blocks={edited_blocks}/>
+              : <Missing {...{ user, loading, pending, error: error ?? catalog.errors[0] ?? answered.warnings[0] }}/>}
+          </div>
+        </div>
+        <div className="qa-sim-panel">
+          <h3>Parameters {block && <small>{block.name}</small>}</h3>
+          <div className="qa-sim-scroll">
+            {block && <BlockParams key={block.id} block={block} values={values} originals={originals} edits={edits} onEdit={edit} onReset={reset}/>}
+          </div>
+        </div>
+        <div className="qa-sim-panel">
+          <h3>Images {block && <small>{block.name}</small>}</h3>
+          <div className="qa-sim-scroll">
+            {ready ? <StreamImages
+              project={project}
+              commit={commit}
+              config={config}
+              output={shown}
+              original={opened ? run : null}
+              label={name}
+              block={block}
+              inputs={input_streams(blocks, selected)}
+              top={header_height}
+              controls={controls}
+              onControlsChange={onControlsChange}
+            /> : <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>{name} {is_running(shown) ? 'is running' : 'waits to start'}…</div>}
+          </div>
+        </div>
+      </div>
+      <div className="qa-sim-status" aria-live="polite">
+        <span>{opened ? `${name}, compared with the original` : 'The original run'}</span>
+        {run_status(shown) === 'failed' && <Tag intent={Intent.DANGER} minimal>Failed</Tag>}
+        {failed_to_start && <Tag intent={Intent.DANGER} minimal>It failed to start</Tag>}
+        {(run_status(shown) === 'failed' || failed_to_start) && <Button size="small" variant="minimal" icon="console" text="Logs" onClick={() => updateSelected({ selected_views: 'logs', selected_batch_new: opened ? simulation_label(run) : undefined })}/>}
+        {ready && metric_keys.length > 0 && <span><MetricsTags
+          selected_metrics={metric_keys}
+          available_metrics={metrics.available_metrics}
+          metrics_new={shown.metrics ?? {}}
+          metrics_ref={opened ? run.metrics ?? {} : {}}
+        /></span>}
+        {loading && blocks.length > 0 && <span><Spinner size={12} style={{ display: 'inline-flex' }}/> Reading the parameters…</span>}
+        {error && blocks.length > 0 && <span style={{ color: 'var(--qa-text-danger)' }}>Could not read the parameters: {error}</span>}
+      </div>
+    </div>
+  </>;
+};
+
+// No block to show: they're being read, or why there are none
+const Missing = ({ user, loading, pending, error }) => {
+  if (!user.is_logged) return <div className="qa-sim-note">Sign in to see the blocks: QA-Board asks the project's code for them.</div>;
+  if (error) return <div className="qa-sim-note" style={{ color: 'var(--qa-text-danger)' }}>Could not read the project's blocks: {error}</div>;
+  if (loading) return <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>
+    {pending?.by === 'agent' ? "Waiting for an agent of the project to read the blocks…" : "Reading the project's blocks… The first time on a commit can take a few minutes."}
+  </div>;
+  return <p className="qa-sim-note">
+    This project doesn't describe its blocks and parameters. Add <code>params(context)</code> to its entrypoint.
+  </p>;
+};

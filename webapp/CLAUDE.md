@@ -106,6 +106,9 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   `analysis.js`'s parameter sets; settings that describe the input (crops, ROIs, per-image command lines) are part of
   the test, not parameters (`input_like` there; `params_to_run` leaves them out of what Tuning analysis' Run buttons
   fill the form with). The tuning banner on every view of the results, Tuning analysis' header and its Test by test link to it.
+- **Simulation of a run** (`?selected_views=simulation&simulation=<run>&simulated=<run>`, the **Tweak** button of cards):
+  `simulation/`. `chain.js` reads the blocks and streams the project describes, `request.js` runs one run again as a
+  batch of the commit (`sim-<input>-<run>`), whose runs are the history.
 - **Run tests / tuning**: `components/tuning/forms.jsx`. The values to try have one model (`model.js`: rows
   `{key, mode, values}`, to and from the text and the server's `tuning_search`, run counts); `values.js` reads what
   people type (with a parameter's description, it checks the value: `check_value`); `ProjectParams.jsx` asks what the project's `params()` hook describes (`/api/v1/tests/params`, again while it's `pending`), `params.js` merges its configurations for suggestions and checks; `code.js` runs the JavaScript people

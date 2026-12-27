@@ -280,6 +280,8 @@ const OutputCard = memo(function OutputCard(props) {
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
     onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files,
   } = props;
+  // `compact`: only the visualizations, as small as they are. Pages that show the metrics themselves use it
+  const { compact } = props;
   const controls = props.controls ?? {};
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
@@ -591,7 +593,7 @@ const OutputCard = memo(function OutputCard(props) {
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
-        : tag_keys.length > 0 && <MetricsTags
+        : !compact && tag_keys.length > 0 && <MetricsTags
             key="content-metrics-tags"
             selected_metrics={tag_keys}
             available_metrics={available_metrics}
@@ -636,7 +638,7 @@ const OutputCard = memo(function OutputCard(props) {
         ...maybe_style_skeleton,
         paddingBottom: !viewable ? "100px" : undefined,
         // a contact sheet's rows are as high as their images
-        minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? "400px" : undefined,
+        minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing && !compact ? "400px" : undefined,
       }}
     >
       {/* the run's name first, then what went wrong with its files */}

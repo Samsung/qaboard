@@ -34,6 +34,8 @@ import { LocalChangesTag } from "./LocalChanges/LocalChangesTag"
 import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
 import { runName } from "../utils/runName"
+import { open_simulation } from "../simulation/request"
+import { started_from_code } from "../viewers/runView"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
 
 
@@ -320,6 +322,9 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
   const open_folder = output_ref ? "Open the output directory in the browser: this run's or the reference's" : "Open the output directory in the browser"
   const copy_folder = `Copy the ${shared_paths ? 'path of' : 'link to'} the output directory${output_ref ? ": this run's or the reference's" : ''}`
   return <span className="output-actions" style={style}>
+    {output_type !== 'optim_iteration' && !output.is_pending && !deleted && !started_from_code(output) && <Tooltip content="Open its blocks, parameters and images, and run it again with other values" hoverOpenDelay={300} placement="top">
+      <Button size="small" variant="minimal" icon="wrench" text="Tweak" onClick={() => open_simulation(output)}/>
+    </Tooltip>}
     {cde_shs.map(cde_sh => {
       const cde_dir = cde_sh.replace(/\/?cde.sh$/, '')
       return <Tooltip key={cde_sh} content="Open in WebCDE">

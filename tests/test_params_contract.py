@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from qaboard.params_contract import (
-  TunedParameters, check_answer, check_description, describe, group_by_configuration, has_params_hook, parse_changes, read_description,
+  TunedParameters, check_answer, check_blocks, check_description, describe, group_by_configuration, has_params_hook, parse_changes, read_description,
 )
 
 EXAMPLE = Path(__file__).resolve().parent.parent / 'examples' / 'tuning-params'
@@ -83,6 +83,38 @@ class TestCheckAnswer(unittest.TestCase):
     params, warnings = check_answer({"version": 1, "params": [{"key": "a", "type": "Real", "value": float("nan")}, {"key": "b", "type": "Real", "value": 1}]})
     self.assertEqual([p["key"] for p in params], ["b"])
     self.assertIn("can't be sent as JSON", warnings[0])
+
+
+class TestCheckBlocks(unittest.TestCase):
+  def test_streams_are_names_or_objects(self):
+    blocks, warnings = check_blocks([
+      {"path": ["sensor"], "outputs": ["raw"]},
+      {"path": ["FE", "denoise"], "inputs": ["raw"], "outputs": [{"name": "main", "type": "RAW10", "file": "streams/main.png", "more": 1}], "enabled": False},
+      {"path": ["stats"], "inputs": None, "outputs": []},
+    ])
+    self.assertEqual(warnings, [])
+    self.assertEqual(blocks, [
+      {"path": ["sensor"], "outputs": [{"name": "raw"}]},
+      {"path": ["FE", "denoise"], "inputs": [{"name": "raw"}], "outputs": [{"name": "main", "type": "RAW10", "file": "streams/main.png"}], "enabled": False},
+      {"path": ["stats"], "outputs": []},
+    ])
+    # checked again by the server: nothing changes
+    self.assertEqual(check_blocks(blocks), (blocks, []))
+
+  def test_leaves_out_what_does_not_follow_the_contract(self):
+    blocks, warnings = check_blocks([{"path": "sensor"}, "denoise", {"path": []}, {"path": ["a"], "inputs": "raw"}, {"path": ["a"]}])
+    self.assertEqual(blocks, [{"path": ["a"]}])
+    self.assertEqual(len(warnings), 5)
+    self.assertEqual(check_blocks(None), ([], []))
+    self.assertEqual((check_blocks({"a": 1})[0], len(check_blocks({"a": 1})[1])), ([], 1))
+
+  def test_go_with_their_configuration(self):
+    def hook(ctx):
+      return {"version": 1, "params": [{"key": "run.hw", "type": "Bool", "value": True, "flag": True, "label": "Run HW"}], "blocks": [{"path": ["a"]}]}
+    described = describe([context(["base"])], hook)
+    self.assertEqual(described["configurations"][0]["blocks"], [{"path": ["a"]}])
+    self.assertEqual(described["configurations"][0]["params"][0]["label"], "Run HW")
+    self.assertEqual(check_description(described), described)
 
 
 class TestHasParamsHook(unittest.TestCase):
@@ -235,6 +267,13 @@ class TestExampleProject(unittest.TestCase):
     self.assertIn("denoise.chroma_sigma", by_key(night))
     self.assertTrue(by_key(base)["sensor.channels"]["readonly"])
     self.assertEqual(by_key(base)["color.matrix"]["shape"], [3, 3])
+    # what the simulation of a run shows: the blocks in order, each reading what one before it writes
+    self.assertEqual([b["path"] for b in base["blocks"]], [["sensor"], ["denoise"], ["sharpen"], ["color"]])
+    written = set()
+    for block in base["blocks"]:
+      self.assertLessEqual({s["name"] for s in block["inputs"]}, written)
+      written |= {s["name"] for s in block["outputs"]}
+    self.assertEqual([p["label"] for p in base["params"] if p.get("flag")], ["Run HW", "Run HAL"])
 
   def test_structural_changes_reach_the_hook(self):
     described = self.qa('batch', 'night_tests', '--params', '--params-changes', '{"denoise.__Version__": "1.2.0"}')
