@@ -369,7 +369,8 @@ maps is wrong.
 Clouds of more than 5 million points show every Nth point, and say so next to their number of points.
 
 **Trajectories** (6DoF: the position and orientation over time) show each value of the pose over time, on the left,
-and the path in 3D, on the right, with x and y at the same scale.
+and the path in 3D, on the right, with x and y at the same scale. They're drawn as they are in the files: when a tool
+aligned a trajectory with the ground truth to measure its error, you may see a gap that the metric doesn't count.
 
 <Shot
   id="commit/trajectory-6dof"

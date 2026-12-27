@@ -20,7 +20,8 @@ table, and they decide whether a run regressed: the others can get worse without
 one their runs have. As an owner:
 1. Click the **stars** of the metrics that matter, up to 20. A quality metric and a run time are a good start.
 2. **Drag the rows** to order them, or select the handle next to the star and press <kbd>↑</kbd> or <kbd>↓</kbd>.
-3. Under **Better**, choose *higher*, *lower* or *neither* when the code doesn't say it, or is wrong. Your choice then
+3. Under **Better**, choose *higher*, *lower* or *neither* when the code doesn't say it, or is wrong. *(a guess)* means that QA-Board
+   takes it [from the metric's name](/docs/computing-quantitative-metrics#guessed). Your choice then
    replaces the code's everywhere: colors, comparisons, targets and the gate, also for the rules of *qaboard.yaml*.
 4. Under **Tolerance**, say how much a metric may change before it matters: `2%` of the reference's value, or `0.1 dB`
    in the metric's unit. A number alone is a value like those the code returns. Smaller changes are neither better nor worse, and don't make a run regress.

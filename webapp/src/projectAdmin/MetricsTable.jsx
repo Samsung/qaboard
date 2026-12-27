@@ -58,19 +58,19 @@ const directions = { code: undefined, higher: false, lower: true, neither: null 
 const direction_value = ({ is_set, direction }) => !is_set ? 'code' : direction === true ? 'lower' : direction === false ? 'higher' : 'neither';
 
 const Direction = ({ row, onChange }) => {
-  const { is_set, code, direction, metric, measured } = row;
+  const { is_set, code, guess, direction, metric, measured } = row;
   // checks and labels have no smaller nor larger values
   if (measured && measured.kind !== 'number') return <span className={styles.muted}>–</span>;
   if (!onChange) return direction === null
     ? <span className={styles.muted}>{is_set ? 'neither' : 'not declared'}</span>
-    : direction_text(direction);
+    : `${direction_text(direction)}${!is_set && guess !== null ? ' (a guess)' : ''}`;
   return <HTMLSelect
     minimal
     aria-label={`Which way is better for ${metric}`}
     value={direction_value(row)}
     onChange={e => onChange(directions[e.currentTarget.value])}
     options={[
-      { value: 'code', label: code === null ? 'not declared' : `${direction_text(code)} (the code)` },
+      { value: 'code', label: guess !== null ? `${direction_text(guess)} (a guess)` : code === null ? 'not declared' : `${direction_text(code)} (the code)` },
       { value: 'higher', label: 'higher' },
       { value: 'lower', label: 'lower' },
       { value: 'neither', label: 'neither' },

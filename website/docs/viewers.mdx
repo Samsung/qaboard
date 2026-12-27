@@ -686,10 +686,25 @@ needs, they are colored by cloud.
 
 </details>
 
-**6DoF trajectories** are tab-separated values with a header row: a `t` column (seconds), then one column per pose
-value, for instance `x y z yaw pitch roll` or `x y z q_w q_x q_y q_z`. Give them `type: 6dof/txt`. The viewer plots
-each column over time, and the path in 3D, with x and y at the same scale. A flat path keeps some height, and a tall one, like
-a rocket's, some width. It draws the reference's trajectory, and the ground truth from *GT_final.txt* in the run's folder, in the same format:
+<Anchor id="trajectories" />
+
+**6DoF trajectories** open without configuration when they're *.tum* files, the format most SLAM tools write. Other names need
+`type: 6dof/txt`. The viewer reads the format from the content:
+
+| Format | Each line |
+|---|---|
+| TUM | `timestamp x y z q_x q_y q_z q_w`, separated by spaces. No header, `#` starts a comment |
+| KITTI poses | 12 numbers, a 3x4 matrix. Only the positions show, against the number of the pose: the file has no times |
+| Tab-separated values, with a header row | `t`, in seconds, then a column per value: `x y z yaw pitch roll`, `x y z q_w q_x q_y q_z`... The first pose is left out |
+
+It plots each value over time, and the path in 3D, with x and y at the same scale. A flat path keeps some height, and a tall one, like
+a rocket's, some width. TUM's times count from the new run's first pose.
+
+- **The reference's trajectory** is on the same axes.
+- **The ground truth** is `path_groundtruth`, a file of the run. Without it, the viewer takes the file next to the trajectory that is named
+  like one: *truth.tum*, *groundtruth.txt*, *loop_gt.tum*, *GT_final.txt*...
+- **Nothing is aligned**: trajectories are drawn as they are in the files. When your tool aligns them before it measures an
+  error, like `evo_ape --align`, save the aligned one to see what it measured.
 
 ```yaml title="qaboard.yaml"
 outputs:
@@ -697,6 +712,7 @@ outputs:
   - name: Trajectory
     path: poses.tsv
     type: 6dof/txt
+    path_groundtruth: truth.tsv
     show_3d: true     # default
 ```
 

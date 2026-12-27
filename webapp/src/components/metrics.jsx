@@ -73,6 +73,9 @@ const from_text = (value_ref, metric, options) => `from ${format_metric(value_re
 // For metrics that don't say which way is better, e.g. those that were not declared
 const direction_unknown = "QA-Board doesn't know if higher or lower values are better: it shows changes in neutral colors.";
 const is_direction_unknown = metric => metric.smaller_is_better === null;
+// In a sentence, for tooltips. A guess says how to correct it
+export const better_when = metric => `${metric.smaller_is_better ? 'Lower' : 'Higher'} is better${metric.direction_guessed
+  ? ": QA-Board guesses it from the metric's name. If it's wrong, say it in your code or on the project's Quality page." : '.'}`;
 
 // `hint`: how the view shows the metric
 const MetricHeader = ({short_label, label, description, condensed=false, suffix, show_suffix=false, smaller_is_better, hint}) => {
@@ -642,7 +645,7 @@ const SidesSummary = ({ sides, metrics, counts_all }) => {
             <SummaryMetricName metric={m}/>
             <small>{[
               !aggregation && summary_aggregation(m),
-              has_target(m) ? `target ${m.smaller_is_better ? '≤' : '≥'} ${format_metric(m.target, m)}` : is_direction_unknown(m) ? null : `${m.smaller_is_better ? 'lower' : 'higher'} is better`,
+              has_target(m) ? `target ${m.smaller_is_better ? '≤' : '≥'} ${format_metric(m.target, m)}` : is_direction_unknown(m) ? null : `${m.smaller_is_better ? 'lower' : 'higher'} is better${m.direction_guessed ? ' (a guess)' : ''}`,
             ].filter(Boolean).join(', ')}</small>
           </th>)}
         </tr>
@@ -758,11 +761,13 @@ const HiddenChanges = ({ changes, onShow }) => {
 // Helps declare metrics: the web app can't tell good from bad without knowing which way is better
 const UndeclaredMetricsNote = ({ metrics }) => {
   const { docs_root } = useSiteConfig();
-  const unknown = metrics.filter(is_direction_unknown);
-  if (unknown.length === 0) return null;
-  const names = unknown.slice(0, 3).map(m => m.label).join(', ') + (unknown.length > 3 ? ` and ${unknown.length - 3} more` : '');
+  const unknown = metrics.filter(is_direction_unknown), guessed = metrics.filter(m => m.direction_guessed);
+  if (unknown.length === 0 && guessed.length === 0) return null;
+  const names = list => list.slice(0, 3).map(m => m.label).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
   return <p className={Classes.TEXT_MUTED} style={note_style}>
-    Higher or lower is better? QA-Board doesn't know for {names}: it shows their changes in neutral colors.{" "}
+    Higher or lower is better?{" "}
+    {guessed.length > 0 && <>For {names(guessed)}, QA-Board guesses it from the name. </>}
+    {unknown.length > 0 && <>{guessed.length > 0 ? 'It' : 'QA-Board'} doesn't know for {names(unknown)}: it shows their changes in neutral colors. </>}
     <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#declaring-metrics`}>Declare them</a> where your code computes them.
   </p>;
 };
@@ -851,7 +856,7 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
   const other_runs = aggregation === 'sum' && new_values.length !== ref_values.length;
   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
   const { key: _key, ...header } = m;
-  const direction = is_direction_unknown(m) ? undefined : `${m.smaller_is_better ? 'Lower' : 'Higher'} is better.`;
+  const direction = is_direction_unknown(m) ? undefined : better_when(m);
 
   return (
     <tr>

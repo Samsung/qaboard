@@ -73,10 +73,13 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   | `qaboard/series.py` | `series/series.js` | `series/` |
   | `qaboard/media.py` | `media/media.js` | `media/` |
   | `qaboard/events.py` | `events/events.js` | `events/` |
+  | `qaboard/trajectories.py` | `slam/poses.js` | `trajectories/` |
   | `qaboard/junit.py`, `test_reports.py` | `junit/parse.js`, `formats.js` | `junit/`, `test-reports/` |
   | the file names they read metrics from | `fileTypes.js` | `file-types.json` |
 - **The metrics shown first**: `qaboard/key_metrics.py` (emails, lists of batches, `qa mcp`) / `webapp/src/keyMetrics.js`,
   tested on `tests/fixtures/key-metrics.json`. What owners choose (`project_settings.metrics`) wins: `with_key_metrics` in both.
+- **Which way is better, guessed from metrics' names** when nobody says it: `qaboard/metric_directions.py` (server, gate, emails,
+  `qa mcp`) / `webapp/src/metricDirections.js`, tested on `tests/fixtures/metric-directions.json`. Always with `direction_guessed`.
 - **Which changes are too small to matter**: `qaboard/tolerance.py` (comparisons, the gate's words, `qa mcp`) /
   `webapp/src/utils/tolerance.js`, tested on `tests/fixtures/tolerance.json`.
 - **How runs make one number** (a metric's `aggregation`, else the average): `aggregation_of` in `qaboard/metrics.py` /

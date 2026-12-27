@@ -211,7 +211,7 @@
           "cover": {"type": "boolean", "description": "The image or video that stands for each run in the Tiles and Rows layouts, instead of the one picked from the names. It can have `default_hidden: true`."},
           "display": {"enum": ["single", "all", "viewer"]},
           "style": {"type": "object", "description": "CSS for this visualization's container."},
-          "path_groundtruth": {"type": "string", "description": "Texts, plots, point clouds and volumes: a file of the new run's folder, the ground truth."},
+          "path_groundtruth": {"type": "string", "description": "Texts, plots, point clouds, volumes and trajectories: a file of the new run's folder, the ground truth."},
           "label_names": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Volumes: the names of the label map's labels, by number.", "examples": [{"1": "Lesion", "2": "Liver"}]},
           "unit": {"type": "string", "description": "Volumes: the unit of the voxels' sizes, when the file can't say it. Fields of numbers: the unit of the values. Flame graphs: the unit of the samples.", "examples": ["Å", "nm", "µm"]}
         },

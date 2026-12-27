@@ -130,8 +130,17 @@ def test_summary_with_metrics_declared_in_code_only():
 
 def test_no_ranking_by_a_metric_without_direction():
   runs = [run(1, {'strength': 0.1}, psnr=29), run(2, {'strength': 0.3}, psnr=32)]
-  summary = summarize(runs, {'main_metrics': ['psnr']})
+  assert summarize(runs, {'main_metrics': ['psnr'], 'available_metrics': {'psnr': {'smaller_is_better': None}}})['ranking'] is None
+  runs = [run(1, {'strength': 0.1}, noise=29), run(2, {'strength': 0.3}, noise=32)]
+  summary = summarize(runs, {'main_metrics': ['noise']})
   assert [m['value'] for m in summary['metrics']] == ['30.5'] and summary['ranking'] is None
+
+
+def test_ranking_by_a_metric_whose_name_says_the_direction():
+  runs = [run(1, {'strength': 0.1}, psnr=29), run(2, {'strength': 0.3}, psnr=32)]
+  ranking = summarize(runs, {'main_metrics': ['psnr']})['ranking']
+  assert ranking['direction'] == 'higher is better, a guess from its name'
+  assert [row['value'] for row in ranking['rows']] == ['32', '29']
 
 
 def test_render_partial_failure():

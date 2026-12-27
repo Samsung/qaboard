@@ -3,12 +3,12 @@
 import fs from 'fs';
 import path from 'path';
 
-import { is_junit, is_test_report, is_allure_result, is_benchmarks, is_flame_graph, is_audio, is_transcript, is_recording, is_events, is_field, is_maybe_field, is_volume, is_prose } from '../fileTypes';
+import { is_junit, is_test_report, is_allure_result, is_benchmarks, is_flame_graph, is_audio, is_transcript, is_recording, is_trajectory, is_events, is_groundtruth_name, is_field, is_maybe_field, is_volume, is_prose } from '../fileTypes';
 import { is_series } from '../series/series';
 
 const names = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../../tests/fixtures/file-types.json'), 'utf8'));
 
-describe.each([['junit', is_junit], ['test_report', is_test_report], ['allure_result', is_allure_result], ['benchmarks', is_benchmarks], ['flame_graph', is_flame_graph], ['series', is_series], ['events', is_events]])('%s files', (kind, is_kind) => {
+describe.each([['junit', is_junit], ['test_report', is_test_report], ['allure_result', is_allure_result], ['benchmarks', is_benchmarks], ['flame_graph', is_flame_graph], ['series', is_series], ['trajectory', is_trajectory], ['events', is_events]])('%s files', (kind, is_kind) => {
   it.each(names[kind].yes)('%s is one', name => expect(is_kind(name)).toBe(true));
   it.each(names[kind].no)("%s isn't", name => expect(is_kind(name)).toBe(false));
 });
@@ -34,6 +34,11 @@ describe('robotics recordings', () => {
   it.each(['recording.mcap', 'out/drive.MCAP', 'run.rrd', 'a/b/sim.rrd'])('%s is one', name => expect(is_recording(name)).toBe(true));
   // ROS 1 bags and ROS 2's SQLite bags aren't read: they need `mcap convert`
   it.each(['drive.bag', 'drive.db3', 'recording.mcap.json', 'mcap', '', undefined])("%s isn't", name => expect(is_recording(name)).toBe(false));
+});
+
+describe('ground truths of trajectories', () => {
+  it.each(['truth.tum', 'out/groundtruth.txt', 'stamped_ground-truth.tum', 'loop_gt.tum', 'GT_final.txt'])('%s is one', name => expect(is_groundtruth_name(name)).toBe(true));
+  it.each(['estimate.tum', 'truth/estimate.tum', 'length.txt', 'gtsam.tum', '', undefined])("%s isn't", name => expect(is_groundtruth_name(name)).toBe(false));
 });
 
 describe('volumes', () => {

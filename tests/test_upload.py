@@ -245,7 +245,8 @@ class TestWhenTheRunEnds(UploaderTestCase):
     self.assertEqual(server.files, {'result.bin': b'result'})
 
   def test_says_which_files_the_server_didnt_take(self):
-    too_large = (413, {'error': 'model.pt is larger than what this server accepts (1 MB).', 'reason': 'too_large'})
+    words = "model.pt is 1.5 GB: this server takes files up to 1 GB, so it wasn't kept. If it belongs with the results, ask."
+    too_large = (413, {'error': words, 'reason': 'too_large'})
     server = self.server(file_errors={'model.pt': [too_large]})
     self.write('model.pt', b'weights')
     self.write('metrics.json', b'{}')
@@ -253,9 +254,8 @@ class TestWhenTheRunEnds(UploaderTestCase):
     self.assertFalse(uploader.sync(final=True))
     self.assertEqual(server.files, {'metrics.json': b'{}'})
     self.assertIsNone(uploader.refused)
-    self.assertEqual(len(uploader.problems()), 1)
-    self.assertIn('model.pt', uploader.problems()[0])
-    self.assertIn('larger than what this server accepts', uploader.problems()[0])
+    # the server's words, without the request or the file's name twice
+    self.assertEqual(uploader.problems(), [words])
     # not sent again as it is, but still missing
     self.assertEqual(len(server.puts('model.pt')), 1)
     self.assertFalse(uploader.sync(final=True))
@@ -265,6 +265,45 @@ class TestWhenTheRunEnds(UploaderTestCase):
     self.assertTrue(uploader.sync(final=True))
     self.assertEqual(server.files['model.pt'], b'smaller')
     self.assertEqual(uploader.problems(), [])
+
+  def test_a_proxys_413_says_so_without_its_page(self):
+    # e.g. a CDN's limit of 100 MB: the server never saw the file. A proxy that answers JSON isn't QA-Board either
+    for body in (b"<html><head><title>413 Request Entity Too Large</title></head></html>", {'error': 'Payload too large'}, None):
+      server = self.server(file_errors={'model.pt': [(413, body)]})
+      self.write('model.pt', b'x' * 3 * 1024**2)
+      uploader = self.uploader(server)
+      self.assertFalse(uploader.sync(final=True))
+      problem, = uploader.problems()
+      self.assertIn("model.pt is 3.0 MB: something in front of QA-Board, a proxy or a CDN, refused it for its size (HTTP 413).", problem)
+      self.assertIn("remove it or write it outside the run's folder", problem)
+      self.assertIn("/docs/backend-admin/uploads#limits", problem)
+      for noise in ('<html', 'Payload', 'http://127'):
+        self.assertNotIn(noise, problem)
+      # like the server's: not sent again as it is
+      self.assertFalse(uploader.sync(final=True))
+      self.assertEqual(len(server.puts('model.pt')), 1)
+
+  def test_files_over_the_servers_limit_are_not_sent_and_the_run_says_why(self):
+    server = self.server(bucket_min_size=False, max_file_size=10)
+    self.write('core.1', b'x' * 11)
+    self.write('result.bin', b'x' * 10)
+    uploader = self.uploader(server)
+    self.assertFalse(uploader.sync(final=True))
+    self.assertEqual(sorted(server.files), ['result.bin'])
+    self.assertEqual(server.puts('core.1'), [])
+    problem, = uploader.problems()
+    self.assertTrue(problem.startswith("core.1 is 11 bytes: this server takes files up to 10 bytes, so it wasn't kept."), problem)
+    # asked once
+    plans = [body['files'] for _, url, body, _ in server.requests if url.endswith('/upload-plan')]
+    self.assertEqual(plans, [[], [{'path': 'core.1', 'size': 11}]])
+    self.assertFalse(uploader.sync(final=True))
+    self.assertEqual(len([1 for _, url, _, _ in server.requests if url.endswith('/upload-plan')]), 2)
+
+  def test_a_large_file_the_server_cant_be_asked_about_is_sent(self):
+    server = self.server(bucket_min_size=False, max_file_size=10, plan_errors=[None, (400, {'error': 'no'})])
+    self.write('core.1', b'x' * 11)
+    self.assertTrue(self.uploader(server).sync(final=True))
+    self.assertEqual(server.files, {'core.1': b'x' * 11})
 
   def test_sends_what_was_printed_after_the_end(self):
     # e.g. which files weren't sent: the server takes the log until it heard the run ended
@@ -442,7 +481,7 @@ class TestQaRun(UploaderTestCase):
       qa.run_reporter(run_context).start(run_context.id)
       qa.finish_upload(run_context)
       self.assertTrue(qa.files_not_sent())
-      self.assertIn(b"model.pt: model.pt is too large", server.files['log.txt'])
+      self.assertIn(b"- model.pt is too large", server.files['log.txt'])
       # the server didn't take how the run ended: it still takes its log, with why
       self.assertIsNone(qa.notify_run_ended(run_context, metrics={}))
       self.assertTrue(server.files['log.txt'].endswith(b"refused the results: metrics are numbers\n"))
@@ -545,7 +584,7 @@ class TestProjectsWithABucket(UploaderTestCase):
     # not to the bucket, and not to the server instead; the rest of the run is kept
     self.assertEqual(sorted(server.bucket), ['result.bin'])
     self.assertEqual(server.files, {})
-    self.assertEqual(uploader.problems(), ["core.4242: core.4242 is too big: the project's bucket takes files up to 20 bytes, so it wasn't kept."])
+    self.assertEqual(uploader.problems(), ["core.4242 is too big: the project's bucket takes files up to 20 bytes, so it wasn't kept."])
     self.assertIsNone(uploader.refused)
     # asked once: not again while the file is the same
     plans = server.plans

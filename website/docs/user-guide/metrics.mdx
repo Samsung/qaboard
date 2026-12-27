@@ -92,7 +92,8 @@ got better and worse. Click a row to [see the run's outputs](#run-pane).
 
 - **"could be chance"** under *4 better, 3 worse* means that coin tosses would often split as unevenly: don't conclude from the counts
   alone. It's an exact two-sided sign test on the runs that changed, shown when chance would do it 5% of the time or more. It only
-  counts runs, not by how much they changed, so look at the largest changes too.
+  counts runs, not by how much they changed, so look at the largest changes too. When fewer than 6 runs changed, it says nothing:
+  that's too few for this test to ever rule out chance, even when all got worse.
 - **To see the largest changes first**, better or worse, click a metric's name. **Only runs that changed** hides the others.
 - **Orange tags** (**Input**, **Config** or **Platform**, with a `≠`) mean that the reference run isn't exactly the same. See
   [How runs are matched](/docs/user-guide/comparing-results#how-runs-are-matched).
@@ -164,7 +165,7 @@ The Metrics diff's colors are made for changes of a few percent: past about 10%,
 
 :::note[Metrics in neutral colors]
 For some metrics, QA-Board doesn't know whether higher or lower values are better: a metric the project didn't
-declare, or a count where neither is better. Their changes are **gray** in the Summary and on run cards, and shaded in
+declare, or a count where neither is better. For [a few well-known names](/docs/computing-quantitative-metrics#guessed), like `rmse` or `psnr`, it guesses, and shows `↓?` or `↑?`. The others' changes are **gray** in the Summary and on run cards, and shaded in
 **blue** in the tables (the darker, the larger the change or the value), never green or red. Hovering their name says
 so, and the Summary lists them. Ask the project's maintainers to
 [declare them](/docs/computing-quantitative-metrics#declaring-metrics).

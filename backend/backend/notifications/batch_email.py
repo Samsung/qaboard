@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from qaboard.key_metrics import chosen_metrics, key_metrics
+from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregation_of
 
 
@@ -161,10 +162,12 @@ def summarize(runs, metrics_config=None) -> dict:
     key = json.dumps(run.get('params') or {}, sort_keys=True)
     combinations.setdefault(key, []).append(run)
   ranking = None
-  ranked = [m for m in shown_metrics if has_direction(available.get(m))]
+  # metrics that owners chose, and nobody declared: their name may say which way is better
+  definition_of = lambda name: available[name] if name in available else undeclared_definition(name)  # noqa: E731
+  ranked = [m for m in shown_metrics if has_direction(definition_of(m))]
   if len(combinations) > 1 and ranked:
     name = ranked[0]
-    info = available.get(name) if isinstance(available.get(name), dict) else {}
+    info = definition_of(name)
     # not totals: combinations may not have as many successful runs
     aggregation = 'median' if aggregation_of(info) == 'median' else 'average'
     rows = []
@@ -188,7 +191,8 @@ def summarize(runs, metrics_config=None) -> dict:
     if rows:
       ranking = {
         'metric': info.get('short_label') or info.get('label') or name,
-        'direction': 'lower is better' if smaller_is_better(info) else 'higher is better',
+        'direction': ('lower is better' if smaller_is_better(info) else 'higher is better')
+                     + (', a guess from its name' if info.get('direction_guessed') else ''),
         'rows': rows[:MAX_COMBINATIONS],
         'more': max(0, len(rows) - MAX_COMBINATIONS),
       }

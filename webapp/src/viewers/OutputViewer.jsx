@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_events, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_trajectory, is_events, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
 import { LoadingRoom, is_plot } from "./loadingRoom"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -153,6 +153,8 @@ const OutputViewer = props_ => {
         shown = <LoadablePlotlyViewer {...props} type={type} output_ref={maybe_output_ref} others={maybe_others}/>
       } else if (/\.(pcd|ply|las)$/i.test(path)) {
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
+      } else if (is_trajectory(path)) {
+        shown = <LoadableSlamViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>
       } else if (is_volume(path)) {
         shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref} fallback_to_text={is_maybe_volume(path)}/>
       } else if (is_field(path)) {

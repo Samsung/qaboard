@@ -170,6 +170,19 @@ describe('with_run_files: events', () => {
   });
 });
 
+describe('with_run_files: trajectories', () => {
+  const from_code = { data: { sdk: '1.0' } };
+  const manifest = names => Object.fromEntries(names.map(name => [name, {}]));
+  const shown = (files, views = []) => with_run_files(views, manifest(files), from_code).map(view => view.path);
+  it('are shown without configuration, without the ground truths drawn with them', () => {
+    expect(with_run_files([], manifest(['ate.json', 'estimate.tum', 'truth.tum']), from_code)).toEqual([{ name: 'Trajectory', path: 'estimate.tum', automatic: true }]);
+    expect(shown(['a/estimate.tum', 'a/gt.tum', 'b/truth.tum'])).toEqual(['a/estimate.tum', 'b/truth.tum']);
+  });
+  it("not when the project says how to show them", () => {
+    expect(shown(['estimate.tum'], [{ name: 'Poses', path: 'poses.tsv', type: '6dof/txt' }])).toEqual(['poses.tsv']);
+  });
+});
+
 describe('with_run_files: 3D volumes', () => {
   const from_code = { data: { sdk: {} } };
   const shown = (paths, views = []) => with_run_files(views, Object.fromEntries(paths.map(path => [path, {}])), from_code)

@@ -19,7 +19,8 @@ data.storage is the client's to write.
 - POST /api/v1/output/<id>/upload-plan: the project's bucket (the size is signed in the URL: the storage refuses another)
 - a commit's artifacts, the same two ways (api/commit_artifacts.py): refused over quota, but not counted (no size is
   kept for artifacts: docs/todo/storage.md)
-Clients show refusals as they are and stop sending the run's files (qaboard.conventions.Reason.QUOTA_EXCEEDED).
+Clients show refusals as they are and stop sending the run's files (qaboard.conventions.Reason.QUOTA_EXCEEDED). Before
+that, once a run's files are sent, they show what `left()` says when a limit is nearly full (qaboard/storage_quota.py).
 Shared-storage runs write without asking the server: quotas only show them over (the storage's own quotas stop them).
 """
 import logging
@@ -361,7 +362,8 @@ def public_url() -> str:
   return (os.environ.get('QABOARD_URL') or '').rstrip('/')
 
 
-def refusal_message(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int, size: int) -> str:
+def _in_words(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int) -> Tuple[str, str, str]:
+  """For people: (whose limit, and what is used of it; how to free space; whom to ask for more)"""
   where = "its own bucket" if place == 'bucket' else "QA-Board's storage"
   limit = human(row.limit)
   page = f"{public_url()}/storage"
@@ -383,6 +385,11 @@ def refusal_message(scope: str, project_id: str, user_name: Optional[str], row: 
     what = f"{group} can store {limit} in {where} and use {human(usage)}"
     ask = "ask QA-Board's administrators"
     free = f"delete runs nobody needs ({page})"
+  return what, free, ask
+
+
+def refusal_message(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int, size: int) -> str:
+  what, free, ask = _in_words(scope, project_id, user_name, row, place, usage)
   return f"{what}: no room for {human(size)} more. To continue, {free}, or {ask}."
 
 
@@ -432,6 +439,106 @@ def release(project_id: str, user_name: Optional[str], size: int, where: str, bu
     flush()
   except Exception as e:
     logger.warning("Could not release what a run of %s was allowed to send: %s: %s", project_id, type(e).__name__, e)
+
+
+# ==========================================
+# What is left, once a run's files were sent
+# What storage_usage will have for a batch once the jobs worker counted it again, like `settle` then its own query: the
+# CTE stands for the table of the same name, plus what ended runs were let store and that isn't there yet
+COUNTED_AGAIN = """
+  WITH storage_received AS (
+    SELECT output_id, sum(server_bytes) AS server_bytes, sum(bucket_bytes) AS bucket_bytes FROM (
+      SELECT r.output_id, r.server_bytes, r.bucket_bytes FROM storage_received r JOIN outputs o ON o.id = r.output_id WHERE o.batch_id = :batch_id
+      UNION ALL
+      SELECT a.output_id, a.server_bytes, a.bucket_bytes FROM storage_admissions a JOIN outputs o ON o.id = a.output_id
+      WHERE o.batch_id = :batch_id AND o.is_pending IS NOT TRUE
+    ) every GROUP BY output_id)
+"""
+
+
+def _not_counted(connection, batch_id: int) -> Dict[str, Usage]:
+  """
+  By user, what `measure` misses of a batch whose runs just ended (or counts twice, if negative), until the jobs worker
+  counts it again, minutes later: what other processes received and didn't write yet (FLUSH_EVERY), the size the runs
+  say, and what the previous attempts of runs done again stored.
+  """
+  from . import buckets
+  from .storage_usage import AGGREGATE
+  own_buckets = [b.url for b in buckets.buckets() if is_own_bucket(b)]
+  found: Dict[str, List[int]] = {}
+  def add(user_name, server, bucket, sign):
+    total = found.setdefault(user_name or '', [0, 0])
+    total[0] += sign * int(server)
+    total[1] += sign * int(bucket)
+  params = {"batch_id": batch_id}
+  for row in connection.execute(text(COUNTED_AGAIN + AGGREGATE.format(where="o.batch_id = :batch_id")), {**params, "own_buckets": own_buckets}).mappings():
+    add(row["user_name"], max(row["bytes"] - row["bucket_bytes"], 0) + row["deleted_bytes"], row["bucket_bytes"] + row["deleted_bucket_bytes"], 1)
+  for user_name, server, bucket in connection.execute(text(
+      "SELECT user_name, greatest(bytes - bucket_bytes, 0) + deleted_bytes, bucket_bytes + deleted_bucket_bytes FROM storage_usage WHERE batch_id = :batch_id"), params):
+    add(user_name, server, bucket, -1)
+  for user_name, server, bucket in connection.execute(text("""
+      SELECT a.user_name, a.server_bytes, a.bucket_bytes FROM storage_admissions a JOIN outputs o ON o.id = a.output_id
+      WHERE o.batch_id = :batch_id AND o.is_pending IS NOT TRUE"""), params):
+    add(user_name, server, bucket, -1)
+  return {user_name: Usage(*total) for user_name, total in found.items()}
+
+
+def left(project_id: str, user_name: Optional[str], where: str, bucket=None, batch_id: Optional[int] = None, size: Optional[int] = None) -> Optional[dict]:
+  """
+  For who just sent the files of a run of this batch: the limit with the least room left among those that apply to them
+  and are at least `warn_at()` full, with a message that says what to do. None when there is none. `where` and
+  `bucket`: like admit(). `size`: the run's, None when all the batch's runs ended. It says what a refusal would,
+  before it happens. Never raises.
+  With the project's own bucket, both places count: the server keeps the runs' logs and small files.
+  Usage is read again: the caches are up to USAGE_TTL old, and other processes received some of the files. But for
+  groups that are far from their limit in this process' view: their sum isn't indexed (docs/todo/storage.md).
+  """
+  rows = quotas()
+  if not rows:
+    return None
+  try:
+    place = place_of(where, bucket)
+    threshold, nearly_full, not_counted = warn_at(), [], None
+    for limited, scope, subject_id, row in [(p, *check) for p in dict.fromkeys((place, 'server')) for check in checks(project_id, user_name, p, rows)]:
+      nearly = threshold * row.limit
+      usage = usage_of(scope, project_id, user_name, row, fresh=scope != 'group').of(limited)
+      if size is not None and usage + size < nearly:
+        # most runs: the batch isn't read
+        continue
+      if not_counted is None:
+        flush(force=True)
+        with _engine().connect() as connection:
+          not_counted = _not_counted(connection, batch_id) if batch_id is not None else {}
+      more = sum(late.of(limited) for name, late in not_counted.items() if scope in ('project', 'group') or name == (user_name or ''))
+      if scope == 'group' and usage + more >= nearly:
+        usage = usage_of(scope, project_id, user_name, row, fresh=True).of(limited)
+      usage = max(0, usage + more)
+      state = meter(scope, subject_id, limited, usage, row)["state"]
+      if state in ('warning', 'over'):
+        nearly_full.append((row.limit - usage, limited, scope, subject_id, row, usage, state))
+    if not nearly_full:
+      return None
+    # the closest limit first when they have as much room
+    room, place, scope, subject_id, row, usage, state = min(nearly_full, key=lambda found: found[0])
+    enforced = mode() == 'enforce'
+    return {"scope": scope, "id": subject_id, "place": place, "limit": row.limit, "used": usage, "left": max(0, room), "state": state,
+            "mode": 'enforce' if enforced else 'report', "message": left_message(scope, project_id, user_name, row, place, usage, enforced)}
+  except Exception as e:
+    logger.warning("Could not tell what is left of the storage quotas of %s: %s: %s", project_id, type(e).__name__, e)
+    return None
+
+
+def left_message(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int, enforced: bool) -> str:
+  what, free, ask = _in_words(scope, project_id, user_name, row, place, usage)
+  room = row.limit - usage
+  if room > 0:
+    # rounded down: nearly full isn't full
+    said = f"{what} ({min(99, int(100 * usage / row.limit))}%), {human(room)} left"
+  elif enforced:
+    said = f"{what}: it's full, new files will be refused"
+  else:
+    said = f"{what}: it's {f'{human(-room)} over' if room < 0 else 'full'}. This server only reports it, and still takes files"
+  return f"{said}. To make room, {free}, or {ask}."
 
 
 # ==========================================

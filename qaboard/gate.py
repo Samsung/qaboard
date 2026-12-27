@@ -379,9 +379,11 @@ def upgrade_server(what: str) -> str:
 def smaller_is_better(metric: str, local_metrics: dict[str, Any], server_info: dict[str, Any] | None) -> bool | None:
   """
   Whether a smaller value is better. Like the web app, from what the server knows: the commit's metrics file with the
-  metrics declared in code, which win. Else from the local metrics file (outputs.metrics in qaboard.yaml). None if unknown.
+  metrics declared in code, which win. Else from the local metrics file (outputs.metrics in qaboard.yaml). Else what the
+  server guesses from its name (`is_guessed`). None if unknown.
   """
-  if server_info and server_info.get('declared') and server_info.get('smaller_is_better') is not None:
+  guessed = is_guessed(metric, local_metrics, server_info)
+  if server_info and (server_info.get('declared') or guessed) and server_info.get('smaller_is_better') is not None:
     return bool(server_info['smaller_is_better'])
   if metric in local_metrics:
     definition = local_metrics.get(metric) or {}
@@ -395,6 +397,11 @@ def smaller_is_better(metric: str, local_metrics: dict[str, Any], server_info: d
       return value.lower() != 'false'
     return bool(value)
   return None
+
+
+def is_guessed(metric: str, local_metrics: dict[str, Any], server_info: dict[str, Any] | None) -> bool:
+  """Whether nobody said which way is better, and the metric's name does (qaboard/metric_directions.py)"""
+  return bool(server_info and server_info.get('direction_guessed')) and metric not in local_metrics
 
 
 def reference_direction(server_info: dict[str, Any] | None) -> bool | None:
@@ -419,7 +426,9 @@ def direction_changes(data: dict[str, Any], gate: GateConfig, local_metrics: dic
     # without values the rule fails anyway, and definitions come with values
     if not info or not (info.get('new') or {}).get('count'):
       continue
-    before, now = reference_direction(info), smaller_is_better(metric, local_metrics, info)
+    before = reference_direction(info)
+    # a commit that stops declaring it is said, even when the metric's name says the same
+    now = None if is_guessed(metric, local_metrics, info) else smaller_is_better(metric, local_metrics, info)
     if before is not None and now != before:
       kept = ", project rules keep the reference's" if metric in project_metrics else ''
       changes.append({'text': f"{metric}: {words[before]} → {words[now]}{kept}", 'looser': True})
@@ -689,6 +698,9 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
     )
   if is_smaller_better is not None:
     check['smaller_is_better'] = is_smaller_better
+    # without a direction, this rule was an error: the report says that it relies on a guess
+    if reference_direction(info) is None and is_guessed(rule.metric, local_metrics, info):
+      check['direction_guessed'] = True
   absolute = is_absolute(rule)
   limit, tolerance = rule.limit, EPSILON
   if absolute:
@@ -1719,7 +1731,8 @@ def check_label(check: dict[str, Any]) -> str:
 def check_limit(check: dict[str, Any]) -> str:
   kind = check['kind']
   if kind in ('max_regression', 'per_test_max_regression'):
-    return f"{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])} worse"
+    guess = f" ({'lower' if check.get('smaller_is_better') else 'higher'} is better: a guess from its name)" if check.get('direction_guessed') else ''
+    return f"{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])} worse{guess}"
   if kind in CHANGE_KINDS:
     return f"±{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])}"
   if kind == 'min':
