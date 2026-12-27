@@ -45,6 +45,7 @@ notify_runs = lazy_function('.api', 'notify_runs')
 exit_if_results_refused = lazy_function('.api', 'exit_if_results_refused')
 print_auth_error = lazy_function('.api', 'print_auth_error')
 from .iterators import iter_inputs, iter_parameters, load_runs_file, iter_runs, rerun_job_options
+from .run_command import as_started, pending_run_command, run_command
 from .runner_options import batch_job_options, given, lsf_settings, overrides_of_runs, runner_by_default, stop_target
 from .payloads import RUN_DATA_FIELDS
 from . import disk_full
@@ -53,7 +54,7 @@ from .batch_logs import saves_logs, batch_log
 # not the project's settings, commit...: commands import them when they run (`current` in qaboard/config.py)
 from .config import current, report_config, create_storage, report_missing_storage, storage_needed_by, default_share
 from .config import get_default_database, get_default_configuration, default_batch_label, default_platform
-from .config import user, is_ci, on_windows
+from .config import user, is_ci, on_windows  # noqa: F401 (`qa get on_windows`)
 from .metrics import METRICS_FILE, normalize, read_metrics_file, resolve_definitions, write_definitions_file, with_default_direction
 from .credentials import warn_default_server
 from . import analytics
@@ -1365,18 +1366,6 @@ def default_options(command: str | None) -> dict:
   }
 
 
-def shell_value(value) -> str:
-  """
-  A value in the runs' commands, that runners give to a POSIX shell (a site's runner may translate them, e.g. to
-  PowerShell). Labels, inputs and databases come from batch files, from the web app, or from the server when an agent
-  runs us: they stay values.
-  """
-  if not on_windows:
-    return quote(str(value))
-  from .compat import escaped_for_cli
-  return escaped_for_cli(str(value))
-
-
 def batch_json_output(command):
   """
   `qa batch --json` and `--list-batches`, around the command: it runs as usual with --save-runs, printing on stderr,
@@ -1804,7 +1793,6 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
   for run_context in inputs_iter:
-    input_configuration_str = serialize_config(run_context.configurations)
     extra_parameters, input_forwarded_args = ctx.obj['extra_parameters'], forwarded_args
     if runs is not None:
       # Each run from --runs-file has its own tuning parameters and forwarded arguments
@@ -1880,40 +1868,10 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         listed.append({**serialize_paths(run_context.asdict()), "skipped": True})
         continue
 
-      if not input_forwarded_args:
-        forwarded_args_cli = None
-      else:
-        if not on_windows:
-          forwarded_args_cli = ' '.join(quote(a) for a in input_forwarded_args)
-        else:
-          from .compat import escaped_for_cli
-          forwarded_args_cli = ' '.join(escaped_for_cli(a) for a in input_forwarded_args)
-
-      if input_configuration_str == get_default_configuration(ctx.obj['inputs_settings']):
-        configuration_cli = None
-      else:
-        # We can't use --config, or "-c A -c B" until we ensure all clients updated a version supporting it
-        if not on_windows:
-          configuration = quote(input_configuration_str) # support single-quotes
-          configuration_cli =  f"--configuration {configuration}"
-        else:
-          from .compat import escaped_for_cli
-          configuration_cli =  f'--configuration {escaped_for_cli(input_configuration_str)}'
-
-      if not tuning_params:
-        tuning_cli = None
-      else:
-        if not on_windows:
-          tuning_str = quote(tuning_str)
-          tuning_cli =  f"--tuning {tuning_str}"
-        else:
-          from .compat import escaped_for_cli
-          tuning_cli =  f'--tuning {escaped_for_cli(tuning_str)}'
-
-
       # The runs we start get a directory of their own when they were done before (qaboard/attempts.py). We reserve
       # it, to tell QA-Board and the runners where the run will be: the job's `qa run` then reserves the same one.
       # Not for pending runs: we may only wait for them, and if they have to run, their `qa run` reserves it.
+      # (there is no `qa skip` or `qa assert-exists`: here those runs are pending, see --action-on-pending)
       starts_run = should_run or action_on_existing in ('skip', 'assert-exists')
       keeps_previous = 'QABOARD_RUN_KEEP' in os.environ or '--keep-previous' in (input_forwarded_args or [])
       if starts_run and not is_pending and not keeps_previous and saves_attempts(ctx.obj, custom_output=prefix_outputs_path):
@@ -1921,42 +1879,15 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         first_dir = attempts.split(run_context.output_dir)[0]
         run_context.output_dir = attempts.next_dir(first_dir) if dryrun else attempts.reserve_or_keep(run_context.output_dir)
 
-      platform_cli =None
       Runner = runners[run_context.job_options['type']]
       if getattr(Runner, "platform", default_platform) != default_platform:
         run_context.platform = getattr(Runner, "platform")
-      if run_context.platform != default_platform:
-        platform_cli = f'--platform {shell_value(run_context.platform)}'
-      # We could serialize properly the run_context/runner_options, and e.g. call "qa --pickled-cli" and use the CLI command below just for logs... 
-      args = [
-          f"qa",
-          # runs share like their batch: those of a batch that can't share stay local too (config.default_share)
-          '--offline' if ctx.obj['offline'] or not ctx.obj['share'] else None,
-          f'--label {shell_value(ctx.obj["raw_batch_label"])}' if ctx.obj["raw_batch_label"] != default_batch_label else None,
-          platform_cli,
-          f'--type {shell_value(run_context.type)}' if run_context.type != default_input_type else None,
-          # (in a bucket: its URL, the machine that runs has its own cache or mount)
-          f'--database {shell_value(bucket_inputs.url_of(run_context.database) or run_context.database.as_posix())}' if run_context.database != get_default_database(ctx.obj['inputs_settings']) else None,
-          configuration_cli,
-          tuning_cli,
-          # there is no `qa skip` or `qa assert-exists`: here those runs are pending (see --action-on-pending)
-          'run' if should_run or action_on_existing in ('skip', 'assert-exists') else action_on_existing,
-          f'--input {shell_value(run_context.rel_input_path)}',
-          f'--output {shell_value(run_context.output_dir)}' if prefix_outputs_path else None,
-          # we can't use "--" here directly since we want to allow "qa batch mybatch --some-flag-for-qa-run-like --save-manifests-in-database"
-          # we would need to be a little bit accurate in how we handle this...
-          forwarded_args_cli if forwarded_args_cli else None,
-      ]
-      command = ' '.join([arg for arg in args if arg is not None])
+      command = run_command(ctx.obj, run_context, 'run' if starts_run else action_on_existing, tuning_str if tuning_params else None,
+                            input_forwarded_args, gives_output=bool(prefix_outputs_path))
       if "QA_BATCH_QUIET" not in os.environ:
         click.secho(command, fg='cyan', err=True)
         click.secho(f"   {run_context.output_dir if run_context.output_dir.is_absolute else run_context.output_dir.relative_to(subproject)}", fg='blue', err=True)
-      if 'QA_TESTING' in os.environ:
-        # we want to make sure we test the current code
-        command = re.sub('^qa', 'python -m qaboard', command) 
-      if str(subproject) != '.':
-        command = f"cd {shell_value(subproject)} && {command}"
-
+      command = as_started(command)
       run_context.command = command
       run_context.job_options['command_id'] = command_id
       job = Job(run_context)
@@ -1980,17 +1911,9 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
           }
         }))
       if is_pending and matching_existing_output:
-        wait_command = f"qa wait --output-id {matching_existing_output['id']}"
         # we find the run's results by its id: if it has to run again, it will be in another directory
         job.id = matching_existing_output['id']
-        if action_on_pending=="sync":
-          job.run_context.command = wait_command
-        elif action_on_pending=="wait":
-          job.run_context.command = f"{wait_command} || {job.run_context.command}"
-          if action_on_existing in ("skip", "assert-exists"):
-            job.run_context.command = wait_command
-        else:
-          assert action_on_pending=="run"
+        job.run_context.command = pending_run_command(command, job.id, action_on_pending, action_on_existing)
       jobs.append(job)
       listed.append(job)
 

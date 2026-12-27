@@ -361,7 +361,7 @@ class TestArguments(QaBatchTestCase):
 
   def test_run_commands_on_windows(self):
     """The runs' commands are for cmd.exe there: double quotes"""
-    with mock.patch.object(qa_module, 'on_windows', True), mock.patch('qaboard.compat.escaped_for_cli', lambda value: f'"{value}"'):
+    with mock.patch('qaboard.run_command.on_windows', True), mock.patch('qaboard.compat.escaped_for_cli', lambda value: f'"{value}"'):
       outcome = self.batch('--runner=local', '--', '--gain', 'a b', name='configured', qa_args=('--tuning', '{"p": 1}'))
     self.assertEqual(outcome.jobs[0].run_context.command,
                      'python -m qaboard --configuration "base:{"x": 1}" --tuning "{"p": 1}" run --input "cli_tests/a.jpg" "--gain" "a b"')
