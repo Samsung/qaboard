@@ -9670,7 +9670,7 @@ components:
         recorded_at: {type: [string, "null"], description: "When it was recorded, from its metadata or the image's EXIF: the time the clock showed there, without a time zone, e.g. `2025-03-12T14:03:00`. `null`: unknown, or not read yet (a background job reads the dates)."}
         file_created_at: {type: [string, "null"], format: date-time, description: "When its file was created, or modified if that's earlier (a copy starts a new creation date). Stands for `recorded_at` when it's `null`."}
         file_modified_at: {type: [string, "null"], format: date-time, description: "When its file was last modified. `null`: the server doesn't read the file, or hasn't yet."}
-        file_owner: {type: [string, "null"], description: "The account that owns its file, or its folder: `alice`, or `uid 2041` when the server doesn't know its name. `null`: the server doesn't read the file, or hasn't yet, or it's in a bucket."}
+        file_owner: {type: [string, "null"], description: "The account that owns its file, or its folder: `alice`. `null`: the server doesn't know the account's name (it tries again daily), the server doesn't read the file, or hasn't yet, or it's in a bucket."}
         file_missing_since: {type: [string, "null"], format: date-time, description: "When the server found its file missing (its folder reachable). `null`: found, or not checked."}
         url: {type: [string, "null"], description: "The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path."}
 

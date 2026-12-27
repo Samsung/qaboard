@@ -363,8 +363,9 @@ rules): we don't tell whether those exist.
 
 `file_owner` (migration a9c1e3f5b7d2), for the sort `owner`: the name of the account that owns the input's file (a folder input's: the
 folder itself). The same job reads it, from the same `stat`. A name, not a uid: SQL sorts by it, and a renamed account
-is seen at the next check. `''`: the server can't tell (buckets, files it doesn't read); null: not looked yet, so the job
-fills the inputs it had checked before the column existed without reading their EXIF again.
+is seen at the next check. `''`: the server can't tell (buckets, files it doesn't read); null: not looked yet, or the
+account's name isn't known (never stored as a uid). The job tries those again, at most daily: it also fills the inputs it
+had checked before the column existed, without reading their EXIF again.
 
 ### Not on the server (unreachable folders)
 

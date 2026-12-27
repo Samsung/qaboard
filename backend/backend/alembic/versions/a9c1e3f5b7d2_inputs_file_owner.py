@@ -1,6 +1,6 @@
 """Inputs: who owns their file, for the Inputs page's sort by owner
 
-`file_owner`: the account's name, '' when the server couldn't tell, null until the `input_dates` job looked
+`file_owner`: the account's name, '' when the server couldn't tell, null until the `input_dates` job knows
 (jobs/input_dates.py): it fills it for existing inputs. A nullable column without a default: PostgreSQL adds it without
 rewriting the table.
 

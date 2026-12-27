@@ -3,8 +3,9 @@ Reads when inputs were recorded, and when their file was created and last modifi
 the Inputs page, and who owns it, to sort by. The worker schedules it every 15 minutes (jobs/worker.py), on every server.
 
 First the inputs it never looked at, or whose metadata changed since (dates_checked_at is null), the newest first; then
-those whose owner it never looked for (file_owner is null: checked before it read owners); then those checked more than
-`recheck_after_days` ago: files change. For at most `minutes`: the maintenance lane has other jobs, and the next run
+those checked more than `recheck_after_days` ago: files change; then those without an owner yet (file_owner is null:
+checked before it read owners, or the server didn't know the account's name), at most once a day each: files of deleted
+accounts never get one. For at most `minutes`: the maintenance lane has other jobs, and the next run
 goes on. A file costs a stat, and reading its headers for its EXIF, not again while it doesn't change: a few ms each on
 a network share, THREADS at a time.
 What it can't read keeps the dates and owner it had: a folder that isn't mounted today isn't a file without dates.
@@ -45,7 +46,9 @@ def describe(params: dict) -> str:
 
 DATES = ('recorded_at', 'file_created_at', 'file_modified_at')
 NEW = "dates_checked_at IS NULL"
-WITHOUT_OWNER = "file_owner IS NULL"
+# also in OLD after recheck_after_days
+WITHOUT_OWNER = "file_owner IS NULL AND dates_checked_at < :retry_before"
+RETRY_OWNER_AFTER = datetime.timedelta(days=1)
 OLD = "dates_checked_at < :recheck_before"
 
 
@@ -55,13 +58,14 @@ def to_do(which: str, recheck_before: datetime.datetime, below: Optional[int], l
     SELECT id, database, path, meta, recorded_at, file_created_at, file_modified_at, file_owner, dates_checked_at FROM test_inputs
     WHERE file_missing_since IS NULL AND {which} {"AND id < :below" if below is not None else ""}
     ORDER BY id DESC LIMIT :limit
-  """), {"limit": limit, **({"below": below} if below is not None else {}), **({"recheck_before": recheck_before} if which == OLD else {})})
+  """), {"limit": limit, **({"below": below} if below is not None else {}), **({"recheck_before": recheck_before} if which == OLD else {}),
+         **({"retry_before": utcnow() - RETRY_OWNER_AFTER} if which == WITHOUT_OWNER else {})})
   return [dict(row._mapping) for row in rows]
 
 
 def left(recheck_before: datetime.datetime) -> int:
-  return int(db_session.execute(text(f"SELECT count(*) FROM test_inputs WHERE file_missing_since IS NULL AND ({NEW} OR {WITHOUT_OWNER} OR {OLD})"),
-                                {"recheck_before": recheck_before}).scalar() or 0)
+  return int(db_session.execute(text(f"SELECT count(*) FROM test_inputs WHERE file_missing_since IS NULL AND ({NEW} OR {OLD} OR ({WITHOUT_OWNER}))"),
+                                {"recheck_before": recheck_before, "retry_before": utcnow() - RETRY_OWNER_AFTER}).scalar() or 0)
 
 
 def in_bucket(path: str) -> Optional[dates.Located]:
@@ -91,7 +95,7 @@ def exif_of(path: str) -> tuple:
 def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
   """[{id, recorded_at, file_created_at, file_modified_at, file_owner, read}] of the inputs. The rules on files read the database: in this thread, only the disk in the others"""
   from .. import bucket_inputs
-  from ..accounts import owner_name
+  from ..accounts import user_name
   from ..files import is_readable
   from ..input_collections import input_file
   paths: Dict[int, str] = {}
@@ -119,7 +123,7 @@ def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
       same = row['dates_checked_at'] is not None and file.modified == row['file_modified_at']
       answer['file_modified_at'] = file.modified
       if file.uid is not None:  # objects in buckets have no owner
-        answer['file_owner'] = owner_name(file.uid)
+        answer['file_owner'] = user_name(file.uid)  # None: the account isn't known, tried again later
       # the earliest we saw: a file copied back, or saved again as a new one, isn't newer
       answer['file_created_at'] = min((date for date in (file.created, row['file_created_at']) if date), default=None)
       if answer['recorded_at'] is None and not file.is_folder and not same:
@@ -158,7 +162,7 @@ def run(params: dict, report: Reporter):
   checked = changed = 0
   stopped = None
   with ThreadPoolExecutor(max_workers=THREADS) as pool:
-    for which in (NEW, WITHOUT_OWNER, OLD):
+    for which in (NEW, OLD, WITHOUT_OWNER):
       below = None
       while stopped is None:
         if report.should_stop():

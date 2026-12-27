@@ -54,7 +54,8 @@ input, its details say the **Owner**. For a folder, it's the folder's owner, not
 file there, not who recorded it.
 
 The job that reads dates reads owners too. Inputs without a known owner come last: those in a [bucket](/docs/inputs-in-buckets),
-those the server can't read, like those in your repository, and those it hasn't read yet.
+those the server can't read, like those in your repository, those whose account it doesn't know (it tries again every day), and
+those it hasn't read yet.
 
 ### Open an input {/* #open-an-input */}
 Double-click an input to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and
