@@ -7,7 +7,6 @@ import { createRenderer, OrbitControls } from "../threejs";
 
 import { Classes, Colors, Button, RangeSlider, Slider } from "@blueprintjs/core";
 import { http, isAbort } from "../../api/http";
-import { urlFromPath } from "../../files/logic";
 import { file_url, run_file_url } from "../../utils/paths";
 import { parse_hex } from "./Sys_Tools"
 
@@ -288,7 +287,7 @@ class TofOutputCard extends Component {
       if (!!!this.props.output_ref || this.props.output_ref.id === undefined) return;
       pointcloud_dir = this.props.output_ref.output_dir_url;
     } else if (label === "groundtruth") {
-      pointcloud_dir = urlFromPath(`${this.props.output_new.test_input_database}/${this.props.output_new.test_input_path}`);
+      pointcloud_dir = file_url('/s', `${this.props.output_new.test_input_database}/${this.props.output_new.test_input_path}`.replace(/^\/+/, ''));
     }
 
     var url = file_url(pointcloud_dir, `Frame${frame_id}/pointcloud.pcd`);

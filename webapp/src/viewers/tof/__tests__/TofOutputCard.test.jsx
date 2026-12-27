@@ -47,11 +47,11 @@ it("shows the new run's heatmap and the reference's when their files come back t
   expect(screen.getByTestId("plot").dataset.title).toBe("depth @reference");
 });
 
-const show_clouds = async test_input_path => {
+const show_clouds = async (test_input_path, test_input_database = "/database") => {
   for (const url of Object.keys(clouds)) delete clouds[url];
   vi.stubGlobal("fetch", vi.fn(async () => new Response("")));
   renderWithProviders(<TofOutputCard
-    output_new={{ id: 1, output_dir_url: "/s/new", metrics: {}, test_input_database: "/database", test_input_path }}
+    output_new={{ id: 1, output_dir_url: "/s/new", metrics: {}, test_input_database, test_input_path }}
     output_ref={{ id: 2, output_dir_url: "/s/ref", metrics: {} }}
   />);
   fireEvent.click(screen.getByRole("button", { name: "Show Point Cloud" }));
@@ -70,6 +70,11 @@ it("shows the ground truth's point cloud over the others with G, and hides it", 
   fireEvent.keyPress(window, { key: "g", charCode: 103 });
   expect(truth.visible).toBe(false);
   expect(cloud("/s/new").material).toMatchObject({ transparent: false, opacity: 1 });
+});
+
+it("finds the ground truth of databases written without a leading slash", async () => {
+  const cloud = await show_clouds("a", "database");
+  expect(cloud("/s/database/a/Frame")).toBeDefined();
 });
 
 it("does nothing with G when the frame has no ground truth", async () => {
