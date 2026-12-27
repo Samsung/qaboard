@@ -1,5 +1,5 @@
 // Several references are shown together: the image viewer shows the new image and every reference stacked, each in
-// its tile in the order of the header's rows, compared with the reference selected (the anchor). Against a mocked API and IIIF image server.
+// its tile in the order of the header's rows, compared with the reference selected (the baseline). Against a mocked API and IIIF image server.
 import { test, expect } from '@playwright/test';
 
 import { info, tile } from './fixtures/iiif';
@@ -26,8 +26,9 @@ const output = (id, hexsha, run) => ({
   output_dir_url: `/s/mnt/qaboard/${hexsha}-${run}/output`,
   test_input_database: '/mnt/database', test_input_path: `images/${run}.png`, test_input_metadata: {},
 });
+// without a branch: references are called by their id
 const commit = (hexsha, batch_id, message) => ({
-  id: hexsha, hexsha, project_id: project, branch: 'master', committer_name: 'Alice', message,
+  id: hexsha, hexsha, project_id: project, branch: '', committer_name: 'Alice', message,
   authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
   latest_output_datetime: '2026-09-01T10:00:00Z', parents: [], deleted: false, data: { qatools_config },
   batches: { default: {
@@ -105,34 +106,34 @@ const comparing = (page, name) => expect(header(page).locator('.qa-row.is-compar
 const checkboxes = page => header(page).getByRole('checkbox');
 const row = (page, name) => header(page).locator('.qa-row').filter({ has: page.getByRole('button', { name: `${name}: rename`, exact: true }) });
 
-test('shows the references stacked together in the image viewer, compared with the anchor', async ({ page }) => {
+test('shows the references stacked together in the image viewer, compared with the baseline', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
-  // the anchor is the reference compared, unless the link says new: the images are compared with it
+  // the baseline is the reference compared, unless the link says new: the images are compared with it
   await page.goto(`/${project}/commit/new?reference=ref&compare=old&compare=alt&selected_views=output-list`);
   const viewer = page.locator('.qiv').first();
-  const anchor = locator => locator.locator('.qiv-stage > .qiv-pane .qiv-label');
-  await expect(anchor(viewer)).toHaveText(/^ref/);
+  const baseline = locator => locator.locator('.qiv-stage > .qiv-pane .qiv-label');
+  await expect(baseline(viewer)).toHaveText(/^ref/);
   await expect(header(page).locator('.qa-row.is-base .qa-side-text')).toHaveText('ref');
-  await header(page).getByRole('button', { name: 'Make new the anchor' }).click();
+  await header(page).getByRole('button', { name: 'Make new the baseline' }).click();
   await expect(page).toHaveURL(/base=new/);
   await expect(checkboxes(page)).toHaveCount(3);
   // Together by default: new, then the references in the order of their rows. Tiles are there before their runs.
   await expect(viewer.locator('.qiv-tile')).toHaveCount(3);
   await expect(viewer.getByText(/^Loading/)).toHaveCount(0);
-  // new is the anchor, like with one reference. The references are called by their commit, "alt" is the same file as "ref".
+  // new is the baseline, like with one reference. The references are called by their commit, "alt" is the same file as "ref".
   await expect.poll(() => names(viewer)).toEqual(['new', 'ref', 'old', 'alt = ref']);
-  await expect(anchor(viewer)).toHaveText(/^new/);
-  // how far each image is from the anchor: the square, the brightness
+  await expect(baseline(viewer)).toHaveText(/^new/);
+  // how far each image is from the baseline: the square, the brightness
   await expect(viewer.locator('.qiv-tile-note')).toHaveText([/^0\.\d from new$/, /^\d\d\.\d from new$/, /^0\.\d from new$/]);
   const stage = await viewer.locator('.qiv-stage').boundingBox();
 
-  // The modes compare each image with the anchor
+  // The modes compare each image with the baseline
   await page.mouse.move(stage.x + 50, stage.y + 50);
   await page.keyboard.press('4');
   await expect(viewer.locator('.qiv-tile .qiv-diff')).toHaveCount(3);
   await page.keyboard.press('2');
   await expect(viewer.getByRole('separator')).toHaveCount(3);
-  // t flips through the images from any mode: one at a time, in place, in every run's viewer. The anchor stays.
+  // t flips through the images from any mode: one at a time, in place, in every run's viewer. The baseline stays.
   await page.keyboard.press('t');
   await expect(viewer.getByRole('radio', { name: /^2 ref/ })).toBeChecked();
   await expect(page.locator('.qiv').nth(1).getByRole('radio', { name: /^2 ref/ })).toBeChecked();
@@ -140,7 +141,7 @@ test('shows the references stacked together in the image viewer, compared with t
   await page.keyboard.press('Shift+T');
   await expect(viewer.getByRole('radio', { name: /1 new$/ })).toBeChecked();
   await page.keyboard.press('1');
-  await expect(anchor(viewer)).toHaveText(/^new/);
+  await expect(baseline(viewer)).toHaveText(/^new/);
   // so does the toolbar's button
   await viewer.getByRole('button', { name: 'Flip through' }).click();
   await expect(viewer.getByRole('radio', { name: /^2 ref/ })).toBeChecked();
@@ -159,36 +160,36 @@ test('shows the references stacked together in the image viewer, compared with t
   await expect(viewer.getByRole('radio', { name: /^3 old/ })).toBeChecked();
   await page.keyboard.press('1');
 
-  // Clicking a reference's name on an image selects it and makes it the anchor, in every run. Nothing moves.
+  // Clicking a reference's name on an image selects it and makes it the baseline, in every run. Nothing moves.
   await viewer.getByRole('button', { name: /^old/ }).click();
   await comparing(page, 'old');
   await expect(page).toHaveURL(/reference=old/);
   await expect(page).not.toHaveURL(/base=/);
-  await expect(anchor(viewer)).toHaveText(/^old/);
-  await expect(anchor(page.locator('.qiv').nth(1))).toHaveText(/^old/);
+  await expect(baseline(viewer)).toHaveText(/^old/);
+  await expect(baseline(page.locator('.qiv').nth(1))).toHaveText(/^old/);
   await expect.poll(() => names(viewer)).toEqual(['new', 'ref', 'old', 'alt = ref']);
   await expect(viewer.locator('.qiv-tile-note').first()).toHaveText(/^\d\d\.\d from old$/);
   expect(await viewer.locator('.qiv-stage').boundingBox()).toEqual(stage);
-  // r compares with the next reference: the anchor follows the reference selected
+  // r compares with the next reference: the baseline follows the reference selected
   await page.keyboard.press('r');
   await comparing(page, 'alt');
-  await expect(anchor(viewer)).toHaveText(/^alt/);
+  await expect(baseline(viewer)).toHaveText(/^alt/);
 
-  // Clicking new's name makes it the anchor again: the reference selected stays
+  // Clicking new's name makes it the baseline again: the reference selected stays
   await viewer.getByRole('button', { name: /^new/ }).click();
-  await expect(anchor(viewer)).toHaveText(/^new/);
+  await expect(baseline(viewer)).toHaveText(/^new/);
   await expect(page).toHaveURL(/base=new/);
   await comparing(page, 'alt');
   // ...and r then only changes the reference selected
   await page.keyboard.press('r');
   await comparing(page, 'ref');
-  await expect(anchor(viewer)).toHaveText(/^new/);
+  await expect(baseline(viewer)).toHaveText(/^new/);
   await expect.poll(() => names(viewer)).toEqual(['new', 'ref', 'old', 'alt = ref']);
-  // ⚓, on a reference's row, makes it the anchor
-  await header(page).getByRole('button', { name: 'Make old the anchor' }).click();
-  await expect(anchor(viewer)).toHaveText(/^old/);
+  // the baseline button, on a reference's row
+  await header(page).getByRole('button', { name: 'Make old the baseline' }).click();
+  await expect(baseline(viewer)).toHaveText(/^old/);
   await viewer.getByRole('button', { name: /^new/ }).click();
-  await expect(anchor(viewer)).toHaveText(/^new/);
+  await expect(baseline(viewer)).toHaveText(/^new/);
   await comparing(page, 'old');
 
   // A pair alone: the viewer for two images, then all of them again
@@ -197,23 +198,23 @@ test('shows the references stacked together in the image viewer, compared with t
   await expect(viewer.getByRole('button', { name: 'Blind test' })).toBeVisible();
 
   // Dragging a row by its name, before the first: it reorders the images, the pair shown alone stays the same two,
-  // the anchor stays the anchor
+  // the baseline stays the baseline
   await row(page, 'alt').locator('.qa-row-label').dragTo(row(page, 'ref'), { targetPosition: { x: 100, y: 4 } });
   await expect.poll(() => header(page).locator('.qa-row .qa-side-text').allTextContents()).toEqual(['new', 'alt', 'ref', 'old']);
   await expect.poll(() => names(viewer)).toEqual(['new', 'ref = alt']);
   await viewer.getByRole('button', { name: 'All 4 images' }).click();
   await expect(viewer.locator('.qiv-tile')).toHaveCount(3);
   await expect.poll(() => names(viewer)).toEqual(['new', 'alt', 'ref = alt', 'old']);
-  await expect(anchor(viewer)).toHaveText(/^new/);
+  await expect(baseline(viewer)).toHaveText(/^new/);
   await expect(page.locator('.qiv').nth(1).locator('.qiv-tile')).toHaveCount(3);
-  // ...also when a reference is the anchor, and also after: below the last half of a row
+  // ...also when a reference is the baseline, and also after: below the last half of a row
   await viewer.getByRole('button', { name: /^old/ }).click();
-  await expect(anchor(viewer)).toHaveText(/^old/);
+  await expect(baseline(viewer)).toHaveText(/^old/);
   await row(page, 'alt').locator('.qa-row-label').dragTo(row(page, 'old'), { targetPosition: { x: 100, y: 30 } });
   await expect.poll(() => header(page).locator('.qa-row .qa-side-text').allTextContents()).toEqual(['new', 'ref', 'old', 'alt']);
   await expect.poll(() => names(viewer)).toEqual(['new', 'ref', 'old', 'alt = ref']);
-  await expect(anchor(viewer)).toHaveText(/^old/);
-  await expect(anchor(page.locator('.qiv').nth(1))).toHaveText(/^old/);
+  await expect(baseline(viewer)).toHaveText(/^old/);
+  await expect(baseline(page.locator('.qiv').nth(1))).toHaveText(/^old/);
   await page.screenshot({ path: test.info().outputPath('together.png') });
 
   // Leaving a reference out, then one at a time: the reference alone, like before
@@ -247,7 +248,7 @@ test('with several references shown, run cards compare the results on one line, 
   await page.goto(`/${project}/commit/new?reference=ref&compare=old&compare=alt&selected_views=output-list`);
   const cards = page.locator('.output-card[data-output-id]');
   const side = (card, key) => card.locator(`.qa-strip-side[data-side="${key}"]`);
-  // one line per run: each result's value and change vs the anchor, and what's wrong with its run; the header agrees
+  // one line per run: each result's value and change vs the baseline, and what's wrong with its run; the header agrees
   await expect(row(page, 'alt').locator('.qa-match')).toHaveText('2 ≠ config');
   await expect(row(page, 'old').locator('.qa-match')).toHaveText('1 no run');
   await expect(side(cards.first(), 'new')).toHaveText('new32.6+4%');
@@ -256,7 +257,7 @@ test('with several references shown, run cards compare the results on one line, 
   await expect(side(cards.first(), 'reference-3')).toHaveText('alt31.7+1%≠ config');
   await expect(side(cards.nth(1), 'reference-2')).toHaveText('oldno run');
   await expect(page.locator('.qa-metrics-matrix')).toHaveCount(0);
-  // Details: the metrics, the best in bold, changes vs the anchor (the reference compared); the settings that differ
+  // Details: the metrics, the best in bold, changes vs the baseline (the reference compared); the settings that differ
   await cards.first().getByRole('button', { name: 'Details' }).click();
   const matrix = cards.first().locator('.qa-metrics-matrix');
   await expect(matrix.locator('tbody tr')).toHaveText(['new32.6+4%', 'ref31.4', 'old30.6-3%', 'alt31.7+1%']);
@@ -264,8 +265,8 @@ test('with several references shown, run cards compare the results on one line, 
   await expect(matrix.locator('.is-best .qa-value')).toHaveText('32.6');
   await expect(cards.first().locator('.qa-settings-matrix td.differs')).toHaveText('awb-v2');
   await expect(page.locator('.qa-metrics-matrix')).toHaveCount(1);
-  // new as the anchor: the references are compared with it
-  await header(page).getByRole('button', { name: 'Make new the anchor' }).click();
+  // new as the baseline: the references are compared with it
+  await header(page).getByRole('button', { name: 'Make new the baseline' }).click();
   await expect(matrix.locator('tbody tr')).toHaveText(['new32.6', 'ref31.4-4%', 'old30.6-6%', 'alt31.7-3%']);
   // a reference unchecked leaves the metrics too; with one reference shown, cards are as with one reference
   await header(page).getByRole('checkbox', { name: 'Show old' }).click();
@@ -287,9 +288,10 @@ test('keeps the tiles in place while a reference loads', async ({ page }) => {
   await page.goto(`/${project}/commit/new?reference=ref&compare=old&selected_views=output-list`);
   const viewer = page.locator('.qiv').first();
   await expect(viewer.locator('.qiv-tile')).toHaveCount(2);
-  await expect(viewer.getByText('Loading old…')).toBeVisible();
+  // it has its name once we know its commit
+  await expect(viewer.getByText('Loading ref 2…')).toBeVisible();
   const stage = await viewer.locator('.qiv-stage').boundingBox();
-  await expect(viewer.getByText('Loading old…')).toHaveCount(0);
+  await expect(viewer.getByText('Loading ref 2…')).toHaveCount(0);
   expect(await viewer.locator('.qiv-stage').boundingBox()).toEqual(stage);
   await page.waitForLoadState('networkidle');
 });
@@ -322,7 +324,7 @@ test('shows the images of each run in one row, as a contact sheet', async ({ pag
   await page.waitForLoadState('networkidle');
 });
 
-test('shows another file next to new and all the references: none leaves, and the anchor stays', async ({ page }) => {
+test('shows another file next to new and all the references: none leaves, and the baseline stays', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
   await page.goto(`/${project}/commit/new?reference=ref&compare=old&selected_views=output-list`);
   const viewer = page.locator('.qiv').first();
@@ -337,7 +339,7 @@ test('shows another file next to new and all the references: none leaves, and th
   await viewer.getByRole('option', { name: /denoise/ }).click();
   await expect.poll(tags).toEqual(['new · image.png', 'old stages/denoise.png', 'old · image.png', 'ref · image.png']);
   await expect(viewer.locator('.qiv-stage > .qiv-pane .qiv-label')).toHaveText('ref · image.png');
-  // r changes the anchor of the page: the file stays
+  // r changes the baseline of the page: the file stays
   await page.keyboard.press('r');
   await expect(viewer.locator('.qiv-stage > .qiv-pane .qiv-label')).toHaveText('old · image.png');
   await expect.poll(tags).toEqual(['new · image.png', 'old stages/denoise.png', 'old · image.png', 'ref · image.png']);

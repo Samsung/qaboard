@@ -67,8 +67,12 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   `output-files`...); `normalize_view` reads the older ones, that `qa` and the backend still put in links.
 - **Which metrics show** where there isn't room for all: `src/keyMetrics.js`, never a list of its own.
 - **Batch names**: `batch_name()` in `utils.js`. The CI's batch is called `default`, its label, never "CI batch".
-- **Who is compared**: which results are shown, which one is the anchor ⚓ and which run of a reference matches come from
-  `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "anchor", never "base".
+- **Who is compared**: which results are shown, which one is the baseline and which run of a reference matches come from
+  `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "baseline"
+  (not "anchor", its name until December 2026: still the image viewer's props; the URL says `base=`).
+- **What references are called** when people didn't name them ("main", "main · Sep 2", "nightly"): `src/comparison/names.js`,
+  its rules and a table of situations in its test. Read `useComparison().references` and `labels`; until `name_pending` is
+  false, show a placeholder. Never write these names in links.
 - **The current run** (`?run=`) and the runs' order: `src/currentRun.js`. Views say which runs they show (`useShownRuns`) and
   mark their elements with `data-run`; rows open their run through `OpensRunsContext` (`metricsTable/openRuns.jsx`). The run
   pane's keys are in `components/runPane/keys.js`, `j` and `k` in `src/attention/runKeys.js` and `viewers/runCards.js`. Opening it from

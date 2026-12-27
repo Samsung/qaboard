@@ -59,8 +59,8 @@ Scripts that [start their own runs](/docs/log-from-code) give the same dict to `
 ## Say which way is better {/* #declaring-metrics */}
 <Anchor id="in-the-returned-values" />
 
-QA-Board doesn't know whether higher or lower values are better, so it shows changes in neutral colors. Say it where
-you give the value, with a label and a unit:
+QA-Board doesn't know whether higher or lower values are better, so it shows changes in neutral colors, but for
+[a few well-known names](#guessed). Say it where you give the value, with a label and a unit:
 
 <Tabs groupId="metrics" queryString>
 <TabItem value="python" label="Python" default>
@@ -236,7 +236,7 @@ Every page, the emails and [`qa mcp`](/docs/mcp) show the project's [key metrics
 first. When nobody chose them, they pick metrics in the same order, and show as many as they have room for:
 1. those with a pass/fail target, then those with a goal;
 2. those that say which way is better, then the other ones you declared;
-3. those you didn't declare: `val/...` first, then `train/...`, learning rates and the machine's load last.
+3. those you didn't declare: the [well-known names](#guessed), then `val/...` first, then `train/...`, learning rates and the machine's load last.
 
 `compute_time` is never picked: pick it yourself if you need it. [Declare your metrics](#declaring-metrics) to change the
 order, or [mark the key ones](#choosing-the-metrics-shown-by-default).
@@ -254,6 +254,17 @@ colors**:
 - in the **Summary**, its changes are gray, neither green nor red;
 - the **Metrics diff** shades cells in blue: the darker, the larger the change;
 - the **Metrics table** shades cells in blue: the darker, the larger the value compared with the other runs.
+
+<Anchor id="guessed" />
+
+**A few names say it themselves.** When nobody declares them, QA-Board guesses that lower is better for `rmse`, `mse`, `mae`, `mape`,
+`ate`, `rpe`, `wer` and `lpips`, and higher for `psnr`, `ssim`, `iou`, `miou`, `auc` and `ndcg`:
+- the last word of the name counts, before words like `mean`, `p95`, `val`, `x`, `rot` or `cm`: `ate_rmse`, `val/psnr` and `rpe_rot_deg` are
+  guessed, `psnr_loss`, `1-ssim`, `rmse_std` and `error_count` aren't;
+- it says so: with `↓?` or `↑?` in tables, when you hover the name, in the gate's report, emails and `qa mcp`;
+- to correct it, declare the metric, with `smaller_is_better=None` when neither is better, or choose it
+  in [**Admin → Quality**](/docs/user-guide/project-gate#metrics). What you say always wins;
+- `qa optimize` doesn't guess: its objective needs a declared direction.
 
 Hovering a metric's name says when QA-Board doesn't know which way is better, and the Summary lists those metrics with
 a link to this page. How people read the metrics: [Reading metrics](/docs/user-guide/metrics).

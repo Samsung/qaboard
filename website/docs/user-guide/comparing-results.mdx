@@ -20,17 +20,23 @@ shown against the reference's run of the same input.
 ## The default reference {/* #the-default-reference */}
 When you open a commit, the reference is the **latest commit with results on the project's reference branch**, often
 `main`: you see what your change does to the code everyone uses. The page's link saves that commit, so a link you share today
-compares with the same commit next week. Once `main` moves on, the row says **Older on main**.
+compares with the same commit next week. Once `main` moves on, the row says **Older on main**, and its name has the commit's date.
 
 ## Choose another reference {/* #picking-a-reference */}
-To compare with a release, another branch or a colleague's commit, change the reference's row, with its **Change ▾** menu or a
-click on its commit's message. You can pick a branch, a [milestone](#milestones), a commit by its hash or its link, or even
-another project, e.g. a fork. Then pick which of its batches, and filter its runs if you want. The **new** row works the
-same way, and **⇅** swaps the two.
+To compare with a release, another branch or a colleague's commit, click the commit in the reference's row. A picker opens:
+- **Commits** lists a branch's latest commits, **Recent batches** yours or someone else's, and **Milestones** [those you or the
+  project saved](#milestones).
+- **The box above finds in all of them**: type a branch, a person, a milestone or a commit's id, or paste a link to a commit's page.
+- <kbd>Enter</kbd> puts what you pick in the row, <kbd>Shift</kbd>+<kbd>Enter</kbd> in the other one, and
+  <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on a Mac) [adds one more reference](#several-references).
+
+Then pick which of its batches, and filter its runs if you want. The **new** row works the same way, and **⇅** swaps the two. To
+compare with another project, e.g. a fork, paste a link to its commit, or pick **Show the commit in another project…** in the
+row's **⋯**.
 
 <Shot
-  id="commit/change-menu"
-  caption="The reference's Change menu: swap new and the reference, pick the reference branch (main), or a milestone, like the detector's releases."
+  id="commit/results-picker"
+  caption="The reference's picker: here its milestones, the detector's releases."
 />
 
 **You can't break anything**: this changes what the page shows, and its link, never your results. **Undo**, or your browser's Back,
@@ -44,9 +50,12 @@ A tuning experiment runs on the same commit as CI. To see what it changed, compa
 batch:
 
 1. In the **new** row's batch selector, pick the experiment, e.g. `tune-denoise`.
-2. Click its **Change ▾**, then **Compare with these results**. The reference's row now shows the same commit and
+2. In the row's **⋯**, click **Compare with these results**. The reference's row now shows the same commit and
    batch.
-3. In the reference's batch selector, pick **CI**. Its row says **Same commit as new**, and it's called by its batch.
+3. In the reference's batch selector, pick **default**, the CI's. Its row says it's the same commit, and it's called by its batch.
+
+To compare more of them, open the batch selector again and click **+ ref** next to each: they become
+[references too](#several-references).
 
 Each run of the experiment is now shown against the CI run of the same input.
 
@@ -56,8 +65,27 @@ Each run of the experiment is now shown against the CI run of the same input.
 <Anchor id="managing-milestones" />
 <Anchor id="links-to-milestones" />
 A milestone keeps results worth comparing with, like a release or your best tuning so far. Save one with the star of
-a row, then pick it in the reference's **Change** menu. Its row shows its notes: write in them what makes it worth comparing
+a row, then pick it under **Milestones** in the reference's picker. Its row shows its notes: write in them what makes it worth comparing
 with. See [Milestones](/docs/user-guide/milestones).
+
+## How references are named {/* #how-references-are-named */}
+A reference's name says what differs from your results:
+
+| The reference is... | It's called |
+|---|---|
+| the latest commit of a branch | `main` |
+| an older commit | its branch and date, `main · Sep 2` |
+| another batch, a tuning experiment | the batch, `nightly` |
+| someone's local runs | `alice 🏠` |
+| another project | the project, `isp-next` |
+| a milestone | the milestone's name |
+
+When two references would have the same name, it says more: `nightly · main` and `nightly · feat/denoise`. Hover a
+name to see the whole of it, with its commit.
+
+Names don't change while you read, even if someone pushes to `main`: only a second reference with the same name makes one
+longer. **Links don't keep them**: next month, the same link compares with the same commit, and calls it `main · Sep 2`. To
+fix a name for everyone who opens your link, name it yourself.
 
 ## Name what you compare {/* #naming-what-you-compare */}
 Click a row's name to rename it, for example `ISP v2` and `ISP v1`. The whole page then uses these names: in the images'
@@ -74,17 +102,20 @@ To compare with the last release, a tuning experiment and the latest `main` on o
 the last row. Add a commit, a branch, a milestone, or a copy of a row, to compare it with another batch or filter.
 
 <Shot
-  id="commit/stack-reference"
-  caption="Click + to compare with another commit, branch or milestone too: the reference you look at stays in the list."
+  id="commit/add-reference"
+  caption="Click + Reference to compare with another commit, branch or milestone too: the baseline stays."
 />
 
-**Everything is compared to one row, the anchor** ⚓: the images' differences and the metrics' changes. With *develop* as the
-anchor, **+4%** on new means that new is 4% higher than develop. It's the first reference until you click another row's ⚓, or
-press <kbd>r</kbd>. Make new the anchor to see how each reference differs from it.
+**Everything is compared to one row, the baseline**: the images' differences and the metrics' changes. With *develop* as the
+baseline, **+4%** on new means that new is 4% higher than develop. It's the first reference until you click the baseline button
+next to another row's name, or press <kbd>r</kbd>.
+
+**Make new the baseline** to see how each reference differs from it. What the page says improved or got worse is still about new, vs
+the row marked **new vs this**: <kbd>r</kbd> goes to the next one.
 
 <Shot
   id="commit/reference-rows"
-  caption="Each reference has its row, which says why it's there. The anchor is highlighted: click another row's ⚓, or press r."
+  caption="Each reference has its row, which says why it's there. The baseline is highlighted: click another row's baseline button, or press r."
 />
 
 - **Uncheck a row** to hide its results without removing it, e.g. when the page gets slow: each reference shown loads all its
@@ -94,20 +125,22 @@ press <kbd>r</kbd>. Make new the anchor to see how each reference differs from i
 - **An orange tag on a row**, like **3 ≠ config · 1 no run**, counts the runs that aren't compared like for like. Click a run's name
   to [pick its reference run](/docs/user-guide/reference-runs).
 
-The page's link keeps the references, the anchor and what you hid.
+The page's link keeps the references, the baseline and what you hid. When you open another commit from a list, it's compared with
+the default reference again: click **Compare with the 4 references you had**, above the results, to get them back.
 
 ### See several references together {/* #show-references-together */}
 The [image viewer](/docs/user-guide/image-viewer#several-references-at-once) shows every reference in its tile,
 [plots](/docs/user-guide/other-viewers#plots) draw each with its own dash, and the
-[Metrics table](/docs/user-guide/metrics#metrics-table-several) has a column per result. Other views only compare two results: the
-wipe, text and file diffs, flame graphs, the blind test, the Summary and the Metrics diff. They compare new with the
-anchor, or with the reference that <kbd>r</kbd> picks when new is the anchor.
+[Metrics table](/docs/user-guide/metrics#metrics-table-several) has a column per result. To choose between them, start with the
+[Summary](/docs/user-guide/metrics#summary-several), that has a row per result. Other views only compare two results: the
+wipe, text and file diffs, flame graphs, the blind test and the Metrics diff. They compare new with the
+baseline, or with the reference that <kbd>r</kbd> picks when new is the baseline.
 
 The page lists the new results' runs: a reference's run that no new run matches doesn't appear.
 
 #### One line per run, and the matrices {/* #comparison-details */}
 With three results or more, each run's card says how they compare on one line: the first metric of each, and its change vs the
-anchor. Click **Details** on a card for two tables:
+baseline. Click **Details** on a card for two tables:
 - **Metrics**: every metric of each result, with the best value in bold.
 - **Settings that differ**: what isn't the same in all their runs, e.g. the configuration or a tuning parameter.
 
@@ -129,10 +162,9 @@ captures, see [Pick each run's reference run](/docs/user-guide/reference-runs).
   caption="The Config tag of the int8 release's run at 416 px: compared with the fp32 release's run at 320 px, the closest, it removes fp32, adds int8, and changes the size and the model."
 />
 
-:::caution
-If you filter the new runs, filter the reference the same way (**Filter the reference's runs…**). Runs are only
-matched with the reference runs its filter leaves, and the **Summary** compares the new runs with every reference run
-of the same inputs, whatever their configuration.
+:::note
+Filter the new runs, and the page only compares them with the reference runs they're matched with, in the **Summary** too, unless you
+[count all its runs](/docs/user-guide/metrics#summary): no need to filter the reference the same way. If you do (**Filter runs…** in its row), runs are only matched with those its filter leaves.
 :::
 
 ## Read configurations {/* #reading-configurations */}

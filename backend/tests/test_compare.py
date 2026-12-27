@@ -113,7 +113,14 @@ def test_undeclared_metrics_are_compared():
   assert (latency['declared'], latency['smaller_is_better']) == (False, None)
   assert latency['delta'] == approx(FIXTURE['expected']['summary']['latency_p99']['delta'])
   psnr = comparison['metrics']['psnr']
-  assert (psnr['declared'], psnr['smaller_is_better'], psnr['new']['pass_rate']) == (True, None, None)
+  assert (psnr['declared'], psnr['smaller_is_better'], psnr['new']['pass_rate'], psnr['direction_guessed']) == (True, None, None, False)
+
+
+def test_directions_guessed_from_names():
+  info = metrics_info({'rmse': {'smaller_is_better': None}, 'mae': {'label': 'MAE'}}, ['rmse', 'mae', 'mse', 'psnr', 'mean'])
+  assert {key: (m['smaller_is_better'], m['declared'], m['direction_guessed']) for key, m in info.items()} == {
+    'rmse': (None, True, False), 'mae': (True, True, False), 'mse': (True, False, True), 'psnr': (False, False, True), 'mean': (None, False, False),
+  }
 
 
 def test_changes_within_the_tolerance():
@@ -131,10 +138,20 @@ def test_changes_within_the_tolerance():
 
 @pytest.mark.parametrize('case', FIXTURE['expected']['aggregations'])
 def test_the_summary_aggregates_metrics_as_their_definition_says(case):
-  outputs = lambda values: [{'id': i, 'test_input_path': 'a', 'metrics': {'m': value}} for i, value in enumerate(values)]
+  outputs = lambda values: [{'id': i, 'test_input_path': str(i), 'metrics': {'m': value}} for i, value in enumerate(values)]
   definition = {'aggregation': case['aggregation']} if case['aggregation'] else {}
   metric = compare_outputs(outputs(case['new']), outputs(case['ref']), {'m': definition}, metrics=['m'])['metrics']['m']
   assert (metric['aggregation'], metric['new']['value'], metric['ref']['value']) == (case['used'], case['new_value'], case['ref_value'])
+
+
+def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():
+  run = lambda id, config, value: {'id': id, 'test_input_path': 'a', 'configurations': [config], 'metrics': {'m': value}}
+  # int8 only, against a reference that ran fp32 too
+  metric = compare_outputs([run(1, 'int8', 10)], [run(2, 'int8', 8), run(3, 'fp32', 100)], {'m': {'target': 50}})['metrics']['m']
+  assert metric['ref'] == {'value': 8, 'pass_rate': 1.0, 'median': 54, 'count': 2}
+  # a sweep: the reference's only run counts once
+  metric = compare_outputs([run(1, 'x1', 1), run(2, 'x2', 2)], [run(3, 'x1', 5)], {'m': {'aggregation': 'sum'}})['metrics']['m']
+  assert (metric['new']['value'], metric['ref']['value']) == (3, 5)
 
 
 def test_relative_change_uses_the_magnitude_of_the_reference():
@@ -290,7 +307,7 @@ def test_compare_endpoint_metrics_declared_in_code(compare_api, dummy_app):
   new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={}, project=project)
   metrics = call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main', branch_commit=ref).get_json()['metrics']
   assert (metrics['runtime']['declared'], metrics['runtime']['smaller_is_better']) == (True, None)
-  assert (metrics['psnr']['declared'], metrics['psnr']['smaller_is_better']) == (False, None)
+  assert (metrics['psnr']['declared'], metrics['psnr']['smaller_is_better'], metrics['psnr']['direction_guessed']) == (False, False, True)
   # like the web app (`??`), a commit's empty metrics file counts: the project's definitions don't apply
   new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={'qatools_metrics': {}}, project=project)
   metrics = call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main', branch_commit=ref).get_json()['metrics']
@@ -304,7 +321,10 @@ def test_compare_says_which_way_was_better_at_the_reference(compare_api, dummy_a
   query = 'project=kitefin/camera-isp&reference=main'
   metrics = call(compare_api, dummy_app, {HEXSHA: new}, query, branch_commit=ref).get_json()['metrics']
   assert (metrics['psnr']['smaller_is_better'], metrics['psnr']['reference_smaller_is_better']) == (True, False)
-  # not declared at the reference, or no reference
+  # not declared at the reference, a guess doesn't count; or no reference
+  undeclared = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2)
+  metrics = call(compare_api, dummy_app, {HEXSHA: new}, query, branch_commit=undeclared).get_json()['metrics']
+  assert metrics['psnr']['reference_smaller_is_better'] is None
   assert metrics['runtime']['reference_smaller_is_better'] is None
   metrics = call(compare_api, dummy_app, {HEXSHA: new}, query).get_json()['metrics']
   assert metrics['psnr']['reference_smaller_is_better'] is None

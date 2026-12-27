@@ -1,4 +1,4 @@
-// The header, the run cards and the Metrics table read who is shown, the anchor and each reference's runs from the
+// The header, the run cards and the Metrics table read who is shown, the baseline and each reference's runs from the
 // same place (useComparison().sides): they agree, whatever users check.
 // Run with: cd webapp && npm test -- comparison/__tests__/page
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -22,8 +22,10 @@ const commits = {
   // another configuration for x, and no run of y
   [e]: [run(21, 'x.png', 29, ['awb-v2'])],
 };
+// this year's dates: names say the others' year
+const year = new Date().getFullYear();
 const commit = id => ({
-  id, branch: id === b ? 'master' : 'feature', message: `Commit ${id.slice(0, 3)}`, committer_name: 'Ada', authored_datetime: '2026-09-01T10:00:00Z', data: {},
+  id, branch: id === b ? 'master' : 'feature', message: `Commit ${id.slice(0, 3)}`, committer_name: 'Ada', authored_datetime: `${year}-09-01T10:00:00Z`, data: {},
   batches: { default: { id: 1, label: 'default', data: {}, valid_outputs: commits[id].length, outputs: Object.fromEntries(commits[id].map(r => [r.id, r])) } },
 });
 
@@ -58,21 +60,21 @@ afterEach(() => vi.unstubAllGlobals());
 test('the header, the cards and the table show the same results, and agree on the runs that differ', async () => {
   act(() => history.replace(`/p/commit/${a}?reference=${b}&compare=${e}`));
   render(<QueryClientProvider client={makeQueryClient()}><HistoryRouter history={history}><Page/></HistoryRouter></QueryClientProvider>);
-  await waitFor(() => expect(columns()).toEqual(['new', 'master', 'eeeeeee']));
+  await waitFor(() => expect(columns()).toEqual(['new', 'master', 'feature · Sep 1']));
   const strip = (input, side) => screen.getByTestId(`card-${input}`).querySelector(`.qa-strip-side[data-side="${side}"]`);
-  // what the row of eeeeeee says is what its runs say on the cards
-  await waitFor(() => expect(header().getByText('1 ≠ config · 1 no run').closest('.qa-row')).toHaveTextContent('eeeeeee'));
+  // what the row of e says is what its runs say on the cards
+  await waitFor(() => expect(header().getByText('1 ≠ config · 1 no run').closest('.qa-row')).toHaveTextContent('feature · Sep 1'));
   expect(within(strip('x.png', 'reference-2')).getByText('≠ config')).toBeInTheDocument();
   expect(within(strip('y.png', 'reference-2')).getByText('no run')).toBeInTheDocument();
   expect(header().getAllByText(/≠|no run/)).toHaveLength(1);
-  expect(header().getByText('anchor').closest('.qa-row')).toHaveTextContent('master');
+  expect(header().getByText('baseline').closest('.qa-row')).toHaveTextContent('master');
 
-  // unchecked: it leaves the cards and the table, and with one reference shown there is no anchor to choose
-  fireEvent.click(header().getByRole('checkbox', { name: 'Show eeeeeee' }));
+  // unchecked: it leaves the cards and the table, and with one reference shown there is no baseline to choose
+  fireEvent.click(header().getByRole('checkbox', { name: 'Show feature · Sep 1' }));
   await waitFor(() => expect(columns()).toEqual([]));
   expect(document.querySelector('.qa-run-comparison')).toBeNull();
-  expect(header().queryByText('anchor')).not.toBeInTheDocument();
-  expect(header().queryByRole('button', { name: /the anchor$/ })).not.toBeInTheDocument();
+  expect(header().queryByText('baseline')).not.toBeInTheDocument();
+  expect(header().queryByRole('button', { name: /the baseline$/ })).not.toBeInTheDocument();
   expect(header().queryByText('1 ≠ config · 1 no run')).not.toBeInTheDocument();
   // the table of two results
   expect([...document.querySelectorAll('tbody tr')].map(tr => tr.querySelectorAll('td').length)).toEqual([2, 2]);

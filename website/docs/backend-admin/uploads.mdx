@@ -172,8 +172,10 @@ The files belong to the server's user. Delete runs from the web app, never by ha
 - ***This server doesn't accept uploaded files***: it says why. There is no uploads folder (see [above](#enable)),
   and no [storage location](/docs/backend-admin/uploads-reference#storage-locations) lists the project.
 - ***No token that can send results*** or ***Sign in to do this***: files need a token, also when other results don't. `qa auth login`, or a token in the CI.
-- **`413`, or *larger than what this server accepts***: raise `QABOARD_UPLOAD_MAX_FILE_MB`, and the proxy's
-  `client_max_body_size` when the answer comes from nginx.
+- ***this server takes files up to...***: raise `QABOARD_UPLOAD_MAX_FILE_MB`, and the proxy's `client_max_body_size`.
+- ***something in front of QA-Board, a proxy or a CDN, refused it for its size (HTTP 413)***: QA-Board never saw the file.
+  Raise the limit [of what is in front](#limits). Some CDNs can't go over 100 MB: have `qa` reach the server without
+  the CDN, or connect a [bucket](/docs/storage/buckets), where big files go directly.
 - **A file named `.qaboard-upload-...`** is one the server was receiving when it stopped. The jobs worker removes
   those left for over a day.
 - **The run shows, its files don't**: the proxy doesn't mount the folder at `/var/qaboard<path>`, or the image

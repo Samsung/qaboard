@@ -21,7 +21,7 @@ const LISTED_APP_PAGES = ['explore', 'person', 'login'];
 const UNLISTED_PROJECT_PAGES = ['project_admin', 'access'];
 
 test('settings and administration pages are not for search engines', () => {
-  expect(regexes).toHaveLength(3);
+  expect(regexes).toHaveLength(4);
   const pages = Object.entries(app_paths).filter(([name]) => !LISTED_APP_PAGES.includes(name)).map(([, pattern]) => pattern);
   const all = [...pages, ...UNLISTED_PROJECT_PAGES.map(name => route_paths[name])].flatMap(urls)
     .flatMap(url => [url, `${url}/`, `${url}?tab=1`]);
@@ -34,6 +34,11 @@ test('results are', () => {
     ...project_routes.filter(({ name }) => !UNLISTED_PROJECT_PAGES.includes(name)).map(({ path }) => path)];
   const all = ['/', '/team/admin', '/team/access-control', '/team/admin/tools', '/administration/commits', '/kitefin?next=/x/access', ...pages.flatMap(urls)];
   expect(all.filter(noindex)).toEqual([]);
+});
+
+test('the sign-in page is, once', () => {
+  expect(noindex('/login')).toBe(false);
+  expect(['/login?next=%2Fkitefin%2Fcommit%2Fb3d76ed%3Ffilter%3Da', '/login?signup=1', '/login/?next=%2F'].filter(url => !noindex(url))).toEqual([]);
 });
 
 test('robots.txt lets search engines read that', () => {

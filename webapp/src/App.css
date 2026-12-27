@@ -367,3 +367,19 @@ html:not(.bp6-dark) .bp6-callout .bp6-text-muted {
 .qa-nav-inline > .qa-nav-list {
   padding-left: 16px;
 }
+
+/* items of menus for what phones don't have room to show elsewhere, e.g. the commit page's picker */
+@media (min-width: 761px) {
+  .bp6-menu-item.qa-phones-only {
+    display: none;
+  }
+}
+
+/* a branch's name at the end of a menu's item: long ones are cut */
+.qa-menu-branch {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

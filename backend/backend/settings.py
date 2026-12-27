@@ -1022,7 +1022,7 @@ DEFINITIONS = {
     label="Email when a storage quota fills", group='storage', docs="/docs/backend-admin/storage-quotas#emails",
   ),
   'storage.quota_warn_at': Definition(
-    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it.",
+    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it. `qa` also says what is left once it sent files.",
     80, int, env='QABOARD_STORAGE_QUOTA_WARN_AT', parse_env=lambda v: max(1, min(100, round(float(v)))), minimum=1, maximum=100,
     label="Warn when a quota is this full", group='storage', unit='%', docs="/docs/backend-admin/storage-quotas",
   ),

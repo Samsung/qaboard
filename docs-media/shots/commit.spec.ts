@@ -507,6 +507,8 @@ const filterBox = (page: Page, type: 'new' | 'ref') =>
 const barRight = (page: Page, type: 'new' | 'ref') =>
   page.locator('.qa-row', { has: page.locator(`input#filter-${type}-input`) });
 const comparisonHeader = (page: Page) => page.getByRole('region', { name: 'What we compare' });
+// What opens from a row's commit, and from + Reference (webapp/src/components/HeaderPickers.jsx)
+const resultsPicker = (page: Page) => page.locator('.qa-picker');
 // The View options' Files to show: one entry per option, here the ISP stage
 const dynamicOptions = (page: Page) => controlsPanel(page).locator('section', { has: page.getByRole('button', { name: 'Files to show', exact: true }) });
 
@@ -570,12 +572,12 @@ shot('commit/reference-rows', {
     reference: 'isp-4-1', view: 'table-kpi', query: { compare: d.sha(IQ, 'chroma-low-light') },
   }),
   alt: 'The bilateral denoiser\'s merge with two references: the header has a row for the new results, then the isp-4.1 '
-    + 'milestone, the anchor (highlighted, its ⚓ filled), with its notes, and the latest commit of main, shown too, '
+    + 'milestone, the baseline (highlighted, its button filled), with its notes, and the latest commit of main, shown too, '
     + 'with its message, author and runs.',
-  caption: 'Each reference has its row, which says why it\'s there. The anchor is highlighted: click another row\'s ⚓, or press r.',
+  caption: 'Each reference has its row, which says why it\'s there. The baseline is highlighted: click another row\'s baseline button, or press r.',
   actions: async ui => {
-    // the first reference, isp-4.1, is the anchor until people choose (ComparisonHeader.jsx: AnchorButton)
-    await comparisonHeader(ui.page).getByRole('button', { name: / is the anchor$/ }).waitFor();
+    // the first reference, isp-4.1, is the baseline until people choose (ComparisonHeader.jsx: BaselineButton)
+    await comparisonHeader(ui.page).getByRole('button', { name: / is the baseline$/ }).waitFor();
     await mouseOff(ui);
     await ui.settle();
   },
@@ -1238,26 +1240,23 @@ shot('commit/milestone', {
   padding: 8,
 });
 
-shot('commit/change-menu', {
+shot('commit/results-picker', {
   project: DE,
   url: d => d.commitUrl(DE, 'kd-1-3', { reference: 'kd-1-2', view: 'table-kpi' }),
-  alt: 'The reference\'s Change menu: a project box, Swap new and the reference, Show it as the new results too, Stack '
-    + 'another reference, Remove from comparison, the reference branch main, then the milestones kd-1.3 and kd-1.2 with '
-    + 'their batch, branch and commit.',
-  caption: 'Change the reference from its commit bar: swap new and reference, or pick the reference branch or a milestone.',
+  alt: 'The picker of the reference\'s row: a box to find a commit, a branch, a person, a batch or a milestone, the tabs '
+    + 'Commits, Recent batches and Milestones, then under Milestones the detector\'s releases kd-1.3 and kd-1.2.',
+  caption: 'Click a row\'s commit to show other results in it: a commit, a recent batch or a milestone.',
   actions: async ui => {
+    const { page } = ui;
     await milestonesAsSaved(ui);
-    await ui.click(ui.page.getByRole('button', { name: 'Change what the reference row shows' }));
-    const menu = ui.page.locator('.bp6-popover .bp6-menu', { hasText: 'Swap new and the reference' });
-    await menu.waitFor();
-    await ui.hover(menu.getByText('Quick actions', { exact: true }));
+    await ui.click(barRight(page, 'ref').locator('.qa-pick'));
+    await ui.click(resultsPicker(page).getByRole('radio', { name: 'Milestones' }));
+    await resultsPicker(page).getByRole('option', { name: /kd-1\.3/ }).first().waitFor();
+    await ui.cursor.moveTo({ x: 1430, y: 890 });
     await ui.settle();
   },
-  // the reference's row, and the menu under its Change button
-  target: page => [
-    barRight(page, 'ref'),
-    page.locator('.bp6-popover .bp6-menu', { hasText: 'Swap new and the reference' }),
-  ],
+  // the reference's row, and the picker under its commit
+  target: page => [barRight(page, 'ref'), resultsPicker(page)],
   padding: 8,
 });
 
@@ -1851,28 +1850,23 @@ shot('commit/config-tag-diff', {
 });
 
 
-// Several references (webapp/src/components/ReferenceTabs.jsx): with one reference, hovering its bar shows "Stack a
-// reference" below it
-shot('commit/stack-reference', {
+// Several references: "+ Reference", at the end of the last row, opens the rows' picker to add one
+shot('commit/add-reference', {
   project: IQ,
   url: d => d.commitUrl(IQ, 'merge-bilateral', { reference: 'isp-4-1', view: 'table-kpi' }),
-  alt: 'The header\'s + opened, at the end of the reference\'s row: a box for a commit or a branch, the reference branch '
-    + 'main, a copy of the reference to change its batch or filter, Manage milestones, then the milestones isp-4.2 and '
-    + 'isp-4.1, which is selected.',
-  caption: 'Click + to compare with another commit, branch or milestone too: the reference you look at stays in the list.',
+  alt: 'The picker opened from + Reference, at the end of the reference\'s row: a box to find a commit, a branch, a person, '
+    + 'a batch or a milestone, the tabs Commits, Recent batches and Milestones, and the latest commits of a branch.',
+  caption: 'Click + Reference to compare with another commit, branch or milestone too: the baseline stays.',
   actions: async ui => {
     const { page } = ui;
     await milestonesAsSaved(ui);
     await ui.click(comparisonHeader(page).getByRole('button', { name: 'Compare with another reference' }));
-    await page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }).waitFor();
+    await resultsPicker(page).getByRole('option').first().waitFor();
     await ui.cursor.moveTo({ x: 1430, y: 890 });
     await ui.settle();
   },
-  // the header, and the panel under it
-  target: page => [
-    comparisonHeader(page),
-    page.locator('.bp6-popover', { has: page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }) }),
-  ],
+  // the header, and the picker under it
+  target: page => [comparisonHeader(page), resultsPicker(page)],
   padding: 8,
 });
 

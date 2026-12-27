@@ -97,11 +97,6 @@ change with it.
 ## To check
 
 ### Server
-- **A worker's restart can drop a request** (seen once in CI's rolling deploy test: one 502 in 44,419 requests, while
-  nothing was deployed; nginx logs "upstream prematurely closed connection"). Workers restart every ~1000 requests
-  (`max-requests` in `backend/uwsgi.ini`) and have several threads: likely another thread accepted a request as the
-  worker exited. nginx sends GETs to another replica, not POSTs. Restarting less often, or on memory only
-  (`reload-on-rss`), would make it rarer: check first that memory stays flat. [S, needs measuring]
 - Gitea's avatar URL, the Bitbucket signature header and the Gitea/Bitbucket payload fields were written from their docs
   and tested on sample payloads only: check them against real servers. [S]
 

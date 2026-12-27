@@ -290,6 +290,149 @@ def test_a_projects_own_bucket_has_its_owners_limits(team, s3):
   assert report["own_bucket"]["price_per_tb_month"] == 23 and report["costs"]["bucket"]["monthly"] == 0.0
 
 
+def finish(client, token, size, **extra):
+  """What the server answers to `qa` when a run ends: the quota nearly full, if any"""
+  response = ingest(client, headers=bearer(token), storage="upload", is_pending=False, data={"storage": size}, **extra)
+  assert response.status_code == 200, response.get_json()
+  return response.get_json().get("storage_quota")
+
+
+def test_the_end_of_a_run_says_what_is_left_of_a_nearly_full_quota(team, s3):
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"]).status_code == 200
+  assert "storage_quota" not in run
+  # no limit, then under, at and over the threshold (80%)
+  assert finish(team['bob'], token, len(BIG)) is None
+  said = {}
+  for limit in (3000, 2560, 2100, 2048, 2000):
+    assert set_quota(team['root'], 'project', limit).status_code == 200
+    said[limit] = finish(team['bob'], token, len(BIG))
+  assert said[3000] is None
+  assert (said[2560]["scope"], said[2560]["id"], said[2560]["place"], said[2560]["state"]) == ('project', PROJECT, 'server', 'warning')
+  assert (said[2560]["limit"], said[2560]["used"], said[2560]["left"], said[2560]["mode"]) == (2560, 2048, 512, 'enforce')
+  assert f"The project {PROJECT} can store 2.6 KB in QA-Board's storage and uses 2 KB (80%), 512 B left. To make room, delete runs nobody needs" in said[2560]["message"]
+  assert "its owners can ask QA-Board's administrators for more" in said[2560]["message"] and "(97%), 52 B left" in said[2100]["message"]
+  for limit in (2048, 2000):
+    assert said[limit]["left"] == 0 and said[limit]["state"] == 'over' and "it's full, new files will be refused. To make room" in said[limit]["message"]
+  # the admins' threshold
+  assert set_quota(team['root'], 'project', 3000).status_code == 200
+  setting('storage.quota_warn_at', 60)
+  assert finish(team['bob'], token, len(BIG))["left"] == 952
+  # not while it runs, nor for runs in a shared storage
+  assert "storage_quota" not in start_run(team['bob'], token)
+  assert "storage_quota" not in ingest(team['bob'], headers=bearer(token), rel_input_path="inputs/shared.txt").get_json()
+
+
+def test_servers_that_only_report_dont_say_files_will_be_refused(team, s3, monkeypatch):
+  from backend import settings
+  monkeypatch.delenv('QABOARD_STORAGE_QUOTA_MODE')
+  settings.invalidate_cache()
+  assert set_quota(team['root'], 'project', 2000).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"]).status_code == 200
+  quota = finish(team['bob'], token, len(BIG))
+  assert quota["mode"] == 'report' and "it's 48 B over. This server only reports it, and still takes files." in quota["message"]
+  assert "refused" not in quota["message"]
+
+
+def test_the_limit_with_the_least_room_left_is_said(team, s3):
+  for body in (dict(subject='project', limit=2500), dict(subject='member', limit=2200, user_name='bob'), dict(subject='user', limit=2400, scope='', user_name='bob'),
+               dict(subject='group', limit=2300, scope='group/')):
+    assert set_quota(team['root'], **body).status_code == 200, body
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"]).status_code == 200
+  scopes = []
+  for body in (dict(subject='member', user_name='bob'), dict(subject='group', scope='group/'), dict(subject='user', scope='', user_name='bob')):
+    scopes.append(finish(team['bob'], token, len(BIG))["scope"])
+    assert set_quota(team['root'], limit=1000 * KB, **body).status_code == 200
+  assert [*scopes, finish(team['bob'], token, len(BIG))["scope"]] == ['member', 'group', 'user', 'project']
+
+
+def test_what_is_left_counts_what_other_processes_received_and_each_run_once(team, s3):
+  from backend import quotas
+  assert set_quota(team['root'], 'project', 100 * KB).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"]).status_code == 200
+  # another process received the files, and didn't write it yet; this one read the usage before them
+  quotas._pending.clear()
+  quotas.used('project', PROJECT)
+  assert finish(team['bob'], token, 85 * KB)["used"] == 85 * KB
+  end_run(team['bob'], token, 85 * KB)
+  assert finish(team['bob'], token, 85 * KB)["used"] == 85 * KB
+  # the run is done again: what its previous attempt stored was deleted, also before the jobs worker counts it
+  start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"]).status_code == 200
+  assert finish(team['bob'], token, 82 * KB)["used"] == 82 * KB
+  start_run(team['bob'], token)
+  assert finish(team['bob'], token, 40 * KB) is None
+  # and it agrees with what the jobs worker then counts
+  end_run(team['bob'], token, 90 * KB)
+  assert project_quotas(team['alice'])["limits"]["server"]["used"] == 90 * KB == finish(team['bob'], token, 90 * KB)["used"]
+
+
+def test_qa_batch_asks_once_for_all_its_runs(team, s3):
+  from backend import quotas
+  assert set_quota(team['root'], 'member', 100 * KB, user_name='bob').status_code == 200
+  token = new_token(team['bob'])["token"]
+  ids = []
+  for name in ('a', 'b', 'c'):
+    ids.append(start_run(team['bob'], token, rel_input_path=f"inputs/{name}.txt")["id"])
+    finish(team['bob'], token, 30 * KB, rel_input_path=f"inputs/{name}.txt")
+  quotas.invalidate()
+  asked = lambda client, **headers: client.get(f'/api/v1/output/{ids[0]}', query_string={"storage_quota": 1}, headers=headers)
+  quota = asked(team['bob'], **bearer(token)).get_json()["storage_quota"]
+  assert (quota["scope"], quota["used"], quota["left"]) == ('member', 90 * KB, 10 * KB) and "bob can store" in quota["message"]
+  # only when asked; and each their own limits: not bob's to alice, nothing to those who can't see the project
+  assert "storage_quota" not in team['bob'].get(f'/api/v1/output/{ids[0]}').get_json()
+  assert "storage_quota" not in asked(team['alice']).get_json()
+  assert asked(team['dave']).status_code == 404
+
+
+def test_what_is_left_in_the_projects_own_bucket(team, s3):
+  token = new_token(team['bob'])["token"]
+  # a run from before the bucket: in the server's storage
+  before = dict(rel_input_path="inputs/before.txt")
+  assert send(team['bob'], token, start_run(team['bob'], token, **before)["id"]).status_code == 200
+  finish(team['bob'], token, len(BIG), **before)
+  assert connect(team['alice']).status_code == 200
+  assert set_quota(team['alice'], 'project', 2200, place='bucket').status_code == 200
+  run = start_run(team['bob'], token)
+  assert plan(team['bob'], token, run["id"], [described('a.bin', BIG)]).status_code == 200
+  quota = finish(team['bob'], token, len(BIG))
+  assert (quota["scope"], quota["place"], quota["used"]) == ('project', 'bucket', len(BIG))
+  assert "in its own bucket" in quota["message"] and "its owners can raise the limit" in quota["message"]
+  # runs also send their logs and small files to the server: its limit counts too, and is said with less room left
+  assert set_quota(team['root'], 'project', 1000 * KB).status_code == 200
+  assert finish(team['bob'], token, len(BIG))["place"] == 'bucket'
+  assert set_quota(team['root'], 'project', len(BIG) + 10).status_code == 200
+  quota = finish(team['bob'], token, len(BIG))
+  assert (quota["place"], quota["used"], quota["left"]) == ('server', len(BIG), 10) and "QA-Board's storage" in quota["message"]
+
+
+def test_a_bucket_admins_provide_counts_like_the_servers_storage(team, s3):
+  assert connect(team['root'], scope='group/', prefix='shared').status_code == 200
+  assert set_quota(team['root'], 'project', 2200).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert plan(team['bob'], token, run["id"], [described('a.bin', BIG)]).status_code == 200
+  quota = finish(team['bob'], token, len(BIG))
+  assert (quota["place"], quota["used"]) == ('server', len(BIG)) and "QA-Board's storage" in quota["message"]
+
+
+def test_a_run_ends_when_its_quota_cant_be_read(team, s3, monkeypatch):
+  from backend import quotas
+  assert set_quota(team['root'], 'project', 2000).status_code == 200
+  token = new_token(team['bob'])["token"]
+  start_run(team['bob'], token)
+  monkeypatch.setattr(quotas, 'measure', lambda *a, **k: 1 / 0)
+  quotas.invalidate()
+  assert finish(team['bob'], token, len(BIG)) is None
+
+
 def test_changes_are_in_the_audit_log(team, s3):
   from backend.models import AuditEvent
   assert set_quota(team['alice'], 'member', 3 * KB, user_name='bob', note="intern").status_code == 200

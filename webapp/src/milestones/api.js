@@ -173,8 +173,9 @@ export const milestone_selection_changes = (m, side, selected) => {
   return label && !is_default_name(label) ? { ...changes, [`label_${side}`]: '' } : changes;
 };
 
-// What to change in the selection to add a milestone to the references, and show it (shown if it's one already)
-export const stack_milestone_changes = (m, selected) => add_reference(selected, milestone_side(m));
+// What to change in the selection to add a milestone to the references, and show it (shown if it's one already).
+// `keep`: next to the one compared, that stays (add_reference)
+export const stack_milestone_changes = (m, selected, options) => add_reference(selected, milestone_side(m), options);
 
 // e.g. "tuning/denoiser" => ["tuning", "denoiser"]
 export const group_parts = group => (group ?? '').split('/').map(part => part.trim()).filter(Boolean);

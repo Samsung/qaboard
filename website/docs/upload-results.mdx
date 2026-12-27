@@ -75,6 +75,7 @@ These show on the run's card without anything in *qaboard.yaml*, and three give 
 | [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.pb.gz*, *\*.cpuprofile* | A differential flame graph | |
 | [Fields of numbers](/docs/viewers#fields) | *\*.npy*, *\*.npz*, *\*.nc*, *\*.fits*, when *qaboard.yaml* has no visualization | Their values as colors, next to the reference's, and their difference |
 | [3D volumes](/docs/viewers#volumes) | *\*.nii*, *\*.nii.gz*, with their label map (*\*label\**, *\*seg\**) and ground truth (*\*truth\**) next to them | Slices, next to the reference's, with the maps over them | |
+| [Trajectories](/docs/viewers#trajectories) | *\*.tum*, with their ground truth (*truth.tum*, *groundtruth.txt*, *gt.tum*...) next to them | Each axis over time and the path in 3D, with the reference's | |
 | [promptfoo's results](#promptfoo) | Any *.json* name | A run per test, with its conversation | The pass rate, score, cost, latency and tokens |
 | Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |
 | Anything else | | In **Output files**; on the card if [*qaboard.yaml* lists it](/docs/visualizations) | |

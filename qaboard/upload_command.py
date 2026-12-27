@@ -344,6 +344,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   with it (`storage` in qaboard.yaml). Outside a project, `qa upload` writes nothing in the current folder.
   `qa --dryrun upload` says what it would send, without a server.
   """
+  from . import storage_quota
   from .active_run import plan_run, start_run, uploads_cache, RunArgumentError, RunRefused
   from .ui import fail
   from .credentials import default_server, which_server
@@ -446,7 +447,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
         click.echo(f"  {file_name}")
     return
 
-  shown_trends = None
+  shown_trends = nearly_full = None
   for name, files, run_metrics, own, own_metadata, error in runs:
     try:
       run = start_run(name, configs=[*configurations, *own], **arguments, metadata={**own_metadata, **metadata}, capture_output=False)
@@ -481,11 +482,15 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
         shown_trends = trends
         # where the test reports and benchmarks of the branch's commits show, one after the other
         click.echo(f"qaboard: trends of the branch: {trends}", err=True)
+    nearly_full = run.quota_to_say() or nearly_full
     if not run.sent:
       # the same would happen to the next runs
+      storage_quota.warn(nearly_full)
       missing = "all the files of the run" if run.id is not None else "the run"
       fail(f"QA-Board doesn't have {missing} {name}: see above.")
     remove_copy(run.output_dir, uploads_cache())
+  # once, as the last run left it
+  storage_quota.warn(nearly_full)
 
 
 def echo_destination(plan: Any) -> None:

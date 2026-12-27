@@ -17,7 +17,7 @@ from .site_config import site_config, as_requests_verify
 # Outputs the model can read as they are, when the image servers can't convert them
 DIRECT_IMAGES = ('png', 'jpg', 'jpeg', 'webp', 'gif')
 IMAGES = (*DIRECT_IMAGES, 'bmp', 'tif', 'tiff', 'dng', 'raw', 'hex', 'exr', 'pgm', 'ppm', 'jp2')
-TEXTS = ('txt', 'log', 'json', 'jsonl', 'yaml', 'yml', 'csv', 'tsv', 'md', 'xml', 'ini', 'cfg', 'toml', 'py', 'sh', 'html', 'svg', 'out', 'err')
+TEXTS = ('txt', 'log', 'json', 'jsonl', 'yaml', 'yml', 'csv', 'tsv', 'md', 'xml', 'ini', 'cfg', 'toml', 'py', 'sh', 'html', 'svg', 'out', 'err', 'tum')
 # A relative change below this is no change: floating point noise
 EPSILON = 1e-9
 # Fewer tests than this, and a sign test can't reach p < 0.05: it says nothing

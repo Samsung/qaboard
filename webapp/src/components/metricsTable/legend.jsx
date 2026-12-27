@@ -58,7 +58,7 @@ export const DiffLegend = ({ metrics, label_ref }) => {
 };
 
 // The Metrics table with a column per result (metric_cells in src/comparison/sides.js)
-export const SidesLegend = ({ anchor_label }) => <LegendLine items={[
+export const SidesLegend = ({ baseline_label }) => <LegendLine items={[
   ['best', null, <><strong>Bold</strong>: each run's best value</>],
-  ['delta', null, <>Under values, their change vs {anchor_label}: <span className="better">green</span> is better, <span className="worse">red</span> worse (beyond the metric's tolerance, else 1%)</>],
+  ['delta', null, <>Under values, their change vs {baseline_label}: <span className="better">green</span> is better, <span className="worse">red</span> worse (beyond the metric's tolerance, else 1%)</>],
 ]}/>;

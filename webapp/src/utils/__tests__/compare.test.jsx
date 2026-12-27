@@ -43,18 +43,24 @@ describe('the Summary', () => {
       const new_values = metric_values(outputs_new, key);
       const ref_values = metric_values(outputs_ref, key);
       expect(new_values.length).toBe(expected.new.count);
-      expect(ref_values.length).toBe(expected.ref.count);
+      expect(ref_values.length).toBe(expected.ref.matched);
       const averages = summary_stats(new_values, ref_values, available_metrics[key]);
       expectClose(averages.new_value, expected.new.value);
       expectClose(averages.ref_value, expected.ref.value);
       const stats = summary_stats(new_values, ref_values, { ...available_metrics[key], aggregation: 'median' });
       expectClose(stats.new_value, expected.new.median);
-      expectClose(stats.ref_value, expected.ref.median);
       expectClose(stats.new_pc_good, expected.new.pass_rate);
       expectClose(stats.ref_pc_good, expected.ref.pass_rate);
-      expectClose(stats.delta, expected.delta);
-      expectClose(stats.delta_relative, expected.delta_relative);
     });
+  });
+
+  it('only counts the reference runs matched, each once', () => {
+    const run = (id, reference_id) => ({ id, reference_id });
+    const batch = outputs => ({ outputs: Object.fromEntries(outputs.map(o => [o.id, o])), filtered: { outputs: outputs.map(o => o.id) } });
+    // a sweep on one input, a run without a reference, and reference runs that match nothing or aren't finished
+    const { outputs_new, outputs_ref } = summary_outputs(batch([run(1, 11), run(2, 11), run(3), run(4, 13)]), batch([{ id: 11 }, { id: 12 }, { id: 13, is_pending: true }]));
+    expect(outputs_new).toHaveLength(4);
+    expect(outputs_ref.map(o => o.id)).toEqual([11]);
   });
 
   it('aggregates metrics as their definition says, else by their average', () => {

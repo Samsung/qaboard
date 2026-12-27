@@ -12,7 +12,7 @@
 // When several hints apply: the input's metadata first, then the configurations in order. The last wins, key by
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
-import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_surely_volume, is_volume } from "./fileTypes";
+import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_trajectory, is_groundtruth_name, is_surely_volume, is_volume } from "./fileTypes";
 import { suggest_views } from "./addedViews";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -87,7 +87,7 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 // - the media they logged at their steps (images, audio, tables, histograms...: qaboard/media.py), with a step slider
 // - what they used of their machine: memory, CPU, GPUs (qaboard/system_metrics.py). `qa run` writes it too: projects
 //   list it in their visualizations to see it, e.g. hidden by default
-// - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings
+// - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings, trajectories
 // - 3D volumes (run.log_volume(), qaboard/volumes.py), with the label map and the ground truth next to them drawn over: volume_views
 // - when qaboard.yaml lists no visualization: the images, videos, plots, fields of numbers and HTML pages they saved (`qa upload <folder>`,
 //   run.log_artifact()), see run_file_views
@@ -104,6 +104,12 @@ const RECOGNIZED_FILES = [
   { name: 'Flame graph', is: is_flame_graph, types: ['flame'] },
   { name: 'Transcript', is: is_transcript, types: ['transcript'] },
   { name: 'Recording', is: is_recording, types: ['recording'] },
+  // the viewer draws the ground truth with the trajectories next to it
+  { name: 'Trajectory', is: is_trajectory, types: ['6dof'], select: paths => {
+    const folder_of = path => path.slice(0, path.lastIndexOf('/') + 1);
+    const estimates = paths.filter(path => !is_groundtruth_name(path)), folders = new Set(estimates.map(folder_of));
+    return paths.filter(path => !is_groundtruth_name(path) || !folders.has(folder_of(path)));
+  } },
 ];
 // a run with a report per test class has hundreds: the rest is in the output files
 const MAX_RECOGNIZED_FILES = 4;
@@ -159,10 +165,10 @@ export const with_run_files = (views, manifest, output) => {
   if (manifest[SYSTEM_METRICS_FILE] && !views.some(view => view.path === SYSTEM_METRICS_FILE))
     added.push({ name: SYSTEM_METRICS_VIEW_NAME, path: SYSTEM_METRICS_FILE, type: 'series', automatic: true });
   const paths = Object.keys(manifest).sort();
-  for (const { name, is, types } of RECOGNIZED_FILES) {
+  for (const { name, is, types, select = found => found } of RECOGNIZED_FILES) {
     if (views.some(view => is(view.path) || types.some(type => view.type === type || view.type?.startsWith(`${type}/`))))
       continue;
-    const files = paths.filter(is).slice(0, MAX_RECOGNIZED_FILES);
+    const files = select(paths.filter(is)).slice(0, MAX_RECOGNIZED_FILES);
     files.forEach(path => added.push({ name: files.length > 1 ? `${name}: ${path}` : name, path, automatic: true }));
   }
   if (!views.some(view => is_volume(view.path) || view.type === 'volume' || view.type?.startsWith('volume/'))) {

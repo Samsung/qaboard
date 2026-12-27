@@ -41,7 +41,7 @@ export const parse_person = input => {
   const text = (input ?? '').trim().replace(/"/g, '');
   const name = text.replace(/^(author|committer|by):\s*/i, '').trim();
   const is_explicit = name !== text;
-  if (name.length < 2 || name.includes('/')) return null;
+  if (name.length < 2 || name.includes('/') || /^commit\s+[0-9a-f]{4,40}$/i.test(name)) return null;
   if (!is_explicit && /^[0-9a-f]*\d[0-9a-f]*$/i.test(name)) return null;
   return { name, is_explicit };
 };
@@ -68,29 +68,59 @@ const no_runs = { valid: 0, failed: 0, missed: 0, pending: 0 };
 export const batch_counts = batch => add_counts(no_runs, batch ?? {});
 export const commit_counts = commit => Object.values(commit?.batches ?? {}).reduce(add_counts, no_runs);
 
+const decode = text => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
 /**
  * What users typed or pasted in the commit picker:
  * - a commit id (or its start): {sha}
  * - a link to a commit page, e.g. http://qa/group/repo/commit/7e3b91c?reference=...: {sha, project}
- * - else a branch name (origin/ dropped): {branch}
+ * - a link to a commit or a branch in GitLab, or a branch's in GitHub: {sha} or {branch}, in the row's project: a git
+ *   repository can have several
+ * - "commit 7e3b91c...", as git log says it: {sha}
+ * - else a branch name (origin/ or refs/heads/ dropped): {branch}
  * - nothing: null
  */
 export const parse_go = input => {
   const text = (input ?? '').trim();
   if (!text) return null;
+  const git_link = text.match(/^https?:\/\/[^/\s]+\/[^\s?#]+?\/-\/(commit|tree)\/([^\s?#]+)/i) ?? text.match(/^https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(tree)\/([^\s?#]+)/i);
+  if (git_link) return git_link[1].toLowerCase() === 'commit' ? parse_go(git_link[2].split('/')[0]) : { branch: decode(git_link[2]) };
   const link = text.match(/^(?:https?:\/\/[^/\s]+)?\/(.+?)\/commit\/([0-9a-f]{4,40})(?:[/?#]|$)/i);
   if (link) {
-    let project = link[1];
-    try {
-      project = decodeURIComponent(project);
-    } catch {
-      // as is
-    }
-    return { sha: link[2].toLowerCase(), project };
+    return { sha: link[2].toLowerCase(), project: decode(link[1]) };
   }
-  if (/^[0-9a-f]{4,40}$/i.test(text)) return { sha: text.toLowerCase() };
+  const id = text.match(/^(?:commit\s+)?([0-9a-f]{4,40})$/i);
+  if (id) return { sha: id[1].toLowerCase() };
   if (/\s/.test(text)) return null;
-  return { branch: text.replace(/^origin\//, '') };
+  return { branch: text.replace(/^(refs\/heads\/|(refs\/remotes\/)?origin\/)/, '') };
+};
+
+/**
+ * The branches whose commits a row can list, without duplicates: its own first, those of the page's other rows in the
+ * same project, then the project's reference branch: [{name, of: the row it's the branch of, unless it's this one's}]
+ */
+export const branches_of = row => {
+  const candidates = [
+    { name: row.branch },
+    ...(row.rows ?? []).filter(other => other.key !== row.key && other.project === row.project).map(other => ({ name: other.branch, of: other })),
+    ...(row.project === row.page_project ? [{ name: row.reference_branch }] : []),
+  ].filter(({ name }) => !!name);
+  return candidates.filter(({ name }, index) => candidates.findIndex(other => other.name === name) === index);
+};
+
+/**
+ * What a search found, by source ({commits: [groups], batches, milestones}), in one list: the open tab's first.
+ * An id or a link says which commit it wants: commits first.
+ */
+export const picker_groups = (found, tab, { is_id = false } = {}) => {
+  const first = is_id ? 'commits' : tab;
+  return [first, ...['commits', 'milestones', 'batches'].filter(source => source !== first)].flatMap(source => found[source] ?? []);
 };
 
 // The next option, for ↑ ↓ Home End PageUp PageDown, from `index` among `count`

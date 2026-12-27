@@ -430,7 +430,7 @@ class Deployment:
             # nginx's reload is asynchronous: its old workers can still send requests they accepted to the old replicas
             time.sleep(DRAIN_SECONDS)
             # uwsgi's graceful shutdown only finishes the requests its workers accepted: those still queued are reset (502),
-            # and they can wait there for seconds, e.g. while all of a replica's workers restart at once (max-requests)
+            # and they can wait there for seconds, e.g. while a replica's workers restart (max-worker-lifetime)
             deadline = time.time() + DRAIN_TIMEOUT
             while switched and any(self.busy(c) for c in old):
                 if time.time() > deadline:

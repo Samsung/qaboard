@@ -6,7 +6,7 @@
 // the paths visualizations use (`frame_:frame.png`, `:folder/output.jpg`), and rank them by how many runs have them.
 import { matchPath } from "../router";
 import { config_visualizations } from "./controls";
-import { is_audio, is_benchmarks, is_csv, is_field, is_flame_graph, is_test_report, is_recording, is_touchstone, is_transcript, is_surely_volume } from "./fileTypes";
+import { is_audio, is_benchmarks, is_csv, is_field, is_flame_graph, is_test_report, is_recording, is_touchstone, is_trajectory, is_transcript, is_surely_volume } from "./fileTypes";
 
 // what the viewers show well, by how much people want them: images first
 // (not .exr: the image viewer doesn't open it by its name, and Cantaloupe, our image server, doesn't read it)
@@ -18,6 +18,7 @@ const KINDS = [
   { kind: 'audio', is: is_audio },
   { kind: 'point cloud', is: path => /\.(pcd|ply|las)$/i.test(path) },
   { kind: 'recording', is: is_recording },
+  { kind: 'trajectory', is: is_trajectory },
   { kind: 'volume', is: is_surely_volume },
   { kind: 'field', is: is_field },
   { kind: 'table', is: path => is_csv(path) || is_touchstone(path) },

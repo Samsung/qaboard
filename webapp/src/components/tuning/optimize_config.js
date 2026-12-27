@@ -192,7 +192,8 @@ export const suggest_log = p => p.kind !== 'Categorical' && !p.log && is_num(p.l
 // qaboard/gate.py's smaller_is_better
 export const metric_direction = (metric, metrics) => {
   const definition = metrics?.available_metrics?.[metric];
-  if (definition === undefined) return 'undeclared';
+  // a guess from its name isn't enough to spend hours on: `qa optimize` asks too
+  if (definition === undefined || definition?.direction_guessed) return 'undeclared';
   if (!('smaller_is_better' in (definition ?? {}))) return 'lower';
   if (definition.smaller_is_better === null) return 'none';
   return definition.smaller_is_better === false || String(definition.smaller_is_better).toLowerCase() === 'false' ? 'higher' : 'lower';

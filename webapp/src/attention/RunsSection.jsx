@@ -29,8 +29,10 @@ const Hint = ({ section, attention, available_metrics, reference }) => {
   </span>;
 };
 
+// versus: "new vs main", when the page shows other results too
+const of_change = new Set(['regressed', 'improved', 'changed', 'small', 'same']);
 // position: where people are among its runs, and buttons to go through them (SectionPosition), when it's unfolded
-export const RunsSection = ({ section, folded, onFold, attention, available_metrics, reference, position, children }) => (
+export const RunsSection = ({ section, folded, onFold, attention, available_metrics, reference, versus, position, children }) => (
   <section
     className="qa-kind qa-runs-section"
     data-kind={section.kind ?? undefined}
@@ -44,7 +46,7 @@ export const RunsSection = ({ section, folded, onFold, attention, available_metr
         {section.kind && <KindDot/>}
         <span className="qa-runs-section-label">{section.label}</span>
         <span className="qa-runs-section-count">{section.ids.length}</span>
-        <span className="qa-runs-section-hint"><Hint {...{ section, attention, available_metrics, reference }}/></span>
+        <span className="qa-runs-section-hint">{!!versus && section.kind && of_change.has(section.kind) && `${versus} · `}<Hint {...{ section, attention, available_metrics, reference }}/></span>
       </button>
       {!folded && position}
     </Heading>

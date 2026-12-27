@@ -125,7 +125,8 @@ def run(context):
 - `qa/main.py`'s folder is on the import path: keep helpers next to it, import the project's own code.
 - Return a flat dict of numbers. Wrap them in `Metric(...)` where they're returned (the default), or call
   `define_metric("psnr", ...)` once at module level for a metric returned from many places: the web app then knows the
-  unit, the target and which way is better, and the gate can use them. Only the metrics a run returns get definitions:
+  unit, the target and which way is better, and the gate can use them. Without it, QA-Board guesses the direction of a few
+  names only (`rmse`, `psnr`...) and says it's a guess: declare them. Only the metrics a run returns get definitions:
   `define_metric` for a metric the run doesn't return does nothing. Don't write `metrics_definitions.json` from
   Python: `qa` writes it at the end of the run. Strings become tags; `"params": {...}` adds configuration tags (e.g.
   the model evaluated), `"badges": [...]` links (model card, training run).

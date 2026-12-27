@@ -1,6 +1,7 @@
 // In the commit bars: a star to save the results shown (commit, batch, filter) as a milestone,
-// filled when they are one, with the milestone's name next to it if the bar calls them something else.
-// Phones have no room for the star: the bars' Change menu starts with the same action (CommitMilestoneMenuItem).
+// filled when they are one: its tooltip has the milestone's name, also when people call the row something else. Several: they're
+// named next to it.
+// Phones have no room for the star: the bars' ⋯ menu starts with the same action (CommitMilestoneMenuItem).
 import { Button, Classes, Colors, Icon, MenuItem, Position, Tag, Tooltip } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
@@ -36,9 +37,10 @@ const useCommitMilestone = ({ project, project_shown, commit, batch, filter, run
 const milestone_icon = milestone => <Icon icon={milestone ? (milestone.shared ? 'crown' : 'star') : 'star-empty'} color={milestone ? Colors.GOLD4 : undefined}/>;
 
 // The star's action as a menu item. Same props as the star
-export const CommitMilestoneMenuItem = props => {
+export const CommitMilestoneMenuItem = ({ className, ...props }) => {
   const { milestone, disabled, open } = useCommitMilestone(props);
   return <MenuItem
+    className={className}
     icon={milestone_icon(milestone)}
     text={milestone ? `Milestone: ${milestone_name(milestone)}` : 'Save as a milestone…'}
     label={milestone ? (milestone.can_edit ? 'edit' : 'details') : undefined}
@@ -48,8 +50,7 @@ export const CommitMilestoneMenuItem = props => {
 };
 
 // new_side: in a reference's row, what the new results' row shows ({project, commit, batch, filter}), to link to the comparison
-// name_shown: what the bar calls the results
-export const CommitMilestoneButton = ({ new_side, name_shown, ...props }) => {
+export const CommitMilestoneButton = ({ new_side, ...props }) => {
   const { filter } = props;
   const { index, exact, others, milestone, disabled, open } = useCommitMilestone(props);
   const new_milestone = new_side?.commit ? milestones_of(index, { ...new_side, batch: new_side.batch ?? 'default', filter: new_side.filter ?? '' })[0] : undefined;
@@ -72,7 +73,7 @@ export const CommitMilestoneButton = ({ new_side, name_shown, ...props }) => {
         {milestone_icon(milestone)}
       </Button>
     </Tooltip>
-    {!!milestone && (name_shown !== milestone_name(milestone) || exact.length > 1) && <Tag
+    {!!milestone && exact.length > 1 && <Tag
       minimal
       interactive
       onClick={open}

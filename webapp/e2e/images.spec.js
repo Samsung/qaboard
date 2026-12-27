@@ -38,7 +38,8 @@ const runOutputs = (hexsha, batch_id, metadata, runs) => Object.fromEntries(runs
 // the commit of a run's folder (hexsha-run)
 const hexshaOf = folder => folder.split('-')[0];
 const commit = (hexsha, batch_id, message, metadata, qatools_config, runs = [null]) => ({
-  id: hexsha, hexsha, project_id: project, branch: 'master', committer_name: 'Alice', message,
+  // without a branch: the reference is called by its id, "ref"
+  id: hexsha, hexsha, project_id: project, branch: '', committer_name: 'Alice', message,
   authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
   latest_output_datetime: '2026-09-01T10:00:00Z', parents: [], deleted: false,
   data: { qatools_config },
@@ -723,11 +724,15 @@ test('finds where the images differ in all the runs, and ranks them', async ({ p
   expect(diff_requests).toHaveLength(requests);
 });
 
-test('logged out: says to sign in for the images\' own values and to find where they differ', async ({ page }) => {
+test('logged out: says to sign in to those who ask for the images\' own values or for where they differ', async ({ page }) => {
   const { pixel_requests, diff_requests } = await setup(page, { runs: ['A', 'B'], differences: { A: 0.3 }, signed_in: false });
   const first = page.locator('.output-card[data-output-id="100"]');
   await expect(loadedLabel(first, 'new')).toBeVisible();
-  await expect(first.locator('.qiv-readout')).toContainText("Sign in (in the sidebar) to read the images' own values");
+  // nothing until they ask
+  await expect(first).not.toContainText('Sign in');
+  await first.getByRole('button', { name: 'Pixel values' }).click();
+  await expect(page.locator('.qiv-values-panel')).toContainText("Sign in (in the sidebar) to read the images' own values");
+  await page.keyboard.press('Escape');
   await first.getByRole('button', { name: 'Regions of interest' }).click();
   // no search over all the runs
   await expect(page.getByRole('menuitem', { name: /in all 2 runs/ })).toHaveCount(0);

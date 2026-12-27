@@ -127,9 +127,15 @@ def names(metrics: List[MetricFacts], most: int = 2) -> str:
   return ' and '.join(shown)
 
 
+# improvements named in the text
+MAX_GAINS = 2
+
+
 def gains_text(facts: Facts, gains: List[MetricFacts]) -> str:
-  """PSNR (+3.6 dB) and Noise (-33%) improved"""
-  return ' and '.join(f"{m.label} ({m.change if m.summary == 'better' else f'up to {m.best_change}'})" for m in gains) + " improved"
+  """PSNR (+3.6 dB) and Noise (-33%) improved, or "PSNR (+3.6 dB), Noise (-33%) and 1 more improved": the details have the others"""
+  shown = [f"{m.label} ({m.change if m.summary == 'better' else f'up to {m.best_change}'})" for m in gains[:MAX_GAINS]]
+  more = len(gains) - len(shown)
+  return (f"{', '.join(shown)} and {more} more" if more else ' and '.join(shown)) + " improved"
 
 
 def capitalized(sentence: str) -> str:
@@ -240,7 +246,7 @@ def view_of(facts: Facts) -> View:
   worse = [m for m in moved if m not in noisy and m not in balanced]
   tests = tests_text(facts)
   # deleting the tests that fail isn't an improvement
-  gains = [m for m in improvements(facts) if m not in worse and not (tests and m.key == 'failed')][:2]
+  gains = [m for m in improvements(facts) if m not in worse and not (tests and m.key == 'failed')]
   bad: List[str] = []
   start = None
   both_ways = False
@@ -267,7 +273,7 @@ def view_of(facts: Facts) -> View:
     bad.append(f"{misses_text(facts)}.")
     start = next((r.alias for r in facts.first if r.new and r.alias != crashed), None)
 
-  exception = next((m for m in balanced if m.main and m.worst_size >= LARGE_CHANGE and m in gains), None)
+  exception = next((m for m in balanced if m.main and m.worst_size >= LARGE_CHANGE and m in gains[:MAX_GAINS]), None)
 
   sentences = bad[:2]
   if gains and len(bad) < 2:

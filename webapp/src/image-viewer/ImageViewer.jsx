@@ -57,9 +57,9 @@ const ANALYSIS_ICONS = Object.fromEntries(ANALYSES.map(a => [a.value, a.icon]));
 // What the modes do with more than two images
 const N_WAY_TITLES = {
   'side-by-side': 'Every image in its tile (1)',
-  wipe: 'Wipe: the anchor against each image, drag a divider (2)',
+  wipe: 'Wipe: the baseline against each image, drag a divider (2)',
   single: 'Single: one image at a time, in place. t or a click on the image shows the next, Shift+t the previous, Shift+1 to 9 the image of that number (3)',
-  difference: 'Difference: the anchor, and its difference with each image (4)',
+  difference: 'Difference: the baseline, and its difference with each image (4)',
 };
 const N_WAY_MODES = MODES.map(m => ({ ...m, label: m.value === 'side-by-side' ? 'Grid' : m.label, title: N_WAY_TITLES[m.value] }));
 // Without `analysis`, the view of the analysis panel users picked last, for the next viewers of the page
@@ -884,8 +884,8 @@ export const ImageViewer = ({
     {shown(name) && regionOutlines(name)}
     <Crosshair controller={controller} pane={name} />
     {show_analysis && <GuideLine controller={controller} guide={guide} />}
-    {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title={`The anchor: the other images are compared with it. Click another image's name to make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.${sizeTitle('a')}`}>
-      <Icon icon="anchor" size={12} className="qiv-label-icon" /><ImageName image={images.a} name={names.a} files={files} />{resolution('a')}
+    {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title={`The baseline: the other images are compared with it. Click another image's name to make it the baseline. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.${sizeTitle('a')}`}>
+      <Icon icon="alignment-bottom" size={12} className="qiv-label-icon" /><ImageName image={images.a} name={names.a} files={files} />{resolution('a')}
     </span> : apart && !names_above && label(name, 'left')}
     {pane_error(name)}
   </div>;
@@ -1119,7 +1119,6 @@ export const ImageViewer = ({
       onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
       distances={distances}
       onPair={(i, j) => setPair([imageKey(list[i]), imageKey(list[j])])}
-      unavailable={getPixels ? null : imageValuesUnavailable}
     />}
     {numeric && numeric.renderHeader?.({ controller, tiles, images, sizes, names, order: [first, second], comparing, mode, neutral: hidden, active: visible })}
     {!numeric && !n_way && show_details && <Readout
@@ -1137,7 +1136,6 @@ export const ImageViewer = ({
       hint={touch_first ? `${single ? 'Tap to show the other image' : 'Tap a pixel for its values'} · pinch to zoom · ${cooperative ? 'two fingers to move' : 'drag to move'}` : undefined}
       sizes={{ a: size_a, b: size_b }}
       labeled={!single && comparing}
-      unavailable={getPixels ? null : imageValuesUnavailable}
     />}
     {names_above && <div className="qiv-names" style={{ width: stage_width }}>
       {[first, second].map(name => label(name, 'left', { left: paneStyle(name).left, maxWidth: pane_width }))}
@@ -1229,7 +1227,7 @@ export const ImageViewer = ({
           disabled={!hasSource(entry)}
           onClick={() => setShown(index)}
           onPointerDown={event => event.stopPropagation()}
-        >{index === anchor_index && <Icon icon="anchor" size={12} className="qiv-label-icon" />}{index + 1} <ImageName image={entry} name={tileName(entry, index)} files={files} /></button>)}
+        >{index === anchor_index && <Icon icon="alignment-bottom" size={12} className="qiv-label-icon" />}{index + 1} <ImageName image={entry} name={tileName(entry, index)} files={files} /></button>)}
       </div>}
       {compact && !fullscreen && <div className="qiv-chrome">
         {onCompactChange && <button

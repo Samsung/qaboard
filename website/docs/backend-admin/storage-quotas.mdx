@@ -101,7 +101,7 @@ them through their API, and a bill also depends on storage classes, discounts, r
 | Setting | Environment variable | Default | |
 |---|---|---|---|
 | `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `report` | `report`: show who is over, refuse nothing. `enforce`: refuse files over a limit |
-| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, and emailed about |
+| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, also by `qa` after it sends files, and emailed about |
 | `storage.quota_emails` | `QABOARD_STORAGE_QUOTA_EMAILS` | `true` | [Emails](#emails) when a quota is nearly full, then full |
 | `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | For cost estimates |
 | `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | Shown next to cost estimates |

@@ -57,7 +57,7 @@ class TestNginxSnippets(unittest.TestCase):
   def test_the_charts_pages_have_the_app_headers(self):
     """The chart's configuration has a copy of snippets/qaboard-app-headers.conf for the web app's pages"""
     headers = re.findall(r'^add_header .*;$', (SNIPPETS / "qaboard-app-headers.conf").read_text(), re.M)
-    self.assertEqual(len(headers), 4)
+    self.assertEqual(len(headers), 5)
     text = (SNIPPETS.parent.parent.parent / "charts" / "qaboard" / "files" / "qaboard.conf").read_text()
     block = text[text.index("location / {"):text.index("\n  }", text.index("location / {"))]
     for header in headers:

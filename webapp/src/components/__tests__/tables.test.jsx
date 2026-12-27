@@ -2,7 +2,7 @@
  * Tests for the tables and summaries of metrics.
  * Run with: cd webapp && npm test -- tables
  */
-import { screen, fireEvent, within } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within } from '@testing-library/react';
 import { Classes, Colors } from '@blueprintjs/core';
 
 import { TableCompare, TableKpi } from '../tables';
@@ -262,6 +262,51 @@ describe('TableKpi with several references shown', () => {
     expect(cells(row_1).map(td => td.textContent)).toEqual(['32.6', '31.4']);
     expect(row_1.querySelector('.side-cell')).toBeNull();
   });
+
+  describe('in the Summary', () => {
+    const kpi_summary = { available_metrics: kpi_metrics, summary_metrics: ['psnr', 'runtime'] };
+    const summary = (sides_, props) => renderWithProviders(<MetricsSummary {...batches()} metrics={kpi_summary} sides={sides_} {...props}/>, { siteConfig: {} });
+    const row_of = name => screen.getByRole('rowheader', { name: new RegExp(name) }).closest('tr');
+
+    it('has a row per result and a column per metric, with changes vs the baseline and the best in bold', () => {
+      summary(sides());
+      expect(screen.getAllByRole('rowheader').map(th => th.textContent)).toEqual(['new', 'develop', 'v2.3']);
+      expect(row_of('develop')).toHaveClass('is-base');
+      const [runs, psnr, runtime] = cells(row_of('new'));
+      expect(runs).toHaveTextContent(/^2$/);
+      expect(psnr).toHaveClass('is-best');
+      expect(psnr.querySelector('.value')).toHaveTextContent('29.3');
+      // its runs aren't all better: 26 vs 27
+      expect(psnr).toHaveTextContent('1 run worse');
+      expect(runtime.querySelector('.delta')).toHaveClass('worse');
+    });
+
+    it("says that a result misses runs, and doesn't call it better or the best", () => {
+      summary(sides());
+      const [runs, psnr, runtime] = cells(row_of('v2.3'));
+      expect(runs).toHaveTextContent('1of 2');
+      expect(psnr.querySelector('.delta')).toHaveClass('changed');
+      // the lowest, over the only run it has
+      expect(runtime).not.toHaveClass('is-best');
+    });
+
+    it('waits for the runs of a result, and says when it has none', () => {
+      const [on_new, develop, third] = sides();
+      summary([on_new, develop, { ...third, loading: true, find: () => ({ output: undefined, mismatch: null }) }, { ...third, key: 'reference-3', label: 'v2.2', find: () => ({ output: undefined, mismatch: null }) }]);
+      expect(row_of('v2.3')).toHaveTextContent('Loading the runs');
+      expect(row_of('v2.2')).toHaveTextContent('No finished run matches those of new');
+      cleanup();
+      // nor does it say that nothing matches in what we could not load
+      summary([on_new, { ...develop, loading: true }, { ...third, error: true, find: () => ({ output: undefined, mismatch: null }) }], { ref_batch: undefined });
+      expect(row_of('develop')).toHaveTextContent('Loading the runs');
+      expect(row_of('v2.3')).toHaveTextContent('Could not load its runs');
+    });
+
+    it('names the metrics not shown that got worse, and where', () => {
+      summary(sides(), { metrics: { ...kpi_summary, summary_metrics: ['psnr'] } });
+      expect(screen.getByText(/Not shown, but changed/)).toHaveTextContent('1 of 2 runs worse in new');
+    });
+  });
 });
 
 describe('MetricsSummary', () => {
@@ -292,6 +337,27 @@ describe('MetricsSummary', () => {
     expect(header.querySelector('[aria-hidden]')).toHaveStyle({ background: 'var(--qa-side-2)' });
     // the averages, then how new changed, next to its value
     expect([...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual(['1.5', '-25%', '2']);
+  });
+
+  it("says which of the reference's runs it leaves out, and can count them", () => {
+    const metrics = { available_metrics, summary_metrics: ['loss'] };
+    const with_extra = { outputs: { ...ref_a.outputs, r2: output('r2', { loss: 6 }, { test_input_path: 'z.jpg' }) }, filtered: { outputs: ['r1', 'r2'] } };
+    const reference_average = () => screen.getAllByRole('row')[1].querySelectorAll('td')[2].textContent;
+    const onCountsAll = vi.fn();
+    const summary = props => renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={with_extra} onCountsAll={onCountsAll} {...props}/>);
+    const { unmount } = summary();
+    expect(reference_average()).toBe('2');
+    expect(screen.getByText('Leaves out 1 run of reference without a match in new.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'All runs' }));
+    expect(onCountsAll).toHaveBeenCalledWith(true);
+    unmount();
+    const { unmount: unmount_all } = summary({ counts_all: true });
+    expect(reference_average()).toBe('4');
+    expect(screen.getByText(/^Includes 1 run of reference/)).toBeInTheDocument();
+    unmount_all();
+    // nothing to choose when all of them are matched
+    summary({ ref_batch: ref_a });
+    expect(screen.queryByRole('radio', { name: 'All runs' })).toBeNull();
   });
 
   it("shows the first metrics, then those that changed the most, when projects don't choose", () => {

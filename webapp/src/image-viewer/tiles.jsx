@@ -143,7 +143,7 @@ export const Tile = ({
     {shown && regions?.length > 0 && <RegionOutlines controller={controller} pane="a" regions={regions} active={activeRegion} size={anchorSize} paneSize={own_size} onSelect={onSelectRegion} />}
     <Crosshair controller={controller} pane="a" />
     {mode === 'wipe' && compared && <>
-      <span className={`qiv-label ${anchorFirst ? 'qiv-label-left' : 'qiv-label-right'} qiv-label-quiet`} title={`${anchorFirst ? 'Left' : 'Right'} of the divider: ${anchorName}, the anchor`}><Icon icon="anchor" size={12} className="qiv-label-icon" />{anchorName}</span>
+      <span className={`qiv-label ${anchorFirst ? 'qiv-label-left' : 'qiv-label-right'} qiv-label-quiet`} title={`${anchorFirst ? 'Left' : 'Right'} of the divider: ${anchorName}, the baseline`}><Icon icon="alignment-bottom" size={12} className="qiv-label-icon" />{anchorName}</span>
       <div
         className="qiv-wipe"
         style={{ left: wipe * width }}
@@ -180,7 +180,7 @@ export const Tile = ({
       type="button"
       className={`qiv-label ${mode === 'wipe' && compared && anchorFirst ? 'qiv-label-right' : 'qiv-label-left'} ${onAnchor ? '' : 'qiv-label-fixed'}`}
       style={{ background: `color-mix(in srgb, ${color} 93%, #000)`, color: textColor }}
-      title={available && onAnchor ? `Compare the other images with ${name}: make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back).${own_size ? ` ${formatSize(own_size)}.` : ''}` : undefined}
+      title={available && onAnchor ? `Compare the other images with ${name}: make it the baseline. To flip through the images one at a time, in place: t (Shift+t: back).${own_size ? ` ${formatSize(own_size)}.` : ''}` : undefined}
       disabled={!available}
       onClick={onAnchor}
       onPointerDown={event => event.stopPropagation()}

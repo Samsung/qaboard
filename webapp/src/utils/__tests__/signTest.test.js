@@ -2,7 +2,7 @@
  * Whether tests moved one way more than coin tosses would.
  * Run with: cd webapp && npx vitest run src/utils/__tests__/signTest.test.js
  */
-import { sign_test, could_be_chance } from '../signTest';
+import { sign_test, could_be_chance, min_sign_test } from '../signTest';
 
 describe('sign_test', () => {
   it('is the exact two-sided test, like qaboard/evidence_base.py', () => {
@@ -19,11 +19,18 @@ describe('sign_test', () => {
 
   it('says what could be chance', () => {
     expect(could_be_chance(4, 3)).toBe(true);
-    expect(could_be_chance(5, 0)).toBe(true);
+    expect(could_be_chance(5, 1)).toBe(true);
     expect(could_be_chance(6, 0)).toBe(false);
     expect(could_be_chance(1, 9)).toBe(false);
-    // nothing moved, e.g. deterministic results, or a single test did
-    expect(could_be_chance(0, 0)).toBe(false);
-    expect(could_be_chance(1, 0)).toBe(false);
+  });
+
+  it("says nothing when there are too few tests to ever say anything else", () => {
+    // nothing moved, e.g. deterministic results, or few tests did
+    for (const [better, worse] of [[0, 0], [1, 0], [0, 1], [1, 2], [0, 5]]) {
+      expect(could_be_chance(better, worse)).toBe(false);
+    }
+    // the first number of tests that can: MIN_SIGN_TEST in qaboard/evidence_base.py
+    expect(sign_test(0, min_sign_test - 1)).toBeGreaterThan(0.05);
+    expect(sign_test(0, min_sign_test)).toBeLessThan(0.05);
   });
 });

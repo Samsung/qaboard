@@ -1,6 +1,7 @@
 """
 What `look_at_output` (qaboard/evidence.py) says of outputs that the web app's viewers read by their format rather
-than as images or text: benchmarks, profiles (flame graphs), series, test reports (JUnit XML, go test -json, TRX, CTRF, TAP), Plotly figures, logged media.
+than as images or text: benchmarks, profiles (flame graphs), series, test reports (JUnit XML, go test -json, TRX, CTRF, TAP), Plotly figures, logged media,
+trajectories.
 Each answer compares a run's file with the reference run's, compactly: the counts, then what moved most.
 
 Types are recognized the way the web app picks a viewer (webapp/src/viewers/OutputViewer.jsx): images by their
@@ -10,7 +11,7 @@ as the web app's (tests/fixtures/file-types.json). Nothing here knows what a met
 are about comes from the files and from qaboard.yaml.
 
 Files are read with the parsers the web app's formats share (qaboard/benchmarks.py, flamegraphs.py, series.py,
-junit.py, media.py): never another reading of their format. Plotly figures are Plotly's own JSON.
+junit.py, media.py, trajectories.py): never another reading of their format. Plotly figures are Plotly's own JSON.
 
 The answers' `data` is one view for all types, "table" (the app renders it: webapp/src/mcp-app/outputs.jsx): a title, summary lines,
 `columns` and `rows` ({cells, verdict}), and `charts`, curves of [x, y] points, new and reference.
@@ -35,7 +36,8 @@ from .junit import FAILING
 from .test_reports import is_test_report, parse_test_report
 from .media import INDEX as MEDIA_INDEX, parse_media_index
 from .series import is_series, parse_series
-from .evidence_base import (Answer, Api, EvidenceError, TooLarge, IMAGES, TEXTS, MAX_ITEMS, code, consistency, extension, format_bytes,
+from .trajectories import Trajectory, at_times, from_start, is_trajectory, parse_trajectory
+from .evidence_base import (Answer, Api, EvidenceError, TooLarge, EPSILON, IMAGES, TEXTS, MAX_ITEMS, code, consistency, extension, format_bytes,
                             format_change, format_number, one_line, verdict, run_ref)
 from .http_client import ResultsError
 
@@ -78,7 +80,7 @@ def declared_kind(declared: str) -> str:
     return 'flame'
   if declared == 'benchmarks' or declared.startswith('benchmarks/'):
     return 'benchmarks'
-  kinds = {'plotly/json': 'plotly', 'junit/xml': 'junit', 'series': 'series', 'media': 'media',
+  kinds = {'plotly/json': 'plotly', 'junit/xml': 'junit', 'series': 'series', 'media': 'media', '6dof/txt': 'trajectory',
            'text': 'text', 'text/plain': 'text', 'text/html': 'text', 'csv': 'text', 'text/csv': 'text', 'plotly/html': 'text'}
   # audio, video, point clouds, bit-accuracy...: viewers of the web app, nothing a model reads here
   return kinds.get(declared, 'other')
@@ -115,6 +117,7 @@ NAMED_LIKE: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
   ('junit', is_test_report),
   ('benchmarks', is_benchmarks),
   ('series', is_series),
+  ('trajectory', is_trajectory),
   # the "Logged media" of runs (webapp/src/viewers/runView.js)
   ('media', lambda path: path == MEDIA_INDEX),
 )
@@ -684,6 +687,61 @@ def compare_media(new: List[Dict[str, Any]], ref: Optional[List[Dict[str, Any]]]
   return Table('logged media', summary, columns, rows, footer)
 
 
+# ---------------------------------------------------------------------------- trajectories
+
+def parse_trajectory_file(content: bytes, context: Context) -> Trajectory:
+  trajectory = parse_trajectory(content.decode('utf-8', errors='replace'))
+  if not trajectory.t or not trajectory.values:
+    raise ValueError('it has no poses')
+  return trajectory
+
+
+def describe_trajectory(trajectory: Trajectory) -> str:
+  count = f"{len(trajectory.t)} poses"
+  if trajectory.kind != 'kitti':
+    count += f" over {format_number(trajectory.t[-1] - trajectory.t[0], ' s')}"
+  if all(axis in trajectory.values for axis in 'xyz'):
+    points = [point for point in zip(*(trajectory.values[axis] for axis in 'xyz')) if all(map(math.isfinite, point))]
+    count += f", a path of {format_number(sum(math.dist(a, b) for a, b in zip(points, points[1:])))}"
+  return count
+
+
+def compare_trajectories(new: Trajectory, ref: Optional[Trajectory], context: Context) -> Table:
+  """Each axis, and the distance between the two at the same times: as they are in the files, like the web app draws them"""
+  ref = from_start(ref, new) if ref else None
+  new = from_start(new, new)
+  axes = [axis for axis in ('x', 'y', 'z') if axis in new.values]
+  axes += [axis for axis in new.values if axis not in axes]
+  points = lambda trajectory, axis: [[t, v] for t, v in zip(trajectory.t, trajectory.values.get(axis, [])) if is_number(t) and is_number(v)]  # noqa: E731
+  charts = [{'name': axis, 'new': points(new, axis), 'reference': points(ref, axis) if ref else []} for axis in axes[:MAX_CHARTS]]
+  footer = ["As in the files, in their units: nothing is aligned, and a ground truth isn't read here."]
+  if ref is None:
+    rows = [Row([axis, *map(format_number, (values[0], values[-1], min(values), max(values)))])
+            for axis in axes if (values := [v for _, v in points(new, axis)])]
+    return Table('trajectory', [f"{describe_trajectory(new)}."], ['axis', 'start', 'end', 'lowest', 'highest'], rows, footer, charts)
+  at = 'pose' if new.kind == 'kitti' else 'time'
+  aligned = {axis: at_times(ref.t, ref.values[axis], new.t) for axis in axes if axis in ref.values}
+  rows = []
+  for axis, others in aligned.items():
+    gaps = [(abs(value - other), t) for t, value, other in zip(new.t, new.values[axis], others) if other is not None and is_number(value) and is_number(other)]
+    gap, when = max(gaps) if gaps else (None, None)
+    rows.append(Row([axis, format_number(ref.values[axis][-1]), format_number(new.values[axis][-1]), format_number(gap), format_number(when) if gap else '-'],
+                    None if gap is None else 'same' if gap <= EPSILON else 'changed'))
+  summary = [f"{describe_trajectory(new)}. The reference: {describe_trajectory(ref)}."]
+  if all(axis in aligned for axis in 'xyz'):
+    positions, others = zip(*(new.values[axis] for axis in 'xyz')), zip(*(aligned[axis] for axis in 'xyz'))
+    distances = [(math.dist(position, other), t) for t, position, other in zip(new.t, positions, others) if all(map(is_number, (*position, *other)))]
+    furthest, when = max(distances, default=(None, None))
+    if furthest == 0:
+      summary.append(f"The same positions as the reference's, at the same {at}.")
+    elif furthest is not None:
+      summary.append(f"Distance to the reference at the same {at}: {format_number(sum(d for d, _ in distances) / len(distances))} on average, "
+                     f"at most {format_number(furthest)} at {f'pose {when:g}' if at == 'pose' else format_number(when, ' s')}.")
+    else:
+      summary.append('The two have no time in common.')
+  return Table('trajectory', summary, ['axis', 'end (ref)', 'end (new)', 'largest gap', f"at {at}"], rows, footer, charts)
+
+
 FORMATS: Dict[str, Format] = {
   'benchmarks': Format('benchmarks', parse_benchmark_file, compare_benchmarks),
   'flame': Format('flame graph', parse_profile, compare_profiles),
@@ -691,4 +749,5 @@ FORMATS: Dict[str, Format] = {
   'junit': Format('test report', parse_report, compare_reports),
   'plotly': Format('Plotly figure', parse_figure, compare_figures),
   'media': Format('logged media', parse_media, compare_media),
+  'trajectory': Format('trajectory', parse_trajectory_file, compare_trajectories),
 }

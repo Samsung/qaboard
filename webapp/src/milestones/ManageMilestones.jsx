@@ -26,6 +26,7 @@ import {
 
 import { history } from "../router";
 import { updateSelected, useSelected } from "../selection";
+import { usePrefsStore } from "../stores/prefs";
 import { Link } from "../router";
 import { useUser, useComparison } from "../hooks";
 import { match_query, pretty_label } from "../utils";
@@ -278,7 +279,9 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
   const stack = m => {
     onClose();
     prefetch_milestone(queryClient, m);
-    updateSelected(stack_milestone_changes(m, selected));
+    // like "+ Reference": shown together, the anchor stays
+    const together_mode = selected.together_mode ?? (usePrefsStore.getState().referencesTogether ? 'all' : 'one');
+    updateSelected(stack_milestone_changes(m, selected, { keep: together_mode === 'all' }));
   };
   // we have the milestones: no need to load them again from their links
   const compare = () => {

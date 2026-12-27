@@ -67,6 +67,7 @@ import { NoMetricsGuide, SetupGuideCallout } from "./components/SetupGuide";
 import { batch_facts, has_result_metrics } from "./defaultViews";
 import { VIEWS, is_metrics_view, metrics_views, results_views } from "./views";
 import { default_sort_order } from "./selectors/sorting";
+import { LastReferences } from "./comparison/LastReferences";
 import { several_shown } from "./comparison/sides";
 import { RunsToolbar } from "./attention/RunsToolbar";
 import { usePointOfView } from "./pointOfView/PointOfView";
@@ -333,9 +334,9 @@ const CiCommitResults = () => {
   // the tables' columns: [new, reference]
   const { new: label_new, reference: label_ref } = comparison.labels;
   const table_labels = useMemo(() => [label_new, label_ref], [label_new, label_ref]);
-  // With several references shown, the Table has them all: the Summary and the Diff say they compare two
+  // With several references shown, the Summary and the Table have them all: the Diff says it compares two
   const shown_metrics_views = useMemo(() => several_shown(comparison.sides)
-    ? metrics_view_options.map(option => option.value === 'summary' ? { ...option, label: `Summary (${label_new} vs ${label_ref})` }
+    ? metrics_view_options.map(option => option.value === 'summary' ? { ...option, title: 'Each metric over all the runs, for every result shown' }
       : option.value === 'metrics-diff' ? { ...option, label: `Diff (${label_new} − ${label_ref})` }
       : { ...option, title: "Each run's metrics, for every result shown" })
     : metrics_view_options, [comparison.sides, label_new, label_ref]);
@@ -513,6 +514,7 @@ const CiCommitResults = () => {
       {(!!new_commit) && (
           <>
             {!is_opening && <Messages key="filters">
+              {show_ref_navbar && <LastReferences/>}
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
               {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
@@ -551,6 +553,9 @@ const CiCommitResults = () => {
                   new_batch={new_batch}
                   ref_batch={ref_batch}
                   labels={comparison.labels}
+                  sides={comparison.sides}
+                  counts_all={controls.summary_runs === 'all'}
+                  onCountsAll={all => updateControls({ summary_runs: all ? 'all' : undefined })}
                 />
               </Card>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}

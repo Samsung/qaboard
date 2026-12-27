@@ -3,7 +3,7 @@
     "Two batches of runs, as GET /api/v1/commit returns them, and the numbers the commit page shows when it compares them.",
     "Shared by the web app's tests (webapp/src/utils/__tests__/compare.test.jsx: the Summary and Metrics diff views)",
     "and the backend's (backend/tests/test_compare.py: GET /api/v1/commit/<sha>/compare, which `qa gate` uses).",
-    "summary: per metric, the runs' average (`value`: what the Summary shows by default) and median, the medians' change (for `qa gate`), and the share of runs that meet the target.",
+    "summary: per metric, the runs' average (`value`: what the Summary shows by default) and median, the medians' change (for `qa gate`), and the share of runs that meet the target. The reference's `value` and `pass_rate` are over its runs matched with the new ones (`matched`: how many), its `median` and `count` over all its runs on the same inputs.",
     "aggregations: for a metric's definition and values, the number the Summary shows, and how it's computed.",
     "diff: per run, the reference run it is matched with, how they differ, and the Metrics diff's cells.",
     "What the runs exercise: 102 has tuning parameters (data.params) its reference doesn't; 103 has a reference run on two",
@@ -46,17 +46,17 @@
     "summary": {
       "psnr": {
         "new": {"value": 29.166666666666668, "median": 30.5, "count": 6, "pass_rate": 0.6666666666666666},
-        "ref": {"value": 25.833333333333332, "median": 29.75, "count": 6, "pass_rate": 0.5},
+        "ref": {"value": 29.833333333333332, "median": 29.75, "count": 6, "pass_rate": 0.5, "matched": 6},
         "delta": 0.75, "delta_relative": 0.025210084033613446
       },
       "latency_p99": {
         "new": {"value": 11.666666666666666, "median": 11.5, "count": 6, "pass_rate": 0.6666666666666666},
-        "ref": {"value": 13.0, "median": 12.0, "count": 5, "pass_rate": 0.6},
+        "ref": {"value": 12.166666666666666, "median": 12.0, "count": 5, "pass_rate": 0.6666666666666666, "matched": 6},
         "delta": -0.5, "delta_relative": -0.041666666666666664
       },
       "runtime": {
         "new": {"value": 2.0, "median": 2.0, "count": 3, "pass_rate": null},
-        "ref": {"value": 3.0, "median": 2.5, "count": 3, "pass_rate": null},
+        "ref": {"value": 3.0, "median": 2.5, "count": 3, "pass_rate": null, "matched": 3},
         "delta": -0.5, "delta_relative": -0.2
       }
     },

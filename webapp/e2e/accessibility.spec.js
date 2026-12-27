@@ -133,9 +133,12 @@ const pages = [
   { name: 'admin, storage', path: '/admin/storage/locations', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
   { name: 'admin, projects', path: '/admin/projects', open: page => page.getByRole('checkbox', { name: `Select ${project}` }).click({ force: true }), header: page => page.getByRole('table', { name: 'Projects' }), ready: page => page.getByRole('button', { name: 'Purge deleted runs…' }) },
   { name: 'admin, database', path: '/admin/storage/database', ready: page => page.getByText('7 old scans') },
-  // the header's pickers: a row's commit part opens its branch's commits, its person part recent batches
-  { name: 'commit page, commit picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-commit').first().click(), ready: page => page.getByRole('option', { name: /Release 1.0/ }) },
-  { name: 'commit page, batches picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-batches').first().click(), ready: page => page.getByRole('combobox', { name: 'Filter the batches' }) },
+  // the header's picker: a tab per place results come from
+  { name: 'commit page, commit picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick').first().click(), ready: page => page.getByRole('option', { name: /Release 1.0/ }) },
+  ...['Recent batches', 'Milestones'].map(tab => ({ name: `commit page, picker: ${tab}`, path: `/${project}/commit/new?reference=ref`, open: async page => {
+    await page.locator('.qa-pick').first().click();
+    await page.getByRole('radio', { name: tab }).click();
+  }, ready: page => page.getByRole('radio', { name: tab, checked: true }) })),
 ];
 
 for (const theme of ['light', 'dark']) {

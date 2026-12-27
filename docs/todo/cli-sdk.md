@@ -16,6 +16,8 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### CLI
+- `qa upload estimate.tum ate.json` counts the files it uploads as uncommitted changes when git doesn't ignore them ("6 files, +803"): on a
+  first try, the commit page starts with a banner about them. [S, behaviour]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
   (`reserve_or_keep`), before the job starts. While the job waits in a queue (LSF...), or for good if it never starts
   (batch killed, job lost), `latest_dir()` and its readers (`qa batch --list-output-dirs`, `qa get output_dir`,
@@ -74,6 +76,27 @@ What each section means: [README.md](README.md).
   (`pg_ctl` on `PATH`, results under the stack folder) and one `stack.json` that `stack.py up` writes. [S, no change]
 
 ## To decide
+
+### Quality gate
+- **A commit that changes which tests run can pass a gate it should fail**: people do it by accident, a coding agent told
+  to get CI green may do it on purpose. The default medians are over all the commit's runs, vs all the reference's runs on
+  the same inputs (`median` in `backend/backend/compare.py`). With 3 inputs, an easy and a hard configuration, and every test
+  5% worse, `max_regression: 1%`:
+
+  | The commit also... | Today | Medians of matched runs |
+  |---|---|---|
+  | changes nothing else | -5%, fails | -5%, fails |
+  | drops the hard configurations | +27%, passes | -5%, fails |
+  | adds easy inputs | +50%, passes | -5%, fails |
+  | (only the hard tests are worse) drops them | +33%, passes | 0%, passes |
+
+  Two questions:
+  1. Medians over matched runs, as the Summary, the other aggregates and scoped rules do? It closes the first two holes,
+     and changes verdicts for commits that run other configurations than their reference. Announce it, or put it behind a setting.
+  2. No median sees the last one: say which of the reference's tests the commit didn't run, and what then: a line in the
+     comment, a rule (`max_missing_tests: 0`), or undecidable by default? People remove tests for good reasons, and jobs
+     that run a part of the tests would fail: a project's owners could allow it (`project_settings.gate`, that commits
+     can't change). `expect_batches` only sees whole batches. The recommendation: both, the second as a rule owners set. [M, behaviour]
 
 ### CLI
 - `qa check-bit-accuracy --batch <batch>` warns and passes when the batch exists but none of its inputs do ("There are

@@ -297,7 +297,11 @@ class TestSend(ArtifactsTestCase):
   def test_errors_for_people(self):
     from qaboard.results import ResultsError
     explain = commit_artifacts.explain
-    self.assertIn("larger than QA-Board accepts", explain(ResultsError("<html>413</html>", status=413), "http://qa", "build/tool", 3 * 1024**2))
+    # a proxy's; then QA-Board's own words, about this server
+    self.assertEqual(explain(ResultsError("<html>413</html>", status=413), "http://qa", "build/tool", 3 * 1024**2),
+                     "build/tool is 3.0 MB: something in front of QA-Board, a proxy or a CDN, refused it for its size (HTTP 413). If it's there by mistake, "
+                     "leave it out of `artifacts` in qaboard.yaml. Else ask QA-Board's administrators to raise the limit there: https://samsung.github.io/qaboard/docs/backend-admin/uploads#limits")
+    self.assertEqual(explain(ResultsError("...", status=413, reason="too_large", body={"error": "build/tool is 3 MB: ...", "reason": "too_large"}), "http://qa", "build/tool", 3 * 1024**2), "build/tool is 3 MB: ...")
     self.assertEqual(explain(ResultsError("<html>502</html>", status=502), "http://qa"), "QA-Board at http://qa answered 502, not as its API does: check QABOARD_URL.")
     self.assertEqual(explain(ResultsError("...", status=400, body={"error": "Nope."}), "http://qa"), "Nope.")
     down = ResultsError("Could not reach http://qa: HTTPConnectionPool(host='qa', port=80): Max retries exceeded (Caused by NewConnectionError(\"...: [Errno 111] Connection refused\"))")

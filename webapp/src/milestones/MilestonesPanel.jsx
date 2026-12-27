@@ -1,4 +1,4 @@
-// The list of a project's milestones, to pick one: in the commit bars' Change menu and in the sidebar.
+// The list of a project's milestones, to pick one in the sidebar. (The commit page's rows have their own picker: components/HeaderPickers.jsx)
 // Your favorites first, then your milestones, the project's shared milestones, and the references from qaboard.yaml.
 // Milestones are listed by group ("tuning/denoiser" nests), and the search box matches everything they say.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -211,14 +211,12 @@ const useHoverPrefetch = () => {
 
 // phones hide the star: it's in the rows' menu (CommitNavbar.jsx)
 const how_to_save = phone => phone
-  ? <>open the <Icon icon="caret-down" size={12} title="Change"/> menu of a commit's row and pick <b>Save as a milestone</b></>
+  ? <>open the <Icon icon="more" size={12} title="⋯"/> menu of a commit's row and pick <b>Save as a milestone</b></>
   : <>click <Icon icon="star-empty" size={12}/> next to the commit's hash</>;
 
 // `selected`: {project, commit, batch, filter}, to show which milestone is selected
 // `onSelect`: called with a milestone, or {branch} for references from qaboard.yaml
-// `onStack`: to add a milestone to the references, instead of replacing the one shown
-// `before`: menu items to show first
-export const MilestonesPanel = ({ project, project_data, selected, onSelect, onStack, docs_root = '/', before, initialSearch = '' }) => {
+export const MilestonesPanel = ({ project, project_data, selected, onSelect, docs_root = '/', initialSearch = '' }) => {
   const user = useUser();
   const phone = useIsPhone();
   const { list, favorite_groups, isPending, error } = useMilestones(project);
@@ -263,7 +261,7 @@ export const MilestonesPanel = ({ project, project_data, selected, onSelect, onS
   const position = m => sides.findIndex(side => is_milestone_side(m, side));
   const on_page = is_searching || sides.length === 0 ? [] : list.filter(m => position(m) >= 0).sort((a, b) => position(a) - position(b));
   const item_props = {
-    onSelect, onStack, onEdit: milestone => openMilestoneDialog({ project, milestone }), is_selected, sides_of, project, favorite_group, search,
+    onSelect, onEdit: milestone => openMilestoneDialog({ project, milestone }), is_selected, sides_of, project, favorite_group, search,
     is_logged: user.is_logged, toggleFavorite, toggleGroupFavorite, hover,
   };
   const favorites_shown = show_all.favorites ? favorites : favorites.slice(0, shown_per_section);
@@ -279,7 +277,6 @@ export const MilestonesPanel = ({ project, project_data, selected, onSelect, onS
   };
 
   return <Panel aria-label="Milestones">
-    {before}
       {list.length + refs.length > 3 && <div className="qa-milestones-search">
         <InputGroup
           placeholder="Search by name, group, dataset, branch, owner…"
@@ -440,11 +437,10 @@ const showDatesTitle = m => event => {
 };
 const dates_title = m => [`Updated ${full_date(m.updated_at)}`, m.created_at && m.created_at !== m.updated_at && `saved ${full_date(m.created_at)}`].filter(Boolean).join(', ');
 
-export const MilestoneItem = ({ milestone: m, onSelect, onStack, onEdit, is_selected, sides_of, project, show_owner, search, is_logged, toggleFavorite, hover, depth = 0 }) => {
+export const MilestoneItem = ({ milestone: m, onSelect, onEdit, is_selected, sides_of, project, show_owner, search, is_logged, toggleFavorite, hover, depth = 0 }) => {
   const selected = is_selected?.(m);
   // the new results, or references, on the commit page
   const sides = sides_of?.(m) ?? [];
-  const is_reference = sides.some(side => side.is_reference);
   // as saved with the milestone: nothing to load
   const runs = runs_count_text(m.runs);
   const owner = owner_name(m);
@@ -491,14 +487,6 @@ export const MilestoneItem = ({ milestone: m, onSelect, onStack, onEdit, is_sele
       <span className="qa-milestone-hover-slot">
         {!!m.updated_at && <span className={`qa-milestone-date ${Classes.TEXT_MUTED}`} onMouseEnter={showDatesTitle(m)}>{short_relative_date(m.updated_at)}</span>}
         <span className="qa-milestone-hover-actions">
-          {!!onStack && !selected && !is_reference && <Button
-            variant="minimal"
-            size="small"
-            icon="layers"
-            aria-label="Stack as a reference"
-            title="Stack as a reference: compare with it too, keep the reference shown"
-            onClick={stop(() => onStack(m))}
-          />}
           <Button variant="minimal" size="small" icon="link" aria-label="Copy the link" title="Copy the link" onClick={stop(() => copyWithToast(milestone_url(m), { what: 'the link to the milestone' }))}/>
           {!!onEdit && <Button
             variant="minimal"

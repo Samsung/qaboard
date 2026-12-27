@@ -10,8 +10,19 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
+- **The commit page's header** (December 2026, reviews by four personas), left to do:
+  - At 200% zoom, the end of a row's ⋯ menu can be below the window (its submenus can't scroll with it: Blueprint renders
+    them inside).
+  - The batch selectors' list has no name for screen readers ("selectable options"), nor a hint of Ctrl+Enter. The pickers
+    are in Blueprint's `aria-live="polite"` overlay: to try with a real screen reader, results may be read at each keystroke.
+  - The rows of references that aren't compared have no star or crown, and fewer items in their ⋯ menu (files, batch).
+  - On other commits, references named after their batch are called "9f5dcb0 · denoise strength 2": cut, they read the same.
 - **Metrics**: labels as real values, metrics of several numbers.
   Accepted: steps 6 and 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
+- **First results sent from a laptop**, two commits on `main`: the second is compared with itself ("the same runs as new"),
+  not with the commit before it. [M, behaviour]
+- **Trajectories**: the viewer draws them as in the files. evo and others align the estimate with the ground truth before they
+  measure an error: a gap people see may not be in the metric. An **Align** switch would tell. [M]
 - The Quality page shows how much metrics move between commits, not the spread that benchmark files report for the same
   code, a better hint for a tolerance: `benchmark_metrics()` knows it and doesn't send it. [M, format]
 - The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it
@@ -21,8 +32,14 @@ What each section means: [README.md](README.md).
 - Since Together is the default, each stacked reference that stays ticked loads all its runs (slow for commits with
   thousands of runs), and adds one or two tiled image viewers per run card: past a handful of references, the page gets
   slow. Loading only the runs matched to the cards shown would help. [M, no change]
+- **The commit page's header, what's left of its reviews** (December 2026, by people's workflows). Several references: colors repeat from the
+  6th; the "≠ parameters" tag doesn't say which parameters before its tooltip; milestones say when they were saved in the column of
+  the commits' dates. Keyboards: many Tab stops before the results (rows as one stop each, with arrow keys, or a skip link);
+  Blueprint's menus ignore ↑ ↓, in the whole app. Phones: with several references a row shows a few letters of its
+  commit. [M, behaviour]
+- **Names of results cut in the middle** (`SideLabel.jsx`) are two boxes: text copied from the Summary or a card's matrices has a line break in long names. [S]
 - **ToF viewer, small leftovers**: pressing <kbd>G</kbd> throws when the frame has no ground truth point cloud (`pointcloud_gt.visible` in `keyboard`, `viewers/tof/TofOutputCard.jsx`), and the run cards' tags show its `frames` metric, a list, as JSON with "NaN%" next to it (`MetricsTags` in `components/metrics.jsx`).
-- **Phones, what's left** (December 2026; pages fit 412 and 320 px wide since then: the sidebar opens from a menu button, `max-width: 640px` rules in `App.css`, `layout.js`'s `Section`, `TableScroller`, `metrics.jsx`). The commit page's **View options** open from a floating button at the bottom, as a sheet (`SidePanel.jsx`, no rail on phones); the commits list's and Trends' bars (`AppNavbar.jsx`) fit one row down to 360 px (search and filter are an icon that opens over the bar). Compact commit rows are two lines under 480 px of list (grid areas in `CommitRow.jsx`), without the copy-hash button. The commit page's header drops the commit's message and its milestone, link, reload and "+ Reference" buttons on phones, its ≠ tags too (its Change menu saves milestones), and cuts a long batch's name (never how many runs failed): a second row per side would need the pages' top offsets to follow it. Wide metrics tables scroll in their box at every width (`TableScroller`). Plotly figures have no mode bar on phones (`plotConfig` in `PlotlyPlot.jsx`); figures that set a width in pixels in their layout (users' Plotly JSON) are still cut at the card's edge. Touch targets under 32 px are left in the commit page's header (the sides' names, 22 px; the batch pickers' carets) and the failed runs' list (a tag's menu caret, the locate button). The feedback button floats over the bottom right of drawers (What's new). Run cards clip what's wider than the screen on phones (`overflow-x: clip` in `App.css`, so logged media's timeline still sticks): content that needs it should scroll in its own box, like `TableScroller`. Not checked on a real phone: iOS Safari (OpenSeadragon's cooperative gestures, `touchFirst` in `image-viewer/comparison.js`, were only checked with Chrome's touch emulation), the feedback button over cards' bottom right. To look: the dev server (skill `dev-server`) and a Playwright context with `devices['Pixel 7']`; `minimum-scale=1` (`index.html`) keeps the layout viewport at the phone's width, so check `window.innerWidth` stays the device's: a page wider than the screen used to zoom out, and turned the phone rules off.
+- **Phones, what's left** (December 2026; pages fit 412 and 320 px wide since then: the sidebar opens from a menu button, `max-width: 640px` rules in `App.css`, `layout.js`'s `Section`, `TableScroller`, `metrics.jsx`). The commit page's **View options** open from a floating button at the bottom, as a sheet (`SidePanel.jsx`, no rail on phones); the commits list's and Trends' bars (`AppNavbar.jsx`) fit one row down to 360 px (search and filter are an icon that opens over the bar). Compact commit rows are two lines under 480 px of list (grid areas in `CommitRow.jsx`), without the copy-hash button. The commit page's header drops the commit's message (its branch, or why it's there, stays) and its milestone, link, reload and "+ Reference" buttons on phones, its ≠ tags too (the row's ⋯ menu saves milestones), and the batches' names (never how many runs failed): a second row per side would need the pages' top offsets to follow it. Wide metrics tables scroll in their box at every width (`TableScroller`). Plotly figures have no mode bar on phones (`plotConfig` in `PlotlyPlot.jsx`); figures that set a width in pixels in their layout (users' Plotly JSON) are still cut at the card's edge. Touch targets under 32 px are left in the commit page's header (the sides' names, 22 px; the batch pickers' carets) and the failed runs' list (a tag's menu caret, the locate button). The feedback button floats over the bottom right of drawers (What's new). Run cards clip what's wider than the screen on phones (`overflow-x: clip` in `App.css`, so logged media's timeline still sticks): content that needs it should scroll in its own box, like `TableScroller`. Not checked on a real phone: iOS Safari (OpenSeadragon's cooperative gestures, `touchFirst` in `image-viewer/comparison.js`, were only checked with Chrome's touch emulation), the feedback button over cards' bottom right. To look: the dev server (skill `dev-server`) and a Playwright context with `devices['Pixel 7']`; `minimum-scale=1` (`index.html`) keeps the layout viewport at the phone's width, so check `window.innerWidth` stays the device's: a page wider than the screen used to zoom out, and turned the phone rules off.
 - **Image viewer, full screen: zooming keeps the empty bands** above and under the images (their panes keep the images'
   aspect ratio, `pane_height` in `ImageViewer.jsx`). The video viewer's panes grow with the zoom since December 2026
   (`viewers/videos/layout.js`). Here OpenSeadragon owns the zoom, and synced viewers and tiles must follow. [M, no change]
@@ -175,7 +192,7 @@ What each section means: [README.md](README.md).
   `webapp/src/evolutionAxis.js`): at most the first 5 commits shown, when the others would have less than a fifth of the
   height. A spike later on still flattens the rest, on purpose: it's what people look for. [S, behaviour]
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
-  of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
+  of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the baseline's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
 - **The image viewer's target and aggregations** (December 2026; `comparedAs`, `diff.aggregation`, a run's
   `view.images.compare` / `target` / `diff`: `webapp/src/viewers/images/askedView.js`). Knowingly left:

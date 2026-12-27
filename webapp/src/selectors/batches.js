@@ -111,11 +111,25 @@ const reference_runs = (raw_ref, filter = '') => {
   return by_filter.get(filter);
 };
 
+// matching_output for a reference's runs, that remembers what it found: big sweeps take time to match, and people type
+// filters, sort, open the Summary... with the same runs. Runs are new objects when they change.
+const no_rules = {};
+const found_references = new WeakMap();
+const reference_finder = (runs, rules) => {
+  let by_rules = found_references.get(runs);
+  if (!by_rules) found_references.set(runs, by_rules = new WeakMap());
+  let found = by_rules.get(rules ?? no_rules);
+  if (!found) by_rules.set(rules ?? no_rules, found = new WeakMap());
+  return output => {
+    if (!found.has(output)) found.set(output, matching_output({ output, batch: runs.ref_batch, index: runs.index, rules }));
+    return found.get(output);
+  };
+};
+
 // A reference shown together with the one compared: { batch, match, find }. `batch` is its selected batch, filtered,
 // like ref_batch. `match` finds the run a new run is compared with in it, like compute_batches does for the reference
 // compared: undefined without one. `find` says how it differs too. The same object for the same batch, filter and rules, and `match` remembers what
 // it found: output cards call it each time they render.
-const no_rules = {};
 const reference_matchers = new WeakMap();
 export const reference_matcher = ({ commit, batch: label, filter, rules }) => {
   const raw_ref = commit?.batches?.[available_batch(commit, label)] ?? empty_batch;
@@ -125,12 +139,13 @@ export const reference_matcher = ({ commit, batch: label, filter, rules }) => {
   let matcher = by_rules.get(rules ?? no_rules);
   if (!matcher) {
     const found = new WeakMap();
+    const find_reference = reference_finder(runs, rules);
     const none = { output: undefined, mismatch: null };
     // { output, mismatch }: the run, and how it differs from the new run (matching_output's mismatch)
     const find = output => {
       if (!output) return none;
       if (!found.has(output)) {
-        const { output_ref, mismatch } = matching_output({ output, batch: runs.ref_batch, index: runs.index, rules });
+        const { output_ref, mismatch } = find_reference(output);
         // without a matching run, matching_output gives an empty one
         found.set(output, output_ref.id === undefined ? none : { output: output_ref, mismatch });
       }
@@ -154,12 +169,13 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
   const raw_new = new_commit?.batches?.[selected_batch_new] ?? empty_batch;
   const raw_ref = ref_commit?.batches?.[selected_batch_ref] ?? empty_batch;
 
-  const { ref_batch, index } = reference_runs(raw_ref, selected.filter_batch_ref);
+  const runs = reference_runs(raw_ref, selected.filter_batch_ref);
+  const { ref_batch, index } = runs;
   const new_filtered = with_filter(raw_new, selected.filter_batch_new);
 
   // we find the matching outputs once, before sorting: runs can be sorted by how they changed vs their reference run
   const outputs = { ...new_filtered.outputs };
-  const find_reference = output => matching_output({ output, batch: ref_batch, index, rules: selected.rules });
+  const find_reference = reference_finder(runs, selected.rules);
   for (const id of new_filtered.filtered.outputs) {
     const output = new_filtered.outputs[id];
     const { output_ref, mismatch, match } = find_reference(output);
@@ -214,6 +230,11 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
     metrics_with_refs,
     // the metrics that say what changed in the runs
     judged_on: keys.filter(key => metrics_with_refs.has(key)),
+    // the reference run of any of its runs: those the filter hides don't have a reference_id
+    reference_of: output => {
+      const { output_ref } = find_reference(output);
+      return output_ref.id === undefined ? undefined : output_ref;
+    },
   };
   // how the runs are sorted: { by, order, default_by }, and grouped: { by, default_by, sections } (see groups.js)
   const sorting = { by: sort_by, order: sort_order, default_by };

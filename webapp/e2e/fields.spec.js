@@ -36,7 +36,8 @@ const output = (id, hexsha) => ({
   test_input_database: '/mnt/database', test_input_path: 'plates/case-1', test_input_metadata: {},
 });
 const commit = (hexsha, batch_id) => ({
-  id: hexsha, hexsha, project_id: project, branch: 'master', committer_name: 'Alice', message: hexsha,
+  // without a branch: the reference is called by its id, "ref"
+  id: hexsha, hexsha, project_id: project, branch: '', committer_name: 'Alice', message: hexsha,
   authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
   latest_output_datetime: '2026-09-01T10:00:00Z', parents: [], deleted: false,
   data: { qatools_config },

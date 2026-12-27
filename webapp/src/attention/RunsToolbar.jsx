@@ -60,7 +60,7 @@ const SortControl = ({ sorting, new_batch, available_metrics, sides }) => {
         <option value={-1}>{descending}</option>
       </HTMLSelect>}
     </span>
-    {/* the new results are the anchor of several references: there is no single change */}
+    {/* the new results are the baseline of several references: there is no single change */}
     {changed_metric(by) !== null && sorts_by_spread(sides) && <span className="qa-runs-toolbar-item">
       by how far apart the results shown are
     </span>}

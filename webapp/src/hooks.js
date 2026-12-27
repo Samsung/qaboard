@@ -8,9 +8,8 @@ import {
   siteConfigQuery, default_site_config, userQuery, logged_out_user,
   projectsQuery, projectQuery, inputBucketsQuery, branchesQuery, commitsQuery, commitsPagesQuery, commits_of, commits_page_size, commitQuery,
   commitSummaryQuery, findCachedCommit, invalidateCommit, anyBatchQuery,
-  branchHeadQuery,
 } from "./api/queries";
-import { provenance, distinct_names } from "./comparison/provenance";
+import { useReferenceNames } from "./comparison/useReferenceNames";
 import { shown_sides, spread_sorter } from "./comparison/sides";
 import { changed_metric } from "./selectors/sorting";
 import { has_unfinished, nb_moved } from "./selectors/attention";
@@ -121,7 +120,8 @@ export function useCommit({ project, id, branch, enabled = true, placeholder }) 
   const query = useQuery({
     ...commitQuery({ project, id, branch }),
     enabled: enabled && !!project && id !== '',
-    placeholderData: () => placeholder ?? findCachedCommit(queryClient, project, id),
+    // (its summary: another reference of the page, that people now compare with)
+    placeholderData: () => placeholder ?? findCachedCommit(queryClient, project, id) ?? (id ? queryClient.getQueryData(commitSummaryQuery({ project, id }).queryKey) : undefined),
   });
   const { data, isPlaceholderData, error, isFetched } = query;
   const is_loaded = isFetched && !isPlaceholderData;
@@ -398,7 +398,7 @@ function useCommitIdsInUrl(selected, new_commit, ref_commit) {
 
 // Milestones are called by their name, unless users called them something else on this page (names we give, like
 // "ref 2", don't count)
-// `given`: the name we give them, see src/comparison/provenance.js
+// `given`: the name we give them, see src/comparison/names.js
 const side_label = (milestone, label, fallback, given) => label && !is_default_name(label) ? label
   : milestone ? milestone_name(milestone) : given || label || fallback;
 
@@ -427,7 +427,7 @@ const reference_ids = sides => {
   });
 };
 
-// naming: what names the references users didn't name, see src/comparison/provenance.js
+// naming: what names the references users didn't name, see src/comparison/useReferenceNames.js
 function useReferences(selected, ref_commit, milestones, enabled, together_mode, naming) {
   const queryClient = useQueryClient();
   const { references, ref_index, color_new } = selected;
@@ -450,10 +450,10 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
         ?? findCachedCommit(queryClient, side.project, side.commit_id),
     }),
   });
-  return useMemo(() => {
-    const names = reference_names(references);
-    // What we know of each reference, found once: its commit, its id and its milestone
-    const known = references.map((side, index) => {
+  // What we know of each reference, found once: its commit, its id and its milestone
+  const known = useMemo(() => {
+    const ids = reference_ids(references.map((side, index) => index === ref_index ? { ...side, commit_id: side.commit_id ?? ref_commit?.id } : side));
+    return references.map((side, index) => {
       const is_shown = index === ref_index;
       const shown_together = together && !is_shown && side.together;
       const other = is_shown ? undefined : cached_others[index < ref_index ? index : index - 1];
@@ -461,25 +461,23 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
       // e.g. the default reference: the latest commit on the reference branch
       const commit_id = side.commit_id ?? (is_shown || shown_together ? commit?.id ?? null : null);
       const [milestone] = milestones_of(milestones, { project: side.project, commit: commit_id ?? undefined, batch: side.batch, filter: side.filter });
-      return { is_shown, shown_together, other, commit, commit_id, milestone, error: is_shown ? ref_commit?.error : other?.error };
+      return { ...side, id: ids[index], is_shown, shown_together, other, commit, commit_id, milestone, error: is_shown ? ref_commit?.error : other?.error };
     });
-    // what we call those users didn't name: why they are there, e.g. "develop", "a3f9c21"
-    const origins = references.map((side, index) => {
-      const { milestone, error, commit } = known[index];
-      return provenance({ ...side, milestone, error }, { ...naming, commit: commit?.id ? commit : undefined });
-    });
-    // those users named aren't called by it: they don't need telling apart from the others
-    const given = distinct_names(origins.map((origin, index) => is_default_name(references[index].label ?? '') ? origin.name : undefined), references, [naming?.new_label]);
+  }, [references, ref_index, ref_commit, cached_others, milestones, together]);
+  // useCommit() gives only the id of a commit that loads
+  const to_name = useMemo(() => known.map(side => ({ ...side, commit: side.commit?.id && !(side.commit.is_loaded === false && side.commit.branch === undefined) ? side.commit : undefined })), [known]);
+  const given = useReferenceNames(to_name, milestones, naming, enabled);
+  return useMemo(() => {
+    const names = reference_names(references);
     // what a reference is called if users clear its name
     const default_name = index => reference_names(references.map((r, i) => i === index ? { ...r, label: '' } : r))[index];
     const colors = side_colors(color_new, references).slice(1);
-    const ids = reference_ids(references.map((side, index) => index === ref_index ? { ...side, commit_id: side.commit_id ?? ref_commit?.id } : side));
     return references.map((side, index) => {
-      const { is_shown, shown_together, other, commit, commit_id, milestone } = known[index];
+      const { id, is_shown, shown_together, other, commit, commit_id, milestone } = known[index];
       const number = index + 1;
       return {
         ...side,
-        id: ids[index],
+        id,
         ticked: side.together,
         together: shown_together,
         commit_id,
@@ -493,13 +491,17 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
         milestone,
         // what the header's rows and the viewers call it: its milestone's name, else what users called it,
         // else "ref", "ref 2"... (see reference_names). Numbers, not letters: blind tests call images A and B.
-        display_label: side_label(milestone, names[index], undefined, given[index]),
-        default_label: milestone ? milestone_name(milestone) : given[index] || default_name(index),
-        origin: origins[index],
+        display_label: side_label(given[index].name ? undefined : milestone, names[index], undefined, given[index].name),
+        default_label: given[index].name || (milestone ? milestone_name(milestone) : default_name(index)),
+        // the name isn't known yet: the header shows its place, the rest of the page "ref"
+        name_pending: given[index].pending,
+        origin: given[index].origin,
+        latest: given[index].latest,
+        is_default: given[index].is_default,
         color: side_color(colors[index]),
       };
     });
-  }, [references, ref_index, color_new, ref_commit, cached_others, milestones, together, naming]);
+  }, [references, color_new, known, given]);
 }
 
 
@@ -576,48 +578,42 @@ function useComparisonState() {
   const ref_commit = useCommit({ project: selected.ref_project, id: ref_id, enabled: on_commit_page, placeholder: from_list(ref_id) });
   useCommitIdsInUrl(selected, new_commit, ref_commit);
   // to name what we compare
-  const { data: milestones = no_milestones } = useQuery({ ...milestonesQuery(project), enabled: !!project && on_commit_page });
+  const { data: milestones = no_milestones, isFetched: has_milestones } = useQuery({ ...milestonesQuery(project), enabled: !!project && on_commit_page });
   // several references together in the image viewer, or one at a time: what the link says, else what users last chose
   const prefers_together = usePrefsStore(state => state.referencesTogether);
   // (then one of them is the base: `base` in src/selection.js)
   const together_mode = selected.together_mode ?? (prefers_together ? 'all' : 'one');
-  // to say why the references are there: the latest commit of the reference branch...
+  const milestones_known = has_milestones || !on_commit_page;
+  const new_milestone = milestones_of(milestones, {
+    project: new_project, commit: new_commit?.id ?? selected.new_commit_id ?? undefined, batch: selected.selected_batch_new, filter: selected.filter_batch_new,
+  })[0];
+  const new_label = side_label(new_milestone, selected.label_new, 'new');
+  // to name the references, and say why they are there
   const reference_branch = reference_branch_of(project_data, null) ?? undefined;
-  // The default reference is it: we have it already. Else we ask for it (without its runs), when a reference may be it.
-  const { data: cached_default } = useQuery({ ...commitQuery({ project }), enabled: false });
-  // without a reference branch in qaboard.yaml, the server's default reference may be on another branch
-  const default_head = cached_default?.id && (!cached_default.branch || cached_default.branch === reference_branch) ? cached_default : undefined;
-  const may_be_head = selected.references.length > 1 || (!!ref_commit?.branch && ref_commit.branch === reference_branch);
-  const head_query = useQuery({ ...branchHeadQuery({ project, branch: reference_branch }), enabled: on_commit_page && !!reference_branch && !default_head && may_be_head });
-  const head = default_head ?? head_query.data;
-  const head_pending = !head && head_query.isFetching;
-  const new_id_loaded = new_commit?.id, new_branch = new_commit?.branch, new_date = new_commit?.authored_datetime, head_id = head?.id;
-  const { selected_batch_new: naming_batch, filter_batch_new: naming_filter, label_new: naming_label } = selected;
+  const new_id_known = new_commit?.id ?? selected.new_commit_id, new_branch = new_commit?.branch, new_date = new_commit?.authored_datetime;
+  const { selected_batch_new: naming_batch, filter_batch_new: naming_filter } = selected;
   const naming = useMemo(() => ({
-    new_commit: new_id_loaded ? { id: new_id_loaded, branch: new_branch, authored_datetime: new_date } : undefined,
-    new_project, new_batch: naming_batch, new_filter: naming_filter, reference_branch,
-    head: head_id ? { id: head_id } : undefined, head_pending,
+    new_commit: new_id_known ? { id: new_id_known, branch: new_branch, authored_datetime: new_date } : undefined,
     // the references can't be called like the new results
-    new_label: naming_label || 'new',
-  }), [new_id_loaded, new_branch, new_date, new_project, naming_batch, naming_filter, reference_branch, head_id, head_pending, naming_label]);
+    new_label, new_project, new_batch: naming_batch, new_filter: naming_filter, project, reference_branch, milestones_known,
+  }), [new_label, new_id_known, new_branch, new_date, new_project, naming_batch, naming_filter, project, reference_branch, milestones_known]);
   const references = useReferences(selected, ref_commit, milestones, on_commit_page, together_mode, naming);
   const together = useTogether(references, selected.reference_rules);
   // What the page compares, in order: the new results, then the reference. Viewers can use it instead of
   // new_* and ref_*. Their labels: their milestone's name, else new/reference...
-  const new_milestone = milestones_of(milestones, {
-    project: new_project, commit: new_commit?.id ?? selected.new_commit_id ?? undefined, batch: selected.selected_batch_new, filter: selected.filter_batch_new,
-  })[0];
   const shown_reference = references[selected.ref_index];
-  const new_label = side_label(new_milestone, selected.label_new, 'new');
   const new_color = side_color(side_colors(selected.color_new, selected.references)[0]);
   // The results shown everywhere, the new ones then the references checked, and which is the base (src/comparison/sides.js)
   const reference_label = shown_reference.display_label, reference_color = shown_reference.color, reference_id = shown_reference.id;
+  // (we don't know its runs yet, or we could not load them: not the same as having none)
+  const reference_error = on_commit_page && !!ref_commit?.error && Object.keys(ref_commit.batches ?? {}).length === 0;
+  const reference_loading = on_commit_page && !!ref_commit && !ref_commit.is_loaded && !reference_error;
   const sides = useMemo(() => shown_sides({
     new_side: { label: new_label, color: new_color },
-    reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color },
+    reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color, loading: reference_loading, error: reference_error },
     together, base: selected.base,
-  }), [new_label, new_color, reference_id, reference_label, reference_color, selected.ref_index, together, selected.base]);
-  // Sorting runs by a metric's change, when the new results are the anchor of several references: by how far apart
+  }), [new_label, new_color, reference_id, reference_label, reference_color, reference_loading, reference_error, selected.ref_index, together, selected.base]);
+  // Sorting runs by a metric's change, when the new results are the baseline of several references: by how far apart
   // the results are. Only then: the runs aren't matched and sorted again each time a reference's runs load.
   const by_change = changed_metric(selected.sort_by) !== null;
   const spread = useMemo(() => by_change ? spread_sorter(sides) : undefined, [by_change, sides]);
@@ -670,13 +666,14 @@ function useComparisonState() {
   const compared = useMemo(() => [
     {
       key: 'new', label: new_label, default_label: new_milestone ? milestone_name(new_milestone) : 'new', color: new_color, project: new_project, commit: new_commit,
-      batch: batches.new_batch, filter: filter_batch_new, milestone: new_milestone,
+      batch: batches.new_batch, filter: filter_batch_new, milestone: new_milestone, id: 'new', name_pending: !milestones_known,
     },
     {
       key: 'reference', label: shown_reference.display_label, default_label: shown_reference.default_label, color: shown_reference.color, number: shown_reference.number,
       project: selected.ref_project, commit: ref_commit, batch: batches.ref_batch, filter: filter_batch_ref, milestone: shown_reference.milestone,
+      id: shown_reference.id, name_pending: shown_reference.name_pending, latest: shown_reference.latest,
     },
-  ], [new_label, new_color, new_project, new_commit, batches, filter_batch_new, new_milestone, shown_reference, selected.ref_project, ref_commit, filter_batch_ref]);
+  ], [new_label, new_color, new_project, new_commit, batches, filter_batch_new, new_milestone, milestones_known, shown_reference, selected.ref_project, ref_commit, filter_batch_ref]);
   // what viewers call the new and reference results, and their colors: labels.new, labels.colors.reference...
   const labels = useMemo(() => ({
     new: compared[0].label,

@@ -46,14 +46,14 @@ export { Container, Section, Layout };
 
 
 // The commit page's fixed header (components/ComparisonHeader.jsx): a row for the new commit, one for each reference
-// (except in views about the new commit only). Past `max_rows` references, they scroll: 3 rows and a half show (the
+// (except in views about the new commit only). Past `max_rows` references, they scroll: 5 rows and a half show (the
 // cut row says there's more), with a footer that says how many are out of sight, and can show them all.
 
 export const ledger_row_height = 36;
 export const ledger_footer_height = 26;
 export const ledger_padding = 4;
-export const max_rows = 4;
-export const scrolled_rows = 3.5;
+export const max_rows = 6;
+export const scrolled_rows = 5.5;
 export const expanded_rows = 12;
 // whether users show all the references, past max_rows
 export const useLedgerStore = create(set => ({ expanded: false, setExpanded: expanded => set({ expanded }) }));

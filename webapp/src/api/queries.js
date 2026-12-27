@@ -138,7 +138,8 @@ export const projectsQuery = queryOptions({
 export const projectQuery = project => queryOptions({
   queryKey: ['project', project],
   // the API answers with the project's data, /api/v1/projects with {[id]: {data, ...}}
-  queryFn: async ({ signal }) => normalize_project({ id: project, data: (await http.get('/api/v1/project', { params: { project }, signal })).data }),
+  // background: no toast when signed out, the page says to sign in (NoProjectAccess), or lists the group (GroupPage)
+  queryFn: async ({ signal }) => normalize_project({ id: project, data: (await http.get('/api/v1/project', { params: { project }, signal, background: true })).data }),
   enabled: !!project,
   staleTime: 60 * 1000,
 });

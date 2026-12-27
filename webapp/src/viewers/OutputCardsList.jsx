@@ -2,7 +2,8 @@ import { lazy, useContext, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { Button, Intent } from "@blueprintjs/core";
 
-import { useSelected, useUrlText, updateSelected } from "../hooks";
+import { useSelected, useSides, useUrlText, updateSelected } from "../hooks";
+import { several_shown } from "../comparison/sides";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
 import { useRunCards } from "./runCards";
@@ -36,6 +37,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   // bit-accuracy controls, saved in the URL. They don't add browser history entries.
   // onShowFileOptions: opens where users change them (the View options), else they're in a popover
   const { query, filter_batch_new } = useSelected();
+  const versus = several_shown(useSides()) ? `${labels?.new} vs ${labels?.reference}` : undefined;
   const flag = name => query[name] === 'true';
   const [show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly] = ['show_all_files', 'hide_runs_without_files', 'expand_all', 'collapse_runs', 'color_blind_friendly'].map(flag);
   const save = (name, value) => updateSelected({ [name]: value }, { replace: true, defaults: bit_accuracy_url_defaults });
@@ -139,6 +141,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
         attention={attention}
         available_metrics={metrics?.available_metrics}
         reference={reference}
+        versus={versus}
         position={has_cards && <SectionPosition runs={section.ids.map(id => by_id.get(id)).filter(Boolean).map(ref)} top={top}/>}
       >
         {start < nb_shown && runs_of(section.ids.slice(0, nb_shown - start).filter(id => by_id.has(id)).map(id => [id, by_id.get(id)]), section)}

@@ -5,20 +5,20 @@ sidebar_label: Milestones
 description: "Save results worth comparing with, like a release or the best tuning, compare with them and share them."
 ---
 A milestone keeps results worth comparing with: a release, a benchmark, "the best denoiser so far". Once saved, they
-are one click away in every commit's **Change** menu, and the cleanup of old results keeps them.
+are one click away on every commit's page, and the cleanup of old results keeps them.
 
 A milestone is a commit's **batch**, maybe with a **filter**: for example the CI batch of the commit that shipped as
 kd-1.3. You'll do three things with milestones:
 
 1. [Save one](#saving-a-milestone): click the star next to the commit's hash.
-2. [Compare with one](#finding-milestones): pick it in the reference's **Change** menu.
+2. [Compare with one](#finding-milestones): pick it in the reference's row.
 3. [Share one](#links-to-milestones): copy its link.
 
 ## Save a milestone {/* #saving-a-milestone */}
 1. Open the results to keep: the commit, its batch, and a filter if only some runs matter.
 2. Click the **star** of the **new** results' row, or of a reference's, in the page's header. A dialog shows what you are about
    to save: the commit, its batch, how many runs it has, the filter if any, and the datasets the runs used. The star is
-   gray while the commit loads. On a phone, open the row's **▾** menu and pick **Save as a milestone**.
+   gray while the commit loads. On a phone, open the row's **⋯** menu and pick **Save as a milestone**.
 3. Type a **Name** that says why it matters. One is suggested: type over it.
 4. Optionally, add a **Group**, like `releases` or `tuning/denoiser` (`/` makes subgroups), and **Notes**: what
    changed, what to look at. Click the group's box to pick one the project uses already, or type a new one.
@@ -41,21 +41,20 @@ your account, as milestones listed only for you.
 :::
 
 ## Compare with a milestone {/* #finding-milestones */}
-Milestones are listed in two menus:
+Milestones are listed in two places:
 
-- The **Change ▾** menu of the page's rows: pick a milestone in a reference's menu to compare with it, in the
-  **new** results' to look at it. Its batch and filter are selected too. With
-  [several references](/docs/user-guide/comparing-results#several-references), it replaces the one compared, or compares
-  with it if it is one of them already. To compare with it too, hover it and click its **Stack as a
-  reference**, or add it with the header's **+ Reference**.
+- The picker of the page's rows, under **Milestones**: click the commit of a reference to compare with a milestone, of the
+  **new** results to look at one. Its batch and filter are selected too. With
+  [several references](/docs/user-guide/comparing-results#several-references), it replaces the row's. To compare
+  with it too, press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, or add it with the header's **+ Reference**.
 - The sidebar's **Milestones** menu: pick one to open its results, compared with the project's default reference.
 
 <Shot
-  id="commit/change-menu"
-  caption="Under its quick actions, the reference's Change menu lists the milestones, here the detector's two releases: pick one to compare with it."
+  id="commit/results-picker"
+  caption="The picker of the reference's row lists the milestones, here the detector's two releases: pick one to compare with it."
 />
 
-Both menus list, in this order:
+The sidebar's menu lists, in this order:
 
 1. On a commit page, the milestones **On this page**: the new results and the references, tagged **new**,
    **compared** (the reference compared with) and **reference**, in the colors of their rows. The same tags show wherever these milestones are listed, and in
@@ -65,7 +64,7 @@ Both menus list, in this order:
 3. **My milestones**, by group. Click a group to collapse it: it stays collapsed.
 4. The milestones **Shared with the project**, with who saved them.
 5. The branches, tags and commits the project lists **From qaboard.yaml** (see
-   [Project references](/docs/references-and-milestones#project-references)). In the **Change** menu, picking one
+   [Project references](/docs/references-and-milestones#project-references)). In the picker, picking one
    selects its latest commit; in the sidebar, it opens its commits.
 
 The search box matches everything a milestone says: name, group, notes, branch, batch, filter, commit, owner.
