@@ -12,23 +12,29 @@ import { ComparisonHeader } from '../../components/ComparisonHeader';
 
 const [a, b, c] = ['a', 'b', 'c'].map(letter => letter.repeat(40));
 const focal = '@alice| loss/focal', bobs = '@bob| loss/focal', other = '@alice| backbone';
+// labels: "nightly", or ["nightly", { inputs: ['y'], ...more of its runs }]: on the input "x" by default
 const commit = (id, labels, branch = 'main') => ({
   id, branch, message: `Commit ${id.slice(0, 3)}`, committer_name: 'Ada', authored_datetime: `2026-09-0${'cba'.indexOf(id[0]) + 1}T10:00:00Z`, data: {},
-  batches: Object.fromEntries(labels.map((label, i) => [label, {
+  batches: Object.fromEntries(labels.map(one => [one].flat()).map(([label, { inputs = ['x'], pending = [], ...run } = {}], i) => [label, {
     id: i + 1, label, data: {}, valid_outputs: 1, latest_output_datetime: '2026-09-03T12:00:00',
-    outputs: { [`${id[0]}${i}`]: { id: `${id[0]}${i}`, test_input_path: 'x', test_input_database: '/', configurations: [], extra_parameters: {}, platform: 'linux', metrics: { loss: 1 } } },
+    outputs: Object.fromEntries(inputs.map((input, j) => [`${id[0]}${i}${j}`, { id: `${id[0]}${i}${j}`, test_input_path: input, test_input_database: '/', configurations: [], extra_parameters: {}, platform: 'linux', metrics: { loss: 1 }, is_pending: pending.includes(input), ...run }])),
   }])),
 });
 
 let asked;
 // commits: { id: labels }, latest: the reference branch's latest, batches: the experiment's, the latest first
-const show = async (search, { commits, latest, batches = [], fails = false }) => {
+// same_inputs: the batches that ran the same inputs, [commit, label, shared, total]. Without it, the server doesn't know them
+const show = async (search, { commits, latest, batches = [], same_inputs, fails = false }) => {
   asked = [];
   vi.stubGlobal('fetch', vi.fn(async url => {
     const { pathname, searchParams } = new URL(url, 'http://localhost');
     if (pathname === '/api/v1/batches' && searchParams.get('experiment')) {
       asked.push(Object.fromEntries(searchParams));
       return fails ? new Response('{}', { status: 400 }) : new Response(JSON.stringify(batches.map(([id, label]) => ({ label, commit: { id } }))));
+    }
+    if (pathname === '/api/v1/batches' && searchParams.get('same_inputs_as')) {
+      asked.push(Object.fromEntries(searchParams));
+      return new Response(JSON.stringify(same_inputs?.map(([id, label, shared, total]) => ({ id: `${id[0]}-${label}`, label, project: 'p', commit: { id }, same_inputs: { shared, total } })) ?? [{ label: 'any' }]));
     }
     if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: { project: { reference_branch: 'main' } } }));
     const id = pathname.match(/^\/api\/v1\/commit\/(\w*)$/)?.[1];
@@ -123,5 +129,68 @@ describe('links to a batch, that ask for the same batch of the reference', () =>
     await show(link_to(focal), { commits: { [a]: [focal], [b]: [other] }, latest: b, batches: [[a, focal]] });
     await compared(`${focal} vs nothing`);
     expect(query().get('reference')).toBe('');
+  });
+});
+
+describe("when the reference's results are on other inputs", () => {
+  const night = { inputs: ['night/1', 'night/2'] };
+  const commits = { [a]: [['night-v2', night]], [b]: ['default'], [c]: [['night-v1', night]] };
+
+  test('it takes the batch that ran the most of them, and says why', async () => {
+    await show(page_of('night-v2'), { commits, latest: b, same_inputs: [[c, 'night-v1', 2, 2], [b, 'part', 1, 2]] });
+    await compared('night-v2 vs night-v1');
+    expect([query().get('reference'), query().get('batch_ref')]).toEqual([c, 'night-v1']);
+    expect(asked).toEqual([{ project: 'p', same_inputs_as: '1', limit: '20' }]);
+    expect(await header().findByText('Picked for you: same 2 inputs')).toBeInTheDocument();
+  });
+
+  test('or none, rather than one with few of them', async () => {
+    await show(page_of('night-v2'), { commits, latest: b, same_inputs: [[c, 'night-v1', 2, 5]] });
+    await compared('night-v2 vs nothing');
+    expect(query().get('reference')).toBe('');
+  });
+
+  test.each([
+    ['one input in common is enough to keep the reference', page_of('night-v2'), { ...commits, [b]: [['default', { inputs: ['night/1', 'day'] }]] }],
+    ['the reference people chose stays', `${page_of('night-v2')}&reference=${b}`, commits],
+  ])('%s', async (_, search, some) => {
+    await show(search, { commits: some, latest: b, same_inputs: [[c, 'night-v1', 2, 2]] });
+    await compared('night-v2 vs default');
+    await waitFor(() => expect(query().get('reference')).toBe(b));
+    expect(asked).toEqual([]);
+  });
+
+  test('without one, inputs that may have been renamed keep the reference: people can pair their names', async () => {
+    const renamed = { ...commits, [a]: [['night-v2', { inputs: ['v2/one', 'v2/two'] }]], [b]: [['default', { inputs: ['v1/one', 'v1/two'] }]] };
+    await show(page_of('night-v2'), { commits: renamed, latest: b, same_inputs: [] });
+    await compared('night-v2 vs default');
+    await waitFor(() => expect(query().get('reference')).toBe(b));
+  });
+
+  test('while its runs wait or run, more may come: the page only offers one', async () => {
+    await show(page_of('night-v2'), { commits: { ...commits, [a]: [['night-v2', { ...night, pending: ['night/2'] }]] }, latest: b, same_inputs: [[c, 'night-v1', 2, 2]] });
+    await compared('night-v2 vs default');
+    await waitFor(() => expect(query().get('reference')).toBe(b));
+  });
+
+  test('a server that does not know them: as before', async () => {
+    await show(page_of('night-v2'), { commits, latest: b });
+    await compared('night-v2 vs default');
+    await waitFor(() => expect(query().get('reference')).toBe(b));
+  });
+
+  test('runs started from code are only compared with the same experiment: all share their dataset', async () => {
+    const from_code = { inputs: ['coco'], data: { sdk: {} } };
+    const trained = { [a]: [[focal, from_code]], [b]: ['default'], [c]: [[bobs, from_code]] };
+    await show(page_of(focal), { commits: trained, latest: b, same_inputs: [[c, other, 1, 1]] });
+    await compared(`${focal} vs nothing`);
+    expect(query().get('reference')).toBe('');
+  });
+
+  test("...its previous runs, also when the CI's results are there", async () => {
+    const from_code = { inputs: ['coco'], data: { sdk: {} } };
+    await show(page_of(focal), { commits: { [a]: [[focal, from_code]], [b]: ['default'], [c]: [[bobs, from_code]] }, latest: b, same_inputs: [[b, other, 1, 1], [c, bobs, 1, 1]] });
+    await compared(`${focal} vs ${bobs}`);
+    expect(await header().findByText('Previous runs')).toBeInTheDocument();
   });
 });

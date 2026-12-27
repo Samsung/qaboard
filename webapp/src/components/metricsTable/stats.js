@@ -226,3 +226,6 @@ export const raw_value = (value, metric) => {
   if (typeof value === 'object') return value.text ?? JSON.stringify(value);
   return value;
 };
+
+// Which way is better, next to a metric's name: "↓", "↓?" for a guess, "?" when we don't know
+export const direction_glyph = metric => metric.smaller_is_better === null ? '?' : `${metric.smaller_is_better ? '↓' : '↑'}${metric.direction_guessed ? '?' : ''}`;

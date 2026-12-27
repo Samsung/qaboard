@@ -35,7 +35,8 @@ const others_batches = [batch(14, 'denoise', 'webapp', c)];
 const lin_batches = [batch(15, 'default', 'ci', b), others_batches[0]];
 
 let requests;
-const show = (url, { logged = true, milestones = [], slow = {}, missing, project = { reference_branch: 'master' } } = {}) => {
+// same_inputs: the batches that ran the inputs of the new results
+const show = (url, { same_inputs = [], logged = true, milestones = [], slow = {}, missing, project = { reference_branch: 'master' } } = {}) => {
   requests = [];
   vi.stubGlobal('fetch', vi.fn(async input => {
     const { pathname, searchParams } = new URL(input, 'http://localhost');
@@ -44,6 +45,7 @@ const show = (url, { logged = true, milestones = [], slow = {}, missing, project
     if (pathname === '/api/v1/user/me/') return new Response(JSON.stringify(logged ? { is_authenticated: true, user_id: 1, user_name: 'ada', status: 'active' } : {}));
     if (pathname.startsWith('/api/v1/project/branches')) return new Response(JSON.stringify(['master', 'feature/denoise', 'feature/other'].filter(name => name.includes(searchParams.get('q') ?? ''))));
     if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: { project } }));
+    if (pathname === '/api/v1/batches' && searchParams.get('same_inputs_as')) return new Response(JSON.stringify(same_inputs));
     if (pathname === '/api/v1/batches') {
       // like the server: ?project= and ?scope=mine both filter
       const origin = searchParams.get('origin');
@@ -143,6 +145,24 @@ test("a reference's commits tab: Latest puts the branch's latest commit in the r
   fireEvent.click(latest);
   await waitFor(() => expect(query().get('reference')).toBe(b));
   expect(window.location.pathname).toBe(`/p/commit/${a}`);
+});
+
+test("a reference's picker starts with the batches that ran the same inputs, whichever the tab. Not new's", async () => {
+  show(`/p/commit/${a}?reference=${b}`, { same_inputs: [{ ...others_batches[0], same_inputs: { shared: 8, total: 8 } }, { ...my_batches[0], same_inputs: { shared: 5, total: 8 } }] });
+  await openPicker('Commit bbb');
+  const first = await screen.findByRole('group', { name: 'Same inputs' });
+  expect(within(first).getAllByRole('option').map(o => o.textContent)).toEqual([
+    expect.stringMatching(/denoise.*8\/8 inputs/),
+    expect.stringMatching(/sweep.*5\/8 inputs/),
+  ]);
+  expect(within(listbox()).getAllByRole('group')[0]).toBe(first);
+  fireEvent.click(screen.getByRole('radio', { name: 'Recent batches' }));
+  fireEvent.click(within(await screen.findByRole('group', { name: 'Same inputs' })).getAllByRole('option')[0]);
+  await waitFor(() => expect(query().get('reference')).toBe(c));
+  expect(query().get('batch_ref')).toBe('denoise');
+  await openPicker('Commit aaa');
+  await within(listbox()).findAllByRole('option');
+  expect(screen.queryByRole('group', { name: 'Same inputs' })).toBeNull();
 });
 
 test('takes a commit id, checked by the server, or a branch name', async () => {

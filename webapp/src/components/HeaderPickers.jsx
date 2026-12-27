@@ -26,7 +26,8 @@ import { Button, Classes, Icon, InputGroup, PopoverNext, SegmentedControl, Switc
 import { DateTime } from "luxon";
 
 import { http, errorMessage } from "../api/http";
-import { branchesQuery, commitQuery, commitsQuery } from "../api/queries";
+import { branchesQuery, commitQuery, commitsQuery, sameInputsQuery } from "../api/queries";
+import { nb_inputs } from "../comparison/sameInputs";
 import { useSiteConfig, useUser } from "../hooks";
 import { toaster } from "../toaster";
 import { changeWithUndo } from "../selectionUndo";
@@ -806,6 +807,62 @@ const useCommitOptions = ({ row, put, close, search, active }) => {
   };
 };
 
+// inputs: how many of the new results' inputs it ran, { shared, total }
+const batch_options = ({ row, put }) => (batch, { show_who, inputs = null }) => {
+  const counts = batch_counts(batch);
+  const places = places_of(batch, row.rows);
+  const commit = batch.commit ?? {};
+  return {
+    id: `batch-${batch.id}`,
+    onPick: mode => put({ project: batch.project, commit_id: batch.commit.id, batch: batch.label }, mode),
+    render: <>
+      <span className="qa-option-icon">{status_icon(counts)}</span>
+      <span className="qa-option-main">
+        <span className="qa-line">
+          <span className="qa-strong qa-ellipsis" title={batch.label}>{batch_name(batch)}</span>
+          {is_ci(batch) && <span className="qa-place qa-none" style={{ '--place-color': 'var(--qa-side-other)' }}>CI</span>}
+          {show_who && batch.user_name && !is_ci(batch) && <span className={`qa-none ${Classes.TEXT_MUTED}`} style={{ fontSize: 12 }}>{batch.user_name}</span>}
+        </span>
+        <span className="qa-line is-muted">
+          {!!commit.branch && <span className="qa-none"><Icon icon="git-branch" size={11} style={{ marginRight: 3, verticalAlign: -1 }}/>{commit.branch}</span>}
+          <span className="qa-mono qa-none">{short(commit.id)}</span>
+          {show_who && !!commit.committer_name && <span className="qa-none" title="The commit's author">{commit.committer_name}</span>}
+          <span className="qa-ellipsis" title={commit.message}>{first_line(commit.message)}</span>
+        </span>
+      </span>
+      <span className="qa-option-side">
+        <span className="qa-line">
+          {places.map(place => <Place key={place.key} place={place}/>)}
+          <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(batch.latest_output_datetime)}>{ago(batch.latest_output_datetime)}</span>
+        </span>
+        {inputs
+          ? <span className="qa-counts" title={`It ran ${inputs.shared} of the ${nb_inputs(inputs.total)} of the new results`}>{inputs.shared}/{inputs.total} inputs</span>
+          : <Counts counts={counts}/>}
+      </span>
+    </>,
+  };
+};
+
+// First in a reference's picker, whichever the tab: the batches that ran the inputs of the new results. The others are often
+// about something else, and their names don't say it
+const max_same_inputs = 5;
+const useSameInputs = ({ row, put, active }) => {
+  const { data, isPending, failureCount } = useQuery({ ...sameInputsQuery({ project: row.new_project, batch_id: row.new_batch_id }), enabled: active && !!row.new_batch_id });
+  const batches = (data ?? []).slice(0, max_same_inputs);
+  const batch_option = batch_options({ row, put });
+  const option_id = batch => `same-inputs-${batch.id}`;
+  const current = row.adds ? undefined : batches.find(batch => places_of(batch, [row]).length > 0);
+  return {
+    group: {
+      id: 'same-inputs', label: 'Same inputs', title: <><Icon icon="link" size={11}/>Same inputs</>,
+      options: batches.map(batch => ({ ...batch_option(batch, { show_who: true, inputs: batch.same_inputs }), id: option_id(batch) })),
+    },
+    current: current && option_id(current),
+    // the list waits for them: they would push what people are about to click
+    loading: active && !!row.new_batch_id && isPending && failureCount === 0,
+  };
+};
+
 const useBatchOptions = ({ row, put, search, active }) => {
   const user = useUser();
   // signed out, or while we learn who they are: everyone's
@@ -833,39 +890,7 @@ const useBatchOptions = ({ row, put, search, active }) => {
   const person = search?.person?.name;
   const persons = useQuery({ ...recentBatchesQuery({ ...recent, scope: 'project', person, show_ci: true }), enabled: !!person });
 
-  const batch_option = (batch, { show_who }) => {
-    const counts = batch_counts(batch);
-    const places = places_of(batch, row.rows);
-    const commit = batch.commit ?? {};
-    return {
-      id: `batch-${batch.id}`,
-      onPick: mode => put({ project: batch.project, commit_id: batch.commit.id, batch: batch.label }, mode),
-      render: <>
-        <span className="qa-option-icon">{status_icon(counts)}</span>
-        <span className="qa-option-main">
-          <span className="qa-line">
-            <span className="qa-strong qa-ellipsis" title={batch.label}>{batch_name(batch)}</span>
-            {is_ci(batch) && <span className="qa-place qa-none" style={{ '--place-color': 'var(--qa-side-other)' }}>CI</span>}
-            {show_who && batch.user_name && !is_ci(batch) && <span className={`qa-none ${Classes.TEXT_MUTED}`} style={{ fontSize: 12 }}>{batch.user_name}</span>}
-          </span>
-          <span className="qa-line is-muted">
-            {!!commit.branch && <span className="qa-none"><Icon icon="git-branch" size={11} style={{ marginRight: 3, verticalAlign: -1 }}/>{commit.branch}</span>}
-            <span className="qa-mono qa-none">{short(commit.id)}</span>
-            {show_who && !!commit.committer_name && <span className="qa-none" title="The commit's author">{commit.committer_name}</span>}
-            <span className="qa-ellipsis" title={commit.message}>{first_line(commit.message)}</span>
-          </span>
-        </span>
-        <span className="qa-option-side">
-          <span className="qa-line">
-            {places.map(place => <Place key={place.key} place={place}/>)}
-            <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(batch.latest_output_datetime)}>{ago(batch.latest_output_datetime)}</span>
-          </span>
-          <Counts counts={counts}/>
-        </span>
-      </>,
-    };
-  };
-
+  const batch_option = batch_options({ row, put });
   const batches = filter_batches(query.data, { show_ci });
   const current = row.adds ? undefined : batches.find(batch => places_of(batch, [row]).length > 0);
   const known = new Set();
@@ -1054,7 +1079,17 @@ export const ResultsPanel = ({ row, close }) => {
   const batches = useBatchOptions({ row, put, search, active: tab === 'batches' });
   const milestones = useMilestoneOptions({ row, put, close, pickBranch: commits.pickBranch, search });
   const sources = { commits, batches, milestones };
-  const { browse } = sources[tab];
+  const same_inputs = useSameInputs({ row, put, active: side === 'reference' && !searching });
+  const { browse: tab_browse } = sources[tab];
+  // the milestones are what people chose to keep: a short list, on its own
+  const browse = side === 'reference' && tab !== 'milestones' ? {
+    ...tab_browse,
+    // under them, the first group needs a title: else it looks like more of the same
+    groups: same_inputs.loading ? [] : same_inputs.group.options.length === 0 ? tab_browse.groups
+      : [same_inputs.group, ...tab_browse.groups.map(group => ({ ...group, title: group.title ?? group.label }))],
+    current: same_inputs.current ?? tab_browse.current,
+    loading: tab_browse.loading || same_inputs.loading,
+  } : tab_browse;
   const shown = !searching ? browse : {
     label: 'Matching commits, batches and milestones',
     groups: search ? picker_groups(

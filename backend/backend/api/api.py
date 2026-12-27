@@ -29,12 +29,14 @@ from ..metrics_aggregation import parse_metrics_arg
 from ..metrics_definitions import available_metrics
 from ..date_args import date_arg
 from ..runs_list import USER_PREFIX, normalized
+from ..same_inputs import batches_with_same_inputs
+from ..reference_branch import reference_branch_of
 from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..project_settings import metrics_settings
 from ..settings import app_name, setting, sandbox_html, source as settings_source
-from .. import data_folders, uploads, server_actions, server_runner, maintenance, storage, export_destinations, embeddings, hybrid_cache
+from .. import data_folders, public_ids, uploads, server_actions, server_runner, maintenance, storage, export_destinations, embeddings, hybrid_cache
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
@@ -485,6 +487,8 @@ def get_batches():
   - ?user=<user name or email> with ?scope=mine: someone else's batches, e.g. a colleague's tunings, still only in the
     projects the caller can read
   - ?experiment=loss/focal: this experiment's, whoever ran it ("@ada| loss/focal" too), not those under it
+  - ?same_inputs_as=<batch id>, alone with ?project=: the earlier batches that ran its inputs, those that ran the most first
+    (backend/same_inputs.py), with `same_inputs: {shared, total}`: they ran `shared` of its `total` inputs
   - ?person=ada: of commits whose author's name has it, or started by a user whose name has it. Unlike ?user=, for
     people we only know from git
   - ?status=pending: with runs that wait or run, failed: with failed runs, missed: with runs that worked and
@@ -523,6 +527,8 @@ def get_batches():
     return jsonify({"error": f"{e}"}), 400
   if not project_id and not project_ids and not (identity and request.args.get('scope') == 'mine'):
     return jsonify({"error": "Give a ?project=, or ask for your batches with ?scope=mine"}), 400
+  if request.args.get('same_inputs_as'):
+    return get_batches_with_same_inputs(project_id, request.args['same_inputs_as'], limit)
   skipped = skip_metrics_aggregation()
   if any(p.startswith(skipped) for p in ([project_id] if project_id else project_ids)):
     metrics_to_aggregate, default_metrics = {}, False
@@ -655,6 +661,27 @@ def get_batches():
     }
   # in the merged order
   return batches_response([serialize(b) for b in page_order], has_more)
+
+
+def get_batches_with_same_inputs(project_id, batch_ref, limit):
+  """GET /api/v1/batches?project=&same_inputs_as=: the caller checked that the user can read the project"""
+  if not project_id:
+    return jsonify({"error": "Give the ?project= of the batch in ?same_inputs_as="}), 400
+  batch = public_ids.find(Batch, batch_ref)
+  # another project's: as if it didn't exist
+  if batch is None or batch.ci_commit.project_id != project_id:
+    return jsonify({"error": f"No batch {batch_ref} in {project_id}"}), 404
+  project = db_session.query(Project.data).filter(Project.id == project_id).scalar()
+  found = batches_with_same_inputs(db_session, batch, reference_branch_of(project), limit)
+  ids = [id for id, _ in found]
+  batches = {b.id: b for b in (db_session.query(Batch).options(selectinload(Batch.ci_commit).selectinload(CiCommit.project)).filter(Batch.id.in_(ids)))}
+  stats = batches_stats(db_session, ids)
+  return batches_response([{
+    **batches[id].to_dict(db_session, stats=stats.get(id)),
+    'project': project_id,
+    'commit': serialize_commit(batches[id].ci_commit),
+    'same_inputs': same_inputs,
+  } for id, same_inputs in found if id in batches], has_more=False)
 
 
 def serialize_commit(commit):

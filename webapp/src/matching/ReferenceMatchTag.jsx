@@ -6,6 +6,7 @@ import { Classes, Intent, PopoverNext, Spinner, Tag } from "@blueprintjs/core";
 
 import { useComparison } from "../hooks";
 import { useReferencePicker } from "./pickerStore";
+import { started_from_code } from "../viewers/runView";
 import { can_have_reference } from "./match";
 import { name_changes, paired_name, rule_of_change, similar_positions } from "./names";
 import { fact_text, run_facts } from "./rules";
@@ -19,6 +20,9 @@ const runs = n => `${n} reference run${n === 1 ? '' : 's'}`;
 // The tag, or null when there's nothing to say: { text, title, intent, icon, quiet, clickable }.
 // The user guide lists them: website/docs/user-guide/reference-runs.mdx#pick-another
 export const describe_match = (output, match, reference, ref_lookup, rules) => {
+  // Started from code, e.g. a sweep: other settings than the reference's are what people try, and the tags of its settings say
+  // them. Its menu picks another reference run.
+  if (started_from_code(output) && (!match || (match.by === 'input' && !match.preferred))) return null;
   if (!match) {
     const similar = ref_lookup ? similar_positions(paired_name(output.test_input_path, rules.pairs), ref_lookup).length : 0;
     // with similar names, there's something to do: the tag is quiet, the row above the runs says it too
@@ -64,12 +68,13 @@ export const ReferenceMatchTag = ({ output }) => {
     if (useReferencePicker.getState().open_for === String(output.id)) close();
   }, [output.id, close]);
   if (!comparison) return null;
-  const { ref_batch, ref_lookup, selected } = comparison;
+  const { ref_batch, ref_lookup, selected, unrelated_reference } = comparison;
   // nothing to compare with: no reference runs, or a run that has no reference by nature
   if (!ref_lookup?.outputs?.length || !can_have_reference(output)) return null;
 
   const reference = ref_batch?.outputs?.[output.reference_id];
-  const tag = describe_match(output, output.reference_match, reference, ref_lookup, selected.reference_rules);
+  // no run has one: the page says it once (UnrelatedReference.jsx)
+  const tag = unrelated_reference ? null : describe_match(output, output.reference_match, reference, ref_lookup, selected.reference_rules);
   const target = tag
     ? <Tag
         minimal

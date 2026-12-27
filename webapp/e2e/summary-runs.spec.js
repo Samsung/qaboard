@@ -57,7 +57,7 @@ const average_of = (page, name) => page.getByRole('table', { name: 'Summary of t
 test('the Summary says which runs of the reference it leaves out, and counts them all if asked', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 700 });
   await page.goto(`/${project}/commit/${a}?reference=${b}&selected_views=summary`);
-  await expect(page.getByText('Leaves out 2 runs of master · Sep 1 without a match in new.')).toBeVisible();
+  await expect(page.getByText('2 runs of master · Sep 1 left out')).toBeVisible();
   await expect(average_of(page, 'master')).toHaveText('36dB');
   await page.screenshot({ path: test.info().outputPath('matched.png') });
 
@@ -67,12 +67,12 @@ test('the Summary says which runs of the reference it leaves out, and counts the
   await expect(page).toHaveURL(/summary_runs/);
   await page.reload();
   await expect(average_of(page, 'master')).toHaveText('29dB');
-  await expect(page.getByText(/^Includes 2 runs of master · Sep 1/)).toBeVisible();
+  await expect(page.getByText('Includes 2 runs of master · Sep 1 without a match')).toBeVisible();
 
   // filtering the new runs doesn't bring back what it hides: dusk isn't "left out"
   await page.getByRole('textbox', { name: 'Filter runs', exact: true }).fill('day');
   await expect(average_of(page, 'new')).toHaveText('40dB');
-  await expect(page.getByText(/^Includes 2 runs of master · Sep 1/)).toBeVisible();
+  await expect(page.getByText('Includes 2 runs of master · Sep 1 without a match')).toBeVisible();
   await page.waitForLoadState('networkidle');
 });
 
@@ -84,7 +84,7 @@ test('a sweep is compared input by input, and people choose how to combine the r
   await expect(average_of(page, 'new')).toHaveText('33.5dB');
   await expect(average_of(page, 'master')).toHaveText('33.5dB');
   await expect(change).toHaveText('0%');
-  await expect(page.getByText(/^Leaves out 2 runs of master · Sep 1 without a match in new and 1 run of new without a match in master · Sep 1\.$/)).toBeVisible();
+  await expect(page.getByText('3 runs left out (2 of master · Sep 1, 1 of new)')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('sweep.png') });
 
   await page.getByRole('combobox', { name: 'How to combine the runs' }).selectOption({ label: 'Geometric mean' });
@@ -103,7 +103,7 @@ test('with several references, the Summary counts all their runs if asked', asyn
   await page.setViewportSize({ width: 1300, height: 700 });
   await page.goto(`/${project}/commit/${a}?reference=${b}&compare=${c}&selected_views=summary`);
   const row = name => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
-  await expect(page.getByText('Leaves out runs (2 of master · Sep 1, 1 of tuning · Sep 1) without a match in new.')).toBeVisible();
+  await expect(page.getByText('3 runs left out (2 of master · Sep 1, 1 of tuning · Sep 1)')).toBeVisible();
   await expect(row('tuning · Sep 1').getByRole('cell').first()).toHaveText('2');
   await page.getByRole('radio', { name: 'All runs' }).click();
   await expect(row('tuning · Sep 1').getByRole('cell').first()).toHaveText('3');
@@ -117,7 +117,7 @@ test('with several references, the Summary counts all their runs if asked', asyn
 test('the Summary leaves failed runs out, and counts them if asked', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 700 });
   await page.goto(`/${project}/commit/${e}?reference=${b}&selected_views=summary`);
-  await expect(page.getByText('Leaves out a failed run (1 of new).')).toBeVisible();
+  await expect(page.getByText('1 failed run of new left out')).toBeVisible();
   await expect(average_of(page, 'new')).toHaveText('38dB');
   // nor its reference's run
   await expect(average_of(page, 'master')).toHaveText('36dB');

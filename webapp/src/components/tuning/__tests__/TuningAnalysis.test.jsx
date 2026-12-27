@@ -307,9 +307,9 @@ describe('TuningAnalysis', () => {
 describe('TuningBanner', () => {
   it('points to the analysis from the results of a batch that tried several parameters', async () => {
     history.replace('/isp/denoise/commit/c0ffee');
-    const { rerender } = renderWithProviders(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())}/></HistoryRouter>);
+    const { rerender } = renderWithProviders(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())} metrics={['noise']} available_metrics={available_metrics}/></HistoryRouter>);
     expect(screen.getByTestId('tuning-banner')).toHaveTextContent('This batch tried 4 parameter sets of denoise.strength on 3 tests.');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'See which is best' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Compare them' })));
     expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning-analysis');
     rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch([run('a.png', { x: 1 }, {})])}/></HistoryRouter>);
     expect(screen.queryByTestId('tuning-banner')).toBeNull();
@@ -329,31 +329,21 @@ describe('TuningBanner', () => {
     // as good on the first metric: the best on the next
     const tied = grid().map(o => ({ ...o, metrics: { noise: o.params.denoise.strength > 1 ? 1 : 2, sharpness: o.params.denoise.strength } }));
     expect(text(tied, ['noise', 'sharpness'], sharper)).toContain('Best for noise: strength: 4, with 1 on average (the worst: 2).');
-    // nothing to say: we don't know which way is better, it isn't the project's metric, or runs aren't finished
-    expect(text(grid(), ['sharpness'])).not.toContain('Best for');
-    expect(text(grid(), [])).not.toContain('Best for');
-    expect(text([...grid(), run('d.png', { denoise: { strength: 1 } }, {}, { is_pending: true })])).not.toContain('Best for');
   });
 
-  it('opens each test with sliders, from any view of the results', async () => {
-    const qs = () => new URLSearchParams(history.location.search);
-    history.replace('/isp/denoise/commit/c0ffee?selected_views=summary');
-    const { rerender } = renderWithProviders(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())}/></HistoryRouter>);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'See each test with sliders' })));
-    expect(qs().get('selected_views')).toBe('visualizations');
-    expect(qs().get('by_parameters')).toBe('1');
-    // already there
-    rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())} on_cards/></HistoryRouter>);
-    expect(screen.queryByTestId('by-parameters')).toBeNull();
-    // on the Visualizations' cards of each run
-    history.replace('/isp/denoise/commit/c0ffee?selected_views=visualizations');
-    rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())} on_cards/></HistoryRouter>);
-    await act(async () => fireEvent.click(screen.getByTestId('by-parameters')));
-    expect(qs().get('by_parameters')).toBe('1');
-    // each input ran with its own exposure: no test to move a slider on
-    history.replace('/isp/denoise/commit/c0ffee?selected_views=summary');
-    rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch([run('a.png', { exposure: 1 }, {}), run('b.png', { exposure: 2 }, {})])}/></HistoryRouter>);
-    expect(screen.getByTestId('tuning-banner')).toBeInTheDocument();
-    expect(screen.queryByTestId('by-parameters')).toBeNull();
+  it('says nothing without a result: the tags and the sidebar show that parameters were tried', () => {
+    const said = (outputs, metrics = ['noise']) => {
+      const { unmount } = renderWithProviders(<HistoryRouter history={history}><TuningBanner batch={as_batch(outputs)} metrics={metrics} available_metrics={available_metrics}/></HistoryRouter>);
+      const banner = screen.queryByTestId('tuning-banner');
+      unmount();
+      return banner !== null;
+    };
+    expect(said(grid())).toBe(true);
+    // we don't know which way is better, it isn't the project's metric, or runs aren't finished
+    expect(said(grid(), ['sharpness'])).toBe(false);
+    expect(said(grid(), [])).toBe(false);
+    expect(said([...grid(), run('d.png', { denoise: { strength: 1 } }, {}, { is_pending: true })])).toBe(false);
+    // started from code: the Runs page compares them
+    expect(said(grid().map(o => ({ ...o, data: { sdk: {} } })))).toBe(false);
   });
 });

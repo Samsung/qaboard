@@ -27,10 +27,24 @@ there. The reference is then the **experiment's previous runs**, on another comm
 runs**. The first time you run an experiment there are none, and the page has no reference rather than an unrelated one:
 pick one.
 
+### When the reference ran other inputs {/* #same-inputs */}
+Sometimes `main` ran none of your batch's inputs: you ran night scenes, its CI runs day ones. Once your batch is done, the page
+compares it with the earlier batch that ran the most of its inputs, at least half of them. The row says **Picked for you: same 8
+inputs**. Without such a batch, there is no reference. As soon as `main` ran one of your inputs, it stays the reference.
+
+QA-Board never replaces a reference you chose, or one in a link you open. If it ran none of the inputs, one line above the
+results says so, instead of a tag on each run, and offers to **Compare with** the closest batch, to pick another, or to
+[pair the inputs by name](/docs/user-guide/reference-runs#pair-by-name) if they were renamed.
+
+Runs [started from code](/docs/log-from-code) often share one dataset, so the same inputs say little: they are only compared
+with their own experiment by default.
+
 ## Choose another reference {/* #picking-a-reference */}
 To compare with a release, another branch or a colleague's commit, click the commit in the reference's row. A picker opens:
 - **Commits** lists a branch's latest commits, **Recent batches** yours or someone else's, and **Milestones** [those you or the
   project saved](#milestones).
+- **Same inputs**, at the top of a reference's picker, lists the earlier batches that ran the inputs of your new results, and how
+  many: `8/8 inputs`. It looks at the project's latest 300 batches.
 - **The box above finds in all of them**: type a branch, a person, a milestone or a commit's id, or paste a link to a commit's page.
 - <kbd>Enter</kbd> puts what you pick in the row, <kbd>Shift</kbd>+<kbd>Enter</kbd> in the other one, and
   <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on a Mac) [adds one more reference](#several-references).
@@ -47,7 +61,7 @@ row's **⋯**.
 **You can't break anything**: this changes what the page shows, and its link, never your results. **Undo**, or your browser's Back,
 takes you back.
 
-Each reference's row says why it's there: **Latest on main**, **Earlier on this branch**, **Previous runs**, **Same commit as new**, or a ★ and the
+Each reference's row says why it's there: **Latest on main**, **Earlier on this branch**, **Previous runs**, **Picked for you**, **Same commit as new**, or a ★ and the
 milestone's notes.
 
 ### Compare two batches of the same commit {/* #compare-two-batches-of-the-same-commit */}
@@ -189,7 +203,8 @@ Take the detector's int8 release, kd-1.3, against the fp32 release, kd-1.2:
 - `size-320`, gray: both runs have it.
 - `model: "kd-1.2-fp32-320" → "kd-1.3-int8-320"`, orange: the value changed, the reference's first.
 
-Above the runs, **vs. reference** sums up the changes, with how many runs have each one. The release also ran its models at
+Above the runs, **vs. reference** sums up the changes, with how many runs have each one (not for runs started from code: trying other
+settings is their point). The release also ran its models at
 416 px, which the fp32 release didn't: those runs are compared with its 320 px runs, and say `size-320 → 416`.
 
 <Shot

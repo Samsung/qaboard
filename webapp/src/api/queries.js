@@ -290,6 +290,18 @@ export const previousBatchesQuery = ({ project, experiment, before }) => queryOp
   staleTime: 60 * 1000,
 });
 
+// The earlier batches that ran the same inputs as a batch, those that ran the most first, each with `same_inputs: {shared, total}`
+// (comparison/sameInputs.js). null: the server doesn't know (it ignores what it doesn't know, and answers with every batch)
+export const sameInputsQuery = ({ project, batch_id }) => queryOptions({
+  queryKey: ['batches-with-same-inputs', project ?? null, batch_id ?? null],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/batches', { params: { project, same_inputs_as: batch_id, limit: 20 }, signal });
+    return Array.isArray(data) && data.every(batch => !!batch.same_inputs) ? data : null;
+  },
+  enabled: !!project && !!batch_id,
+  staleTime: 60 * 1000,
+});
+
 // Whether people ran something in a project, deleted batches included: at most one batch, any will do. It chooses what
 // lists show first, so they wait for it. Once true it stays true: queryClient.js keeps it for the next visits.
 export const anyBatchQuery = ({ project, scope, origin, viewer }) => batchesPagesQuery({ project, scope, origin, viewer, page_size: 1, with_deleted: true });

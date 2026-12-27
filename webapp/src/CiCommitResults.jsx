@@ -25,7 +25,8 @@ import { useComparison, useHasSiteConfig, useRefreshCommit, useSelected, useSite
 import { useDynamicOptions } from "./useDynamicOptions";
 
 
-import TuningBanner from "./components/tuning/TuningBanner";
+import TuningBanner, { open_tuning_analysis, tuning_result } from "./components/tuning/TuningBanner";
+import { UnrelatedReference } from "./matching/UnrelatedReference";
 import { explorable } from "./components/tuning/explore";
 import { usePrefillLink } from "./components/tuning/LinkPrefill";
 import { useViewerControls, controls_changes, controls_defaults, config_visualizations } from "./viewers/controls";
@@ -520,9 +521,10 @@ const CiCommitResults = () => {
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
               {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} shows_code={!selected_views.includes(local_changes_view)} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
+              {(shows_runs || metrics_view) && <UnrelatedReference/>}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
-              {/* a batch that tried several parameters: the analysis compares them */}
-              {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} on_cards={views.includes('visualizations')} metrics={selected_metrics_keys} available_metrics={available_metrics}/>}
+              {/* a batch that tried several parameters: the best, and the analysis compares them */}
+              {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} metrics={selected_metrics_keys} available_metrics={available_metrics}/>}
             </Messages>}
 
             {shows_state && <ViewSection level={2}>{commit_state}</ViewSection>}
@@ -562,6 +564,9 @@ const CiCommitResults = () => {
                   onCountFailed={count => updateControls({ summary_failed: count === (metrics?.count_failed_runs === true) ? undefined : count })}
                   aggregation={controls.summary_aggregation}
                   onAggregation={aggregation => updateControls({ summary_aggregation: aggregation })}
+                  unrelated_reference={comparison.unrelated_reference}
+                  // (the message above the results has the same button)
+                  onCompareSets={tuning_result(new_batch, selected_metrics_keys, available_metrics) ? undefined : open_tuning_analysis}
                 />
               </Card>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}

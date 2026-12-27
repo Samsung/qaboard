@@ -33,6 +33,7 @@ import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
 import { runName } from "../utils/runName"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
+import { started_from_code } from "../viewers/runView"
 
 
 const style_skeleton = {
@@ -73,16 +74,19 @@ const ConfigMismatchTag = ({ configurations, tuning, mismatch }) => <div>
 
 // `configurations` and `tuning` are the run's: the mismatch has its reference's
 // `input`: whether to say the input differs (run cards say it with ReferenceMatchTag, and why)
-const MismatchTags = ({mismatch, configurations, tuning, input = true}) => {
+// `config`: whether to say that the settings differ. Not for runs started from code: trying others is their point, and the
+// tags next to it show each change
+const MismatchTags = ({mismatch, configurations, tuning, input = true, config = true}) => {
   if (mismatch===null || mismatch===undefined)
     return <span/>
   const { platform } = mismatch;
   const test_input_path = input && mismatch.test_input_path;
-  if (!test_input_path && !platform && !mismatch.configurations && !mismatch.extra_parameters)
+  const other_config = config && (mismatch.configurations || mismatch.extra_parameters);
+  if (!test_input_path && !platform && !other_config)
     return <span/>
   return <div>
     {test_input_path  && <MismatchTag text="Input" what="input" explanation={test_input_path} />}
-    {(mismatch.configurations || mismatch.extra_parameters) && <ConfigMismatchTag configurations={configurations} tuning={tuning} mismatch={mismatch} />}
+    {other_config && <ConfigMismatchTag configurations={configurations} tuning={tuning} mismatch={mismatch} />}
     {platform         && <MismatchTag text="Platform" what="platform" explanation={<PlatformTag inverted platform={platform} />} />}
   </div>
 }
@@ -302,7 +306,7 @@ const OutputTags = ({ output, mismatch, output_ref, style }) => {
     <AttemptTag data={output.data} style={{ marginLeft: "5px" }}/>
     <FilesMissingTag output={output} style={{ marginLeft: "5px" }}/>
     <LocalChangesTag output={output} output_ref={output_ref}/>
-    <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false}/>
+    <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false} config={!started_from_code(output)}/>
   </span>
 }
 

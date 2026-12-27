@@ -74,14 +74,16 @@ each. It needs values above 0, and shows *–* otherwise.
   the **N failed** message above the views before you trust it.
 - **All the runs, if you want them**: when some of the reference's match none of your commit's, or the reverse, the same line says how
   many are left out. Pick **All runs** there to count them, e.g. to read a release's own average. The change then also
-  comes from tests that only one of them ran. The link keeps your choice.
+  comes from tests that only one of them ran. The link keeps your choice. When none match, the page
+  [says it once](/docs/user-guide/comparing-results#same-inputs), above.
 - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
 - **When the project doesn't choose its metrics**, you see up to 8: those with targets first, those that say
-  which way is better, then those that changed the most. See [the order](/docs/computing-quantitative-metrics#what-qa-board-shows-by-default).
+  which way is better, then those that changed the most. Hover the ⓘ next to them to know why, or see [the order](/docs/computing-quantitative-metrics#what-qa-board-shows-by-default).
 
 :::caution
-If the runs have different tuning parameters, a warning says the Summary mixes them all together. Filter the runs
-(e.g. `threshold:0.5`) to compare like with like.
+If the runs have different tuning parameters, a line above the table says so: *Average over 6 parameter sets*. **Compare them** in
+Tuning analysis, or filter the runs (e.g. `threshold:0.5`) to compare like with like. Runs [started from code](/docs/log-from-code)
+don't say it: trying other parameters is their point.
 :::
 
 <Anchor id="summary-several" />
@@ -174,8 +176,8 @@ The Metrics diff's colors are made for changes of a few percent: past about 10%,
 :::note[Metrics in neutral colors]
 For some metrics, QA-Board doesn't know whether higher or lower values are better: a metric the project didn't
 declare, or a count where neither is better. For [a few well-known names](/docs/computing-quantitative-metrics#guessed), like `rmse` or `psnr`, it guesses, and shows `↓?` or `↑?`. The others' changes are **gray** in the Summary and on run cards, and shaded in
-**blue** in the tables (the darker, the larger the change or the value), never green or red. Hovering their name says
-so, and the Summary lists them. Ask the project's maintainers to
+**blue** in the tables (the darker, the larger the change or the value), never green or red. They have a **?** next to
+their name in the Summary and the tables: hover it. Ask the project's maintainers to
 [declare them](/docs/computing-quantitative-metrics#declaring-metrics).
 :::
 

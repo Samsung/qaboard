@@ -6,6 +6,7 @@
 // shown, which is the baseline, or which run of a reference a new run is compared with.
 import { change_direction, diff_cell, is_number } from "../utils/compare";
 import { format_value, is_hidden } from "../configurations/tokens";
+import { started_from_code } from "../viewers/runView";
 
 
 // new_side, reference: { label, color } of the new results and of the reference compared (useComparison().compared),
@@ -37,9 +38,11 @@ export const several_shown = sides => (sides?.length ?? 0) > 2;
 // The baseline, when there is one to speak of
 export const baseline_of = sides => several_shown(sides) ? sides.find(side => side.is_base) : undefined;
 
-// Each side with its run for a new run: [{ ...side, output, mismatch }]. Without a run: `output` is undefined.
+// Each side with its run for a new run: [{ ...side, output, mismatch, from_code }]. Without a run: `output` is undefined.
+// from_code: the new run was started from code.
 // output_ref: the run of the reference compared (the page's ref_batch.outputs[output_new.reference_id])
-export const side_runs = (sides, output_new, output_ref) => sides.map(side => {
+export const side_runs = (sides, output_new, output_ref) => sides.map(shown => {
+  const side = { ...shown, from_code: started_from_code(output_new) };
   if (side.is_new) return { ...side, output: output_new, mismatch: null };
   if (side.is_compared) return { ...side, output: output_ref?.id === undefined ? undefined : output_ref, mismatch: output_new?.reference_mismatch ?? null };
   return { ...side, ...side.find(output_new) };
@@ -55,7 +58,7 @@ export const match_counts = (side, new_batch, ref_batch) => {
     if (!output || output.output_type === 'optim_iteration') continue;
     counts.total += 1;
     const [run] = side_runs([side], output, ref_batch?.outputs?.[output.reference_id]);
-    const kinds = mismatch_kinds(run.mismatch);
+    const kinds = warned_kinds(run);
     if (!run.output) counts.missing += 1;
     else if (kinds.length === 0) counts.same += 1;
     else {
@@ -69,11 +72,13 @@ export const match_counts = (side, new_batch, ref_batch) => {
 // How a run differs from the new run, in a word: "config", or "settings" when several things differ
 export const difference_names = { configurations: 'config', platform: 'platform', test_input_path: 'input', extra_parameters: 'parameters' };
 export const mismatch_kinds = mismatch => Object.keys(difference_names).filter(field => mismatch?.[field] !== null && mismatch?.[field] !== undefined);
+// ...of those, what deserves a warning: runs started from code try other settings, it's their point
+const warned_kinds = run => mismatch_kinds(run.mismatch).filter(field => !run.from_code || !['configurations', 'extra_parameters'].includes(field));
 // What a card's line warns about for a side: "no run", "≠ config"... null when its run is the new run's match
 export const side_warning = run => {
   if (run.is_new) return null;
   if (!run.output) return run.loading ? null : 'no run';
-  const kinds = mismatch_kinds(run.mismatch);
+  const kinds = warned_kinds(run);
   if (kinds.length === 0) return null;
   return `≠ ${kinds.length === 1 ? difference_names[kinds[0]] : 'settings'}`;
 };

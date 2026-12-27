@@ -56,7 +56,9 @@ import {
 } from "../selection";
 import { is_milestone_side, milestone_selection_changes, owner_name } from "../milestones/api";
 import { available_batch } from "../selectors/batches";
+import { same_inputs_text, usePickedReference } from "../comparison/sameInputs";
 import { baseline_of, match_counts, match_summary } from "../comparison/sides";
+import { ref as public_ref } from "../publicIds";
 import { toaster } from "../toaster";
 import { changeWithUndo } from "../selectionUndo";
 import { reference_branch_of } from "../defaults";
@@ -755,11 +757,13 @@ const MilestoneSaved = ({ milestone, fields }) => {
 
 // Why a reference is there, in words, then its commit
 // reference: from useComparison().references. fields: see milestone_fields
-const why_text = (reference, commit, new_label, fields) => {
+// picked: { shared, total }, when the page took it for its inputs
+const why_text = (reference, commit, new_label, fields, picked) => {
   const origin = reference?.origin;
   if (reference?.milestone) return <MilestoneContext milestone={reference.milestone} commit={commit} fields={fields}/>;
   // why, then the commit's message
   const then = why => <><b>{why}</b><Sep/><Message commit={commit}/></>;
+  if (picked && !['loading', 'error', 'experiment'].includes(origin?.kind)) return then(`Picked for you: ${same_inputs_text(picked)}`);
   switch (origin?.kind) {
     case 'loading': return <span className={Classes.SKELETON}>Latest on the reference branch</span>;
     case 'error': return <><Tag minimal intent="danger" icon="error" style={{ marginRight: 6 }}>Error</Tag><span className="qa-text" title={String(reference.error ?? '')}>Could not load this commit{reference.error ? `: ${reference.error}` : ''}</span></>;
@@ -1028,6 +1032,7 @@ const ScrollingReferences = ({ references, ref_index, children, add_button }) =>
 
 export const ComparisonHeader = () => {
   const comparison = useComparison();
+  const picked = usePickedReference({ commit_id: comparison.new_commit?.id, batch: comparison.selected_batch_new }, { commit_id: comparison.ref_commit?.id, batch: comparison.selected_batch_ref });
   const { project, project_data, selected, selected_views, new_commit, ref_commit, new_batch, ref_batch, references, compared, together_mode, sides } = comparison;
   const setReferencesTogether = usePrefsStore(state => state.setReferencesTogether);
   // the row dragged (its key: 'new' or a reference's index), where it would go: {key, kind: swap|before|after}
@@ -1195,7 +1200,7 @@ export const ComparisonHeader = () => {
   ];
   const yaml_milestones = project_data?.data?.qatools_config?.project?.milestones;
   const of_page = {
-    rows: picker_rows, page_project: project, reference_branch, pickAdding: show_refs ? add : undefined,
+    rows: picker_rows, page_project: project, new_project: selected.new_project ?? project, new_batch_id: public_ref(new_batch), reference_branch, pickAdding: show_refs ? add : undefined,
     yaml_milestones: (Array.isArray(yaml_milestones) ? yaml_milestones : Object.values(yaml_milestones ?? {})).map(String),
   };
   // "+ Reference": what's picked is added. It starts from the reference branch, the new commit's branch and author are there too
@@ -1359,12 +1364,13 @@ export const ComparisonHeader = () => {
           ? <><ShownCheckbox name={ref_side.label} checked locked={together_mode !== 'all' || handover_of(resolved) === null} onChange={() => toggleShown(index)}/>{baseline_button(index, ref_side.label)}</>
           : <span aria-hidden>vs</span>}
         badge={baseline === index ? <BaselineBadge/> : versus && <ComparedBadge name={ref_side.label} new_label={new_label}/>}
-        match={<MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
+        // none has one: the page says it (matching/UnrelatedReference.jsx)
+        match={!comparison.unrelated_reference && <MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
         onCopy={() => duplicate(index)}
         onMove={several ? by => move(index, by) : undefined}
         canMove={by => can_move(index, by)}
         // people removed it: '', not undefined, that waits for the default one
-        context={selected.ref_commit_id === '' ? <span className="qa-text">No reference: pick one</span> : reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
+        context={selected.ref_commit_id === '' ? <span className="qa-text">No reference: pick one</span> : reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields, picked)}
         who={who_of(reference, ref_commit, fields)}
         extra={<span className="qa-row-end">{add_here}</span>}
         reference_label={ref_side.label}
