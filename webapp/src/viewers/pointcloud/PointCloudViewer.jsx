@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useInView } from "react-intersection-observer";
 import { Button, ButtonGroup, Checkbox, Colors, HTMLSelect, InputGroup, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
@@ -80,6 +80,7 @@ export const auto_range_of = (mode, sources, shown_keys, distances) => {
   return shown.length ? value_range(shown) : null;
 };
 
+const is_touch = () => !!window.matchMedia?.('(pointer: coarse)').matches;
 const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 
@@ -144,8 +145,30 @@ const PointCloudViewer = ({
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const layers = pointCloudLayers(labels, is_dark);
-  const width = px(style?.width, 840);
-  const height = px(style?.height, 480);
+  // the width asked for, at most the room there is. On touch screens, the view also leaves room above and below, in both
+  // orientations: people scroll the page from around it, a finger on it turns the clouds
+  const asked_width = px(style?.width, 840);
+  const [box, setBox] = useState(null);
+  const [box_width, setBoxWidth] = useState(null);
+  const [page_height, setPageHeight] = useState(null);
+  useLayoutEffect(() => {
+    if (!box || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      setBoxWidth(Math.round(box.clientWidth));
+      // not innerHeight: it changes as people scroll, with the browser's bars
+      setPageHeight(document.documentElement.clientHeight);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [box]);
+  const width = Math.min(asked_width, box_width || Infinity);
+  const asked_height = px(style?.height, 480);
+  const height = page_height && is_touch() ? Math.min(asked_height, width, Math.max(200, page_height - 160)) : asked_height;
   const url = (output, file) => output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
   const query_new = useCloud(url(output_new, path), output_new?.is_running);
   const query_reference = useCloud(url(output_ref, path), output_ref?.is_running);
@@ -282,7 +305,7 @@ const PointCloudViewer = ({
     else if (linked_camera) onControlsChange?.({ cloud_camera: undefined });
   };
   const computing = !!distance && distances.isFetching;
-  return <div ref={in_view_ref} className="pointcloud-viewer" data-state={is_ready ? 'ready' : 'loading'} style={{ width }}>
+  return <div ref={in_view_ref} className="pointcloud-viewer" data-state={is_ready ? 'ready' : 'loading'} style={{ width: '100%', maxWidth: asked_width }}>
     {query_reference.isError && <ViewerError path={path} error={query_reference.error}/>}
     {query_groundtruth.isError && <ViewerError path={path_groundtruth} error={query_groundtruth.error}/>}
     {webgl_error && <ViewerError path={path} error={new Error(`3D views need WebGL, which this browser doesn't give: ${webgl_error.message}`)}/>}
@@ -350,8 +373,9 @@ const PointCloudViewer = ({
       />}
     </div>}
 
-    <div style={{ position: 'relative', width, height }}>
-      <canvas ref={attach} aria-label="Point clouds, in 3D" style={{ width, height, display: 'block', cursor: 'grab' }}/>
+    <div ref={setBox} style={{ position: 'relative', height }}>
+      {/* absolute: cards are at least as wide as what they show, so it would keep its card wide */}
+      <canvas ref={attach} aria-label="Point clouds, in 3D" style={{ position: 'absolute', width, height, display: 'block', cursor: 'grab' }}/>
       {side_by_side && [['new', 0], ['reference', 1]].map(([key, s]) => {
         const layer = layers.find(l => l.key === key);
         return <span key={key} className="bp6-text-muted" style={{ position: 'absolute', top: 4, left: s * width / 2 + 8, fontSize: 12 }}>
