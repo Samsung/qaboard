@@ -99,10 +99,11 @@ test('shows the new recording next to the reference, loaded and synced, offline'
   await expect(viewer.locator('.qa-recording-pane canvas')).toHaveCount(2);
   await expect(page.getByText('Identical to the reference')).toHaveCount(0);
   await expect(page.getByLabel('Download recording.mcap')).toHaveCount(2);
-  await expect(viewer.getByRole('button', { name: 'Time synced' })).toBeVisible();
+  // both start at the same time: there's nothing to align
+  await expect(viewer.getByRole('button', { name: 'Same timestamps' })).toHaveCount(0);
 
   // the camera: moving one 3D view moves the other's
-  await expect(viewer.getByRole('button', { name: 'Camera synced' })).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Synced' })).toBeVisible();
   const cameras = () => viewer.evaluate(async root => Promise.all(['new', 'reference'].map(async side => {
     const rerun = root.rerunViewers[side];
     const view = (await rerun.getState()).views.find(v => v.class === '3D');
@@ -130,6 +131,19 @@ test('shows the new recording next to the reference, loaded and synced, offline'
     return JSON.stringify(ref) !== JSON.stringify(after_new) && JSON.stringify(new_) === JSON.stringify(ref);
   }).toBe(true);
 
+  // the wheel's zoom goes on for a while in the one people use: the other ends at the same place
+  const before_zoom = (await cameras())[0];
+  const box = await viewer.locator('.qa-recording-canvas').first().boundingBox();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+  for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -120);
+  let last;
+  await expect.poll(async () => {
+    const now = await cameras();
+    const still = JSON.stringify(now) === JSON.stringify(last);
+    last = now;
+    return still && JSON.stringify(now[0]) !== JSON.stringify(before_zoom) && JSON.stringify(now[0]) === JSON.stringify(now[1]);
+  }, { intervals: [1000], timeout: 20_000 }).toBe(true);
+
   // A/B: one at a time
   await viewer.getByRole('button', { name: 'A/B' }).click();
   const panes = viewer.locator('section.qa-recording-pane');
@@ -149,9 +163,19 @@ test('shows the new recording alone when the reference has none', async ({ page 
 });
 
 test('stops waiting when a recording can\'t be downloaded', async ({ page }) => {
-  // the manifest lists the file, the server doesn't have it: Rerun says so in the view
+  // the manifest lists the file, the server doesn't have it: its side says so, the other one opens
   await setup(page, { manifests: { new: manifest(recordings.new, 'new'), ref: manifest(recordings.ref, 'ref') }, missing: ['ref'] });
   const viewer = page.locator('.qa-recording');
   await expect(viewer).toHaveAttribute('data-loaded', 'true', { timeout: 100_000 });
+  await expect(viewer.getByText("The server doesn't have this file anymore")).toBeVisible();
   await expect(viewer.getByRole('button', { name: 'From above' })).toBeEnabled();
+});
+
+test("doesn't open a recording too large for a browser, and offers it to other tools", async ({ page }) => {
+  await setup(page, { manifests: { new: { 'recording.mcap': { st_size: 2_000_000_000, md5: 'new' } }, ref: {} }, missing: ['new'] });
+  const viewer = page.locator('.qa-recording');
+  await expect(viewer.getByText('This recording is too large to open here')).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Download 2.0 GB' })).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Open anyway' })).toHaveCount(0);
+  await expect(viewer.locator('canvas')).toHaveCount(0);
 });

@@ -8,6 +8,9 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 ### Screenshots
 - **`commit/flame-diff`** was captured again with the new flame graph viewer: give it its pages back where the table
   isn't the point (`pages:` in `shots.yaml`).
+- **`commit/recording`** is a stand-in (`docs-media/standins/make.py`): a capture on the demo needs a real device scale factor
+  of 2 (a headful browser with `--force-device-scale-factor=2`), and the demo's snapshot recomputed so its runs have
+  *recording.mcap*.
 - **The other stand-ins**, `commit/attempt-tag` and `logs/attempts`, wait for a story with reruns (seed.py has none).
   See their `needs:` in `shots.yaml`.
 - **A shot of the transcript viewer** (`commit/transcript`), for `user-guide/other-viewers#transcripts`,
