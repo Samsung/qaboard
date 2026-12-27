@@ -72,7 +72,7 @@ def ca_certs(setting=None):
   - "system": the OS's CA bundle,
   - unset/true: sentry_sdk's default ($SSL_CERT_FILE, $REQUESTS_CA_BUNDLE, else certifi's bundle),
     or the OS's bundle if admins added CAs to it, like our Docker images do with the CA_CERT_URL build argument,
-  - false: don't check the certificate. Only when you ask for it: it's logged.
+  - false: don't check the certificate. Only when you ask for it: it's logged, unless QABOARD_TLS_WARNINGS=false.
   """
   if setting is not None and not isinstance(setting, bool):
     setting = str(setting).strip()
@@ -82,7 +82,9 @@ def ca_certs(setting=None):
     elif lowered in ('', '1', 'true', 'yes', 'on'):
       setting = None
   if setting is False:
-    print("WARNING: Sentry: not checking the server's TLS certificate, as configured", file=sys.stderr)
+    from qaboard.site_config import tls_warnings
+    if tls_warnings():
+      print("WARNING: Sentry: not checking the server's TLS certificate, as configured", file=sys.stderr)
     return None, False
   if setting and setting is not True:
     if setting.lower() == 'system':
