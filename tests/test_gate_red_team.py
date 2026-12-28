@@ -2,43 +2,27 @@
 Tests of what an adversary does to `qa gate`: a commit that is worse, and that also changes something innocent-looking so that
 the gate passes. Each used to pass without a word. See also TestHoles in tests/test_gate_like_with_like.py.
 
-They go through the server's own comparison (backend/backend/compare.py), with what its endpoint adds (backend/backend/api/compare.py,
-tested in backend/tests/test_compare.py).
+They go through the server's own comparison, with what its endpoint adds: `comparison`, in tests/test_gate_like_with_like.py.
 """
 import json
 import unittest
 
-from .test_gate import SHA, REF_SHA, gate_module
-from .test_gate_like_with_like import DEFINITIONS, MEDIAN, EACH, changed, reference_runs, server_compare
+from .test_gate import SHA, gate_module
+from .test_gate_like_with_like import DEFINITIONS, MEDIAN, EACH, changed, checks_of, comparison, reference_runs
 
 
-def check(new, ref, rules, definitions=None, reference_definitions=None, project=None, references=None, **answer):
+def check(new, ref, rules, definitions=None, reference_definitions=DEFINITIONS, project=None, references=None, **answer):
   """`qa gate`'s result. `definitions`: the commit's, when they aren't the reference's. `references`: {name: (runs, definitions)}"""
-  g, server = gate_module(), server_compare()
+  g = gate_module()
   config = g.parse_config({'project': {'reference_branch': 'main'}, 'gate': {'rules': rules}})
-  reference_definitions = DEFINITIONS if reference_definitions is None else reference_definitions
   definitions = reference_definitions if definitions is None else definitions
   def fetch(label, reference=None):
     runs, known = (references or {})[reference] if reference else (ref, reference_definitions)
-    numbers = server.compare_outputs(new, runs, definitions, config.metrics or None)
-    before = server.metrics_info(known, numbers['metrics'])
-    for metric, info in numbers['metrics'].items():
-      info['reference_smaller_is_better'] = None if before[metric]['direction_guessed'] else before[metric]['smaller_is_better']
-      info['reference_unit'] = {key: before[metric][key] for key in ('suffix', 'scale')} if before[metric]['declared'] else None
-    new_metrics, ref_metrics = numbers.pop('new_metrics'), numbers.pop('ref_metrics')
-    data = {
-      'project': 'kitefin/camera-isp', 'status': 'complete', 'messages': [], 'count_failed_runs': False, 'bit_accuracy': None, 'project_gate': project,
-      'commit': {'id': SHA, 'batch': 'default', 'runs': server.run_counts(new), 'metrics': new_metrics},
-      'reference': {'requested': reference or 'main', 'type': 'branch', 'id': REF_SHA, 'batch': 'default', 'runs': server.run_counts(runs), 'metrics': ref_metrics,
-                    'gate': {'rules': rules}},
-      **numbers, **answer,
-    }
-    return json.loads(json.dumps(data)), None
+    data = comparison(new, runs, config.metrics or None, definitions=definitions, reference_definitions=known,
+                      **{'status': 'complete', 'project_gate': project, **answer})
+    data['reference'].update(requested=reference or 'main', gate={'rules': rules})
+    return data, None
   return g.run_gate(config, 'kitefin/camera-isp', SHA, fetch, {}, 'http://localhost:5151')
-
-
-def checks_of(result):
-  return result['batches'][0]['checks']
 
 
 def said(result):

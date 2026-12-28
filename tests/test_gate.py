@@ -70,7 +70,6 @@ def with_values(comparison, metric, factor):
   for test in comparison['tests']:
     if cell := test['metrics'].get(metric):
       cell['new'] = cell['ref'] * factor
-      cell['delta'], cell['delta_relative'] = cell['new'] - cell['ref'], factor - 1
   return comparison
 
 
@@ -275,8 +274,7 @@ class TestGateRules(unittest.TestCase):
     # a bit error rate that doubles is 100% worse, as for any other metric
     comparison = comparison_with('ber', [(1e-6, 1e-6), (2e-6, 1e-6), (4e-7, 5e-7)])
     # older servers divide by |ref| + 0.00001: 9% worse. The gate doesn't read their number.
-    cell = comparison['tests'][1]['metrics']['ber']
-    cell['delta_relative'] = cell['delta'] / (cell['ref'] + 0.00001)
+    comparison['tests'][1]['metrics']['ber']['delta_relative'] = 1e-6 / (1e-6 + 0.00001)
     check = evaluate([{'metric': 'ber', 'per_test_max_regression': '10%'}], comparison)['checks'][0]
     self.assertEqual((check['status'], check['over_limit'], check['tests_compared']), ('fail', 1, 3))
     self.assertAlmostEqual(check['regression'], 1.0)
@@ -287,9 +285,10 @@ class TestGateRules(unittest.TestCase):
     comparison = comparison_with('failures', [(0, 0), (2, 0)])
     check = evaluate([{'metric': 'failures', 'per_test_max_regression': '1000%'}], comparison)['checks'][0]
     self.assertEqual((check['status'], check['change'], check['regression'], check['over_limit']), ('fail', None, float('inf'), 1))
-    check = evaluate([{'metric': 'failures', 'per_test_max_regression': '0%'}], comparison_with('failures', [(0, 0), (2, 0)], smaller_is_better=False),
-                     local_metrics={'failures': {'smaller_is_better': False}})['checks'][0]
-    self.assertEqual((check['status'], check['regression']), ('pass', 0))
+    # or it's as much better
+    for values, regression in (([(0, 0), (2, 0)], 0), ([(2, 0)], float('-inf'))):
+      check = evaluate([{'metric': 'failures', 'per_test_max_regression': '0%'}], comparison_with('failures', values, smaller_is_better=False))['checks'][0]
+      self.assertEqual((check['status'], check['regression']), ('pass', regression))
 
   def test_limits_in_the_metric_unit(self):
     g = gate_module()
@@ -362,12 +361,6 @@ class TestGateRules(unittest.TestCase):
     # a new metric: nothing to compare with. But a metric the new runs don't have fails.
     self.assertEqual(self.checks(evaluation), [('max_regression', 'runtime', 'skip'), ('min', 'mtf50', 'fail')])
     self.assertEqual(evaluation['verdict'], 'fail')
-
-  def test_reference_of_zero(self):
-    for new, smaller_is_better, regression in ((2, True, float('inf')), (2, False, float('-inf')), (0, True, 0)):
-      comparison = comparison_with('score', [(new, 0)], smaller_is_better)
-      check, = evaluate([{'metric': 'score', 'per_test_max_regression': '1%'}], comparison)['checks']
-      self.assertEqual((check['regression'], check['status']), (regression, 'fail' if regression > 0 else 'pass'))
 
   def test_failed_runs(self):
     # run 104 failed
@@ -476,22 +469,13 @@ class TestGateRules(unittest.TestCase):
 
 def comparison_with(metric, values, smaller_is_better=True):
   """The fixture's tests, with a metric whose values are (new, ref) per test. ref None: no reference run has it."""
-  import statistics
   comparison = fixture_comparison()
   comparison['tests'] = comparison['tests'][:len(values)]
   for test, (new, ref) in zip(comparison['tests'], values):
-    delta = None if ref is None else new - ref
-    test['metrics'][metric] = {'new': new, 'ref': ref, 'delta': delta, 'delta_relative': None if ref is None else gate_module().relative_change(new, ref)}
-  # what the server computes: medians over the runs
-  new_values = [n for n, _ in values]
-  ref_values = [r for _, r in values if r is not None]
-  new_median, ref_median = statistics.median(new_values), statistics.median(ref_values) if ref_values else None
+    test['metrics'][metric] = {'new': new, 'ref': ref}
   comparison['metrics'][metric] = {
     'label': metric, 'short_label': metric, 'suffix': '', 'scale': 1.0, 'smaller_is_better': smaller_is_better, 'target': None, 'declared': True,
-    'new': {'median': new_median, 'count': len(new_values), 'pass_rate': None},
-    'ref': {'median': ref_median, 'count': len(ref_values), 'pass_rate': None},
-    'delta': None if ref_median is None else new_median - ref_median,
-    'delta_relative': None if not ref_median else (new_median - ref_median) / abs(ref_median),
+    'new': {'count': len(values)}, 'ref': {'count': sum(ref is not None for _, ref in values)},
   }
   return comparison
 

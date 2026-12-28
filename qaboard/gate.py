@@ -29,7 +29,7 @@ import click
 
 # The server, `qa mcp`, `qa optimize` and the tests import the gate from here: some of these names are for them
 from .gate_checks import MAX_LISTED, Comparison, aggregate_of, chosen_reference, evaluate_batch, gate_changes, knows_lost_values, \
-  missing_tests_summary, new_tests_summary, over_limit_note, overall_verdict, own_branch, plain_limits_warning, relative_change, reruns_summary, \
+  missing_tests_summary, new_tests_summary, over_limit_note, overall_verdict, own_branch, plain_limits_warning, reruns_summary, \
   rules_changes, run_total, smaller_is_better, target_changes, tests_values  # noqa: F401
 from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, ON_LOOSER_RULES, PROJECT_GATE_KEYS, GateConfig, GateConfigError, Rule, \
   apply_project_gate, is_pattern, names_of_label, parse_config, section_label  # noqa: F401

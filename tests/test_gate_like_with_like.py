@@ -55,10 +55,19 @@ def changed(runs, factor=1.0, **changes):
   return [{**r, **changes, 'id': r['id'] + 1000, 'metrics': {**r['metrics'], 'psnr': r['metrics']['psnr'] * factor}} for r in runs]
 
 
-def comparison(new, ref, metrics=None, older_server=False, **answer):
-  """What GET /api/v1/commit/<sha>/compare answers, as JSON. `older_server`: from before it says which values and tests are gone"""
+def comparison(new, ref, metrics=None, older_server=False, definitions=None, reference_definitions=None, **answer):
+  """
+  What GET /api/v1/commit/<sha>/compare answers, as JSON. `older_server`: from before it says which values and tests are gone
+  `reference_definitions`: when they aren't the commit's `definitions`
+  """
   server = server_compare()
-  numbers = server.compare_outputs(new, ref, DEFINITIONS, metrics)
+  numbers = server.compare_outputs(new, ref, DEFINITIONS if definitions is None else definitions, metrics)
+  if reference_definitions is not None:
+    # what the endpoint adds (backend/backend/api/compare.py)
+    before = server.metrics_info(reference_definitions, numbers['metrics'])
+    for metric, info in numbers['metrics'].items():
+      info['reference_smaller_is_better'] = None if before[metric]['direction_guessed'] else before[metric]['smaller_is_better']
+      info['reference_unit'] = {key: before[metric][key] for key in ('suffix', 'scale')} if before[metric]['declared'] else None
   new_metrics, ref_metrics = numbers.pop('new_metrics'), numbers.pop('ref_metrics')
   counts, ref_counts = server.run_counts(new), server.run_counts(ref)
   status = 'missing' if not new or not ref else 'running' if counts['pending'] or ref_counts['pending'] else 'complete'
@@ -538,8 +547,7 @@ class TestMissingTests(unittest.TestCase):
     g = gate_module()
     rules = [{**MEDIAN, 'configuration': 'hard'}, {**MEDIAN, 'input': 'street.jpg'}]
     result = check_gate(self.new, self.ref, rules)
-    self.assertEqual([c.get('missing_tests') for c in checks_of(result)], [1, None, None])
-    self.assertEqual(checks_of(result)[0]['note'], "1 test of the reference with the configuration `hard` didn't run")
+    self.assertEqual([c.get('note') for c in checks_of(result)], ["1 test of the reference with the configuration `hard` didn't run", None, None])
     self.assertIn("psnr, median [configuration hard]: 1 test of the reference", g.render(result, 'text'))
 
   def test_configuration(self):
