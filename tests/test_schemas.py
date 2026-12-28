@@ -173,6 +173,32 @@ class TestSchemas(unittest.TestCase):
       with self.subTest(value):
         self.assertNotEqual(self.errors('qaboard.schema.json', value), [])
 
+  def test_gate_rules(self):
+    """The schema and `qa gate` agree on what a gate can be"""
+    from qaboard.gate_config import GateConfigError, GATE_KEYS, RULE_KINDS, RULE_OPTIONS, RULE_SCOPES, parse_config
+    gate = self.schemas['qaboard.schema.json']['$defs']['gate']['properties']
+    self.assertEqual(set(gate), set(GATE_KEYS))
+    self.assertEqual(set(gate['rules']['items']['properties']), {'metric', *RULE_KINDS, *RULE_OPTIONS, *RULE_SCOPES})
+    each = {'metric': 'a', 'per_test_max_regression': '5%'}
+    valid = [
+      {'metric': ['a', 'latency_*'], 'min': 1}, {'metric': 'a', 'per_test_min': 1, 'per_test_max': 2.5}, {**each, 'allowed_tests': 2}, {**each, 'allowed_tests': '5%'},
+      {**each, 'missing_values': 'ignore'}, {**each, 'on_fail': 'warn'}, {**each, 'reference': 'last-release'},
+      {**each, 'configuration': ['low-light', 'denoise=true'], 'platform': 'jetson-*'},
+    ]
+    invalid = [
+      {'metric': [], 'min': 1}, {'metric': 'a', 'per_test_max': '5%'}, {**each, 'allowed_tests': -1}, {**each, 'allowed_tests': '5'}, {**each, 'allowed_tests': 1.5},
+      {**each, 'missing_values': 'skip'}, {**each, 'on_fail': 'ignore'}, {**each, 'reference': ['a']}, {**each, 'configuration': {'a': 1}}, {**each, 'platform': []},
+    ]
+    gates = [*[({'rules': [rule]}, True) for rule in valid], *[({'rules': [rule]}, False) for rule in invalid],
+             ({'max_missing_tests': 0}, True), ({'max_missing_tests': None}, True), ({'max_missing_tests': -1}, False), ({'max_missing_tests': '1'}, False)]
+    for config, ok in gates:
+      with self.subTest(config):
+        self.assertEqual(self.errors('qaboard.schema.json', {'gate': config}) == [], ok)
+        if ok:
+          parse_config({'gate': config})
+        else:
+          self.assertRaises(GateConfigError, parse_config, {'gate': config})
+
   def test_kubernetes_runner(self):
     for kubernetes in ({'image_pull_secrets': 'creds', 'timeout': 60, 'pod_timeout': 3600, 'api_retry_seconds': 15},
                        {'resources': {'cpu': 4, 'memory': '16Gi', 'nvidia.com/gpu': 1}},

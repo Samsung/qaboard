@@ -1,0 +1,139 @@
+/* One rule: the metric, what is checked, the limit, how tests are aggregated. Under them what it does, in a sentence,
+   then its options when they're open */
+.rule {
+  max-width: 900px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--qa-border-subtle);
+}
+.rule:first-of-type {
+  padding-top: 4px;
+}
+.line {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(200px, 275px) 88px 104px 128px 30px;
+  grid-template-areas: "metric check limit aggregate options remove";
+  gap: 8px;
+  align-items: center;
+}
+.metric { grid-area: metric; }
+.check { grid-area: check; }
+.limit { grid-area: limit; }
+.aggregate { grid-area: aggregate; }
+.optionsButton { grid-area: options; justify-self: end; white-space: nowrap; }
+.remove { grid-area: remove; }
+
+.sentence {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--qa-text-secondary);
+  overflow-wrap: anywhere;
+}
+.matched {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--qa-text-muted);
+  overflow-wrap: anywhere;
+}
+.problems {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--qa-text-warning);
+  overflow-wrap: anywhere;
+}
+.kept {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.kept code {
+  overflow-wrap: anywhere;
+}
+
+.options {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--qa-border-subtle);
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--field, 180px), 1fr));
+  gap: 10px 12px;
+  align-items: end;
+}
+.scopes {
+  --field: 140px;
+}
+.options label {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 12px;
+}
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--qa-text-muted);
+}
+
+.combobox {
+  position: relative;
+  min-width: 0;
+}
+.suggestions {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 2px);
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(420px, 88vw);
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: 4px;
+  background: var(--qa-surface);
+  box-shadow: 0 0 0 1px var(--qa-border), 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+.suggestions [role="listbox"] {
+  padding: 4px;
+}
+.suggestions [role="option"] {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.suggestions [aria-selected="true"] {
+  background: var(--qa-hover);
+}
+.suggestions code {
+  overflow-wrap: anywhere;
+}
+.suggestions span {
+  font-size: 12px;
+  color: var(--qa-text-muted);
+  text-align: right;
+}
+
+.scopesHint {
+  margin: 14px 0 8px;
+}
+
+/* narrow pages, the sidebar takes 200px of them: three lines per rule */
+@media (max-width: 1000px) {
+  .fields {
+    --field: 130px;
+  }
+  .line {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 90px 30px;
+    grid-template-areas:
+      "metric metric metric remove"
+      "check check check check"
+      "limit aggregate options options";
+  }
+}

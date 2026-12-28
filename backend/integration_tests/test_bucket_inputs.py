@@ -201,6 +201,17 @@ def test_the_server_reads_inputs_in_buckets_for_the_viewers(team, s3, client):
   assert where(team['carol'], f"{ROOT}/{DATA}/sets/night/0001.png").status_code in (403, 404)
 
 
+def test_inputs_of_a_new_project_show_at_once(team, s3):
+  """Each server process keeps the list of projects for minutes: one that doesn't know the bucket's project yet reads it again"""
+  import time
+  from backend.api import files
+  assert connect(team['alice']).status_code == 200
+  asked = lambda client: client.get('/api/v1/files/object', query_string={"path": f"{ROOT}/{DATA}/sets/night/0001.png"}).status_code  # noqa: E731
+  for name, status in (('carol', (302,)), ('dave', (403, 404))):
+    files._scope_projects.update(expires=time.monotonic() + 60, ids=())
+    assert asked(team[name]) in status, name
+
+
 def test_input_bucket_names_mean_one_storage(team, s3, monkeypatch):
   """Inputs are named s3://bucket/key, which doesn't say the storage: a name is one bucket on a server"""
   assert connect(team['alice']).status_code == 200

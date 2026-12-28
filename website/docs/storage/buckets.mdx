@@ -33,7 +33,7 @@ Open the project, then **Admin → Storage → Connect a bucket**. The form guid
    ([what goes where](#what-goes-where)). **Inputs** is apart: a bucket QA-Board only reads, where your datasets
    are ([inputs in a bucket](/docs/inputs-in-buckets)); a project connects as many as it needs.
 2. **Choose where the bucket is**: Amazon S3, Cloudflare R2, or another storage that speaks S3's API (MinIO, Ceph,
-   Garage, SeaweedFS...). For those, QA-Board only connects to the addresses its administrators
+   Garage, SeaweedFS... [the ones we tried](/docs/storage/s3-servers)). For those, QA-Board only connects to the addresses its administrators
    [listed](/docs/backend-admin/uploads#buckets).
 3. **Name the bucket**, and a folder in it for QA-Board's files, like `qaboard`. Use a folder: the credentials
    then only reach that folder.
@@ -98,13 +98,16 @@ QA-Board asks AWS for credentials that last an hour, when it needs them.
 </details>
 
 <details>
-<summary>MinIO, Ceph, Garage and other S3-compatible storages</summary>
+<summary>Your own S3 server: Silo, MinIO, Garage, SeaweedFS, Ceph, RustFS, VersityGW</summary>
 
-Choose **S3-compatible**, the storage's address, and enter an access key that can read, write, list and delete in
-the folder. If the test fails at *Write a file* with a checksum error, turn off **Check uploads with SHA-256**
-under *Advanced*: some storages don't support it.
+Choose **S3-compatible**, the server's address, and enter an access key that can read, write, list and delete in
+the folder. [S3 servers that work](/docs/storage/s3-servers) gives, for each, the commands that make the bucket and the
+key, and what to know about it.
 
-The machines that run `qa` and the QA-Board server must both reach the storage's address.
+If the test fails at *Write a file* with a checksum error, turn off **Check uploads with SHA-256** under *Advanced*:
+some servers don't support it (all those above do).
+
+The machines that run `qa` and the QA-Board server must both reach the server's address.
 </details>
 
 ## What goes where {/* #what-goes-where */}
@@ -248,7 +251,7 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 | Step that fails | Usually |
 |---|---|
 | *Get credentials* | The role's trust policy doesn't name the server's identity or the external id shown in the form |
-| *Write a file* | The bucket's name or region is wrong; the key is wrong; the policy lacks `s3:PutObject` on the folder; or the storage refuses SHA-256 checksums (turn them off under *Advanced*) |
+| *Write a file* | The bucket's name or region is wrong; the key is wrong; the policy lacks `s3:PutObject` on the folder; or the storage refuses SHA-256 checksums (turn them off under *Advanced*). With the right key and secret, a proxy in front of the storage may [change the address](/docs/storage/s3-servers#proxy) |
 | *Read part of it* | The policy lacks `s3:GetObject` |
 | *List the files* | The policy lacks `s3:ListBucket`, or its condition names another folder |
 | *Start and cancel an upload in parts* | The policy lacks `s3:ListBucketMultipartUploads` or `s3:AbortMultipartUpload`: a policy copied from an earlier version of the form doesn't have them. Copy the policy again. A storage that doesn't support uploads in parts can't take files of 100 MB or more |
@@ -260,6 +263,8 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   firewall or the proxy (`HTTPS_PROXY`, `NO_PROXY`). `qa doctor` tests it.
 - ***The project's bucket refused the file: ... AccessDenied***: the key or the policy changed since the bucket was
   connected, or misses what big files need. An owner runs **Test** on the Storage page, which says what's missing.
+- ***HTTP 413: a proxy in front of the bucket doesn't take files this big***: raise its limit
+  ([how](/docs/storage/s3-servers#proxy)).
 - ***RequestTimeTooSkewed***: the clock of the machine that runs `qa`, or of the server, is wrong by more than a
   few minutes.
 - ***The bucket this run's files go to isn't connected anymore***: someone disconnected it while the run was going.

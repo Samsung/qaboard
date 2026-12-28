@@ -171,6 +171,15 @@ def missed_count(outputs):
   return sum(1 for o in outputs.values() if o['missed'] and not o['is_failed'])
 
 
+def is_number(value):
+  return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def numbers_in(outputs):
+  """The metrics that runs that worked have numbers for"""
+  return list(dict.fromkeys(k for o in outputs.values() if not o['is_failed'] for k, v in o['metrics'].items() if is_number(v)))
+
+
 # in the lists of batches, whose runs aren't sent
 LISTED_MISSES = {'nightly': 0, 'tuning/threshold': 0}
 
@@ -192,16 +201,18 @@ def compare_answer(reference=None):
   for id, o in NEW_OUTPUTS.items():
     ref = REF_OUTPUTS[pairs[id]]
     cells = {k: c for k in ('psnr', 'latency_ms') if (c := cell(o['metrics'].get(k), ref['metrics'].get(k)))}
+    # like the server: only when the new run lost some
+    lost = {k: v for k, v in ref['metrics'].items() if is_number(v) and not is_number(o['metrics'].get(k))}
     tests.append({'id': id, 'reference_id': pairs[id], 'public_id': o['public_id'], 'reference_public_id': ref['public_id'],
                   'reference_mismatch': None, 'test_input_path': o['test_input_path'],
                   'test_input_database': '/data', 'label': None, 'platform': 'linux', 'configurations': o['configurations'],
-                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'reference_is_failed': ref['is_failed'], 'missed': o['missed'], 'reference_missed': ref['missed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
+                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'reference_is_failed': ref['is_failed'], 'missed': o['missed'], 'reference_missed': ref['missed'], 'batch': 'ci', 'metrics': cells, **({'lost_metrics': lost} if lost else {}), 'bit_accurate': None})
   return {
     'project': PROJECT, 'status': 'complete', 'messages': [],
     'commit': {'id': NEW, 'message': 'Faster denoiser\n\nbody', 'committer_name': 'agent', 'branch': 'feature', 'batch': 'default',
-               'runs': {'total': 7, 'valid': 4, 'failed': 3, 'missed': missed_count(NEW_OUTPUTS), 'pending': 0, 'running': 0}, 'reruns': {'runs': 1, 'after_failure': 0, 'after_unfinished': 0}},
+               'runs': {'total': 7, 'valid': 4, 'failed': 3, 'missed': missed_count(NEW_OUTPUTS), 'pending': 0, 'running': 0}, 'reruns': {'runs': 1, 'after_failure': 0, 'after_unfinished': 0}, 'metrics': numbers_in(NEW_OUTPUTS)},
     'reference': {'requested': reference or 'main', 'type': 'branch', 'milestone': None, 'id': REF, 'branch': 'main', 'message': 'Base', 'batch': 'default',
-                  'runs': {'total': 7, 'valid': 6, 'failed': 1, 'missed': missed_count(REF_OUTPUTS), 'pending': 0, 'running': 0}, 'gate': None},
+                  'runs': {'total': 7, 'valid': 6, 'failed': 1, 'missed': missed_count(REF_OUTPUTS), 'pending': 0, 'running': 0}, 'metrics': numbers_in(REF_OUTPUTS), 'gate': None},
     'metrics': {
       'psnr': {'label': 'PSNR', 'short_label': 'PSNR', 'suffix': ' dB', 'scale': 1.0, 'smaller_is_better': False, 'target': 30, 'declared': True,
                'aggregation': 'average',
@@ -212,7 +223,7 @@ def compare_answer(reference=None):
                      'new': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None}, 'ref': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None},
                      'delta': 0.0, 'delta_relative': 0.0},
     },
-    'tests': tests, 'bit_accuracy': None, 'project_gate': None, 'count_failed_runs': False,
+    'tests': tests, 'reference_only': [], 'bit_accuracy': None, 'project_gate': None, 'count_failed_runs': False,
   }
 
 
@@ -290,7 +301,7 @@ def without_integer_ids(value):
     value = {v.get('public_id') or public_id(v['id']): v for v in value.values()}
   scrubbed = {}
   for key, item in value.items():
-    item = item if key in ('metrics', 'extra_parameters', 'configurations') else without_integer_ids(item)
+    item = item if key in ('metrics', 'lost_metrics', 'extra_parameters', 'configurations') else without_integer_ids(item)
     if isinstance(item, int) and not isinstance(item, bool) and (key == 'id' or key.endswith('_id')):
       item = value.get('public_id' if key == 'id' else key[:-3] + '_public_id') or public_id(item)
     scrubbed[key] = item

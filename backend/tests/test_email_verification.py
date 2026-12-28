@@ -42,6 +42,8 @@ def test_link(monkeypatch):
   assert url._replace(query='').geturl() == 'https://qaboard.example.com/verify-email'
   query = parse_qs(url.query)
   assert query["next"] == ['/device?code=WDJB-MJHT&x=1']
-  assert query["token"] == [email_verification.make_token(user)]
+  # tokens have the time, in seconds: two of them can differ
+  token, = query["token"]
+  assert email_verification._serializer().loads(token) == email_verification._serializer().loads(email_verification.make_token(user))
   assert 'next' not in parse_qs(urlparse(email_verification.link(user)).query)
   assert 'next' not in parse_qs(urlparse(email_verification.link(user, 'https://evil.example/')).query)

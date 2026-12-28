@@ -168,7 +168,7 @@ To open them on every card, choose **Comparison details: Matrices** in the
 
 ## How runs are matched {/* #how-runs-are-matched */}
 Each new run is compared with one reference run, the most similar one. QA-Board looks for the same input first (or
-the same [`metadata.id`](/docs/metadata-integration-external-databases#creating-metadata)), then the closest configuration, the
+the same [`metadata.id`](/docs/metadata-integration-external-databases#creating-metadata)), in the same database if the reference has it there, then the closest configuration, the
 closest tuning parameters, and the same platform. The closest is the one with the fewest different settings; between as many,
 the one whose values are the most similar: for `gain: 3`, `gain: 4` rather than `gain: 100`.
 

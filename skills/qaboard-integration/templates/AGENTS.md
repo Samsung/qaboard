@@ -10,6 +10,8 @@ This project's results are tracked with QA-Board (https://samsung.github.io/qabo
   results; `--reference-label "@<user>| default"` for your own `qa batch ci` on it, when CI didn't run there; outside
   CI the batch is saved as `@<user>| <short-name>`), or `qaboard.runs(<url>)` / `qa runs <url> --json` for each run's metrics.
   A median that moved is not enough: check the per-test changes and the failed runs.
+- **Never loosen a gate rule, drop a test or change the reference to make `qa gate` pass**, and never post `/qa accept`: explain the
+  regression, and a person decides.
 - **On a pushed commit**, have QA-Board run the batch from the commit's artifacts, so local changes can't leak in:
   `qa --label <short-name> batch --commit <sha> ci` (prints the batch's page, returns at once; exit 2: try later),
   then `qa gate --label <short-name> --reference-label default --json` once the runs are done.

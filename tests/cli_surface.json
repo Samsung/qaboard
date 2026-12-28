@@ -1636,6 +1636,21 @@
         "context_settings": {},
         "hidden": false,
         "params": {
+          "allow_undecidable": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_ALLOW_UNDECIDABLE",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--allow-undecidable"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "as_json": {
             "choices": null,
             "count": false,
@@ -1651,11 +1666,26 @@
             "required": false,
             "secondary_opts": []
           },
+          "backtest": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_BACKTEST",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--backtest"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "batches": {
             "choices": null,
             "count": false,
             "envvar": "QA_GATE_BATCHES",
-            "hidden": false,
+            "hidden": true,
             "is_flag": false,
             "kind": "option",
             "multiple": true,
@@ -1700,6 +1730,36 @@
             "required": false,
             "secondary_opts": []
           },
+          "explain": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_EXPLAIN",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--explain"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "init": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_INIT",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--init"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "interval": {
             "choices": null,
             "count": false,
@@ -1711,6 +1771,21 @@
             "nargs": 1,
             "opts": [
               "--interval"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "junit": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_JUNIT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--junit"
             ],
             "required": false,
             "secondary_opts": []

@@ -111,7 +111,9 @@ def matching_output(output_reference, outputs):
     return {'configurations': output.configurations, 'extra_parameters': output.extra_parameters, 'platform': output.platform}
   def match_key(output):
     same_input = output.test_input.abs_path == output_reference.test_input.abs_path or output.test_input.path == output_reference.test_input.path
-    return (0 if same_input else 1, *run_distance(as_run(output_reference), as_run(output)))
+    # the same path in two databases is two inputs
+    other_database = same_input and output.test_input.abs_path != output_reference.test_input.abs_path
+    return (0 if same_input else 1, other_database, *run_distance(as_run(output_reference), as_run(output)))
   valid_outputs.sort(key=match_key)
   return valid_outputs[0]
 

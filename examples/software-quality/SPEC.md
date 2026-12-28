@@ -84,7 +84,7 @@ charts them without configuration, filtered on `default` (else each test counts 
 `tests`, `failed` or `lines_missed` over a commit's `default` runs is the SDK's (Trends: filter on `default`, pick
 **sum**). The SDK's line coverage is `1 - sum(lines_missed) / sum(lines)`: QA-Board doesn't plot ratios of sums.
 
-Gate rules (experimental), against `main`: no failed test or error in any run (`aggregate: max`), no suite with fewer
+Gate rules (experimental), against `main`: no failed test or error in any run (`per_test_max: 0`), no suite with fewer
 tests or more skipped tests than its reference run, nor more than 2% less coverage (`per_test_max_regression`). Flaky
 tests are reported, not gated.
 

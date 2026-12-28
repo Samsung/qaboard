@@ -57,42 +57,21 @@ What each section means: [README.md](README.md).
   count the inputs and commits of a server with millions.
 
 ### Buckets projects bring
-- **Tested on moto only** (in the tests, and through the real nginx configuration by hand): never on AWS, R2, MinIO
-  or Ceph. What moto doesn't check is what real storages do: signatures, the signed `Content-Length` and
-  `x-amz-checksum-sha256` being enforced, role assumption (`sts:AssumeRole` with an external id), virtual-host
-  addressing, and `Range` on HEAD. Try each provider before telling its users it works.
-- **The image server reads buckets only with `QABOARD_IMAGE_SERVER_SECRET`** (`services/cantaloupe/delegates.rb`,
-  `backend/image_server.py`; the chart generates it, compose sites set it in `.env`). Without it, or when the image
-  server can't reach the bucket, the viewer falls back to the file's URL: PNG, JPEG and WebP show (when the TIFF
-  next to a PNG was asked for, the PNG: `run_image_urls`), TIFF and huge images don't. What was run, December 2026:
-  Cantaloupe 5.0.8 (the release zip, the logback patch, Java 21) with our `cantaloupe.properties` (storage prefix,
-  caches and logs moved), the dev server with a project's bucket on `moto_server` behind a relay that logged each
-  request, and the real nginx configuration (`services/nginx`, rewritten for local ports) in front of the backend
-  under uwsgi. info.json and regions of a PNG, a non-ASCII-named PNG, two TIFFs and an 8000x6000 LZW TIFF from the
-  bucket, compared with the sources by pixel (regions identical; downscaled views within 0.2 of a level), a local
-  image, a missing one (404); through nginx with the project private: 401 anonymous, 403 non-member, 200 member. The
-  bucket only saw requests signed for their method, never an `Authorization` header; the secret and the bucket's
-  signed URLs never appear in Cantaloupe's logs (its level is `all`). No secret, a short one, another one, an
-  unreachable backend: bucket images 404/403/500, local ones unaffected. Not run: the Docker image, compose, the
-  chart (no Docker daemon or helm here), real S3/R2/MinIO, image servers other than ours (raw formats at some sites).
-- **Files sent in parts were tested on moto only**, which proves less than for single PUTs: it doesn't check
-  presigned signatures, so not that S3 enforces the `Content-Length` signed into each part's URL; it completes an
-  upload id whatever key the request names (the server's `parts_token` makes that moot for us, not for the claim
-  that S3 refuses it); its ETags are the parts' MD5, like S3's without SSE-KMS (with SSE-KMS or on other storages
-  they aren't, which is fine: we only pass them back); its minimum part size (5 MiB but the last) was lowered in the
-  tests. Not checked anywhere: R2's "all parts but the last the same size" (we do), MinIO/Ceph/Garage's limits,
-  whether a proxy or CORS setting hides the `ETag` header from `qa` (it then fails each file with a clear message),
-  S3's answer to a `CompleteMultipartUpload` retried after a lost answer (we'd answer 422 and send the file again),
-  and whether `s3:prefix` is a condition key of `ListBucketMultipartUploads` (the policy assumes not, and lists the
-  bucket's uploads in progress without a folder condition).
+Checked on seven real servers (MinIO, Silo, Garage, SeaweedFS, Ceph, RustFS, VersityGW, December 2026): `realworld/s3`,
+with our nginx configuration, 4 uWSGI processes and the image server's Docker image. What it can't tell:
+- **Amazon S3 and Cloudflare R2**: never tried, they need an account. Point `realworld/s3/providers.py` at one (a
+  `Provider` whose `start` makes nothing). To look at there: virtual-host addressing, AWS's default; a role assumed by a
+  real identity (VersityGW's STS checks the external id and took what AWS documents; ours was signed wrong before, so it
+  never worked on a server that checks); R2's "all parts but the last the same size" (we do); ETags with SSE-KMS; what S3
+  answers to a `CompleteMultipartUpload` retried after a lost answer (four servers accept it, MinIO, Silo and Garage say
+  *NoSuchUpload*: `qa` then sends the file again, the one there stays whole).
+- **HTTPS to these servers**, with a private CA: the checks use plain HTTP (`tests/test_nginx_bucket_tls.py` has nginx's side).
+- **Clusters, versioned buckets, object lock, server-side encryption with a key**: the servers ran alone, with their defaults.
+- **Image servers other than ours** (raw formats at some sites) don't read buckets.
 - **The chart and docker compose weren't run** with these changes: the proxy's `resolver` comes from the pod's or
   container's `/etc/resolv.conf` (`configure.sh`, into `snippets/qaboard-resolver.conf`); check `helm-e2e` and the
   compose smoke tests. `nginx -t` passed on the configurations `configure.sh` generates for the default, the sites',
   the example's and the chart's rendered conf (December 2026).
-
-### Quotas
-- **Only tested on moto and the dev server**: never with several uWSGI processes under load. Processes share what
-  they admit every 2 s and cache usage 60 s: the overshoot under many parallel runs wasn't measured. [M]
 
 ## Known limits
 
@@ -163,6 +142,11 @@ What each section means: [README.md](README.md).
   covered.
 
 ### Buckets projects bring
+- **MinIO and Silo forget the uploads in progress when they restart**: they then list them by whole key only, so what a
+  run left half sent stays after the run is deleted (`buckets.abort_uploads`), until the server drops it (24 h by default).
+  Remembering the uploads each plan starts would find them.
+- **The connection test doesn't try to break the rules**: a storage that ignores checksums or sizes passes (Ceph ignored
+  SHA-256s until we named the algorithm). `realworld/s3` checks the servers we name.
 - **A delegate script that doesn't load breaks every image** (Cantaloupe answers 500, it has no fallback):
   `tests/test_cantaloupe_config.py` runs it with `ruby` (skipped without ruby) and the image copies it where the
   properties say. Sites that mount their own `cantaloupe.properties` keep the filesystem only.
@@ -187,7 +171,7 @@ What each section means: [README.md](README.md).
   again when a bucket is connected for their URL), `cant_remove` (a file the server can't open, lock or remove,
   e.g. a read-only folder: tried again only if the run continues; clear `files_moved` to try again by hand). Runs
   whose folder isn't an uploads run folder (`_snapshot` returns None) are still asked about at each pass, with a
-  backoff. Not tried on real S3, R2 or MinIO.
+  backoff.
 - **Named series** (`<name>.series.jsonl` and `.series.json`, `qaboard/series.py`) aren't sent while uploaded runs go
   on, but for `system.series.json`: only `series.jsonl`, `media.jsonl`, `log.txt`, `series.json`, `run.json` and
   `media/` are (`qaboard/upload.py` `APPENDED_FILES`, `LIVE_FILES`), and what `outputs.live` lists. At the end they go
@@ -198,8 +182,7 @@ What each section means: [README.md](README.md).
   and files not downloaded after 200 s are left (`TooSlow` in the report), since harakiri and nginx stop requests
   after 300 s; one stream per file, one file at a time; an export again into its folder downloads everything again.
   A background export would lift it (`bring-your-own-bucket.md` §5 item 6). Runs with over 100,000 objects under the
-  pattern's prefix: the rest isn't considered (a note says so). moto doesn't check signatures: the tests don't show
-  that the URL given to the user's process reads only its file.
+  pattern's prefix: the rest isn't considered (a note says so).
 - **Zip exports are sent in the web request too** (`send_zip` in `api/export_zip.py`): files left after 210 s
   (`ZIP_DEADLINE`, checked before each file and each 256 KB) are `TooSlow` in `0.export-errors.txt`; an entry that
   fails midway (a bucket that stops answering, the deadline) is dropped from the zip's directory, its bytes stay in
@@ -302,6 +285,7 @@ What each section means: [README.md](README.md).
   token all belong to that account, where they used to show under the name `qa` claimed. Rows change at the next
   rebuild of `storage_usage`, not at the upgrade.
 - **Usage by group reads `storage_usage` with `LIKE 'team/%'`**: no index serves it. It is cached a minute per
-  process and only runs when a group has a limit; on a table of millions of rows, measure it. [S]
+  process and only runs when a group has a limit; on a table of millions of rows, measure it. So groups' limits don't use
+  `SHARE_OF_ROOM`: each process can admit all the room it saw in that minute. [S]
 - **Cost estimates are one price times bytes**: storage classes, lifecycle and egress are ignored; list prices in the
   bucket form's hint (S3, R2) are typed in the code and will age.

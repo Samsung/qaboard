@@ -17,6 +17,7 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), embeddings (the model of smart search)... | nginx: `services/nginx/CLAUDE.md` |
 | `tests/` | Python tests of `qaboard/`, `scripts/`, nginx's config; `tests/fixtures/` are shared with the web app's tests | |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`). The ones for this repository: `.claude/skills/` | |
+| `realworld/` | QA-Board on real servers (S3...), a command per case: what unit tests' fakes can't prove. Run by hand, not in CI | `README.md` in each |
 | `examples/`, `docs-media/` | Demo projects whose history feeds the demo server; the pipeline that captures the docs' screenshots | `README.md` in each |
 | `docs/` | Design docs, RFCs, to-do lists (see below) | |
 | `qatools/` | Backward-compatibility alias (`import qatools`) | |
@@ -83,9 +84,14 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   `qa mcp`) / `webapp/src/metricDirections.js`, tested on `tests/fixtures/metric-directions.json`. Always with `direction_guessed`.
 - **Which changes are too small to matter**: `qaboard/tolerance.py` (comparisons, the gate's words, `qa mcp`) /
   `webapp/src/utils/tolerance.js`, tested on `tests/fixtures/tolerance.json`.
+- **Which reference run a run is compared with**: `matching_output` in `backend/backend/compare.py` / `webapp/src/matching/match.js`, tested on
+  `tests/fixtures/matching.json`, with `api/export_to_folder.py` and `qaboard/bit_accuracy.py` (`--reference-match closest`).
 - **How runs make one number** (a metric's `aggregation`, else the average): `aggregation_of` in `qaboard/metrics.py` /
   `summary_aggregation` in `webapp/src/utils/compare.js` and `webapp/src/trends/model.js`, tested on
-  `tests/fixtures/metrics-compare.json`. The gate's own default is the median (`aggregate`, `qaboard/gate.py`).
+  `tests/fixtures/metrics-compare.json`. The gate's own default is the median (`aggregate_of`, `qaboard/gate_checks.py`).
+- **What a gate rule says and which keys it has**: `qaboard/gate_config.py` (`qa gate`, and the server's checks of the owners' rules) and
+  `gate_sentences.py` (`--explain`) / `webapp/src/projectAdmin/rules.js`, tested on `tests/fixtures/gate-sentences.json`. A new key also goes in
+  `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx` and `skills/`. Design: `docs/rfcs/gate-like-with-like.md`.
 - **Reference branch** (`project.reference_branch`, else the repo's default branch sent as `git.default_branch`, else
   `main`): `backend/backend/reference_branch.py`, `reference_branch_of` in `webapp/src/defaults.js`,
   `reference_branch()` in `qaboard/config.py`.

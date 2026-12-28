@@ -223,6 +223,14 @@ def config_distance(configurations_a, configurations_b) -> float:
   """How different two configurations (or tuning parameters) are"""
   return tokens_distance(config_tokens(configurations_a), config_tokens(configurations_b))
 
+def settings_key(value: Any) -> tuple:
+  """
+  The same for configurations (or tuning parameters) that are the same: config_distance() is 0, or their objects list their
+  keys in another order. The order of the items counts, as the last ones usually win.
+  """
+  items = value if isinstance(value, list) else [value]
+  return tuple(key for key in (tuple(sorted(token.full for token in config_tokens([item]))) for item in items if item is not None) if key)
+
 
 # ---------------------------------------------------------------------------- runs
 

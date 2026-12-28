@@ -3,7 +3,7 @@ The batches that ran the same inputs as another: what it can be compared with wh
 inputs (/api/v1/batches?same_inputs_as=, webapp/src/comparison/sameInputs.js).
 
 Inputs are the same like for the runs compared (backend/compare.py `matching_output`): the same path, else the same
-metadata.id.
+metadata.id. The same path in another database counts too: runs are compared with it when their own database's isn't there.
 """
 import time
 from typing import Dict, List, Optional, Tuple
