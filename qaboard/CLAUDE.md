@@ -20,6 +20,10 @@ web app: root `CLAUDE.md`, "Change together".
 - The app of `qa mcp` in a real MCP host: `tests/mcp_app/README.md`. The Kubernetes runner on kind:
   `.github/scripts/kubernetes_runner_e2e.py`, and `helm_e2e.py --kubernetes` for batches the server starts.
 
+## Where things are
+`gate/`: `qa gate`. `evidence/`: the answers of `qa mcp`. `runners/`: where batches run. `integrations/`: the MLflow and W&B
+shims. Their `__init__.py` say what each module does. The rest is flat: one module per feature or file format.
+
 ## What a module may import
 - Optional dependencies (celery, dask, kubernetes, mlflow, mcp) are extras: import them where they're used, and code must
   work without them. CI's Python 3.14 job installs them all, 3.11 none.
@@ -54,7 +58,7 @@ as `qaboard` is also a library. No tokens in log messages (handlers scrub them a
 
 ## `qa mcp`
 - Tools answer tasks, not one per endpoint, and only read: agents prepare (`prepare_tuning`), people start. Answers are built
-  in `evidence*.py`, without MCP.
+  in `evidence/`, without MCP.
 - A tool's new API call is added to `MCP_TOKEN_ENDPOINTS` in `backend/backend/actor.py` (`backend/tests/test_oauth.py` fails
   until it is) and to `tests/fake_qaboard.py`.
 - Runs' files are anyone's: read them with limits (once decompressed too), and show content of an unexpected shape as text,

@@ -1,5 +1,5 @@
 """
-Tests of `qa mcp` (qaboard/mcp_server.py) and of the answers it serves (qaboard/evidence.py), against a fake server
+Tests of `qa mcp` (qaboard/mcp_server.py) and of the answers it serves (qaboard/evidence/answers.py), against a fake server
 (tests/fake_qaboard.py). The tests of the MCP layer need the `mcp` extra: skipped without it.
 """
 import os
@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_qaboard as fake  # noqa: E402
 
-from qaboard import evidence, evidence_outputs, evidence_work  # noqa: E402
+from qaboard.evidence import answers as evidence, outputs as evidence_outputs, work as evidence_work  # noqa: E402
 
 try:
   import mcp  # noqa: F401
@@ -130,7 +130,7 @@ class TestSelection(FakeServer):
     self.assertIn('pass `commit` to choose another', evidence.select(self.api, project=fake.PROJECT).chosen)
 
   def test_the_commit_checked_out(self):
-    with mock.patch('qaboard.evidence.checkout_head', return_value=fake.NEW):
+    with mock.patch('qaboard.evidence.answers.checkout_head', return_value=fake.NEW):
       selection = evidence.select(self.api, project=fake.PROJECT)
     self.assertEqual((selection.commit, selection.chosen), (fake.NEW, 'the commit checked out where `qa mcp` runs'))
 
@@ -138,7 +138,7 @@ class TestSelection(FakeServer):
     # credentials (e.g. a CI job's ID token) must not go to whatever server a URL names
     with self.assertRaisesRegex(evidence.EvidenceError, 'qa auth login https://elsewhere.example.com'):
       self.api.for_url(f"https://elsewhere.example.com/{fake.PROJECT}/commit/{fake.NEW}")
-    with mock.patch('qaboard.evidence_base.find_login', return_value=('https://elsewhere.example.com', {'token': 'x'})):
+    with mock.patch('qaboard.evidence.base.find_login', return_value=('https://elsewhere.example.com', {'token': 'x'})):
       self.assertEqual(self.api.for_url(f"https://elsewhere.example.com/{fake.PROJECT}/commit/{fake.NEW}").server, 'https://elsewhere.example.com')
 
   def test_a_project_is_needed(self):

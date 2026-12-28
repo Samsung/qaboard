@@ -7,6 +7,9 @@ app: root `CLAUDE.md`, "Change together". Adding a route or a job: skill `new-en
 it imports every route. Modules don't import each other in cycles when they load (`tests/test_layers.py`): move what both
 need to its own module, or import inside the function. Migrations are the exception, as they never change.
 
+**Where things are**: `api/` (routes), `models/`, `jobs/` (background work), `inputs/` (inputs and collections), `access/` (roles),
+`sign_in/`, `git_hosts/`, `notifications/`, `export_destinations/`. Other features have their own module here.
+
 ## Running and testing
 - Run it: `uv run scripts/dev.py up` (skill `dev-server`), or docker compose (`README.md`).
 - Unit tests, here: `uv run python -m pytest -q -p no:cacheprovider tests` (`-n 4`: in parallel). `tests/TESTING.md`: the

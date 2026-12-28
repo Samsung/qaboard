@@ -2,9 +2,9 @@
 import { QueryClient } from '@tanstack/react-query';
 import { earlyLoad, load_early, page_files } from '../../earlyLoad.js';
 import { anyBatchQuery, commitQuery, projectQuery, siteConfigQuery, userQuery } from '../api/queries';
-import { app_paths, project_routes } from '../route_paths';
-import { matchRoutes } from '../router';
-import { matchAppRoute } from '../routes';
+import { app_paths, project_routes } from '../routing/route_paths';
+import { matchRoutes } from '../routing/router';
+import { matchAppRoute } from '../routing/routes';
 
 const files = { project: ['/assets/home.js'], commits: ['/assets/list.js'], commit: ['/assets/commit.js', '/assets/commit.css'] };
 const hints = (url, vendor = 'Google Inc.') => {
@@ -137,7 +137,7 @@ test("a page's files are those index.html doesn't load", () => {
 test('index.html only, with a script that runs by itself', () => {
   const { handler } = earlyLoad().transformIndexHtml;
   const chunk = (name, module) => ({ type: 'chunk', fileName: name, imports: ['main.js'], facadeModuleId: `/qa/webapp/${module}` });
-  const bundle = { 'home.js': chunk('home.js', 'src/runs/ProjectHome.jsx'), 'list.js': chunk('list.js', 'src/CiCommitList.jsx'), 'commit.js': chunk('commit.js', 'src/CiCommitResults.jsx'), 'main.js': chunk('main.js', 'src/index.jsx') };
+  const bundle = { 'home.js': chunk('home.js', 'src/runs/ProjectHome.jsx'), 'list.js': chunk('list.js', 'src/commitLists/CiCommitList.jsx'), 'commit.js': chunk('commit.js', 'src/commitPage/CiCommitResults.jsx'), 'main.js': chunk('main.js', 'src/index.jsx') };
   expect(handler('', { path: '/files.html', bundle })).toBeUndefined();
   const html = handler('<title>QA</title><link rel="stylesheet" href="/main.css"><script src="/main.js"></script>', { path: '/index.html', bundle });
   const [, children] = /<script>(.*?)<\/script>/s.exec(html);

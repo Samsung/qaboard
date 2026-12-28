@@ -371,7 +371,7 @@ def write_resolved_collections(files_batches, project_id) -> Optional[str]:
   if not refs:
     return None
   from qaboard.input_collections import CollectionError
-  from ..input_collections import parse_ref, is_visible_from
+  from ..inputs.collections import parse_ref, is_visible_from
   from .collections import in_process_resolver
   resolve = in_process_resolver(project_id)
   resolved = {}
@@ -1277,7 +1277,7 @@ def check_tuning_request(ci_commit, data, user_name=None):
         "batches": batches,
         "definitions": definitions,
         "batches_files": batches_files,
-        # those of the errors that say that nothing runs batches from here (webapp/src/batchSituation.js says it first)
+        # those of the errors that say that nothing runs batches from here (webapp/src/batches/batchSituation.js says it first)
         "runner_problems": runner_problems,
     }
 

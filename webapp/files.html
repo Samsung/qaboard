@@ -10,7 +10,7 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
     <title>Files · QA-Board</title>
     <script>
-      // Apply the saved theme before the first paint (see src/theme.js)
+      // Apply the saved theme before the first paint (see src/design/theme.js)
       try {
         var theme = (JSON.parse(localStorage.getItem('qaboard-prefs') || '{}').state || {}).theme;
         if (theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {

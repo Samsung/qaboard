@@ -48,7 +48,7 @@ class TestDocsForChange(unittest.TestCase):
     # skill release-notes says when they need a bullet
     for path in ("website/release-notes/2027-08.md", "docs/todo/backend.md", "webapp/README.md", "examples/x/run.py"):
       self.assertFalse(docs_for_change.is_doc(path), path)
-    self.assertTrue(docs_for_change.is_code("webapp/src/selection.js"))
+    self.assertTrue(docs_for_change.is_code("webapp/src/routing/selection.js"))
     for path in ("webapp/src/__tests__/hooks.test.js", "backend/uv.lock", "website/docs/a.mdx"):
       self.assertFalse(docs_for_change.is_code(path), path)
 

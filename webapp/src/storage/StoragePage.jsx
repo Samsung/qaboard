@@ -10,14 +10,14 @@ import { useLocation } from "react-router";
 import styled from "styled-components";
 
 import { Breadcrumbs } from "../components/Breadcrumbs";
-import { history, Link, useRouter } from "../router";
+import { history, Link, useRouter } from "../routing/router";
 import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
 import { TabPanels } from "../components/TabPanels";
 import { WhoseRuns } from "../components/WhoseRuns";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { overviewQuery, itemsQuery, foldersQuery, items_page_size, projectIds, projectsLabel, singleProject } from "./api";
-import { path_segment } from "../selection";
+import { path_segment } from "../routing/selection";
 import { formatBytes, formatNumber, SizeBar, Path, Ellipsis } from "./format";
 import { pressable } from "../utils/pressable";
 import { useSharedPaths } from "../hooks/server";

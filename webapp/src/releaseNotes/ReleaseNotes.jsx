@@ -36,7 +36,7 @@ import {
   searchNotes,
   unseenNotes,
 } from "./logic";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import { useSiteConfig } from "../hooks/server";
 import { userQuery } from "../api/queries";
 import { NonIdealState } from "../components/states";

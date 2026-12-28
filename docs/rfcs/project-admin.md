@@ -64,7 +64,7 @@ A table, `project_settings`: one row per project, `data` (JSONB), `updated_at`, 
 ```
 
 - The gate's settings are stored as written, in *qaboard.yaml*'s format, and validated when saved with the CLI's
-  own parser (`qaboard.gate.parse_config`): one vocabulary, one validation.
+  own parser (`qaboard.gate.command.parse_config`): one vocabulary, one validation.
 - Settings are per project, not inherited from parent folders like access is. Subprojects of a monorepo are
   projects of their own, with their own rules.
 - Step 2 adds a `secrets` column for the webhook URL, encrypted like the server's settings

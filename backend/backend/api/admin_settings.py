@@ -9,7 +9,8 @@ from flask import request, jsonify, g
 from backend.flask_app import app
 from backend.database import db_session
 from .. import settings as settings_lib
-from .. import encryption, input_scopes
+from .. import encryption
+from ..inputs import scopes as input_scopes
 from ..audit import audit
 from .auth import admin_required
 

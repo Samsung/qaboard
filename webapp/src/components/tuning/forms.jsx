@@ -5,10 +5,10 @@ import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
 import { useUser, useSiteConfig } from '../../hooks/server';
 import { useRefreshCommit } from '../../hooks/commits';
-import { updateSelected } from '../../selection';
-import { useAgents } from "../../agents";
-import { useBatchSituation, blocked_summary } from "../../batchSituation";
-import { BatchesUnavailable } from "../BatchesUnavailable";
+import { updateSelected } from '../../routing/selection';
+import { useAgents } from "../../batches/agents";
+import { useBatchSituation, blocked_summary } from "../../batches/batchSituation";
+import { BatchesUnavailable } from "../../batches/BatchesUnavailable";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
 
 import MonacoEditor from "../MonacoEditor";
@@ -29,7 +29,7 @@ import {
 } from "@blueprintjs/core";
 import styled from "styled-components";
 import { toaster } from "../../toaster"
-import { track } from "../../analytics"
+import { track } from "../../telemetry/analytics"
 
 
 import templates from './templates'
@@ -213,7 +213,7 @@ const useTuningCheck = ({ project, commit_id, request, is_logged }) => {
   });
   // we don't block users if the check itself fails: the server checks again when they start
   if (query.error) return { errors: [], warnings: [`Could not check the batch settings: ${errorMessage(query.error)}`] };
-  // runner_problems: those of the errors that say nothing runs it from here, which the form says itself (batchSituation.js)
+  // runner_problems: those of the errors that say nothing runs it from here, which the form says itself (batches/batchSituation.js)
   return query.data ? { errors: query.data.errors ?? [], warnings: query.data.warnings ?? [], runner_problems: query.data.runner_problems ?? [] } : no_check;
 };
 

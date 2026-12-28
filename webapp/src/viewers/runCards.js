@@ -1,8 +1,8 @@
-// The run cards and the current run (src/currentRun.js): j and k, the buttons of the sections and links (?run=) go to a
+// The run cards and the current run (src/routing/currentRun.js): j and k, the buttons of the sections and links (?run=) go to a
 // run's card. Its section unfolds, it's rendered if it wasn't yet, and it comes to the top of the page.
 import { useEffect, useEffectEvent } from "react";
 
-import { goToRun, run_after, run_element, shown_now, useCurrentRunStore } from "../currentRun";
+import { goToRun, run_after, run_element, shown_now, useCurrentRunStore } from "../routing/currentRun";
 import { is_named } from "../publicIds";
 import { controls_defaults } from "./controls";
 

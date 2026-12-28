@@ -6,8 +6,8 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history, RouteMatch, matchRoutes } from '../../router';
-import { routes } from '../../routes';
+import { history, RouteMatch, matchRoutes } from '../../routing/router';
+import { routes } from '../../routing/routes';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
 import { StoragePage } from '../StoragePage';

@@ -18,7 +18,7 @@ tenth to half of them for most files.
 
 ## Stack
 React 19 (function components, React Compiler), TanStack Query (server state), Zustand (user preferences), the URL for
-what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js 4, Monaco; Vite 8.
+what's selected (`src/routing/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js 4, Monaco; Vite 8.
 - Popovers: always `<PopoverNext>`, never Blueprint's `<Popover>` (it mis-positions content with React 19).
 - Headings: one `h1` per page (its name), then levels by structure without skips; the size is a class (`.qa-h4` looks
   like an h4). `<Heading look={4}>` takes the level where it is (`components/headings.jsx`), and so do the titles of
@@ -36,6 +36,15 @@ what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js
   and the commit page waits up to a second for the reference and the project (`useIsOpening`). Tested in `e2e/images.spec.js`.
 - Icons: write their names as literals in the code (`icon="add"`, in any expression or map). A name built at runtime
   (`` `${x}-sign` ``) or read from data shows a moment later (`blueprintIcons.js`). There are no icon fonts.
+
+## Where things are (`src/`)
+- **Pages**: `home/`, `explore/`, `commitLists/` (a project's commits, batches, branches and Trends), `commitPage/` (a commit's results: its header
+  and options; its parts are `comparison/`, `layouts/`, `viewers/`, `metrics/`, `artifacts/`...), `runs/`, `inputs/`, `milestones/`, `people/`,
+  `activity/`, `storage/`, `files/` (the file browser), `projectAdmin/`, `admin/`, `settings/`, `login/`.
+- **On every page**: `sider/`, `AppNavbar.jsx`, `palette/`, `routing/` (routes, and what the URL selects), `hooks/` and `api/` (server data).
+- **Shared**: `components/`, `metrics/` (which metrics, how they are defined and shown), `batches/` (whether one can run, by whom),
+  `integrations/`, `utils/`, `design/` (theme, colors), `telemetry/`.
+- A test is in the `__tests__/` next to what it tests. No folder named `commits`: `.gitignore` leaves out the results `qa` saves there.
 
 ## Tests
 - `findBy*`/`waitFor` wait up to 5 s (`src/setupTests.js`): don't add per-call timeouts.
@@ -66,9 +75,9 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   real host by CI: `tests/mcp_app/README.md`.
 
 ## One place for each decision
-- **Views of the commit page**: ids, names and icons in `src/views.js`. Write the new ids only (`visualizations`,
+- **Views of the commit page**: ids, names and icons in `src/routing/views.js`. Write the new ids only (`visualizations`,
   `output-files`...); `normalize_view` reads the older ones, that `qa` and the backend still put in links.
-- **Which metrics show** where there isn't room for all: `src/keyMetrics.js`, never a list of its own.
+- **Which metrics show** where there isn't room for all: `src/metrics/keyMetrics.js`, never a list of its own.
 - **Small helpers** (`plural`, `is_number`, `time_ago`, `useDebounced`, `useMediaQuery`...) and the messages after an action (`showSuccess`,
   `showError`) are in `src/utils/`: look there before you write one. Only the standalone viewers have their own copies.
 - **Batch names**: `batch_name()` in `utils/batchName.js`. The CI's batch is called `default`, its label, never "CI batch".
@@ -81,7 +90,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **What references are called** when people didn't name them ("main", "main · Sep 2", "nightly"): `src/comparison/names.js`,
   its rules and a table of situations in its test. Read `useComparison().references` and `labels`; until `name_pending` is
   false, show a placeholder. Never write these names in links.
-- **The current run** (`?run=`) and the runs' order: `src/currentRun.js`. Views say which runs they show (`useShownRuns`) and
+- **The current run** (`?run=`) and the runs' order: `src/routing/currentRun.js`. Views say which runs they show (`useShownRuns`) and
   mark their elements with `data-run`; rows open their run through `OpensRunsContext` (`metricsTable/openRuns.jsx`). The run
   pane's keys are in `components/runPane/keys.js`, `j` and `k` in `src/attention/runKeys.js` and `viewers/runCards.js`. Opening it from
   a tile, and closing it, is animated: wrap them like `components/runPane/transition.js` says.

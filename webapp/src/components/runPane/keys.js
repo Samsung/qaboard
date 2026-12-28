@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { Classes } from "@blueprintjs/core";
 
-import { closeRun, stepRun } from "../../currentRun";
+import { closeRun, stepRun } from "../../routing/currentRun";
 import { is_typing } from "../HelpSheet";
 import { shrink_to_tile } from "./transition";
 import { modal_open } from "../../utils/keyboard";

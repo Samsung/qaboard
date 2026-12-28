@@ -92,7 +92,7 @@ class TestSchemas(unittest.TestCase):
     from qaboard.metrics import FIELDS
     from qaboard.junit import junit_metrics
     self.assertEqual(set(self.schemas['metrics.schema.json']['$defs']['metric']['properties']), set(FIELDS))
-    # the values too: the web app's trends are tested against the schema's (webapp/src/__tests__/CommitsTrends.test.js)
+    # the values too: the web app's trends are tested against the schema's (webapp/src/commitLists/__tests__/CommitsTrends.test.js)
     from qaboard.metrics import AGGREGATIONS, INTENTS
     properties = self.schemas['metrics.schema.json']['$defs']['metric']['properties']
     self.assertEqual(set(properties['aggregation']['enum']), set(AGGREGATIONS))
@@ -175,7 +175,7 @@ class TestSchemas(unittest.TestCase):
 
   def test_gate_rules(self):
     """The schema and `qa gate` agree on what a gate can be"""
-    from qaboard.gate_config import GateConfigError, GATE_KEYS, RULE_KINDS, RULE_OPTIONS, RULE_SCOPES, parse_config
+    from qaboard.gate.config import GateConfigError, GATE_KEYS, RULE_KINDS, RULE_OPTIONS, RULE_SCOPES, parse_config
     gate = self.schemas['qaboard.schema.json']['$defs']['gate']['properties']
     self.assertEqual(set(gate), set(GATE_KEYS))
     self.assertEqual(set(gate['rules']['items']['properties']), {'metric', *RULE_KINDS, *RULE_OPTIONS, *RULE_SCOPES})

@@ -7,7 +7,7 @@ import {
 import { userQuery, logged_out_user } from "../../api/queries";
 import { errorMessage, reason_messages } from "../../api/http";
 import { useSiteConfig } from "../../hooks/server";
-import { history } from "../../router";
+import { history } from "../../routing/router";
 import { toaster } from "./../../toaster"
 import { loginUrl } from "../../login/api";
 import { PendingAccount } from "../../login/PendingAccount";

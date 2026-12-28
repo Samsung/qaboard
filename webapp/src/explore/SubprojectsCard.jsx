@@ -1,6 +1,6 @@
 // On a project's page, its subprojects: a repository has one landing page. Quiet ones come last (see ./tree.js).
 import { useMemo, useState } from "react";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 
 import { Button, Card, Classes, Collapse, Icon } from "@blueprintjs/core";
 
@@ -8,7 +8,7 @@ import { useProjects } from "../hooks/projects";
 import { usePrefsStore } from "../stores/prefs";
 import { build_tree, is_listed } from "./tree";
 import { LastActivity, QuietTag } from "./ExplorePage";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 
 const nb_first = 8;
 

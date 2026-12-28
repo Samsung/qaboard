@@ -7,13 +7,13 @@ import { Button, Icon, Intent } from "@blueprintjs/core";
 
 import { sameInputsQuery } from "../api/queries";
 import { is_from_code, nb_inputs, related_batch } from "../comparison/sameInputs";
-import { usePickerStore } from "../components/HeaderPickers";
+import { usePickerStore } from "../commitPage/HeaderPickers";
 import { TextChange } from "../configurations/ConfigurationsTags";
 import { useComparison } from "../comparison/useComparison";
 import { ref } from "../publicIds";
 import { update_reference } from "../comparison/references";
-import { updateSelected } from "../selection";
-import { changeWithUndo } from "../selectionUndo";
+import { updateSelected } from "../routing/selection";
+import { changeWithUndo } from "../routing/selectionUndo";
 import { likely_rename } from "../selectors/batches";
 import { batch_name } from "../utils/batchName";
 import { plural } from "../utils/plural";

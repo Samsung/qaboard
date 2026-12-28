@@ -6,8 +6,8 @@ import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-quer
 import { Button, Classes, FormGroup, HTMLSelect, InputGroup, Intent, Radio, RadioGroup, Switch } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
-import { path_segment, useSelected } from "../selection";
+import { Link } from "../routing/router";
+import { path_segment, useSelected } from "../routing/selection";
 import { useSiteConfig, useUser } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { Time, formatDate } from "../settings/format";
@@ -15,7 +15,7 @@ import { formatBytes, number } from "../admin/jobs";
 import { docsUrl } from "../admin/settings/SettingRow";
 import { Loading, QueryError } from "../components/states";
 import { Callout, Heading } from "../components/headings";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { project_audit_page, projectSettingsQuery, retentionPreviewQuery, saveRetention, saveRetentionOverride } from "./api";
 import { FOREVER, WITH_RESULTS, days, duration_options, duration_text, form_from, kept_text, retention_from } from "./retention";

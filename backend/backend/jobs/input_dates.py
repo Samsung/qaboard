@@ -1,5 +1,5 @@
 """
-Reads when inputs were recorded, and when their file was created and last modified (backend/input_dates.py), for the date filters of
+Reads when inputs were recorded, and when their file was created and last modified (backend/inputs/dates.py), for the date filters of
 the Inputs page, and who owns it, to sort by. The worker schedules it every 15 minutes (jobs/worker.py), on every server.
 
 First the inputs it never looked at, or whose metadata changed since (dates_checked_at is null), the newest first; then
@@ -18,7 +18,7 @@ from typing import Dict, List, Optional
 from sqlalchemy import text
 
 from ..database import db_session
-from .. import input_dates as dates
+from ..inputs import dates
 from . import params as p
 from .report import Reporter, utcnow
 
@@ -70,7 +70,8 @@ def left(recheck_before: datetime.datetime) -> int:
 
 def in_bucket(path: str) -> Optional[dates.Located]:
   """An object's upload date (a folder's: its first image's). Its EXIF isn't read: that would download it"""
-  from .. import bucket_inputs, input_folders
+  from .. import bucket_inputs
+  from ..inputs import folders as input_folders
   try:
     info = bucket_inputs.stat(path)
     if info is not None and info['is_folder']:
@@ -97,7 +98,7 @@ def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
   from .. import bucket_inputs
   from ..accounts import user_name
   from ..files import is_readable
-  from ..input_collections import input_file
+  from ..inputs.collections import input_file
   paths: Dict[int, str] = {}
   located: Dict[int, Optional[dates.Located]] = {}
   for row in rows:
@@ -156,7 +157,7 @@ def save(answers: List[dict], now: datetime.datetime):
 
 
 def run(params: dict, report: Reporter):
-  from ..input_catalog import dates_changed
+  from ..inputs.catalog import dates_changed
   deadline = time.monotonic() + params['minutes'] * 60
   recheck_before = utcnow() - datetime.timedelta(days=params['recheck_after_days'])
   checked = changed = 0

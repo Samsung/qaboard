@@ -1,5 +1,5 @@
 """
-The facts a point of view is made from. `facts_of()` reads the server's comparison through qaboard/evidence.py (its numbers, its
+The facts a point of view is made from. `facts_of()` reads the server's comparison through qaboard/evidence/answers.py (its numbers, its
 new failures), and adds what a list of averages doesn't say:
 - **slices**: the runs that get worse have something in common the others don't have (a folder of inputs, a configuration);
 - **hidden regressions**: a metric whose summary is the same or better, and that gets much worse on some runs;
@@ -16,10 +16,10 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .. import evidence
+from ..evidence import answers as evidence
 from ..key_metrics import AUTOMATIC_METRICS, with_key_metrics
 from ..tolerance import within_tolerance
-from ..evidence_base import Api, reference_ref, run_ref
+from ..evidence.base import Api, reference_ref, run_ref
 
 # Relative changes up to this are small, like the web app's (small_change in webapp/src/selectors/attention.js)
 SMALL_CHANGE = 0.002

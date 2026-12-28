@@ -9,12 +9,12 @@ import { AnchorButton, Button, ButtonGroup, Card, Classes, Colors, HTMLTable, In
 import { DateTime } from "luxon";
 import styled from "styled-components";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import Plot, { hoverPlot, unhoverPlot } from "../components/Plot";
 import { Loading } from "../components/states";
 import { formatNumber } from "../activity/format";
-import { project_url } from "../selection";
-import { useIsDark } from "../theme";
+import { project_url } from "../routing/selection";
+import { useIsDark } from "../design/theme";
 import { useAppName } from "../hooks/server";
 import { AdminError } from "./states";
 import { usageSummaryQuery, usageTimeseriesQuery, usageGroupsQuery, usageProjectsQuery, usageCsvUrl } from "./api";

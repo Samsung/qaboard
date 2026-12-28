@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { parse_query, updateSelected } from "../selection";
+import { parse_query, updateSelected } from "../routing/selection";
 
 const parse_query_controls = search => {
   const query = parse_query(search);

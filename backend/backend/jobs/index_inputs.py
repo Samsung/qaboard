@@ -2,7 +2,7 @@
 Embeddings of the inputs, for the Inputs tab's smart search (backend/embeddings.py, docs/design/smart-search.md).
 
 The inputs without an embedding of the service's model, newest first: their thumbnail (made and kept when missing,
-backend/thumbnails.py), else the preview a project's runs sent (backend/input_previews.py), is sent to the embeddings
+backend/thumbnails.py), else the preview a project's runs sent (backend/inputs/previews.py), is sent to the embeddings
 service, `batch` at a time, at most `per_minute` a minute, for at most `minutes`: the worker schedules it every 15
 minutes when QABOARD_EMBEDDINGS_URL is set (jobs/worker.py), so a big catalog is indexed over hours without taking the
 server's disks and CPU from people. Inputs without an image get a row with `error` (REASONS): those whose file isn't
@@ -102,7 +102,7 @@ def left(model: str, retry_before: datetime.datetime) -> int:
 
 def preview_of(input_id: int) -> Optional[bytes]:
   """A preview the runs of a project sent of the input, the latest project first"""
-  from .. import input_previews
+  from ..inputs import previews as input_previews
   projects = db_session.execute(text("SELECT project_id FROM input_projects WHERE test_input_id = :id ORDER BY last_run_at DESC LIMIT 20"),
                                 {"id": input_id}).scalars().all()
   for project_id in projects:
@@ -117,7 +117,7 @@ def image_of(row: dict):
   (JPEG, source, file's mtime, None) or (None, None, None, why not). Raises thumbnails.Busy. The mtime (UTC) is kept
   with the embedding: files changed since aren't embedded again for now, but they can be found.
   """
-  from ..input_collections import input_file
+  from ..inputs.collections import input_file
   from ..files import is_readable
   from ..thumbnails import thumbnail_of, DecodeFailed
   absolute = input_file(row['database'], row['path'])
@@ -152,7 +152,7 @@ def image_of(row: dict):
     if stat is not None and stat_lib.S_ISDIR(stat.st_mode):
       # a folder input (a sequence, a slice of a test set): one picture that shows it (several side by side, like the
       # Inputs page has for cameras, look like nothing the model knows)
-      from ..input_folders import Disk, cover_of
+      from ..inputs.folders import Disk, cover_of
       try:
         cover = cover_of(Disk(absolute))
       except DecodeFailed as e:

@@ -12,7 +12,7 @@ import "../../App.css";
 import { AudioViewer } from './AudioViewer';
 import { encodeWav } from './wav';
 import { synthesize } from './generate';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const params = new URLSearchParams(window.location.search);
 if (params.has('dark')) document.documentElement.classList.add(Classes.DARK);

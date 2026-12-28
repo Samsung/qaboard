@@ -1,6 +1,6 @@
 // The last errors of the page, for the feedback people send (./context.js): uncaught ones, those our error boundaries
-// caught (analytics.js captureException), and requests the server failed (api/http.js). Few imports: everything calls it.
-import { scrubUrl } from "../errors";
+// caught (telemetry/analytics.js captureException), and requests the server failed (api/http.js). Few imports: everything calls it.
+import { scrubUrl } from "./errors";
 import { resetAfterEachTest } from "../testState";
 
 const MAX_ERRORS = 5;

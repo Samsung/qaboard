@@ -14,7 +14,7 @@ import download_icon from "@blueprintjs/icons/lib/esm/generated/16px/paths/downl
 import Plot, { downloadPlot, hoverPlot, relayoutPlotLikeUsers, restylePlotLikeUsers, unhoverPlot } from "../../components/Plot";
 import { copyWithToast } from "../../utils/clipboard";
 import { usePrefsStore } from "../../stores/prefs";
-import { STEP_CURSOR_COLOR } from "../../sideColors";
+import { STEP_CURSOR_COLOR } from "../../design/sideColors";
 import { createPlotMember } from "../plotlySync";
 import { align_figures } from "./align";
 import { comparison_plan } from "./compare";

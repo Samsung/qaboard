@@ -333,7 +333,7 @@ def stat(path) -> Optional[dict]:
 def image_copy(path) -> Tuple[Optional[str], Optional[dict]]:
   """
   (a copy on the server of the image that shows an input in a bucket, its stat), to make its thumbnail: the file, or
-  the picture that shows a folder input (input_folders.py). (None, stat) for a folder without one, (None, None) when
+  the picture that shows a folder input (inputs/folders.py). (None, stat) for a folder without one, (None, None) when
   nothing is there.
   Raises BucketError (the bucket refuses, the file is too big to copy).
   """
@@ -342,7 +342,7 @@ def image_copy(path) -> Tuple[Optional[str], Optional[dict]]:
   if info is None:
     return None, None
   if info['is_folder']:
-    from . import input_folders
+    from .inputs import folders as input_folders
     path = input_folders.cover_of(input_folders.source_of(path))
     if path is None:
       return None, info

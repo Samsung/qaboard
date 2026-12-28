@@ -14,7 +14,7 @@ import "@blueprintjs/core/lib/css/blueprint.css";
 import "../../App.css";
 
 import { EventsList } from './EventsList';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const params = new URLSearchParams(window.location.search);
 if (params.has('dark')) document.documentElement.classList.add(Classes.DARK);

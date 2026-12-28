@@ -1,6 +1,6 @@
 // Edits of the references a page compares with: adding, moving, naming, coloring them, showing several together.
-// Each takes the selection (src/selection.js) and returns the changes to give updateSelected()
-import { side_color_count } from "../sideColors";
+// Each takes the selection (src/routing/selection.js) and returns the changes to give updateSelected()
+import { side_color_count } from "../design/sideColors";
 
 // The same results: we don't add them twice (users can duplicate a reference to change its batch or filter)
 export const same_side = (a, b) => !!a && !!b
@@ -19,7 +19,7 @@ const new_side = selected => ({
 });
 
 // Only what goes in the URL: references from useComparison() have more
-// References from useComparison() have their color, from side_color (src/sideColors.js), with its number
+// References from useComparison() have their color, from side_color (src/design/sideColors.js), with its number
 const color_number = color => typeof color === 'object' ? color?.slot : color;
 // ...and say in `ticked` if users ticked them: their `together` is if they are shown together, e.g. not one at a time
 const is_ticked = side => (side.ticked ?? side.together) !== false;
@@ -65,7 +65,7 @@ const with_names = references => {
 // first free color, in order: the new results blue, the first reference purple... A color freed when a reference is
 // removed is the next one we use. Past 5, they are gray (undefined).
 // `color_new` is the new results' color, `references` sides with theirs. Returns their colors' numbers, for side_color
-// (src/sideColors.js): [new, ...references].
+// (src/design/sideColors.js): [new, ...references].
 export const side_colors = (color_new, references) => {
   const used = new Set();
   const colors = [color_new, ...references.map(r => r.color)].map(color => {

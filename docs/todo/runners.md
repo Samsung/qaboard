@@ -197,7 +197,7 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
 - `qa batch` started by the server with `QABOARD_TUNING_RUNNER=local`/`celery` (opt-in since November 2026) runs as a
   detached process of the backend container: another replica can't stop it, and redeploying the backend kills it.
   Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app says before people
-  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: on servers that run
+  click when nothing would run a batch or a redo (`webapp/src/batches/batchSituation.js`), except: on servers that run
   batches with LSF and no bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web
   app doesn't know who ran them); and a batch of a project whose agents are all offline is refused rather than queued
   for when one starts, even when the project lets its batches wait for days (`agents.wait_minutes`). [M, behaviour]

@@ -5,8 +5,8 @@ import { Button, ButtonGroup, Checkbox, Colors, HTMLSelect, InputGroup, Segmente
 
 import { fileQuery } from "../../api/queries";
 import { run_file_url } from "../../utils/paths";
-import { plot_color } from "../../sideColors";
-import { useIsDark } from "../../theme";
+import { plot_color } from "../../design/sideColors";
+import { useIsDark } from "../../design/theme";
 import { useLabels } from "../../comparison/useComparison";
 import { file_state, state_of_file } from "../fileState";
 import { ViewerError } from "../ViewerStates";
@@ -20,7 +20,7 @@ const GROUNDTRUTH = Colors.GREEN4;
 const SAVE_DELAY = 400;
 
 // The clouds, drawn in this order. The new run and its reference have the names and colors of what we compare, like
-// in the other viewers (src/sideColors.js): blue and purple by default. The ground truth is green.
+// in the other viewers (src/design/sideColors.js): blue and purple by default. The ground truth is green.
 // color: for the 3D view, in the theme; css: for the page
 export const pointCloudLayers = (labels, is_dark) => {
   return [

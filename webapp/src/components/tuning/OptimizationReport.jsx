@@ -9,8 +9,8 @@ import {
 
 import Plot from "../Plot";
 import { format } from "../../utils/numbers";
-import { useIsDark } from "../../theme";
-import { updateSelected } from "../../selection";
+import { useIsDark } from "../../design/theme";
+import { updateSelected } from "../../routing/selection";
 import { useRefreshCommit } from "../../hooks/commits";
 import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";

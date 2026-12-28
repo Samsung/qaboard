@@ -5,7 +5,7 @@
 import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 
 import { http } from "../api/http";
-import { path_segment, stringify_query } from "../selection";
+import { path_segment, stringify_query } from "../routing/selection";
 import { ref, is_ref } from '../publicIds';
 import { is_audio } from "../viewers/fileTypes";
 import { clean_days, date_kinds, describe_days, time_zone } from "./dates";

@@ -8,11 +8,11 @@ import {
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
-import { useSelected } from "../selection";
+import { useSelected } from "../routing/selection";
 import { useSiteConfig } from "../hooks/server";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { Heading } from "../components/headings";
 import { docsUrl } from "../admin/settings/SettingRow";

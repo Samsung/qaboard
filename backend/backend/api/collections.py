@@ -1,6 +1,6 @@
 """
 Collections: named, versioned lists of inputs of a project (docs/design/inputs-and-collections.md).
-The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py.
+The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalog.py.
 
 GET          /api/v1/collections?project=&archived=0     the project's and its ancestors'
 POST         /api/v1/collections                          create one, with its version 1
@@ -25,11 +25,11 @@ from sqlalchemy.exc import IntegrityError
 
 from backend.flask_app import app
 from backend.database import db_session
-from .. import input_catalog as catalog
-from ..input_collections import (
-  CollectionError, clean_project, normalize_name, clean_text, clean_input_ids, clean_version, clean_group_id, parse_ref,
-  lookup_projects, is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version,
-  serialize_input, export_yaml, stale_error, is_shared, is_owner, is_visible_to, MAX_DESCRIPTION, MAX_NOTES,
+from ..inputs import catalog
+from ..inputs.collections import (
+  CollectionError, clean_project, normalize_name, clean_text, clean_input_ids, clean_version, clean_group_id, parse_ref, lookup_projects,
+  is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
+  is_shared, is_owner, is_visible_to, MAX_DESCRIPTION, MAX_NOTES
 )
 from ..access import can
 from ..audit import audit, capped, diff

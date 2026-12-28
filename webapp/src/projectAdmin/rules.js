@@ -310,7 +310,7 @@ const sentence_limit = ({ kind, limit }, info) => {
 // What a row of the editor does, in a sentence: "Fails when any test's latency_p99 is more than 10% worse (higher) than in the
 // reference, but for up to 2 tests." What's left to type shows as "…".
 // info_of: metric => its definition, to say the unit and what worse means
-// `qa gate --explain` says the same ones, qaboard/gate_sentences.py, tested on tests/fixtures/gate-sentences.json
+// `qa gate --explain` says the same ones, qaboard/gate/sentences.py, tested on tests/fixtures/gate-sentences.json
 export const rule_sentence = (row, info_of) => {
   const { kind } = row;
   const names = typed_names(row, 'metric');

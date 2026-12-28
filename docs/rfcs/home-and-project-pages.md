@@ -7,7 +7,7 @@ Status: proposal, nothing implemented. October 2026.
 - **Home** (`webapp/src/ProjectsList.jsx`) is a flat list of every project you can see, sorted by latest run. With
   hundreds of projects (subprojects included), most of what it shows belongs to other people, or is CI that nobody looks
   at. Pins are the only personal thing on it, and you have to set them yourself.
-- **Project page** (`webapp/src/CiCommitList.jsx`) shows every commit with results, grouped by day. For each commit
+- **Project page** (`webapp/src/commitLists/CiCommitList.jsx`) shows every commit with results, grouped by day. For each commit
   it shows the `default` batch (the CI's) first, and your tuning batches end up as "N other batches" in a tooltip.
   That's backwards for people who use the web app to tune: their experiments are what they came for.
 - What we built recently (What's new, `/activity`, `/storage`, the user guide) can only be found through navbar

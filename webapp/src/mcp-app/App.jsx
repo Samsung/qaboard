@@ -1,5 +1,5 @@
 // The app of `qa mcp`: what a tool answered, as a view. The result's `structuredContent.view` says which
-// (qaboard/evidence.py): compare, history, and look_at_output's (images, table, text, files).
+// (qaboard/evidence/answers.py): compare, history, and look_at_output's (images, table, text, files).
 import { Component, useEffect } from "react";
 
 import { canFullscreen, isDark, openLink, setDisplayMode, useHost, useLooking } from "./host";

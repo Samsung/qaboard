@@ -18,12 +18,12 @@ import { Curves } from "./charts";
 import { Images } from "./images";
 import { TextDiff } from "./TextDiff";
 
-// The types of files (qaboard/evidence_outputs.py) that open in a viewer, from their content
+// The types of files (qaboard/evidence/outputs.py) that open in a viewer, from their content
 const VIEWERS = ["benchmarks", "flame", "junit", "text"];
 // ... and those look_at_output compares with the reference's
 const COMPARED = ["image", "series", "plotly", "media", ...VIEWERS.filter(type => type !== "text")];
 
-// The web app's colors of the new results and of the reference (src/sideColors.js)
+// The web app's colors of the new results and of the reference (src/design/sideColors.js)
 const COLORS = {
   new: { css: "var(--qa-side-0)", hex: "#2d72d2", hex_dark: "#4c90f0", text: "#ffffff" },
   reference: { css: "var(--qa-side-1)", hex: "#9752fe", hex_dark: "#9c4bf5", text: "#ffffff" },

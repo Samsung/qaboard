@@ -8,13 +8,13 @@ import { setupIntersectionMocking, resetIntersectionMocking, mockAllIsIntersecti
 import { MemoryRouter } from 'react-router';
 import { renderWithProviders, test_labels } from '../../test-utils';
 import { ComparisonContext, TogetherContext } from '../../comparison/useComparison';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
-import { CardWidthButton } from '../../components/CardWidthButton';
+import { CardWidthButton } from '../../commitPage/CardWidthButton';
 import { LayoutSwitch } from '../../layouts/LayoutSwitch';
 import { usePrefsStore } from '../../stores/prefs';
-import { goToRun, useCurrentRunStore } from '../../currentRun';
+import { goToRun, useCurrentRunStore } from '../../routing/currentRun';
 
 
 const make_output = (id, extra) => ({

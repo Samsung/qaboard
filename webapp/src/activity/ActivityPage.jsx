@@ -11,7 +11,7 @@ import styled from "styled-components";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";

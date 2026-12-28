@@ -1,6 +1,6 @@
 """
 Which way is better for metrics nobody declared, from names whose direction nobody disputes: `rmse`, `psnr`... Without it,
-the first results people send (evo's, scikit-learn's...) are all in gray. The same as webapp/src/metricDirections.js, both
+the first results people send (evo's, scikit-learn's...) are all in gray. The same as webapp/src/metrics/metricDirections.js, both
 tested on tests/fixtures/metric-directions.json.
 
 It's a guess, and must read as one: `direction_guessed: true` goes with it (metrics_info in backend/backend/compare.py, the

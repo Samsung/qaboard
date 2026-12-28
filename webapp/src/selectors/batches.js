@@ -7,8 +7,8 @@ import { empty_batch } from "../defaults";
 import { default_sort_by, effective_sort_order, sorted_by_attention, sorted_ids } from "./sorting";
 import { attention_metrics, attention_of } from "./attention";
 import { default_group_by, grouped } from "./groups";
-import { misses_targets } from "../missed";
-import { chosen_metrics, with_key_metrics } from "../keyMetrics";
+import { misses_targets } from "../metrics/missed";
+import { chosen_metrics, with_key_metrics } from "../metrics/keyMetrics";
 
 
 // The batch to show: the selected one if the commit has it, else its only batch, the CI's or the first. Someone's experiment

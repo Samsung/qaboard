@@ -1,6 +1,6 @@
 // "Check files": whether the files of the inputs the Inputs page's filters match are still there. The server marks
 // those missing (only when their folder is reachable: an unmounted folder isn't deleted files) and clears those found
-// again, a chunk of inputs per request (backend/input_files.py): we ask for the next until it's done, and say what it
+// again, a chunk of inputs per request (backend/inputs/files.py): we ask for the next until it's done, and say what it
 // found. The page then hides the inputs marked (its `missing` filter), and those in folders it found unmounted (`unreachable`).
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";

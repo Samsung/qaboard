@@ -2,7 +2,7 @@
 
 What each section means: [README.md](README.md).
 
-- **Inputs and collections** (`backend/input_catalog.py`, `qa inputs add`). Design: `docs/design/inputs-and-collections.md`.
+- **Inputs and collections** (`backend/inputs/catalog.py`, `qa inputs add`). Design: `docs/design/inputs-and-collections.md`.
 - **Inputs in buckets** (`backend/bucket_inputs.py`, `qaboard/bucket_inputs.py`). Design: `docs/design/bucket-inputs.md`.
   Checked end to end on moto (integration tests) and on seven S3 servers, through nginx (`realworld/s3`); never on Amazon S3
   or R2.
@@ -19,8 +19,8 @@ What each section means: [README.md](README.md).
 - Pages are `OFFSET`s of a list that moves (new runs bring inputs to the top of "Last used"): inputs can show twice or
   be skipped while scrolling. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
   pages up to the rows in view, one after the other). Keyset cursors, and pages fetched by the rows in view. [M, perf]
-- The metadata facets are counted from `input_metadata` (rows kept by triggers, `backend/metadata_sync.py`) in a store
-  per scope and process (`backend/metadata_store.py`, 36 MB for 2M rows, shared through Redis; `QABOARD_METADATA_STORE=0`
+- The metadata facets are counted from `input_metadata` (rows kept by triggers, `backend/inputs/metadata_sync.py`) in a store
+  per scope and process (`backend/inputs/metadata_store.py`, 36 MB for 2M rows, shared through Redis; `QABOARD_METADATA_STORE=0`
   counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, it is
   built again (~2 s for 2M rows, ~350 MB at its peak) in the background, in a thread of the web process that got the
   request (`backend/background.py`), while requests count with the previous store (`stale`): a project whose CI adds
@@ -41,7 +41,7 @@ What each section means: [README.md](README.md).
   range in the URL still filters their numbers): a histogram of a mixed key's numbers. [S, behaviour]
 - Windows runs that send `a\b.png`, and UNC databases (`//server/share`), aren't normalized like `qa inputs add`
   does: the same file can be two inputs, and its folders are one name. [M, data]
-- Missing files (`file_missing_since`, `backend/input_files.py`): only the thumbnails of inputs people scroll past and
+- Missing files (`file_missing_since`, `backend/inputs/files.py`): only the thumbnails of inputs people scroll past and
   "Check files" mark them; nothing checks in the background, so a deleted folder nobody opens stays listed. A
   scheduled job per data folder would. The reachability rule (database and deepest existing folder not empty) can be
   fooled by a mount point that has a stray file, or by a nested mount whose parent has other folders and whose own
@@ -55,7 +55,7 @@ What each section means: [README.md](README.md).
 - The roadmap calls inputs and collections experimental, but `user-guide/inputs-and-collections.mdx` and `inputs.mdx`
   have no `:::caution[Experimental]` (STYLE.md). Decide which is right. [S, docs]
 - Input metadata is shared by the projects of the input's scope (`test_inputs.data.metadata`; every project of the
-  server unless `inputs.shared_by: namespace`, `backend/input_scopes.py`): `POST /inputs` (`qa inputs add`,
+  server unless `inputs.shared_by: namespace`, `backend/inputs/scopes.py`): `POST /inputs` (`qa inputs add`,
   `qaboard.inputs.add(metadata=)`) merges what it's sent, so a developer of one project can change the metadata other
   projects see for an input they share, until their next run sends its own (runs replace it, `api/outputs.py`). It is
   audited (`input.add`, `with_metadata`). New servers set up for several organizations save `namespace`
@@ -72,13 +72,13 @@ What each section means: [README.md](README.md).
   server to read each commit's batch files (it has them for commits with artifacts) and resolve their inputs. [M, feature]
 - Inputs whose database is relative (`database: tests/data`, relative to the project's qaboard.yaml folder in the
   repository) have no viewer (the server reads absolute paths only), and as thumbnail the preview their runs sent
-  (`backend/input_previews.py`); the web app says they're "in the
+  (`backend/inputs/previews.py`); the web app says they're "in the
   repository", and `qa run` warns when the commit doesn't have the input as it is (`git.input_git_state`, the run's
   `data.input_git`, a tag in the viewer's runs). Left: their identity is (database, path) across every project, and
   across commits. Two repositories' `tests/data/a.png` are one input, with one metadata (global); one path is one input
   at every commit, whatever its content then, so runs compared across commits may have run on different files.
   Fix: servers with `inputs.shared_by: namespace` already keep them per repository (`test_inputs.scope`,
-  `backend/input_scopes.py`); for the others, the job that splits the shared rows by the repositories that ran them
+  `backend/inputs/scopes.py`); for the others, the job that splits the shared rows by the repositories that ran them
   (`docs/design/input-identity.md`, release 2), then drop the unique constraint on (database, path); and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
   content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
 - Path mappings (Linux paths to Windows shares, `QABOARD_PATH_MAPPINGS`, sent in `/api/v1/config`) are one list for the
@@ -111,7 +111,7 @@ What each section means: [README.md](README.md).
   Python and PostgreSQL. [S, API]
 - Batches filter on what the entrypoint's `metadata()` returns now, `qaboard.inputs.find()` on what the server
   stored from earlier runs and registrations: they differ until runs send the new metadata. [S, behaviour]
-- Inputs' dates (`backend/input_dates.py`): raw formats' headers, videos' creation time and the EXIF of objects in
+- Inputs' dates (`backend/inputs/dates.py`): raw formats' headers, videos' creation time and the EXIF of objects in
   buckets aren't read (Recorded is then the file's date, unless the metadata has one); site decoders could give a date with the thumbnail. PNGs whose
   EXIF is after the pixels are skipped: Pillow decodes them to read it. `qaboard.inputs.find()` can't filter by date. [S, behaviour]
 - Folders of the "not on the server" filter are checked in the background, at most once a minute for the server
@@ -134,7 +134,7 @@ What each section means: [README.md](README.md).
   are deleted, restored or removed through the ORM (`watch_live_runs`); SQL that sets `outputs.deleted` or deletes
   outputs without the ORM is seen within a minute (restores within an hour), and so are deletes in a process that
   doesn't reach Redis. Each process refreshes a project once per change: N processes, N refreshes. [S, behaviour]
-- Previews that runs send of inputs the server doesn't read (`backend/input_previews.py`, `qaboard/input_previews.py`):
+- Previews that runs send of inputs the server doesn't read (`backend/inputs/previews.py`, `qaboard/input_previews.py`):
   only for files that Pillow or the site's thumbnail decoders read where the run is (the site package must be
   installed there; no hook for one project's own formats); a folder input's is one image, without the frames its tile goes through elsewhere; audio, text and
   other files in a repository have nothing to open (the server never reads them; runs could upload small ones);

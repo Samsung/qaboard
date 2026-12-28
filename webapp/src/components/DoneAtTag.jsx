@@ -1,4 +1,4 @@
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import styled from "styled-components";
 
 import { DateTime } from 'luxon';

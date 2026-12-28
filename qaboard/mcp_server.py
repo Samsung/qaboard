@@ -6,10 +6,10 @@ The client starts `qa mcp` and talks to it over stdio. It reaches the server `qa
 with the person's credentials (`qa auth login`, QABOARD_TOKEN): a token with the "read" scope is enough.
 `qa mcp --http` serves remote clients instead, each with their own token (qaboard/mcp_http.py).
 
-The tools are read-only and answer tasks (qaboard/evidence.py): compare a commit with its reference, explain
+The tools are read-only and answer tasks (qaboard/evidence/answers.py): compare a commit with its reference, explain
 failures, look at outputs next to the reference's, follow metrics over commits; find the person's own work, and give
-them a link to start a tuning, filled in (qaboard/evidence_work.py). `compare_files` needs no results: two files, from
-a storage shared with the server, this computer or URLs (qaboard/evidence_files.py). Hosts that render MCP Apps show
+them a link to start a tuning, filled in (qaboard/evidence/work.py). `compare_files` needs no results: two files, from
+a storage shared with the server, this computer or URLs (qaboard/evidence/files.py). Hosts that render MCP Apps show
 `compare`, `metric_history`, `look_at_output` and `compare_files` in an interactive view, the app: part of the web app's build
 (webapp/src/mcp-app/), that this server gets from the QA-Board server (`fetch_app`). The others get the same answer as
 text, with links to the web app.
@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Sequen
 import click
 
 if TYPE_CHECKING:
-  from .evidence import Api
+  from .evidence.answers import Api
 
 
 APP_URI = 'ui://qaboard/results.html'
@@ -57,7 +57,7 @@ QA-Board tracks the outputs and metrics of each commit's runs (one input, some c
 
 
 def answer_result(answer, with_images: bool = True):
-  """An Answer (qaboard/evidence.py) as an MCP tool result: text for the model, data for the app, then the images"""
+  """An Answer (qaboard/evidence/answers.py) as an MCP tool result: text for the model, data for the app, then the images"""
   from mcp_types import CallToolResult, TextContent, ImageContent
   content: List[Any] = [TextContent(type='text', text=answer.text)]
   if with_images:
@@ -87,7 +87,7 @@ def fetch_app(server: str) -> str:
   Raises EvidenceError when the server has none (older than the app, or a web app built without it).
   """
   import requests
-  from .evidence_base import EvidenceError, first_bytes
+  from .evidence.base import EvidenceError, first_bytes
   from .http_client import REQUEST_TIMEOUT
   from .site_config import site_config, as_requests_verify
   url = f"{server.rstrip('/')}{APP_PATH}"
@@ -129,8 +129,8 @@ def create_server(server_url: Optional[str] = None, token: Optional[str] = None,
   The MCP server over stdio. `server_url`: the QA-Board server, by default the one qa uses, with qa's credentials.
   `folders`: those compare_files may read here, by default the one we start in (evidence_files.default_folders).
   """
-  from . import evidence
-  from .evidence_files import default_folders
+  from .evidence import answers as evidence
+  from .evidence.files import default_folders
   folders = default_folders() if folders is None else folders
   api = evidence.Api(server_url, token)
   # asked now: without the app, the tools are offered without it (hosts would show an empty frame)
@@ -158,7 +158,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   from mcp.server.apps import APP_MIME_TYPE, Apps
   from mcp.server.mcpserver.resources import FunctionResource
   from mcp_types import ToolAnnotations
-  from . import evidence, evidence_files
+  from .evidence import answers as evidence, files as evidence_files
   from .results import ResultsError
 
   # The tools the app shows, registered once the server is made: with the app, or as plain tools
@@ -349,7 +349,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
       include_ci: Annotated[bool, Field(description="Also the CI's results on the person's commits. Needs `project`.")] = False,
       limit: Annotated[int, Field(description="How many batches, the latest.", ge=1, le=200)] = 30,
       person: Annotated[Optional[str], Field(description="Someone else's work: their QA-Board user name or email. Default: the signed-in person's.")] = None):
-    from . import evidence_work
+    from .evidence import work as evidence_work
     return answer_result(evidence_work.my_work(apis(), project, days, include_ci, limit, person))
 
   @mcp.tool(name='prepare_tuning', title='Prepare a tuning for the person to start', annotations=read_only, description=(
@@ -365,7 +365,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
       label: Annotated[Optional[str], Field(description="The batch's label, e.g. tuning-threshold (letters, digits and _.@:=, the rest becomes -). Default: the form's.")] = None,
       search_type: Annotated[Literal['grid', 'sampler'], Field(description="grid: every combination; sampler: `n_iter` random ones.")] = 'grid',
       n_iter: Annotated[Optional[int], Field(description="With sampler: how many combinations.", ge=1, le=100000)] = None):
-    from . import evidence_work
+    from .evidence import work as evidence_work
     return answer_result(evidence_work.prepare_tuning(apis().for_url(url), batches, url, project, commit, parameters, label, search_type, n_iter))
 
   @mcp.tool(name='runs_table', title='Runs as a table', annotations=read_only, description=(
@@ -409,7 +409,7 @@ def run_gate(server: str, commit: Optional[str], label: Optional[str], reference
     result = json.loads(done.stdout)
   except ValueError:
     return error_result(f"qa gate failed (exit {done.returncode}): {(done.stderr or done.stdout)[-2000:]}")
-  from .gate import render_markdown
+  from .gate.command import render_markdown
   text = render_markdown(result)
   if result.get('rules_changes'):
     text += "\n\nThis commit changes the gate's rules: report it, and never loosen a rule to make the gate pass without saying so."

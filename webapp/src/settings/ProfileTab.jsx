@@ -1,7 +1,7 @@
 // Settings → Profile: who QA-Board thinks you are
 import { Classes, FormGroup, HTMLTable, Tag, TagInput } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { Avatar, userAvatarUrl } from "../components/avatars";
 import { useSiteConfig } from "../hooks/server";
 import { AdminTag, Time, loginTypeLabel, profileLine } from "./format";

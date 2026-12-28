@@ -12,7 +12,7 @@ which way is better and how much change is tolerated where the owners decide it 
 import json
 from typing import Any, Dict, Optional, Tuple
 
-from qaboard.gate_config import parse_config, GateConfigError, Rule, ON_LOOSER_RULES, PROJECT_GATE_KEYS as GATE_KEYS
+from qaboard.gate.config import parse_config, GateConfigError, Rule, ON_LOOSER_RULES, PROJECT_GATE_KEYS as GATE_KEYS
 from qaboard.key_metrics import OWNERS_FIELDS
 from qaboard.tolerance import clean_tolerance
 

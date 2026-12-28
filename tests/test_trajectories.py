@@ -4,7 +4,7 @@ import math
 import unittest
 from pathlib import Path
 
-from qaboard import evidence_outputs
+from qaboard.evidence import outputs as evidence_outputs
 from qaboard.trajectories import at_times, from_start, is_trajectory, parse_trajectory
 
 FIXTURES = Path(__file__).parent / 'fixtures'

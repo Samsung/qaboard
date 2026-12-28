@@ -3,9 +3,9 @@
 import { Fragment, memo } from "react";
 import { Icon } from "@blueprintjs/core";
 
-import { useIsCurrentRun } from "../currentRun";
+import { useIsCurrentRun } from "../routing/currentRun";
 import { ref } from "../publicIds";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { distinctSettings } from "../configurations/tokens";
 import { RunName, runLabel, useRunNameShown } from "../components/runNames";
 import { metric_cell } from "./metrics";

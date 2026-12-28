@@ -10,7 +10,7 @@ import { isStarting } from "../components/logs/submissions";
 import { ref } from "../publicIds";
 import { experiment_of } from "../runs/tree";
 import { available_batch, is_unrelated, likely_rename } from "../selectors/batches";
-import { updateSelected } from "../selection";
+import { updateSelected } from "../routing/selection";
 import { is_from_code, related_batch, remember_picked } from "./sameInputs";
 
 // null: compare with ref_commit, the default. { batch }: with this batch of it, else { experiment, before }: with its previous runs

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Radio, RadioGroup, Spinner } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";

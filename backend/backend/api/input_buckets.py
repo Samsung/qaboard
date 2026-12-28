@@ -16,7 +16,7 @@ from flask import request, jsonify
 
 from backend.flask_app import app
 from .. import bucket_inputs, buckets
-from ..input_collections import CollectionError, clean_project
+from ..inputs.collections import CollectionError, clean_project
 from .auth import require_project_access
 
 

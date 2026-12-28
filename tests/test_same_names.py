@@ -61,12 +61,12 @@ class TestSameNames(unittest.TestCase):
     self.assertIn(f"'{NAMES['bucket_inputs_root']['value']}/'", (ROOT / 'docs-media' / 'demo' / 'local-stack' / 'fileserver.py').read_text())
 
   def test_the_links_that_fill_the_tuning_form(self):
-    source = (ROOT / 'qaboard' / 'evidence_work.py').read_text()
+    source = (ROOT / 'qaboard' / 'evidence' / 'work.py').read_text()
     written = set(re.findall(r"prefill\['(\w+)'\]", source)) | {key for start in re.findall(r"prefill(?:: [^=]+)? = \{([^\n]*)", source) for key in re.findall(r"'(\w+)':", start)}
     self.assertSame(written, 'tuning_prefill')
 
   def test_views_of_the_mcp_app(self):
-    answered = {view for file in (ROOT / 'qaboard').glob('evidence*.py') for view in re.findall(r"'view': '(\w+)'", file.read_text())}
+    answered = {view for file in (ROOT / 'qaboard' / 'evidence').glob('*.py') for view in re.findall(r"'view': '(\w+)'", file.read_text())}
     self.assertEqual(set(NAMES['mcp_app_views']['value']) - answered, set(), "the app of `qa mcp` shows views that nothing answers anymore")
 
 

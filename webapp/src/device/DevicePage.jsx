@@ -6,7 +6,7 @@ import { Button, Card, Classes, FormGroup, Icon, InputGroup, Intent } from "@blu
 import { useLocation } from "react-router";
 
 import { http, errorMessage } from "../api/http";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Loading } from "../components/states";
 import { ScopeTags, Time } from "../settings/format";

@@ -1,5 +1,5 @@
 // The Inputs page's date filters: when inputs were recorded, and when their file was last modified
-// (backend/backend/input_dates.py). In the URL and the API, a range of days, both included:
+// (backend/backend/inputs/dates.py). In the URL and the API, a range of days, both included:
 //   ?recorded=2025-03-01..2025-03-31   ?modified=2025-03-01.. (since)   ..2025-03-31 (until)   2025-03-01 (that day)
 // The recording date is what the clock said there, without a time zone. Inputs that don't say when they were recorded
 // have the date their file was created, else their first run's: in the viewer's time zone, like modification times.

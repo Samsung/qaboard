@@ -1,9 +1,9 @@
-"""The API's answers of a recorded case, for qaboard/evidence.py: no server"""
+"""The API's answers of a recorded case, for qaboard/evidence/answers.py: no server"""
 import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from qaboard import evidence
+from qaboard.evidence import answers as evidence
 from qaboard.point_of_view.facts import Facts, facts_of
 
 CASES = Path(__file__).parent / 'cases'

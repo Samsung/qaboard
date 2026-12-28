@@ -1,17 +1,17 @@
 // /admin: for admins only. The server decides who they are (`is_admin` from /api/v1/user/me/), and checks each call.
-// The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (components/SiderNav.jsx).
-// Each has its URL (route_paths.js `admin`).
+// The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (sider/SiderNav.jsx).
+// Each has its URL (routing/route_paths.js `admin`).
 import { Fragment, useEffect, useId, useState } from "react";
 import { useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Classes, Intent, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { history, useLinkClickHandler, useRouter } from "../router";
+import { history, useLinkClickHandler, useRouter } from "../routing/router";
 import { jobUrl } from "./jobs";
 import { NotAdmin } from "./states";
 import { PageShell, RequireLogin } from "../components/PageShell";
-import { NavDisclosure, NavLink, NavList } from "../components/SiderNav";
+import { NavDisclosure, NavLink, NavList } from "../sider/SiderNav";
 import { Overview, overview_tabs } from "./Overview";
 import { Usage, usage_tabs } from "./Usage";
 import { Users } from "./Users";

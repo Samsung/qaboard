@@ -6,10 +6,10 @@ import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Intent, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
-import { path_segment, stringify_query } from "../selection";
+import { path_segment, stringify_query } from "../routing/selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { recorded_of, full_date, relative } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";

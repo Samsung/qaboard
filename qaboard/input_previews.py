@@ -7,7 +7,7 @@ else by Pillow for the images it reads; of a folder input (`use_parent_folder`),
 what the folder is, e.g. 240 frames (input_folders.py); nothing for other files. Never fails or delays a run:
 `qa run` and `start_run()` send it from a thread (reporting.RunReporter.send_input_preview).
 Turned off with `inputs.previews: false` in qaboard.yaml, or QA_INPUT_PREVIEWS=0.
-Server side: backend/backend/input_previews.py (kept per project, encoded again there).
+Server side: backend/backend/inputs/previews.py (kept per project, encoded again there).
 """
 from __future__ import annotations
 

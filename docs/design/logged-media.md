@@ -22,7 +22,7 @@ with media panels is well known, and each item below answers one of these proble
 | Histograms are drawn as overlapping curves that nobody reads | **Distribution over steps** as a heatmap with median and 5–95% bands; the selected step's histogram below it, the reference's outlined |
 | Audio is the browser's player | **The audio viewer**: waveform or spectrogram, the reference's above it on the same time axis, switch A/B while it plays, matched loudness for a fair comparison |
 | Text samples (an LLM's answers) are listed, and comparing them means copy-paste | **Text diff** against the reference's at the same step, and against the previous step |
-| You can't send someone "this sample at this step" | **Everything is in the URL**: the step, the key, the sample, the compare mode (`src/selection.js`). Copy the address and send it |
+| You can't send someone "this sample at this step" | **Everything is in the URL**: the step, the key, the sample, the compare mode (`src/routing/selection.js`). Copy the address and send it |
 | An empty panel tells you nothing | **Empty states that teach**: a run started from code with no media shows the two lines to log some. A key not logged yet at this step says when it starts |
 | A mouse is required | **Keyboard**: ←/→ moves between logged steps, ↑/↓ between samples, `space` switches new/reference, `e` opens the evolution strip, `f` opens full screen. `?` lists them |
 

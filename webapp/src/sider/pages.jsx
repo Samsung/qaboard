@@ -2,11 +2,11 @@
 import { useContext } from "react";
 import { Classes } from "@blueprintjs/core";
 
-import { NavDisclosure, NavPanelList } from "../components/SiderNav";
+import { NavDisclosure, NavPanelList } from "./SiderNav";
 import { project_admin_pages } from "../projectAdmin/ProjectAdminTabs";
 import { usePrefsStore } from "../stores/prefs";
-import { has_result_metrics } from "../defaultViews";
-import { VIEWS, is_metrics_view, metrics_views, normalize_view } from "../views";
+import { has_result_metrics } from "../routing/defaultViews";
+import { VIEWS, is_metrics_view, metrics_views, normalize_view } from "../routing/views";
 import { SiderCollapsedContext, SiderHint, NavRouterLink, NavRouterItem, ViewLink } from "./parts";
 
 // An entry with its own page, and pages under it: a link, and a caret that shows them on click (Enter, Space).

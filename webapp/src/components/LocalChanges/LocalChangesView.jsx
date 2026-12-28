@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Button, Classes, HTMLTable, Tag } from "@blueprintjs/core";
 
-import { updateSelected } from "../../selection";
+import { updateSelected } from "../../routing/selection";
 import { LocalChangesDialogLoader } from "./LocalChangesTag";
 import { ChangedFiles } from "./CodeDiff";
 import { CodeVersions, max_versions } from "./CodeVersions";

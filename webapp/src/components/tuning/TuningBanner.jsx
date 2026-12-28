@@ -4,8 +4,8 @@
 import { Button, Intent } from "@blueprintjs/core";
 
 import { is_from_code } from "../../comparison/sameInputs";
-import { updateSelected } from "../../selection";
-import { metric_info } from "../../utils/metricDefinitions";
+import { updateSelected } from "../../routing/selection";
+import { metric_info } from "../../metrics/metricDefinitions";
 import { best_of, tuning_kind } from "./analysis";
 import { metric_value, value_text } from "./report";
 import { Callout } from "../headings";

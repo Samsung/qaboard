@@ -85,7 +85,7 @@ def test_metrics_added_by_scripts(logged_in):
 
 def test_what_reads_the_counts(client, monkeypatch):
   """Comparisons, `qa gate`, runs across commits and the email of the batch: failed runs and bad results apart"""
-  from qaboard.gate import evaluate_batch, parse_config
+  from qaboard.gate.command import evaluate_batch, parse_config
   from backend.database import db_session
   from backend.api.export_to_folder import filter_outputs
   from backend.api.milestones import compute_runs

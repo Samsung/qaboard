@@ -11,7 +11,7 @@ import "../../App.css";
 import PlotComparison from './PlotComparison';
 import { gallery } from './gallery';
 import { usePrefsStore } from '../../stores/prefs';
-import { plot_color, side_color } from '../../sideColors';
+import { plot_color, side_color } from '../../design/sideColors';
 
 const params = new URLSearchParams(window.location.search);
 const nb_references = Number(params.get('references') ?? 1);

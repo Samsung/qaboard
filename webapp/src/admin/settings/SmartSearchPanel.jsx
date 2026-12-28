@@ -7,7 +7,7 @@ import styled from "styled-components";
 
 import { errorMessage } from "../../api/http";
 import { toaster } from "../../toaster";
-import { Link } from "../../router";
+import { Link } from "../../routing/router";
 import { Time } from "../../settings/format";
 import { Callout } from "../../components/headings";
 import { smartSearchQuery, retrySmartSearch } from "../api";

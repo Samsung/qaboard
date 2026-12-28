@@ -14,7 +14,7 @@ import { fileExists } from './logs/fetchRange'
 import { NonIdealState } from "./states";
 import { HeadingLevel } from "./headings";
 import { shared_configuration } from "../configurations/tokens";
-import { misses_targets, missed_text } from "../missed";
+import { misses_targets, missed_text } from "../metrics/missed";
 
 // where it was defined before
 export { commandLogs } from './logs/BatchCommands'

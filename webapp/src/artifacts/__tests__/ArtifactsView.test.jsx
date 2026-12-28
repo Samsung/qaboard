@@ -7,7 +7,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ArtifactsView } from '../ArtifactsView';
 import { artifact_groups, compare_files, comparison_text, select_files } from '../artifacts';
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { code, renderWithProviders } from '../../test-utils';
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }));

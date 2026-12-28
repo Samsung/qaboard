@@ -6,8 +6,8 @@ import { Button, Classes, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem,
 
 import { ExperimentsHelp } from "./help";
 
-import { Link } from "../router";
-import { missed_text } from "../missed";
+import { Link } from "../routing/router";
+import { missed_text } from "../metrics/missed";
 import { copyLink, copyWithToast } from "../utils/clipboard";
 import { ancestors, path_parts } from "./tree";
 import { runs_path } from "./state";

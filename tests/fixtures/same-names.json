@@ -16,9 +16,9 @@
       "backend/backend/notifications/batch_email.py: its words",
       "webapp/src/utils/compare.js: aggregations, AGGREGATIONS, aggregation_name",
       "webapp/src/trends/model.js: AGGREGATIONS",
-      "webapp/src/metricGroups.js: headline_prefixes",
+      "webapp/src/metrics/metricGroups.js: headline_prefixes",
       "webapp/src/pointOfView/rules.js: aggregation_name",
-      "webapp/src/CommitsEvolution.jsx: the chart's function, and its menu",
+      "webapp/src/commitLists/CommitsEvolution.jsx: the chart's function, and its menu",
       "tests/fixtures/metrics-compare.json: a case",
       "website/docs/computing-quantitative-metrics.mdx",
       "website/docs/http-api.mdx",
@@ -93,7 +93,7 @@
   "people_prefix": {
     "value": "~",
     "where": [
-      "webapp/src/route_paths.js: person",
+      "webapp/src/routing/route_paths.js: person",
       "backend/backend/access/policy.py: is_valid_project_id (no new project's id starts with it)"
     ]
   },
@@ -118,7 +118,7 @@
       "n_iter"
     ],
     "where": [
-      "qaboard/evidence_work.py: prepare_tuning",
+      "qaboard/evidence/work.py: prepare_tuning",
       "webapp/src/components/tuning/prefill_link.js: checks, form_from_link, describe_link"
     ]
   },
@@ -155,7 +155,7 @@
       "text"
     ],
     "where": [
-      "qaboard/evidence.py, evidence_files.py, evidence_work.py: data.view",
+      "qaboard/evidence/answers.py, files.py, work.py: data.view",
       "webapp/src/mcp-app/: what has its own display. The app shows other views as text"
     ]
   }

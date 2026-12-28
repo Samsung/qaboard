@@ -2,8 +2,8 @@
 // the tiles, the rows and the sections' headers. Numbers read like the cards' metrics: same scale, precision and unit.
 import { reads_as_percent } from "../utils/compare";
 import { attention_kinds } from "../selectors/attention";
-import { delta_text, format_metric, signed, tolerance_text } from "../components/metricFormat";
-import { metric_info } from "../utils/metricDefinitions";
+import { delta_text, format_metric, signed, tolerance_text } from "../metrics/metricFormat";
+import { metric_info } from "../metrics/metricDefinitions";
 
 // "-5%", "-0.3%", or null where a relative change means nothing: from 0 or close to it, for metrics in dB...
 export const relative_text = ({ delta_relative }, metric) => {

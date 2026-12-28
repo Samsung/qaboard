@@ -581,7 +581,7 @@ def test_progress_needs_access_to_the_project(outputs_api, dummy_app, running_ru
 
 
 def test_runs_record_which_projects_used_their_input(outputs_api, dummy_app, monkeypatch):
-  # for the project's Inputs tab (backend/input_catalog.py): new runs count, updates of a run don't
+  # for the project's Inputs tab (backend/inputs/catalog.py): new runs count, updates of a run don't
   record = MagicMock(return_value=True)
   monkeypatch.setattr(outputs_api, "record_run_in_savepoint", record)
   outputs_api.TestInput.get_or_create.return_value.id = 12
@@ -599,7 +599,7 @@ def test_runs_record_which_projects_used_their_input(outputs_api, dummy_app, mon
 
 def test_runs_are_saved_even_if_their_input_cannot_be_recorded(outputs_api, dummy_app, monkeypatch):
   # e.g. before the migration that adds input_projects: the savepoint is undone, not the run
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   monkeypatch.setattr(input_catalog, "record_run", MagicMock(side_effect=RuntimeError("relation input_projects does not exist")))
   session = outputs_api.db_session
   rollbacks, commits, savepoints = session.rollback.call_count, session.commit.call_count, session.begin_nested.call_count
@@ -612,7 +612,7 @@ def test_runs_are_saved_even_if_their_input_cannot_be_recorded(outputs_api, dumm
 
 
 def test_record_run_in_savepoint():
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   session = MagicMock()
   calls = []
   session.flush.side_effect = lambda: calls.append('flush')

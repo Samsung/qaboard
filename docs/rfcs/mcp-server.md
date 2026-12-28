@@ -143,7 +143,7 @@ variables when given.
 
 ## Open questions
 - Should `compare` also run the project's gate rules (owners' rules from the web app) without a checkout? The compare
-  answer has `project_gate`; evaluating it needs `qaboard/gate.py`'s logic without a qaboard.yaml.
+  answer has `project_gate`; evaluating it needs `qaboard/gate/command.py`'s logic without a qaboard.yaml.
 - Image crops: PNG at most 1024 px. Models read 8-bit images; HDR/16-bit outputs are tone-mapped by the image
   server, which can hide differences a person would see with the viewer's levels. Say so in the answer.
 - Clients cap tool results (Claude Code warns above ~25k tokens): keep answers under ~8k tokens by default.

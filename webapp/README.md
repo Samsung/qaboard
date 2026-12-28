@@ -46,12 +46,12 @@ To connect which backend you connect to (e.g. not localhost but maybe the produc
   * Components: [react](https://react.dev/), function components and hooks, optimized by the [React Compiler](https://react.dev/learn/react-compiler)
   * UI/CSS framework: [blueprint](http://blueprintjs.com)
   * Data from the API: [TanStack Query](https://tanstack.com/query) (caching, deduplication, background refresh), through a small `fetch` client (*src/api/*)
-  * What is shown (project, commits compared, batches, filters, views...) is derived from the URL (*src/selection.js*): links can be shared, back/forward work
+  * What is shown (project, commits compared, batches, filters, views...) is derived from the URL (*src/routing/selection.js*): links can be shared, back/forward work
   * Users' preferences (favorites, private milestones, tuning forms): [zustand](https://zustand.docs.pmnd.rs), saved in localStorage (*src/stores/*)
   * Visualization: we leverage quality libraries like [plotly](https://plot.ly/javascript/), the [Monaco Editor](https://microsoft.github.io/monaco-editor/), or [ThreeJS](https://threejs.org/)...
 - What is the entrypoint?
   * *index.html* loads *src/index.jsx*, which renders *src/App.jsx*
-  * Pages (*src/routes.js*) and heavy libraries (plotly, monaco) are loaded on demand
+  * Pages (*src/routing/routes.js*) and heavy libraries (plotly, monaco) are loaded on demand
   * Different URL routes are mapped to be rendered by different components
 
 ## Development
@@ -62,8 +62,8 @@ To connect which backend you connect to (e.g. not localhost but maybe the produc
 - Long lists render or fetch progressively (*src/components/LoadMore.jsx*): the projects list renders 50 projects at a time, lists of commits fetch pages of 50 (`commitsPagesQuery`; branch pages without a search get up to 1000 commits at once, for their metrics chart), and searching commits happens on the server.
 
 ## Main components
-- *CiCommitList.jsx*: lists the latests commits for a given project
-- *CiCommitResults.jsx*: lists the outputs for a given commit
+- *commitLists/CiCommitList.jsx*: lists the latests commits for a given project
+- *commitPage/CiCommitResults.jsx*: lists the outputs for a given commit
 - *viewers/OutputCard.jsx*: wraps the output visualizations (images, pointclouds, 6dof....)
 
 ## Data model

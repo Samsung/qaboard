@@ -1,5 +1,5 @@
 """
-QA-Board's API called from inside the server, as whoever sent the request, for qaboard/evidence.py to read through it
+QA-Board's API called from inside the server, as whoever sent the request, for qaboard/evidence/answers.py to read through it
 (api/point_of_view.py).
 
 Each call is a request of its own to this app, in this process, with the caller's own credentials (their cookie or
@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 from flask import request
 
-from qaboard import evidence
+from qaboard.evidence import answers as evidence
 from qaboard.http_client import ResultsError
 
 T = TypeVar('T')

@@ -1,6 +1,6 @@
 import { run_step, stepSection } from '../runKeys';
 import { stepCard } from '../../viewers/runCards';
-import { goToRun, useCurrentRunStore } from '../../currentRun';
+import { goToRun, useCurrentRunStore } from '../../routing/currentRun';
 
 const at = (element, top, height = 300) => {
   element.getBoundingClientRect = () => ({ top, bottom: top + height, height });

@@ -1,6 +1,6 @@
 /**
  * What the app of `qa mcp` shows for two files that aren't a run's: the answers of `compare_files`, and the viewers it
- * opens from those of `read_files` (qaboard/evidence_files.py). Run with: cd webapp && npm test -- mcp-app
+ * opens from those of `read_files` (qaboard/evidence/files.py). Run with: cd webapp && npm test -- mcp-app
  */
 import fs from 'node:fs';
 import path from 'node:path';

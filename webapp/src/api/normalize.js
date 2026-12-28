@@ -1,9 +1,9 @@
 // Turn API responses into what the app works with. Applied once, when the data is fetched:
 // components and hooks never modify server data afterwards.
-import { metrics_fill_defaults, merge_metrics_definitions } from "../utils/metricDefinitions";
+import { metrics_fill_defaults, merge_metrics_definitions } from "../metrics/metricDefinitions";
 import { is_placeholder_commit, placeholder_title } from "../utils/commits";
 import { default_project } from "../defaults";
-import { with_key_metrics } from "../keyMetrics";
+import { with_key_metrics } from "../metrics/keyMetrics";
 
 
 // Lists of metric names in a metrics file. Dotted keys hide definitions, e.g. YAML anchors.
@@ -12,7 +12,7 @@ const metric_names = list => list.filter(m => typeof m === 'string' && !m.starts
 const optional_lists = ['summary_metrics', 'dashboard_metrics', 'dashboard_evolution_metrics'];
 
 // The metrics file's definitions, with those declared in code (`definitions`). main_metrics can list metrics
-// that were not declared: components show them with neutral definitions (metric_info in utils/metricDefinitions.js).
+// that were not declared: components show them with neutral definitions (metric_info in metrics/metricDefinitions.js).
 export const normalize_metrics = (qatools_metrics, definitions) => {
   const merged = merge_metrics_definitions(qatools_metrics, definitions);
   if (!merged) return merged;
@@ -65,7 +65,7 @@ export const normalize_output = output => {
     extra_parameters_str: JSON.stringify(extra_parameters),
     params,
     metrics: output.metrics ?? {},
-    // metrics scripts added after the run, with who added them, when and with which script (components/AddedMetricMark.jsx)
+    // metrics scripts added after the run, with who added them, when and with which script (metrics/AddedMetricMark.jsx)
     added_metrics: output.data?.added_metrics ?? {},
   };
 };

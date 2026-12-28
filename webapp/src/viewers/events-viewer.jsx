@@ -6,7 +6,7 @@
 import { lazy, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { fileQuery } from "../api/queries";
 import { run_file_url } from "../utils/paths";
 import { useLabels } from "../comparison/useComparison";

@@ -8,7 +8,7 @@ import {
   Intent, Tag, TagInput, TextArea, Tooltip,
 } from "@blueprintjs/core";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { Time } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";

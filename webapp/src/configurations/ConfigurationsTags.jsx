@@ -19,7 +19,7 @@ import {
 import { copyWithToast } from "../utils/clipboard";
 import { LazyPopover, LazyTooltip } from "../components/LazyPopover";
 import { usePrefsStore } from "../stores/prefs";
-import { useSelected, updateSelected } from "../selection";
+import { useSelected, updateSelected } from "../routing/selection";
 import { prefill_form } from "../components/tuning/prefill";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { model_from_values } from "../components/tuning/model";

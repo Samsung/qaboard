@@ -1,5 +1,5 @@
 """
-backend/input_collections.py match_sql: batch files' `only`/`exclude` as SQL, without a database. That PostgreSQL
+backend/inputs/collections.py match_sql: batch files' `only`/`exclude` as SQL, without a database. That PostgreSQL
 finds what qaboard.iterators.match finds is checked in integration_tests/test_input_filters.py.
 """
 import fnmatch
@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from backend.input_collections import CollectionError, clean_match, match_sql, wildcard_regex, META, FULL_PATH, PATH
+from backend.inputs.collections import CollectionError, clean_match, match_sql, wildcard_regex, META, FULL_PATH, PATH
 
 
 @pytest.mark.parametrize('pattern', ['*night*', 'imx-?', 'imx-[ab]', 'imx-[!a]', 'a+b (c)', 'a.b', 'x[', '[]]', '', '*', '^$|{}\\'])

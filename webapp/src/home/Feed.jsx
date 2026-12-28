@@ -4,8 +4,8 @@ import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Classes, Collapse, Icon, Intent, Spinner, Tooltip } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { batch_name, batch_url, BatchRecap, DefaultMetric } from "../BatchList";
+import { Link } from "../routing/router";
+import { batch_name, batch_url, BatchRecap, DefaultMetric } from "../commitLists/BatchList";
 import { usePrefsStore } from "../stores/prefs";
 import { useUser } from "../hooks/server";
 import { runningQuery, failedQuery, recentQuery, othersQuery, recent_size, attention_days } from "./api";

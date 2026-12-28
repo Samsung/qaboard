@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, Icon, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
 import { Time, actionLabel, login_failure_reasons } from "./format";
 import { auditRegistryQuery } from "./api";
 

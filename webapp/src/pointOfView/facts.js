@@ -4,11 +4,11 @@
 // `qa gate` has the same in Python: qaboard/point_of_view/facts.py, tested on the same cases (__tests__/parity.test.js). Change one,
 // change the other. Here so that it follows filters: with everything in the page already, nothing to ask the server.
 // It's computed each time the runs shown change, for thousands of runs: loop over them once per metric, no more.
-import { key_metrics, automatic_metrics } from "../keyMetrics";
+import { key_metrics, automatic_metrics } from "../metrics/keyMetrics";
 import { compared_values, misses_target, summary_outputs, summary_stats } from "../utils/compare";
 import { has_tolerance, within_tolerance } from "../utils/tolerance";
 import { previousAttempts } from "../utils/attempts";
-import { metric_info } from "../utils/metricDefinitions";
+import { metric_info } from "../metrics/metricDefinitions";
 import { run_ref } from "../utils/runFilters";
 import { small_change } from "../selectors/attention";
 import { is_object, is_number } from "../utils/types";

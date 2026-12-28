@@ -1,7 +1,7 @@
-// Which pages search engines may list: the regexes of nginx's configuration, against the app's URLs (route_paths.js)
+// Which pages search engines may list: the regexes of nginx's configuration, against the app's URLs (routing/route_paths.js)
 import fs from 'node:fs';
 import path from 'node:path';
-import { app_paths, project_routes, route_paths } from '../route_paths';
+import { app_paths, project_routes, route_paths } from '../routing/route_paths';
 
 const root = path.join(import.meta.dirname, '../../..');
 const conf = fs.readFileSync(path.join(root, 'services/nginx/conf.d/qaboard-robots.conf'), 'utf8');

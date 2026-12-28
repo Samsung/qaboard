@@ -9,12 +9,12 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
 import { useProjectData } from '../hooks/projects';
-import { useSelected } from '../selection';
+import { useSelected } from '../routing/selection';
 import { projectsQuery, projectQuery } from '../api/queries';
 import { normalize_project, normalize_projects } from '../api/normalize';
 import { reference_branch_of } from '../defaults';
-import { history, matchRoutes, RouteMatch } from '../router';
-import { routes } from '../routes';
+import { history, matchRoutes, RouteMatch } from '../routing/router';
+import { routes } from '../routing/routes';
 import { makeQueryClient } from '../test-utils';
 
 const wrapper = queryClient => ({ children }) => createElement(QueryClientProvider, { client: queryClient }, children);

@@ -79,7 +79,7 @@ def test_imported_runs_are_recorded_for_the_inputs_tab(storage_actions, untracke
 
 def test_imports_go_on_if_the_input_cannot_be_recorded(storage_actions, untracked_run, monkeypatch):
   # e.g. before the migration that adds input_projects: the savepoint is undone, the run is imported
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   monkeypatch.setattr(input_catalog, 'record_run', MagicMock(side_effect=RuntimeError("relation input_projects does not exist")))
   session = storage_actions.db_session
   report = import_runs(storage_actions, [untracked_run.path])

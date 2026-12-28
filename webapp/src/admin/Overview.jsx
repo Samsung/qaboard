@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, Classes, Colors, Icon, Intent, Spinner, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { AdminError } from "./states";
 import { InstanceRoles } from "./InstanceRoles";
 import { Maintainers } from "./Maintainers";

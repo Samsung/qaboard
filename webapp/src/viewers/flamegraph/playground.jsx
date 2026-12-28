@@ -12,7 +12,7 @@ import "../../App.css";
 import { FlameGraphReport } from './FlameGraphReport';
 import { generateFolded } from './generate';
 import { decodeProfileBytes, parseProfile } from './formats';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const params = new URLSearchParams(window.location.search);
 const stacks = parseInt(params.get('stacks') || '3000', 10);

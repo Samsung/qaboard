@@ -8,7 +8,7 @@ import { Alert, Button, ButtonGroup, Card, Classes, Collapse, HTMLSelect, HTMLTa
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { Time } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";

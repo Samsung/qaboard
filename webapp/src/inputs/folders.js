@@ -1,5 +1,5 @@
 // Folder inputs (a sequence, several cameras, a slice of a test set) on their tiles and in the viewer: what the server
-// says they are (backend/input_folders.py), in words, and which frame the pointer is on. Pure functions.
+// says they are (backend/inputs/folders.py), in words, and which frame the pointer is on. Pure functions.
 // {kind, count, truncated?, each?, format?, frames: [name]}: `frames` are the pictures `?frame=<place>` gives.
 
 export const folder_header = 'X-QABoard-Folder';

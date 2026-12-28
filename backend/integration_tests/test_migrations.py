@@ -341,7 +341,7 @@ def test_running_runs_are_pending(alembic):
 
 
 def test_input_metadata_is_backfilled_and_kept(alembic):
-  """c4e6a8b0d2f4: the inputs' metadata as rows (backend/metadata_sync.py), filled, then kept by triggers"""
+  """c4e6a8b0d2f4: the inputs' metadata as rows (backend/inputs/metadata_sync.py), filled, then kept by triggers"""
   def rows():
     return sql("""
       SELECT t.path, k.key, v.value, im.type FROM input_metadata im JOIN test_inputs t ON t.id = im.test_input_id
@@ -372,7 +372,7 @@ def test_input_metadata_is_backfilled_and_kept(alembic):
 def test_inputs_get_a_scope(alembic):
   """d6f8b0c2e4a7: inputs are unique per (scope, database, path); those that exist are shared by the server"""
   from sqlalchemy.exc import IntegrityError
-  from backend import input_scopes
+  from backend.inputs import scopes as input_scopes
   # as before the migration: tests of inputs with scopes dropped the constraint (input_scopes.ensure_scoped_uniqueness),
   # which is checked again by the next one
   sql('ALTER TABLE test_inputs DROP CONSTRAINT IF EXISTS "_database_path"')

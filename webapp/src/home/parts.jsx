@@ -2,9 +2,9 @@
 import { Classes, Icon, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
-import { batch_own_name, batch_url, OriginTag } from "../BatchList";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
+import { batch_own_name, batch_url, OriginTag } from "../commitLists/BatchList";
 import { commit_branch, commit_message, shortId } from "../utils/commits";
 import { Time } from "../settings/format";
 import { QueryError } from "../components/states";

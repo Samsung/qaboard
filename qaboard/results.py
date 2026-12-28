@@ -6,7 +6,7 @@ QA-Board's runs from Python: the runs a web app page shows, as `Run` objects.
         print(run.input, run.metrics.get("psnr"), run.output_dir / "output.png")
 
 The URL is the one in the browser: `runs()` reads the project, commit, batch and filter from it like the web app
-(webapp/src/selection.js) and asks the server for the runs, filtered like the web app does (qaboard/filters.py).
+(webapp/src/routing/selection.js) and asks the server for the runs, filtered like the web app does (qaboard/filters.py).
 `qa runs <url>` does the same from the shell.
 
 `run.log_metrics({...})` adds metrics to a run: the server merges them and remembers who added them, with which
@@ -89,7 +89,7 @@ def _strip_prefix(path: str, prefix: str) -> str | None:
 def parse_url(url: str, server: str | None = None) -> _Selection:
   """
   Reads a web app URL like `https://qaboard/<project>/commit/<commit>?batch=ci&filter=night&reference=<id>&batch_ref=…`,
-  the way the web app does (webapp/src/selection.js).
+  the way the web app does (webapp/src/routing/selection.js).
 
   The project is everything before `/commit/` (project ids contain slashes). `/<project>/commit` is the latest commit
   with results (on `?branch=` if given). Give `server` when QA-Board is served under a path prefix, e.g.
@@ -146,7 +146,7 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
       return None
     path = stripped
   segments = [s for s in path.split('/') if s]
-  # like the web app's routes (webapp/src/route_paths.js): the project is everything before the last "runs"
+  # like the web app's routes (webapp/src/routing/route_paths.js): the project is everything before the last "runs"
   index = next((i for i in reversed(range(len(segments))) if segments[i] == 'runs'), None)
   if index is None or index == 0:
     return None
@@ -188,7 +188,7 @@ MAX_IDS = 200
 MAX_DAYS = 3650
 # With the CI's runs
 MAX_DAYS_WITH_CI = 90
-# The web app's project routes matched before the Runs page (webapp/src/route_paths.js)
+# The web app's project routes matched before the Runs page (webapp/src/routing/route_paths.js)
 FIRST_ROUTES = ('committer', 'commits', 'commit', 'dashboard', 'trends', 'history', 'milestone')
 # a run in the Runs page's address: its public id, or its integer id
 RUN_REF = re.compile(r'[a-z2-7]{16}|\d+')

@@ -3,7 +3,7 @@
 // - tables, and layouts that open the run pane: opens that run once the pane is open, else moves the focus, for Enter
 import { useEffect, useEffectEvent } from "react";
 
-import { focusCursor, goToRun, moveCursor, run_element, stepRun, useCurrentRunStore } from "../currentRun";
+import { focusCursor, goToRun, moveCursor, run_element, stepRun, useCurrentRunStore } from "../routing/currentRun";
 import { is_typing } from "../components/HelpSheet";
 import { focused_section, stepCard } from "../viewers/runCards";
 import { modal_open } from "../utils/keyboard";

@@ -4,7 +4,7 @@
  */
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
-import { BatchStatusMessages } from '../messages';
+import { BatchStatusMessages } from '../../commitPage/messages';
 import { OutputTags } from '../tags';
 import { match_query, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, filter_batch } from '../../utils/runFilters';
 

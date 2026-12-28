@@ -817,7 +817,7 @@ def check_retention_setting(config: dict[str, Any]) -> Check | None:
 
 def check_visualizations(config: dict[str, Any]) -> Check | None:
   """A WARNING for visualizations whose `type` no viewer knows: the web app shows a message instead of the file"""
-  from .evidence_outputs import closest_viewer_type, has_viewer, visualizations_of
+  from .evidence.outputs import closest_viewer_type, has_viewer, visualizations_of
   problems = []
   for view in visualizations_of({'qatools_config': config}):
     declared = view.get('type')

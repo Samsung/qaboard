@@ -1000,7 +1000,7 @@ class TestIngestMessages(AuthTestCase):
     self.assertFalse((self.dir / 'config').exists())
 
   def test_gate_message(self):
-    from qaboard.gate import fetch_comparison
+    from qaboard.gate.command import fetch_comparison
     r = response(401, {"error": "This token expired on 2026-09-01.", "reason": "token_expired"})
     with mock.patch('requests.get', return_value=r):
       data, error = fetch_comparison(f'{SERVER}/api/v1', 'p', 'c0ffee', None, 'default', [], False, {}, True)

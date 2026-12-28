@@ -1,4 +1,4 @@
-import { useIsPhone } from "./siderState";
+import { useIsPhone } from "./sider/siderState";
 import styled from "styled-components";
 
 import { Suggest } from "@blueprintjs/select";
@@ -16,19 +16,19 @@ import {
 } from "@blueprintjs/core";
 
 import { Suspense, lazy, useRef, useState } from "react";
-import { useRouter } from "./router";
+import { useRouter } from "./routing/router";
 import { format_local_date, parse_local_date } from "./utils/dateRange";
-import { path_segment, updateSelected } from "./selection";
-import { ComparisonHeader } from "./components/ComparisonHeader";
+import { path_segment, updateSelected } from "./routing/selection";
+import { ComparisonHeader } from "./commitPage/ComparisonHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
 import { useBranches } from "./hooks/projects";
 import { useCommitsList, useComparison } from "./comparison/useComparison";
-import { useListView } from "./hooks/commitsList";
+import { useListView } from "./commitLists/commitsList";
 import { useUrlText } from "./hooks/useUrlText";
 
 import { sider_width } from "./sider/parts";
 import { CopyLinkButton } from "./components/CopyLinkButton";
-import { list_title, history_title } from "./pageTitle";
+import { list_title, history_title } from "./routing/pageTitle";
 
 const DateRangeInput = lazy(() => import("./components/DateRangeInput"));
 
@@ -193,7 +193,7 @@ const StyledNavbar = styled(Navbar)`
    }
 `
 
-// When comparing commits: a row for each side (components/ComparisonHeader.jsx)
+// When comparing commits: a row for each side (commitPage/ComparisonHeader.jsx)
 const CommitsNavbars = () => <ComparisonHeader/>;
 
 

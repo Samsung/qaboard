@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { is_running, why_failed } from "../runStatus";
+import { is_running, why_failed } from "../runs/runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -23,8 +23,8 @@ import { useEventFiles } from "./useEventFiles";
 import { view_options_of } from "./viewOptions";
 import { order_views } from "./viewOrder";
 import { added_view, suggest_views } from "./addedViews";
-import { MetricsTags } from "../components/MetricTag";
-import { card_metric_keys } from "../components/metricFormat";
+import { MetricsTags } from "../metrics/MetricTag";
+import { card_metric_keys } from "../metrics/metricFormat";
 import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, RunBadges, style_skeleton } from '../components/tags'
 import { StatusTag } from '../components/StatusTag'
@@ -34,11 +34,11 @@ import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
 import { useCardsFullWidth, useVisualizationsOrder } from '../stores/prefs'
 import { useContactSheet } from '../layouts/layout'
 
-import { updateSelected } from "../selection";
+import { updateSelected } from "../routing/selection";
 import { useReferencesTogether, useSides } from "../comparison/useComparison";
 import { several_shown } from "../comparison/sides";
 import { RunComparison } from "../comparison/RunComparison";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import { errorMessage } from "../api/http";
 import { invalidateOutputFiles, manifestQuery, manifest_url } from "../api/queries";
 import { at_most } from "../utils/atMost";
@@ -53,7 +53,7 @@ import {
 import { option_changes } from "../utils/optionChanges";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
-import { useIsCurrentRun } from "../currentRun";
+import { useIsCurrentRun } from "../routing/currentRun";
 import { ref as run_ref } from "../publicIds";
 
 

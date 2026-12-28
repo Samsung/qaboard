@@ -8,7 +8,7 @@ import { act, useEffect } from 'react';
 import { BatchesEditor } from '../BatchesEditor';
 import { toaster } from '../../../toaster';
 import { http } from '../../../api/http';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { usePrefsStore } from '../../../stores/prefs';
 import { renderWithProviders } from '../../../test-utils';
 

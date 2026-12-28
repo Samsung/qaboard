@@ -17,7 +17,7 @@ const files = {
   ref: { [path]: trajectory(1) },
 };
 const metrics = { new: { translation_aape: 1.4 }, ref: { translation_aape: 0.3 } };
-// the ground truth's color, the reference's and the new run's (sideColors.js)
+// the ground truth's color, the reference's and the new run's (design/sideColors.js)
 const colors = [[77, 175, 74], [151, 82, 254], [45, 114, 210]];
 
 // all of the card on the screen, nothing over it

@@ -64,7 +64,7 @@ def test_deleted_runs_hide_their_inputs(client, logged_in):
 
 def test_a_rollback_keeps_the_list(client, logged_in, monkeypatch):
   from backend.database import db_session
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   run_on(client, 'inputs/a.txt')
   alice = logged_in('alice')
   assert listed(alice) == ['inputs/a.txt']

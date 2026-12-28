@@ -1,5 +1,5 @@
 """
-The metrics to show where there isn't room for all of them: one order for the web app's pages (webapp/src/keyMetrics.js),
+The metrics to show where there isn't room for all of them: one order for the web app's pages (webapp/src/metrics/keyMetrics.js),
 the server's emails and lists of batches, and `qa mcp`. Tested on the same cases: tests/fixtures/key-metrics.json.
 The project's owners choose them on its Quality page (`metrics` in backend/backend/project_settings.py), else the code
 marks them (`Metric(..., key=True)`), else the metrics file lists them. `with_key_metrics` applies the first two.

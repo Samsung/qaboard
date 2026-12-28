@@ -8,7 +8,7 @@ import { setupIntersectionMocking, resetIntersectionMocking } from 'react-inters
 import { renderWithProviders } from '../../../test-utils';
 import { SidesContext } from '../../../comparison/useComparison';
 import { shown_sides } from '../../../comparison/sides';
-import { side_color } from '../../../sideColors';
+import { side_color } from '../../../design/sideColors';
 import { RunLogs } from '../RunLogs';
 import { hideTimestamps, plainLog } from '../logText';
 

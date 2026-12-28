@@ -1,7 +1,7 @@
 // Saving the rules in the URL (src/matching/rules.js), with a toast to undo: a rule changes the references of many runs
 import { Intent } from "@blueprintjs/core";
 
-import { updateSelected } from "../selection";
+import { updateSelected } from "../routing/selection";
 import { toaster } from "../toaster";
 import { rules_defaults, rules_to_selection } from "./rules";
 

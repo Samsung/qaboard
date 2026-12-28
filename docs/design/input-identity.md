@@ -1,6 +1,6 @@
 # Input identity: who shares an input
 
-Status: accepted (2026-12). Release 1 is built (`test_inputs.scope`, `inputs.shared_by`, `backend/input_scopes.py`);
+Status: accepted (2026-12). Release 1 is built (`test_inputs.scope`, `inputs.shared_by`, `backend/inputs/scopes.py`);
 release 2 (the split of relative inputs on servers that share theirs) is not. Follows `inputs-and-collections.md` (inputs are
 `test_inputs`: `database` + `path`, unique on the server) and `docs/data-plan.md` (QA-Board is a catalog of inputs,
 not their store). A first draft proposed more (one row per canonical location, merged rows, path rules applied when

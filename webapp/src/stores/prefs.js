@@ -2,7 +2,7 @@
 // which groups of milestones are collapsed. Kept in localStorage.
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { is_metrics_view, normalize_view } from "../views";
+import { is_metrics_view, normalize_view } from "../routing/views";
 
 const empty = {};
 const run_name_origins = ['auto', 'always', 'never'];
@@ -34,7 +34,7 @@ export const usePrefsStore = create()(persist(
     tuning: {},
     // which Run tests / tuning form people use: 'new' (the default) or 'previous', kept for a while (tuning/FormVersion.jsx)
     tuningForm: 'new',
-    // "system" (follows the OS), "light" or "dark", see src/theme.js
+    // "system" (follows the OS), "light" or "dark", see src/design/theme.js
     theme: 'system',
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
@@ -133,7 +133,7 @@ export const usePrefsStore = create()(persist(
     // Others have the one guessed from their values (inputs/scale.js)
     metadataScales: {},
 
-    // the tab of the commit page's picker (components/HeaderPickers.jsx) people last used, for the new results and for
+    // the tab of the commit page's picker (commitPage/HeaderPickers.jsx) people last used, for the new results and for
     // references: 'commits', 'batches' or 'milestones'
     pickerTab: { new: 'commits', reference: 'commits' },
     // ...and whose batches it lists: 'mine' or 'project'

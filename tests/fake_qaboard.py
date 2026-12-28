@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit, parse_qs, unquote
 
-from qaboard.evidence_outputs import relative_change
+from qaboard.evidence.outputs import relative_change
 
 PROJECT = 'group/repo'
 NEW = 'a1b2c3d4' + '0' * 32

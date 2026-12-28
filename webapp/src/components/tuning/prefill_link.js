@@ -2,7 +2,7 @@
 //   /<project>/commit/<commit_id>?selected_views=tuning&prefill=<URL-encoded JSON>
 // The JSON is {label, batches, parameter_search, search_type, n_iter}, all optional, other keys ignored. People check
 // the form and click Start themselves: a link only fills what they could type in it, and never starts anything.
-import { path_segment } from '../../selection';
+import { path_segment } from '../../routing/selection';
 import { model_from_parameters } from './model';
 import { prefill_form, clean_label } from './prefill';
 import { describe_request } from './history';

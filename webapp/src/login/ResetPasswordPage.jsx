@@ -7,7 +7,7 @@ import { Button, Card, Classes, FormGroup, InputGroup, Intent, Spinner } from "@
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { useAppName } from "../hooks/server";
 import { PageShell } from "../components/PageShell";

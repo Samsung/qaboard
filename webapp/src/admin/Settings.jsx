@@ -9,7 +9,7 @@ import { useLocation } from "react-router";
 import { Button, Classes, HTMLSelect, Icon, InputGroup, Intent, KeyComboTag, Menu, MenuItem, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { history } from "../router";
+import { history } from "../routing/router";
 import { useSiteConfig } from "../hooks/server";
 import { WithCode } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";

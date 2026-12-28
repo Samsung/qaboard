@@ -5,10 +5,10 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
 import { ComparisonProvider, useComparison } from '../useComparison';
-import { history, matchRoutes, RouteMatch } from '../../router';
-import { routes } from '../../routes';
+import { history, matchRoutes, RouteMatch } from '../../routing/router';
+import { routes } from '../../routing/routes';
 import { makeQueryClient } from '../../test-utils';
-import { ComparisonHeader } from '../../components/ComparisonHeader';
+import { ComparisonHeader } from '../../commitPage/ComparisonHeader';
 
 const [a, b, c] = ['a', 'b', 'c'].map(letter => letter.repeat(40));
 const focal = '@alice| loss/focal', bobs = '@bob| loss/focal', other = '@alice| backbone';

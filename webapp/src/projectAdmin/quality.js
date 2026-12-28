@@ -1,8 +1,8 @@
 // The table of the project's Quality page: a row per metric, with what the owners set (the form), what its code says
 // and how its reference branch does (GET /api/v1/project/metrics), and the gate's rules about it. Pure.
 // Design: docs/rfcs/metrics.md
-import { metrics_fill_defaults, metric_info } from "../utils/metricDefinitions";
-import { format_metric, tolerance_text } from "../components/metricFormat";
+import { metrics_fill_defaults, metric_info } from "../metrics/metricDefinitions";
+import { format_metric, tolerance_text } from "../metrics/metricFormat";
 import { didYouMean } from "../utils/jsonSchema";
 import { allowed_change, clean_tolerance } from "../utils/tolerance";
 import {

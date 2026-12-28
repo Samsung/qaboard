@@ -87,9 +87,9 @@ change one side, run `uv run green tests.test_same_names tests.test_same_answers
   | Metrics shown first; what owners choose wins (`with_key_metrics`) | `qaboard/key_metrics.py` | `keyMetrics.js` | `key-metrics.json` |
   | Which way is better, guessed from names, always with `direction_guessed` | `qaboard/metric_directions.py` | `metricDirections.js` | `metric-directions.json` |
   | Changes too small to matter | `qaboard/tolerance.py` | `utils/tolerance.js` | `tolerance.json` |
-  | Comparisons; how runs make one number (the gate's default is the median: `aggregate_of`, `qaboard/gate_checks.py`) | `backend/backend/compare.py`, `aggregation_of` in `qaboard/metrics.py` | `utils/compare.js`, `trends/model.js` | `metrics-compare.json` |
+  | Comparisons; how runs make one number (the gate's default is the median: `aggregate_of`, `qaboard/gate/checks.py`) | `backend/backend/compare.py`, `aggregation_of` in `qaboard/metrics.py` | `utils/compare.js`, `trends/model.js` | `metrics-compare.json` |
   | Which reference run a run is compared with; also `api/export_to_folder.py`, `qaboard/bit_accuracy.py` | `matching_output` in `backend/backend/compare.py` | `matching/match.js` | `matching.json` |
-  | What a gate rule says, its keys. A new key also goes in `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx`, `skills/`. Design: `docs/rfcs/gate-like-with-like.md` | `qaboard/gate_config.py`, `gate_sentences.py` | `projectAdmin/rules.js` | `gate-sentences.json` |
+  | What a gate rule says, its keys. A new key also goes in `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx`, `skills/`. Design: `docs/rfcs/gate-like-with-like.md` | `qaboard/gate/config.py`, `gate_sentences.py` | `projectAdmin/rules.js` | `gate-sentences.json` |
   | Which runs a filter keeps | `qaboard/filters.py` | `filter_batch` | `filters.json` |
   | The reference branch | `reference_branch()` in `qaboard/config.py`, `backend/backend/reference_branch.py` | `reference_branch_of` in `defaults.js` | `reference-branch.json` |
   | The Runs page's address | `_runs_page` in `qaboard/results.py` | `runs/state.js` | `runs-page.json` |
@@ -109,13 +109,13 @@ No test compares these:
   and `api/export_agents.py`.
 - **`qa api`** lists endpoints from `backend/backend/openapi.yaml`: a new admin or settings endpoint is documented there,
   and in `skills/qaboard-server-setup/` when it changes how a server is set up.
-- **The app of `qa mcp`** (`webapp/src/mcp-app/`) shows what `qaboard/evidence.py` and `evidence_files.py` answer (`data.view`, `read_output`, `read_files`).
+- **The app of `qa mcp`** (`webapp/src/mcp-app/`) shows what `qaboard/evidence/answers.py` and `evidence_files.py` answer (`data.view`, `read_output`, `read_files`).
   The server gives the app and people install `qa`, so their versions differ: the app shows what it doesn't know as text.
 - **`/api/v1/config`'s `storage` and `exports`** (do people share the server's folders, where can they export):
   `backend/backend/storage.py` and `offered()` in `export_destinations/` / `useSharedPaths` and `useExportDestinations`
   in `webapp/src/hooks/server.js`, with defaults for servers that don't say.
 - **What a folder input is** (240 frames, 4 cameras) and the picture that shows it: `qaboard/input_folders.py`, for the
-  server (`backend/backend/input_folders.py`: disks and buckets) and the previews `qa` sends (`qaboard/input_previews.py`).
+  server (`backend/backend/inputs/folders.py`: disks and buckets) and the previews `qa` sends (`qaboard/input_previews.py`).
 - **Inputs in buckets**: `qaboard/bucket_inputs.py` calls `backend/backend/api/input_buckets.py`. Design: `docs/design/bucket-inputs.md`.
 - **Levels applied to images' tiles**, the same tone in the same order: `backend/backend/api/value_tiles.py` / `webapp/src/image-viewer/adjustments.js`.
 

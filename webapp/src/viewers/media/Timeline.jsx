@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Classes, HTMLSelect, Icon } from "@blueprintjs/core";
 
 import { KIND_ICONS } from "./kinds";
-import { STEP_CURSOR_COLOR } from "../../sideColors";
+import { STEP_CURSOR_COLOR } from "../../design/sideColors";
 import { axisTicks } from "./axis";
 import { formatStep, nextStep, snap, stepRange } from "./media";
 import { useWidth } from "../audio/hooks";

@@ -1,5 +1,5 @@
 """
-Tests of `/qa accept` (qaboard/gate_accept.py, and gate_forges.py, which reads GitHub), attacks first: whoever can comment, and
+Tests of `/qa accept` (qaboard/gate/accept.py, and gate/forges.py, which reads GitHub), attacks first: whoever can comment, and
 whoever writes the commit, tries to have a regression accepted that nobody agreed to.
 """
 import json
@@ -17,11 +17,11 @@ from unittest import mock
 
 import yaml
 
-from qaboard import gate_accept, gate_forges
-from qaboard.gate_accept import CannotAccept, check_names, covers, find_commands, plain_text, quoted_name, read_command, read_limit, write_limit, write_number
-from qaboard.gate_checks import own_branch, rules_changes
-from qaboard.gate_config import GateConfigError, parse_config
-from qaboard.gate_report import json_safe, render_markdown, render_text, status_description
+from qaboard.gate import accept as gate_accept, forges as gate_forges
+from qaboard.gate.accept import CannotAccept, check_names, covers, find_commands, plain_text, quoted_name, read_command, read_limit, write_limit, write_number
+from qaboard.gate.checks import own_branch, rules_changes
+from qaboard.gate.config import GateConfigError, parse_config
+from qaboard.gate.report import json_safe, render_markdown, render_text, status_description
 
 from .test_gate import REF_SHA, SHA, Answers, FakeSession, TestGateCommand as GateCommand, gate_module
 from .test_gate_like_with_like import changed, comparison, reference_runs, run
@@ -126,7 +126,7 @@ class TestTheFlow(Worse):
     self.assertEqual(commands_of(result), ['/qa accept psnr up to 10%: <why>'])
 
   def junit(self, result):
-    from qaboard.gate_junit import junit_report
+    from qaboard.gate.junit import junit_report
     report = junit_report(result).decode()
     self.assertIn('failures="0"', report)
     return report
@@ -837,7 +837,7 @@ class TestGitLab(Worse):
   def accept(self, *comments, session=None, env=GITLAB_PIPELINE, new=None, **kwargs):
     self.session = session or gitlab(comments)
     result = decide(new or self.worse, self.ref, [MEDIAN], **kwargs)
-    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=self.session), mock.patch('time.sleep'):
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate.forges.credentials_stay_on_host', return_value=self.session), mock.patch('time.sleep'):
       config = parse_config({'project': {'reference_branch': 'main'}, 'gate': {'rules': [MEDIAN], **kwargs}})
       gate_forges.read_acceptances('gitlab', result, config, 'g/p')
     return result
@@ -997,7 +997,7 @@ class TestTheCommand(unittest.TestCase):
 
   def test_backtest_and_explain_ignore_them(self):
     """They're about the rules: neither reads the pull request"""
-    from qaboard import gate_backtest, gate_explain
+    from qaboard.gate import backtest as gate_backtest, explain as gate_explain
     for module in (gate_backtest, gate_explain):
       self.assertFalse([name for name in vars(module) if name in ('read_acceptances', 'apply_acceptances', 'gate_forges')])
     self.server.comments = [comment('/qa accept psnr [each test] up to 20% on 1 test: the denoiser', id=200)]

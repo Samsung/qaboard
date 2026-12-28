@@ -8,7 +8,7 @@
 //   have it, or left out with the button next to it ({key: {not: [values]}}); "Invert" turns one into the other.
 //   Keys whose values are all different (capture ids) only have the search: any 20 of them would say nothing.
 // Keys with one value (every input has it, or none) say so on one line.
-// The server's facets: backend/backend/input_catalog.py (metadata_facets, metadata_values).
+// The server's facets: backend/backend/inputs/catalog.py (metadata_facets, metadata_values).
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";

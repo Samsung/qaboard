@@ -459,7 +459,7 @@ class Directions:
     goal = self.objective[metric]['goal']
     if goal is not None:
       return goal == 'min'
-    from .gate import smaller_is_better
+    from .gate.command import smaller_is_better
     from .config import available_metrics
     declared = self.code.get(metric)
     return smaller_is_better(metric, available_metrics, {"declared": True, **declared} if declared else None)

@@ -5,7 +5,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 
 import PlotlyViewer from '../plotly';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 import { copyWithToast } from '../../utils/clipboard';
 import { usePrefsStore } from '../../stores/prefs';
 import { renderWithProviders } from '../../test-utils';

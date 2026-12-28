@@ -3,9 +3,9 @@
 // A group's own page, /group: ./GroupPage.jsx.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import styled from "styled-components";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 
 import { DateTime } from 'luxon';
 
@@ -44,7 +44,7 @@ import { build_tree, filter_projects, flat_node, count_projects, is_listed, quie
 import { Sparkline } from "./Sparkline"
 import { Welcome, useFeaturedProjects } from "./Welcome"
 import { FeaturedShowcases } from "./ThingsToTry"
-import { useAppPageTitle } from "../pageTitle";
+import { useAppPageTitle } from "../routing/pageTitle";
 import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 import { ViewError, NonIdealState } from "../components/states";

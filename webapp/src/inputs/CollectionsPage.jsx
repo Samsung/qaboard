@@ -6,12 +6,12 @@ import { useState } from "react";
 import styled from "styled-components";
 import { Button, Card, Classes, Colors, Icon, InputGroup, Intent, Switch, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { CodeBlock } from "../components/CodeBlock";
-import { useSelected } from "../selection";
+import { useSelected } from "../routing/selection";
 import { useUser } from "../hooks/server";
 import { match_query } from "../utils/runFilters";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { usePrefsStore } from "../stores/prefs";
 import {
   organize_collections, collections_tree, collection_path, collection_ref, inputs_path, pretty_name, short_name,

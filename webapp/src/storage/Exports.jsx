@@ -9,7 +9,7 @@ import { Alert, Button, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, Intent, 
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { Link, useRouter } from "../router";
+import { Link, useRouter } from "../routing/router";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";

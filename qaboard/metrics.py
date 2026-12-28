@@ -56,7 +56,7 @@ Change = Literal['relative', 'absolute']
 Intent = Literal['success', 'warning', 'danger', 'none']
 AGGREGATIONS = get_args(Aggregation)
 # In the web app: summary_aggregation in webapp/src/utils/compare.js, and src/trends/model.js. Not the quality gate's
-# default, the median (gate.py): its rules have their own `aggregate`.
+# default, the median (gate/command.py): its rules have their own `aggregate`.
 DEFAULT_AGGREGATION = 'average'
 CHANGES = get_args(Change)
 INTENTS = get_args(Intent)
