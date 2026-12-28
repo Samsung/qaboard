@@ -209,7 +209,7 @@ quality-gate:
 Each entry of `batches` has its `verdict`, `messages`, `url` (the Metrics diff), `glance` (what changed), and:
 - **`checks`**, each with a `status`: *pass*, *fail*, *warn* (a broken rule with `on_fail: warn`), *skip* (nothing to compare with),
   *unknown* (can't tell yet) or *accepted*: over its limit, and [someone accepted it](/docs/quality-gate-pull-requests#accept). `accepted` then
-  has `by`, `up_to`, `reason`, `url` and `at`. A failed check that can be accepted has the line to post in `accept.command`: it's for people.
+  has `by`, `direction` (*up* or *down*), `up_to`, `reason`, `url` and `at`. A failed check that can be accepted has the line to post in `accept.command`: it's for people.
 - **`own_branch`**: there when the commit is compared with earlier ones of its own `branch`, and not with the project's `reference_branch`.
 - **`missing_tests`** and **`new_tests`**: a `count` and the first `tests`.
 - **`references`**: for rules with their own reference, its commit and its Metrics diff.
@@ -226,7 +226,8 @@ Each entry of `batches` has its `verdict`, `messages`, `url` (the Metrics diff),
 - `over_limit` and `over_limit_tests`: how many runs break a per-test limit, and the 10 worst. `allowed_count`: how many may.
 - `worst_tests`, when a median or another aggregate fails: the runs to open first.
 - `lost_values`: the runs that no longer return the metric, `count` and `tests`. `diverged`: those whose series ended NaN or infinite.
-- `over_limit_ways`, for `per_test_max_change`: how many runs are over, `lower` and `higher`, and by how much.
+- `over_limit_ways`, for `per_test_max_change`: which ways the runs over the limit moved, `lower`, `higher` or both.
+- `"scale_changed": true`: the reference doesn't have the metric's `scale`, or doesn't say.
 - `direction_unknown`: nothing says which way is better for this metric, that a pattern matches. It then has a `change`, and no `regression`.
 - `compared_with_others`: how many runs are paired with a run that has other settings.
 - `batch`, `label`, `input`, `configuration`, `platform`, `reference`, `pattern`: from the rule, when it has them.

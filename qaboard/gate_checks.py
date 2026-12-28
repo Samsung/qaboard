@@ -611,6 +611,9 @@ def new_check(rule: Rule, data: dict[str, Any]) -> dict[str, Any]:
   info = (data.get('metrics') or {}).get(rule.metric)
   if info:
     check.update(label=info.get('label') or rule.metric, scale=info.get('scale') or 1, suffix=info.get('suffix') or '')
+    if check['scale'] != ((info.get('reference_unit') or {}).get('scale') or 1):
+      # or the reference doesn't say. What a person accepts in the metric's unit would mean something else (limit_needed, gate_accept.py)
+      check['scale_changed'] = True
     if info.get('tolerance') is not None:
       check['tolerance'] = info['tolerance']
   return check
@@ -911,21 +914,10 @@ def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any
   # when it passes and all the tests changed as much, e.g. not at all, none is the worst
   if over or len(regressions) == 1 or regressions[0][0] != regressions[-1][0]:
     check['worst'] = {'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)}
-  if from_zero := [r for r in over if math.isinf(r[0])]:
-    # no percentage says how much they moved: what a person who accepts it must know (limit_needed, gate_accept.py)
-    check['from_zero'] = {'delta': max(abs(cell['new'] - cell['ref']) for _, _, _, cell in from_zero),
-                          'others': next((moved for moved, *_ in over if not math.isinf(moved)), None)}
   if both_ways:
-    # for the same reason: who accepts lower values doesn't accept higher ones
-    check['over_limit_ways'] = {way: over_limit_way(some, absolute) for way, sign in (('lower', -1), ('higher', 1)) if (some := [r for r in over if (r[3]['new'] - r[3]['ref']) * sign > 0])}
+    # who accepts lower values doesn't accept higher ones (limit_needed, gate_accept.py)
+    check['over_limit_ways'] = sorted({'lower' if cell['new'] < cell['ref'] else 'higher' for _, _, _, cell in over})
   return known_direction(with_allowed_tests(rule, check), declare)
-
-
-def over_limit_way(over: list[Any], absolute: bool) -> dict[str, Any]:
-  """The tests over a limit both ways that moved one way: how many, how much the worst did, and those that moved from 0"""
-  finite = [moved for moved, *_ in over if not math.isinf(moved)]
-  from_zero = [abs(cell['new'] - cell['ref']) for moved, _, _, cell in over if math.isinf(moved)]
-  return {'count': len(over), **({'delta' if absolute else 'change': max(finite)} if finite else {}), **({'from_zero': max(from_zero)} if from_zero else {})}
 
 
 def known_direction(check: dict[str, Any], declare: str) -> dict[str, Any]:

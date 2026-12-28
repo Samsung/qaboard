@@ -452,7 +452,7 @@ def missed_tests_lines(check: dict[str, Any]) -> list[str]:
 def accepted_text(check: Mapping[str, Any]) -> str:
   """`accepted up to 3.2% by alice: needed for the denoiser`"""
   accepted = check['accepted']
-  return f"accepted {accepted.get('direction', 'up')} to {accepted['up_to']} by {accepted['by']}: {accepted['reason']}"
+  return f"accepted {accepted['direction']} to {accepted['up_to']} by {accepted['by']}: {accepted['reason']}"
 
 
 def accepted_count(result: Mapping[str, Any]) -> str:

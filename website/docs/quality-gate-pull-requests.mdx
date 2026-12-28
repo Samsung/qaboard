@@ -123,7 +123,13 @@ accepted unless the owners allow it: `accept` in the project's gate settings, wh
 
 **What it doesn't do:**
 - It can't accept a gate that is undecidable, a `gate:` section with an error, or a commit that loosens its rules when the project
-  fails those. Nor a metric that no run returns anymore: there's nothing to put a bound on.
+  fails those.
+- Some failures have no line to copy, as one number can't say how bad they are. Fix them, or change the rule:
+  - runs that lost their value, or a metric that no run returns anymore;
+  - a limit in % when the reference is 0;
+  - with `per_test_max_change`, tests that are higher and others that are lower;
+  - a limit in the unit of a metric whose `scale` isn't the reference's;
+  - two rules that only differ by their limit.
 - It can't accept a change against an earlier commit of the same branch: each commit could be a bit worse than the one before.
 - What's accepted for a rule doesn't count for another one: a commit that changes the rule, not only its limit, needs a new line. So does one
   that changes `gate.reference`: the line then has it, like `psnr [vs develop]`.
