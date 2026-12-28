@@ -15,6 +15,10 @@ bitexact:
   stage: test
   script:
     - qa --platform hw-model batch bitexact
+  # the next job compares these files. Not needed with a shared `storage`
+  artifacts:
+    paths: [output/]
+    expire_in: 1 day
 
 bit-accuracy:
   stage: bit-accuracy
