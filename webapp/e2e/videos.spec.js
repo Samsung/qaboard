@@ -1,7 +1,7 @@
 // The video viewer on the commit page, with real videos, against a mocked API.
 // The fixtures are AV1: Playwright's Chromium can't decode H.264.
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = { outputs: { visualizations: [{ name: 'Camera', path: 'video.mp4' }] } };
@@ -396,16 +396,18 @@ test('takes the whole screen, the videos centered and as large as they fit', asy
     const [stage, header, transport] = await Promise.all(['.video-stage', '.qiv-header', '.video-transport'].map(s => page.locator(s).boundingBox()));
     return { stage, top: header.y + header.height, bottom: transport.y };
   };
-  // the transport at the bottom of the screen, the videos centered above it
+  // the transport at the bottom of the screen, the videos centered above it. In Firefox, full screen is as large as the
+  // screen, not as the viewport
   const centered = async () => {
     const { stage, top, bottom } = await boxes();
+    const [width, height] = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
     const room = bottom - top;
     return [
       Math.abs((stage.y - top) - (bottom - stage.y - stage.height)) <= 2,
-      Math.abs((stage.x) - (1280 - stage.x - stage.width)) <= 2,
+      Math.abs((stage.x) - (width - stage.x - stage.width)) <= 2,
       // they fill the room's width or its height
-      1280 - 24 - stage.width <= 2 || room - stage.height <= 4,
-      bottom > 720 - 60,
+      width - 24 - stage.width <= 2 || room - stage.height <= 4,
+      bottom > height - 60,
     ];
   };
   for (const mode of ['Side by side', 'Wipe', 'Single', 'Difference']) {
@@ -447,6 +449,6 @@ test('takes the whole screen, the videos centered and as large as they fit', asy
   await page.getByRole('radio', { name: 'Side by side' }).click();
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.getByRole('button', { name: 'Full screen' }).click();
-  await expect.poll(async () => (await boxes()).bottom).toBeGreaterThan(800);
+  await expect.poll(async () => (await boxes()).bottom).toBeGreaterThan(await page.evaluate(() => window.innerHeight) - 60);
   await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
 });

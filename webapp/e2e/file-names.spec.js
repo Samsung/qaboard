@@ -1,5 +1,5 @@
 // Names of files that mean something else in URLs: browsers cut them at # and ?, and servers decode what follows a %
-import { expect } from '@playwright/test';
+import { expect } from './fixtures/test';
 import { test, openCommit, loading } from './fixtures/viewer';
 
 test('files whose names, or folders, have %, # and ? open', async ({ page }) => {

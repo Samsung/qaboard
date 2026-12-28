@@ -131,7 +131,13 @@ const Row = ({ run, project, label, node, style, plotted, hidden, selected, open
     onFocus={() => plotted && !hidden && onHover(run.id)}
     onBlur={() => onHover(null)}
   >
-    <td className="qa-keep qa-tick" style={{ width: 28 }}>
+    {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the checkbox inside is the control */}
+    <td className="qa-keep qa-tick" style={{ width: 28 }} onClick={event => {
+      // Firefox doesn't tick a checkbox when its label is clicked with shift: we do, in every browser
+      if (!event.shiftKey || event.target.tagName === 'INPUT' || !event.target.closest('label')) return;
+      event.preventDefault();
+      onTick(run.id, !selected, true);
+    }}>
       <Checkbox checked={selected} onChange={event => onTick(run.id, event.target.checked, event.nativeEvent.shiftKey)} aria-label={`Select ${label}`} style={{ margin: 0 }}/>
     </td>
     <td className="qa-keep" style={{ width: 52, whiteSpace: 'nowrap' }}>

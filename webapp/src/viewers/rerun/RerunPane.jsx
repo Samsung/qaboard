@@ -23,6 +23,29 @@ const takeTurn = () => {
   return { mine, done };
 };
 
+// The first viewer starts alone, then the others use the code it downloaded. Started together, each downloads Rerun's 75 MB
+// of WebAssembly, and Chrome's private windows, that can't cache such a file, fail all but one (ERR_CACHE_WRITE_FAILURE).
+const first_starts = new WeakMap(); // WebViewer => what the others wait for
+const startAlone = async (WebViewer, signal, start) => {
+  while (first_starts.has(WebViewer)) {
+    if (await first_starts.get(WebViewer) || signal.aborted) return start();
+  }
+  // whether it downloaded the code: else the next one tries. People may close the card before it's done
+  let settle;
+  first_starts.set(WebViewer, new Promise(resolve => { settle = resolve; }));
+  const give_up = () => { first_starts.delete(WebViewer); settle(false); };
+  signal.addEventListener('abort', give_up, { once: true });
+  try {
+    await start();
+    settle(true);
+  } catch (error) {
+    give_up();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', give_up);
+  }
+};
+
 // Waits for a recording to be loaded, paused. Returns its state, or throws with Rerun's message if it can't be loaded.
 // Rerun shows .rrd files as they come. Its 3D views don't show the frames of ROS/Foxglove transforms by default:
 // meanwhile, when a view shows nothing of them, show the data's root frame there (or target_frame).
@@ -130,18 +153,21 @@ const useRerun = ({ container, src, size, blueprint, active, dark, compact, targ
     const start = async () => {
       const { WebViewer } = await (loader ?? (() => import('@rerun-io/web-viewer')))();
       if (signal.aborted) return;
-      instance = new WebViewer();
-      await instance.start(null, host, {
-        hideWelcomeScreen: true,
-        analytics: 'off',
-        checkForUpdatesOnStartup: false,
-        theme: dark ? 'dark' : 'light',
-        width: '100%',
-        height: '100%',
-        memoryLimit,
+      await startAlone(WebViewer, signal, async () => {
+        if (signal.aborted) return;
+        instance = new WebViewer();
+        await instance.start(null, host, {
+          hideWelcomeScreen: true,
+          analytics: 'off',
+          checkForUpdatesOnStartup: false,
+          theme: dark ? 'dark' : 'light',
+          width: '100%',
+          height: '100%',
+          memoryLimit,
+        });
       });
       if (signal.aborted) {
-        instance.stop();
+        instance?.stop();
         return;
       }
       viewer.current = instance;

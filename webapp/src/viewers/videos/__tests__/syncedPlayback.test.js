@@ -78,6 +78,16 @@ describe('SyncedPlayback', () => {
     expect(playback.getSnapshot().presented).toBe(null);
   });
 
+  test("doesn't say which frame shows when the browser's timestamp is after the time asked for", () => {
+    const { leader, follower, playback } = setup({ fps: 25 });
+    playback.setFrameTimes(leader, Array.from({ length: 250 }, (_, i) => i / 25));
+    playback.seek(1);
+    leader.frameTime = () => 1.08;
+    leader.finishSeek();
+    follower.finishSeek();
+    expect(playback.getSnapshot()).toMatchObject({ frame: 25, presented: null });
+  });
+
   test('without the file\'s timestamps, the presented frame is estimated', () => {
     const { leader, follower, playback } = setup({ fps: 25 });
     playback.setFps(25);
@@ -183,6 +193,40 @@ describe('SyncedPlayback', () => {
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(playback.getSnapshot().frame).toBe(1);
     expect(leader.frameTime()).toBeCloseTo(1 / 24);
+  });
+
+  describe('in Firefox, that says the time asked for after a seek, not the timestamp of the frame', () => {
+    test('says which frame shows', async () => {
+      const { leader, follower, playback } = setup({ fps: 25, echo: true });
+      const times = Array.from({ length: 250 }, (_, i) => i / 25);
+      playback.setFrameTimes(leader, times);
+      playback.setFrameTimes(follower, times);
+      await playback.stepFrames(3);
+      leader.finishSeek();
+      follower.finishSeek();
+      expect(playback.getSnapshot().presented).toEqual({ index: 3, exact: true, mediaTime: 0.12 });
+      expect(playback.getSnapshot().presentedReference).toEqual({ index: 3, exact: true, mediaTime: 0.12 });
+    });
+
+    test('plays the first frames to learn their duration, without sound', async () => {
+      const { leader, playback } = setup({ fps: 24, autoSeek: true, echo: true });
+      leader.present();
+      leader.muted = false;
+      const stepped = playback.stepFrames(1);
+      const heard = [];
+      for (let i = 0; i < 50 && playback.getSnapshot().frameDuration === null; i++) {
+        await new Promise(resolve => setTimeout(resolve, 2));
+        if (!leader.paused) heard.push(!leader.muted);
+        leader.advance(1 / 24);
+      }
+      await stepped;
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(playback.getSnapshot()).toMatchObject({ frame: 1, playing: false, fpsSource: 'measured' });
+      expect(playback.getSnapshot().frameDuration).toBeCloseTo(1 / 24);
+      expect([...new Set(heard)]).toEqual([false]);
+      expect(leader).toMatchObject({ paused: true, muted: false });
+      expect(leader.frameTime()).toBeCloseTo(1 / 24);
+    });
   });
 
   test('without requestVideoFrameCallback, assumes 30 fps', async () => {

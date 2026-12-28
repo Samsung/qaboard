@@ -1,6 +1,6 @@
 // A commit and its reference with one run each, for the specs of the viewers that read small files: they give the
 // visualization of qaboard.yaml, and the files of the new and the reference runs.
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect } from './test';
 
 // Every test checks that the browser's console has no error
 export const test = base.extend({

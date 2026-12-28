@@ -1,7 +1,7 @@
 // The viewer of a time-of-flight camera's frames (viewers/tof/) on the commit page, against a mocked API: per frame, a
 // point cloud (three.js) and depth maps, of a box in front of a wall. The box isn't at the same place in the new run,
 // the reference's and the ground truth.
-import { expect } from '@playwright/test';
+import { expect } from './fixtures/test';
 import { test, openCommit, loading, picture, test_input_path } from './fixtures/viewer';
 import { png } from './fixtures/iiif';
 

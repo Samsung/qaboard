@@ -2,7 +2,7 @@
 // usual libraries write (tests/fixtures/fields/), read in the worker with the real libraries.
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const fixture = name => fs.readFileSync(path.join(import.meta.dirname, '../../tests/fixtures/fields', name));

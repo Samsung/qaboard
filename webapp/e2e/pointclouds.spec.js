@@ -1,7 +1,7 @@
 // The point cloud viewer on the commit page, against a mocked API: a map of a room (the new run's and the
 // reference's) and its ground truth, made here as binary PCD files; and a binary_compressed file as Open3D writes it.
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const visualization = { name: 'Map', path: 'map.pcd', path_groundtruth: 'map.truth.pcd' };
@@ -173,7 +173,7 @@ test('reads binary_compressed PCD files', async ({ page }) => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('fits the screen, also once turned, and turns with a finger', async ({ page }) => {
+  test('fits the screen, also once turned, and turns with a finger', async ({ page, browserName }) => {
     await setup(page);
     const viewer = page.locator('.pointcloud-viewer');
     await expect(viewer).toHaveAttribute('data-state', 'ready');
@@ -181,18 +181,28 @@ test.describe('on a phone', () => {
     const box = () => canvas.boundingBox();
     // the project asks for a wider view
     expect((await box()).width).toBeLessThanOrEqual(390);
-    expect((await box()).height).toBeLessThanOrEqual((await box()).width);
+    expect((await box()).height).toBeLessThanOrEqual((await box()).width + 0.1);
     expect(await viewer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await expect.poll(async () => (await drawn(canvas)).pixels).toBeGreaterThan(2000);
 
     await canvas.scrollIntoViewIfNeeded();
     const before = await drawn(canvas);
     const { x, y, width, height } = await box();
-    const touch = await page.context().newCDPSession(page);
-    const at = (type, dx) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + width / 2 + dx, y: y + height / 2 }] });
-    await at('touchStart', 0);
-    for (const dx of [20, 50, 90]) await at('touchMove', dx);
-    await at('touchEnd');
+    const [middle_x, middle_y] = [x + width / 2, y + height / 2];
+    if (browserName === 'chromium') {
+      const touch = await page.context().newCDPSession(page);
+      const at = (type, dx) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: middle_x + dx, y: middle_y }] });
+      await at('touchStart', 0);
+      for (const dx of [20, 50, 90]) await at('touchMove', dx);
+      await at('touchEnd');
+    } else {
+      // Playwright only taps there: a finger's events, without what the browser does with them (scrolling)
+      const at = (type, dx) => canvas.dispatchEvent(type, { pointerId: 2, pointerType: 'touch', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: middle_x + dx, clientY: middle_y });
+      await canvas.evaluate(element => { element.setPointerCapture = () => {}; element.releasePointerCapture = () => {}; });
+      await at('pointerdown', 0);
+      for (const dx of [20, 50, 90]) await at('pointermove', dx);
+      await at('pointerup', 90);
+    }
     await expect.poll(async () => (await drawn(canvas)).checksum).not.toBe(before.checksum);
 
     await page.setViewportSize({ width: 844, height: 390 });

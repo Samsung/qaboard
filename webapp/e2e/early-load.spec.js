@@ -1,5 +1,5 @@
 // The files the pages start from (chunks.js), and what index.html asks for before the app runs (earlyLoad.js)
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/test';
 
 const visit = async (page, url) => {
   const requests = [], warnings = [];
@@ -47,21 +47,25 @@ test('the default reference is asked early too, once', async ({ page }) => {
   expect(warnings).toEqual([]);
 });
 
-test('lists of commits: what they wait for is asked early, once', async ({ page }) => {
+test('lists of commits: what they wait for is asked early, once', async ({ page, browserName }) => {
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
     const json = pathname === '/api/v1/user/me/' ? { is_authenticated: true, is_logged: true, user_id: 1, user_name: 'alice' } : /batches|commits/.test(pathname) ? [] : {};
     return route.fulfill({ json });
   });
   const asked = [];
-  page.on('request', request => asked.push([request.resourceType(), request.url().replace(/^https?:\/\/[^/]+/, '')]));
+  page.on('request', request => asked.push(request.url().replace(/^https?:\/\/[^/]+/, '')));
   const { warnings } = await visit(page, '/group/repo');
   await page.waitForLoadState('networkidle');
-  const early = asked.filter(([type, url]) => type !== 'fetch' && url.startsWith('/api/')).map(([, url]) => url);
-  expect(early).toHaveLength(5);
+  const early = await page.evaluate(() => performance.getEntriesByType('resource')
+    .filter(({ initiatorType, name }) => initiatorType === 'link' && name.includes('/api/')).map(({ name }) => name.slice(window.location.origin.length)));
+  // not in Safari, which would ask for them again (earlyLoad.js)
+  expect(early).toHaveLength(browserName === 'webkit' ? 0 : 5);
   // the app used them: it didn't ask again
-  expect(asked.filter(([type, url]) => type === 'fetch' && early.includes(url))).toEqual([]);
-  expect(asked.some(([type, url]) => type === 'fetch' && url.startsWith('/api/v1/commits/'))).toBe(true);
+  const waited_for = asked.filter(url => /^\/api\/v1\/(config|project\?|user\/me|batches\?.*scope=mine.*limit=1&)/.test(url));
+  expect(waited_for).toHaveLength(5);
+  expect(new Set(waited_for).size).toBe(5);
+  expect(asked.some(url => url.startsWith('/api/v1/commits/'))).toBe(true);
   expect(warnings).toEqual([]);
 });
 

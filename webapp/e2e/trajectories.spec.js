@@ -1,6 +1,6 @@
 // The 6DoF trajectory viewer (viewers/slam/) on the commit page, against a mocked API: the new run drifts away from the
 // ground truth, the reference much less.
-import { expect } from '@playwright/test';
+import { expect } from './fixtures/test';
 import { test, openCommit, loading, picture } from './fixtures/viewer';
 
 const path = 'poses.tsv';
