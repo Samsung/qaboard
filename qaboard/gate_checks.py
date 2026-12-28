@@ -186,16 +186,13 @@ def aggregate_of(values: list[float], how: str) -> float | None:
   return low + (high - low) * (position - math.floor(position))
 
 
-def counts_failed_runs(data: Data) -> bool:
+def counts_failed_runs(data: Data, rule: Rule | None = None) -> bool:
   """
   Whether the numbers over all the runs count those that failed, with what they returned before: when the project's owners
   ask for it, and with servers from before August 2027, whose medians always do.
+  `rule`: those on each test always check them, what they returned can already be too bad.
   """
-  return data.get('count_failed_runs') is not False
-
-
-def reference_counts(test: Test, data: Data) -> bool:
-  return counts_failed_runs(data) or not test.get('reference_is_failed')
+  return data.get('count_failed_runs') is not False or (rule is not None and rule.kind in PER_TEST_KINDS)
 
 
 def value_of(test: Test, metric: str, side: str = 'new') -> float | None:
@@ -210,8 +207,9 @@ def without_ref(test: Test, metric: str) -> Test:
 
 def counted_tests(tests: list[Test], metric: str, data: Data) -> list[Test]:
   """The tests whose value counts in the rules on all the runs: without failed runs, nor the values of failed reference runs"""
-  return [test if reference_counts(test, data) else without_ref(test, metric)
-          for test in tests if counts_failed_runs(data) or not test.get('is_failed')]
+  if counts_failed_runs(data):
+    return tests
+  return [without_ref(test, metric) if test.get('reference_is_failed') else test for test in tests if not test.get('is_failed')]
 
 
 def with_names(tests: list[Test], among: list[Test] | None = None) -> list[Test]:
@@ -309,7 +307,7 @@ def lost_tests(rule: Rule, tests: list[Test], data: Data) -> tuple[list[Test], i
   The runs that worked and have no number for the metric (not returned, NaN, infinite), while their reference run has one: a
   result that got too bad to be measured, or that a commit hides. And how many may be, when the server is too old to say.
   """
-  worked = [t for t in tests if not t.get('is_failed') and (rule.kind in PER_TEST_KINDS or reference_counts(t, data))]
+  worked = [t for t in tests if not t.get('is_failed') and (counts_failed_runs(data, rule) or not t.get('reference_is_failed'))]
   if knows_lost_values(data):
     return [t for t in worked if rule.metric in (t.get('lost_metrics') or {})], 0
   without = [t for t in worked if t.get('reference_id') and value_of(t, rule.metric) is None]
@@ -336,12 +334,12 @@ def compared_with_others(pairs: list[Test]) -> str:
       # the server compares the database and the path: the same path is in another database
       same_path = mismatch['test_input_path'] == test.get('test_input_path')
       counts['the input of another database' if same_path else 'an input of another name'] += 1
-  parts = [f"{count} with {what}" for what, count in counts.items() if count]
-  if not parts:
+  differ = [(count, what) for what, count in counts.items() if count]
+  if not differ:
     return ''
-  first = next(count for count in counts.values() if count)
-  parts[0] = parts[0].replace(' with ', f" of {len(pairs)} runs {'are' if first > 1 else 'is'} compared with ", 1)
-  return ', '.join(parts)
+  (first, what), *others = differ
+  text = f"{first} of {len(pairs)} runs {'are' if first > 1 else 'is'} compared with {what}"
+  return text + ''.join(f", {count} with {what}" for count, what in others)
 
 
 # ---------------------------------------------------------------------------- what we say of runs
@@ -597,8 +595,7 @@ def check_rule(rule: Rule, data: Data, tests: list[Test], local_metrics: dict[st
   if rule.needs_reference and only_reference_missing(data):
     return {**check, 'status': 'unknown', 'message': NO_REFERENCE}
 
-  # the rules on each test check failed runs too: what they returned can already be too bad
-  counted = counted_tests(tests, rule.metric, data) if rule.kind not in PER_TEST_KINDS else tests
+  counted = tests if counts_failed_runs(data, rule) else counted_tests(tests, rule.metric, data)
   if not tests_values(counted, rule.metric)[0]:
     where = f"the runs {runs_text(rule)}" if rule.only_some_runs else "the new runs"
     return {**check, 'status': 'fail', 'message': no_values(rule, where, tests, counted, data)}
@@ -618,7 +615,6 @@ def check_rule(rule: Rule, data: Data, tests: list[Test], local_metrics: dict[st
     lost_text = runs_that(maybe_lost, 'may have lost its value', 'may have lost their value')
     add_note(check, f"{lost_text}: {server_too_old('it is gone')}")
   if rule.only_some_runs and (not_run := tests_not_run(rule, data)):
-    check['missing_tests'] = len(not_run)
     add_note(check, f"{plural(len(not_run), 'test')} of the reference {runs_text(rule)} didn't run")
   if lost:
     # unknown: nobody can accept the lost values as if the rest was fine
@@ -708,13 +704,13 @@ def nothing_to_compare(rule: Rule, check: Check, tests: list[Test], data: Data) 
   reference has it, e.g. on inputs that were renamed, we can't tell if it regressed.
   """
   metric, not_run = rule.metric, tests_not_run(rule, data)
-  def reference_has(test: Test) -> bool:
-    return metric in (test.get('lost_metrics') or {}) or value_of(test, metric, 'ref') is not None
+  with_ref = [t for t in tests if value_of(t, metric, 'ref') is not None]
+  lost = [t for t in tests if metric in (t.get('lost_metrics') or {})]
   # values of failed reference runs, that don't count
   only_failed = False
-  if not_run or any(reference_has(t) and (rule.kind in PER_TEST_KINDS or reference_counts(t, data)) for t in tests):
+  if not_run or any(counts_failed_runs(data, rule) or not t.get('reference_is_failed') for t in [*with_ref, *lost]):
     has_values = True
-  elif any(value_of(t, metric, 'ref') is not None for t in tests):
+  elif with_ref:
     has_values, only_failed = False, True
   elif check.get('moved_tests'):
     # new tests took the place of those that left the rule's scope
@@ -722,13 +718,12 @@ def nothing_to_compare(rule: Rule, check: Check, tests: list[Test], data: Data) 
   elif knows_lost_values(data):
     # for some runs only, the reference's metrics may be other tests'
     has_values = not rule.only_some_runs and metric in reference_metrics(data)
-  elif not rule.only_some_runs and (info_of(data, metric).get('ref') or {}).get('count'):
-    has_values = True
   else:
     # An older server: it only says what the reference has on the inputs of the new runs. When some are matched with a run of
     # the reference, that one has no value. When none is, they may be the reference's tests with other names.
+    on_the_inputs = 0 if rule.only_some_runs else (info_of(data, metric).get('ref') or {}).get('count')
     matched = any(t.get('reference_id') for t in tests if value_of(t, metric) is not None)
-    has_values = run_total(data, 'reference') > 0 and not matched
+    has_values = bool(on_the_inputs) or (run_total(data, 'reference') > 0 and not matched)
   if has_values and rule.missing_values == 'ignore' and not not_run:
     return {**check, 'status': 'unknown', 'message': f"no run returns {metric} where the reference does"}
   if has_values:
