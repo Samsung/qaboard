@@ -54,7 +54,8 @@ thousands of commits, batches and outputs.
   uv run backend/benchmarks/bench_api.py --backend /tmp/qaboard-base/backend
 
 The metrics' aggregates are cached (Batch.batches_stats) and each case runs once before we time it: a batch whose runs
-changed costs more, once.
+changed costs more, once. The batches' counts of runs come from triggers (backend/run_counts.py): seed again a database
+from before them.
 
 Before timing, the database's indexes are made to match the models of the backend under test
 (--keep-indexes to skip), so that the same data can be used to compare versions.
@@ -260,6 +261,8 @@ def seed(args):
 
   def flush(final=False):
     if final or len(outputs) > 200_000:
+      # runs of many batches come at once: on disk, a batch's are far from each other
+      rng.shuffle(outputs)
       copy_rows(cursor, 'ci_commits', ['id', 'hexsha', 'project_id', 'data', 'authored_datetime', 'committer_name', 'message', 'branch', 'parents', 'commit_type', 'latest_output_datetime', 'artifacts_deleted', 'commit_dir_override'], commits)
       copy_rows(cursor, 'batches', ['id', 'created_date', 'data', 'ci_commit_id', 'label', 'origin', 'latest_output_datetime'], batches)
       copy_rows(cursor, 'outputs', ['id', 'batch_id', 'test_input_id', 'created_date', 'deleted', 'output_type', 'platform', 'configurations', 'extra_parameters', 'is_pending', 'is_running', 'is_failed', 'metrics', 'data', 'output_dir_override'], outputs)
@@ -335,21 +338,22 @@ def cases(latest_sha):
   default_range = {'from': iso(day_start - datetime.timedelta(days=3)), 'to': iso(day_start + datetime.timedelta(hours=23, minutes=59))}
   metrics = json.dumps({m: 0 for m in METRICS[:4]})
   project = {'project': BIG_PROJECT}
+  commits = {**project, 'config': 'once'}
   return [
     ('projects', '/api/v1/projects', {}),
     ('projects?summary', '/api/v1/projects', {'summary': 'true'}),
     # what's kept for a minute was forgotten
     ('projects, after a minute', '/api/v1/projects', {}, 'cold'),
     ('projects?summary, after a minute', '/api/v1/projects', {'summary': 'true'}, 'cold'),
-    ('commits: last 3 days', '/api/v1/commits', {**project, **default_range}),
-    ('commits: last 3 days + metrics', '/api/v1/commits', {**project, **default_range, 'metrics': metrics}),
-    ('commits: page 1 (50)', '/api/v1/commits', {**project, **default_range, 'metrics': metrics, 'limit': 50}),
-    ('commits: page 3 (50)', '/api/v1/commits', {**project, **default_range, 'metrics': metrics, 'limit': 50, 'offset': 100}),
-    ('commits: search "speed"', '/api/v1/commits', {**project, 'metrics': metrics, 'q': 'speed', 'limit': 50}),
-    ('commits: search qualifiers', '/api/v1/commits', {**project, 'metrics': metrics, 'q': 'branch:feature committer:alice -wip', 'limit': 50}),
-    ('commits: search rare', '/api/v1/commits', {**project, 'metrics': metrics, 'q': 'zzzz-no-match', 'limit': 50}),
-    ('commits: branch master', '/api/v1/commits/master', {**project, **default_range, 'metrics': metrics}),
-    ('commits: history (outputs)', '/api/v1/commits/master', {**project, **default_range, 'metrics': json.dumps({m: 0 for m in METRICS[:6]}), 'with_outputs': 'true', 'only_ci_batches': 'true'}),
+    ('commits: last 3 days', '/api/v1/commits', {**commits, **default_range}),
+    ('commits: last 3 days + metrics', '/api/v1/commits', {**commits, **default_range, 'metrics': metrics}),
+    ('commits: page 1 (50)', '/api/v1/commits', {**commits, **default_range, 'metrics': metrics, 'limit': 50}),
+    ('commits: page 3 (50)', '/api/v1/commits', {**commits, **default_range, 'metrics': metrics, 'limit': 50, 'offset': 100}),
+    ('commits: search "speed"', '/api/v1/commits', {**commits, 'metrics': metrics, 'q': 'speed', 'limit': 50}),
+    ('commits: search qualifiers', '/api/v1/commits', {**commits, 'metrics': metrics, 'q': 'branch:feature committer:alice -wip', 'limit': 50}),
+    ('commits: search rare', '/api/v1/commits', {**commits, 'metrics': metrics, 'q': 'zzzz-no-match', 'limit': 50}),
+    ('commits: branch master', '/api/v1/commits/master', {**commits, **default_range, 'metrics': metrics}),
+    ('commits: history (outputs)', '/api/v1/commits/master', {**commits, **default_range, 'metrics': json.dumps({m: 0 for m in METRICS[:6]}), 'with_outputs': 'true', 'only_ci_batches': 'true'}),
     ('commit: latest on master', '/api/v1/commit/', {**project, 'branch': 'master'}),
     # the commit page refreshes while runs wait: with the ETag it got, when nothing changed (304 without a body)
     ('commit: refresh, unchanged', '/api/v1/commit/', {**project, 'branch': 'master'}, 'revalidate'),

@@ -14,7 +14,7 @@ import ujson
 from flask import request, jsonify, make_response, g
 
 from sqlalchemy import func, and_, or_, false, text
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import defer, selectinload
 
 # Like the CLI: ENV > secrets > site package (e.g. qaboard-site-sirc) > default
 from qaboard.compat import mappings as _path_mappings
@@ -23,7 +23,7 @@ from qaboard.sentry_utils import traces_sample_rate
 
 from backend.flask_app import app
 from backend.database import db_session
-from ..models import Project, CiCommit, Batch, Output, ProjectSettings, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
+from ..models import Project, CiCommit, Batch, Output, ProjectSettings, ProjectView, DeletedBatch, batches_stats, load_data, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
 from ..git_refs import on_branch, branches_query
 from ..metrics_aggregation import parse_metrics_arg
@@ -295,6 +295,8 @@ def get_commits(branch=None):
   - ?scope=mine: only the commits I wrote or have batches in (backend/mine.py), &user=<user name or email>: someone
     else's. ?origin=webapp,local: only commits
     with batches from there, and only those batches.
+  - ?config=once: commits with the same qaboard.yaml and metrics as one before them in the answer have
+    `same_config_as` (its id), without `data.qatools_config` and `data.qatools_metrics`: 15 kB less per commit
   """
   project_id = request.args['project']
 
@@ -374,8 +376,8 @@ def get_commits(branch=None):
   batches = CiCommit.batches.and_(Batch.label.in_(with_batches)) if with_batches else CiCommit.batches
   if origins:
     batches = batches.and_(batch_origin_in(origins))
-  # outputs are serialized from rows, below
-  ci_commits = ci_commits.options(selectinload(batches))
+  # outputs are serialized from rows, and the commits' data is loaded on its own, below
+  ci_commits = ci_commits.options(defer(CiCommit.data), selectinload(batches))
   ci_commits = (in_scope(ci_commits)
     .filter(commit_is_listed())
     # the id makes pages stable when commits have the same date
@@ -397,6 +399,9 @@ def get_commits(branch=None):
   commits = ci_commits.all()
   has_more = len(commits) > limit if limit else None
   commits = commits[:limit] if limit else commits
+  same_config = load_data(db_session, commits)
+  if request.args.get('config') != 'once':
+    same_config = {}
   batch_ids = [b.id for c in commits for b in c.batches]
   # One query for the counts of outputs and aggregated metrics of all batches
   stats = batches_stats(db_session, batch_ids, metrics_to_aggregate)
@@ -411,6 +416,7 @@ def get_commits(branch=None):
       batch_stats=stats,
       cache=cache,
       outputs=outputs,
+      same_config_as=same_config[c.id].hexsha if c.id in same_config else None,
     )
     for c in commits
   ]

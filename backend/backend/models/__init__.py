@@ -31,5 +31,6 @@ from .AgentDispatch import *
 from .ProjectSecret import *
 from .InputMetadata import *
 from .RunCounter import *
+from .BatchRunCount import BatchRunCount
 from .InputEmbedding import *
 from .DeletedBatch import DeletedBatch

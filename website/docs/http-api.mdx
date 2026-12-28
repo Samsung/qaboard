@@ -411,6 +411,8 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
   - `q` searches the whole history, with the syntax of the web app's
     [search box](/docs/user-guide/finding-results#searching-commits), e.g. `q=branch:release -wip`.
   - `only_ci_batches=true` or `batch=<label>` keep one batch per commit; `with_outputs=true` adds their runs.
+  - `config=once` makes answers several times smaller: commits with the same *qaboard.yaml* and metrics as one before
+    them have its id in `same_config_as`, without `data.qatools_config` and `data.qatools_metrics`.
 - `GET /commit?project=<project>&branch=<branch>`: the branch's latest commit with successful runs, with its runs.
 - `GET /project/branches?project=<project>`: the branches with results (`q=quant` for those whose name contains it).
 - `GET /projects?summary=true`: the projects you can read, by id. `GET /project?project=<project>` for one's

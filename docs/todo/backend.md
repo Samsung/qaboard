@@ -61,6 +61,11 @@ change with it.
   (~0.4 s) and `ujson.dumps` (~0.15 s), and ~0.7 s to aggregate 6 metrics the first time (then only for batches whose
   runs changed: `_cached_aggregates` in models/Batch.py). Trimming what's sent, or
   paginating outputs, needs the web app's history to change. [M, API]
+- **Aggregating metrics the first time** is what's left of slow lists of commits: ~5 µs per run for 4 metrics (~1.7 s for a
+  page of 50 commits with 300k runs), on PostgreSQL 12 and 19, then only for batches whose runs changed (`_cached_aggregates`). A page
+  nobody opened for a week, a Redis that lost its data or other main metrics pay it again. Reading it in parallel or a
+  batch at a time isn't faster. Options: keep the aggregates in PostgreSQL, compute them in a job once a batch ends, or
+  show the list first and its metrics after. [M, performance]
 - **Bit accuracy with nothing to compare**: a reference whose *manifest.outputs.json* lists no file fails
   `qa check-bit-accuracy` (undecidable for the gate). These still pass without `--strict`, with "0 files compared": the
   reference lists only files that aren't checked (*run.json*: a run that crashed before it made any), the new run's
