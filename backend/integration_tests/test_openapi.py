@@ -66,6 +66,7 @@ def test_answers_are_what_is_documented(client, storage):
   are generated from them (scripts/api_types.py)
   """
   from .test_jobs import World
+  from backend.api.openapi import load_spec
   from backend.models import Output
   metrics = {"available_metrics": {"psnr": {"label": "PSNR", "smaller_is_better": False, "target": 30, "suffix": " dB"}}, "main_metrics": ["psnr"]}
   world = World(storage)
@@ -92,12 +93,21 @@ def test_answers_are_what_is_documented(client, storage):
     response = client.get(f'/api/v1{url}')
     assert response.status_code == 200, (url, response.get_data(as_text=True)[:300])
     return response.get_json()
+  assert client.get('/api/v1/commits?project=group/repo&with_outputs=true&limit=10').headers['X-Has-More'] == 'false'
   commits = get('/commits?project=group/repo&with_outputs=true&limit=10&from=2000-01-01T00:00:00.000Z')
   commit = next(c for c in commits if c['id'] == 'a' * 40)
   assert len(commits) >= 2, commits
   assert set(commit['batches']['default']['outputs']) == {str(run.id) for run in runs}
   comparison = get(f'/commit/{"a" * 8}/compare?project=group/repo&reference=main')
   assert comparison['reference']['id'] == 'b' * 40 and comparison['reference']['type'] == 'branch'
+  assert comparison['status'] != 'complete', "a run is still pending"
+  # those are never left out, whatever `required` says
+  schemas = load_spec()['components']['schemas']
+  assert set(schemas['Comparison']['properties']) <= set(comparison)
+  assert set(schemas['ComparedCommit']['properties']) <= set(comparison['commit'])
+  assert 'artifacts' in get(f'/commit/{"a" * 8}?project=group/repo')
+  # without the pending and failed runs: complete
+  assert get(f'/commit/{"b" * 8}/compare?project=group/repo&reference={"b" * 8}')['status'] == 'complete'
   answers = [
     *(('Commit', c) for c in commits), *(('Commit', c) for c in get('/commits?project=group/repo&limit=10')),
     *(('CommitWithRuns', get(f'/commit/{id * 8}?project=group/repo')) for id in 'abc'),
