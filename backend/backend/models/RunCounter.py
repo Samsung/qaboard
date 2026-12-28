@@ -5,7 +5,7 @@ a count that lasts a month can't depend on Redis keeping a key, nor be counted a
 from sqlalchemy import BigInteger, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 
 
 class RunCounter(Base):

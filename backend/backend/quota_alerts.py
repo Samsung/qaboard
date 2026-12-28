@@ -111,7 +111,7 @@ def check(send=None) -> dict:
   Looks at every quota and emails about those that reached a new level. {checked, sent, failed}.
   `send(to, subject, html, text)`: notifications.mail.send_email by default.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import QuotaAlert
   from .settings import setting
   from .notifications.mail import email_enabled, send_email

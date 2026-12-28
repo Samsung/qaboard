@@ -3,7 +3,8 @@ The admin panel's groups (members and the sign-in rules that fill them) and role
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit, diff
 from ..access.grants import AccessError, parse_expiry, set_grant, serialize as serialize_grant, changed
 from ..tokens import iso, utcnow

@@ -8,7 +8,7 @@ import decimal
 from sqlalchemy import Integer, SmallInteger, Text, Numeric, ForeignKey, PrimaryKeyConstraint, UniqueConstraint, DDL, event
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 from backend.metadata_sync import sync_sql
 
 

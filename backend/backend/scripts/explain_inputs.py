@@ -18,7 +18,7 @@ def main():
   parser.add_argument('--user', default=None, help="whose home folders count as theirs (QABOARD_HOME_FOLDERS)")
   args = parser.parse_args()
 
-  from backend import app  # noqa: F401  (configures the database)
+  from backend.flask_app import app  # noqa: F401  (configures the database)
   from backend import input_catalog as catalog, input_files
   from backend.database import db_session
   from backend.api.inputs import HOME_FOLDERS

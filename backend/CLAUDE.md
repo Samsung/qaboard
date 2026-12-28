@@ -3,6 +3,10 @@ The Flask API (`backend/backend/`; paths below are from there), served by uWSGI.
 says how the feature works and what must hold: read it before changing one. Pieces that must agree with `qa` and the web
 app: root `CLAUDE.md`, "Change together". Adding a route or a job: skill `new-endpoint`.
 
+**Imports**: `app` comes from `backend.flask_app`, `db_session` and `Base` from `backend.database`, never from `backend` itself:
+it imports every route. Modules don't import each other in cycles when they load (`tests/test_layers.py`): move what both
+need to its own module, or import inside the function. Migrations are the exception, as they never change.
+
 ## Running and testing
 - Run it: `uv run scripts/dev.py up` (skill `dev-server`), or docker compose (`README.md`).
 - Unit tests, here: `uv run python -m pytest -q -p no:cacheprovider tests` (`-n 4`: in parallel). `tests/TESTING.md`: the

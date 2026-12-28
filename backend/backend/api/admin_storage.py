@@ -5,7 +5,8 @@ what QA-Board doesn't use, add untracked runs back. Scans are started like other
 from flask import request, jsonify, g
 from sqlalchemy import or_
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import StorageScan, StorageScanEntry, Job
 from ..audit import audit
 from .. import accounts, database_size

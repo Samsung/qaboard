@@ -11,7 +11,7 @@ from sqlalchemy import BigInteger, Integer, String, Boolean, DateTime, Index, DD
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 
 
 class UsageEvent(Base):

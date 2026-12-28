@@ -21,7 +21,8 @@ try:
   from onelogin.saml2.auth import OneLogin_Saml2_Auth
 except Exception as e:
   logger.warning("SAML sign-in is unavailable: could not import onelogin.saml2: %s", e)
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import User
 from ..settings import setting, env_list
 from ..audit import audit

@@ -122,8 +122,8 @@ def setup_token() -> str:
   """xxxx-xxxx-xxxx-xxxx-xxxx-xxxx: 96 bits, the same in every process and replica, that share SECRET_KEY"""
   if os.environ.get('QABOARD_SETUP_TOKEN', '').strip():
     return os.environ['QABOARD_SETUP_TOKEN'].strip()
-  from backend import app
-  secret: Any = app.secret_key  # always set (backend/__init__.py)
+  from backend.flask_app import app
+  secret: Any = app.secret_key  # always set (backend/flask_app.py)
   key = secret.encode() if isinstance(secret, str) else secret
   digest = hmac.new(key, b'qaboard first admin setup token', hashlib.sha256).hexdigest()[:24]
   return '-'.join(digest[i:i + 4] for i in range(0, 24, 4))
@@ -273,7 +273,7 @@ def create_env_admin() -> Optional[str]:
   password = env_admin_password()
   if not password:
     return None
-  from backend import db_session
+  from backend.database import db_session
   from .models import User
   from .admins import is_admin
   from .audit import system_audit
@@ -310,7 +310,7 @@ def create_env_admin() -> Optional[str]:
 
 def new_local_user(user_name: str, password: str, full_name=None, email=None, is_admin=False):
   """An active local account (it's created by an admin, or at setup): added and flushed, the caller commits"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import User
   from .api.auth import generate_password_hash
   user = User(
@@ -339,7 +339,7 @@ def first_start():
   if _started:
     return
   _started = True
-  from backend import db_session
+  from backend.database import db_session
   try:
     done = create_env_admin()
     if done:

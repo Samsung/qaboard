@@ -457,7 +457,7 @@ def delete_ingested():
 
 def run(args):
   import backend
-  from backend import app
+  from backend.flask_app import app
   from backend.database import engine, Base
   from sqlalchemy import event
   if not args.keep_indexes:

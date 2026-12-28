@@ -323,7 +323,7 @@ def mosaic(source: Disk, names: List[str], versions: List[int], size: int) -> Op
 
 def warm(path: str):
   """Looks at a folder and makes its thumbnail before anyone asks (thumbnails.warm: a thread of its own)"""
-  from backend import db_session
+  from backend.database import db_session
   try:
     source = Disk(path, background=True)
     found = shown(source)

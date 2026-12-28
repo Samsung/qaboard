@@ -6,7 +6,8 @@ import logging
 
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import settings as settings_lib
 from .. import encryption, input_scopes
 from ..audit import audit

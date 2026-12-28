@@ -25,7 +25,8 @@ from flask import request, jsonify, g, send_file, redirect
 
 from qaboard.conventions import Reason
 from qaboard.export_names import ExportNameError
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from ..models import Export
 from ..public_ids import resolves, MISSING

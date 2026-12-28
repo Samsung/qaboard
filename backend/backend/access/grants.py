@@ -73,7 +73,7 @@ def check_keeps_an_owner(grant, actor, new_role: Optional[str] = None):
 
 def set_grant(actor, subject: Optional[dict], role: Optional[str], resource_type: str, resource_id: str, expires_at=None, source: str = 'manual'):
   """Creates the grant, or changes the role of the same subject on the same resource. Returns (grant, created)."""
-  from backend import db_session
+  from backend.database import db_session
   from ..models import RoleGrant
   if role not in ROLES:
     raise AccessError(f"role is one of {', '.join(ROLES)}.")
@@ -126,7 +126,7 @@ def serialize(grant, project_id: Optional[str] = None) -> dict:
 
 def set_visibility(actor, path: str, visibility: Optional[str]):
   """None removes the project's own rule: it inherits again. Returns the previous own visibility."""
-  from backend import db_session
+  from backend.database import db_session
   from ..models import ProjectVisibility
   if visibility is not None and visibility not in VISIBILITIES:
     raise AccessError(f"visibility is one of {', '.join(VISIBILITIES)}, or null to inherit.")

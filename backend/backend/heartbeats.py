@@ -57,7 +57,7 @@ def started(output, data: dict, now: Optional[datetime.datetime] = None) -> None
 
 def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:
   """Fails the running runs that send heartbeats and stayed silent too long. Returns how many."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import Output
   if not config.silent_run_timeout_minutes:
     return 0

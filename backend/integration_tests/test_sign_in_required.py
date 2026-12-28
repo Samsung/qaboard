@@ -594,7 +594,7 @@ def test_reads_say_why_a_token_cant_access_a_project(logged_in, make_client):
 def test_warnings_are_valid_headers(client):
   """HTTP headers are latin-1: with anything else, uWSGI sends the status line but no body"""
   from flask import g, Response
-  from backend import app
+  from backend.flask_app import app
   from backend.actor import after_request
   with app.test_request_context('/'):
     g.qaboard_warning = "Settings → Access tokens, “quoted”"

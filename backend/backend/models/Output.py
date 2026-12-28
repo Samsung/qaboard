@@ -21,7 +21,7 @@ from qaboard.conventions import slugify_hash, serialize_config
 from qaboard.utils import save_outputs_manifest
 from qaboard.api import dir_to_url
 
-from backend.models import Base
+from backend.database import Base
 from backend.models.TestInput import input_output_folder
 from backend.fs_utils import rm_empty_parents, rmtree, mkdir_shared, chmod_shared
 from backend.storage import check_storage_path, check_inside
