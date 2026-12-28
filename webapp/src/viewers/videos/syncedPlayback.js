@@ -157,6 +157,13 @@ export class SyncedPlayback {
     return this.frameDuration ? frameAt(time, this.frameDuration) : null;
   }
 
+  // how many frames the leader has, from its duration when the file didn't say. null: unknown
+  get frameCount() {
+    const { times, frameDuration, leader } = this;
+    if (times?.length) return times.length;
+    return frameDuration && this.usable(leader) && leader.duration ? Math.round(leader.duration / frameDuration) : null;
+  }
+
   timeOfFrame(frame) {
     const times = this.times;
     if (times?.length) return timeOfFrameTimes(frame, times);
@@ -418,10 +425,9 @@ export class SyncedPlayback {
 
   seek(time) {
     const { leader, follower } = this;
-    if (!this.usable(leader)) {
-      this.resumeAt = time;
-      return;
-    }
+    // also when we can seek: `loadedmetadata` can come after, and what waits for it goes back to this
+    this.resumeAt = time;
+    if (!this.usable(leader)) return;
     const end = Number.isFinite(leader.duration) ? Math.max(0, leader.duration - EPSILON) : Infinity;
     let t = clamp(time, 0, end);
     if (this.times?.length || this.frameDuration) t = Math.min(this.timeOfFrame(this.frameAt(t)), end);
@@ -479,6 +485,20 @@ export class SyncedPlayback {
     const times = this.times;
     const last = times?.length ? times.length - 1 : Infinity;
     this.seek(this.timeOfFrame(clamp(index, 0, last)));
+  }
+
+  // Show a frame people ask for by its number, paused. Resolves to false, without moving, when the video doesn't have it,
+  // and to undefined when the videos aren't there, or changed meanwhile: ask again
+  async goToFrame(index) {
+    const { leader, follower } = this;
+    if (!this.usable(leader)) return undefined;
+    if (this.playing) this.pause();
+    if (!this.times?.length && !this.frameDuration) await this.learnFrameDuration();
+    if (this.leader !== leader || this.follower !== follower || !this.usable(leader)) return undefined;
+    const count = this.frameCount;
+    if (index < 0 || (count !== null && index >= count)) return false;
+    this.seekFrame(index);
+    return true;
   }
 
   // Without qaboard.yaml's `fps` or playback, we don't know the frame rate. We show the previous frame:

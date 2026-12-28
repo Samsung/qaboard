@@ -67,6 +67,10 @@ A `view` mapping in `configs` (or in an input's metadata) says what the run's ca
 (`histogram`, `profiles`, `stats`), `images.roi`; `images.compare` / `images.target`: what images are compared with
 instead of the reference, or as the target both are compared with (`input`, or a run file like `gt/{name}`; no need to
 save difference images); `images.diff`: `{method, max | gain, scale: linear | log, aggregation: max | rms | mean}`.
+`videos.first_frame` / `videos.frame_step`: how the videos' frames are numbered, for clips cut from a recording. A number, or one per
+file: `{front.mp4: 1200}`. When the code knows it, `run()` returns it: `{"params": {"view": {"videos": {"first_frame": 1200}}}}`.
+Title the x axis of plots by frame *Frame* (or set `frame_axis: true`): a click then shows the frame in the video.
+https://samsung.github.io/qaboard/docs/viewers#frame-numbers
 Docs: https://samsung.github.io/qaboard/docs/visualizations#per-test-views
 
 ## artifacts

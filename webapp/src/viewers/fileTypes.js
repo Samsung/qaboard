@@ -45,6 +45,9 @@ export const is_patch = path => /\.(patch|diff)$/i.test(path || '');
 // Audio files, shown by the audio viewer (audio/AudioViewer.jsx). Ogg and WebM videos (.ogv, .webm) are videos.
 export const is_audio = path => /\.(wav|mp3|flac|ogg|oga|opus|m4a|aac)$/i.test(path || '');
 
+// Videos the video viewer steps through, frame by frame. Not animated images (.gif, .webp): browsers play them on their own.
+export const is_video = path => /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(path || '');
+
 // 3D volumes, shown by the volume viewer (volume/VolumeViewer.jsx): NIfTI files and MRC maps, gzipped or not. Other names
 // need `type: volume`. Linkers write .map files too: the viewer shows as text those that aren't volumes. JavaScript's
 // source maps have names of their own.

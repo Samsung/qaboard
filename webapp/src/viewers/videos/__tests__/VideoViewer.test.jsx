@@ -2,7 +2,7 @@
  * The video viewer, with jsdom's <video> elements made to look loaded. Real playback is tested in e2e/videos.spec.js.
  * Run with: cd webapp && npm test -- VideoViewer
  */
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import { renderWithProviders } from '../../../test-utils';
@@ -292,6 +292,84 @@ describe('VideoViewer', () => {
     expect(video.currentTime).toBeCloseTo(2.06);
   });
 
+  describe('frames numbered like the project does', () => {
+    const cut = (id, videos) => ({ ...output(id), configurations: ['base', { view: { videos } }] });
+    const frame = () => screen.getByLabelText('Frame').textContent;
+
+    it('shows and takes the numbers of the run, else those of qaboard.yaml', async () => {
+      http.get.mockResolvedValue({ data: info() });
+      viewer({ output_new: cut('new', { first_frame: 1200 }), first_frame: 1, frame_step: 2 });
+      const video = screen.getByLabelText('New video');
+      load(video);
+      expect(await screen.findByText('in 1200–1698')).toBeInTheDocument();
+      expect(frame()).toBe('frame 1200 in 1200–1698');
+      expect(screen.getByLabelText('Frame').title).toContain('Frame 0 of the file, counting from 0. Numbered from 1200, by 2');
+
+      // click the number, type another
+      fireEvent.click(screen.getByRole('button', { name: '1200' }));
+      const field = screen.getByLabelText('Go to frame');
+      expect(field).toHaveFocus();
+      fireEvent.change(field, { target: { value: '1242' } });
+      await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+      // the middle of the file's frame 21
+      expect(video.currentTime).toBeCloseTo(21.5 / 25);
+      expect(screen.queryByLabelText('Go to frame')).toBeNull();
+      expect(screen.getByRole('application')).toHaveFocus();
+
+      // a frame of another part of the recording: it says so, and stays there
+      fireEvent.keyDown(document.activeElement, { key: 'g' });
+      fireEvent.change(screen.getByLabelText('Go to frame'), { target: { value: '42' } });
+      await act(async () => { fireEvent.keyDown(screen.getByLabelText('Go to frame'), { key: 'Enter' }); });
+      expect(screen.getByText("Frame 42 isn't in this video: it has 1200–1698")).toBeInTheDocument();
+      expect(video.currentTime).toBeCloseTo(21.5 / 25);
+
+      // Escape leaves the field
+      fireEvent.keyDown(document.activeElement, { key: 'g' });
+      fireEvent.keyDown(screen.getByLabelText('Go to frame'), { key: 'Escape' });
+      expect(screen.queryByLabelText('Go to frame')).toBeNull();
+      expect(video.currentTime).toBeCloseTo(21.5 / 25);
+    });
+
+    it('goes to the frame people click on a plot of the run, once it can', async () => {
+      let answer;
+      http.get.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+      const { rerender } = viewer({ output_new: cut('new', { first_frame: 1200 }), moment: { run: 'new', frame: 1250 } });
+      const video = screen.getByLabelText('New video');
+      load(video);
+      // from the page's link: the server hasn't read the file yet
+      expect(video.currentTime).toBe(0);
+      answer({ data: info() });
+      await waitFor(() => expect(video.currentTime).toBeCloseTo(50.5 / 25));
+
+      const show = moment => act(async () => rerender(<MemoryRouter><VideoViewer
+        output_new={cut('new', { first_frame: 1200 })} path="video.mp4" manifests={{ new: manifest('a') }} moment={moment}
+      /></MemoryRouter>));
+      // another run's, or a time in a recording
+      await show({ run: 'other', frame: 1210 });
+      await show({ run: 'new', time: 3 });
+      expect(video.currentTime).toBeCloseTo(50.5 / 25);
+      await show({ run: 'new', frame: 1210 });
+      expect(video.currentTime).toBeCloseTo(10.5 / 25);
+    });
+
+    it('says the numbers of the differences', async () => {
+      http.get.mockResolvedValue({ data: info() });
+      const frames = Array.from({ length: 250 }, (_, i) => ({ time: i / 25, ref: i, max: i === 40 ? 60 : 0, changed: 0, value: i === 40 ? 0.2 : 0, regions: [] }));
+      http.post.mockResolvedValue({ data: { frames, complete: true, regions: [{ x: 0, y: 0, w: 64, h: 64, value: 0.2, diff: 1, frame: 40, start: 38, end: 42 }] } });
+      viewer({ output_new: cut('new', { first_frame: 1200 }), output_ref: cut('ref', { first_frame: 1200 }) });
+      const video = screen.getByLabelText('New video');
+      load(video);
+      load(screen.getByLabelText('Reference video'));
+      fireEvent.click(screen.getByRole('button', { name: 'Differences' }));
+      expect(await screen.findByText(/most at frame 1240 /)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Regions of interest' }));
+      fireEvent.click(screen.getByText('Differences, whole video'));
+      expect((await screen.findAllByText('#1 · Δ 20% · frames 1238–1242'))[0]).toBeInTheDocument();
+      // the file's frame 40
+      expect(video.currentTime).toBeCloseTo(40.5 / 25);
+    });
+  });
+
   it('finds where the videos differ, frame by frame', async () => {
     http.get.mockResolvedValue({ data: info() });
     const frames = Array.from({ length: 250 }, (_, i) => ({
@@ -427,5 +505,14 @@ describe('frameStatus', () => {
     expect(frameStatus({ ...paused, presented: { index: 12, exact: true, mediaTime: 0.48 }, presentedReference: { index: 6, exact: true, mediaTime: 0.48 } }, true, names))
       .toMatchObject({ kind: 'mismatch', text: 'new 12 · reference 6' });
     expect(frameStatus({ ...paused, presented: null }, false, names).kind).toBe('unknown');
+  });
+
+  it("uses each video's own numbers", () => {
+    const at = index => ({ index, exact: true, mediaTime: index / 25 });
+    const status = (reference_first, numbers = [12, 12]) => frameStatus({ ...paused, presented: at(numbers[0]), presentedReference: at(numbers[1]) }, true, names, {
+      new: { first: 1200, step: 1 }, reference: { first: reference_first, step: 1 },
+    });
+    expect(status(1200)).toMatchObject({ kind: 'exact', text: 'Frame 1212 · both', title: expect.stringContaining('frame 12 of the file') });
+    expect(status(1000)).toMatchObject({ kind: 'mismatch', text: 'new 1212 · reference 1012', title: expect.stringContaining('number their frames differently') });
   });
 });

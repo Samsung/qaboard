@@ -347,6 +347,34 @@ describe('SyncedPlayback', () => {
     expect(playback.time).toBe(3);
   });
 
+  test('goes to a frame, when the video has it', async () => {
+    const { leader, playback } = setup({ fps: 25 });
+    playback.setFrameTimes(leader, Array.from({ length: 250 }, (_, i) => i / 25));
+    expect(await playback.goToFrame(60)).toBe(true);
+    leader.finishSeek();
+    expect(playback.time).toBeCloseTo(60.5 / 25);
+    expect(await playback.goToFrame(250)).toBe(false);
+    expect(await playback.goToFrame(-1)).toBe(false);
+    expect(playback.time).toBeCloseTo(60.5 / 25);
+    playback.detach();
+    expect(await playback.goToFrame(3)).toBeUndefined();
+  });
+
+  test('a frame asked just before the video says it loaded stays', async () => {
+    const leader = new FakeVideo({ fps: 25 });
+    // browsers know the duration before they send the event
+    Object.assign(leader, { readyState: 0 });
+    const playback = new SyncedPlayback();
+    playback.attach(leader, null);
+    playback.setFrameTimes(leader, Array.from({ length: 250 }, (_, i) => i / 25));
+    leader.readyState = 1;
+    await playback.goToFrame(60);
+    leader.finishSeek();
+    leader.emit('loadedmetadata');
+    leader.finishSeek();
+    expect(playback.time).toBeCloseTo(60.5 / 25);
+  });
+
   test('detaching removes all listeners', () => {
     const { leader, follower, playback } = setup();
     playback.detach();

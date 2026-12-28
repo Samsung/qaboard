@@ -7,6 +7,7 @@ import { create } from 'zustand';
 
 import { useComparison } from '../../hooks';
 import { is_image } from './utils';
+import { is_video } from '../fileTypes';
 import { input_file_path, is_bucket_url } from '../../utils/paths';
 
 const dirname = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -37,8 +38,7 @@ export const isImageFile = (path, image_servers) => is_image({ path }) || Object
   .filter(extensions => extensions !== 'default')
   .some(extensions => extensions.toLowerCase().split(',').map(e => e.trim()).includes(extension(path)));
 
-// Videos the video viewer compares frame by frame. Not animated images (.gif, .webp): browsers play them on their own.
-export const isVideoFile = path => /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(path);
+export const isVideoFile = is_video;
 
 // The files `is` picks in a manifest, sorted: once per manifest, for all the viewers and renders. Runs can have
 // thousands of images, and the menu lists the files of each reference shown.
