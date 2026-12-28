@@ -17,8 +17,9 @@ It exits with 1 when a check fails, and cleans up. It proves that, on each serve
 - **the product works on it** (`product.py`): `qa batch` with inputs from a bucket, `start_run()`, 130 MB in parts, files
   through our nginx, tiles from the image server, thumbnails, artifacts, exports, and deletes that leave nothing;
 - **the docs' setup passes the connection test** (`setup.py`), and so does nginx in front of the server, or the errors say
-  what it changes (`proxies.py`);
-- **a storage quota holds** with 80 runs sending at once to 4 backend processes (`load.py`).
+  what it changes (`proxies.py`).
+
+On the first of them only, **a storage quota holds** with 80 runs sending at once to 4 backend processes (`load.py`).
 
 `≠` marks where a server does otherwise than AWS, as `providers.py` says: a new difference fails, and so does one that is gone.
 
