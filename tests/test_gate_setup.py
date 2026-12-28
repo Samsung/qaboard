@@ -35,10 +35,10 @@ class TestSentences(unittest.TestCase):
       "Fails when more than 2 tests of the reference didn't run.", "Fails when a run's output files differ from the reference's, or some are missing."])
 
 
-def propose(new, ref, usual=None, recap=None, settings=None, local=None, history=None, **answer):
+def propose(new, ref, recap=None, settings=None, local=None, history=(), **answer):
   local = local or {}
   data = comparison(new, ref, **answer)
-  return gate_init.propose(data, 'default', ['default'], 'main', local, {'available_metrics': local}, recap or {}, settings or {}, usual or {}, history), data
+  return gate_init.propose(data, 'default', ['default'], 'main', local, {'available_metrics': local}, recap or {}, settings or {}, list(history)), data
 
 
 def runs_with(metric, values, start=1):
@@ -53,14 +53,17 @@ class TestInit(unittest.TestCase):
   def test_a_rule_for_each_kind_of_metric(self):
     rules, proposal = self.rules('psnr', [30., 31, 32])
     self.assertEqual((rules, proposal.verdict), ([{'metric': 'psnr', 'max_regression': '1%', 'per_test_max_regression': '5%'}], 'pass'))
-    # what the metric moves by without anyone changing it
-    self.assertEqual(self.rules('psnr', [30., 31, 32], usual={'psnr': {'relative': 0.03, 'absolute': 1}})[0], [{'metric': 'psnr', 'max_regression': '8%', 'per_test_max_regression': '40%'}])
+    # a guess, and none on each test: the machine's noise isn't known yet
+    self.assertEqual(self.rules('latency_mean', [30., 31, 32])[0], [{'metric': 'latency_mean', 'max_regression': '10%'}])
     # perfect on every test
     self.assertEqual(self.rules('unsafe', [0, 0, 0])[0], [{'metric': 'unsafe', 'per_test_max': 0}])
     better = {'smaller_is_better': False}
     self.assertEqual(self.rules('exact', [1, 1], local={'exact': better})[0], [{'metric': 'exact', 'per_test_min': 1}])
     # 0 or 1: the median hides everything
     self.assertEqual(self.rules('solved', [1, 0, 1], local={'solved': better})[0], [{'metric': 'solved', 'max_regression': '5%', 'aggregate': 'mean'}])
+    # one test that passes in the reference, and didn't
+    _, proposal = self.rules('solved', [0], [1], local={'solved': {'smaller_is_better': True}})
+    self.assertIn('one test is 100%', proposal.rules[0].why)
     # counts add up
     self.assertEqual(self.rules('errors', [3, 0, 1], local={'errors': {'smaller_is_better': True, 'aggregation': 'sum'}})[0], [{'metric': 'errors', 'max_regression': '1%', 'aggregate': 'sum'}])
     # nothing says which way is better
@@ -71,21 +74,28 @@ class TestInit(unittest.TestCase):
     return [comparison(runs_with(metric, [value * factor for value in values], 2), ref) for factor in factors]
 
   def test_limits_come_from_past_commits(self):
-    def limits(metric, factors, **kwargs):
-      rules, proposal = self.rules(metric, [30., 31, 32], history=self.history(metric, factors), **kwargs)
+    def limits(metric, factors):
+      rules, proposal = self.rules(metric, [30., 31, 32], history=self.history(metric, factors))
       return {k: v for k, v in rules[0].items() if k != 'metric'}, proposal
-    # quiet: the lowest limits people would set, whatever the server says is usual
-    self.assertEqual(limits('psnr', [1., .999, 1.001, 1.], usual={'psnr': {'relative': 0.03, 'absolute': 1}})[0], {'max_regression': '1%', 'per_test_max_regression': '5%'})
-    self.assertEqual(limits('latency_mean', [1., .998, 1.002, 1.])[0], {'max_regression': '2%', 'per_test_max_regression': '5%'})
+    # quiet: the lowest limits people would set, for timings too
+    for metric in ('psnr', 'latency_mean'):
+      self.assertEqual(limits(metric, [1., .998, 1.002, 1.])[0], {'max_regression': '1%', 'per_test_max_regression': '5%'})
     # noisy
     rule, proposal = limits('psnr', [.98, 1.02, .98, 1.02, .98])
-    self.assertEqual(rule, {'max_regression': '5%', 'per_test_max_regression': '10%'})
+    self.assertEqual(rule, {'max_regression': '4%', 'per_test_max_regression': '8%'})
     self.assertEqual(proposal.history, ['pass'] * 5)
     # a commit that was much worse doesn't make it wider
     rule, proposal = limits('psnr', [1., 1., .5, 1., 1.])
     self.assertEqual((rule['max_regression'], proposal.history.count('fail')), ('1%', 1))
     # too few to know
-    self.assertEqual(limits('psnr', [1., 1.], usual={'psnr': {'relative': 0.03, 'absolute': 1}})[0]['max_regression'], '8%')
+    self.assertEqual(limits('psnr', [.9, .9])[0]['max_regression'], '1%')
+
+  def test_no_limit_on_each_test_when_one_often_moves(self):
+    ref = runs_with('psnr', [30., 31, 32])
+    history = [comparison(runs_with('psnr', [30. * factor, 31, 32], 2), ref) for factor in (.8, 1, 1, .8, 1, 1, .8)]
+    rules, proposal = self.rules('psnr', [30., 31, 32], history=history)
+    self.assertEqual(rules, [{'metric': 'psnr', 'max_regression': '1%'}])
+    self.assertIn('No limit on each test, one moved by more than 5% in 3 of the last 7 commits', proposal.rules[0].why)
 
   def test_perfect_metrics_that_often_werent_only_warn(self):
     ref = runs_with('unsafe', [0, 0, 0])
@@ -108,23 +118,15 @@ class TestInit(unittest.TestCase):
     # older servers
     for data in (same, fewer):
       data.pop('reference_only')
-    self.assertIn('upgrade it', gate_init.as_yaml(gate_init.propose(same, 'default', ['default'], 'main', {}, {}, {}, {}, {}, [same] * 3)))
+    self.assertIn('upgrade it', gate_init.as_yaml(gate_init.propose(same, 'default', ['default'], 'main', {}, {}, {}, {}, [same] * 3)))
 
   def test_a_commit_that_fails_its_own_gate_is_said(self):
     rules, proposal = self.rules('psnr', [20., 21, 22], [40., 41, 42])
     self.assertEqual(proposal.verdict, 'fail')
     self.assertIn('psnr, median: ', proposal.problems[0])
-    self.assertEqual(rules[0]['max_regression'], '1%')
+    # not hidden in a wider limit
+    self.assertEqual(rules, [{'metric': 'psnr', 'max_regression': '1%', 'per_test_max_regression': '5%'}])
     self.assertIn('These results fail it', gate_init.verdict_lines(proposal, {'status': 'complete', 'reference': {'id': 'a'}})[0])
-
-  def test_what_the_commit_moves_widens_the_limit_on_each_test(self):
-    rules, proposal = self.rules('psnr', [36., 40, 40], [40., 40, 40])
-    self.assertEqual((rules[0]['per_test_max_regression'], proposal.verdict), ('15%', 'pass'))
-    self.assertEqual(proposal.rules[0].on_this_commit, ['0.jpg moved by 10% here'])
-    # the machine's noise
-    rules, proposal = self.rules('latency_mean', [10., 10, 20], [10., 10, 10])
-    self.assertEqual((rules, proposal.verdict), ([{'metric': 'latency_mean', 'max_regression': '10%'}], 'pass'))
-    self.assertIn('No limit on each test, 1 moved by more than 30% here, up to 100%', proposal.rules[0].on_this_commit[0])
 
   def test_without_a_reference(self):
     proposal, data = propose(reference_runs(), [])
@@ -154,12 +156,12 @@ class TestInit(unittest.TestCase):
       new = runs_with(name, [1., 2, 3])
       data = comparison(new, new)
       data['metrics'][name]['label'] = f'{name}\ngate: 1'
-      proposal = gate_init.propose(data, 'default', ['default'], 'main', {}, {}, {}, {}, {})
+      proposal = gate_init.propose(data, 'default', ['default'], 'main', {}, {}, {}, {}, [])
       text = gate_init.as_yaml(proposal)
       config = yaml.safe_load(text)
       self.assertEqual(list(config), ['gate'], text)
       self.assertEqual(config['gate']['max_failed_runs'], 0)
-      self.assertLessEqual({rule['metric'] for rule in config['gate']['rules']}, {name})
+      self.assertEqual({rule['metric'] for rule in config['gate']['rules']}, {name} if name else set())
       self.assertNotIn('\x1b', text)
 
   def test_the_section_can_be_added_to_a_file_without_a_final_newline(self):
@@ -171,7 +173,7 @@ class TestInit(unittest.TestCase):
 def explained(gate, data=None, local=None, **known):
   known = gate_explain.Known(local_metrics=local or {}, data=data, label='default' if data else None, **known)
   config = {'gate': gate} if gate is not None else {}
-  result = gate_explain.explain(config, 'main', known)
+  result = gate_explain.explain(config, 'main', ['default'], known, {})
   json.dumps(json_safe(result), allow_nan=False)
   return result, [f"{p['level']}: {p['message']} {p['fix']}".strip() for p in [*result['problems'], *(p for rule in result['rules'] for p in rule['problems'])]]
 
@@ -423,6 +425,12 @@ class TestSetupCommands(unittest.TestCase):
     (self.dir / 'qaboard.yaml').write_text(self.config.replace('max_regression: 1%', 'max_regresion: 1%'))
     process = self.qa_gate('--explain', '--json', QABOARD_URL='http://127.0.0.1:9')
     self.assertEqual((process.returncode, json.loads(process.stdout)['errors']), (1, 1))
+
+  def test_explain_says_what_is_checked_even_with_errors(self):
+    (self.dir / 'qaboard.yaml').write_text(self.config[:self.config.index('gate:')] + 'gate: {reference: v1, labels: [ci, weekly], max_failed: 0}')
+    process = self.qa_gate('--explain', QABOARD_URL='http://127.0.0.1:9')
+    self.assertEqual(process.returncode, 1, process.stderr)
+    self.assertIn("Checks the CI's results and the results labelled weekly, against v1's.", process.stdout)
 
   def test_backtest(self):
     process = self.qa_gate('--backtest', '2')

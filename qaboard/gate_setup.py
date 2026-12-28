@@ -16,15 +16,18 @@ from typing import Any
 
 import click
 
-from .gate_checks import Comparison
-from .gate_config import EXIT_CODES, GateConfigError, is_pattern, names_of_label, parse_config, section_label
+from .gate_backtest import MIN_HISTORY, Pair, backtest, compare_all, describe, pairs, render_backtest
+from .gate_checks import Comparison, run_total
+from .gate_config import EXIT_CODES, GateConfigError, is_pattern, parse_config, section_label
+from .gate_explain import Known, explain, render_explained
+from .gate_init import HISTORY, as_yaml, propose, verdict_lines
 from .gate_report import json_safe
-from .gate_results import Found, Server, describe_results, find_results, usual_changes
+from .gate_results import Server, describe_results
 from .ui import echo, fail, show_hint, style, warning
 
 COLORS: dict[str, dict[str, Any]] = {
-  'error': {'fg': 'red', 'bold': True}, 'fail': {'fg': 'red', 'bold': True}, 'warning': {'fg': 'yellow', 'bold': True}, 'undecidable': {'fg': 'yellow'},
-  'pass': {'fg': 'green'}, 'fix': {'fg': 'cyan'}, 'title': {'bold': True},
+  'error': {'fg': 'red', 'bold': True}, 'fail': {'fg': 'red', 'bold': True}, 'warning': {'fg': 'yellow', 'bold': True},
+  'undecidable': {'fg': 'yellow'}, 'pass': {'fg': 'green'}, 'fix': {'fg': 'cyan'}, 'title': {'bold': True},
 }
 
 
@@ -56,20 +59,70 @@ class Setup:
     return gate if isinstance(gate, dict) else {}
 
 
-def results_of(setup: Setup, labels: list[str], reference: str) -> tuple[Found | None, str]:
-  """The commit's results with all their metrics, else the latest ones: not when a commit was asked for"""
-  def fetch(label: str) -> Comparison:
-    return setup.fetch(label, reference)
+@dataclass
+class Found:
+  """The results that say what the project measures: the commit's, else the reference branch's latest"""
+  data: dict[str, Any]
+  label: str
+  # said to people when they aren't the commit's
+  note: str | None = None
+
+
+def find_results(setup: Setup, labels: list[str], reference: str) -> tuple[Found | None, str]:
+  """
+  The commit's results with all their metrics, compared with the reference. A commit that was just made has none yet: then the latest that
+  finished on the reference's branch, on the project's, or on any, unless this commit was asked for. Or (None, why there are none).
+  """
+  problem = None
+  for label in labels if setup.commit else []:
+    data, error = setup.fetch(label, reference)
+    if data is not None and run_total(data, 'commit'):
+      return Found(data, label), ''
+    problem = problem or error
+    if error and 'could not reach' in error:
+      return None, error
+  labelled = f"labelled {' or '.join(labels)}"
   if setup.explicit_commit:
-    problem = None
+    return None, problem or f"{str(setup.commit)[:10]} has no results {labelled}"
+  for branch in dict.fromkeys([reference, setup.default_reference, None]):
     for label in labels:
-      data, error = fetch(label)
-      if data is not None and ((data.get('commit') or {}).get('runs') or {}).get('total'):
-        return Found(data, label), ''
+      commits, error = setup.server.commits(branch, label, 1)
+      if not commits:
+        problem = problem or error
+        continue
+      sha = commits[0]['id']
+      data, error = setup.compare(sha, reference, label)
+      if data is not None and run_total(data, 'commit'):
+        ours = setup.commit[:8] if setup.commit else 'This checkout'
+        whose = f"the latest of {branch}" if branch else "the project's latest"
+        return Found(data, label, f"{ours} has no results yet: used those of {sha[:8]}, {whose}."), ''
       problem = problem or error
-    return None, problem or f"{str(setup.commit)[:10]} has no results labelled {' or '.join(labels)}"
-  return find_results(setup.server, setup.commit, labels, [reference, setup.default_reference], fetch,
-                      lambda sha, label: setup.compare(sha, reference, label))
+  return None, problem or f"no commit of {setup.server.project} has results {labelled} yet"
+
+
+def past_commits(setup: Setup, label: str, reference: str, count: int) -> tuple[str, list[Pair], str]:
+  """
+  The last commits of the reference's branch, each with the one before: (the branch, the pairs, why there are none). When the
+  reference isn't a branch, e.g. a milestone, those of the project's reference branch.
+  """
+  problem = None
+  for branch in dict.fromkeys([reference, setup.default_reference]):
+    # a few more: some only have failed runs, that nothing can be compared with
+    commits, error = setup.server.commits(branch, label, count + 5, with_failed=True)
+    if found := pairs(commits, count, label):
+      echo(f"Comparing the last {len(found)} commits of {branch}, each with the one before..." if len(found) > 1 else
+           f"Comparing the last commit of {branch} with the one before...", dim=True)
+      return branch, found, ''
+    how_many = 'only one commit' if commits else 'no commit'
+    problem = problem or error or f"{branch} has {how_many} with results labelled {label}: there's nothing to compare."
+    if error:
+      break
+  return reference, [], problem or ''
+
+
+def show_progress(done: int, total: int) -> None:
+  if done % 5 == 0 and done < total:
+    echo(f"  {done} of {total}", dim=True)
 
 
 def colored(text: str, kind: str) -> str:
@@ -78,32 +131,24 @@ def colored(text: str, kind: str) -> str:
 
 # ---------------------------------------------------------------------------- --init
 
-def past_comparisons(setup: Setup, label: str, reference: str, count: int) -> list[dict[str, Any]]:
-  """The last commits of the reference branch, each compared with the one before. [] when we can't know: limits are then guesses"""
-  from .gate_backtest import compare_all, pairs
-  for branch in dict.fromkeys([reference, setup.default_reference]):
-    commits, _ = setup.server.commits(branch, label, count + 5, finished=True, with_failed=True)
-    if found := pairs(commits, count, section_label(label)):
-      echo(f"Reading the last {len(found)} commits of {branch}, to see how much each metric moves..." if len(found) > 1 else f"Reading the last commit of {branch}...", dim=True)
-      return [data for data, _ in compare_all(found, lambda commit, before: setup.compare(commit, before, label)) if data is not None]
-  return []
-
-
 def run_init(setup: Setup) -> int:
-  from .gate_backtest import MIN_HISTORY
-  from .gate_init import HISTORY, as_yaml, propose, verdict_lines
   if 'gate' in setup.config:
     fail("qaboard.yaml already has a `gate:` section: --init only writes the first one.",
-         hint=["`qa gate --explain` says what it does and what's wrong with it, `qa gate --backtest 20` how it would have done on the last commits.",
+         hint=["`qa gate --explain` says what it does and what's wrong with it, "
+               "`qa gate --backtest 20` how it would have done on the last commits.",
                "To start again, remove it first."], code=EXIT_CODES['fail'])
   labels, reference = setup.labels or ['default'], setup.reference or setup.default_reference
-  found, problem = results_of(setup, labels, reference)
+  found, problem = find_results(setup, labels, reference)
   if found is None:
-    fail(f"There are no results to write rules from: {problem}", hint="Send some first, e.g. with `qa batch`, or point to a commit that has some with --commit.",
-         code=EXIT_CODES['undecidable'])
-  settings, recap = setup.server.settings(), setup.server.metrics()
-  history = past_comparisons(setup, found.label, reference, HISTORY)
-  proposal = propose(found.data, found.label, [section_label(label) for label in labels], reference, setup.local_metrics, setup.local_file, recap, settings, usual_changes(recap), history)
+    fail(f"There are no results to write rules from: {problem}",
+         hint="Send some first, e.g. with `qa batch`, or point to a commit that has some with --commit.", code=EXIT_CODES['undecidable'])
+  label = section_label(found.label)
+  # without any, limits are guesses
+  _, commits, _ = past_commits(setup, label, reference, HISTORY)
+  comparisons = compare_all(commits, lambda commit, before: setup.compare(commit, before, label), show_progress)
+  history = [data for data, _ in comparisons if data is not None]
+  proposal = propose(found.data, label, [section_label(label) for label in labels], reference, setup.local_metrics, setup.local_file,
+                     setup.server.metrics(), setup.server.settings(), history)
   if found.note:
     echo(found.note)
   echo(f"Rules from {describe_results(found.data)}.")
@@ -138,31 +183,37 @@ def batches_known() -> dict[str, list[str] | None] | None:
     return None
 
 
+def references_of(*sections: Any) -> list[str]:
+  """The references that rules have of their own, in sections that can be wrong"""
+  rules = [section.get('rules') for section in sections if isinstance(section, dict)]
+  items = [item for items in rules if isinstance(items, list) for item in items if isinstance(item, dict)]
+  return list(dict.fromkeys(str(item['reference']) for item in items if item.get('reference')))
+
+
 def run_explain(setup: Setup) -> int:
-  from .gate_explain import Known, explain, render_explained
   try:
-    gate = parse_config({**setup.config, 'gate': {key: value for key, value in setup.section().items() if key in ('reference', 'labels', 'batches')}})
+    compared = {key: value for key, value in setup.section().items() if key in ('reference', 'labels', 'batches')}
+    gate = parse_config({**setup.config, 'gate': compared})
   except GateConfigError:
     # explain() says it
     gate = parse_config({})
   labels, reference = setup.labels or gate.labels, setup.reference or gate.reference or setup.default_reference
-  found, problem = results_of(setup, labels, reference)
-  known = Known(local_metrics=setup.local_metrics, batches=batches_known())
+  found, problem = find_results(setup, labels, reference)
+  known = Known(setup.local_metrics, batches=batches_known())
   references: dict[str, Comparison] = {}
   if found is not None:
     recap = setup.server.metrics()
-    known.data, known.label, known.usual, known.branch = found.data, found.label, usual_changes(recap), recap.get('branch') or reference
-    sha, names = found.data['commit']['id'], names_of_label(found.label)
-    items = [item for rules in (setup.section().get('rules'), (found.data.get('project_gate') or {}).get('rules')) if isinstance(rules, list) for item in rules]
-    for name in dict.fromkeys(str(item['reference']) for item in items if isinstance(item, dict) and item.get('reference')):
+    known.data, known.label, known.branch = found.data, found.label, recap.get('branch') or reference
+    known.usual = {metric['metric']: metric['usual_change'] for metric in recap.get('metrics') or [] if metric.get('usual_change')}
+    # one metric: only whether they exist
+    metrics = [metric for metric in found.data.get('metrics') or {} if not is_pattern(metric)][:1]
+    for name in references_of(setup.section(), found.data.get('project_gate')):
       if name != reference:
-        # one metric: only whether it exists
-        metric = next((m for m in known.data.get('metrics') or {} if not is_pattern(m)), None)
-        references[name] = setup.compare(sha, name, names[0], [metric] if metric else None)
-  config = {**setup.config, 'gate': {**setup.section(), 'reference': reference}} if setup.reference and setup.section() else setup.config
-  explained = explain(config, setup.default_reference, known, references, labels=setup.labels or None)
+        references[name] = setup.compare(found.data['commit']['id'], name, found.label, metrics)
+  explained = explain(setup.config, reference, labels, known, references)
   if setup.as_json:
-    click.echo(json.dumps(json_safe({'project': setup.server.project, **explained, 'results_note': (found.note if found else problem) or None}), indent=2))
+    note = (found.note if found else problem) or None
+    click.echo(json.dumps(json_safe({'project': setup.server.project, **explained, 'results_note': note}), indent=2))
   else:
     click.echo(render_explained(explained, colored))
     if found is None:
@@ -175,43 +226,29 @@ def run_explain(setup: Setup) -> int:
 # ---------------------------------------------------------------------------- --backtest
 
 def run_backtest(setup: Setup, count: int) -> int:
-  from .gate_backtest import backtest, describe, pairs, render_backtest
   gate = parse_config(setup.config)
   if 'gate' not in setup.config:
     show_hint("qaboard.yaml has no `gate:` section, so only failed runs and the project's rules are checked. `qa gate --init` writes one.")
-  label = section_label((setup.labels or gate.labels)[0])
-  if len(setup.labels or gate.labels) > 1:
+  labels = [section_label(label) for label in setup.labels or gate.labels]
+  label = labels[0]
+  if len(labels) > 1:
     warning(f"Only the results labelled {label} are checked: give another one with --label.")
-  asked = setup.reference or gate.reference or setup.default_reference
-  notes: list[str] = []
-  found, problem, branch = [], None, asked
-  for branch in dict.fromkeys([asked, setup.default_reference]):
-    # a few more: some only have failed runs, that nothing can be compared with
-    commits, error = setup.server.commits(branch, label, count + 5, finished=True, with_failed=True)
-    found = pairs(commits, count, label)
-    if found:
-      if branch != asked:
-        notes.append(f"{asked} isn't a branch with results: these are the commits of {branch}.")
-      break
-    problem = problem or error or f"{asked} has {'only one commit' if commits else 'no commit'} with results labelled {label}: there's nothing to compare."
-    if error:
-      break
-  if not found:
-    fail(problem or 'no results', hint="--reference takes the branch to look at, --label its results.", code=EXIT_CODES['undecidable'])
-  echo(f"Comparing the last {len(found)} commits of {branch}, each with the one before..." if len(found) > 1 else f"Comparing the last commit of {branch} with the one before...", dim=True)
-  def progress(done: int, total: int) -> None:
-    if done % 5 == 0 and done < total:
-      echo(f"  {done} of {total}", dim=True)
-  results, more = backtest(gate, found, label, lambda commit, reference: setup.compare(commit, reference, label, gate.metrics, gate.needs_bit_accuracy),
-                           setup.local_metrics, progress)
+  reference = setup.reference or gate.reference or setup.default_reference
+  branch, commits, problem = past_commits(setup, label, reference, count)
+  if not commits:
+    fail(problem, hint="--reference takes the branch to look at, --label its results.", code=EXIT_CODES['undecidable'])
+  # what the gate needs now: the project's rules are known after the first answers
+  compare = lambda commit, before: setup.compare(commit, before, label, gate.metrics, gate.needs_bit_accuracy)
+  results, notes = backtest(gate, commits, label, compare, setup.local_metrics, show_progress)
   if all(result.verdict == 'error' for result in results):
-    config_error = next((result for result in results if result.config_error), None)
-    if config_error is not None:
-      raise GateConfigError(config_error.reasons[0])
-    fail(f"No commit could be compared: {results[0].reasons[0]}", code=EXIT_CODES['undecidable'])
+    fail(f"No commit could be compared: {results[0].reasons[0]}",
+         hint="If it's about the rules, `qa gate --explain` lists everything that's wrong with them.",
+         code=EXIT_CODES['undecidable'])
   if gate.project is not None:
-    notes.append("The project's rules, set in the web app, are checked too.")
-  described = describe(results, [*notes, *more], branch, label, gate, partial(setup.diff_url, label=label))
+    notes = ["The project's rules, set in the web app, are checked too.", *notes]
+  if branch != reference:
+    notes = [f"{reference} isn't a branch with results: these are the commits of {branch}.", *notes]
+  described = describe(results, notes, branch, label, gate, partial(setup.diff_url, label=label))
   if setup.as_json:
     click.echo(json.dumps(json_safe({'project': setup.server.project, **described}), indent=2))
   else:
