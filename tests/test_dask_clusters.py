@@ -148,6 +148,9 @@ class TestJobqueueClusters(TempDirTestCase):
     self.assertEqual(kwargs['job_extra_directives'], {"+Project": '"algo"', "batch_name": "abcdefgh_dask"})
     self.assertEqual(kwargs['disk'], "1GB")
     self.assertNotIn('job_name', kwargs)
+    # dask-jobqueue leaves OAR's logs in the current folder. What users add comes after, and wins
+    kwargs = jobqueue_kwargs(DaskOptions(cluster={"type": "oar", "job_extra_directives": ["-t besteffort"]}), 'oar', 'qaabcdefgh_dask', self.root)
+    self.assertEqual(kwargs['job_extra_directives'], [f'-O {self.root}/%jobname%-%jobid%.out', f'-E {self.root}/%jobname%-%jobid%.err', '-t besteffort'])
     self.assertNotIn('job_directives_skip', jobqueue_kwargs(DaskOptions(cluster={"walltime": "01:00:00"}), 'pbs', 'abcdefgh_dask', self.root))
 
   def test_walltime_skip_keeps_resource_spec(self):

@@ -50,8 +50,9 @@ SCHEDULER_SAYS = re.compile(r'^\s*(slurmstepd.*\*\*\* .*|slurmstepd.*oom.?kill.*
                             re.IGNORECASE | re.MULTILINE)
 
 # Those that only write why some seconds after the job ended, and how long we wait for it: PBS copies the job's logs (once
-# dask-jobqueue cancels it, 15 s later, when some of its processes are left), Grid Engine writes its accounting (flush_time: 15 s)
-LATE_WORDS = {'pbs': 30.0, 'sge': 30.0}
+# dask-jobqueue cancels it, 15 s later, when some of its processes are left), Grid Engine writes its accounting (flush_time: 15 s),
+# HTCondor its event log once the job is on hold
+LATE_WORDS = {'pbs': 30.0, 'sge': 30.0, 'htcondor': 10.0}
 # What isn't why: run_command's lines and Dask's
 OUR_LINES = re.compile(r'\[qaboard\] .*|logs: .*|.* - distributed\..*')
 

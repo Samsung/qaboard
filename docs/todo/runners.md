@@ -175,6 +175,9 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   (Dask's `allowed-failures`), with what shared the worker job of a run that used too much memory. [S, behaviour]
 - When the `--no-wait` driver's job is killed at once (its node dies, or it is cancelled while it waits), nobody tells
   QA-Board: the runs that didn't start stay "pending". When it gets a SIGTERM (`scancel`, its time limit), it says so. [M, behaviour]
+- A run that was starting when its batch is stopped from the web app can say it runs just after, and be killed: it shows as
+  running until it was silent for 15 minutes. Seen on OAR, whose `oardel` returns before the jobs end. The server knows
+  which commands it stopped (`batch.data.stopped_commands`): it could refuse those starts. [S, behaviour]
 - On LSF and Moab, worker jobs that end before their worker connects aren't found (`LIST_COMMANDS`), and LSF's workers
   keep Dask's nanny: not tried on real ones. [S, no change]
 - OAR: dask-jobqueue's 30-minute walltime stays unless `walltime` is set (`qa doctor` warns). [S, behaviour]

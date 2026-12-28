@@ -307,7 +307,7 @@ class Oar(Cluster):
   list_jobs = "oarstat -u alice | awk '$1 ~ /^[0-9]+$/ {print $1}'"
   cancel_job = 'oardel {}'
   show_jobs = 'oarstat -f'
-  says_refused = r'.*(queue|Queue|ERROR).*'
+  says_refused = r'[^\\\n]*no-such-queue[^\\\n]*'
   # OAR doesn't limit jobs' memory
   skipped = ('too_much_memory',)
 

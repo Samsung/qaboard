@@ -57,5 +57,21 @@ OAR 2.6.1, dask-jobqueue 0.9.0, distributed 2026.11.0, Docker on Linux 6.18 with
 - The jobs of a dead node stay in the queue, being deleted (`dr`), until it's back.
 - It refuses hosts whose address resolves to another name (`access denied (client IP resolved to host name ...)`), as Docker's DNS does: hence
   the names in `/etc/hosts` (`common/container-setup.sh`).
-HTCONDOR
-OAR
+
+## HTCondor
+- It has no walltime: `allowed_execute_duration` (seconds) puts the job on hold, `The job exceeded allowed execute duration of 01:00`. Jobs on hold
+  stay in the queue: we count them as ended, and cancel them.
+- Why is in the job's event log (`worker-<id>.log` with dask-jobqueue), on the line after `Job was held.`
+- It uses cgroups to limit memory where it can. Not in these containers (`Cgroup cpu,cpuacct// is not writeable, cannot use cgroups`): a job that asked for 953 MB used 3131.
+  With the policy `HOLD_IF_MEMORY_EXCEEDED`: `memory usage exceeded request_memory`, but only
+  when the job reports its usage, every `STARTER_UPDATE_INTERVAL` (set to 5 s here; it had no value): a run of a minute went over its memory without being stopped.
+- Machines that only run jobs can't submit any: the driver of `--no-wait` runs in the `local` universe, on the machine where you submit it.
+- Jobs get their own `/tmp` (`MOUNT_UNDER_SCRATCH`): `Cannot access initial working directory` for a project in `/tmp`.
+
+## OAR
+- Its own packages in Debian 13 work with PostgreSQL 17. No cpusets here (nodes are containers of one machine), so nothing about limiting cores or memory was checked.
+- dask-jobqueue leaves its jobs' logs in the folder where they are submitted, as `OAR.<name>.<id>.stderr`, whatever `log_directory`. We give `-O` and `-E`.
+- `oardel` returns before the jobs end, and ends them one after the other. The workers went first, and the driver gave their runs to the next ones, which
+  told QA-Board they were running, after the batch was stopped. The driver is now cancelled first, on every scheduler.
+- The job's log only says `## OAR [2026-12-28 07:31:13] Job 1 KILLED ##`. `oarstat -fj 1` says why: `WALLTIME: Job [1] reached its walltime`.
+- A time limit of 60 s was enforced after 70 s.

@@ -429,6 +429,10 @@ def jobqueue_kwargs(options: DaskOptions, cluster_type: str, job_name: str, log_
       "log_directory": str(path_for_directives(log_directory)),
       **user_kwargs,
     }
+  if cluster_type == 'oar':
+    # dask-jobqueue doesn't use log_directory there: the logs would be in the folder where we submit, the project's
+    logs = f"{kwargs['log_directory']}/%jobname%-%jobid%"
+    kwargs['job_extra_directives'] = [f'-O {logs}.out', f'-E {logs}.err', *(kwargs.get('job_extra_directives') or [])]
   if shlex.quote(sys.executable) != sys.executable:
     # e.g. a virtual environment in a folder with a space: dask-jobqueue writes it as it is in the job's script
     kwargs.setdefault('python', shlex.quote(sys.executable))

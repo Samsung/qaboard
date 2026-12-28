@@ -218,7 +218,7 @@ def stop_from_the_web_app(lab: Lab):
   """Stop runs, in the web app: the server cancels all the batch's jobs. While they run, nobody else can read alice's token"""
   code, out = lab.qa("qa --label web batch --no-wait long")
   expect(code == 0, "it didn't start", out)
-  lab.wait_running('web', 2)
+  lab.wait_running('web', 5)
   jobs = sh('docker', 'exec', '-u', 'nobody', lab.cluster.container(lab.cluster.login), 'bash', '-lc', f'PATH=$PATH:{lab.cluster.path} {lab.cluster.show_jobs}').stdout
   expect('_drv' in jobs and lab.server.token not in jobs, "the scheduler shows alice's token to everyone")
   answer = lab.server.api('batch/stop', method='POST', body={'id': lab.batch('web')['id']})
@@ -230,7 +230,7 @@ def stop_from_the_web_app(lab: Lab):
 def stop_while_qa_batch_waits(lab: Lab):
   """Stop runs, in the web app, a batch whose `qa batch` waits in a terminal: it doesn't start other jobs, and exits with 1"""
   batch = lab.start_qa("qa --label waits batch long")
-  lab.wait_running('waits', 2)
+  lab.wait_running('waits', 5)
   answer = lab.server.api('batch/stop', method='POST', body={'id': lab.batch('waits')['id']})
   expect('error' not in answer and not answer.get('warnings'), "the server couldn't", str(answer))
   out, _ = batch.communicate(timeout=120)
