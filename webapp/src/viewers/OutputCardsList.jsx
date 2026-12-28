@@ -102,13 +102,15 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   const reference = labels?.reference;
   // Those at the top are on screen when the page opens: they don't wait to know it, small, then push the others down
   const at_top = new Set(shown.slice(0, nb_at_top).map(([id]) => id));
-  const card = ([id, output]) => <OutputCard
+  // kind: what its section says changed. A run that finished stays in its section until people reorder them
+  const card = ([id, output], kind) => <OutputCard
     key={id}
     viewable={at_top.has(id) || undefined}
     output_type={output.output_type}
     output_new={output}
     output_ref={ref_batch?.outputs?.[output.reference_id]}
     attention={attention[id]}
+    in_kind={!!kind && kind === attention[id]?.kind}
     project={project}
     config={config}
     metrics={metrics}
@@ -128,7 +130,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   />;
   // where each unfolded section starts among the cards rendered
   const starts = unfolded.map((_, index) => unfolded.slice(0, index).reduce((total, { ids }) => total + ids.length, 0));
-  const runs_of = (entries, section) => dense ? <RunsList runs={entries} in_kind={!!section?.kind} label={section?.label ?? 'Runs'}/> : entries.map(card);
+  const runs_of = (entries, section) => dense ? <RunsList runs={entries} in_kind={!!section?.kind} label={section?.label ?? 'Runs'}/> : entries.map(entry => card(entry, section?.kind));
   const runs = <>
     {!sections && <div className="qa-runs-cards">{runs_of(outputs.slice(0, nb_shown))}</div>}
     {sections?.map(section => {

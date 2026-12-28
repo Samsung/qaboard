@@ -19,7 +19,7 @@ const available_metrics = metrics_fill_defaults({
 
 const card = (key, value, value_ref) => {
   const { container } = renderWithProviders(<MetricTag metrics_new={{ [key]: value }} metrics_ref={{ [key]: value_ref }} metric_info={available_metrics[key]}/>);
-  const tag = container.querySelector('[title="vs the reference run"]')?.closest(`.${Classes.ROUND}`);
+  const tag = container.querySelector('[title*=" vs the reference run\'s "]')?.closest(`.${Classes.ROUND}`);
   if (!tag) return null;
   const color = tag.classList.contains(Classes.INTENT_SUCCESS) ? 'green' : tag.classList.contains(Classes.INTENT_DANGER) ? 'red' : 'gray';
   return [tag.textContent, color];
@@ -30,6 +30,11 @@ describe('run cards', () => {
     expect(card('slack', -2, -4)).toEqual(['+50%', 'green']);
     expect(card('slack', 7.1, -4.1)).toEqual(['+273%', 'green']);
     expect(card('slack', -6, -4)).toEqual(['-50%', 'red']);
+  });
+
+  it('say the change in the unit of the metric, and the reference, in a tooltip', () => {
+    renderWithProviders(<MetricTag metrics_new={{ slack: 7 }} metrics_ref={{ slack: 5 }} metric_info={available_metrics.slack}/>);
+    expect(screen.getByTitle("+2 ps vs the reference run's 5 ps")).toHaveTextContent('+40%');
   });
 
   it('say from what a value changed when the reference is close to 0', () => {

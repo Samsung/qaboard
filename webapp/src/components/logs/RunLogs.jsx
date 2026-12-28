@@ -3,7 +3,7 @@ import styled from "styled-components";
 import { useInView } from "react-intersection-observer";
 import { Button, Classes, Collapse, Colors, HTMLSelect, Icon, SegmentedControl, Tag } from "@blueprintjs/core";
 
-import { ConfigurationsTags, PlatformTag, RunBadges, RunMenuButton, runName } from "../tags";
+import { RunBadges, RunMenuButton } from "../tags";
 import { StatusTag } from "../StatusTag";
 import { configurationSummary, distinctSummary } from "../../configurations/tokens";
 import { RunName } from "../runNames";
@@ -115,9 +115,6 @@ const Details = styled.div`
   .dot {
     margin: 0 6px;
   }
-  .input {
-    overflow-wrap: anywhere;
-  }
 `
 
 // Don't toggle the logs when users click links, buttons, tags... Clicking the run's name does: hovering it shows what we know about the run
@@ -127,50 +124,27 @@ export const INTERACTIVE = `a, button, input, [role="button"], .${Classes.POPOVE
 export { configurationSummary }
 
 
-// the input's full path, in its database
-const input_path = output => output.test_input_database
-  ? `${output.test_input_database.replace(/\/+$/, '')}/${output.test_input_path}`
-  : output.test_input_path
-
 // The samples of what the run used (qaboard/system_metrics.py): what `qa run` and start_run() write
 const SYSTEM_METRICS_FILE = 'system.series.json'
 
-// One quiet line above the logs: the full input path when the name doesn't say it, how long the run took, what it
-// used of its machine (`onPlot`: shows or hides the plots of it). The configuration as tags (to copy it) only when
-// asked: the row already says how this run differs from the others.
+// One quiet line above the logs: how long the run took, what it used of its machine (`onPlot`: shows or hides the plots
+// of it). Not its input or configuration: the row says how it differs from the others, and hovering its name the full path.
 const RunDetails = ({ output, plotted, onPlot }) => {
-  const [show_configuration, setShowConfiguration] = useState(false)
-  const has_configurations = (output.configurations ?? []).length > 0 || Object.keys(output.extra_parameters ?? {}).length > 0
   const has_badges = (output.params?.badges ?? []).length > 0
-  const path = input_path(output)
-  // the name is the input path, maybe with the batch and database: we don't repeat it
-  const name = runName(output)
-  const plain = path?.replace(/^\.\//, '')
-  const show_path = !!plain && name !== plain && !name.endsWith(` › ${plain}`)
   const runtime = runTime(output)
   // what it used of its machine
   const resources = resourcesText(output)
   const parts = [
-    show_path && <span key="input" className="input" title="Input path">{path}</span>,
     !!runtime && <span key="runtime" title="Compute time">{runtime}</span>,
     !!resources && <span key="resources" title={resourcesDetails(output)}>{resources}</span>,
   ].filter(Boolean)
-  return <>
-    <Details className={Classes.TEXT_MUTED}>
-      {parts.map((part, index) => <React.Fragment key={index}>{index > 0 && <span className="dot">·</span>}{part}</React.Fragment>)}
-      {!!resources && !!output.output_dir_url && <Button size="small" variant="minimal" icon="timeline-line-chart" active={plotted} onClick={onPlot}
-        aria-expanded={plotted} style={{ marginLeft: 6 }}>{plotted ? 'Hide the plots' : 'Plot'}</Button>}
-      {has_configurations && <Button size="small" variant="minimal" icon={show_configuration ? "chevron-down" : "chevron-right"}
-        aria-expanded={show_configuration} onClick={() => setShowConfiguration(!show_configuration)} style={{ marginLeft: parts.length ? 6 : 0 }}>
-        Configuration
-      </Button>}
-      {has_badges && <RunBadges output={output} />}
-    </Details>
-    {has_configurations && show_configuration && <Details>
-      <PlatformTag platform={output.platform} />
-      <ConfigurationsTags configurations={output.configurations ?? []} tuning={output.extra_parameters} collapse={false} />
-    </Details>}
-  </>
+  if (parts.length === 0 && !has_badges) return null
+  return <Details className={Classes.TEXT_MUTED}>
+    {parts.map((part, index) => <React.Fragment key={index}>{index > 0 && <span className="dot">·</span>}{part}</React.Fragment>)}
+    {!!resources && !!output.output_dir_url && <Button size="small" variant="minimal" icon="timeline-line-chart" active={plotted} onClick={onPlot}
+      aria-expanded={plotted} style={{ marginLeft: 6 }}>{plotted ? 'Hide the plots' : 'Plot'}</Button>}
+    {has_badges && <RunBadges output={output} />}
+  </Details>
 }
 
 

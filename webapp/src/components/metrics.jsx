@@ -109,7 +109,7 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
       const change = diff_cell(value, value_ref, metric_info);
       const text = is_absolute(metric_info) ? delta_text(change.delta, metric_info)
         : reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
-      const title = `vs the reference run${change.tolerated ? `, within the tolerance of ${tolerance_text(metric_info)}` : ''}`;
+      const title = `${delta_text(change.delta, metric_info)} vs the reference run's ${format_metric(value_ref, metric_info)}${change.tolerated ? `, within the tolerance of ${tolerance_text(metric_info)}` : ''}`;
       compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle={title}>{text}</Tag>;
     }
   } else if (value_ref && has_value(metrics_ref, metric_info.key) && !is_same_value(value, value_ref)) {

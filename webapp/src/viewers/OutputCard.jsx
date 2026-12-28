@@ -253,7 +253,7 @@ const OutputCard = memo(function OutputCard(props) {
   const {
     project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
-    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention,
+    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention, in_kind,
   } = props;
   const controls = props.controls ?? {};
   const contact_sheet = useContactSheet();
@@ -557,6 +557,18 @@ const OutputCard = memo(function OutputCard(props) {
     </Fragment>
   }
 
+  // why it's where it is among the runs, when the page knows: with the metrics' tags, when the card has them
+  const reason = shown_metrics => <Reason
+    key="reason"
+    attention={attention}
+    in_kind={in_kind}
+    available_metrics={metrics?.available_metrics}
+    reference={labels?.reference}
+    versus={several_shown(sides) ? `${labels?.new} vs ${labels?.reference}` : undefined}
+    shown_metrics={shown_metrics}
+  />;
+  let reason_with_tags = false;
+
   let content;
   if (!viewable) {
     content = <span key="none-viewable"/>
@@ -588,7 +600,9 @@ const OutputCard = memo(function OutputCard(props) {
     const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
     const card_keys = card_metric_keys(metrics, output_new.metrics ?? {});
     const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
+    reason_with_tags = !several_shown(sides) && tag_keys.length > 0;
     content = <>
+      {reason_with_tags && reason(new Set(tag_keys))}
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
@@ -655,8 +669,7 @@ const OutputCard = memo(function OutputCard(props) {
         style={condensed_header_style}
         prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}
-      {/* why it's where it is among the runs, when the page knows */}
-      <Reason key="reason" attention={attention} available_metrics={metrics?.available_metrics} reference={labels?.reference} versus={several_shown(sides) ? `${labels?.new} vs ${labels?.reference}` : undefined}/>
+      {!reason_with_tags && reason()}
       {error.new && <span key="error-new">
         <Tooltip content={<span>{errorMessage(error.new)}</span>}>
           <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>

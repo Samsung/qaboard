@@ -46,9 +46,11 @@ test('failed and regressed runs come first and say why; the others are folded, u
   await page.goto(url);
   await expect.poll(() => sections(page)).toEqual(['Failed', 'Regressed', 'Improved', 'Small changes', 'Same metrics']);
   expect(await runs(page)).toEqual(['5', '4', '3', '2']);
-  await expect(page.locator('[data-output-id="4"]').getByTestId('run-reason')).toHaveText('RegressedPSNR -10 dB');
+  // the section and the metric's tag say it all
+  await expect(page.locator('.output-card[data-output-id="4"]')).toContainText('30 dB-25%');
   await page.getByRole('button', { name: /Same metrics/ }).click();
   await expect.poll(() => runs(page)).toEqual(['5', '4', '3', '2', '1']);
+  await expect(page.getByTestId('run-reason')).toHaveCount(0);
   // remembered
   await page.reload();
   await expect.poll(() => runs(page)).toEqual(['5', '4', '3', '2', '1']);
@@ -63,8 +65,8 @@ test('runs that miss their targets come after the failed ones, in amber, with th
   await page.goto(url);
   await expect.poll(() => sections(page)).toEqual(['Failed', 'Miss their targets', 'Regressed', 'Improved', 'Small changes']);
   expect(await runs(page)).toEqual(['5', '4', '1', '3', '2']);
-  await expect(page.locator('[data-output-id="4"]').getByTestId('run-reason')).toHaveText('Misses its targetsPSNR 30 dB, target ≥ 32 dB-10 dB');
-  await expect(page.locator('[data-output-id="1"]').getByTestId('run-reason')).toHaveText('Misses its targetsno face found');
+  await expect(page.locator('[data-output-id="4"]').getByTestId('run-reason')).toHaveText('Misses its targets: PSNR 30 dB, target ≥ 32 dB');
+  await expect(page.locator('[data-output-id="1"]').getByTestId('run-reason')).toHaveText('Misses its targets: no face found');
   // the header doesn't say that all is well
   await expect(page.getByText('2 missed')).toBeVisible();
   await page.goto(`${url}&filter=status%3Amissed`);
