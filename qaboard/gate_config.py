@@ -211,13 +211,13 @@ class GateConfig:
   def batches(self, labels: list[str]) -> None:
     self.labels = labels
 
-  def expected_batches(self, label_names: list[str]) -> tuple[list[str], bool]:
-    """The batches that must have runs in this label, ours and the project's, and whether they're only the project's"""
+  def expected_batches(self, label_names: list[str]) -> tuple[list[str], str | None]:
+    """The batches that must have runs in this label, ours and the project's, and 'project' when they're only the project's"""
     def of(expect: dict[str, list[str]]) -> list[str]:
       return [b for key, batches in expect.items() if any(fnmatchcase(name, key) for name in label_names) for b in batches]
     ours = of(self.expect_batches)
     project = of(self.project.expect_batches) if self.project else []
-    return list(dict.fromkeys([*ours, *project])), bool(project) and not ours
+    return list(dict.fromkeys([*ours, *project])), 'project' if project and not ours else None
 
   @property
   def metrics(self) -> list[str]:
@@ -246,26 +246,10 @@ class GateConfig:
       return project, 'project'
     return self.require_bit_accuracy, None
 
-  @property
-  def failed_runs_limit(self) -> tuple[int | None, str | None]:
-    """How many runs may fail: the stricter of our limit and the project's, and 'project' when it's the project's"""
-    return stricter_limit(self.max_failed_runs, self.project.max_failed_runs if self.project else None)
-
-  @property
-  def missed_runs_limit(self) -> tuple[int | None, str | None]:
-    """...and how many may miss their targets"""
-    return stricter_limit(self.max_missed_runs, self.project.max_missed_runs if self.project else None)
-
-  @property
-  def missing_tests_limit(self) -> tuple[int | None, str | None]:
-    """...and how many tests of the reference may not run"""
-    return stricter_limit(self.max_missing_tests, self.project.max_missing_tests if self.project else None)
-
-
-def stricter_limit(ours: int | None, project: int | None) -> tuple[int | None, str | None]:
-  if project is not None and (ours is None or project < ours):
-    return project, 'project'
-  return ours, None
+  def limit(self, key: str) -> tuple[int | None, str | None]:
+    """`max_failed_runs`, `max_missed_runs` or `max_missing_tests`: the stricter of ours and the project's, and 'project' when it's the project's"""
+    ours, project = getattr(self, key), getattr(self.project, key, None)
+    return (project, 'project') if project is not None and (ours is None or project < ours) else (ours, None)
 
 
 ON_LOOSER_RULES = ('warn', 'fail')

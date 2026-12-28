@@ -28,10 +28,9 @@ from urllib.parse import quote, urlencode
 import click
 
 # The server, `qa mcp`, `qa optimize` and the tests import the gate from here: some of these names are for them
-from .gate_checks import MAX_LISTED, Comparison, aggregate_of, checked_files_changes, chosen_reference, direction_changes, evaluate_batch, \
-  knows_lost_values, missing_tests_summary, name_of_test, new_tests_summary, over_limit_note, overall_verdict, own_branch, plain_limits_warning, \
-  reference_rules_known, regression_of, relative_change, reruns_summary, rules_changes, run_total, smaller_is_better, target_changes, \
-  tests_values, unit_changes  # noqa: F401
+from .gate_checks import MAX_LISTED, Comparison, aggregate_of, chosen_reference, evaluate_batch, gate_changes, knows_lost_values, \
+  missing_tests_summary, new_tests_summary, over_limit_note, overall_verdict, own_branch, plain_limits_warning, relative_change, reruns_summary, \
+  rules_changes, run_total, smaller_is_better, target_changes, tests_values  # noqa: F401
 from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, ON_LOOSER_RULES, PROJECT_GATE_KEYS, GateConfig, GateConfigError, Rule, \
   apply_project_gate, is_pattern, names_of_label, parse_config, section_label  # noqa: F401
 from .gate_forges import MAX_COMMENT_LENGTH, RETRY_DELAY, comment_body, comment_sections, make_forge, post_comment, post_commit_status, \
@@ -212,17 +211,15 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., C
     new_label = (data.get('commit') or {}).get('batch') or label
     names = names_of_label(label, new_label)
     references = {name: fetch(label, name) for name in gate.other_references(names)}
-    reference = data.get('reference') or {}
-    changes = rules_changes(gate, reference.get('gate'), reference) if reference_rules_known(reference.get('gate')) else None
-    definition_changes = [*direction_changes(data, gate, local_metrics, label), *unit_changes(data, gate, label), *checked_files_changes(data, gate), *target_changes(data, gate)]
-    evaluation = evaluate_batch(data, gate, local_metrics, changes, label=label, definition_changes=definition_changes, references=references)
+    changes = gate_changes(data, gate, local_metrics, label)
+    evaluation = evaluate_batch(data, gate, local_metrics, changes, label=label, references=references)
     text = plain_limits_warning(gate, data, local_metrics)
     if text and text not in result.setdefault('warnings', []):
       result['warnings'].append(text)
     messages = data.get('messages') or []
     # a PASS without rules on metrics is easy to read as "nothing regressed"
     if evaluation['verdict'] == 'pass' and not any(c.get('metric') or c['kind'] == 'require_bit_accuracy' for c in evaluation['checks']):
-      checked = ' and those that miss their targets' if gate.missed_runs_limit[0] is not None else ''
+      checked = ' and those that miss their targets' if gate.limit('max_missed_runs')[0] is not None else ''
       messages = [*messages, f'No rules on metrics (gate.rules in qaboard.yaml): only the failed runs{checked} were checked.']
     patterns = list(dict.fromkeys(rule.metric for rule in gate.all_rules if rule.applies_to(names) and is_pattern(rule.metric)))
     if patterns and not knows_lost_values(data) and run_total(data, 'reference'):
@@ -239,7 +236,7 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., C
       'status': data.get('status'),
       'messages': messages,
       'commit': data.get('commit'),
-      'reference': reference,
+      'reference': data.get('reference') or {},
       'checks': evaluation['checks'],
       'bit_accuracy': data.get('bit_accuracy'),
       'reruns': reruns_summary(data),
@@ -255,7 +252,7 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., C
     if references:
       result['batches'][-1]['references'] = {name: describe_reference(comparison, diff_url) for name, comparison in references.items()}
     # the reference is the same for every batch, but each has its metrics
-    result['rules_changes'] += [change for change in [*(changes or []), *definition_changes] if change not in result['rules_changes']]
+    result['rules_changes'] += [change for change in changes if change not in result['rules_changes']]
   if gate.project is not None:
     result['project_rules'] = [r.to_dict() for r in gate.project.rules]
     result['on_looser_rules'] = gate.on_looser_rules

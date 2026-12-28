@@ -16,6 +16,11 @@ def plural(count: int, noun: str) -> str:
   return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
+def runs_that(count: int, one: str, several: str) -> str:
+  """`1 run lost its value`, `3 runs lost their value`"""
+  return f"{plural(count, 'run')} {one if count == 1 else several}"
+
+
 def describe_reruns(reruns: dict[str, Any] | None) -> list[str]:
   """Sentences about the runs that were done again: a headline, then a line per run"""
   if not reruns:

@@ -6,15 +6,16 @@ See gate.py for the command.
 import json
 import math
 import statistics
-from collections.abc import Mapping
-from dataclasses import replace
+from collections import Counter
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from difflib import get_close_matches
 from typing import Any
 
 from .gate_config import ACCEPT, BIT_ACCURACY, CHANGE_KINDS, EPSILON, FLOOR_KINDS, GATE_KEYS, PER_TEST_KINDS, RULE_SCOPES, GateConfig, GateConfigError, Rule, \
   batches_text, is_pattern, matches, names_of_label, parse_config, parse_percentile, \
   runs_text, section_label
-from .gate_report import format_percent, format_value, rule_label, rule_limit, rule_settings, scope_text
+from .gate_report import format_percent, format_value, plural, rule_label, rule_limit, rule_settings, runs_that, scope_text
 from .matching import settings_key
 from .metric_directions import guessed_direction
 from .targets import describe
@@ -63,6 +64,10 @@ def is_guessed(metric: str, local_metrics: dict[str, Any], server_info: dict[str
   return bool(server_info and server_info.get('direction_guessed')) and metric not in local_metrics
 
 
+# What the project's rules do of a commit's changes in metrics' definitions
+KEPT = ", project rules keep the reference's"
+
+
 def reference_direction(server_info: dict[str, Any] | None) -> bool | None:
   """smaller_is_better as the reference declares it. None if it doesn't, or if the server is too old to say"""
   value = (server_info or {}).get('reference_smaller_is_better')
@@ -74,30 +79,32 @@ def direction_changes(data: dict[str, Any], gate: GateConfig, local_metrics: dic
   The metrics with rules on regressions for which the commit and the reference don't agree on which way is better, like
   rules_changes. Saying that worse is better is the cheapest way to pass: the project's rules don't follow (check_rule).
   """
-  names = names_of_label(label, (data.get('commit') or {}).get('batch'))
-  def metrics_of(rules: list[Rule]) -> list[str]:
-    return [r.metric for rule in rules if rule.kind in ('max_regression', 'per_test_max_regression') and rule.applies_to(names)
-            for r in expand_rule(rule, data)]
-  project_metrics = metrics_of(gate.project.rules) if gate.project else []
+  def metrics_of(config: GateConfig | None) -> list[str]:
+    return [rule.metric for rule in rules_for_label(config, data, label) if rule.kind in ('max_regression', 'per_test_max_regression')]
+  project_metrics = metrics_of(gate.project)
   words = {True: 'smaller is better', False: 'larger is better', None: 'not declared which way is better'}
   changes = []
-  for metric in dict.fromkeys([*metrics_of(gate.rules), *project_metrics]):
+  for metric in dict.fromkeys([*metrics_of(gate), *project_metrics]):
     info = (data.get('metrics') or {}).get(metric)
     # without values the rule fails anyway, and definitions come with values
     if not info or not (info.get('new') or {}).get('count'):
       continue
-    before = reference_direction(info)
     # a commit that stops declaring it is said, even when the metric's name says the same
     now = None if is_guessed(metric, local_metrics, info) else smaller_is_better(metric, local_metrics, info)
+    before, why = reference_direction(info), ''
+    kept = KEPT if before is not None and metric in project_metrics else ''
     if before is None and now is not None and metric in reference_metrics(data):
       # The reference's rules relied on the name. It's what they'd have checked, but the commit's word wins over a guess
-      guess = guessed_direction(metric)
-      if guess is not None and now != guess:
-        changes.append({'text': f"{metric}: {words[guess]}, as its name says → {words[now]}", 'looser': True})
+      before, why = guessed_direction(metric), ', as its name says'
     if before is not None and now != before:
-      kept = ", project rules keep the reference's" if metric in project_metrics else ''
-      changes.append({'text': f"{metric}: {words[before]} → {words[now]}{kept}", 'looser': True})
+      changes.append({'text': f"{metric}: {words[before]}{why} → {words[now]}{kept}", 'looser': True})
   return changes
+
+
+def rules_for_label(gate: GateConfig | None, data: dict[str, Any], label: str | None) -> list[Rule]:
+  """The rules that check this label's results, one per metric"""
+  names = names_of_label(label, (data.get('commit') or {}).get('batch'))
+  return [each for rule in (gate.rules if gate else []) if rule.applies_to(names) for each in expand_rule(rule, data)]
 
 
 def with_known_definitions(data: dict[str, Any], gate_data: dict[str, Any]) -> dict[str, Any]:
@@ -105,11 +112,10 @@ def with_known_definitions(data: dict[str, Any], gate_data: dict[str, Any]) -> d
   The comparison with a rule's own reference, for the project's rules. When that one doesn't declare a metric, e.g. an old release,
   the definition they keep is the one of the gate's reference: else it would be the commit's.
   """
-  metrics = dict(data.get('metrics') or {})
-  for metric, info in metrics.items():
-    known = (gate_data.get('metrics') or {}).get(metric) or {}
-    metrics[metric] = {**info, **{key: known[key] for key in ('reference_smaller_is_better', 'reference_unit') if info.get(key) is None and known.get(key) is not None}}
-  return {**data, 'metrics': metrics}
+  def known(metric: str, info: dict[str, Any]) -> dict[str, Any]:
+    gate_info = (gate_data.get('metrics') or {}).get(metric) or {}
+    return {key: gate_info.get(key) for key in ('reference_smaller_is_better', 'reference_unit') if info.get(key) is None}
+  return {**data, 'metrics': {metric: {**info, **known(metric, info)} for metric, info in (data.get('metrics') or {}).items()}}
 
 
 def unit_changes(data: dict[str, Any], gate: GateConfig, label: str | None = None) -> list[dict[str, Any]]:
@@ -117,17 +123,16 @@ def unit_changes(data: dict[str, Any], gate: GateConfig, label: str | None = Non
   The metrics whose `scale` makes limits like `1 dB` higher or lower than with the reference's, like rules_changes: the
   rule reads the same, and so do the numbers. The project's rules don't follow (absolute_limit).
   """
-  names = names_of_label(label, (data.get('commit') or {}).get('batch'))
   changes: dict[str, dict[str, Any]] = {}
-  for rules, kept in ((gate.project.rules if gate.project else [], ", project rules keep the reference's"), (gate.rules, '')):
-    for rule in (r for rule in rules if rule.applies_to(names) for r in expand_rule(rule, data)):
+  for config, kept in ((gate.project, KEPT), (gate, '')):
+    for rule in rules_for_label(config, data, label):
       info = (data.get('metrics') or {}).get(rule.metric) or {}
       before, now = reference_limit(rule, info), in_own_unit(rule.limit, rule.unit, info)
       if before and now and not math.isclose(before, now, rel_tol=EPSILON):
         times = max(now / before, before / now)
-        changes.setdefault(rule.metric, {
-          'text': f"{rule.metric}, scale: {info['reference_unit']['scale']:g} → {info.get('scale') or 1:g}, limits in {rule.unit} are "
-                  f"{times:{',.0f' if times >= 100 else '.3g'}} times {'higher' if now > before else 'lower'}{kept}", 'looser': now > before})
+        size = f"{times:{',.0f' if times >= 100 else '.3g'}} times {'higher' if now > before else 'lower'}"
+        text = f"{rule.metric}, scale: {info['reference_unit']['scale']:g} → {info.get('scale') or 1:g}, limits in {rule.unit} are {size}{kept}"
+        changes.setdefault(rule.metric, {'text': text, 'looser': now > before})
   return list(changes.values())
 
 
@@ -139,14 +144,11 @@ def checked_files_changes(data: dict[str, Any], gate: GateConfig) -> list[dict[s
   def files(side: str, key: str) -> list[str]:
     value = configs[side].get(key) if isinstance(configs[side], dict) else None
     return [str(pattern) for pattern in (value if isinstance(value, list) else [value] if value else [])]
-  changes = []
-  for key, what, none in (('patterns', 'files compared for bit accuracy', 'all'), ('ignore', 'files that bit accuracy ignores', 'none')):
-    before, now = files('reference', key), files('commit', key)
-    if set(before) != set(now):
-      # comparing all the files, or more of them, isn't looser. Nor is ignoring fewer
-      looser = bool(now) and (not before or not set(before) <= set(now)) if key == 'patterns' else not set(now) <= set(before)
-      changes.append({'text': f"{what}: {', '.join(before) or none} → {', '.join(now) or none}", 'looser': looser})
-  return changes
+  before, now = files('reference', 'patterns'), files('commit', 'patterns')
+  ignored, ignores = files('reference', 'ignore'), files('commit', 'ignore')
+  # comparing all the files, or more of them, isn't looser. Nor is ignoring fewer
+  return [*changed_names('files compared for bit accuracy', before, now, looser=bool(now) and (not before or not set(before) <= set(now)), none='all'),
+          *changed_names('files that bit accuracy ignores', ignored, ignores, looser=not set(ignores) <= set(ignored))]
 
 
 def target_changes(data: dict[str, Any], gate: GateConfig) -> list[dict[str, Any]]:
@@ -154,9 +156,9 @@ def target_changes(data: dict[str, Any], gate: GateConfig) -> list[dict[str, Any
   The reference's pass/fail targets that the commit changes, like rules_changes, when a limit on missed targets
   depends on them. The project's limit doesn't follow (check_missed_runs). Older servers don't say.
   """
-  if gate.missed_runs_limit[0] is None:
+  if gate.limit('max_missed_runs')[0] is None:
     return []
-  kept = ", project rules keep the reference's" if gate.project and gate.project.max_missed_runs is not None else ''
+  kept = KEPT if gate.project and gate.project.max_missed_runs is not None else ''
   changes = []
   for change in data.get('target_changes') or []:
     before, now = change['reference'], change.get('commit')
@@ -166,11 +168,6 @@ def target_changes(data: dict[str, Any], gate: GateConfig) -> list[dict[str, Any
              (now['target'] > before['target'] if before['smaller_is_better'] else now['target'] < before['target'])
     changes.append({'text': f"{change['metric']}, target: {text(before)} → {text(now)}{kept if looser else ''}", 'looser': looser})
   return changes
-
-
-def is_absolute(rule: Rule) -> bool:
-  """Whether the rule limits the change in the metric's unit, `1 dB` or 0.05, rather than relative to the reference: `5%`"""
-  return rule.unit != '%'
 
 
 def plain_limits_warning(gate: GateConfig, data: dict[str, Any], definitions: dict[str, Any]) -> str | None:
@@ -210,31 +207,8 @@ def absolute_limit(rule: Rule, info: dict[str, Any], from_project: bool = False)
   return limit
 
 
-def regression_of(change: float | None, delta: float | None, is_smaller_better: bool, absolute: bool = False) -> float | None:
-  """
-  How much worse, as a fraction of the reference, infinite when it's 0, or in the metric's unit (absolute).
-  Negative: better.
-  """
-  sign = 1 if is_smaller_better else -1
-  if absolute:
-    return sign * delta if delta is not None else None
-  if change is not None:
-    return sign * change
-  if delta is None:
-    return None
-  if delta == 0:
-    return 0.0
-  return math.copysign(math.inf, sign * delta)
-
-
-def size_of_change(change: float | None, delta: float | None, absolute: bool = False) -> float | None:
-  """How much it moved, whatever the direction: like regression_of"""
-  moved = regression_of(change, delta, True, absolute)
-  return None if moved is None else abs(moved)
-
-
 def relative_change(new: float, ref: float) -> float | None:
-  """(new - ref) / |ref|, like the server's for medians. None for a reference of 0 with a change: see regression_of"""
+  """(new - ref) / |ref|, like the server's for medians. None for a reference of 0 with a change"""
   if ref == 0:
     return 0.0 if new == ref else None
   return (new - ref) / abs(ref)
@@ -270,53 +244,51 @@ def counts_failed_runs(data: dict[str, Any]) -> bool:
   return data.get('count_failed_runs') is not False
 
 
+def reference_counts(test: dict[str, Any], data: dict[str, Any]) -> bool:
+  return counts_failed_runs(data) or not test.get('reference_is_failed')
+
+
+def value_of(test: dict[str, Any], metric: str, side: str = 'new') -> float | None:
+  """What a run returned for a metric, or what its reference run did: `ref`"""
+  return ((test.get('metrics') or {}).get(metric) or {}).get(side)
+
+
+def without_ref(test: dict[str, Any], metric: str) -> dict[str, Any]:
+  """The run, when its reference run's value isn't one to compare with"""
+  return {**test, 'metrics': {metric: {'new': value_of(test, metric), 'ref': None}}}
+
+
 def counted_tests(tests: list[dict[str, Any]], metric: str, data: dict[str, Any]) -> list[dict[str, Any]]:
   """The tests whose value counts in the rules on all the runs: without failed runs, nor the values of failed reference runs"""
-  if counts_failed_runs(data):
-    return tests
-  counted = []
-  for test in tests:
-    if test.get('is_failed'):
-      continue
-    cell = (test.get('metrics') or {}).get(metric)
-    if test.get('reference_is_failed') and cell:
-      test = {**test, 'metrics': {metric: {**cell, 'ref': None, 'delta': None, 'delta_relative': None}}}
-    counted.append(test)
-  return counted
+  return [test if reference_counts(test, data) else without_ref(test, metric)
+          for test in tests if counts_failed_runs(data) or not test.get('is_failed')]
 
 
-def pairs_of(tests: list[dict[str, Any]], metric: str) -> list[dict[str, Any]]:
-  """
-  The runs that can be compared: they return the metric, and so does the reference run they're matched with. What limits on
-  changes are over: tests that a commit adds or removes don't move them. A reference run matched with several runs counts
-  as often, like in the Summary.
-  """
-  def is_pair(test: dict[str, Any]) -> bool:
-    cell = (test.get('metrics') or {}).get(metric) or {}
-    return cell.get('new') is not None and cell.get('ref') is not None
-  return [test for test in tests if is_pair(test)]
+def with_names(tests: list[dict[str, Any]], among: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+  """The runs with their `name`, for people: the input's, and the settings when several runs have it, in `tests` or else `among` those"""
+  def input_name(test: dict[str, Any]) -> str:
+    return str(test.get('label') or test.get('test_input_path') or '')
+  same_input = Counter(input_name(test) for test in (tests if among is None else among))
+  def name_of(test: dict[str, Any]) -> str:
+    name = input_name(test) or str(test.get('id'))
+    if same_input[input_name(test)] < 2:
+      return name
+    configurations = [c if isinstance(c, str) else json.dumps(c) for c in test.get('configurations') or []]
+    return f"{name} ({', '.join([str(test.get('platform')), *configurations])})"
+  return [{**test, 'name': name_of(test)} for test in tests]
 
 
-def without_diverged_values(data: dict[str, Any]) -> dict[str, Any]:
-  """
-  The comparison without the values that aren't results: when a run's series ends NaN or infinite, its metric is the last finite
-  value, and the server says so (`not_finite`, `reference_not_finite`: {metric: since which step}). The rules don't see them.
-  """
-  if not any(test.get('not_finite') or test.get('reference_not_finite') for test in data.get('tests') or []):
-    return data
-  def clean(test: dict[str, Any]) -> dict[str, Any]:
-    new, ref = test.get('not_finite') or {}, test.get('reference_not_finite') or {}
-    cells = {metric: {**cell, 'ref': None, 'delta': None, 'delta_relative': None} if metric in ref else cell
-             for metric, cell in (test.get('metrics') or {}).items() if metric not in new}
-    return {**test, 'metrics': cells}
-  return {**data, 'tests': [clean(test) for test in data['tests']]}
+def as_checked(data: dict[str, Any]) -> dict[str, Any]:
+  """The comparison as the checks need it: its runs have names, and we know which are new tests"""
+  return with_new_tests({**data, 'tests': with_names(data.get('tests') or [])})
 
 
 def is_same_test(test: dict[str, Any]) -> bool:
   """Whether the reference run a run is matched with is the same test: the same input and platform, and the same settings"""
   differs = {key: value for key, value in (test.get('reference_mismatch') or {}).items() if value is not None}
   # what viewers read in configurations isn't a setting
-  return test.get('reference_id') is not None and all(key in ('configurations', 'extra_parameters') and settings_key(value) == settings_key(test.get(key)) for key, value in differs.items())
+  return test.get('reference_id') is not None and all(
+    key in ('configurations', 'extra_parameters') and settings_key(value) == settings_key(test.get(key)) for key, value in differs.items())
 
 
 def with_new_tests(data: dict[str, Any]) -> dict[str, Any]:
@@ -328,7 +300,7 @@ def with_new_tests(data: dict[str, Any]) -> dict[str, Any]:
   own run, that worked. Else the run may be one of them, renamed, and it's compared like before.
   `new_test`: the metrics for which it still is, as those runs lost them. See as_compared.
   """
-  tests, not_run = data.get('tests') or [], data.get('reference_only')
+  tests, not_run = data['tests'], data.get('reference_only')
   if not_run is None:
     # an older server doesn't say which tests are missing
     return data
@@ -337,7 +309,8 @@ def with_new_tests(data: dict[str, Any]) -> dict[str, Any]:
   def reference_input(test: dict[str, Any]) -> str | None:
     return (test.get('reference_mismatch') or {}).get('test_input_path') or test.get('test_input_path')
   # by path, whatever the database: a test can move to another one
-  maybe_renamed = {test.get('test_input_path') for test in not_run} | {reference_input(test) for test in tests if test.get('reference_id') is not None and test['reference_id'] not in ran}
+  maybe_renamed = {test.get('test_input_path') for test in not_run}
+  maybe_renamed |= {reference_input(test) for test in tests if test.get('reference_id') is not None and test['reference_id'] not in ran}
   lost: dict[str | None, set[str]] = {}
   for test in own_runs:
     lost.setdefault(test.get('test_input_path'), set()).update(test.get('lost_metrics') or {})
@@ -354,12 +327,22 @@ def is_new_test(test: dict[str, Any], metric: str) -> bool:
 
 
 def as_compared(tests: list[dict[str, Any]], metric: str) -> list[dict[str, Any]]:
-  """The runs as the rules on a metric see them: new tests have no reference run"""
-  def alone(test: dict[str, Any]) -> dict[str, Any]:
-    cell = (test.get('metrics') or {}).get(metric)
-    return {**{key: value for key, value in test.items() if key != 'lost_metrics'}, 'reference_id': None, 'reference_mismatch': None, 'reference_is_failed': None,
-            'metrics': {metric: {**cell, 'ref': None, 'delta': None, 'delta_relative': None}} if cell else {}}
-  return [alone(test) if is_new_test(test, metric) else test for test in tests]
+  """
+  The runs as the rules on a metric see them, with only what is a result to compare:
+  - when a run's series ends NaN or infinite, its metric is the last finite value, that isn't its result. The server says which
+    (`not_finite`, `reference_not_finite`: {metric: since which step})
+  - new tests have no reference run
+  """
+  def seen(test: dict[str, Any]) -> dict[str, Any]:
+    if metric in (test.get('not_finite') or {}):
+      test = {**test, 'metrics': {}}
+    elif metric in (test.get('reference_not_finite') or {}):
+      test = without_ref(test, metric)
+    if is_new_test(test, metric):
+      of_the_reference = ('lost_metrics', 'reference_id', 'reference_mismatch', 'reference_is_failed')
+      test = {**without_ref(test, metric), **dict.fromkeys(of_the_reference)}
+    return test
+  return [seen(test) for test in tests]
 
 
 def diverged_tests(rule: Rule, tests: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -367,9 +350,8 @@ def diverged_tests(rule: Rule, tests: list[dict[str, Any]]) -> list[dict[str, An
   return [t for t in tests if not t.get('is_failed') and rule.metric in (t.get('not_finite') or {})]
 
 
-def ended_not_finite(rule: Rule, diverged: list[dict[str, Any]], all_tests: list[dict[str, Any]]) -> str:
-  names = [name_of_test(t, all_tests) for t in diverged[:3]]
-  return f"{rule.metric} ended NaN or infinite in {len(diverged)} run{'s' if len(diverged) > 1 else ''}: {names_text(names, len(diverged))}"
+def ended_not_finite(rule: Rule, diverged: list[dict[str, Any]]) -> str:
+  return f"{rule.metric} ended NaN or infinite in {plural(len(diverged), 'run')}: {names_text(diverged)}"
 
 
 def lost_tests(rule: Rule, tests: list[dict[str, Any]], data: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
@@ -377,18 +359,16 @@ def lost_tests(rule: Rule, tests: list[dict[str, Any]], data: dict[str, Any]) ->
   The runs that worked and have no number for the metric (not returned, NaN, infinite), while their reference run has one: a
   result that got too bad to be measured, or that a commit hides. And how many may be, when the server is too old to say.
   """
-  def reference_counts(test: dict[str, Any]) -> bool:
-    return rule.kind in PER_TEST_KINDS or counts_failed_runs(data) or not test.get('reference_is_failed')
-  worked = [t for t in tests if not t.get('is_failed') and reference_counts(t)]
+  worked = [t for t in tests if not t.get('is_failed') and (rule.kind in PER_TEST_KINDS or reference_counts(t, data))]
   if knows_lost_values(data):
     return [t for t in worked if rule.metric in (t.get('lost_metrics') or {})], 0
-  without = [t for t in worked if t.get('reference_id') and not (t.get('metrics') or {}).get(rule.metric)]
+  without = [t for t in worked if t.get('reference_id') and value_of(t, rule.metric) is None]
   count = (((data.get('metrics') or {}).get(rule.metric) or {}).get('ref') or {}).get('count') or 0
   runs = (data.get('reference') or {}).get('runs') or {}
   if count and count >= (runs.get('valid') or 0) + ((runs.get('failed') or 0) if counts_failed_runs(data) else 0):
     # every run of the reference has the metric: those too
     return without, 0
-  seen = {t.get('reference_id') for t in data.get('tests') or [] if ((t.get('metrics') or {}).get(rule.metric) or {}).get('ref') is not None}
+  seen = {t.get('reference_id') for t in data['tests'] if value_of(t, rule.metric, 'ref') is not None}
   return [], min(len(without), max(0, count - len(seen)))
 
 
@@ -407,20 +387,33 @@ def compared_with_others(pairs: list[dict[str, Any]]) -> str:
       same_path = mismatch['test_input_path'] == test.get('test_input_path')
       counts['the input of another database' if same_path else 'an input of another name'] += 1
   parts = [f"{count} with {what}" for what, count in counts.items() if count]
-  first = next((count for count in counts.values() if count), 0)
-  return f"{first} of {len(pairs)} runs {'are' if first > 1 else 'is'} compared {', '.join(parts).split(' ', 1)[1]}" if parts else ''
+  if not parts:
+    return ''
+  first = next(count for count in counts.values() if count)
+  parts[0] = parts[0].replace(' with ', f" of {len(pairs)} runs {'are' if first > 1 else 'is'} compared with ", 1)
+  return ', '.join(parts)
 
 
-def named(tests: list[dict[str, Any]], all_tests: list[dict[str, Any]], **values: Any) -> list[dict[str, Any]]:
+def named(tests: list[dict[str, Any]], **values: Any) -> list[dict[str, Any]]:
   """The tests we list in a check: their name for people, their ids for scripts. `values`: functions of the test"""
-  return [{'test': name_of_test(t, all_tests), 'id': t.get('id'), 'public_id': t.get('public_id'), **{key: value(t) for key, value in values.items()}}
+  return [{'test': t['name'], 'id': t.get('id'), 'public_id': t.get('public_id'), **{key: value(t) for key, value in values.items()}}
           for t in tests[:MAX_LISTED]]
 
 
-def names_text(names: list[str], total: int | None = None, shown: int = 3) -> str:
-  """`a, b, c and 4 more`"""
-  more = (len(names) if total is None else total) - len(names[:shown])
-  return ', '.join(names[:shown]) + (f" and {more} more" if more > 0 else '')
+def counted_list(tests: list[dict[str, Any]], **values: Any) -> dict[str, Any]:
+  """...with how many there are"""
+  return {'count': len(tests), 'tests': named(tests, **values)}
+
+
+def names_text(names: list[Any], shown: int = 3) -> str:
+  """`a, b, c and 4 more`, for names or tests"""
+  first = [name['name'] if isinstance(name, dict) else name for name in names[:shown]]
+  return ', '.join(first) + (f" and {len(names) - shown} more" if len(names) > shown else '')
+
+
+def tests_not_run(rule: Rule, data: dict[str, Any]) -> list[dict[str, Any]]:
+  """The tests of the reference that return the metric, that the rule would check, and that didn't run"""
+  return [t for t in data.get('reference_only') or [] if rule.checks_run(t) and rule.metric in (t.get('metrics') or {})]
 
 
 def no_values(rule: Rule, where: str, tests: list[dict[str, Any]], counted: list[dict[str, Any]], data: dict[str, Any]) -> str:
@@ -429,11 +422,10 @@ def no_values(rule: Rule, where: str, tests: list[dict[str, Any]], counted: list
   if len(counted) < len(tests) and tests_values(tests, metric)[0]:
     return f"{text}, but those of failed runs, that don't count"
   if diverged := diverged_tests(rule, tests):
-    return f"{text}: {ended_not_finite(rule, diverged, data.get('tests') or [])}"
+    return f"{text}: {ended_not_finite(rule, diverged)}"
   if lost := [t for t in tests if metric in (t.get('lost_metrics') or {})]:
-    names = [name_of_test(t, data.get('tests') or []) for t in lost[:3]]
-    return f"{text}. The reference has some, e.g. on {names_text(names, len(lost))}"
-  if any(metric in (t.get('metrics') or {}) for t in data.get('reference_only') or [] if rule.checks_run(t)):
+    return f"{text}. The reference has some, e.g. on {names_text(lost)}"
+  if tests_not_run(rule, data):
     return f"{text}: only tests that didn't run return it"
   if metric in reference_metrics(data):
     return f"{text}. The reference has some"
@@ -462,12 +454,12 @@ def tests_values(tests: list[dict[str, Any]], metric: str) -> tuple[list[float],
   new_values: list[float] = []
   ref_values: dict[Any, float] = {}
   for test in tests:
-    cell = (test.get('metrics') or {}).get(metric)
-    if not cell or cell.get('new') is None:
+    new, ref = value_of(test, metric), value_of(test, metric, 'ref')
+    if new is None:
       continue
-    new_values.append(cell['new'])
-    if cell.get('ref') is not None:
-      ref_values[test.get('reference_id') or ('test', test.get('id'))] = cell['ref']
+    new_values.append(new)
+    if ref is not None:
+      ref_values[test.get('reference_id') or ('test', test.get('id'))] = ref
   return new_values, list(ref_values.values())
 
 
@@ -486,32 +478,33 @@ def runs_counts_differ(rule: Rule, data: dict[str, Any], info: dict[str, Any], n
   return ''
 
 
-def run_with_value(tests: list[dict[str, Any]], metric: str, value: float, all_tests: list[dict[str, Any]]) -> dict[str, Any] | None:
-  """The run a minimum or a maximum comes from: its test, and how many `others` have the same value (e.g. 0/1 metrics)"""
-  same = [t for t in tests if ((t.get('metrics') or {}).get(metric) or {}).get('new') == value]
-  if not same:
-    return None
-  return {'id': same[0].get('id'), 'reference_id': same[0].get('reference_id'), 'test': name_of_test(same[0], all_tests), 'others': len(same) - 1}
+def run_named(test: dict[str, Any]) -> dict[str, Any]:
+  """The run that a check's value comes from"""
+  return {'id': test.get('id'), 'reference_id': test.get('reference_id'), 'test': test['name']}
 
 
-def no_geomean(metric: str, tests: list[dict[str, Any]], side: str, all_tests: list[dict[str, Any]]) -> str:
+def run_with_value(tests: list[dict[str, Any]], metric: str, value: float) -> dict[str, Any]:
+  """The run a minimum or a maximum comes from, and how many `others` have the same value (e.g. 0/1 metrics)"""
+  same = [t for t in tests if value_of(t, metric) == value]
+  return {**run_named(same[0]), 'others': len(same) - 1}
+
+
+def no_geomean(metric: str, tests: list[dict[str, Any]], side: str) -> str:
   """Why there is no geometric mean, on a side: `new` or `ref`"""
-  cells = [((t.get('metrics') or {}).get(metric) or {}, t) for t in tests]
   # reference runs without a new value aren't compared (tests_values)
-  bad = [(cell[side], t) for cell, t in cells if cell.get('new') is not None and cell.get(side) is not None and cell[side] <= 0]
-  value, test = bad[0]
+  values = [(value_of(t, metric, side), t['name']) for t in tests if value_of(t, metric) is not None]
+  bad = [(value, name) for value, name in values if value is not None and value <= 0]
+  value, name = bad[0]
   others = f", and {len(bad) - 1} more" if len(bad) > 1 else ''
-  return (f"the geometric mean needs values above 0: {metric} is {value:g} on {name_of_test(test, all_tests)}"
+  return (f"the geometric mean needs values above 0: {metric} is {value:g} on {name}"
           f"{' in the reference' if side == 'ref' else ''}{others}. Use another aggregate, like median or mean")
 
 
-def runs_over_limit(rule: Rule, tests: list[dict[str, Any]], all_tests: list[dict[str, Any]]) -> dict[str, Any]:
+def runs_over_limit(rule: Rule, tests: list[dict[str, Any]]) -> dict[str, Any]:
   """For limits on values: how many runs break the rule, and which, the worst first"""
-  def value_of(test: dict[str, Any]) -> float | None:
-    return ((test.get('metrics') or {}).get(rule.metric) or {}).get('new')
-  over = [(value, test) for test in tests if (value := value_of(test)) is not None and not within_limit(rule, value)]
+  over = [(value, test) for test in tests if (value := value_of(test, rule.metric)) is not None and not within_limit(rule, value)]
   over.sort(key=lambda o: o[0], reverse=rule.kind not in FLOOR_KINDS)
-  return {'over_limit': len(over), 'over_limit_tests': named([test for _, test in over], all_tests, value=value_of)}
+  return {'over_limit': len(over), 'over_limit_tests': named([test for _, test in over], value=lambda test: value_of(test, rule.metric))}
 
 
 def over_limit_note(rule: Rule, over: dict[str, Any], check: dict[str, Any]) -> str:
@@ -529,17 +522,6 @@ def within_limit(rule: Rule, value: float) -> bool:
   return value >= rule.limit - tolerance if rule.kind in FLOOR_KINDS else value <= rule.limit + tolerance
 
 
-def name_of_test(test: dict[str, Any], tests: list[dict[str, Any]]) -> str:
-  name = test.get('label') or test.get('test_input_path') or str(test.get('id'))
-  own = test.get('label') or test.get('test_input_path')
-  # stops at the second one: called for each test we name, for each check
-  same_name = (t for t in tests if (t.get('label') or t.get('test_input_path')) == own)
-  if next(same_name, None) is not None and next(same_name, None) is not None:
-    details = [str(test.get('platform'))] + [json.dumps(c) if not isinstance(c, str) else c for c in test.get('configurations') or []]
-    name = f"{name} ({', '.join(details)})"
-  return name
-
-
 def only_reference_missing(data: dict[str, Any]) -> bool:
   """The commit's runs are done and there's no reference to compare them with, e.g. a project's first pull request"""
   runs, reference = (data.get('commit') or {}).get('runs') or {}, data.get('reference') or {}
@@ -550,13 +532,13 @@ def only_reference_missing(data: dict[str, Any]) -> bool:
 
 
 NO_REFERENCE = 'no reference to compare with'
+DECLARE = "qaboard.Metric(value, smaller_is_better=...) where your code computes it, or `smaller_is_better` in your metrics file"
 # A rule's own reference: its comparison, or why we don't have it
 Comparison = tuple[dict[str, Any] | None, str | None]
 
 
-def reference_problem(name: str, comparison: Comparison | None) -> str | None:
+def reference_problem(name: str, data: dict[str, Any] | None, error: str | None) -> str | None:
   """Why a rule can't be checked against its own reference yet, None if it can"""
-  data, error = comparison or (None, 'it was not asked')
   if data is None:
     return f"the reference {name}: {error}"
   if data.get('status') == 'complete':
@@ -589,16 +571,14 @@ def expand_rule(rule: Rule, data: dict[str, Any]) -> list[Rule]:
 
 def check_rules(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], from_project: bool = False) -> list[dict[str, Any]]:
   """The checks of a rule: one per metric when it's a pattern"""
-  expanded = expand_rule(rule, data)
+  expanded, tests = expand_rule(rule, data), [t for t in data['tests'] if rule.checks_run(t)]
   # without runs in its scope, check_rule says so
-  if not expanded and any(rule.checks_run(t) for t in data.get('tests') or []):
+  if not expanded and tests:
     returned = commit_metrics(data)
     message = f"no metric matches `{rule.metric}`" + (f": the new runs return {names_text(returned, shown=5)}" if returned else '')
     checks = [{**new_check(rule, data), 'status': 'fail', 'message': message}]
   else:
-    # the same runs for each metric of a pattern
-    tests = [t for t in data.get('tests') or [] if rule.checks_run(t)] if rule.only_some_runs else None
-    checks = [check_rule(r, data, local_metrics, from_project, tests) for r in expanded or [rule]]
+    checks = [check_rule(r, data, tests, local_metrics, from_project) for r in expanded or [rule]]
   # a rule that's being tried doesn't block: we say what it found
   return [{**c, 'status': 'warn'} if c['status'] == 'fail' and rule.on_fail == 'warn' else c for c in checks]
 
@@ -633,109 +613,113 @@ def moved_tests(rule: Rule, tests: list[dict[str, Any]], data: dict[str, Any]) -
     mismatch = {key: value for key, value in (test.get('reference_mismatch') or {}).items() if value is not None}
     if 'new_test' in test or not (mismatch or 'reference_batch' in test) or test.get('reference_id') in checked or rule.checks_run(test):
       return False
-    if rule.metric not in (test.get('lost_metrics') or {}) and ((test.get('metrics') or {}).get(rule.metric) or {}).get('ref') is None:
+    if rule.metric not in (test.get('lost_metrics') or {}) and value_of(test, rule.metric, 'ref') is None:
       return False
     return rule.checks_run({**test, **mismatch, 'batch': test.get('reference_batch', test.get('batch'))})
-  return [test for test in data.get('tests') or [] if moved(test)]
+  return [test for test in as_compared(data['tests'], rule.metric) if moved(test)]
 
 
-def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], from_project: bool = False, scoped: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def check_rule(rule: Rule, data: dict[str, Any], tests: list[dict[str, Any]], local_metrics: dict[str, Any],
+               from_project: bool = False) -> dict[str, Any]:
   """
-  `data`: the comparison with the rule's reference. `scoped`: the runs in the rule's scope, when it's only some.
+  `data`: the comparison with the rule's reference. `tests`: its runs in the rule's scope.
   `from_project`: a rule of the project's owners. No commit changes it, nor which way is better: the reference says it
   """
   check = new_check(rule, data)
-  all_tests = data.get('tests') or []
-  tests = as_compared(all_tests, rule.metric)
+  tests = as_compared(tests, rule.metric)
   if rule.only_some_runs:
     # Only the runs of some `qa batch`, or on some inputs: until they're there, the gate can't decide
-    if rule.batch is not None and all_tests and not knows_batches(all_tests):
+    if rule.batch is not None and data['tests'] and not knows_batches(data['tests']):
       return {**check, 'status': 'unknown', 'message': upgrade_server(f"rules for {batches_text(rule.batch)}")}
-    tests = as_compared([t for t in all_tests if rule.checks_run(t)] if scoped is None else scoped, rule.metric)
     check['tests_matched'] = len(tests)
     if moved := moved_tests(rule, tests, data):
-      check['moved_tests'] = {'count': len(moved), 'tests': named(moved, all_tests)}
-      add_note(check, f"{len(moved)} run{'s are' if len(moved) > 1 else ' is'}n't checked anymore, {'their' if len(moved) > 1 else 'its'} reference run{'s are' if len(moved) > 1 else ' is'} "
-                      f"{runs_text(rule)}: {names_text([name_of_test(t, all_tests) for t in moved[:3]], len(moved))}")
+      check['moved_tests'] = counted_list(moved)
+      moved_text = runs_that(len(moved), "isn't checked anymore, its reference run is", "aren't checked anymore, their reference runs are")
+      add_note(check, f"{moved_text} {runs_text(rule)}: {names_text(moved)}")
     if not tests:
       return {**check, 'status': 'unknown', 'message': f"no runs {runs_text(rule)} yet"}
   if rule.needs_reference and only_reference_missing(data):
     return {**check, 'status': 'unknown', 'message': NO_REFERENCE}
 
-  where = f"the runs {runs_text(rule)}" if rule.only_some_runs else "the new runs"
   # the rules on each test check failed runs too: what they returned can already be too bad
   counted = counted_tests(tests, rule.metric, data) if rule.kind not in PER_TEST_KINDS else tests
   if not tests_values(counted, rule.metric)[0]:
+    where = f"the runs {runs_text(rule)}" if rule.only_some_runs else "the new runs"
     return {**check, 'status': 'fail', 'message': no_values(rule, where, tests, counted, data)}
-  lost, maybe_lost = lost_tests(rule, tests, data) if rule.missing_values == 'fail' else ([], 0)
-  # limits on values are about the commit alone: a run that diverged breaks them, whether its reference run did or not
-  diverged = diverged_tests(rule, tests) if rule.missing_values == 'fail' and not rule.needs_reference else []
-  if diverged:
-    lost = [t for t in lost if rule.metric not in (t.get('not_finite') or {})]
-  if lost:
-    reference_value = lambda t: (t.get('lost_metrics') or {}).get(rule.metric)
-    check['lost_values'] = {'count': len(lost), 'tests': named(lost, all_tests, ref=reference_value)}
-    if ended := diverged_tests(rule, lost):
-      check['lost_values']['diverged'] = len(ended)
-  if rule.missing_values == 'ignore' and rule.needs_reference and (ignored := lost_tests(rule, tests, data)[0]):
-    add_note(check, f"{len(ignored)} run{'s' if len(ignored) > 1 else ''} lost {'their' if len(ignored) > 1 else 'its'} value, ignored by the rule: "
-                    f"{names_text([name_of_test(t, all_tests) for t in ignored[:3]], len(ignored))}")
-  if not rule.needs_reference:
-    check = check_values(rule, check, counted, data, all_tests)
-    if diverged:
-      check['diverged'] = {'count': len(diverged), 'tests': named(diverged, all_tests, step=lambda t: t['not_finite'][rule.metric])}
-      text = ended_not_finite(rule, diverged, all_tests)
-      if check['status'] == 'fail':
-        add_note(check, text)
-      else:
-        check.update(limit_exceeded=False, status='fail', message=text)
-    return check
 
+  lost, maybe_lost = lost_tests(rule, tests, data)
+  if rule.missing_values == 'ignore':
+    if lost and rule.needs_reference:
+      add_note(check, f"{runs_that(len(lost), 'lost its value', 'lost their value')}, ignored by the rule: {names_text(lost)}")
+    lost, maybe_lost = [], 0
+  if not rule.needs_reference:
+    return check_values(rule, check, counted, tests, lost, data)
+
+  if lost:
+    check['lost_values'] = lost_values(rule, lost)
   check = check_changes(rule, check, counted, tests, data, local_metrics, from_project)
   if maybe_lost:
-    add_note(check, f"{maybe_lost} run{'s' if maybe_lost > 1 else ''} may have lost {'their' if maybe_lost > 1 else 'its'} value: {upgrade_server_short('it is gone')}")
-  if rule.only_some_runs:
-    missing = [t for t in data.get('reference_only') or [] if rule.checks_run(t) and rule.metric in (t.get('metrics') or {})]
-    if missing:
-      check['missing_tests'] = len(missing)
-      add_note(check, f"{len(missing)} test{'s' if len(missing) > 1 else ''} of the reference {runs_text(rule)} didn't run")
+    lost_text = runs_that(maybe_lost, 'may have lost its value', 'may have lost their value')
+    add_note(check, f"{lost_text}: {upgrade_server_short('it is gone')}")
+  if rule.only_some_runs and (not_run := tests_not_run(rule, data)):
+    check['missing_tests'] = len(not_run)
+    add_note(check, f"{plural(len(not_run), 'test')} of the reference {runs_text(rule)} didn't run")
   if lost:
     # unknown: nobody can accept the lost values as if the rest was fine
     check.update(limit_exceeded=check['status'] in ('fail', 'unknown'), status='fail')
   return check
 
 
+def lost_values(rule: Rule, lost: list[dict[str, Any]]) -> dict[str, Any]:
+  """The runs that lost their value, what it was, and how many of them ended NaN or infinite"""
+  diverged = len(diverged_tests(rule, lost))
+  return {**counted_list(lost, ref=lambda t: (t.get('lost_metrics') or {}).get(rule.metric)), **({'diverged': diverged} if diverged else {})}
+
+
 def upgrade_server_short(what: str) -> str:
   return f"QA-Board's server is too old to say if {what}, upgrade it"
 
 
-def check_values(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]], data: dict[str, Any], all_tests: list[dict[str, Any]]) -> dict[str, Any]:
+def check_values(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]], tests: list[dict[str, Any]],
+                 lost: list[dict[str, Any]], data: dict[str, Any]) -> dict[str, Any]:
   """
-  `min`, `max`, `per_test_min` and `per_test_max`: they're about the commit alone, and don't fail for its lost values, but for the
-  runs that diverged (check_rule)
+  `min`, `max`, `per_test_min` and `per_test_max`: they're about the commit alone. They don't fail for its lost values, but do for the
+  runs that diverged, whether their reference run did or not. `counted`: the runs in the rule's scope whose values count, among `tests`
   """
-  new_values, ref_values = tests_values(counted, rule.metric)
-  if rule.kind in PER_TEST_KINDS:
-    over = runs_over_limit(rule, counted, all_tests)
-    value_of = lambda t: ((t.get('metrics') or {}).get(rule.metric) or {}).get('new')
-    extreme = min(new_values) if rule.kind in FLOOR_KINDS else max(new_values)
-    worst = next(t for t in counted if value_of(t) == extreme)
-    check.update(new=extreme, tests_compared=len(new_values), **over)
-    # when it passes with the same value everywhere, e.g. 0, no test is the worst
-    if over['over_limit'] or len(new_values) == 1 or any(value != extreme for value in new_values):
-      check['worst'] = {'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)}
-    return with_allowed_tests(rule, check)
+  if lost := [t for t in lost if rule.metric not in (t.get('not_finite') or {})]:
+    check['lost_values'] = lost_values(rule, lost)
+  check = check_each_value(rule, check, counted) if rule.kind in PER_TEST_KINDS else check_aggregate(rule, check, counted, data)
+  if rule.missing_values == 'fail' and (diverged := diverged_tests(rule, tests)):
+    check['diverged'] = counted_list(diverged, step=lambda t: t['not_finite'][rule.metric])
+    if check['status'] == 'fail':
+      add_note(check, ended_not_finite(rule, diverged))
+    else:
+      check.update(limit_exceeded=False, status='fail', message=ended_not_finite(rule, diverged))
+  return check
 
+
+def check_each_value(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]]) -> dict[str, Any]:
+  values = tests_values(counted, rule.metric)[0]
+  worst = min(values) if rule.kind in FLOOR_KINDS else max(values)
+  check.update(new=worst, tests_compared=len(values), **runs_over_limit(rule, counted))
+  # when it passes with the same value everywhere, e.g. 0, no test is the worst
+  if check['over_limit'] or len(values) == 1 or any(value != worst for value in values):
+    check['worst'] = run_named(next(t for t in counted if value_of(t, rule.metric) == worst))
+  return with_allowed_tests(rule, check)
+
+
+def check_aggregate(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]], data: dict[str, Any]) -> dict[str, Any]:
+  new_values, ref_values = tests_values(counted, rule.metric)
   aggregate = rule.aggregate or 'median'
   check['new'] = aggregate_of(new_values, aggregate)
   check['ref'] = aggregate_of(ref_values, aggregate) if ref_values else None
   if check['new'] is None:
-    return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, counted, 'new', all_tests)}
+    return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, counted, 'new')}
   if aggregate in ('min', 'max'):
-    check['new_run'] = run_with_value(counted, rule.metric, check['new'], all_tests)
+    check['new_run'] = run_with_value(counted, rule.metric, check['new'])
   if aggregate == 'sum':
     add_note(check, runs_counts_differ(rule, data, (data.get('metrics') or {}).get(rule.metric) or {}, new_values, ref_values))
-  over = runs_over_limit(rule, counted, all_tests)
+  over = runs_over_limit(rule, counted)
   if within_limit(rule, check['new']):
     # a trap: the median, the default, says nothing of the runs over the limit. Those who choose a mean or a percentile
     # accept some.
@@ -766,19 +750,15 @@ def nothing_to_compare(rule: Rule, check: dict[str, Any], tests: list[dict[str, 
   No run has a value and a reference run with one. A metric that's new has nothing to regress from: skipped. When the
   reference has it, e.g. on inputs that were renamed, we can't tell if it regressed.
   """
-  metric = rule.metric
+  metric, not_run = rule.metric, tests_not_run(rule, data)
   def reference_has(test: dict[str, Any]) -> bool:
-    if test.get('reference_is_failed') and not (rule.kind in PER_TEST_KINDS or counts_failed_runs(data)):
-      return False
-    return metric in (test.get('lost_metrics') or {}) or ((test.get('metrics') or {}).get(metric) or {}).get('ref') is not None
+    return metric in (test.get('lost_metrics') or {}) or value_of(test, metric, 'ref') is not None
   # values of failed reference runs, that don't count
-  only_failed = any(((t.get('metrics') or {}).get(metric) or {}).get('ref') is not None for t in tests)
-  not_run = [t for t in data.get('reference_only') or [] if rule.checks_run(t) and metric in (t.get('metrics') or {})]
-  runs = (data.get('reference') or {}).get('runs') or {}
-  if any(reference_has(t) for t in tests) or not_run:
+  only_failed = False
+  if not_run or any(reference_has(t) and (rule.kind in PER_TEST_KINDS or reference_counts(t, data)) for t in tests):
     has_values = True
-  elif only_failed:
-    has_values = False
+  elif any(value_of(t, metric, 'ref') is not None for t in tests):
+    has_values, only_failed = False, True
   elif check.get('moved_tests'):
     # new tests took the place of those that left the rule's scope
     has_values = True
@@ -790,30 +770,42 @@ def nothing_to_compare(rule: Rule, check: dict[str, Any], tests: list[dict[str, 
   else:
     # An older server: it only says what the reference has on the inputs of the new runs. When some are matched with a run of
     # the reference, that one has no value. When none is, they may be the reference's tests with other names.
-    returned = [t for t in tests if (t.get('metrics') or {}).get(metric)]
-    has_values = bool(runs.get('valid') or runs.get('total')) and not any(t.get('reference_id') for t in returned)
+    matched = any(t.get('reference_id') for t in tests if value_of(t, metric) is not None)
+    has_values = run_total(data, 'reference') > 0 and not matched
   if has_values and rule.missing_values == 'ignore' and not not_run:
     return {**check, 'status': 'unknown', 'message': f"no run returns {metric} where the reference does"}
   if has_values:
     # for all the runs, the report lists the tests that didn't run
-    names = [name_of_test(t, [*tests, *not_run]) for t in not_run[:3]] if rule.only_some_runs else []
-    didnt_run = f" {runs_text(rule)}. Its tests there didn't run: {names_text(names, len(not_run))}" if names else ''
+    names = with_names(not_run, [*tests, *not_run]) if rule.only_some_runs else []
+    didnt_run = f" {runs_text(rule)}. Its tests there didn't run: {names_text(names)}" if names else ''
     return {**check, 'status': 'unknown', 'message': f"no test in common with the reference{didnt_run}"}
   why = f"the reference's runs that return {metric} failed" if only_failed else \
     f"the reference has no values of {metric}{f' in the runs {runs_text(rule)}' if rule.only_some_runs else ''}"
   return {**check, 'status': 'skip', 'message': why}
 
 
+@dataclass
+class Moved:
+  """How much a metric changed from the reference's value, in a run or over all of them"""
+  new: float
+  ref: float
+  # What the limit is about: how much worse, negative when it's better. When it's how much it moved, whichever way, always
+  # positive. A fraction, infinite when the reference is 0, or in the metric's unit
+  by: float
+  # ...as checks say it
+  said: dict[str, Any]
+
+
 def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]], tests: list[dict[str, Any]], data: dict[str, Any],
                   local_metrics: dict[str, Any], from_project: bool) -> dict[str, Any]:
   """
-  Limits on changes, over the pairs of runs that both have the metric (pairs_of).
+  Limits on changes, over the pairs of runs that both have the metric: tests that a commit adds or removes don't move them. A
+  reference run matched with several runs counts as often, like in the Summary.
   When nothing says which way is better for a metric, or its unit isn't the limit's, a rule that names it is an error. A pattern
   matches metrics that nobody thought of: then only this metric's check says that it can't tell, unless it moved less than the limit.
   `counted`: the runs in the rule's scope whose values count, among `tests`
   """
   info = (data.get('metrics') or {}).get(rule.metric) or {}
-  all_tests = data.get('tests') or []
   both_ways = rule.kind in CHANGE_KINDS
   # the project's rules keep the reference's direction: a commit could say that worse is better
   is_smaller_better = reference_direction(info) if from_project and not both_ways else None
@@ -821,19 +813,17 @@ def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any
     is_smaller_better = smaller_is_better(rule.metric, local_metrics, info)
   # how much it moved, whichever way
   either_way = is_smaller_better is None
-  declare = f"qaboard.Metric(value, smaller_is_better=...) where your code computes it, or `smaller_is_better` in your metrics file"
   if either_way and not both_ways and not rule.pattern:
     raise GateConfigError(
-      f"gate: declare whether smaller values of {rule.metric} are better, so that the gate knows what a regression is: "
-      f"{declare}. If it shouldn't move either way, use {'per_test_max_change' if rule.kind in PER_TEST_KINDS else 'max_change'}"
+      f"gate: declare whether smaller values of {rule.metric} are better, so that the gate knows what a regression is: {DECLARE}. "
+      f"If it shouldn't move either way, use {'per_test_max_change' if rule.kind in PER_TEST_KINDS else 'max_change'}"
     )
   if is_smaller_better is not None:
     check['smaller_is_better'] = is_smaller_better
     # without a direction, this rule was an error: the report says that it relies on a guess
     if reference_direction(info) is None and is_guessed(rule.metric, local_metrics, info):
       check['direction_guessed'] = True
-  absolute = is_absolute(rule)
-  limit, tolerance, no_limit = rule.limit, EPSILON, ''
+  absolute, limit, no_limit = rule.unit != '%', rule.limit, ''
   if absolute:
     try:
       limit = absolute_limit(rule, info, from_project)
@@ -842,16 +832,11 @@ def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any
       if not rule.pattern:
         raise
       no_limit = str(e).removeprefix('gate: ')
-  if absolute or either_way:
-    # they can be tiny
-    tolerance = EPSILON * limit
 
-  pairs = pairs_of(counted, rule.metric)
+  pairs = [t for t in counted if value_of(t, rule.metric) is not None and value_of(t, rule.metric, 'ref') is not None]
   if not pairs:
-    if check.get('lost_values'):
-      # the values are gone wherever the reference has some: check_rule says it, and fails
-      return check
-    return nothing_to_compare(rule, check, tests, data)
+    # the values are gone wherever the reference has some: check_rule says it, and fails
+    return check if check.get('lost_values') else nothing_to_compare(rule, check, tests, data)
   if no_limit:
     return {**check, 'status': 'unknown', 'message': no_limit}
   if either_way and not both_ways:
@@ -860,80 +845,81 @@ def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any
   if others := compared_with_others(pairs):
     check['compared_with_others'] = others
 
-  # each test: how much worse it is, or with limits both ways how much it moved
-  def moved_by(new: float, ref: float) -> tuple[float | None, dict[str, Any]]:
+  def moved(new: float, ref: float) -> Moved:
     # not the server's delta_relative: older ones divide by |ref| + 0.00001, and hide what happens to tiny metrics
     change, delta = relative_change(new, ref), new - ref
-    if is_smaller_better is None:
-      return size_of_change(change, delta, absolute), {'change': change, **({'delta': delta} if absolute else {})}
-    regression = regression_of(change, delta, is_smaller_better, absolute)
-    return regression, {'change': change, 'regression': regression}
-  regressions = []
-  for test in pairs:
-    cell = test['metrics'][rule.metric]
-    moved, how_much = moved_by(cell['new'], cell['ref'])
-    if moved is not None:
-      regressions.append((moved, how_much, test, cell))
-  regressions.sort(key=lambda r: r[0], reverse=True)
+    size = delta if absolute else change if change is not None else math.copysign(math.inf, delta)
+    if either_way:
+      return Moved(new, ref, abs(size), {'change': change, **({'delta': delta} if absolute else {})})
+    worse = size if is_smaller_better else -size
+    return Moved(new, ref, worse, {'change': change, 'regression': worse})
+  # limits in the metric's unit, and on results that shouldn't move, can be tiny
+  tolerance = EPSILON * limit if absolute or either_way else EPSILON
+  def is_over(change: Moved) -> bool:
+    return change.by > limit + tolerance
 
-  def listed(some: list[Any]) -> list[dict[str, Any]]:
-    return [{'test': name_of_test(t, all_tests), 'id': t.get('id'), 'public_id': t.get('public_id'), **{k: v for k, v in how.items() if either_way or k != 'change'}, 'new': cell['new'], 'ref': cell['ref']}
-            for _, how, t, cell in some]
+  # each test, those that got the worst first
+  changes = [(moved(test['metrics'][rule.metric]['new'], test['metrics'][rule.metric]['ref']), test) for test in pairs]
+  changes.sort(key=lambda each: each[0].by, reverse=True)
+  def listed(some: list[tuple[Moved, dict[str, Any]]]) -> list[dict[str, Any]]:
+    return [{**named([test])[0], **{k: v for k, v in change.said.items() if either_way or k != 'change'}, 'new': change.new, 'ref': change.ref}
+            for change, test in some]
 
   if rule.kind not in PER_TEST_KINDS:
     aggregate = rule.aggregate or 'median'
-    new_values = [test['metrics'][rule.metric]['new'] for test in pairs]
-    ref_values = [test['metrics'][rule.metric]['ref'] for test in pairs]
-    check['new'], check['ref'] = aggregate_of(new_values, aggregate), aggregate_of(ref_values, aggregate)
-    if check['new'] is None:
-      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, pairs, 'new', all_tests)}
-    if check['ref'] is None:
+    check['new'] = new = aggregate_of([test['metrics'][rule.metric]['new'] for test in pairs], aggregate)
+    check['ref'] = ref = aggregate_of([test['metrics'][rule.metric]['ref'] for test in pairs], aggregate)
+    if new is None:
+      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, pairs, 'new')}
+    if ref is None:
       # skipped, not failed: the commit that removes the zeros must be able to pass
-      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, pairs, 'ref', all_tests)}
+      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, pairs, 'ref')}
     if aggregate in ('min', 'max'):
-      check['new_run'] = run_with_value(pairs, rule.metric, check['new'], all_tests)
-    moved, how_much = moved_by(check['new'], check['ref'])
+      check['new_run'] = run_with_value(pairs, rule.metric, new)
+    total = moved(new, ref)
     # said in the table, and that's all: a commit could raise its tolerance, only the limit decides
-    check.update(how_much, within_tolerance=within_tolerance(check['new'], check['ref'], info))
-    ok = moved is not None and moved <= limit + tolerance
-    if not ok:
+    check.update(total.said, within_tolerance=within_tolerance(new, ref, info))
+    if is_over(total):
       # which runs to open first
-      check['worst_tests'] = listed([r for r in regressions if r[0] > 0][:MAX_WORST])
-    return known_direction({**check, 'status': 'pass' if ok else 'fail'}, declare)
+      check['worst_tests'] = listed([each for each in changes if each[0].by > 0][:MAX_WORST])
+    return known_direction({**check, 'status': 'fail' if is_over(total) else 'pass'})
 
-  _, how_much, worst, cell = regressions[0]
-  over = [r for r in regressions if r[0] > limit + tolerance]
+  worst, worst_test = changes[0]
+  over = [(change, test) for change, test in changes if is_over(change)]
   check.update(
-    how_much, new=cell['new'], ref=cell['ref'],
-    within_tolerance=within_tolerance(cell['new'], cell['ref'], info),
+    worst.said, new=worst.new, ref=worst.ref, within_tolerance=within_tolerance(worst.new, worst.ref, info),
     over_limit=len(over), over_limit_tests=listed(over[:MAX_LISTED]),
   )
   # when it passes and all the tests changed as much, e.g. not at all, none is the worst
-  if over or len(regressions) == 1 or regressions[0][0] != regressions[-1][0]:
-    check['worst'] = {'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)}
-  if from_zero := [r for r in over if math.isinf(r[0])]:
+  if over or len(changes) == 1 or worst.by != changes[-1][0].by:
+    check['worst'] = run_named(worst_test)
+  over_changes = [change for change, _ in over]
+  if from_zero := [change for change in over_changes if math.isinf(change.by)]:
     # no percentage says how much they moved: what a person who accepts it must know (limit_needed, gate_accept.py)
-    check['from_zero'] = {'delta': max(abs(cell['new'] - cell['ref']) for _, _, _, cell in from_zero),
-                          'others': next((moved for moved, *_ in over if not math.isinf(moved)), None)}
+    check['from_zero'] = {'delta': max(abs(change.new - change.ref) for change in from_zero),
+                          'others': next((change.by for change in over_changes if not math.isinf(change.by)), None)}
   if both_ways:
     # for the same reason: who accepts lower values doesn't accept higher ones
-    check['over_limit_ways'] = {way: over_limit_way(some, absolute) for way, sign in (('lower', -1), ('higher', 1)) if (some := [r for r in over if (r[3]['new'] - r[3]['ref']) * sign > 0])}
-  return known_direction(with_allowed_tests(rule, check), declare)
+    lower, higher = [c for c in over_changes if c.new < c.ref], [c for c in over_changes if c.new > c.ref]
+    check['over_limit_ways'] = {way: over_limit_way(some, absolute) for way, some in (('lower', lower), ('higher', higher)) if some}
+  return known_direction(with_allowed_tests(rule, check))
 
 
-def over_limit_way(over: list[Any], absolute: bool) -> dict[str, Any]:
+def over_limit_way(over: list[Moved], absolute: bool) -> dict[str, Any]:
   """The tests over a limit both ways that moved one way: how many, how much the worst did, and those that moved from 0"""
-  finite = [moved for moved, *_ in over if not math.isinf(moved)]
-  from_zero = [abs(cell['new'] - cell['ref']) for moved, _, _, cell in over if math.isinf(moved)]
-  return {'count': len(over), **({'delta' if absolute else 'change': max(finite)} if finite else {}), **({'from_zero': max(from_zero)} if from_zero else {})}
+  finite = [change.by for change in over if not math.isinf(change.by)]
+  from_zero = [abs(change.new - change.ref) for change in over if math.isinf(change.by)]
+  return {'count': len(over), **({'delta' if absolute else 'change': max(finite)} if finite else {}),
+          **({'from_zero': max(from_zero)} if from_zero else {})}
 
 
-def known_direction(check: dict[str, Any], declare: str) -> dict[str, Any]:
+def known_direction(check: dict[str, Any]) -> dict[str, Any]:
   """Without a direction, a metric that moved more than the limit may have regressed or improved"""
-  if not check.get('direction_unknown') or check.get('message'):
+  if not check.get('direction_unknown'):
     return check
   if check['status'] == 'fail':
-    return {**check, 'status': 'unknown', 'message': f"it moved more than the limit, and nothing says whether smaller values of {check['metric']} are better: declare it, {declare}"}
+    why = f"it moved more than the limit, and nothing says whether smaller values of {check['metric']} are better: declare it, {DECLARE}"
+    return {**check, 'status': 'unknown', 'message': why}
   add_note(check, "nothing says which way is better: it moved less than the limit")
   return check
 
@@ -959,15 +945,14 @@ def missing_tests_summary(data: dict[str, Any]) -> dict[str, Any] | None:
   tests = data.get('reference_only')
   if tests is None or data.get('status') != 'complete':
     return None
-  return {'count': len(tests), 'tests': named(tests, [*tests, *(data.get('tests') or [])])}
+  return counted_list(with_names(tests, [*tests, *(data.get('tests') or [])]))
 
 
 def new_tests_summary(data: dict[str, Any]) -> dict[str, Any] | None:
   """The runs that aren't the reference's tests (with_new_tests), nor matched with one: limits on changes don't see them. None when we can't tell"""
   if data.get('status') != 'complete':
     return None
-  tests = [t for t in with_new_tests(data).get('tests') or [] if not t.get('reference_id') or 'new_test' in t]
-  return {'count': len(tests), 'tests': named(tests, data.get('tests') or [])}
+  return counted_list([t for t in as_checked(data)['tests'] if not t.get('reference_id') or 'new_test' in t])
 
 
 def check_missing_tests(limit: int, data: dict[str, Any]) -> dict[str, Any]:
@@ -999,14 +984,14 @@ def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, A
                            'ref': ((data.get('reference') or {}).get('runs') or {}).get('missed'), 'message': ''}
   if missed is None:
     return {**check, 'status': 'unknown', 'message': "QA-Board's server doesn't say which runs miss their targets: upgrade it to check max_missed_runs"}
-  tests = data.get('tests') or []
-  valid = [t for t in tests if not t.get('is_failed')]
+  valid = [t for t in data['tests'] if not t.get('is_failed')]
   not_returned = lambda t: [metric for metric in t.get('targets_not_returned') or [] if not is_new_test(t, metric)]
   if gone := [t for t in valid if not_returned(t)]:
     # they can't miss it: a result that got too bad to be measured, or that a commit hides
-    metrics = list(dict.fromkeys(metric for t in gone for metric in not_returned(t)))
-    add_note(check, f"{len(gone)} run{'s' if len(gone) > 1 else ''} can't miss the target of {names_text(metrics)}: {'their' if len(gone) > 1 else 'its'} reference run{'s return' if len(gone) > 1 else ' returns'} "
-                    f"it, {'they don' if len(gone) > 1 else 'it doesn'}'t ({names_text([name_of_test(t, tests) for t in gone[:3]], len(gone))})")
+    metrics = names_text(list(dict.fromkeys(metric for t in gone for metric in not_returned(t))))
+    cant_miss = runs_that(len(gone), f"can't miss the target of {metrics}: its reference run returns it, it doesn't",
+                          f"can't miss the target of {metrics}: their reference runs return it, they don't")
+    add_note(check, f"{cant_miss} ({names_text(gone)})")
   if from_project:
     # `missed` counts the runs with misses of their own
     by_reference = sum(1 for t in valid if not t.get('missed') and missed_by_reference_only(t))
@@ -1020,7 +1005,7 @@ def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, A
     own, theirs = test.get('missed') or [], missed_by_reference_only(test) if from_project else []
     if own or theirs:
       reasons = [*([describe(own, definitions)] if own else []), *([f"by the reference's targets: {describe(theirs, definitions)}"] if theirs else [])]
-      missed_tests.append({**named([test], tests)[0], 'missed': own, 'reason': ', '.join(reasons), **({'missed_by_reference': theirs} if theirs else {})})
+      missed_tests.append({**named([test])[0], 'missed': own, 'reason': ', '.join(reasons), **({'missed_by_reference': theirs} if theirs else {})})
   return {**check, 'status': 'fail', 'missed_tests': missed_tests[:MAX_LISTED]}
 
 
@@ -1030,10 +1015,10 @@ def check_bit_accuracy(data: dict[str, Any], required: bool | str, source: str |
   noted: with `strict`, those that the reference's run has and ours doesn't do. New files never do: `qa check-bit-accuracy --strict`,
   that people run on their own changes, is stricter.
   """
-  strict, counts, tests = required == 'strict', data.get('bit_accuracy') or {}, data.get('tests') or []
+  strict, counts, tests = required == 'strict', data.get('bit_accuracy') or {}, data['tests']
   if new_tests := [t for t in tests if 'new_test' in t]:
     # the server compared their files with another test's
-    tests = [t for t in tests if 'new_test' not in t]
+    tests = with_names([t for t in tests if 'new_test' not in t])
     of_new_tests = {'checked': lambda t: t.get('bit_accurate') is not None, 'mismatched': lambda t: t.get('bit_accurate') is False, 'unavailable': lambda t: t.get('bit_accurate') is None,
                     'missing_files': lambda t: t.get('bit_accuracy_missing'), 'added_files': lambda t: t.get('bit_accuracy_added')}
     counts = {key: value - sum(1 for t in new_tests if of_new_tests[key](t)) if key in of_new_tests else value for key, value in counts.items()}
@@ -1048,7 +1033,7 @@ def check_bit_accuracy(data: dict[str, Any], required: bool | str, source: str |
     def files(test: dict[str, Any]) -> list[str]:
       changed, gone = test.get('bit_accuracy_mismatch') or [], [f"{name} (missing)" for name in test.get('bit_accuracy_missing') or []]
       return [*changed, *gone] if strict or not changed else changed
-    check.update(status='fail', differing=len(differ), differing_tests=named(differ, tests, files=files))
+    check.update(status='fail', differing=len(differ), differing_tests=named(differ, files=files))
   elif counts.get('mismatched'):
     # a server that doesn't say which
     check['status'] = 'fail'
@@ -1062,31 +1047,52 @@ def check_bit_accuracy(data: dict[str, Any], required: bool | str, source: str |
   else:
     check['status'] = 'pass'
 
-  def runs_text(only: list[dict[str, Any]], key: str) -> str:
+  def examples(only: list[dict[str, Any]], key: str) -> str:
     # the server gives 20 files at most, and one is enough to know what it's about
-    names = [f"{name_of_test(t, tests)}: {t[key][0]}{f' and {len(t[key]) - 1} more' if len(t[key]) > 1 else ''}" for t in only[:MAX_WORST]]
+    names = [f"{t['name']}: {names_text(t[key], shown=1)}" for t in only[:MAX_WORST]]
     return f"{', '.join(names)}{f', and {len(only) - MAX_WORST} more runs' if len(only) > MAX_WORST else ''}"
-  runs = lambda only, one, several: f"1 run {one}" if len(only) == 1 else f"{len(only)} runs {several}"
   if not strict and (unseen := [t for t in missing if t not in differ]):
-    add_note(check, f"{runs(unseen, 'does', 'do')}n't write files that {'its' if len(unseen) == 1 else 'their'} reference run has ({runs_text(unseen, 'bit_accuracy_missing')}). "
-                    "`require_bit_accuracy: strict` fails for them")
+    lacks = runs_that(len(unseen), "doesn't write files that its reference run has", "don't write files that their reference run has")
+    add_note(check, f"{lacks} ({examples(unseen, 'bit_accuracy_missing')}). `require_bit_accuracy: strict` fails for them")
   if added := [t for t in tests if t.get('bit_accuracy_added')]:
-    add_note(check, f"{runs(added, 'writes', 'write')} files that {'its' if len(added) == 1 else 'their'} reference run doesn't have ({runs_text(added, 'bit_accuracy_added')})")
+    adds = runs_that(len(added), "writes files that its reference run doesn't have", "write files that their reference run doesn't have")
+    add_note(check, f"{adds} ({examples(added, 'bit_accuracy_added')})")
   return check
 
 
+def check_failed_runs(limit: int, data: dict[str, Any], source: str | None = None) -> dict[str, Any]:
+  failed = ((data.get('commit') or {}).get('runs') or {}).get('failed', 0)
+  check = with_source({
+    'kind': 'max_failed_runs', 'metric': None, 'limit': limit, 'new': failed,
+    'ref': ((data.get('reference') or {}).get('runs') or {}).get('failed'),
+    'status': 'pass' if failed <= limit else 'fail', 'message': '',
+  }, source)
+  return check if failed <= limit else {**check, 'failed_tests': named([t for t in data['tests'] if t.get('is_failed')])}
+
+
+def check_looser_rules(changes: list[dict[str, Any]], data: dict[str, Any]) -> dict[str, Any]:
+  """When the project doesn't let a commit loosen its own rules: its owners change the reference's"""
+  looser = [change['text'] for change in changes if change['looser']]
+  check: dict[str, Any] = {'kind': 'rules', 'metric': None, 'limit': None, 'looser': looser, 'source': 'project', 'message': ''}
+  if not looser and reference_config((data.get('reference') or {}).get('gate')) is None:
+    return {**check, 'status': 'unknown', 'message': "QA-Board doesn't have the reference's qaboard.yaml to compare the rules with"}
+  return {**check, 'status': 'fail' if looser else 'pass'}
+
+
+def with_source(check: dict[str, Any], source: str | None) -> dict[str, Any]:
+  """`source`: 'project' for what the project's owners set"""
+  return {**check, 'source': source} if source else check
+
+
 def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[str, Any], changes: list[dict[str, Any]] | None = None,
-                   label: str | None = None, definition_changes: list[dict[str, Any]] | None = None,
-                   references: Mapping[str, Comparison] | None = None) -> dict[str, Any]:
+                   label: str | None = None, references: Mapping[str, Comparison] | None = None) -> dict[str, Any]:
   """
   The checks of one label's results, and their verdict: pass, fail or undecidable.
-  `changes`: how our rules differ from the reference's (rules_changes), None when we can't tell.
-  `definition_changes`: the metrics whose direction or target isn't the reference's (direction_changes, target_changes),
-  known even when `changes` isn't.
+  `changes`: how the gate differs from the reference's (gate_changes).
   `label`: the label as the gate was asked to check it. Rules for other labels are left out.
   `references`: the comparisons with the references that some rules have of their own, by name.
   """
-  data = with_new_tests(without_diverged_values(data))
+  data = as_checked(data)
   names = names_of_label(label, (data.get('commit') or {}).get('batch'))
   def checks_of(rules: list[Rule], from_project: bool = False) -> list[dict[str, Any]]:
     checks = []
@@ -1095,12 +1101,12 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
         continue
       compared = data
       if rule.reference is not None and rule.reference != gate.reference:
-        comparison = (references or {}).get(rule.reference)
-        problem = reference_problem(rule.reference, comparison)
-        if problem or comparison is None or comparison[0] is None:
+        own_data, error = (references or {}).get(rule.reference) or (None, 'it was not asked')
+        problem = reference_problem(rule.reference, own_data, error)
+        if own_data is None or problem:
           checks.append({**new_check(rule, data), 'status': 'unknown', 'message': problem})
           continue
-        compared = with_new_tests(without_diverged_values(comparison[0]))
+        compared = as_checked(own_data)
         if from_project:
           compared = with_known_definitions(compared, data)
       checks += check_rules(rule, compared, local_metrics, from_project)
@@ -1108,42 +1114,27 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
   checks = checks_of(gate.rules)
   # the project's rules, set by its owners in the web app: checked like ours, whatever ours say
   if gate.project:
-    checks += [{**check, 'source': 'project'} for check in checks_of(gate.project.rules, from_project=True)]
-  expected, only_project = gate.expected_batches(names)
+    checks += [with_source(check, 'project') for check in checks_of(gate.project.rules, from_project=True)]
+  expected, source = gate.expected_batches(names)
   if expected:
-    checks.append({**check_expected_batches(expected, data.get('tests') or []), **({'source': 'project'} if only_project else {})})
-  runs = (data.get('commit') or {}).get('runs') or {}
-  max_failed_runs, max_failed_runs_source = gate.failed_runs_limit
-  if max_failed_runs is not None:
-    failed = runs.get('failed', 0)
-    checks.append({
-      'kind': 'max_failed_runs', 'metric': None, 'limit': max_failed_runs, 'new': failed,
-      'ref': ((data.get('reference') or {}).get('runs') or {}).get('failed'),
-      'status': 'pass' if failed <= max_failed_runs else 'fail', 'message': '',
-      **({'source': max_failed_runs_source} if max_failed_runs_source else {}),
-      **({'failed_tests': named([t for t in data.get('tests') or [] if t.get('is_failed')], data.get('tests') or [])} if failed > max_failed_runs else {}),
-    })
-  max_missing_tests, max_missing_tests_source = gate.missing_tests_limit
-  if max_missing_tests is not None:
-    checks.append({**check_missing_tests(max_missing_tests, data), **({'source': max_missing_tests_source} if max_missing_tests_source else {})})
-  max_missed_runs, max_missed_runs_source = gate.missed_runs_limit
+    checks.append(with_source(check_expected_batches(expected, data['tests']), source))
+  limit, source = gate.limit('max_failed_runs')
+  if limit is not None:
+    checks.append(check_failed_runs(limit, data, source))
+  limit, source = gate.limit('max_missing_tests')
+  if limit is not None:
+    checks.append(with_source(check_missing_tests(limit, data), source))
+  limit, source = gate.limit('max_missed_runs')
   definitions = {**local_metrics, **(data.get('metrics') or {})}
-  if max_missed_runs is not None and not max_missed_runs_source:
-    checks.append(check_missed_runs(max_missed_runs, data, definitions))
+  if limit is not None and not source:
+    checks.append(check_missed_runs(limit, data, definitions))
   if gate.project and gate.project.max_missed_runs is not None:
     check = check_missed_runs(gate.project.max_missed_runs, data, definitions, from_project=True)
     # when ours is stricter, the project's only says more if it counts more runs
-    if max_missed_runs_source or check.get('by_reference'):
-      checks.append({**check, 'source': 'project'})
+    if source or check.get('by_reference'):
+      checks.append(with_source(check, 'project'))
   if gate.on_looser_rules == 'fail':
-    # the project doesn't let a commit loosen its own rules: its owners change the reference's
-    looser = [change['text'] for change in [*(changes or []), *(definition_changes or [])] if change.get('looser')]
-    check: dict[str, Any] = {'kind': 'rules', 'metric': None, 'limit': None, 'looser': looser, 'source': 'project', 'message': ''}
-    if changes is None and not looser:
-      check.update(status='unknown', message="QA-Board doesn't have the reference's qaboard.yaml to compare the rules with")
-    else:
-      check['status'] = 'fail' if looser else 'pass'
-    checks.append(check)
+    checks.append(check_looser_rules(changes or [], data))
   if gate.needs_bit_accuracy:
     checks.append(check_bit_accuracy(data, *gate.bit_accuracy))
 
@@ -1175,68 +1166,80 @@ def reruns_summary(data: dict[str, Any]) -> dict[str, Any] | None:
   counts = (data.get('commit') or {}).get('reruns') or {}
   if not counts.get('runs'):
     return None
-  tests = data.get('tests') or []
-  done_again = [t for t in tests if t.get('attempts')]
+  done_again = [t for t in with_names(data.get('tests') or []) if t.get('attempts')]
   # those that ended well after an attempt that didn't come first
   done_again.sort(key=lambda t: (bool(t.get('is_failed')), 'failed' not in t['attempts'].get('previous', []), 'unfinished' not in t['attempts'].get('previous', [])))
   return {
     'runs': counts['runs'],
     'after_failure': counts.get('after_failure', 0),
     'after_unfinished': counts.get('after_unfinished', 0),
-    'tests': [{'test': name_of_test(t, tests), 'is_failed': bool(t.get('is_failed')), **t['attempts']} for t in done_again[:MAX_LISTED]],
+    'tests': [{'test': t['name'], 'is_failed': bool(t.get('is_failed')), **t['attempts']} for t in done_again[:MAX_LISTED]],
   }
 
 
-def same_limit(old: Rule, new: Rule) -> bool:
-  # Limits can be tiny, like 1e-11
-  return math.isclose(old.limit, new.limit, rel_tol=EPSILON) and old.unit == new.unit
+def changed(what: str, before: Any, now: Any, looser: bool, show: Callable[[Any], Any] = str) -> list[dict[str, Any]]:
+  """`what: before → now`, and whether it's looser. [] when nothing changed"""
+  return [{'text': f"{what}: {show(before)} → {show(now)}", 'looser': looser}] if before != now else []
 
 
-def limit_looser(old: Rule, new: Rule) -> bool:
-  # from 5% to 1 dB: we can't tell, reviewers should look
-  if old.unit != new.unit:
-    return True
-  # a floor is looser when it goes down, the other limits when they go up
-  return not same_limit(old, new) and (new.limit < old.limit if new.kind in FLOOR_KINDS else new.limit > old.limit)
+def changed_names(what: str, before: list[str], now: list[str], looser: bool, none: str = 'none') -> list[dict[str, Any]]:
+  """...for lists of names, in any order"""
+  return changed(what, before, now, looser, lambda names: ', '.join(names) or none) if set(before) != set(now) else []
 
 
-def allowed_looser(old: Rule, new: Rule) -> bool:
+def limit_changes(old: Rule, new: Rule) -> list[dict[str, Any]]:
+  """How the limit of a rule that checks the same thing changed, and the options that decide if it's broken"""
+  changes = []
+  # limits can be tiny, like 1e-11
+  if old.unit != new.unit or not math.isclose(old.limit, new.limit, rel_tol=EPSILON):
+    # from 5% to 1 dB: we can't tell, reviewers should look. A floor is looser when it goes down, the other limits when they go up
+    looser = old.unit != new.unit or (new.limit < old.limit if new.kind in FLOOR_KINDS else new.limit > old.limit)
+    changes.append({'text': f"{rule_limit(old)} → {rule_limit(new)}", 'looser': looser})
   before, now = old.allowed_tests or 0, new.allowed_tests or 0
-  if isinstance(before, str) != isinstance(now, str):
-    # 2 tests, then 5% of them: it depends on how many there are. Unless it was, or is, none
-    return new.allowed_count(10**9) > 0
-  return new.allowed_count(10**9) > old.allowed_count(10**9)
+  # 2 tests, then 5% of them: which is more depends on how many there are. It's looser, unless it's none
+  most_before = old.allowed_count(10**9) if isinstance(before, str) == isinstance(now, str) else 0
+  return [*changes, *changed('tests allowed over the limit', before, now, looser=new.allowed_count(10**9) > most_before),
+          *changed('missing values', old.missing_values, new.missing_values, looser=new.missing_values == 'ignore'),
+          *changed('on fail', old.on_fail, new.on_fail, looser=new.on_fail == 'warn')]
 
 
-def settings_changes(old: Rule, new: Rule) -> tuple[list[str], bool]:
-  """How a rule that checks the same thing changed, and whether it's looser"""
-  texts, looser = [], False
-  if not same_limit(old, new):
-    texts.append(f"{rule_limit(old)} → {rule_limit(new)}")
-    looser |= limit_looser(old, new)
-  if (old.allowed_tests or 0) != (new.allowed_tests or 0):
-    texts.append(f"tests allowed over the limit: {old.allowed_tests or 0} → {new.allowed_tests or 0}")
-    looser |= allowed_looser(old, new)
-  if old.missing_values != new.missing_values:
-    texts.append(f"missing values: {old.missing_values} → {new.missing_values}")
-    looser |= new.missing_values == 'ignore'
-  if old.on_fail != new.on_fail:
-    texts.append(f"on fail: {old.on_fail} → {new.on_fail}")
-    looser |= new.on_fail == 'warn'
-  return texts, looser
+def is_looser(changes: list[dict[str, Any]]) -> bool:
+  return any(change['looser'] for change in changes)
+
+
+def rule_changes(old: Rule, new: Rule) -> list[dict[str, Any]]:
+  """How a rule changed, in one line"""
+  changes = limit_changes(old, new)
+  if scope_text(old) != scope_text(new):
+    # checking fewer runs, labels or inputs is looser, checking more isn't
+    scopes = [(getattr(old, scope), getattr(new, scope)) for scope in RULE_SCOPES]
+    looser = any(now is not None and (before is None or not set(before) <= set(now)) for before, now in scopes)
+    changes.insert(0, {'text': f"{scope_text(old)} → {scope_text(new)}", 'looser': looser})
+  changes += changed('compared with', old.reference, new.reference, looser=False, show=lambda name: name or 'the reference of the gate')
+  if not changes:
+    return []
+  label = rule_label(new, with_scope=old.identity == new.identity)
+  return [{'text': f"{label}: {', '.join(change['text'] for change in changes)}", 'looser': is_looser(changes)}]
 
 
 def match_rules(old_rules: list[Rule], new_rules: list[Rule]) -> tuple[list[Rule], list[tuple[Rule, Rule]], list[Rule]]:
   """
   Which rule became which: (removed, [(before, now)], added). A file can have several on the same thing, e.g. one that warns at
   1% and one that fails at 5%: those that didn't change go together first, then those that do the same when they're broken.
+  Which runs a rule checks is part of what it is: the same metric and limit for `qa batch perf` is another rule. But one whose scope
+  or reference changed, and nothing else like it did, reads better as one change.
   """
   removed, added = list(old_rules), list(new_rules)
   pairs: list[tuple[Rule, Rule]] = []
-  same_thing = lambda old, new: old.identity == new.identity
-  for alike in (lambda old, new: same_thing(old, new) and not settings_changes(old, new)[0],
-                lambda old, new: same_thing(old, new) and old.on_fail == new.on_fail,
-                same_thing):
+  def same(old: Rule, new: Rule) -> bool:
+    return old.identity == new.identity
+  def only_rescoped(old: Rule, new: Rule) -> bool:
+    limits = lambda rules: [(rule.metric, rule.kind, rule.aggregate) for rule in rules]
+    [this], [that] = limits([old]), limits([new])
+    return this == that and limits(removed).count(this) == limits(added).count(this) == 1
+  for alike in (lambda old, new: same(old, new) and not limit_changes(old, new),
+                lambda old, new: same(old, new) and old.on_fail == new.on_fail,
+                same, only_rescoped):
     for old in list(removed):
       new = next((new for new in added if alike(old, new)), None)
       if new is not None:
@@ -1249,7 +1252,7 @@ def match_rules(old_rules: list[Rule], new_rules: list[Rule]) -> tuple[list[Rule
 def now_in_a_pattern(old: Rule, new_rules: list[Rule]) -> Rule | None:
   """The rule on a pattern that checks what a removed rule did, as strictly: `psnr` became `psnr_*`"""
   return next((new for new in new_rules if is_pattern(new.metric) and matches(old.metric, [new.metric])
-               and replace(new, metric=old.metric).identity == old.identity and not settings_changes(old, new)[1]), None)
+               and replace(new, metric=old.metric).identity == old.identity and not is_looser(limit_changes(old, new))), None)
 
 
 def branch_name(name: str) -> str:
@@ -1306,100 +1309,77 @@ def reference_change(before: GateConfig, gate: GateConfig, branches: Mapping[str
   return None
 
 
+# What rules_changes calls the limits of `gate:`
+LIMITS_WORDS = {
+  'max_failed_runs': 'failed runs allowed',
+  'max_missing_tests': 'tests of the reference that may not run',
+  'max_missed_runs': 'runs that may miss their targets',
+}
+ACCEPT_WORDS = {'write': 'people who can write', 'others': "people who can write, but not the pull request's author", 'never': 'nobody'}
+
+
+def gate_changes(data: dict[str, Any], gate: GateConfig, local_metrics: dict[str, Any], label: str | None = None) -> list[dict[str, Any]]:
+  """
+  How the gate differs from what it was at the reference: [{'text', 'looser'}], for its rules and what they rely on.
+  Loosening a rule is a legitimate change, and the cheapest way to turn a red gate green: reviewers should see it.
+  """
+  reference = data.get('reference') or {}
+  return [*rules_changes(gate, reference.get('gate'), reference), *direction_changes(data, gate, local_metrics, label),
+          *unit_changes(data, gate, label), *checked_files_changes(data, gate), *target_changes(data, gate)]
+
+
 def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None, branches: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
   """
-  How the gate's rules differ from those of the reference's qaboard.yaml: [{'text', 'looser'}].
-  Loosening a rule is a legitimate change, and the cheapest way to turn a red gate green: reviewers should see it.
-  [] when the server doesn't have the reference's configuration, or can't be read as rules: see reference_rules_known.
+  How the gate's rules differ from those of the reference's qaboard.yaml. [] when we can't tell (reference_config).
   `branches`: the comparison's `reference`, that says which branches are the project's (reference_change).
   """
-  if not reference_rules_known(reference_gate):
+  before = reference_config(reference_gate)
+  if before is None:
     return []
-  assert isinstance(reference_gate, dict)
-  before = parse_config({'gate': {k: v for k, v in reference_gate.items() if k in GATE_KEYS}})
-  # Which runs a rule checks is part of what it is: the same metric and limit for `qa batch perf` is another rule
-  removed, same, added = match_rules(before.rules, gate.rules)
-  # ...but a rule whose scope or reference changed, and nothing else like it did, reads better as one change
-  def unscoped(rule: Rule) -> tuple[str, str, str | None]:
-    return (rule.metric, rule.kind, rule.aggregate)
-  rescoped: list[tuple[Rule, Rule]] = []
-  for old in list(removed):
-    same_old = [r for r in removed if unscoped(r) == unscoped(old)]
-    same_new = [r for r in added if unscoped(r) == unscoped(old)]
-    if len(same_old) == 1 and len(same_new) == 1:
-      rescoped.append((old, same_new[0]))
-      removed.remove(old)
-      added.remove(same_new[0])
-
   changes: list[dict[str, Any]] = []
   # A gate that starts has nothing to loosen
   # (nor does it have a reference to change, but the project's rules did)
   compared_before = bool(reference_gate) or (branches is not None and not gate.yaml_reference)
   if moved := reference_change(before, gate, branches or {}) if compared_before else None:
     # A worse commit is easy to beat: reviewers should look
-    changes.append({'text': f"compared with: {moved[0]} → {moved[1]}", 'looser': True})
+    changes += changed('compared with', *moved, looser=True)
   if reference_gate:
-    old_labels, new_labels = [list(dict.fromkeys(section_label(label) for label in labels)) for labels in (before.yaml_labels, gate.yaml_labels)]
-    if set(old_labels) != set(new_labels):
-      changes.append({'text': f"labels checked: {', '.join(old_labels)} → {', '.join(new_labels)}", 'looser': not set(old_labels) <= set(new_labels)})
+    old_labels, new_labels = [list(dict.fromkeys(map(section_label, config.yaml_labels))) for config in (before, gate)]
+    changes += changed_names('labels checked', old_labels, new_labels, looser=not set(old_labels) <= set(new_labels))
+  removed, pairs, added = match_rules(before.rules, gate.rules)
   for rule in removed:
-    pattern = now_in_a_pattern(rule, added)
-    if pattern is not None:
+    if pattern := now_in_a_pattern(rule, added):
       changes.append({'text': f"{rule_label(rule)}: now checked by the rule on {pattern.metric}", 'looser': False})
     else:
       changes.append({'text': f"{rule_label(rule)}: removed (was {rule_settings(rule)})", 'looser': True})
-  # in the order of our file
-  for old, rule in sorted(same, key=lambda pair: next(i for i, r in enumerate(gate.rules) if r is pair[1])):
-    texts, looser = settings_changes(old, rule)
-    if texts:
-      changes.append({'text': f"{rule_label(rule)}: {', '.join(texts)}", 'looser': looser})
-  for old, rule in rescoped:
-    # checking fewer runs, labels or inputs is looser, checking more isn't
-    def narrower(old_scope: list[str] | None, new_scope: list[str] | None) -> bool:
-      return new_scope is not None and (old_scope is None or not set(old_scope) <= set(new_scope))
-    texts, looser = settings_changes(old, rule)
-    if scope_text(old) != scope_text(rule):
-      texts.insert(0, f"{scope_text(old)} → {scope_text(rule)}")
-    if old.reference != rule.reference:
-      texts.append(f"compared with: {old.reference or 'the reference of the gate'} → {rule.reference or 'the reference of the gate'}")
-    changes.append({'text': f"{rule_label(rule, with_scope=False)}: {', '.join(texts)}",
-                    'looser': looser or any(narrower(getattr(old, scope), getattr(rule, scope)) for scope in RULE_SCOPES)})
-  for rule in added:
-    changes.append({'text': f"{rule_label(rule)}: new ({rule_settings(rule)})", 'looser': False})
+  # in the order of our file, then those that check other runs than before
+  pairs.sort(key=lambda pair: gate.rules.index(pair[1]) if pair[0].identity == pair[1].identity else len(gate.rules))
+  changes += [change for old, rule in pairs for change in rule_changes(old, rule)]
+  changes += [{'text': f"{rule_label(rule)}: new ({rule_settings(rule)})", 'looser': False} for rule in added]
   for label in dict.fromkeys([*before.expect_batches, *gate.expect_batches]):
     old_batches, new_batches = before.expect_batches.get(label, []), gate.expect_batches.get(label, [])
-    if old_batches != new_batches:
-      where = '' if label == '*' else f" (label {label})"
-      show = lambda batches: ', '.join(batches) or 'none'
-      changes.append({'text': f"batches the gate waits for{where}: {show(old_batches)} → {show(new_batches)}",
-                      'looser': not set(old_batches) <= set(new_batches)})
-  for what, old_limit, new_limit in (('failed runs allowed', before.max_failed_runs, gate.max_failed_runs),
-                                     ('tests of the reference that may not run', before.max_missing_tests, gate.max_missing_tests),
-                                     ('runs that may miss their targets', before.max_missed_runs, gate.max_missed_runs)):
-    if old_limit != new_limit:
-      show = lambda value: 'any number' if value is None else str(value)
-      changes.append({'text': f"{what}: {show(old_limit)} → {show(new_limit)}",
-                      'looser': new_limit is None or (old_limit is not None and new_limit > old_limit)})
-  if before.require_bit_accuracy != gate.require_bit_accuracy:
-    show = lambda value: {True: 'yes', False: 'no'}.get(value, str(value))
-    changes.append({'text': f"bit accuracy required: {show(before.require_bit_accuracy)} → {show(gate.require_bit_accuracy)}",
-                    'looser': BIT_ACCURACY.index(gate.require_bit_accuracy) < BIT_ACCURACY.index(before.require_bit_accuracy)})
+    changes += changed(f"batches the gate waits for{'' if label == '*' else f' (label {label})'}", old_batches, new_batches,
+                       looser=not set(old_batches) <= set(new_batches), show=lambda batches: ', '.join(batches) or 'none')
+  for key, what in LIMITS_WORDS.items():
+    old_limit, new_limit = getattr(before, key), getattr(gate, key)
+    changes += changed(what, old_limit, new_limit, looser=new_limit is None or (old_limit is not None and new_limit > old_limit),
+                       show=lambda limit: 'any number' if limit is None else limit)
+  changes += changed('bit accuracy required', before.require_bit_accuracy, gate.require_bit_accuracy,
+                     looser=BIT_ACCURACY.index(gate.require_bit_accuracy) < BIT_ACCURACY.index(before.require_bit_accuracy),
+                     show=lambda required: {True: 'yes', False: 'no'}.get(required, required))
   could, can = before.accept or ACCEPT[0], gate.accept or ACCEPT[0]
-  if could != can:
-    words = {'write': 'people who can write', 'others': "people who can write, but not the pull request's author", 'never': 'nobody'}
-    changes.append({'text': f"who may accept a regression: {words[could]} → {words[can]}", 'looser': ACCEPT.index(can) < ACCEPT.index(could)})
+  changes += changed('who may accept a regression', could, can, looser=ACCEPT.index(can) < ACCEPT.index(could), show=ACCEPT_WORDS.get)
   return changes
 
 
-def reference_rules_known(reference_gate: dict[str, Any] | None) -> bool:
-  """Whether the server gave the gate of the reference's qaboard.yaml, in a form we can read"""
+def reference_config(reference_gate: dict[str, Any] | None) -> GateConfig | None:
+  """The gate of the reference's qaboard.yaml. None when the server doesn't have it, or it can't be read as rules"""
   if not isinstance(reference_gate, dict):
-    return False
+    return None
   try:
-    parse_config({'gate': {k: v for k, v in reference_gate.items() if k in GATE_KEYS}})
+    return parse_config({'gate': {k: v for k, v in reference_gate.items() if k in GATE_KEYS}})
   except GateConfigError:
-    return False
-  return True
+    return None
 
 
 def overall_verdict(verdicts: list[str]) -> str:

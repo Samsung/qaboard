@@ -258,7 +258,8 @@ class TestGateRules(unittest.TestCase):
     self.assertEqual(latency['worst']['test'], 'Scene 7')
     self.assertEqual([t['test'] for t in latency['over_limit_tests']], ['Scene 7', 'charts/edge.png'])
     # the hw-model and linux runs of photos/street.jpg are told apart
-    self.assertEqual(gate_module().name_of_test(fixture_comparison()['tests'][4], fixture_comparison()['tests']), 'photos/street.jpg (hw-model, base)')
+    check, = evaluate([{'metric': 'psnr', 'per_test_max': 0}])['checks']
+    self.assertIn('photos/street.jpg (hw-model, base)', [t['test'] for t in check['over_limit_tests']])
 
   def test_no_worst_test_when_they_are_all_the_same(self):
     from .test_gate_like_with_like import checks_of, check_gate, run
@@ -363,11 +364,10 @@ class TestGateRules(unittest.TestCase):
     self.assertEqual(evaluation['verdict'], 'fail')
 
   def test_reference_of_zero(self):
-    g = gate_module()
-    self.assertEqual(g.regression_of(None, 2.0, True), float('inf'))
-    self.assertEqual(g.regression_of(None, 2.0, False), float('-inf'))
-    self.assertEqual(g.regression_of(None, 0.0, True), 0)
-    self.assertIsNone(g.regression_of(None, None, True))
+    for new, smaller_is_better, regression in ((2, True, float('inf')), (2, False, float('-inf')), (0, True, 0)):
+      comparison = comparison_with('score', [(new, 0)], smaller_is_better)
+      check, = evaluate([{'metric': 'score', 'per_test_max_regression': '1%'}], comparison)['checks']
+      self.assertEqual((check['regression'], check['status']), (regression, 'fail' if regression > 0 else 'pass'))
 
   def test_failed_runs(self):
     # run 104 failed
@@ -1539,13 +1539,13 @@ class TestGateLabels(unittest.TestCase):
       {'metric': 'accuracy', 'kind': 'min', 'limit': 0.9, 'aggregate': 'median', 'label': ['nightly']},
     ])
     self.assertEqual(config.expect_batches, {'*': ['ci', 'perf']})
-    self.assertEqual(config.expected_batches(['nightly']), (['ci', 'perf'], False))
+    self.assertEqual(config.expected_batches(['nightly']), (['ci', 'perf'], None))
     # per label
     config = g.parse_config({'gate': {'expect_batches': {'default': ['ci', 'perf'], 'nightly': 'all'}}})
     self.assertEqual(config.expect_batches, {'default': ['ci', 'perf'], 'nightly': ['all']})
-    self.assertEqual(config.expected_batches(g.names_of_label('ci')), (['ci', 'perf'], False))
-    self.assertEqual(config.expected_batches(['nightly']), (['all'], False))
-    self.assertEqual(config.expected_batches(['tuning']), ([], False))
+    self.assertEqual(config.expected_batches(g.names_of_label('ci')), (['ci', 'perf'], None))
+    self.assertEqual(config.expected_batches(['nightly']), (['all'], None))
+    self.assertEqual(config.expected_batches(['tuning']), ([], None))
     for gate in [
       {'rules': [{'metric': 'psnr', 'min': 1, 'batch': []}]},
       {'rules': [{'metric': 'psnr', 'min': 1, 'label': {'a': 1}}]},
