@@ -7,14 +7,14 @@ html[data-sim-palette] {
 html[data-sim-palette] body { background: var(--sim-desk); }
 
 /* the sidebar */
-html[data-sim-palette] #qa-sider { font-family: var(--sim-font); font-size: 12px; color: var(--sim-text); background: var(--sim-face); border-right: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); scrollbar-color: var(--sim-shade) transparent; }
+html[data-sim-palette] #qa-sider { font-family: var(--sim-font); font-size: var(--sim-size); color: var(--sim-text); background: var(--sim-face); border-right: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); scrollbar-color: var(--sim-shade) transparent; }
 html[data-sim-palette] #qa-sider > :first-child { background: var(--sim-caption-fill); border-bottom: 1px solid var(--sim-shade); }
 html[data-sim-palette] #qa-sider > :nth-child(n + 4) { border-color: var(--sim-shade); box-shadow: inset 0 1px var(--sim-light); }
 html[data-sim-palette] #qa-sider :is(.qa-brand, .project-name, .project-path, .project-path a, .qa-header-actions .bp6-button) { color: var(--sim-text); }
 html[data-sim-palette] #qa-sider :is(.bp6-button .bp6-icon, .qa-sider-item .bp6-icon, .qa-nav-toggle .bp6-icon, .bp6-menu-item-icon) { color: inherit; opacity: 1; }
 html[data-sim-palette] #qa-sider .qa-dark { color: var(--sim-muted); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: 0; box-shadow: inset 1px 1px var(--sim-shade); }
 html[data-sim-palette] #qa-sider kbd { color: var(--sim-text); background: var(--sim-face); border-radius: 0; box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
-html[data-sim-palette] #qa-sider [id^="qa-sider-"] { font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--sim-text); }
+html[data-sim-palette] #qa-sider [id^="qa-sider-"] { font-size: var(--sim-size); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--sim-text); }
 html[data-sim-palette] #qa-sider .qa-sider-item { min-height: 26px; padding-top: 3px; padding-bottom: 3px; color: var(--sim-text); border-radius: 0; }
 html[data-sim-palette] #qa-sider :is(.qa-sider-item, .qa-nav-toggle, a):hover { color: var(--sim-text); background: var(--sim-caption-end); }
 html[data-sim-palette] #qa-sider .qa-sider-item:is(.bp6-active, [aria-current="page"]) { color: var(--sim-select-text); background: var(--sim-select); }
@@ -26,3 +26,23 @@ html[data-sim-palette] #qa-sider :is(.user-display, .user-display *) { color: va
 /* the header of what the page shows */
 html[data-sim-palette] .qa-comparison-header.qa-comparison-header { font-family: var(--sim-font); color: var(--sim-text); background: var(--sim-face); border-bottom: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); }
 html[data-sim-palette] .qa-comparison-header :is(.bp6-button, .bp6-input, .qa-row-context > *, .commit-header-side) { border-radius: 0 !important; }
+
+/* at night, the app's own colors too: the terminal has one */
+html.bp6-dark[data-sim-palette] {
+  --qa-surface: var(--night-black);
+  --qa-surface-alt: var(--night-black);
+  --qa-text: var(--night);
+  --qa-text-secondary: var(--night);
+  --qa-text-muted: var(--sim-muted);
+  --qa-border: var(--night-dim);
+  --qa-border-subtle: var(--night-dim);
+}
+html.bp6-dark[data-sim-palette] #qa-sider > :first-child { border-bottom-color: var(--sim-edge); }
+html.bp6-dark[data-sim-palette] :is(#qa-sider, .qa-comparison-header) { text-shadow: var(--sim-glow); }
+html.bp6-dark[data-sim-palette] .qa-comparison-header { font-size: var(--sim-size); }
+html.bp6-dark[data-sim-palette] .qa-comparison-header :is(.bp6-button, .bp6-icon, .bp6-input, .bp6-input::placeholder, code, .bp6-text-muted) { font-family: inherit; font-size: inherit; color: var(--sim-text); }
+html.bp6-dark[data-sim-palette] .qa-comparison-header .bp6-input { background: var(--sim-field); box-shadow: inset 0 0 0 1px var(--sim-edge); }
+/* the pixel font is small for its size */
+html.bp6-dark[data-sim-palette] #qa-sider :is(.qa-brand, .project-name, .qa-dark, .user-display, .user-display *) { font-size: var(--sim-size); }
+html.bp6-dark[data-sim-palette] #qa-sider :is(.project-path, kbd) { font-size: 15px; }
+html.bp6-dark[data-sim-palette] .qa-comparison-header :is(.commit-header-side, .bp6-tag) { font-size: 15px; }

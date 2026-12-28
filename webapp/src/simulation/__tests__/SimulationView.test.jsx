@@ -12,6 +12,7 @@ import { metric_fields } from '../RunMetrics';
 import { simulation_label, simulation_request, simulations_of } from '../request';
 import { renderWithProviders } from '../../test-utils';
 import { run_ref } from '../../utils';
+import { usePrefsStore } from '../../stores/prefs';
 
 vi.mock('../../viewers/OutputCard', () => ({
   OutputCard: ({ config, output_new, output_ref }) => <div data-testid="image">{config.outputs?.visualizations[0].path} {output_new.id}{output_ref && ` vs ${output_ref.id}`}</div>,
@@ -140,6 +141,9 @@ describe('SimulationView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pink' }));
     expect(document.documentElement).toHaveAttribute('data-sim-palette', 'pink');
     expect(screen.getByRole('button', { name: 'Pink' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Night' }));
+    expect(usePrefsStore.getState().theme).toBe('dark');
+    expect(screen.getByRole('button', { name: 'Night' })).toHaveAttribute('aria-pressed', 'true');
     unmount();
     expect(document.documentElement).not.toHaveAttribute('data-sim-palette');
   });
