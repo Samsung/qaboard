@@ -575,6 +575,8 @@ def describes_params(folder: Path) -> bool:
   """
   Whether the project's entrypoint has a params(context) hook, read without running it: most have none, and need no
   build to say so. Its qaboard.yaml may leave the entrypoint to the repository's, which paths are relative to.
+  True when we can't tell (a file the build makes, a disk that doesn't answer): the server remembers "no hook" for the
+  commit, and `qa batch --params` says what is wrong.
   """
   import yaml
   from .config import find_configs
@@ -585,8 +587,9 @@ def describes_params(folder: Path) -> bool:
       included = yaml.safe_load((root / config['include']).read_text()) if config.get('include') else {}
       entrypoint = next((c['project']['entrypoint'] for c in (config, included) if (c.get('project') or {}).get('entrypoint')), entrypoint)
     return entrypoint is not None and params_contract.has_params_hook((root / entrypoint).read_text(encoding='utf-8', errors='replace'))
-  except (OSError, LookupError, AttributeError, TypeError, ValueError, yaml.YAMLError):
-    return False
+  except (OSError, LookupError, AttributeError, TypeError, ValueError, yaml.YAMLError) as e:
+    logger.info("Can't tell if %s has a params() hook without running it: %s", folder, e)
+    return True
 
 
 def setup_command(folder: Path) -> str | None:
@@ -601,11 +604,12 @@ def setup_command(folder: Path) -> str | None:
   return setup if isinstance(setup, str) and setup.strip() else None
 
 
-def tail(path: Path, size: int = LOG_TAIL) -> str:
+def tail(path: Path, size: int = LOG_TAIL, start: int = 0) -> str:
+  """The end of a file. `start`: what comes before isn't wanted"""
   try:
     with path.open('rb') as f:
       f.seek(0, os.SEEK_END)
-      f.seek(max(0, f.tell() - size))
+      f.seek(max(start, f.tell() - size))
       return f.read().decode('utf-8', 'replace')
   except OSError:
     return ''
@@ -828,6 +832,8 @@ def answer_params(command: list[str], folder: Path, env: dict[str, str], log: Pa
   """Runs `qa batch --params` and reports what it says of the project's parameters, or why it failed"""
   printed = request_folder(request, settings) / 'params.json'
   printed.parent.mkdir(parents=True, exist_ok=True)
+  # the errors of the commit's build are above, in the same log
+  start = log.stat().st_size if log.exists() else 0
   code = run_logged(command, folder, env, log, api, request, stdout=printed, timeout=PARAMS_TIMEOUT)
   if code is None:
     api.report(request, 'stopped')
@@ -835,10 +841,11 @@ def answer_params(command: list[str], folder: Path, env: dict[str, str], log: Pa
   if printed.stat().st_size > params_contract.MAX_ANSWER_BYTES:
     raise Refused(f"params() describes too much: over {params_contract.MAX_ANSWER_BYTES >> 20} MB.")
   try:
-    answer = params_contract.read_description(code, printed.read_text(encoding='utf-8', errors='replace'), tail(log))
+    answer = params_contract.read_description(code, printed.read_text(encoding='utf-8', errors='replace'), tail(log, start=start))
   except ValueError as e:
     raise Refused(str(e)) from None
-  api.report(request, 'done', answer=answer)
+  # (the commit may have been built for it, for minutes)
+  api.report_end(request, 'done', answer=answer)
   return 'done'
 
 

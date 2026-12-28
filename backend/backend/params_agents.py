@@ -20,7 +20,7 @@ from typing import Optional
 
 from qaboard.params_contract import check_description
 
-from . import agents, params_answers
+from . import agents, hybrid_cache, params_answers
 
 logger = logging.getLogger(__name__)
 
@@ -116,11 +116,11 @@ def claim(token, info: dict, now: datetime.datetime) -> Optional[dict]:
     if not _unqueue(id):
       continue
     ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha == question['commit']).first()
+    user = db_session.get(User, question['requested_by_id'])
     problem = agents.requester_may_still(SimpleNamespace(project_id=project_id, requested_by_id=question['requested_by_id']))
-    if problem or ci_commit is None:
+    if problem or ci_commit is None or user is None:
       _fail(question, problem or "QA-Board doesn't know this commit anymore.")
       continue
-    user = db_session.get(User, question['requested_by_id'])
     claim_id = uuid.uuid4().hex
     # a batch's token that only reads: no `ingest` scope, no batch of its own (tokens.batch_allows). Its log is ours, below
     minted, secret = mint(
@@ -145,6 +145,9 @@ def report(token, id: str, body: dict) -> dict:
   done: what `qa batch --params` printed. Commits.
   """
   question = _read(id)
+  if question is None and not hybrid_cache.redis_available():
+    # not "it ended", which would stop the agent: it carries on, and tries its answer again
+    raise agents.ReportError("QA-Board's cache (Redis) doesn't answer: try again.", status=503)
   if question is None or question.get('agent_token_id') != token.id or not body.get('claim_id') or question.get('claim_id') != body['claim_id']:
     # it ended (a silence), or never was this agent's: the same answer
     return {"status": agents.EXPIRED, "stop": True}

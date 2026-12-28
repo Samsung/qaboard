@@ -48,6 +48,9 @@ class FakeApi:
     self.reports.append({"id": request["id"], "status": status, **more})
     return {"status": status, "stop": self.stop}
 
+  def report_end(self, request, status, **more):
+    return self.report(request, status, **more)
+
 
 class AgentTestCase(unittest.TestCase):
   def setUp(self):
@@ -379,6 +382,21 @@ class TestParameters(AgentTestCase):
     status, api = self.ask(commit)
     self.assertEqual((status, self.calls()), ('done', []))
     self.assertIs(api.reports[-1]["answer"]["available"], False)
+
+  def test_an_entrypoint_it_cannot_read_is_not_a_commit_without_the_hook(self):
+    # e.g. the build makes it, or the disk doesn't answer. The server would remember "no hook" for the commit
+    commit = self.commit()
+    with mock.patch.object(agent.params_contract, 'has_params_hook', side_effect=OSError("Stale file handle")):
+      self.assertEqual(self.ask(commit)[1].reports[-1]["answer"], self.answer)
+    missing = self.commit(config="project: {name: acme/app/sub, entrypoint: made.py}\n")
+    self.assertEqual(self.ask(missing)[1].reports[-1]["answer"], self.answer)
+
+  def test_the_errors_of_the_build_are_not_its_own(self):
+    commit = self.commit(config="project: {name: acme/app/sub, entrypoint: main.py}\nagent:\n  setup: 'echo Error: cache miss, building'\n")
+    with mock.patch.dict(os.environ, {"FAKE_QA_EXIT": "1"}):
+      status, api = self.ask(commit)
+    self.assertEqual(status, 'failed')
+    self.assertNotIn("cache miss", api.reports[-1]["message"])
 
   def test_its_branches_and_batches_are_checked_like_a_batchs(self):
     status, api = self.ask(self.fork)

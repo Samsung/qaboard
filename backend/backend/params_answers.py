@@ -2,7 +2,7 @@
 What projects' `params(context)` describe for the tuning form (`qa batch --params`), kept in Redis for every worker.
 
 Asking runs the project's own code, which takes minutes where it builds something first. So an answer is kept under
-everything it depends on (api/tuning_params.py `question_of`): when any of it changes it's another question, and
+everything it depends on (api/tuning_params.py `get_params`): when any of it changes it's another question, and
 nothing has to be invalidated here. Failures are kept too, for a moment: whoever waits for the same answer gets it.
 
 One request at a time computes an answer (`computing`), and agents compute those of their projects (params_agents.py):
@@ -122,12 +122,12 @@ def computing(key: Optional[str]):
   lock = None
   try:
     if key is not None:
-      lock = in_redis(lambda client: client.lock(LOCK.format(key), timeout=COMPUTE_SECONDS + 30, thread_local=False))
+      found = in_redis(lambda client: client.lock(LOCK.format(key), timeout=COMPUTE_SECONDS + 30, thread_local=False))
       # (None: Redis is down, everyone computes)
-      if lock is not None and in_redis(lambda _: lock.acquire(blocking=False), default=None) is False:
-        lock = None
+      if found is not None and in_redis(lambda _: found.acquire(blocking=False), default=None) is False:
         yield False
         return
+      lock = found
     yield True
   finally:
     if lock is not None:

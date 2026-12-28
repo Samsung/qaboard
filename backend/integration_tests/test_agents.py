@@ -637,7 +637,7 @@ DESCRIBED = {"version": 1, "available": True, "warnings": [], "configurations": 
   {"configs": ["base"], "tests": 3, "params": [{"key": "A.gain", "type": "Real", "value": 1.0}]}]}
 
 
-def test_an_agent_describes_parameters(team, client, make_client, fake_redis):
+def test_an_agent_describes_parameters(team, client, make_client, fake_redis, monkeypatch):
   from backend.models import Token
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   # nobody to ask: none runs, or they're older than this
@@ -665,6 +665,11 @@ def test_an_agent_describes_parameters(team, client, make_client, fake_redis):
   assert report_params(client, headers, request, status="running").get_json() == {"status": "running", "stop": False}
   assert report_params(client, headers, {**request, "claim_id": "guess"}, status="done", answer=DESCRIBED).get_json()["stop"] is True
   assert report_params(client, headers, request, status="paused").status_code == 400
+  # Redis stops answering for a moment: the agent isn't told to stop
+  from backend import hybrid_cache
+  with monkeypatch.context() as patch:
+    patch.setattr(hybrid_cache, 'redis_available', lambda: False)
+    assert report_params(client, headers, request, status="done", answer=DESCRIBED).status_code == 503
   assert report_params(client, headers, request, status="done", answer=DESCRIBED).get_json() == {"status": "done", "stop": False}
   answer = ask_params(team['bob'], status=200)
   assert {k: answer[k] for k in DESCRIBED} == DESCRIBED and answer["cached"] is True
