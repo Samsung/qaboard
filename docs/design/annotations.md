@@ -1,5 +1,7 @@
 # Annotations, and crops in collections (milestone 2 of 5)
 
+User stories, and what is still missing: `annotations-user-stories.md`.
+
 Milestone 1 (`inputs-and-collections.md`) shipped the Inputs page, collections, their pages, the `collections:` key in
 batch files and `qaboard.collections.get()`; the SDK then saved collections from code (`create`, `save`). This page is
 the contract for milestone 2: rectangles on inputs, and collections of their regions (crops). What ships, the data
