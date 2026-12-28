@@ -52,8 +52,18 @@ html[data-sim-palette]:not(.bp6-dark) #qa-sider:focus { outline: none !important
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.overlay) { width: calc(var(--qa-sider-width) - var(--sim-gap)); }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider > :first-child { height: auto; min-height: 42px; margin: var(--sim-caption-gap); padding-left: 10px; border: 0; border-radius: var(--sim-round-caption); }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { margin: auto var(--sim-caption-gap) var(--sim-caption-gap); padding: 4px; background: var(--sim-caption-fill); border: 0; border-radius: var(--sim-round-caption); box-shadow: none; }
-/* titles: their letters are pressed in, darker on the side of the shadow and lit on the other */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"] { font-size: 13px; color: #6e6e6b; text-shadow: 1px 1px #ffffff, -0.5px -0.5px #3a3a38; }
+/* titles and names: their letters are pressed in, darker on the side of the shadow and lit on the other */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider :is(.qa-brand, .project-name, .user-display), html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child .qa-nav-button .bp6-fill, html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"] { color: #6e6e6b; text-shadow: 1px 1px #ffffff, -0.5px -0.5px #3a3a38; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-brand, html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child :is(.user-display, .qa-nav-button .bp6-fill) { color: color-mix(in srgb, #1a1a1a 62%, var(--sim-caption)); }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"], html[data-sim-palette]:not(.bp6-dark) #qa-sider .project-name { font-size: 13px; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider .project-name, html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child :is(.user-display, .qa-nav-button .bp6-fill) { font-weight: 700; }
+/* the project's name says enough: its groups are in its title */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider .project-path { display: none; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-brand { white-space: nowrap; }
+/* the search: no key, its hint says it */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark { font-size: var(--sim-size); min-height: 28px; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark kbd { display: none; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) > :nth-child(2) > *, html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark:not(.qa-compact) { width: 100%; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :first-child { padding: 6px 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :nth-child(n + 2) { padding-left: 0; padding-right: 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark.qa-compact { width: 32px; min-width: 0; padding: 0 7px; justify-content: flex-start; }

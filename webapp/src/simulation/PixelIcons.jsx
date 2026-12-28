@@ -307,6 +307,33 @@ export const pixel_icons = {
     '...ddd............ddd...',
     '........................',
   ],
+  // the search: a magnifying glass, on pixels
+  'search': [
+    '........................',
+    '......ddddddd...........',
+    '.....ddddddddd..........',
+    '...ddddooooodddd........',
+    '...ddowwoooooodd........',
+    '..ddowwoooooooodd.......',
+    '.dddwwooommmcccddd......',
+    '.ddoooooommmcccodd......',
+    '.ddoooooommmcccodd......',
+    '.ddooommmsssmmmodd......',
+    '.ddooommmsssmmmodd......',
+    '.ddooommmsssmmmodd......',
+    '.dddoocccmmmcccddd......',
+    '..ddoocccmmmcccdd.......',
+    '...ddocccmmmccddd.......',
+    '...ddddoooooddddcd......',
+    '.....ddddddddddmmcd.....',
+    '......ddddddd..dmmcd....',
+    '................dmmcd...',
+    '.................dmmcd..',
+    '..................dmmcd.',
+    '...................dmmcd',
+    '....................dddd',
+    '........................',
+  ],
   // milestones: a cup
   'star': [
     '........................',
@@ -363,8 +390,50 @@ export const pixel_icons = {
   ],
 };
 
-// The menu's arrows, in bigger pixels: 2px each
-const arrows = {
+// The menu's arrows and the header's buttons, in bigger pixels: 2px each
+const signs = {
+  'clean': [
+    '...d.....',
+    '...d.....',
+    '..ddd....',
+    'ddddddd..',
+    '..ddd....',
+    '...d...d.',
+    '...d..ddd',
+    '.......d.',
+  ],
+  'flash': [
+    '....d....',
+    '.d.....d.',
+    '...ddd...',
+    '..dwwwd..',
+    'd.dwwwd.d',
+    '..dwwwd..',
+    '...ddd...',
+    '.d.....d.',
+    '....d....',
+  ],
+  'desktop': [
+    'ddddddddd',
+    'd.......d',
+    'd.......d',
+    'd.......d',
+    'd.......d',
+    'ddddddddd',
+    '....d....',
+    '..ddddd..',
+  ],
+  'help': [
+    '..ddddd..',
+    '.ddwwwdd.',
+    'ddwdddwdd',
+    'ddddddwdd',
+    'ddddwwddd',
+    'ddddwdddd',
+    'ddddddddd',
+    '.dddwddd.',
+    '..ddddd..',
+  ],
   'caret-right': [
     'd..',
     'dd.',
@@ -406,9 +475,9 @@ const rules = (icon, look) => `${icon} { ${look} }\n${icon} > svg { visibility: 
 const css = colors => [
   // 24px in the room of Blueprint's 16px
   ...Object.entries(pixel_icons).map(([name, rows]) =>
-    rules(`${menu} .qa-sider-item > .bp6-menu-item-icon > .bp6-icon-${name}`, `width: ${size}px; height: ${size}px; margin: -4px; ${image(rows, colors)};`)),
-  ...Object.entries(arrows).map(([name, rows]) =>
-    rules(`${menu} .bp6-icon-${name}`, `${image(rows, colors)}; background-repeat: no-repeat; background-position: center; background-size: ${2 * rows[0].length}px ${2 * rows.length}px;`)),
+    rules(`${menu} :is(.qa-sider-item > .bp6-menu-item-icon, .qa-dark) > .bp6-icon-${name}`, `width: ${size}px; height: ${size}px; margin: -4px; ${image(rows, colors)};`)),
+  ...Object.entries(signs).map(([name, rows]) =>
+    rules(`${menu} .bp6-icon-${name}`, `${image(rows, colors)}; background-repeat: no-repeat; background-position: center; background-size: ${2 * rows[0].length}px ${2 * rows.length}px;${rows[0].length > 8 ? ' width: 18px; height: 18px;' : ''}`)),
 ].join('\n');
 
 export const PixelIcons = ({ palette }) => <style>{css(ink[palette])}</style>;
