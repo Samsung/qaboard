@@ -218,6 +218,11 @@ What each section means: [README.md](README.md).
   only a text. When the recordings only open one at a time, an event that is gone doesn't switch to the reference's: that would open it. Playing
   a recording doesn't move the plots' line. An *.rrd* without `log_time` nor another timeline of times doesn't move, and nothing says why. Videos, Plotly figures, CSV
   files and trajectories don't follow: we don't know that their time is the recording's.
+- **Videos and plots by frame** (`viewers/videos/numbering.js`, `plotly/frames.js`): clips that start at different frames of a recording are
+  compared from the start of their files, not at the same frame of the recording: `first_frame` only changes the numbers. The
+  plots' line is where people clicked, it doesn't follow the video. Logged series don't go to a video's frame: their axis is steps.
+  Nor do clicks on a video's plot saved as HTML. The metadata of an input is shared by all its runs: two tests that cut one
+  input differently say it in their configurations or in what `run()` returns.
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
   200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.
@@ -255,7 +260,8 @@ What each section means: [README.md](README.md).
   encoding"). Browsers then show the file itself, when they can: not a TIFF or a raw.
 - **The video viewer has no target** (`webapp/src/viewers/videos/`): it plays and compares two videos, so `target` on a
   visualization of videos does nothing, and the "vs" menu puts the file picked in the reference's place. It needs a third
-  video in sync and a second difference. A run can't say what its videos open with either (`view.images` is for images), nor
+  video in sync and a second difference. A run can't say what its videos open with either (`view.images` is for images, `view.videos`
+  only numbers the frames), nor
   a visualization their difference's settings (`diff`). [L, feature]
 - **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
   `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same

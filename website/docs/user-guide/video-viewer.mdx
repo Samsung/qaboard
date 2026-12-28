@@ -23,6 +23,8 @@ Here is what to reach for, and when:
 |---|---|
 | Find the frames that changed, and where | [**Differences**](#where-the-videos-differ), then <kbd>n</kbd> |
 | Step through both videos, frame by frame | <kbd>←</kbd> <kbd>→</kbd>, or [slower](#play-and-step) |
+| Go to a frame someone mentions | Its number, or [<kbd>g</kbd>](#play-and-step) |
+| See the frame behind a point of a plot | [Click the point](#from-a-plot) |
 | Spot a small change by eye | [**Single**](#comparison-modes), and flip with <kbd>t</kbd> |
 | Know whether the encoder explains a difference | [**What's in the files**](#video-properties) |
 | Be sure both videos show the same frame | [the badge](#which-frames-you-are-looking-at) at their bottom left |
@@ -87,9 +89,24 @@ New and reference play as one: when one is still downloading, the other waits. P
 - **Go slower** with <kbd>&lt;</kbd>, down to 0.1×: a 30 fps video then shows 3 frames a second.
 - **Jump** by a second with <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd>, or to the first and last frames with <kbd>Home</kbd> and
   <kbd>End</kbd>.
+- **Go to a frame**: click its number, or press <kbd>g</kbd>, type another one and press <kbd>Enter</kbd>.
 
 If the frame rate looks wrong, hover the frame's number to see where it comes from. The project can set it, with `fps` in
 *qaboard.yaml*.
+
+### From a plot to its frame {/* #from-a-plot */}
+When a run has a plot of a value per frame, like the PSNR of each, **click a point**: the run's videos go to that frame, and a line on
+the plot marks it. The page's link keeps it, so you can send someone the worst frame. The line shows the frame you clicked: it
+doesn't follow the video when it plays.
+
+Your clicks do nothing? The plot may not say that its axis is frames: see
+[plots by frame](/docs/viewers#plots-by-frame).
+
+### Frames that don't start at 0 {/* #frame-numbers */}
+A video can be a clip of a longer recording. When the project says where it starts, the viewer counts like the recording:
+*frame 1242 in 1200–1499*. Every number uses it: the badge, the differences, the frames you save and those you type. Hover the
+number to see its position in the file. Not the case in your project? See
+[how to number the frames](/docs/viewers#frame-numbers).
 
 ## Which frames you are looking at {/* #which-frames-you-are-looking-at */}
 Browsers can skip frames while they play, so **pause before you compare**. The badge at the bottom left of the videos then says
@@ -99,7 +116,7 @@ what each one shows:
 |---|---|
 | *✓ Frame 42 · both* | Both videos show their frame 42, as decoded from the files. |
 | *Frame 42?* | An estimate from the frame rate, e.g. when you're signed out. |
-| *new 42 · reference 21* | Different frames, e.g. because the frame rates differ: the videos are compared at the same time. |
+| *new 42 · reference 21* | Different frames, e.g. because the frame rates differ: the videos are compared at the same time. Or the runs [number their frames](#frame-numbers) differently: hover the badge to know. |
 
 **I** marks a keyframe, stored whole. After **Differences**, **P** and **B** mark the frames predicted from others.
 
