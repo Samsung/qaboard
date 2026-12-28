@@ -46,44 +46,31 @@ html[data-sim-palette] #qa-sider :is(.user-display, .user-display *) { color: va
 html[data-sim-palette] .qa-comparison-header.qa-comparison-header { font-family: var(--sim-font); color: var(--sim-text); background: var(--sim-face); border-bottom: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); }
 html[data-sim-palette] .qa-comparison-header :is(.bp6-button, .bp6-input, .qa-row-context > *, .commit-header-side) { border-radius: var(--sim-round) !important; }
 
-/* By day, the header and the parts of the sidebar are round windows on the desk, all at the same distance (--sim-gap)
-   from each other and from the page's edges */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider { top: var(--sim-gap); left: var(--sim-gap); height: calc(100vh - 2 * var(--sim-gap)); gap: var(--sim-gap); background: none; border: 0; box-shadow: none; scrollbar-width: none; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.overlay) { width: calc(var(--qa-sider-width) - var(--sim-gap)); }
+/* By day, the sidebar and the header are round windows on the desk, and so are the bars at the sidebar's ends */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider { top: var(--sim-gap); left: var(--sim-gap); height: calc(100vh - 2 * var(--sim-gap)); padding: 2px; border: 1px solid var(--sim-edge); border-radius: calc(var(--sim-round-window) + 2px); scrollbar-width: none; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:focus { outline: none !important; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider.overlay { background: var(--sim-desk); box-shadow: 0 0 0 var(--sim-gap) var(--sim-desk); }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > *, html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) > div { flex: 0 0 auto; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :first-child, html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { margin: 0; background: var(--sim-caption-fill); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-window); box-shadow: none; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :first-child { height: 44px; padding-left: 10px; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { padding: 4px; }
-/* the search and the project: one window. Then the menu's, each made of a title and its list */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(2), html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(3), html[data-sim-palette]:not(.bp6-dark) #qa-sider [id^="qa-sider-"], html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list { background: var(--sim-face); border: 0 solid var(--sim-edge); border-width: 0 1px; box-shadow: none; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(2), html[data-sim-palette]:not(.bp6-dark) #qa-sider [id^="qa-sider-"], html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-nav-list:first-child { border-top-width: 1px; border-radius: var(--sim-round-window) var(--sim-round-window) 0 0; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(3), html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list { border-bottom-width: 1px; border-radius: 0 0 var(--sim-round-window) var(--sim-round-window); }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:first-child { border-radius: var(--sim-round-window); }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(3) { margin-top: calc(-1 * var(--sim-gap)); }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) { flex: 1 0 auto; display: flex; flex-direction: column; padding: 0; border: 0; box-shadow: none; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) > div { flex: 1 0 auto; display: flex; flex-direction: column; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list { display: flex; flex-direction: column; padding: 4px; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider [id^="qa-sider-"] { position: relative; isolation: isolate; margin: var(--sim-gap) 0 0; padding: 6px 4px 2px; line-height: 18px; text-align: center; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.overlay) { width: calc(var(--qa-sider-width) - var(--sim-gap)); }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :first-child { height: auto; min-height: 42px; margin: var(--sim-caption-gap); padding-left: 10px; border: 0; border-radius: var(--sim-round-caption); }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { margin: 0 var(--sim-caption-gap) var(--sim-caption-gap); padding: 4px; background: var(--sim-caption-fill); border: 0; border-radius: var(--sim-round-caption); box-shadow: none; }
+/* the menu fills the room between them: the same space (auto) around each of its sections, the first and last too */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) { flex: 1 0 auto; padding-top: 0; padding-bottom: 0; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4), html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) > div { display: flex; flex-direction: column; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) > div { flex: 1 0 auto; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list { padding: 5px 0 12px; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:first-child { padding-top: 12px; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:first-child, html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) [id^="qa-sider-"] { margin-top: auto; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:last-child { margin-bottom: auto; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-sider-item { min-height: 29px; }
 /* titles are pressed in */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"]::before { content: ""; position: absolute; inset: 4px 4px 0; z-index: -1; background: var(--sim-caption-end); border-radius: var(--sim-round); box-shadow: inset 1px 1px 2px var(--sim-edge), inset -1px -1px var(--sim-light); }
-/* in a tall window, the lists share the room left */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:not(:first-child) { flex: 1 0 auto; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:has(> :nth-child(3)) { flex-grow: 3; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:has(> :nth-child(4)) { flex-grow: 4; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list > * { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :first-child { height: auto; padding: 6px 0; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"] { margin: auto 0 0; padding: 2px 4px; line-height: 18px; text-align: center; background: var(--sim-caption-end); border-radius: var(--sim-round); box-shadow: inset 1px 1px 2px var(--sim-edge), inset -1px -1px var(--sim-light); }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :first-child { padding: 6px 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :nth-child(n + 2) { padding-left: 0; padding-right: 0; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed [id^="qa-sider-"] { display: none; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :nth-child(4) .qa-nav-list { padding-left: 0; padding-right: 0; border-top-width: 1px; border-radius: var(--sim-round-window); }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed .qa-nav-list ~ .qa-nav-list { margin-top: var(--sim-gap); }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark.qa-compact { width: 32px; min-width: 0; padding: 0 7px; justify-content: flex-start; }
 /* room for the pixel icons (PixelIcons.jsx), wider than Blueprint's */
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) .qa-nav-list .bp6-menu-item-icon + .bp6-fill { padding-left: 4px; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) > :last-child .bp6-fill:has(.user-display) { overflow: visible; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) > :last-child .chevron-icon { position: relative; left: 7px; /* under the menu's carets */ }
-html[data-sim-palette]:not(.bp6-dark) .qa-comparison-header.qa-comparison-header { top: var(--sim-gap) !important; left: calc(var(--qa-sider-width) + var(--sim-gap)); right: var(--sim-gap); width: auto !important; padding-left: calc(var(--qa-menu-room) + 8px) !important; border: 1px solid var(--sim-edge); border-radius: var(--sim-round-window); /* what scrolls behind it doesn't show around it */ box-shadow: var(--sim-raised), 0 0 0 var(--sim-gap) var(--sim-desk); }
+html[data-sim-palette]:not(.bp6-dark) .qa-comparison-header.qa-comparison-header { top: var(--sim-gap) !important; left: calc(var(--qa-sider-width) + var(--sim-gap)); right: var(--sim-gap); width: auto !important; padding-left: calc(var(--qa-menu-room) + 8px) !important; border: 1px solid var(--sim-edge); border-radius: calc(var(--sim-round-window) + 2px); /* what scrolls behind it doesn't show around it */ box-shadow: var(--sim-raised), 0 0 0 var(--sim-gap) var(--sim-desk); }
 
 /* at night, the app's own colors too: the terminal has one */
 html.bp6-dark[data-sim-palette] {
