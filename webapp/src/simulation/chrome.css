@@ -38,7 +38,8 @@ html[data-sim-palette] #qa-sider :is(.qa-sider-item, .qa-nav-toggle, a):hover { 
 html[data-sim-palette] #qa-sider .qa-sider-item:is(.bp6-active, [aria-current="page"]) { color: var(--sim-select-text); background: var(--sim-select); }
 html[data-sim-palette] #qa-sider .qa-sider-item:is(.bp6-active, [aria-current="page"]) > .bp6-icon { color: inherit; }
 html[data-sim-palette] #qa-sider .qa-sider-item:is(.bp6-active, [aria-current="page"])::before { content: none; }
-html[data-sim-palette] #qa-sider .qa-nav-toggle { color: var(--sim-text); border-radius: var(--sim-round); }
+html[data-sim-palette] #qa-sider .qa-nav-toggle { opacity: 1; color: var(--sim-text); border-radius: var(--sim-round); }
+html[data-sim-palette] #qa-sider .bp6-submenu-icon { color: var(--sim-text); opacity: 1; }
 html[data-sim-palette] #qa-sider :is(.user-display, .user-display *) { color: var(--sim-text); }
 
 /* the header of what the page shows */
@@ -53,6 +54,8 @@ html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :first-child { paddi
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :nth-child(n + 2) { padding-left: 0; padding-right: 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark.qa-compact { width: 32px; min-width: 0; padding: 0 7px; justify-content: flex-start; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { margin: auto var(--sim-caption-gap) var(--sim-caption-gap); padding: 4px; background: var(--sim-caption-fill); border: 0; border-radius: var(--sim-round-caption); box-shadow: none; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) > :last-child .bp6-fill:has(.user-display) { overflow: visible; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) > :last-child .chevron-icon { position: relative; left: 7px; /* under the menu's carets */ }
 html[data-sim-palette]:not(.bp6-dark) .qa-comparison-header.qa-comparison-header { top: 6px !important; left: calc(var(--qa-sider-width) + 6px); right: 6px; width: auto !important; padding-left: calc(var(--qa-menu-room) + 8px) !important; border: 1px solid var(--sim-edge); border-radius: calc(var(--sim-round-window) + 2px); /* what scrolls behind it doesn't show around it */ box-shadow: var(--sim-raised), 0 0 0 6px var(--sim-desk); }
 
 /* at night, the app's own colors too: the terminal has one */

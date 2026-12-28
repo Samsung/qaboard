@@ -231,6 +231,10 @@ const SiderMenu = styled.div`
     && .qa-sider-item:hover > .bp6-icon {
         opacity: 1;
     }
+    /* in the column of the carets that are their own button (qa-nav-toggle), which have less room on their right */
+    && .qa-sider-item > .qa-nav-caret {
+        margin-right: -4px;
+    }
     && .qa-sider-item > .bp6-menu-item-label {
         color: inherit;
         opacity: 0.6;
