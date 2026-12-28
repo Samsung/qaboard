@@ -466,7 +466,7 @@ def get_group():
 
     # the files shared with the project, and the user's
     try:
-        files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group), "exists": True} for group in groups]
+        files: list[dict] = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group), "exists": True} for group in groups]
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     # e.g. the snapshot of the batches of an earlier batch, to run them again: read last, like when starting
@@ -555,7 +555,7 @@ def get_group():
             f"The batch still runs them: `qa batch` lists them where it runs. To check them, run `qa batch {' '.join(names)} --list`. See {docs_link(DOCS)}"
         )
         return response([], [], unlisted=True)
-    if has_custom_iter_inputs:
+    if ci_commit and has_custom_iter_inputs:
         cwd = ci_commit.artifacts_dir
         # We run code from this folder, which comes from unauthenticated API calls
         try:
@@ -729,7 +729,7 @@ def list_batches():
         # agents run the batches of the commit's own files, which we don't have: people type their names
         return jsonify({"batches": [], "files": [], "warnings": [], "agents": True, **({"definition": None} if request.args.get("definition") else {})})
     try:
-        files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group, create=False), "exists": True} for group in list(data.get("groups") or [])]
+        files: list[dict] = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group, create=False), "exists": True} for group in list(data.get("groups") or [])]
     except (ValueError, TypeError) as e:
         return jsonify({"error": f"Invalid groups: {e}"}), 400
     for f in files:
@@ -996,7 +996,7 @@ MAX_RESOLVED_BATCHES = 10_000
 def resolved_batches(names, aliases) -> List[str]:
     """resolve_aliases(), with a limit: sent batch files are untrusted. Raises ValueError."""
     try:
-        resolved = list(itertools.islice(resolve_aliases(names, aliases), MAX_RESOLVED_BATCHES + 1))
+        resolved: list = list(itertools.islice(resolve_aliases(names, aliases), MAX_RESOLVED_BATCHES + 1))
     except RecursionError: # older qaboard packages, whose resolve_aliases didn't stop
         raise ValueError("The aliases refer to each other.")
     if len(resolved) > MAX_RESOLVED_BATCHES:

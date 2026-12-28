@@ -132,8 +132,8 @@ def in_networks(address: Optional[str], networks: Optional[list]) -> bool:
     ip = ipaddress.ip_address((address or '').split('%')[0])
   except ValueError:
     return False
-  if getattr(ip, 'ipv4_mapped', None) is not None:
-    ip = ip.ipv4_mapped
+  if (mapped := getattr(ip, 'ipv4_mapped', None)) is not None:
+    ip = mapped
   return any(ip.version == network.version and ip in network for network in networks)
 
 
@@ -382,18 +382,19 @@ _exit_hooked_in: Optional[int] = None
 def _on_worker_exit() -> None:
   """When the worker stops: its gauges of what happens now are gone, not left at their last value"""
   global _exit_hooked_in
-  if _exit_hooked_in == os.getpid():
+  uwsgi = _uwsgi
+  if uwsgi is None or _exit_hooked_in == os.getpid():
     return
   _exit_hooked_in = os.getpid()
-  previous = getattr(_uwsgi, 'atexit', None)
+  previous = getattr(uwsgi, 'atexit', None)
   def worker_exit():
     try:
-      mark_process_dead(_uwsgi.worker_id(), str(metrics_dir()))
+      mark_process_dead(uwsgi.worker_id(), str(metrics_dir()))
     except Exception:
       pass
     if callable(previous):
       previous()
-  _uwsgi.atexit = worker_exit
+  uwsgi.atexit = worker_exit
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -761,7 +762,7 @@ class Stats:
         self.thread_started = now
         self.thread.start()
       thread = self.thread
-    if cached is None:
+    if cached is None and thread is not None:
       thread.join(self.wait)
       cached = self.cached
     return self.cached if self.fresh(self.cached, time.time()) else cached

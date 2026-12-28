@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { is_running } from "../runStatus";
 
 import { fileQuery } from "../api/queries";
+import { run_file_url } from "../utils/paths";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { useLabels } from "../hooks";
 import { FlameGraphReport } from "./flamegraph/FlameGraphReport";
@@ -23,8 +24,8 @@ const profileQuery = (url, is_running) => {
 // unit: the values' unit, from the visualization's options in qaboard.yaml: it wins over the file's `# unit:` line
 const FlameGraphViewer = ({ output_new, output_ref, path, labels: labels_, unit }) => {
   const labels = useLabels(labels_);
-  const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
-  const url_ref = url_new && output_ref?.output_dir_url ? `${output_ref.output_dir_url}/${path}` : undefined;
+  const url_new = run_file_url(output_new, path);
+  const url_ref = url_new && run_file_url(output_ref, path);
   const query_new = useQuery(profileQuery(url_new, is_running(output_new)));
   // without the reference's profile, we show the new one alone
   const query_ref = useQuery(profileQuery(url_ref, is_running(output_ref)));

@@ -164,7 +164,7 @@ def origin(path) -> dict:
   line = re.search(r'^URL=(\S+)', content, re.MULTILINE)
   url = urlparse(line.group(1)) if line else None
   match = re.match(r'/(?P<project>.+)/commit/(?P<hexsha>[0-9a-f]{7,40})/?$', url.path) if url else None
-  if not match:
+  if url is None or not match:
     return {}
   batch = parse_qs(url.query).get('batch')
   return {"project_id": unquote(match['project']), "hexsha": match['hexsha'], "batch_label": batch[0] if batch else None}

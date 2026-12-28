@@ -7,6 +7,7 @@ import { createRenderer, OrbitControls } from "../threejs";
 
 import { Classes, Colors, Button, RangeSlider, Slider } from "@blueprintjs/core";
 import { http, isAbort } from "../../api/http";
+import { file_url, run_file_url } from "../../utils/paths";
 import { parse_hex } from "./Sys_Tools"
 
 const aspect_ratio = 4 / 3;
@@ -236,9 +237,7 @@ class TofOutputCard extends Component {
     }
     this.updateHeatmap(selected_output_type, selected_frame, { is_loading: true });
 
-    let fileNameToGet = selected_output_type !== 'customMap'
-                        ? `${output_new.output_dir_url}/Frame${selected_frame}/${selected_output_type}.hex`
-                        : `${output_new.output_dir_url}/Frame${selected_frame}/${custom_output_filename}`;
+    let fileNameToGet = run_file_url(output_new, `Frame${selected_frame}/${selected_output_type !== 'customMap' ? `${selected_output_type}.hex` : custom_output_filename}`);
     console.log(fileNameToGet)
     const { signal } = this.abort_controller;
     http.get(fileNameToGet, { signal, responseType: 'text' })
@@ -259,9 +258,7 @@ class TofOutputCard extends Component {
     if (output_ref === undefined || output_ref === null) {
       return;
     }
-    let fileNameToGetRef = selected_output_type !== 'customMap'
-                           ? `${output_ref.output_dir_url}/Frame${selected_frame}/${selected_output_type}.hex`
-                           : `${output_ref.output_dir_url}/Frame${selected_frame}/${custom_output_filename}`;
+    let fileNameToGetRef = run_file_url(output_ref, `Frame${selected_frame}/${selected_output_type !== 'customMap' ? `${selected_output_type}.hex` : custom_output_filename}`);
     http.get(fileNameToGetRef, { signal, responseType: 'text' })
     .then(response => {
       let convert_nan = selected_output_type === 'z' || selected_output_type === 'depth'
@@ -290,10 +287,10 @@ class TofOutputCard extends Component {
       if (!!!this.props.output_ref || this.props.output_ref.id === undefined) return;
       pointcloud_dir = this.props.output_ref.output_dir_url;
     } else if (label === "groundtruth") {
-      pointcloud_dir = `/s/${this.props.output_new.test_input_database}/${this.props.output_new.test_input_path}`;
+      pointcloud_dir = file_url('/s', `${this.props.output_new.test_input_database}/${this.props.output_new.test_input_path}`.replace(/^\/+/, ''));
     }
 
-    var url = `${pointcloud_dir}/Frame${frame_id}/pointcloud.pcd`;
+    var url = file_url(pointcloud_dir, `Frame${frame_id}/pointcloud.pcd`);
     loader.load(url, pointcloud => {
       if (pointcloud !== null) {
         var previous_pointcloud = this.scene.getObjectByName(label);
@@ -642,7 +639,7 @@ class TofOutputCard extends Component {
         <div>
           <Heading look={4}>
             <a
-              href={`${output_new.output_dir_url}/Frame${selected_frame}`}
+              href={run_file_url(output_new, `Frame${selected_frame}`)}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -671,8 +668,8 @@ class TofOutputCard extends Component {
                 </div>
               </>
             : <div>
-                <img width={400} alt="New" src={`${output_new.output_dir_url}/Frame${selected_frame}/${selected_output_type}.png`} />
-                {has_reference && <img width={400} alt="Reference" src={`${output_ref.output_dir_url}/Frame${selected_frame}/${selected_output_type}.png`} />}
+                <img width={400} alt="New" src={run_file_url(output_new, `Frame${selected_frame}/${selected_output_type}.png`)} />
+                {has_reference && <img width={400} alt="Reference" src={run_file_url(output_ref, `Frame${selected_frame}/${selected_output_type}.png`)} />}
               </div>
           }
         </div>
@@ -759,6 +756,9 @@ class TofOutputCard extends Component {
           pointcloud_ref.visible = focus === 'reference';
         break;
       case "g":
+        // the runs' are see-through to show the ground truth in them: not without one
+        if (pointcloud_gt === undefined)
+          return;
         if (pointcloud_ref !== undefined) {
           pointcloud_ref.material.transparent = !pointcloud_ref.material.transparent;
           pointcloud_ref.material.opacity = pointcloud_gt.visible ? 1 : 0.5;
@@ -769,9 +769,7 @@ class TofOutputCard extends Component {
           pointcloud_new.material.opacity = pointcloud_gt.visible ? 1 : 0.5;
           pointcloud_new.material.needsUpdate = true;   // opaque materials are compiled without opacity
         }
-        if (pointcloud_gt !== undefined) {
-          pointcloud_gt.visible = !pointcloud_gt.visible;
-        }
+        pointcloud_gt.visible = !pointcloud_gt.visible;
         break;
       default:
         return;

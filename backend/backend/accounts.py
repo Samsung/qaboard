@@ -95,7 +95,7 @@ def count_groups(text: str) -> int:
 
 
 _lock = threading.Lock()
-_state = {"accounts": EMPTY, "mtimes": None, "checked": 0.0, "refreshing": False, "failed": None}
+_state: dict = {"accounts": EMPTY, "mtimes": None, "checked": 0.0, "refreshing": False, "failed": None}
 
 
 def _mtimes():

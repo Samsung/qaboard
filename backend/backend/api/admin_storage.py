@@ -225,7 +225,8 @@ def admin_delete_scan(scan_id):
 
 
 def _human(size) -> str:
-  for unit in ('B', 'KB', 'MB', 'GB', 'TB', 'PB'):
-    if size < 1000 or unit == 'PB':
+  for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+    if size < 1000:
       return f"{size:.1f} {unit}"
     size /= 1000
+  return f"{size:.1f} PB"

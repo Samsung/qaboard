@@ -93,7 +93,7 @@ def is_email(value) -> bool:
 
 def recipient_for(user_name, email=None, settings=None) -> Optional[str]:
   """Where we email a user: the email we were given, the one of their account, or <user_name>@$QABOARD_EMAIL_DOMAIN"""
-  if is_email(email):
+  if email is not None and is_email(email):
     return email.strip()
   if user_name:
     from backend.models import User
@@ -135,7 +135,7 @@ def build_message(to, subject, html, text, settings: EmailSettings, headers=None
 def send_email(to, subject, html, text, headers=None, settings=None):
   """Raises if the email could not be sent."""
   settings = settings or email_settings()
-  if not settings.enabled:
+  if not settings.enabled or not settings.host:
     raise RuntimeError("Emails are not configured: set the SMTP server in Admin → Settings → Email (or QABOARD_SMTP_HOST)")
   message = build_message(to, subject, html, text, settings, headers)
   smtp_class = smtplib.SMTP_SSL if settings.security == 'ssl' else smtplib.SMTP

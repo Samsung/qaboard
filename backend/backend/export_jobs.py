@@ -38,6 +38,7 @@ from .export_destinations import DESTINATIONS, destination_class
 from .settings import setting
 
 if TYPE_CHECKING:
+  from .export_problems import Problems
   from .models import Export
 
 logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ class Stopped(Exception):
 class Written:
   """What a destination wrote: export_files.write_files' results, and what the export weighs now"""
   exported: list
-  problems: object  # export_problems.Problems
+  problems: Problems
   bytes: Optional[int] = None
   files: Optional[int] = None
   details: dict = field(default_factory=dict)
@@ -424,9 +425,10 @@ def fail(export: Export, message: str) -> str:
   """
   from .database import db_session
   from .models import Export
-  export = db_session.get(Export, export.id)
-  if export is None:
+  row = db_session.get(Export, export.id)
+  if row is None:
     return 'failed'
+  export = row
   discard(export)
   if export.deleted_at is not None:
     # who deleted it stopped it: nothing to tell

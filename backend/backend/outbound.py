@@ -193,7 +193,7 @@ def session(checks: Policy) -> requests.Session:
   return s
 
 
-def refusal_of(error: BaseException) -> Optional[str]:
+def refusal_of(error: Optional[BaseException]) -> Optional[str]:
   """The refusal in an exception requests raised, else None"""
   seen = set()
   while error is not None and id(error) not in seen:

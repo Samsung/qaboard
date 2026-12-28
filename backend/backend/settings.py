@@ -1114,7 +1114,7 @@ class ServerVariable(NamedTuple):
   # why it can't be changed in the web app
   why: str
   # what we show: the value, or a function returning it (None: not set)
-  value: Callable[[], Any] = None
+  value: Optional[Callable[[], Any]] = None
   secret: bool = False
   default_text: Optional[str] = None
   docs: Optional[str] = None
@@ -1283,7 +1283,7 @@ class SettingError(ValueError):
 
 CACHE_SECONDS = 5
 # saves: how many times it was emptied (invalidate_cache)
-_cache = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None, "saves": 0}
+_cache: dict = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None, "saves": 0}
 _lock = threading.Lock()
 # held by the thread that reads the settings again: one at a time per process
 _refreshing = threading.Lock()

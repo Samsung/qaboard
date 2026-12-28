@@ -168,7 +168,7 @@ def claim(worker_id: str, interactive: Optional[bool] = None, lane: Optional[str
 
 def run(job_id: int, stopping=lambda: False, echo=True) -> str:
   """Runs a claimed job. Returns its new status. Never raises: what went wrong is saved with the job."""
-  job = db_session.get(Job, job_id)
+  job = db_session.get_one(Job, job_id)
   kind, params = job.kind, dict(job.params or {})
   db_session.commit()
   report = DatabaseReporter(job_id, stopping=stopping, echo=echo)
@@ -387,8 +387,8 @@ def serialize_error(error: JobError) -> dict:
 
 
 def serialize_schedule(schedule: JobSchedule) -> dict:
-  module = kinds.KINDS.get(schedule.kind)
   try:
+    module = kinds.KINDS[schedule.kind]
     description = module.describe(module.validate(schedule.params or {}))
   except Exception:
     description = schedule.kind

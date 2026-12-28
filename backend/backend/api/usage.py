@@ -11,6 +11,7 @@ import csv
 import json
 import time
 import threading
+from typing import Optional
 
 from flask import request, jsonify, g, Response, stream_with_context
 
@@ -33,7 +34,7 @@ _rate_windows = {}
 _rate_cleaned_at = 0.0
 
 
-def rate_limited(key: str, count: int, now: float = None) -> bool:
+def rate_limited(key: str, count: int, now: Optional[float] = None) -> bool:
   """
   Whether `count` more events from `key` go over the limit for the last minute: the events of this minute, and those
   of the minute before weighted by how much of it is still in the window. Refused events aren't counted: a client
@@ -179,8 +180,8 @@ USAGE_CACHE_SECONDS = 300
 
 
 @hybrid_cache(ttl=USAGE_CACHE_SECONDS, maxsize=64)
-def cached_usage(name: str, since: str, until: str, project: str, bucket: str = None, activity: str = None,
-                 part: str = None, previous: bool = False):
+def cached_usage(name: str, since: str, until: str, project: str, bucket: Optional[str] = None, activity: Optional[str] = None,
+                 part: Optional[str] = None, previous: bool = False):
   """The JSON of an Admin > Usage table. The arguments are the query string's: they were checked by filters_from_args"""
   period = usage_lib.Period(usage_lib.parse_date(since), usage_lib.parse_date(until, end_of_day=True))
   filters = usage_lib.Filters(period, project)
@@ -191,11 +192,11 @@ def cached_usage(name: str, since: str, until: str, project: str, bucket: str = 
     usage_lib.log_slow(name, started, filters)
 
 
-def computed_usage(name: str, filters, bucket: str = None, activity: str = None, part: str = None, previous: bool = False):
+def computed_usage(name: str, filters, bucket: Optional[str] = None, activity: Optional[str] = None, part: Optional[str] = None, previous: bool = False):
   period = filters.period
   if name == 'summary':
     return usage_lib.summary(filters, part, previous)
-  if name == 'timeseries':
+  if name == 'timeseries' and bucket is not None:
     return {**period.describe(), "bucket": bucket, "buckets": usage_lib.timeseries(filters, bucket)}
   if name == 'users':
     return {**period.describe(), "users": usage_lib.users(filters)}
@@ -205,12 +206,12 @@ def computed_usage(name: str, filters, bucket: str = None, activity: str = None,
     return {**period.describe(), "projects": usage_lib.projects(filters)}
   if name == 'activities':
     return {**period.describe(), "activities": usage_lib.activities(filters)}
-  if name == 'people':
-    return {**period.describe(), "people": usage_lib.activity_people(filters, usage_lib.activity_of(activity))}
+  if name == 'people' and (found := usage_lib.activity_of(activity)) is not None:
+    return {**period.describe(), "people": usage_lib.activity_people(filters, found)}
   raise ValueError(name)
 
 
-def usage_of(name: str, bucket: str = None, activity: str = None, part: str = None, previous: bool = False):
+def usage_of(name: str, bucket: Optional[str] = None, activity: Optional[str] = None, part: Optional[str] = None, previous: bool = False):
   return cached_usage(name, request.args.get('since') or '', request.args.get('until') or '', request.args.get('project') or '', bucket, activity, part, previous)
 
 

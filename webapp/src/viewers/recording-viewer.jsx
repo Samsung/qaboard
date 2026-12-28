@@ -13,7 +13,7 @@ import { track } from "../analytics";
 import { useLabels } from "../hooks";
 import { RecordingViewer } from "./rerun/RecordingViewer";
 import { sizeRange } from "./rerun/files";
-import { run_file_url } from "./media/context";
+import { run_file_url } from "../utils/paths";
 import { moment_of } from "./moment";
 
 const px = value => value ? parseInt(String(value), 10) || undefined : undefined;

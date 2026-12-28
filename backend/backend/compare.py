@@ -15,7 +15,7 @@ import json
 import math
 import fnmatch
 import statistics
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TypeGuard
 
 from qaboard.matching import config_distance, settings_key
 from qaboard.metric_directions import undeclared_definition
@@ -169,7 +169,7 @@ def reference_only_runs(new_outputs: List[Dict], matched: List[Dict], ref_output
 
 # ---------------------------------------------------------------------------- numbers
 
-def is_number(value) -> bool:
+def is_number(value) -> TypeGuard[float]:
   """Metrics that are numbers. Not booleans like is_failed: failed runs have their own counts."""
   if isinstance(value, bool) or not isinstance(value, (int, float)):
     return False
@@ -305,8 +305,7 @@ def diverged_metrics(output: Optional[Dict], metrics: Optional[List[str]] = None
   given. The run's metric is then the last finite value: it isn't its result (`_not_finite` in qaboard/active_run.py).
   """
   data = (output or {}).get('data')
-  not_finite = data.get('not_finite') if isinstance(data, dict) else None
-  if not isinstance(not_finite, dict):
+  if not isinstance(data, dict) or not isinstance(not_finite := data.get('not_finite'), dict):
     return {}
   # a value that a script gave the run since is one
   added = data.get('added_metrics')
@@ -548,11 +547,14 @@ def one_sided_files(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config:
 def compare_manifests(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> Tuple[List[str], List[str]]:
   """
   The files that differ between two output manifests, and those they can't compare: a manifest lists them without a
-  hash (e.g. the run was killed). Files in only one of them are not compared: see one_sided_files.
+  hash (e.g. the run was killed), or the reference's lists no file at all. Else files in only one of them are not
+  compared: see one_sided_files. Like `qa check-bit-accuracy` (is_bit_accurate, qaboard/bit_accuracy.py).
   """
   mismatch, unknown = set(), set()
   for filename in checked_files(manifest_new, bit_accuracy_config):
     if filename not in manifest_ref:
+      if not manifest_ref:
+        unknown.add(filename)
       continue
     is_same = same_content(filename, manifest_new[filename], manifest_ref[filename])
     if is_same is None:

@@ -4,7 +4,7 @@
 import { createContext } from "react";
 import { queryOptions } from "@tanstack/react-query";
 
-import { fileUrl } from "../../viewers/videos/utils";
+import { run_file_url } from "../../utils/paths";
 import { ref, is_ref } from "../../publicIds";
 
 // The state all the runs shown share (state_key), when they share one: the batch's callout says it once, and the runs'
@@ -182,7 +182,7 @@ export const saved_file = (changes, which = 'patch') => {
 
 export const patch_url = (output, changes, which = 'patch') => {
   const path = saved_file(changes, which);
-  return path && output?.output_dir_url ? fileUrl(output, path) : null;
+  return run_file_url(output, path) ?? null;
 };
 
 // Patches are shown up to this size (Monaco), compared up to max_compared per side; larger ones are only downloaded.

@@ -8,7 +8,7 @@ from sqlalchemy import text, bindparam, BigInteger, String
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import IntegrityError
 
-from ..database import db_session
+from ..database import db_session, rows_changed
 from ..public_ids import new_public_id, TABLES
 from . import params as p
 from .report import Reporter
@@ -60,7 +60,7 @@ def give_ids(table: str, last_id: int, page: int, report: Reporter):
     return None
   for attempt in range(3):
     try:
-      updated = db_session.execute(update(table), {"ids": ids, "public_ids": [new_public_id() for _ in ids]}).rowcount
+      updated = rows_changed(db_session.execute(update(table), {"ids": ids, "public_ids": [new_public_id() for _ in ids]}))
       db_session.commit()
       break
     except IntegrityError:
@@ -75,7 +75,7 @@ def give_ids(table: str, last_id: int, page: int, report: Reporter):
 
 def run(params: dict, report: Reporter):
   tables = list(params.get('tables') or TABLES)
-  resume = report.progress.get('resume') or {}
+  resume: dict = report.progress.get('resume') or {}
   if 'output_id' in resume:
     # a job started by a server that gave public ids to runs only
     resume = {"table": 'outputs', "id": resume['output_id']}
@@ -86,7 +86,7 @@ def run(params: dict, report: Reporter):
       last_id = give_ids(table, last_id, params['page'], report)
     if report.should_stop():
       return
-  left = {table: db_session.execute(text(f"SELECT count(*) FROM {table} WHERE public_id IS NULL")).scalar() for table in tables}
+  left = {table: db_session.execute(text(f"SELECT count(*) FROM {table} WHERE public_id IS NULL")).scalar_one() for table in tables}
   report.set(left={table: n for table, n in left.items() if n})
   if 'outputs' in tables:
     report.set(runs_left=left['outputs'])

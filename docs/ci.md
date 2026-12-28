@@ -36,6 +36,7 @@ would wait forever. Our branches' pull requests get CI from the push; their `pul
 From the repository's root. The end-to-end jobs need docker, and kind, kubectl and helm for Kubernetes.
 
 - **python**: `uv sync --extra dev`, then `green tests`, `uv run ruff check backend qaboard`, `uv run ty check` (both configured in `pyproject.toml`),
+  `uv run ty check --project backend` (configured in `backend/pyproject.toml`; needs the backend's environment, `uv sync` in `backend/`),
   `uv run website/release-notes/release_notes.py check --strict`. (The sites' packages and their tests live in the site
   repositories, qaboard-site-sirc and qaboard-site-dsk: their CI checks them against the qaboard commit they deploy with.)
   To find tests that depend on each other or on time: `uv run python .github/scripts/shuffled_tests.py --repeat 3`
@@ -75,7 +76,9 @@ cd webapp && npm test -- --run --sequence.shuffle --sequence.seed=N --shard=K/2 
 A test that fails in some orders only usually reads state an earlier test left: in Python a module global of `qa`
 (`docs/todo/cli-sdk.md`), in the web app a module-level store or registry (reset after each test by
 `webapp/src/setupTests.js`: register new ones with `resetAfterEachTest`, `webapp/src/testState.js`).
-- **helm**: `helm lint charts/qaboard -f charts/qaboard/quickstart.yaml`, and `helm template` piped to `kubeconform`, as in the job
+- **helm**: `helm lint charts/qaboard -f charts/qaboard/quickstart.yaml`, then (kubeconform 0.7.0 on your PATH)
+  `python3 .github/scripts/validate_chart.py --cache ~/.cache/kubeconform charts/qaboard charts/qaboard/ci/*.yaml charts/qaboard/quickstart.yaml`.
+  It tries again only when the download of a schema fails
 - **docker**: `QABOARD_VERSION=dev docker compose build`, `./deployments/deploy.py deployments/production.env up --no-pull --init`,
   then `uv run --frozen python .github/scripts/uploads_e2e.py http://localhost:5151 --create-admin '...'` (the command is in its docstring)
 - **kubernetes-runner-e2e** (creates and deletes its own kind cluster):

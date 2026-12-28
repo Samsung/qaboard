@@ -995,7 +995,7 @@ def check_bit_accuracy(data: Data, required: bool | str, source: str | None) -> 
     check['status'] = 'fail'
   elif counts.get('unavailable') or not counts:
     check.update(status='unknown', message="some runs have no manifest.outputs.json to compare, or it has no hashes for some files "
-                                           "(e.g. the run was killed)")
+                                           "(e.g. the run was killed), or the reference's lists no file")
   elif not counts.get('checked'):
     # e.g. every input was renamed: nothing differs, as nothing was compared
     check.update(status='unknown', message="no test in common with the reference")

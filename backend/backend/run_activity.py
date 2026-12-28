@@ -19,7 +19,7 @@ import logging
 import datetime
 from collections import Counter
 from backend import clock
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import text
 
@@ -296,7 +296,7 @@ def totals(filters: Filters) -> dict:
 def active_before(filters: Filters, before: datetime.datetime) -> int:
   """How many runs have been pending since before then"""
   runs, params = filters.but(status='active').runs_sql()
-  return db_session.execute(text(f"WITH r AS ({runs}) SELECT count(*) FROM r WHERE {SINCE} < :before"), {**params, "before": before}).scalar()
+  return db_session.execute(text(f"WITH r AS ({runs}) SELECT count(*) FROM r WHERE {SINCE} < :before"), {**params, "before": before}).scalar_one()
 
 
 def breakdown(filters: Filters, group: str, limit=8) -> list:
@@ -500,7 +500,8 @@ def starting_soon(filters: Filters, limit=100) -> list:
   Batches started from QA-Board (batch.data.submissions) whose `qa batch` didn't start yet, e.g. its LSF job is queued.
   Once `qa batch` starts, it saves its command in batch.data.commands, and its runs are pending.
   """
-  conditions, params = ["TRUE"], {"since": filters.now - SUBMISSIONS_MAX_AGE, "limit": limit}
+  conditions = ["TRUE"]
+  params: dict[str, Any] = {"since": filters.now - SUBMISSIONS_MAX_AGE, "limit": limit}
   if filters.user is not None:
     conditions.append("s.value->>'user' = :user")
     params['user'] = filters.user

@@ -177,6 +177,8 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
     'user': _text(query, 'user'),
     'include_ci': include_ci,
     'selected': [opened] if opened and RUN_REF.fullmatch(opened) else selected,
+    # how many rows were selected, when their ids were too many for the address
+    'nb_selected': _text(query, 'nb_selected'),
   }
 
 
@@ -742,6 +744,9 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
     # the Runs page's address: what it lists, unless arguments say otherwise
     if side != 'new' or commit is not None or branch is not None or batch is not None:
       raise ValueError(f"{url} is a Runs page: it lists runs across commits, without commit=, branch=, batch= or side=")
+    if page['nb_selected'] and not page['selected']:
+      raise ValueError(f"{page['nb_selected']} runs were selected in the page, too many for its address, which doesn't name them. "
+                       "Filter the runs in the page instead, or remove nb_selected from the address to read every run it lists.")
     narrowed = any(value is not None for value in (experiment, since, until, scope, user, status, include_ci, filter, limit))
     found = _project_runs(
       project or page['project'],

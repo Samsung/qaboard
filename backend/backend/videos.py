@@ -11,6 +11,7 @@ import queue
 import threading
 import time
 from collections import OrderedDict
+from typing import Any, Optional
 
 import numpy as np
 
@@ -186,13 +187,14 @@ class FrameReader:
     self.stream.thread_type = 'AUTO'
     self.time_base = self.stream.time_base
     self.lock = threading.Lock()
-    self.frames = None
+    self.frames: Any = None
     self.position = -1
-    self.pts = None
+    self.pts: Optional[list] = None
 
-  def _index_pts(self):
+  def _index_pts(self) -> list:
+    """The frames' timestamps, in order"""
     if self.pts is not None:
-      return
+      return self.pts
     pts = []
     keys = []
     for packet in self.container.demux(self.stream):
@@ -205,6 +207,7 @@ class FrameReader:
     self.index_of = {p: i for i, p in enumerate(self.pts)}
     self.keyframes = sorted(keys)
     self._rewind()
+    return self.pts
 
   def _rewind(self, pts=None):
     if pts is None:
@@ -215,18 +218,17 @@ class FrameReader:
     self.position = -1
 
   def count(self):
-    self._index_pts()
-    return len(self.pts)
+    return len(self._index_pts())
 
   def frame(self, index):
     """The decoded frame `index`"""
-    self._index_pts()
-    if not 0 <= index < len(self.pts):
-      raise IndexError(f"The video has {len(self.pts)} frames, there's no frame {index}")
-    target = self.pts[index]
+    timestamps = self._index_pts()
+    if not 0 <= index < len(timestamps):
+      raise IndexError(f"The video has {len(timestamps)} frames, there's no frame {index}")
+    target = timestamps[index]
     # close ahead: we decode until there, else we seek to the keyframe before
     if not (self.position < index <= self.position + 48):
-      keyframe = max((k for k in self.keyframes if k <= target), default=self.pts[0])
+      keyframe = max((k for k in self.keyframes if k <= target), default=timestamps[0])
       self._rewind(keyframe)
     for frame in self.frames:
       if frame.pts is None:
@@ -376,6 +378,7 @@ def frame_difference(planes_1, planes_2, factor, top):
       full = d if full is None else np.maximum(full, d, out=full)
     else:
       small.append(d)
+  assert full is not None  # the first plane is the frame's size
   cells = block_max(full, factor).astype(np.float32)
   peak = int(cells.max())
   for d in small:
@@ -467,7 +470,7 @@ def compare(path_new, path_ref, count=20, max_frames=20000, time_budget=120):
 
   regions = []
   if projection is not None:
-    series = np.stack(coarse).astype(np.float32) if coarse else None
+    series = np.stack(coarse).astype(np.float32)
     cell = factor * COARSE
     for region in find_regions(projection, factor, shape, count):
       # when it differs: around the frame where it differs most, while it's at least half as much

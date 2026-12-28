@@ -181,7 +181,7 @@ select = [
 "backend/benchmarks/**" = ["F401", "F811", "F841"]
 "backend/conftest.py" = ["F401", "F811", "F841"]
 
-# Types: `uv run ty check`, over the qaboard package
+# Types: `uv run ty check`, over the qaboard package (the backend's: [tool.ty] in backend/pyproject.toml)
 [tool.ty.environment]
 # the oldest Python qaboard supports
 python-version = "3.11"

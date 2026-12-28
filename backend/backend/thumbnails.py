@@ -382,6 +382,8 @@ def warm(paths: List[str], size: int = WARM_SIZE) -> int:
 def make_in_background(path: str, size: int) -> Optional[bytes]:
   """The file's thumbnail, kept: made out of the requests' slots, for warm() only. Raises when a decoder failed (not remembered)"""
   cache = disk_cache()
+  if cache is None:
+    return None
   stat = os.stat(path)
   file = cache.key(path, stat.st_mtime_ns, size)
   hit, data = cache.get(file)

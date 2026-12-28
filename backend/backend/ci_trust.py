@@ -21,7 +21,7 @@ import base64
 import secrets
 import datetime
 from fnmatch import fnmatchcase
-from typing import Optional, List, Tuple
+from typing import Any, Optional, List, Tuple
 
 from .sign_in.oidc import _get_json, _cached, ALGORITHMS, LEEWAY, SignInError
 
@@ -272,7 +272,8 @@ def verify(id_token: str, issuer: str) -> dict:
   try:
     document = metadata(issuer)
     def decode(refresh=False):
-      return jwt.decode(id_token, KeySet.import_key_set(jwks(issuer, refresh=refresh)), algorithms=ALGORITHMS)
+      keys: Any = jwks(issuer, refresh=refresh)
+      return jwt.decode(id_token, KeySet.import_key_set(keys), algorithms=ALGORITHMS)
     try:
       token = decode()
     except JoseError:
@@ -377,8 +378,8 @@ def choose(accounts: list, project: Optional[str], repository: Optional[str]) ->
   server_wide = [user for user in accounts if not project_of(user)]
   if project:
     own = [user for user in accounts if project_of(user) and allows_project(user, project)]
-    closest = max((len(project_of(user)) for user in own), default=0)
-    return [user for user in own if len(project_of(user)) == closest] or server_wide
+    closest = max((len(project_of(user) or '') for user in own), default=0)
+    return [user for user in own if len(project_of(user) or '') == closest] or server_wide
   if len(accounts) > 1 and repository:
     root = repository.lower()
     own = [user for user in accounts if f"{project_of(user) or ''}/".lower().startswith(f"{root}/")]
@@ -386,7 +387,7 @@ def choose(accounts: list, project: Optional[str], repository: Optional[str]) ->
   return accounts
 
 
-def match(id_token: str, hint: Optional[str] = None, project: Optional[str] = None):
+def match(id_token: Optional[str], hint: Optional[str] = None, project: Optional[str] = None):
   """
   The service account a CI job may act as: (account, policy, claims, job). Raises CiTrustError.
   `hint`: the account's name, needed when several of the project trust the job. `project`: the job's project.
@@ -428,7 +429,7 @@ def match(id_token: str, hint: Optional[str] = None, project: Optional[str] = No
   if len(accounts) > 1 or not hint:
     accounts = choose(accounts, project, job.get('repository'))
   if not accounts:
-    raise CiTrustError(f"No service account of {project[:200]} trusts this job ({job_label(job)}): its owners add the job in the project's Access tab, "
+    raise CiTrustError(f"No service account of {(project or '')[:200]} trusts this job ({job_label(job)}): its owners add the job in the project's Access tab, "
                        "under Service accounts.", 403, 'invalid_grant')
   if len(accounts) > 1:
     raise CiTrustError("Several service accounts trust this job: choose one with QABOARD_SERVICE_ACCOUNT (service_account in the request), "
@@ -438,7 +439,7 @@ def match(id_token: str, hint: Optional[str] = None, project: Optional[str] = No
   return account, policy, claims, describe_job(policy.get('provider') or 'other', claims)
 
 
-def exchange(id_token: str, hint: Optional[str] = None, project: Optional[str] = None):
+def exchange(id_token: Optional[str], hint: Optional[str] = None, project: Optional[str] = None):
   """Mints the job's token (added to the session: the caller commits): (account, token, secret)"""
   from .settings import setting
   from .actor import Actor

@@ -203,7 +203,8 @@ to compare with runs you shared, use `--reference-label "@<your-user>| <label>"`
 
 ## Options {/* #options */}
 - `--strict`: by default only the files that exist in both runs are compared. With `--strict`, files that exist in
-  only one of the runs are errors too.
+  only one of the runs are errors too. Even without it, a run that made files to check fails when its reference's
+  *manifest.outputs.json* lists no file at all: nothing says that its files are the same. Run the reference again.
 - `--compare-with latest`: compare with the reference branch's latest commit, not the one you started from
   (see [the latest commit instead](#latest)).
 - `--reference-label`: compare with the reference's runs that used another [label](/docs/using-the-qa-cli#qa---label-my-label),

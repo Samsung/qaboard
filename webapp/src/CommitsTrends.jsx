@@ -21,6 +21,7 @@ import { mergeJunitReports } from './viewers/junit/parse';
 import { parseTestReport } from './viewers/junit/formats';
 import { trendsOf, hasTrends } from './trends/model';
 import { has_tolerance, within_tolerance } from './utils/tolerance';
+import { run_file_url } from './utils/paths';
 import { SectionErrorBoundary } from './components/ErrorFallback';
 import { Heading } from "./components/headings";
 
@@ -79,14 +80,13 @@ function useLoadTests() {
   return useCallback(async point => {
     const reports = [];
     for (const run of (point.runs ?? []).slice(0, MAX_RUNS_READ)) {
-      const dir = run.output?.output_dir_url;
-      if (!dir) continue;
+      if (!run.output?.output_dir_url) continue;
       const manifest = await queryClient.fetchQuery(manifestQuery(run.output)).catch(() => null);
       if (!manifest || typeof manifest !== 'object') continue;
       const run_reports = [];
       for (const path of Object.keys(manifest).filter(is_test_report).sort()) {
         // the reports of a hundred commits can be big: we don't keep their text once it is read
-        const text = await queryClient.fetchQuery({ ...fileQuery(`${dir}/${path}`, { responseType: 'text' }), gcTime: 0 }).catch(() => null);
+        const text = await queryClient.fetchQuery({ ...fileQuery(run_file_url(run.output, path), { responseType: 'text' }), gcTime: 0 }).catch(() => null);
         const { tests, error } = parseTestReport(text);
         // only what the history needs
         if (!error) run_reports.push(tests.map(({ id, name, path, status, time }) => ({ id, name, path, status, time })));

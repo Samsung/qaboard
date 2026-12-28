@@ -395,11 +395,13 @@ def _update_submission(request, **fields):
   from sqlalchemy.orm.attributes import flag_modified
   from .models import Batch
   batch = db_session.get(Batch, request.batch_id)
-  submissions = (batch.data or {}).get('submissions') or {} if batch is not None else {}
+  if batch is None:
+    return
+  submissions = (batch.data or {}).get('submissions') or {}
   if request.id not in submissions:
     return
   submissions[request.id] = {**submissions[request.id], **fields}
-  batch.data = {**batch.data, "submissions": submissions}
+  batch.data = {**(batch.data or {}), "submissions": submissions}
   flag_modified(batch, "data")
 
 
@@ -594,7 +596,7 @@ def claim_batch(token, now: datetime.datetime) -> Optional[dict]:
       end(request, FAILED, "QA-Board doesn't know this commit anymore.")
       db_session.commit()
       continue
-    user = db_session.get(User, request.requested_by_id)
+    user = db_session.get_one(User, request.requested_by_id)  # requester_may_still found them
     # one agent gets it: whoever changes the row first, the others see no row to change
     claimed = BatchRequest.query.filter(BatchRequest.id == request.id, BatchRequest.status == WAITING).update({
       "status": CLAIMED, "claim_id": uuid.uuid4().hex, "claimed_at": now, "reported_at": now,

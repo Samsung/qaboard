@@ -23,7 +23,7 @@ import { LocalChangesDialogLoader } from "../components/LocalChanges/LocalChange
 import { changes_sentence, local_changes_of, unpushed_text } from "../components/LocalChanges/localChanges";
 import { usePrefsStore } from "../stores/prefs";
 import { absolute } from "./format";
-import { file_url } from "./files";
+import { file_url } from "../utils/paths";
 import { RunConfiguration, RunFiles, RunLinks, useRunFiles, useRunLinks } from "./RunDetails";
 import { RunNamesHelp } from "./help";
 import { RunLogsPane } from "../components/logs/RunLogs";

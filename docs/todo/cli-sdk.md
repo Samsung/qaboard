@@ -42,6 +42,23 @@ What each section means: [README.md](README.md).
     have to skip only those where a run started, and two attempts queued at once must not move the pointer back.
   Tests need: a queued job (pointer still on the previous attempt, which `--list-output-dirs` gives), its start
   (pointer moves), a job that never starts, two batches submitting the same run. [M, behaviour]
+- `qa batch --action-on-existing=skip|sync|postprocess|assert-exists` doesn't find the runs that exist when the project's database is
+  `.` and its runs send their files (or with `QA_BATCH_COMPLEX_MATCHING`): `assert-exists` fails right after the runs were done, `skip`
+  does them again. `matching_output` (`qaboard/api.py`) compares the server's `./a.jpg` with `a.jpg`: normalize both.
+  It also leaves pending runs out (`valid_outputs`), so they are started a second time, which `--action-on-pending` should
+  decide, as it does for runs matched by their folder. [S, behaviour]
+- `qa batch --no-wait` in CI reports the commit as failed on GitLab/GitHub: `JobGroup.start` answers True when it doesn't wait, and `batch`
+  takes it for a failure (`set_ci_status`, pinned by `TestCiStatus` in `tests/test_batch.py`). Say `pending`, or nothing? The rest of the
+  batch only reports how it ended. [S, behaviour]
+- `qa batch` names its commit status `QA ` with a space at the end (`QA  | label`) for projects at the root of their
+  repository: `subproject` is then `Path('.')`, true and without a name (`set_ci_status` in `qaboard/qa.py`). Required checks may be
+  configured with that name. [S, behaviour]
+- `qa batch --list-output-dirs` with a tuning prints the folder of the first parameters only: `batch` leaves the loop on parameters
+  at the first one (`break`). [S, behaviour]
+- A tuning on a runner that has its own `platform`: the first parameters' runs are saved in this machine's platform's folder, the next
+  ones' in the runner's: `batch` (`qaboard/qa.py`) changes `run_context` in the loop, after it named the folder. [S, behaviour]
+- `qa batch` keeps the variables it set for its jobs (`restore_local_changes`) when it ends early or raises: only code that calls it
+  in-process sees it. A `try`/`finally`. [S, no change]
 - Logs (qaboard/log_setup.py): `qa -v` logs a summary of the project it resolved (`log_config`), not each step. [S]
 - `look_at_output` (qaboard/evidence_outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,

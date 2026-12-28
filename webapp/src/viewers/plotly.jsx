@@ -9,6 +9,7 @@ import PlotComparison from "./plotly/PlotComparison";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { plot_height } from "./loadingRoom";
 import { OUTPUT_FRAME_SANDBOX } from "./htmlDocument";
+import { run_file_url } from "../utils/paths";
 import { plot_color } from "../sideColors";
 import { useIsDark } from "../theme";
 import { useLabels, useSiteConfig } from "../hooks";
@@ -45,7 +46,7 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
   const can_fetch = !!output_new?.output_dir_url && !!path && !is_html;
   usePreloadPlotly(can_fetch);
   const has_ref = !!output_ref;
-  const url = (output, file) => can_fetch && output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
+  const url = (output, file) => can_fetch ? run_file_url(output, file) : undefined;
   const query_new = useQuery(fileQuery(url(output_new, path), { is_running: output_new?.is_running }));
   // we don't really care about errors for reference / groundtruth outputs
   const query_ref = useQuery(fileQuery(url(output_ref, path_ref), { is_running: output_ref?.is_running }));
@@ -63,7 +64,7 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
     { id: 'new', label: labels.new, color: plot_color(labels.colors.new, is_dark), figure: figure_new, url: url_new },
     ...(figure_ref ? [{ id: 'reference', label: labels.reference, color: plot_color(labels.colors.reference, is_dark), figure: figure_ref, url: url_ref }] : []),
     ...others.flatMap((other, i) => files_others[i]?.data
-      ? [{ id: `reference ${other.id ?? other.key}`, label: other.label, color: plot_color(other.color, is_dark), figure: files_others[i].data, url: `${other.output.output_dir_url}/${path}` }]
+      ? [{ id: `reference ${other.id ?? other.key}`, label: other.label, color: plot_color(other.color, is_dark), figure: files_others[i].data, url: run_file_url(other.output, path) }]
       : []),
     ...(figure_groundtruth ? [{ id: 'groundtruth', label: 'Ground truth', color: Colors.GREEN2, figure: figure_groundtruth, url: path_groundtruth }] : []),
   ], [labels, is_dark, figure_new, figure_ref, figure_groundtruth, others, files_others, url_new, url_ref, path, path_groundtruth]);
@@ -73,9 +74,9 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
     // card grow to fit both figures at full width (OutputCard's minWidth), wider than the page
     const frame_style = { border: "none", flex: "1 1 0", minWidth: 0, width: "100%", maxWidth: width };
     return <div style={{display: "flex"}}>
-        <iframe title={labels.new} scrolling="no" style={frame_style} sandbox={sandbox} src={`${output_new.output_dir_url}/${path}`} height={height}></iframe>
+        <iframe title={labels.new} scrolling="no" style={frame_style} sandbox={sandbox} src={run_file_url(output_new, path)} height={height}></iframe>
         {has_ref &&
-        <iframe title={labels.reference} scrolling="no" style={frame_style} sandbox={sandbox} src={`${output_ref.output_dir_url}/${path_ref}`} height={height}></iframe>
+        <iframe title={labels.reference} scrolling="no" style={frame_style} sandbox={sandbox} src={run_file_url(output_ref, path_ref)} height={height}></iframe>
         }
     </div>
   }

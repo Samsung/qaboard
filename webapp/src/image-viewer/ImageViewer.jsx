@@ -1394,13 +1394,17 @@ const revealAnalysis = element => {
 };
 
 // Whether the analysis panel is in view (null: unknown, or not watched). When users open it (`revealRef` is set), it
-// comes into view.
+// comes into view, and again when it grows (it first says that it reads the images' own values, then shows them), until they
+// do something else.
+const REVEAL_MS = 10000;
+const REVEAL_STOPS = ['wheel', 'touchmove', 'keydown', 'pointerdown'];
 const useRevealAnalysis = (ref, enabled, revealRef) => {
   const [seen, setSeen] = useState(null);
   useEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
     let timer = null;
+    let stop = null;
     // while it scrolls into view, no cue: it'd flash
     let latest = null;
     let quiet = null;
@@ -1411,14 +1415,28 @@ const useRevealAnalysis = (ref, enabled, revealRef) => {
       }, 900);
       revealRef.current = false;
       // once the panel drew its first view
-      timer = setTimeout(() => {
+      const show = () => {
         const { top, bottom } = element.getBoundingClientRect();
         if (top > window.innerHeight - 48 || bottom > window.innerHeight) revealAnalysis(element);
+      };
+      timer = setTimeout(() => {
+        show();
+        if (typeof ResizeObserver === 'undefined') return;
+        const resized = new ResizeObserver(show);
+        resized.observe(element);
+        stop = () => {
+          resized.disconnect();
+          clearTimeout(timer);
+          REVEAL_STOPS.forEach(type => window.removeEventListener(type, stop, true));
+        };
+        REVEAL_STOPS.forEach(type => window.addEventListener(type, stop, { capture: true, passive: true }));
+        timer = setTimeout(stop, REVEAL_MS);
       }, 60);
     }
     if (typeof IntersectionObserver === 'undefined') return () => {
       clearTimeout(timer);
       clearTimeout(quiet);
+      stop?.();
     };
     // seen: some of it shows above the window's bottom 40 pixels
     const observer = new IntersectionObserver(([entry]) => {
@@ -1429,6 +1447,7 @@ const useRevealAnalysis = (ref, enabled, revealRef) => {
     return () => {
       clearTimeout(timer);
       clearTimeout(quiet);
+      stop?.();
       observer.disconnect();
       setSeen(null);
     };
