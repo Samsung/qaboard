@@ -38,4 +38,4 @@ failures again (`--only "usage videos"`) before you believe them. It was never a
 | Disk | 3.7 GB for the image (1 GB to download), 0.1 GB for the server's data, 1.3 GB for `webapp/node_modules` |
 | Memory | up to 2 GB for the container with 2 browsers at a time, and 1 GB for the server |
 
-What we learnt about the browsers: [FACTS.md](FACTS.md). For people who use the web app: *website/docs/user-guide/browsers.mdx*.
+What we learnt about the browsers: [FACTS.md](FACTS.md).

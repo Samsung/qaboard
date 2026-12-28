@@ -102,9 +102,8 @@ compare results across a change of output format.
 **Files:** *.mp4*, *.m4v*, *.mov*, *.webm*, *.mkv*, *.ogv*, animated *.webp* and *.gif*, or any file with
 `type: video/...`.
 
-Browsers play **H.264**, **VP9** and **AV1** videos, in *.mp4* or *.webm* files. HEVC/H.265 plays
-[in some browsers, on some computers](/docs/user-guide/browsers#codecs). Other codecs (e.g. MPEG-4 part 2) or containers
-(e.g. *.avi*) show an error: convert them when your code writes them, for instance with:
+Browsers play **H.264**, **VP9** and **AV1** videos, in *.mp4* or *.webm* files. Other codecs (e.g. HEVC/H.265,
+MPEG-4 part 2) or containers (e.g. *.avi*) show an error: convert them when your code writes them, for instance with:
 
 ```bash
 ffmpeg -i input.avi -c:v libx264 -pix_fmt yuv420p -movflags +faststart output.mp4
@@ -124,20 +123,6 @@ colors at half resolution. Browsers play lossless VP9:
 ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p output.webm
 ```
 
-### Describe their colors {/* #video-colors */}
-**A video that doesn't say how its colors are coded has [other colors in other browsers](/docs/user-guide/browsers#colors).** FFmpeg doesn't
-say it unless you ask. For BT.709, what browsers expect of HD videos:
-
-```bash
-ffmpeg -i frames/%04d.png -vf "scale=out_color_matrix=bt709:out_range=tv" \
-  -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
-  -c:v libx264 -pix_fmt yuv420p -movflags +faststart output.mp4
-```
-
-The filter converts the colors, the other options write in the file what they are: use both. Tested with FFmpeg 9.0 in December
-2026: a red of `220, 40, 40` shows within 4 levels in the three engines, instead of up to 18.
-
-### Frame rate and poster {/* #video-fps */}
 Without the server's timestamps, QA-Board finds a video's frame rate when it plays, or when you step through its
 frames. If it guesses wrong, set it. You can also give an image to show before the video loads:
 
