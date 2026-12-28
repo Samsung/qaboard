@@ -1,0 +1,57 @@
+{
+  "_comment": "Which branch a project is compared with. The same answer from `qa` (qaboard/config.py reference_branch, tests/test_same_answers.py), the server (backend/backend/reference_branch.py, backend/tests/test_same_answers.py) and the web app (reference_branch_of in webapp/src/defaults.js, webapp/src/__tests__/sameAnswers.test.js). `project`: the qaboard.yaml's section. `default_branch`: the repository's.",
+  "cases": [
+    {
+      "project": {
+        "reference_branch": "develop"
+      },
+      "default_branch": "master",
+      "is": "develop"
+    },
+    {
+      "project": {
+        "name": "group/repo"
+      },
+      "default_branch": "master",
+      "is": "master"
+    },
+    {
+      "project": {
+        "reference_branch": null
+      },
+      "default_branch": "trunk",
+      "is": "trunk"
+    },
+    {
+      "project": {
+        "reference_branch": ""
+      },
+      "default_branch": "trunk",
+      "is": "trunk"
+    },
+    {
+      "project": null,
+      "default_branch": "trunk",
+      "is": "trunk"
+    },
+    {
+      "project": {
+        "name": "group/repo"
+      },
+      "default_branch": null,
+      "is": "main"
+    },
+    {
+      "project": {
+        "reference_branch": ""
+      },
+      "default_branch": "",
+      "is": "main"
+    },
+    {
+      "project": null,
+      "default_branch": null,
+      "is": "main"
+    }
+  ]
+}

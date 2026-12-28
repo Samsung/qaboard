@@ -66,45 +66,46 @@ From change to pull request (what each job runs, `gh api`, reading `ci-ok`, merg
   name in commits or code.
 
 ## Change together
-Pieces in different directories that must agree. The modules' docstrings say what each side does.
-- **File formats read in Python and in the web app**, tested on the same fixtures:
+Pieces in different directories that must agree. **Tests compare most of them, and say what else to change**: when you
+change one side, run `uv run green tests.test_same_names tests.test_same_answers tests.test_change_together`,
+`pytest tests/test_same_names.py tests/test_same_answers.py` in `backend/`, `npx vitest run src/__tests__/same` in `webapp/`.
 
-  | Python | Web app (`webapp/src/viewers/`) | `tests/fixtures/` |
-  |---|---|---|
-  | `qaboard/benchmarks.py` | `benchmarks/parse.js` | `benchmarks/` |
-  | `qaboard/series.py` | `series/series.js` | `series/` |
-  | `qaboard/media.py` | `media/media.js` | `media/` |
-  | `qaboard/events.py` | `events/events.js` | `events/` |
-  | `qaboard/trajectories.py` | `slam/poses.js` | `trajectories/` |
-  | `qaboard/junit.py`, `test_reports.py` | `junit/parse.js`, `formats.js` | `junit/`, `test-reports/` |
-  | the file names they read metrics from | `fileTypes.js` | `file-types.json` |
-- **The metrics shown first**: `qaboard/key_metrics.py` (emails, lists of batches, `qa mcp`) / `webapp/src/keyMetrics.js`,
-  tested on `tests/fixtures/key-metrics.json`. What owners choose (`project_settings.metrics`) wins: `with_key_metrics` in both.
-- **Which way is better, guessed from metrics' names** when nobody says it: `qaboard/metric_directions.py` (server, gate, emails,
-  `qa mcp`) / `webapp/src/metricDirections.js`, tested on `tests/fixtures/metric-directions.json`. Always with `direction_guessed`.
-- **Which changes are too small to matter**: `qaboard/tolerance.py` (comparisons, the gate's words, `qa mcp`) /
-  `webapp/src/utils/tolerance.js`, tested on `tests/fixtures/tolerance.json`.
-- **Which reference run a run is compared with**: `matching_output` in `backend/backend/compare.py` / `webapp/src/matching/match.js`, tested on
-  `tests/fixtures/matching.json`, with `api/export_to_folder.py` and `qaboard/bit_accuracy.py` (`--reference-match closest`).
-- **How runs make one number** (a metric's `aggregation`, else the average): `aggregation_of` in `qaboard/metrics.py` /
-  `summary_aggregation` in `webapp/src/utils/compare.js` and `webapp/src/trends/model.js`, tested on
-  `tests/fixtures/metrics-compare.json`. The gate's own default is the median (`aggregate_of`, `qaboard/gate_checks.py`).
-- **What a gate rule says and which keys it has**: `qaboard/gate_config.py` (`qa gate`, and the server's checks of the owners' rules) and
-  `gate_sentences.py` (`--explain`) / `webapp/src/projectAdmin/rules.js`, tested on `tests/fixtures/gate-sentences.json`. A new key also goes in
-  `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx` and `skills/`. Design: `docs/rfcs/gate-like-with-like.md`.
-- **Reference branch** (`project.reference_branch`, else the repo's default branch sent as `git.default_branch`, else
-  `main`): `backend/backend/reference_branch.py`, `reference_branch_of` in `webapp/src/defaults.js`,
-  `reference_branch()` in `qaboard/config.py`.
-- **Endpoints `qa`, the SDK or `qa mcp` call**: the tests' fake servers answer like them, `FakeServer` in
-  `tests/test_active_run.py` and `tests/fake_qaboard.py` (`qa mcp`; also `/api/v1/config`).
-- **What `qa` and the SDK send with results**: built only in `qaboard/payloads.py`. Local changes
-  (`qaboard/local_changes.py`): the server drops the fields `backend/backend/local_changes.py` doesn't know;
-  `webapp/src/components/LocalChanges/` shows them.
+- **Names and constants** (a metric's aggregations, runs' statuses, kinds of folder inputs, headers, export destinations,
+  fields of links, tiles' sizes...): `tests/fixtures/same-names.json` has each value and every place it's written. A new one goes there.
+- **The same answer computed in Python and in the web app**, tested on the same cases of `tests/fixtures/`. Add a case with your change:
+
+  | | Python | Web app (`webapp/src/`) | `tests/fixtures/` |
+  |---|---|---|---|
+  | Benchmarks | `qaboard/benchmarks.py` | `viewers/benchmarks/parse.js` | `benchmarks/` |
+  | Series | `qaboard/series.py` | `viewers/series/series.js` | `series/` |
+  | Logged media | `qaboard/media.py` | `viewers/media/media.js` | `media/` |
+  | Events | `qaboard/events.py` | `viewers/events/events.js` | `events/` |
+  | Trajectories | `qaboard/trajectories.py` | `viewers/slam/poses.js` | `trajectories/` |
+  | Tests' reports | `qaboard/junit.py`, `test_reports.py` | `viewers/junit/parse.js`, `formats.js` | `junit/`, `test-reports/` |
+  | Files' names | what reads metrics from them | `viewers/fileTypes.js` | `file-types.json` |
+  | Metrics shown first; what owners choose wins (`with_key_metrics`) | `qaboard/key_metrics.py` | `keyMetrics.js` | `key-metrics.json` |
+  | Which way is better, guessed from names, always with `direction_guessed` | `qaboard/metric_directions.py` | `metricDirections.js` | `metric-directions.json` |
+  | Changes too small to matter | `qaboard/tolerance.py` | `utils/tolerance.js` | `tolerance.json` |
+  | Comparisons; how runs make one number (the gate's default is the median: `aggregate_of`, `qaboard/gate_checks.py`) | `backend/backend/compare.py`, `aggregation_of` in `qaboard/metrics.py` | `utils/compare.js`, `trends/model.js` | `metrics-compare.json` |
+  | Which reference run a run is compared with; also `api/export_to_folder.py`, `qaboard/bit_accuracy.py` | `matching_output` in `backend/backend/compare.py` | `matching/match.js` | `matching.json` |
+  | What a gate rule says, its keys. A new key also goes in `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx`, `skills/`. Design: `docs/rfcs/gate-like-with-like.md` | `qaboard/gate_config.py`, `gate_sentences.py` | `projectAdmin/rules.js` | `gate-sentences.json` |
+  | Which runs a filter keeps | `qaboard/filters.py` | `filter_batch` | `filters.json` |
+  | The reference branch | `reference_branch()` in `qaboard/config.py`, `backend/backend/reference_branch.py` | `reference_branch_of` in `defaults.js` | `reference-branch.json` |
+  | The Runs page's address | `_runs_page` in `qaboard/results.py` | `runs/state.js` | `runs-page.json` |
+- **Endpoints `qa` calls** exist on the server and in the tests' fake servers (`FakeServer` in `tests/test_active_run.py`,
+  `tests/fake_qaboard.py` for `qa mcp`): checked. That the fakes *answer* like the server isn't: change them with it.
+- **nginx's server block**, for compose and in the Helm chart: checked. The rest: `services/nginx/CLAUDE.md`.
+- **Texts the docs' screenshots look for** (`docs-media/shots/`): checked. The Playwright tests (`webapp/e2e/`) find
+  elements by their texts and roles too: grep them when you reword or move something, unit tests don't catch it.
+
+No test compares these:
+- **What `qa` and the SDK send with results**: built only in `qaboard/payloads.py`. Local changes (`qaboard/local_changes.py`):
+  the server drops the fields `backend/backend/local_changes.py` doesn't know; `webapp/src/components/LocalChanges/` shows them.
 - **Whether a run misses its targets**: `qaboard/targets.py`, used by `qa` and by `backend/backend/missed.py`, which saves it
   (`outputs.missed`).
 - **Refusal codes** (`Reason`) and the names agents' exports use (`EXPORT_ROOT_NAME`, `ExportFailure`):
-  `qaboard/conventions.py`, imported by the backend.
-- **Exports agents write**: `qaboard/export_agent.py` / `backend/backend/export_agents.py` and `api/export_agents.py`.
+  `qaboard/conventions.py`, imported by the backend. The exports: `qaboard/export_agent.py` / `backend/backend/export_agents.py`
+  and `api/export_agents.py`.
 - **`qa api`** lists endpoints from `backend/backend/openapi.yaml`: a new admin or settings endpoint is documented there,
   and in `skills/qaboard-server-setup/` when it changes how a server is set up.
 - **The app of `qa mcp`** (`webapp/src/mcp-app/`) shows what `qaboard/evidence.py` and `evidence_files.py` answer (`data.view`, `read_output`, `read_files`).
@@ -112,22 +113,10 @@ Pieces in different directories that must agree. The modules' docstrings say wha
 - **`/api/v1/config`'s `storage` and `exports`** (do people share the server's folders, where can they export):
   `backend/backend/storage.py` and `offered()` in `export_destinations/` / `useSharedPaths` and `useExportDestinations`
   in `webapp/src/hooks.js`, with defaults for servers that don't say.
-- **Inputs in buckets**: the path the server names them by, `/qaboard-bucket-inputs/<bucket>/<key>`, is also built or read
-  by `input_file_path` (`webapp/src/utils/paths.js`) and `docs-media/demo/local-stack/fileserver.py`; `qaboard/bucket_inputs.py`
-  calls `backend/backend/api/input_buckets.py`. Design: `docs/design/bucket-inputs.md`.
 - **What a folder input is** (240 frames, 4 cameras) and the picture that shows it: `qaboard/input_folders.py`, for the
   server (`backend/backend/input_folders.py`: disks and buckets) and the previews `qa` sends (`qaboard/input_previews.py`).
-  Said to the web app in the thumbnails' `X-QABoard-Folder` header: `webapp/src/inputs/folders.js` has a word per kind.
-- **Tiles from the images' values**: `backend/backend/api/value_tiles.py` / `webapp/src/image-viewer/serverTiles.js` (tile
-  size, codes of differences), `metrics.js` (`AGGREGATIONS`), `adjustments.js` (the same tone, in the same order).
-- **People's pages** (`/~alice`): `webapp/src/route_paths.js` / `is_valid_project_id` in `backend/backend/access/policy.py`,
-  which keeps new project ids from starting with `~`.
-- **Links the web app opens filled in**: Run tests (`?prefill=`), from `prepare_tuning` in `qaboard/evidence_work.py` to
-  `webapp/src/components/tuning/prefill_link.js`; the Runs page's URL keys, `webapp/src/runs/state.js` / `_runs_page` in
-  `qaboard/results.py`.
-- **nginx's config**, copied by hand in the Helm chart: `services/nginx/CLAUDE.md`.
-- **Text and roles in the web app**: the Playwright tests (`webapp/e2e/`) and the docs' screenshots (`docs-media/shots/`)
-  find elements by them. Grep both when you reword or move something: unit tests don't catch it.
+- **Inputs in buckets**: `qaboard/bucket_inputs.py` calls `backend/backend/api/input_buckets.py`. Design: `docs/design/bucket-inputs.md`.
+- **Levels applied to images' tiles**, the same tone in the same order: `backend/backend/api/value_tiles.py` / `webapp/src/image-viewer/adjustments.js`.
 
 ## Design docs, to-do lists
 - Design: `docs/design/` (ingest/upload/SDK, people's pages, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets, robots' recordings...), `docs/rfcs/`
