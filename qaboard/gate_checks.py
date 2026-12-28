@@ -142,6 +142,11 @@ def plain_limits_warning(gate: GateConfig, data: Data, definitions: dict[str, An
           f"If you meant a percentage, write it: {rules[0].kind}: {format_percent(rules[0].limit)}")
 
 
+def is_absolute(rule: Rule) -> bool:
+  """Whether the rule limits the change in the metric's unit, `1 dB` or 0.05, rather than relative to the reference: `5%`"""
+  return rule.unit != '%'
+
+
 def absolute_limit(rule: Rule, info: dict[str, Any]) -> float:
   """
   The limit as runs return the metric: plain numbers are, like `min`, numbers with a unit are as QA-Board shows them. `limits_unit`: the
@@ -777,7 +782,7 @@ def check_changes(rule: Rule, check: Check, counted: list[Test], tests: list[Tes
     # without a direction, this rule was an error: the report says that it relies on a guess
     if reference_direction(info) is None and is_guessed(rule.metric, local_metrics, info):
       check['direction_guessed'] = True
-  absolute, limit, no_limit = rule.unit != '%', rule.limit, ''
+  absolute, limit, no_limit = is_absolute(rule), rule.limit, ''
   if absolute:
     try:
       limit = absolute_limit(rule, info)
