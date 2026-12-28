@@ -268,6 +268,74 @@ test('says which frames show, their decoded values, and where the videos differ'
   await expect(page.locator('.video-region-outline').first()).toBeVisible();
 });
 
+test('numbers the frames like the project does, and goes to the one clicked on a plot', async ({ page }) => {
+  const config = { outputs: { visualizations: [
+    { name: 'Camera', path: 'video.mp4', frame_step: 2 },
+    { name: 'Quality', path: 'psnr.plotly.json' },
+  ] } };
+  // a clip cut from a recording, whose plot counts the recording's frames
+  const cut = data => {
+    const copy = structuredClone(data);
+    copy.data.qatools_config = config;
+    for (const run of Object.values(copy.batches.default.outputs)) run.configurations = ['base', { view: { videos: { first_frame: 1200 } } }];
+    return copy;
+  };
+  const numbers = Array.from({ length: 100 }, (_, i) => 1200 + 2 * i);
+  const psnr = { data: [{ type: 'scatter', mode: 'lines+markers', name: 'PSNR', x: numbers, y: numbers.map((_, i) => 30 + (i % 7)) }],
+    layout: { height: 300, hovermode: 'closest', xaxis: { title: { text: 'Frame' } }, yaxis: { title: { text: 'PSNR' } } } };
+  const manifest = hexsha => ({
+    'video.mp4': { st_size: videos[hexsha].length, md5: hexsha },
+    'psnr.plotly.json': { st_size: 1000, md5: `psnr-${hexsha}` },
+  });
+  await setup(page, {
+    manifests: { new: manifest('new'), ref: manifest('ref') },
+    server: {
+      '/api/v1/project': route => route.fulfill({ json: { qatools_config: config } }),
+      '/api/v1/commit/new': route => route.fulfill({ json: cut(commit('new', 1, 'New')) }),
+      '/api/v1/commit/ref': route => route.fulfill({ json: cut(commit('ref', 2, 'Reference')) }),
+      '/api/v1/output/video/info': route => route.fulfill({ json: fixtureInfo }),
+    },
+  });
+  // after setup's routes: the last one wins
+  await page.route('**/psnr.plotly.json*', route => route.fulfill({ json: psnr }));
+  await loaded(page.getByLabel('New video'));
+  await loaded(page.getByLabel('Reference video'));
+  const frame = page.getByLabel('Frame', { exact: true });
+  await expect(frame).toHaveText('frame 1200 in 1200–1398');
+
+  // type a number
+  await page.locator('.video-stage').hover();
+  await page.keyboard.press('g');
+  await page.getByLabel('Go to frame').fill('1242');
+  await page.keyboard.press('Enter');
+  await expect(frame).toHaveText('frame 1242 in 1200–1398');
+  await expect(page.getByLabel('Frames shown')).toHaveText('Frame 1242 · both');
+  expect((await times(page)).every(time => Math.abs(time - 21.5 / 25) < 0.021)).toBe(true);
+
+  // click a point of the plot
+  const plot = page.locator('.js-plotly-plot').first();
+  await plot.scrollIntoViewIfNeeded();
+  await expect(page.getByText('Click a point to show its frame in the video.')).toBeVisible();
+  const click = async i => {
+    const at = await plot.evaluate((gd, index) => {
+      const { xaxis, yaxis } = gd._fullLayout;
+      const { left, top } = gd.getBoundingClientRect();
+      return { x: left + xaxis._offset + xaxis.d2p(1200 + 2 * index), y: top + yaxis._offset + yaxis.d2p(30 + (index % 7)) };
+    }, i);
+    await page.mouse.move(at.x, at.y, { steps: 3 });
+    // Plotly finds the point under the mouse at most every 50 ms, and a click is on the last one it found
+    await expect(plot.locator('.hoverlayer .hovertext')).toContainText(`(${1200 + 2 * i}`);
+    await page.mouse.click(at.x, at.y);
+  };
+  await click(60);
+  await expect(frame).toHaveText('frame 1320 in 1200–1398');
+  await expect.poll(() => plot.evaluate(gd => gd.layout.shapes?.map(shape => shape.x0))).toEqual([1320]);
+  // the page's link opens on it
+  await expect(page).toHaveURL(/1320/);
+  await page.reload();
+  await expect(frame).toHaveText('frame 1320 in 1200–1398');
+});
+
 test('highlights the values picked on the histogram', async ({ page }) => {
   await setup(page, { manifests: {
     new: { 'video.mp4': { st_size: videos.new.length, md5: 'new' } },

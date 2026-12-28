@@ -5,7 +5,7 @@
 //
 // What users look at is said: which frame each video shows (exactly, when the server read the file's timestamps),
 // the values of the pixels as displayed (the browser's 8-bit RGB), and as decoded (the file's, from `getPixels`).
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { DEFAULT_DIFF, normalizeDiff } from '../../image-viewer/metrics';
 import { ALL_CHANNELS } from '../../image-viewer/histogram';
@@ -27,6 +27,7 @@ import { DiffLayer, HighlightLayer, Minimap, PixelValues, RegionOutline } from '
 import { FrameBadge, InfoPanel, Readout, Shortcuts, ValuesBadge, ValuesPanel } from './panels';
 import { frameCanvas } from './frames';
 import { layoutPanes, paneAt } from './layout';
+import { frameIndex, frameNumber, frameRange, FROM_ZERO } from './numbering';
 import { copyFrame, mediaErrorMessage, saveFrame, usePreference } from './utils';
 import './videos.css';
 
@@ -89,7 +90,8 @@ let hovered_viewer = null;
 
 
 export const VideoCompare = ({
-  // { url, label?, color?, textColor?, href?, info?, size? }: info is what's in the file (backend/videos.py), size its bytes
+  // { url, label?, color?, textColor?, href?, info?, size?, numbering? }: info is what's in the file (backend/videos.py),
+  // size its bytes, numbering how the project numbers its frames (numbering.js)
   video,
   reference: reference_video = null,
   // Other videos to compare with instead of the reference, like the image viewer's (image-viewer/compareWith.jsx), e.g.
@@ -124,6 +126,8 @@ export const VideoCompare = ({
   // why there's no info, when nothing failed: e.g. visitors have to sign in
   infoUnavailable,
   maxHeight = window_height => window_height - 300,
+  // the frame to go to: { frame }, its number. Again when the object changes
+  goTo,
   notice,
   className = '',
   style,
@@ -483,6 +487,26 @@ export const VideoCompare = ({
     setMessage(text);
     setTimeout(() => setMessage(m => m === text ? null : m), 2500);
   };
+  // Frames are numbered like the project does: only what people read and type, the rest counts from 0
+  const numbering = video.numbering ?? FROM_ZERO;
+  const numberings = { new: numbering, reference: reference?.numbering ?? FROM_ZERO };
+  const [asking_frame, setAskingFrame] = useState(false);
+  const goToNumber = async number => {
+    const found = await controller.goToFrame(frameIndex(number, numbering));
+    const count = controller.frameCount;
+    if (found === false) notify(`Frame ${number} isn't in this video${count ? `: it has ${frameRange(count, numbering)}` : ''}`);
+    return found;
+  };
+  const onGoToEvent = useEffectEvent(goToNumber);
+  // once we can: the video is there, and we know its frames' timestamps, or that we won't
+  const can_go = !!video_new && !!sizes.new && !infoLoading;
+  const went_to = useRef(null);
+  useEffect(() => {
+    if (!goTo || !can_go || went_to.current === goTo) return;
+    onGoToEvent(goTo.frame).then(found => { if (found !== undefined) went_to.current = goTo; });
+    // again when the reference's video comes meanwhile
+  }, [goTo, can_go, video_ref]);
+
   // Picking what to compare with. c goes back to the reference, then to the video picked last.
   const [picker_open, setPickerOpen] = useState(false);
   const [compare_scope, setCompareScope] = useControllable(compare_scope_prop, compareScopes[0]?.value, onCompareScopeChange);
@@ -540,6 +564,10 @@ export const VideoCompare = ({
           return true;
         case 'End':
           controller.seek(Infinity);
+          return true;
+        case 'g':
+          if (animation) return false;
+          setAskingFrame(true);
           return true;
         case '<':
         case '>': {
@@ -647,7 +675,7 @@ export const VideoCompare = ({
   const copy = (source, what) => copyFrame(source).then(() => notify(`Copied the ${what}`), error => notify(`Can't copy the ${what}: ${error.message}`));
   const save = (source, label) => {
     const frame = controller.getSnapshot().frame;
-    saveFrame(source, `${basename(video.href ?? video.url)}.${label}${frame !== null ? `.frame${frame}` : ''}.png`)
+    saveFrame(source, `${basename(video.href ?? video.url)}.${label}${frame !== null ? `.frame${frameNumber(frame, numbering)}` : ''}.png`)
       .catch(error => notify(`Can't save the frame: ${error.message}`));
   };
   const export_menu = ({ close }) => <div className="qiv-menu" role="menu">
@@ -1054,7 +1082,7 @@ export const VideoCompare = ({
         <div className="qiv-stage-notes">
           {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={[names[first], names[second]]} />}
           <ValuesBadge drawn={values_source !== 'off' ? values_drawn : null} />
-          {!animation && <FrameBadge controller={controller} comparing={comparing} names={names} frameType={frameType} />}
+          {!animation && <FrameBadge controller={controller} comparing={comparing} names={names} numbering={numberings} frameType={frameType} />}
         </div>
         {crosshairs}
         {!animation && <StageOverlay controller={controller} />}
@@ -1068,7 +1096,18 @@ export const VideoCompare = ({
         />}
       </div>
     </div>
-    {!animation && <Transport controller={controller} timeline={timeline}>
+    {!animation && <Transport
+      controller={controller}
+      timeline={timeline}
+      numbering={numbering}
+      asking={asking_frame}
+      onAsk={(asking, is_done) => {
+        setAskingFrame(asking);
+        // the keys go to the videos again. Not when people clicked elsewhere
+        if (is_done) stage.current?.focus({ preventScroll: true });
+      }}
+      onGo={goToNumber}
+    >
       {differences && !differences.frames && <Button
         icon="timeline-bar-chart"
         text={differences.loading ? 'Comparing…' : 'Differences'}

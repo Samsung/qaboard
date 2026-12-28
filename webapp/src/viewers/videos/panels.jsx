@@ -8,6 +8,7 @@ import { formatNumber, formatSigned } from '../../image-viewer/pixels';
 import { Icon, Spinner } from '../../image-viewer/ui';
 import { formatSize, sizesDiffer } from '../../image-viewer/grid';
 import { displayPixel } from './frames';
+import { frameNumber, FROM_ZERO, isFromZero } from './numbering';
 import { useFrameVersion } from './overlays';
 import { formatFps, formatTime } from './utils';
 
@@ -257,32 +258,39 @@ export const ValuesBadge = ({ drawn }) => drawn && <div className="qiv-values-ba
 // Whether users look at the frames they think they do: while playing, browsers skip frames, and the reference may
 // lag. Paused, each video presents one frame: we know which from its timestamp, exactly when the server read the
 // timestamps of the file's frames.
-export const frameStatus = (s, comparing, names) => {
+// numbering: of each video's frames (numbering.js)
+const BOTH_FROM_ZERO = { new: FROM_ZERO, reference: FROM_ZERO };
+export const frameStatus = (s, comparing, names, numbering = BOTH_FROM_ZERO) => {
   if (!s.ready) return null;
   if (s.playing) return { kind: 'playing', text: 'Playing', title: 'While playing, your browser can skip frames, and the videos can be a frame apart. Pause, or step with ← →, to look at exact frames.' };
   if (!s.settled) return { kind: 'seeking', text: 'Seeking…' };
   const a = s.presented;
   const b = s.presentedReference;
-  if (!a) return { kind: 'unknown', text: s.frame !== null ? `Frame ${s.frame}?` : 'Frame ?', title: 'Your browser doesn\'t say which frame it shows (it needs requestVideoFrameCallback), or the frame rate is unknown.' };
+  if (!a) return { kind: 'unknown', text: s.frame !== null ? `Frame ${frameNumber(s.frame, numbering.new)}?` : 'Frame ?', title: 'Your browser doesn\'t say which frame it shows (it needs requestVideoFrameCallback), or the frame rate is unknown.' };
   const how = a.exact ? 'from the timestamps of the file\'s frames' : 'estimated from the frame rate: the server didn\'t read the file';
-  if (!comparing) return { kind: a.exact ? 'exact' : 'estimated', text: `Frame ${a.index}${a.exact ? '' : '?'}`, title: `Your browser shows frame ${a.index} (timestamp ${a.mediaTime.toFixed(3)} s), ${how}.` };
-  if (!b) return { kind: 'estimated', text: `Frame ${a.index}${a.exact ? '' : '?'}`, title: `The ${names.new} video shows frame ${a.index}, ${how}. The ${names.reference} video is still seeking, or doesn't cover this time.` };
+  const number = frameNumber(a.index, numbering.new);
+  const in_file = isFromZero(numbering.new) ? '' : `, frame ${a.index} of the file counting from 0`;
+  if (!comparing) return { kind: a.exact ? 'exact' : 'estimated', text: `Frame ${number}${a.exact ? '' : '?'}`, title: `Your browser shows frame ${number}${in_file} (timestamp ${a.mediaTime.toFixed(3)} s), ${how}.` };
+  if (!b) return { kind: 'estimated', text: `Frame ${number}${a.exact ? '' : '?'}`, title: `The ${names.new} video shows frame ${number}${in_file}, ${how}. The ${names.reference} video is still seeking, or doesn't cover this time.` };
   const exact = a.exact && b.exact;
-  if (a.index === b.index) return {
+  const number_ref = frameNumber(b.index, numbering.reference);
+  if (number === number_ref) return {
     kind: exact ? 'exact' : 'estimated',
-    text: `Frame ${a.index}${exact ? ' · both' : '?'}`,
-    title: `Both videos show their frame ${a.index}${exact ? ': the very frames decoded from the files, numbered from their timestamps' : `, ${how}`}. The displayed colors are your browser's 8-bit RGB.`,
+    text: `Frame ${number}${exact ? ' · both' : '?'}`,
+    title: `Both videos show their frame ${number}${in_file}${exact ? ': the very frames decoded from the files, numbered from their timestamps' : `, ${how}`}. The displayed colors are your browser's 8-bit RGB.`,
   };
   return {
     kind: 'mismatch',
-    text: `${names.new} ${a.index} · ${names.reference} ${b.index}`,
-    title: `The videos show different frames: ${names.new} ${a.index} (${a.mediaTime.toFixed(3)} s), ${names.reference} ${b.index} (${b.mediaTime.toFixed(3)} s). Their frames have different timestamps (other frame rates, or a shifted start): they're compared at the same time.`,
+    text: `${names.new} ${number} · ${names.reference} ${number_ref}`,
+    title: `The videos show different frames: ${names.new} ${number} (${a.mediaTime.toFixed(3)} s), ${names.reference} ${number_ref} (${b.mediaTime.toFixed(3)} s). ${a.index === b.index
+      ? "Their runs number their frames differently (first_frame, frame_step): they're compared from the start of each file."
+      : "Their frames have different timestamps (other frame rates, or a shifted start): they're compared at the same time."}`,
   };
 };
 
-export const FrameBadge = memo(({ controller, comparing, names, frameType }) => {
+export const FrameBadge = memo(({ controller, comparing, names, numbering, frameType }) => {
   const s = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const status = frameStatus(s, comparing, names);
+  const status = frameStatus(s, comparing, names, numbering);
   if (!status) return null;
   const type = status.kind === 'exact' || status.kind === 'estimated' ? frameType?.(s.presented?.index) : null;
   return <div className={`video-frame-badge video-frame-${status.kind}`} title={status.title} aria-label="Frames shown">
@@ -302,6 +310,7 @@ export const SHORTCUTS = [
   ['← → , .', 'Previous / next frame'],
   ['Shift ← →', 'Back / forward 1 second'],
   ['Home End', 'First / last frame'],
+  ['g', 'Go to a frame, by its number'],
   ['< >', 'Slower / faster'],
   ['1 2 3 4', 'Side by side / wipe / single / difference (4 again: between the videos, or alone)'],
   ['t', 'Swap the sides. In Single: show the other video. The difference alone: swap its order'],

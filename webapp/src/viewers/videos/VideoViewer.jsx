@@ -11,7 +11,10 @@ import { at_most, is_same_data } from '../../utils';
 import { file_url, run_file_url } from '../../utils/paths';
 import { candidatesGroup, COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, inputChoice, isVideoFile, notReadCandidate, useComparedStore, useNewPageKey } from '../images/compareWith';
 import { presetRegions } from '../images/regionProviders';
+import { frame_moment_of } from '../moment';
+import { run_view } from '../runView';
 import '../images/image-viewer-theme.css';
+import { frameNumber, numberingOf } from './numbering';
 import { VideoCompare } from './VideoCompare';
 
 const is_animated_image = path => /\.(webp|gif)$/i.test(path);
@@ -77,15 +80,15 @@ const toRegion = (region, i, label) => {
   const [red, green, blue] = colorAt('inferno', 1 - Math.max(0, Math.min(1, region.diff ?? 1)));
   return { ...region, label: label(region, i), color: `rgb(${red}, ${green}, ${blue})` };
 };
-const frameRange = ({ start, end }) => start === end ? `frame ${start}` : `frames ${start}–${end}`;
+const regionFrames = ({ start, end }, numbering) => start === end ? `frame ${frameNumber(start, numbering)}` : `frames ${frameNumber(start, numbering)}–${frameNumber(end, numbering)}`;
 
-const summarize = data => {
+const summarize = (data, numbering) => {
   const frames = data.frames ?? [];
   const differing = frames.filter(f => f.max > 0).length;
   const worst = frames.reduce((best, f, i) => f.value > (frames[best]?.value ?? -1) ? i : best, 0);
   const summary = differing === 0
     ? `Identical decoded frames${data.complete ? '' : ' (so far)'}`
-    : `Differ in ${differing} of ${frames.length} frames · most at frame ${worst} (Δ ${frames[worst].max}${frames[worst].psnr ? `, PSNR ${frames[worst].psnr.toFixed(1)} dB` : ''})`;
+    : `Differ in ${differing} of ${frames.length} frames · most at frame ${frameNumber(worst, numbering)} (Δ ${frames[worst].max}${frames[worst].psnr ? `, PSNR ${frames[worst].psnr.toFixed(1)} dB` : ''})`;
   return {
     summary: data.complete ? summary : `${summary} · ${data.reason}`,
     summaryTitle: 'The decoded frames, compared by the server, each with the frame of the reference shown at the same time. Δ: the largest difference of a value (Y′, Cb, Cr…). Hover the timeline for each frame, n / N go from one difference to the next.',
@@ -100,6 +103,11 @@ const VideoViewer = ({
   manifests,
   poster = 'poster.jpg',
   fps,
+  // how the frames are numbered, when runs don't say it themselves (numbering.js)
+  first_frame,
+  frame_step,
+  // where people clicked on a plot of the run (../moment.js)
+  moment,
   style,
   fullscreen,
   // what to call the new and reference videos (useLabels)
@@ -133,6 +141,11 @@ const VideoViewer = ({
   const file_ref = comparing ? run_file_url(pair_ref, path_compared) : null;
   const same_as_other = !!other && other.id !== INPUT && is_same_data(path, manifests?.new?.[path], manifests?.new?.[other.path]);
 
+  // The run says it, else the project. Another video of the run is numbered like this one, unless one of them says otherwise
+  const from_project = { first_frame, frame_step };
+  const numbering_of = (output, file, by_default) => numberingOf(file, [run_view(output).videos, from_project, by_default && { first_frame: by_default.first, frame_step: by_default.step }]);
+  const numbering = numbering_of(output_new, path);
+
   const query_new = useQuery({ ...infoQuery(file_new), enabled: signed_in && !animation });
   const query_ref = useQuery({ ...infoQuery(file_ref), enabled: signed_in && !animation && comparing });
   const info_error = [query_new, query_ref].map(q => q.error && !isAbort(q.error) ? errorMessage(q.error) : null).find(Boolean);
@@ -147,6 +160,7 @@ const VideoViewer = ({
     file: file_new,
     info: query_new.data,
     size: manifests?.new?.[path]?.st_size,
+    numbering,
   };
   const reference = with_reference ? {
     url: run_file_url(output_ref, path_reference),
@@ -156,6 +170,7 @@ const VideoViewer = ({
     file: run_file_url(output_ref, path_reference),
     info: other ? undefined : query_ref.data,
     size: manifests?.reference?.[path_reference]?.st_size,
+    numbering: numbering_of(output_ref, path_reference),
   } : null;
   const compare_with = others.map(candidate => ({
     id: candidate.id,
@@ -170,6 +185,7 @@ const VideoViewer = ({
       file: file_url(candidate.dir, candidate.path),
       info: candidate === other ? query_ref.data : undefined,
       size: candidate.size,
+      numbering: candidate.id === INPUT ? numbering : numbering_of(output_new, candidate.path, numbering),
     },
   }));
 
@@ -196,7 +212,7 @@ const VideoViewer = ({
     loading: diff.fetchStatus === 'fetching',
     error: diff_error,
     load,
-    ...(data ? summarize(data) : {}),
+    ...(data ? summarize(data, numbering) : {}),
   } : null;
   const search = {
     loading: diff.fetchStatus === 'fetching',
@@ -213,7 +229,7 @@ const VideoViewer = ({
       id: 'auto-video',
       label: 'Differences, whole video',
       description: 'Where and when the videos differ most: the server compares every decoded frame (Y′, Cb, Cr…). Picking a region shows its frame.',
-      regions: data?.regions?.map((region, i) => toRegion(region, i, (r, j) => `#${j + 1} · Δ ${percent(r.value)} · ${frameRange(r)}`)),
+      regions: data?.regions?.map((region, i) => toRegion(region, i, (r, j) => `#${j + 1} · Δ ${percent(r.value)} · ${regionFrames(r, numbering)}`)),
     });
     region_sets.push({
       ...search,
@@ -241,6 +257,7 @@ const VideoViewer = ({
     comparedNote={alone ? 'this run' : undefined}
     notice={same_as_other ? <span className="qiv-chip video-same" title={`${path} and ${other.path} have the same hash`}>same data as {other.path.split('/').pop()}</span> : undefined}
     fps={fps}
+    goTo={frame_moment_of(moment, output_new)}
     poster={manifests?.new?.[poster] ? run_file_url(output_new, poster) : undefined}
     posterReference={with_reference && !other && manifests?.reference?.[poster] ? run_file_url(output_ref, poster) : undefined}
     getPixels={decodable ? getPixels : undefined}

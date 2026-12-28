@@ -418,3 +418,27 @@
 .video-stage.video-stacked {
   background: transparent;
 }
+
+/* The number of the frame shown: a button, then a field to go to another one */
+.video-frame-number,
+.video-frame-input {
+  font: inherit;
+  color: inherit;
+  padding: 0 2px;
+  margin: 0 -2px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+}
+.video-frame-number:enabled {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.video-frame-number:enabled:hover {
+  background: rgba(143, 153, 168, 0.25);
+}
+.video-frame-input {
+  background: rgba(143, 153, 168, 0.25);
+  outline: 1px solid #4c90f0;
+}
