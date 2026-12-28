@@ -50,7 +50,7 @@ LARGE_FILE = 200e6
 # Events in a file: the metrics count all of them
 MAX_EVENTS = 1000
 MAX_TEXT = 500
-# A recording longer than this has a format_time that jumped, e.g. a robot that started in 1970
+# A recording longer than this has a clock that jumped, e.g. a robot that started in 1970
 MAX_DAYS = 30
 SEVERITIES = ('error', 'warning', 'info')
 # The name of the events that aren't the robot's: what the file doesn't have
@@ -406,7 +406,7 @@ class Recording:
     self.events: list[Event] = []
     self.duration = 0.0
     self.is_cut = False
-    # what the user should know: a topic that isn't there, a format_time that jumps...
+    # what the user should know: a topic that isn't there, a clock that jumps...
     self.warnings: list[str] = []
     # those about a topic without values, {its name: why}: a run's other recordings may have it
     self._missing: dict[str, str] = {}
@@ -618,7 +618,7 @@ def _say_what_is_missing(recording: Recording, reader: _Reader) -> None:
       # not the robot's error: the metrics don't count it
       recording.events.append({'time': round(recording.duration, 3), 'name': NOTE, 'severity': 'info', 'text': 'The file is damaged or cut short: nothing was read after this'})
   if recording.duration > MAX_DAYS * 86400:
-    say(f"{recording.path.name} lasts {recording.duration / 86400:,.0f} days: its format_time was set while it recorded, times are off by that much")
+    say(f"{recording.path.name} lasts {recording.duration / 86400:,.0f} days: its clock was set while it recorded, times are off by that much")
   for topic, why in reader.failed.items():
     say(f"{topic} in {recording.path.name}: {why}")
   for name, asked in recording.topics.items():
