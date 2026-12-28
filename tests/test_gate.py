@@ -1077,36 +1077,35 @@ class TestGateServer(unittest.TestCase):
   def test_github_status(self):
     g = gate_module()
     env = {'GITHUB_TOKEN': 'token', 'GITHUB_REPOSITORY': 'kitefin/camera-isp', 'GITHUB_API_URL': 'https://github.example/api/v3'}
-    with mock.patch.dict(os.environ, env), mock.patch('requests.post') as post:
+    session = FakeSession({})
+    with mock.patch.dict(os.environ, env), mock.patch('requests.Session', return_value=session):
       self.assertIsNone(g.post_commit_status('github', self.result(), 'qaboard/gate', 'kitefin/camera-isp'))
-    self.assertEqual(post.call_args.args[0], f'https://github.example/api/v3/repos/kitefin/camera-isp/statuses/{SHA}')
-    self.assertEqual(post.call_args.kwargs['json'], {
+    self.assertEqual(session.calls, [('POST', f'https://github.example/api/v3/repos/kitefin/camera-isp/statuses/{SHA}', {
       'state': 'failure', 'target_url': 'http://qa/p/commit/x', 'context': 'qaboard/gate',
       'description': 'fail: failed runs: 2 (limit: at most 0)',
-    })
-    self.assertEqual(post.call_args.kwargs['headers']['Authorization'], 'Bearer token')
+    })])
+    self.assertEqual(session.headers['Authorization'], 'Bearer token')
     with mock.patch.dict(os.environ, {}, clear=True):
       self.assertIn('GITHUB_TOKEN', g.post_commit_status('github', self.result(), 'qaboard/gate', 'p'))
 
   def test_gitlab_status(self):
     g = gate_module()
     env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42', 'CI_PIPELINE_ID': '7', 'CI_COMMIT_REF_NAME': 'feature'}
-    with mock.patch.dict(os.environ, env), mock.patch('qaboard.gate_forges.credentials_stay_on_host') as session:
+    session = FakeSession({})
+    with mock.patch.dict(os.environ, env), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       self.assertIsNone(g.post_commit_status('gitlab', self.result('pass'), 'qaboard/gate', 'kitefin/camera-isp'))
-    post = session.return_value.__enter__.return_value.post
-    self.assertEqual(post.call_args.args[0], f'https://gitlab.example/api/v4/projects/42/statuses/{SHA}')
-    self.assertEqual(post.call_args.kwargs['json'], {
+    self.assertEqual(session.calls, [('POST', f'https://gitlab.example/api/v4/projects/42/statuses/{SHA}', {
       'state': 'success', 'name': 'qaboard/gate', 'target_url': 'http://qa/p/commit/x', 'pipeline_id': '7', 'ref': 'feature',
       'description': 'pass: 1 checks vs main',
-    })
-    self.assertEqual(post.call_args.kwargs['headers'], {'PRIVATE-TOKEN': 'token'})
+    })])
+    self.assertEqual(session.headers, {'PRIVATE-TOKEN': 'token'})
     # outside of GitLab CI
     env = {'GITLAB_ACCESS_TOKEN': 'token', 'GITLAB_HOST': 'https://gitlab.example'}
-    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host') as session:
+    session = FakeSession({})
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       g.post_commit_status('gitlab', self.result('undecidable'), 'qaboard/gate', 'kitefin/camera-isp')
-    post = session.return_value.__enter__.return_value.post
-    self.assertEqual(post.call_args.args[0], f'https://gitlab.example/api/v4/projects/kitefin%2Fcamera-isp/statuses/{SHA}')
-    self.assertEqual(post.call_args.kwargs['json']['state'], 'failed')
+    (_, url, status), = session.calls
+    self.assertEqual((url, status['state']), (f'https://gitlab.example/api/v4/projects/kitefin%2Fcamera-isp/statuses/{SHA}', 'failed'))
 
   def test_gitlabs_token_stays_on_its_host(self):
     """GitLab redirects, e.g. to its new address: another host doesn't get the token"""
@@ -1397,7 +1396,10 @@ class TestCommentInjection(unittest.TestCase):
     session = FakeSession({})
     with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       self.assertEqual(g.post_comment('gitlab', gate_result('default', 'pass'), 'qaboard/gate', 'p'), (['!8'], None))
-    self.assertEqual(session.calls[-1][:2], ('POST', 'https://gitlab.example/api/v4/projects/42/merge_requests/8/notes'))
+      self.assertEqual(session.calls[-1][:2], ('POST', 'https://gitlab.example/api/v4/projects/42/merge_requests/8/notes'))
+      # ...and the status is on the fork's pipeline
+      self.assertIsNone(g.post_commit_status('gitlab', gate_result('default', 'pass'), 'qaboard/gate', 'p'))
+    self.assertEqual(session.calls[-1][:2], ('POST', f'https://gitlab.example/api/v4/projects/99/statuses/{SHA}'))
 
   def test_tokens_are_never_printed(self):
     import requests
@@ -1414,7 +1416,8 @@ class TestCommentInjection(unittest.TestCase):
       commented, error = g.post_comment('github', gate_result('default', 'pass'), 'qaboard/gate', 'o/r')
     self.assertIn('could not comment on github', error)
     self.assertNotIn(token, error)
-    with mock.patch.dict(os.environ, {'GITHUB_TOKEN': token, 'GITHUB_REPOSITORY': 'o/r'}, clear=True), mock.patch('requests.post', side_effect=leak):
+    session = FakeSession({('POST', f'{self.api}/statuses/{SHA}'): leak})
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('requests.Session', return_value=session):
       error = g.post_commit_status('github', gate_result('default', 'pass'), 'qaboard/gate', 'o/r')
     self.assertNotIn(token, error)
     with mock.patch('requests.get', side_effect=requests.ConnectionError(f'headers: Bearer {token}')):
@@ -1913,10 +1916,10 @@ class TestSharedComment(unittest.TestCase):
     self.assertTrue(g.should_retry(mock.Mock(status_code=403, headers={'Retry-After': '1'})))
     self.assertFalse(g.should_retry(mock.Mock(status_code=403, headers={})))
     # statuses too: posting the same status again replaces it
-    first, second = mock.Mock(status_code=500, headers={}), mock.Mock(status_code=201, headers={})
-    with mock.patch.dict(os.environ, {'GITHUB_TOKEN': 't', 'GITHUB_REPOSITORY': 'o/r'}, clear=True), mock.patch('requests.post', side_effect=[first, second]) as post, mock.patch('time.sleep'):
+    session = FakeSession({('POST', f'{self.api}/statuses/{SHA}'): Answers([500, {}])})
+    with mock.patch.dict(os.environ, self.env, clear=True), mock.patch('requests.Session', return_value=session), mock.patch('time.sleep'):
       self.assertIsNone(g.post_commit_status('github', gate_result('default', 'pass'), 'qaboard/gate', 'o/r'))
-    self.assertEqual(post.call_count, 2)
+    self.assertEqual(len(session.calls), 2)
 
   def test_pages_of_comments(self):
     g = gate_module()

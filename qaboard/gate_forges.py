@@ -7,6 +7,7 @@ import os
 import re
 import json
 import time
+from functools import cache
 from typing import Any
 from collections.abc import Callable, Mapping
 from urllib.parse import quote
@@ -14,7 +15,8 @@ from urllib.parse import quote
 from .gate_accept import Discussion, apply_acceptances, find_commands
 from .gate_checks import overall_verdict, verdict_of
 from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, GateConfig, section_label
-from .gate_report import ICONS, count_accepted, markdown_refused, markdown_rules_changes, markdown_section, markdown_text, markdown_title, status_description
+from .gate_report import ICONS, count_accepted, markdown_refused, markdown_rules_changes, markdown_section, markdown_text, markdown_title, \
+  status_description
 from .http_client import LOG_HOOKS, credentials_stay_on_host
 
 
@@ -40,45 +42,30 @@ def redact(text: str, *secrets: Any) -> str:
 
 def post_commit_status(forge: str, result: dict[str, Any], context: str, project_root: str) -> str | None:
   """Posts a commit status that links to the Metrics diff. Returns an error message, or None."""
-  import requests
-  from .site_config import site_config
-  verdict = result['verdict']
+  client, error = make_forge(forge, project_root, '--post-status')
+  if client is None:
+    return error
+  verdict, sha = result['verdict'], result['commit']
   target_url = next((b['url'] for b in result['batches'] if b['verdict'] == verdict and b.get('url')), None)
   if not target_url and result['batches']:
     target_url = result['batches'][0].get('url')
-  description = status_description(result)
-  sha = result['commit']
   # --allow-undecidable: a status that's required must not block. The description says that nothing was decided
-  allowed = verdict == 'undecidable' and result.get('exit_code') == 0
+  is_ok = verdict == 'pass' or (verdict == 'undecidable' and result.get('exit_code') == 0)
+  payload = {'target_url': target_url, 'description': status_description(result)}
+  if forge == 'github':
+    url = f"{client.api}/repos/{client.repository}/statuses/{sha}"
+    payload |= {'state': 'success' if is_ok else 'failure' if verdict == 'fail' else 'error', 'context': context}
+  else:
+    # the pipeline's project: for a merge request from a fork, comments go in another one
+    url = f"{client.api}/projects/{os.environ.get('CI_PROJECT_ID') or client.repository}/statuses/{sha}"
+    payload |= {'state': 'success' if is_ok else 'failed', 'name': context}
+    if os.environ.get('CI_PIPELINE_ID'):
+      payload['pipeline_id'] = os.environ['CI_PIPELINE_ID']
+    if os.environ.get('CI_COMMIT_REF_NAME'):
+      payload['ref'] = os.environ['CI_COMMIT_REF_NAME']
   try:
-    if forge == 'github':
-      token, repository = forge_token('github'), os.environ.get('GITHUB_REPOSITORY')
-      if not token or not repository:
-        return "--post-status github needs GITHUB_TOKEN and GITHUB_REPOSITORY (set by GitHub Actions)"
-      api = os.environ.get('GITHUB_API_URL', 'https://api.github.com').rstrip('/')
-      state = {'pass': 'success', 'fail': 'failure', 'undecidable': 'success' if allowed else 'error'}[verdict]
-      r = with_retry(lambda: requests.post(
-        f"{api}/repos/{repository}/statuses/{sha}",
-        json={'state': state, 'target_url': target_url, 'description': description, 'context': context},
-        headers={'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'},
-        timeout=60, hooks=LOG_HOOKS,
-      ))
-    else:
-      token = forge_token('gitlab')
-      if not token:
-        return "--post-status gitlab needs a token with the `api` scope in GITLAB_ACCESS_TOKEN"
-      api = os.environ.get('CI_API_V4_URL') or f"{site_config('GITLAB_HOST', 'https://gitlab.com').rstrip('/')}/api/v4"
-      project_id = os.environ.get('CI_PROJECT_ID') or quote(project_root, safe='')
-      state = {'pass': 'success', 'fail': 'failed', 'undecidable': 'success' if allowed else 'failed'}[verdict]
-      payload = {'state': state, 'name': context, 'target_url': target_url, 'description': description}
-      if os.environ.get('CI_PIPELINE_ID'):
-        payload['pipeline_id'] = os.environ['CI_PIPELINE_ID']
-      if os.environ.get('CI_COMMIT_REF_NAME'):
-        payload['ref'] = os.environ['CI_COMMIT_REF_NAME']
-      headers = {'PRIVATE-TOKEN': token}
-      # requests would send this header to the hosts it's redirected to
-      with credentials_stay_on_host(api, headers) as session:
-        r = with_retry(lambda: session.post(f"{api}/projects/{project_id}/statuses/{sha}", json=payload, headers=headers, timeout=60))
+    # posting it twice changes nothing
+    r = with_retry(lambda: client.send('POST', url, json=payload))
     r.raise_for_status()
   except Exception as e:
     response = getattr(e, 'response', None)
@@ -261,8 +248,11 @@ class Forge:
     self.prefix = '#' if name == 'github' else '!'
     self.kind = 'pull request' if name == 'github' else 'merge request'
 
+  def send(self, method: str, url: str, **kwargs) -> Any:
+    return self.session.request(method, url, timeout=60, hooks=LOG_HOOKS, **kwargs)
+
   def request(self, method: str, url: str, **kwargs) -> Any:
-    return with_retry(lambda: self.session.request(method, url, timeout=60, hooks=LOG_HOOKS, **kwargs), idempotent=method != 'POST')
+    return with_retry(lambda: self.send(method, url, **kwargs), idempotent=method != 'POST')
 
   def pull_requests(self, sha: str) -> list[int]:
     if self.name == 'github':
@@ -300,22 +290,22 @@ class Forge:
     return self.request('POST', self.comments_url(number), json={'body': body})
 
 
-def make_forge(forge: str, project_root: str) -> tuple[Forge | None, str | None]:
-  """The forge's API, with the token from the environment. Or why we can't talk to it."""
+def make_forge(forge: str, project_root: str, option: str = '--post-comment') -> tuple[Forge | None, str | None]:
+  """The forge's API, with the token from the environment. Or why we can't do what `option` asks."""
   import requests
   from .site_config import site_config
   if forge == 'github':
     session = requests.Session()
     token, repository = forge_token('github'), os.environ.get('GITHUB_REPOSITORY')
     if not token or not repository:
-      return None, "--post-comment github needs GITHUB_TOKEN and GITHUB_REPOSITORY (set by GitHub Actions)"
+      return None, f"{option} github needs GITHUB_TOKEN and GITHUB_REPOSITORY (set by GitHub Actions)"
     # GitHub Enterprise Server: GitHub Actions sets its API's URL
     api = os.environ.get('GITHUB_API_URL', 'https://api.github.com').rstrip('/')
     session.headers.update({'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
     return Forge('github', session, api, repository), None
   token = forge_token('gitlab')
   if not token:
-    return None, "--post-comment gitlab needs a token with the `api` scope in GITLAB_ACCESS_TOKEN"
+    return None, f"{option} gitlab needs a token with the `api` scope in GITLAB_ACCESS_TOKEN"
   # self-hosted GitLab: its CI sets the API's URL, elsewhere GITLAB_HOST
   api = os.environ.get('CI_API_V4_URL') or f"{site_config('GITLAB_HOST', 'https://gitlab.com').rstrip('/')}/api/v4"
   # A merge request's number is its target project's: a merge request from a fork can run its pipeline in the fork
@@ -348,14 +338,20 @@ def github_pull_requests(forge: Forge, sha: str) -> list[int]:
   if pull is not None:
     # e.g. a workflow that runs when a pull request is closed
     return [pull['number']] if pull.get('state', 'open') == 'open' else []
-  match = re.match(r'refs/pull/(\d+)/', os.environ.get('GITHUB_REF', ''))
-  if match:
-    return [int(match.group(1))]
-  # Pushes: GitHub lists the pull requests whose branches have the commit, open or merged (on the default branch,
-  # the merged one that brought it). Draft pull requests are open.
+  if match := re.match(r'refs/pull/(\d+)/', os.environ.get('GITHUB_REF', '')):
+    return [int(match[1])]
+  # pushes. Draft pull requests are open
+  return [pull['number'] for pull in github_pulls_of(forge, sha) if pull.get('state') == 'open'][:MAX_PULL_REQUESTS]
+
+
+def github_pulls_of(forge: Forge, sha: str) -> list[dict[str, Any]]:
+  """The repository's pull requests with this commit: the open ones, and on the default branch the merged one that brought it"""
   r = forge.request('GET', f"{forge.api}/repos/{forge.repository}/commits/{sha}/pulls", params={'per_page': 100})
+  if r.status_code == 422:
+    # not a commit of this repository
+    return []
   r.raise_for_status()
-  return [pull['number'] for pull in r.json() if pull.get('state') == 'open' and is_ours(pull, forge)][:MAX_PULL_REQUESTS]
+  return [pull for pull in r.json() if isinstance(pull.get('number'), int) and is_ours(pull, forge)]
 
 
 def is_ours(pull: dict[str, Any], forge: Forge) -> bool:
@@ -441,16 +437,6 @@ def github_discussed_pulls(forge: Forge, sha: str) -> list[dict[str, Any]]:
   return (merged or [pull for pull in is_open if same((pull.get('head') or {}).get('sha'))] or is_open)[:MAX_PULL_REQUESTS]
 
 
-def github_pulls_of(forge: Forge, sha: str) -> list[dict[str, Any]]:
-  """The repository's pull requests with this commit: the open ones, and on the default branch the merged one that brought it"""
-  r = forge.request('GET', f"{forge.api}/repos/{forge.repository}/commits/{sha}/pulls", params={'per_page': 100})
-  if r.status_code in (404, 422):
-    # not a commit of this repository
-    return []
-  r.raise_for_status()
-  return [pull for pull in r.json() if isinstance(pull.get('number'), int) and is_ours(pull, forge)]
-
-
 def github_discussion(forge: Forge, sha: str) -> Discussion:
   """The comments of the commit's pull requests, and who can write. Raises when GitHub doesn't say"""
   pulls = github_discussed_pulls(forge, sha)
@@ -467,34 +453,32 @@ def github_discussion(forge: Forge, sha: str) -> Discussion:
   rank = lambda c: ASSOCIATIONS.index(c['author_association']) if c.get('author_association') in ASSOCIATIONS else len(ASSOCIATIONS)
   asking = [id_of(c.get('user')) for c in sorted(comments, key=rank) if find_commands(c.get('body'))]
   asked = list(dict.fromkeys(person for person in asking if person is not None))[:MAX_PEOPLE]
-  known: dict[int, bool] = {}
+
+  @cache
+  def has_permission(person: int, login: str) -> bool:
+    r = forge.request('GET', f"{forge.api}/repos/{forge.repository}/collaborators/{quote(login, safe='')}/permission")
+    if r.status_code == 404:
+      return False
+    r.raise_for_status()
+    answer = r.json()
+    # someone else can have taken the name since. `permission` is GitHub's own level, for custom roles too: maintain is `write`
+    return answer.get('permission') in ('admin', 'write') and id_of(answer.get('user')) in (person, None)
+
   def can_write(user: Mapping[str, Any]) -> bool | None:
     person, login = id_of(user), user.get('login')
     if person is None or not isinstance(login, str):
       return False
-    if person not in asked:
-      return None
-    if person not in known:
-      r = forge.request('GET', f"{forge.api}/repos/{forge.repository}/collaborators/{quote(login, safe='')}/permission")
-      if r.status_code == 404:
-        known[person] = False
-      else:
-        r.raise_for_status()
-        answer = r.json()
-        # someone else can have taken the name since. `permission` is GitHub's own level, for custom roles too: maintain is `write`
-        known[person] = answer.get('permission') in ('admin', 'write') and id_of(answer.get('user')) in (person, None)
-    return known[person]
+    return has_permission(person, login) if person in asked else None
 
-  authors_known: list[set[int] | None] = []
+  @cache
   def authors() -> set[int] | None:
     """
     Also those of the other open pull requests with this commit: the checks of a commit are the same for all of them, and anyone can
     open another one with someone's commit
     """
-    if not authors_known:
-      ids = [id_of(pull.get('user')) for pull in [*pulls, *(pull for pull in github_pulls_of(forge, sha) if pull.get('state') == 'open')]]
-      authors_known.append(None if None in ids else {person for person in ids if person is not None})
-    return authors_known[0]
+    is_open = [pull for pull in github_pulls_of(forge, sha) if pull.get('state') == 'open']
+    ids = [id_of(pull.get('user')) for pull in [*pulls, *is_open]]
+    return None if None in ids else {person for person in ids if person is not None}
   return Discussion(pull_requests=[f"#{pull['number']}" for pull in pulls], comments=comments, can_write=can_write, authors=authors)
 
 
