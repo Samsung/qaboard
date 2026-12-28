@@ -37,6 +37,22 @@ class RequestTestCase(unittest.TestCase):
     return patch.start()
 
 
+class TestWhatBucketsSay(unittest.TestCase):
+  def test_the_storages_words_with_what_to_do(self):
+    from qaboard.http_client import storage_error
+    xml = '<?xml version="1.0"?><Error><Code>{}</Code><Message>said</Message></Error>'
+    # one problem, a code per storage: AWS, MinIO, Garage
+    for code in ('BadDigest', 'XAmzContentChecksumMismatch', 'InvalidDigest'):
+      self.assertEqual(storage_error(xml.format(code), 400), f"{code}: said (the file changed while it was sent, or was damaged on the way)")
+    self.assertEqual(storage_error(xml.format('EntityTooLarge'), 413), "EntityTooLarge: said")
+
+  def test_a_proxys_413_names_the_setting_and_not_its_page(self):
+    from qaboard.http_client import storage_error
+    said = storage_error('<html><head><title>413 Request Entity Too Large</title></head></html>', 413)
+    self.assertIn('client_max_body_size', said)
+    self.assertNotIn('<', said)
+
+
 class TestUrls(unittest.TestCase):
   def test_api_paths_and_server_paths(self):
     self.assertEqual(url_for('https://qa/', 'output/1/files/a.txt'), 'https://qa/api/v1/output/1/files/a.txt')
