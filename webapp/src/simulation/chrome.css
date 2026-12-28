@@ -14,6 +14,8 @@ html[data-sim-palette] :is(:focus, :focus-visible) { outline-color: var(--sim-se
 html[data-sim-palette] :is(.qa-comparison-header .bp6-icon:not([class*="bp6-intent-"]), .qa-sim-param .bp6-icon) { color: var(--sim-muted); }
 /* only the keyboard shows where the focus is: a click leaves no frame */
 html[data-sim-palette] :is(button, a, [role="button"]):focus:not(:focus-visible) { outline: none !important; }
+/* by day, one font for all the text, stream names, commit ids and image sizes too */
+html[data-sim-palette]:not(.bp6-dark) :is(.qa-comparison-header, .qa-sim) * { font-family: var(--sim-font) !important; }
 html[data-sim-palette] body { background: var(--sim-desk); }
 
 /* pictures of people and projects made of their initials: tinted */

@@ -24,9 +24,7 @@ html[data-sim-palette] {
     conic-gradient(var(--sim-dither) 25%, transparent 0 50%, var(--sim-dither) 0 75%, transparent 0) right / 4px 4px,
     var(--sim-caption-end);
   --sim-font: Tahoma, "Segoe UI", Verdana, "DejaVu Sans", sans-serif;
-  --sim-mono: "Lucida Console", Consolas, Menlo, "DejaVu Sans Mono", monospace;
   --sim-size: 12px;
-  --sim-mono-size: 11px;
   --sim-round-window: 12px;
   --sim-round-caption: 9px;   /* captions and bars, a little inside their window */
   --sim-caption-gap: 2px;
@@ -71,9 +69,7 @@ html.bp6-dark[data-sim-palette] {
   --sim-error-field: #3a0b0b;
   --sim-edited: #ffffff;
   --sim-font: VT323, "Lucida Console", Consolas, monospace;
-  --sim-mono: var(--sim-font);
   --sim-size: 17px;
-  --sim-mono-size: 17px;
   --sim-round-window: 0;
   --sim-round-caption: 0;
   --sim-caption-gap: 0;
@@ -171,7 +167,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-blocks tr[data-off] .qa-sim-name { opacity: 0.65; text-decoration: line-through; }
 .qa-sim-blocks tr[data-group] td { font-weight: 700; }
 .qa-sim-edited { display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; background: currentColor; }
-.qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-mono-size)/15px var(--sim-mono); color: inherit; border: 1px solid transparent; }
+.qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }
 /* The block selected: outputs are full, inputs framed, in the palette's color, or white on its row. "from": where its
    input comes from, "to": where the output under the pointer goes */
@@ -213,7 +209,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-panel:last-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-image h4 { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 2px; margin: 0; padding: 4px 8px 0; font: 700 var(--sim-size)/20px var(--sim-font); background: var(--sim-face); border-bottom: 1px solid var(--sim-shade); }
 .qa-sim-image h4 > :first-child { margin-left: 8px; }
-.qa-sim-image h4 button { margin-bottom: -1px; padding: 1px 9px; font: var(--sim-mono-size)/17px var(--sim-mono); color: var(--sim-muted); background: var(--sim-face); border: 1px solid var(--sim-shade); border-radius: var(--sim-round) var(--sim-round) 0 0; box-shadow: inset 1px 1px var(--sim-light); cursor: pointer; }
+.qa-sim-image h4 button { margin-bottom: -1px; padding: 1px 9px; font: var(--sim-size)/17px var(--sim-font); color: var(--sim-muted); background: var(--sim-face); border: 1px solid var(--sim-shade); border-radius: var(--sim-round) var(--sim-round) 0 0; box-shadow: inset 1px 1px var(--sim-light); cursor: pointer; }
 .qa-sim-image h4 button[aria-pressed="true"] { padding-top: 3px; color: var(--sim-text); background: var(--sim-field); border-bottom-color: var(--sim-field); }
 .qa-sim-image h4 .qa-sim-stream { padding-bottom: 2px; font-weight: 400; }
 .qa-sim-image .output-card { box-shadow: none; background: none; border-radius: 0; }
@@ -237,7 +233,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-menu .bp6-popover-content { border-radius: var(--sim-round); background: var(--sim-face); border: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); }
 .qa-sim-menu .bp6-menu { padding: 3px; font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: none; border-radius: 0; }
 .qa-sim-menu .bp6-menu-item { padding: 2px 6px; font-size: var(--sim-size); color: var(--sim-text); border-radius: var(--sim-round-mark); }
-.qa-sim-menu .bp6-menu-item .bp6-menu-item-label { font: var(--sim-mono-size)/20px var(--sim-mono); color: var(--sim-muted); }
+.qa-sim-menu .bp6-menu-item .bp6-menu-item-label { font: var(--sim-size)/20px var(--sim-font); color: var(--sim-muted); }
 .qa-sim-menu .bp6-menu-item:is(:hover, :focus-visible, .bp6-active), .qa-sim-menu .bp6-menu-item:is(:hover, :focus-visible, .bp6-active) .bp6-menu-item-label { color: var(--sim-select-text); background: var(--sim-select); }
 
 /* narrow windows: one panel under the other, the page scrolls */
