@@ -11077,7 +11077,7 @@ components:
         per_test_min: {type: number, description: "The same, for each run."}
         per_test_max: {type: number, description: "The same, for each run."}
         allowed_tests: {description: "With per-test limits, how many tests may be over: a count, or a percentage of the tests compared, e.g. `5%`.", oneOf: [{type: integer, minimum: 0}, {type: string}]}
-        missing_values: {type: string, enum: [fail, ignore], default: fail, description: "When a run doesn't return the metric, or returns NaN or infinity, and its reference run has it. For limits on changes."}
+        missing_values: {type: string, enum: [fail, ignore], default: fail, description: "When a run doesn't return the metric, or returns NaN or infinity, and its reference run has it. Limits on values only fail for runs whose series ended NaN or infinite."}
         reference: {type: string, description: "What this rule compares with rather than the gate's reference: a branch, a shared milestone or a commit. Only for limits on changes."}
         on_fail: {type: string, enum: [fail, warn], default: fail, description: "`warn`: a broken rule is said, and doesn't fail the gate."}
         aggregate: {type: string, description: "How runs are aggregated: `median` (the default), `mean`, `geomean`, `sum`, `min`, `max`, or a percentile like `p99`. Not with per-test limits."}

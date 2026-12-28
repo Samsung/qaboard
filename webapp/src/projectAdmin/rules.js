@@ -84,11 +84,11 @@ export const scope_text = rule => {
   return parts.map(part => part.text + part.names.join(part.what === 'batch' ? ' or ' : ', ')).join(', ');
 };
 
-// What a rule can also say, for the limits where it means something: runs only go missing, and there's only another
-// reference, when it compares; only limits on each test can let some be over
+// What a rule can also say, for the limits where it means something: there's only another reference when it compares, and only
+// limits on each test can let some be over. `missing_values`: limits on values fail only for the runs that ended NaN or infinite
 export const has_option = (option, kind) => {
   if (option === 'allowed_tests') return is_per_test_kind(kind);
-  if (option === 'reference' || option === 'missing_values') return is_change_kind(kind);
+  if (option === 'reference') return is_change_kind(kind);
   return true;
 };
 const is_set = (option, value) => {
@@ -113,7 +113,7 @@ const unknown_text = unknown => Object.entries(unknown ?? {}).map(([key, value])
 export const options_texts = row => rule_options.filter(option => has_option(option, row.kind) && is_set(option, row[option])).map(option => {
   if (option === 'reference') return `compared with ${String(row.reference).trim()}`;
   if (option === 'allowed_tests') return `up to ${allowed_tests_text(row.allowed_tests)} may be over`;
-  if (option === 'missing_values' && row.missing_values === 'ignore') return 'tests may stop returning it';
+  if (option === 'missing_values' && row.missing_values === 'ignore') return is_change_kind(row.kind) ? 'tests may stop returning it' : 'tests may end NaN or infinite';
   if (option === 'on_fail' && only_warns(row)) return 'only warns';
   return `${option}: ${row[option]}`;
 }).concat(unknown_text(row.unknown));
@@ -202,6 +202,8 @@ export const form_from_gate = gate => {
     require_bit_accuracy: gate?.require_bit_accuracy || false,
     on_looser_rules: gate?.on_looser_rules || 'warn',
     expect_batches: expect_batches_text(gate?.expect_batches),
+    // names can have a `:`, that means something else when it's typed
+    saved_expect_batches: gate?.expect_batches ?? null,
     ...(is_empty(unknown) ? {} : { unknown }),
   };
 };
@@ -265,7 +267,8 @@ const rule_from_row = row => {
 // The settings to save, in qaboard.yaml's format: one rule per row. Rows left empty are skipped.
 // What isn't set isn't written: older versions of `qa` refuse what they don't know, so only those who use it need a newer one.
 export const gate_from_form = form => {
-  const expect_batches = expect_batches_from_text(form.expect_batches ?? '');
+  const typed = form.expect_batches ?? '';
+  const expect_batches = typed !== '' && typed === expect_batches_text(form.saved_expect_batches) ? form.saved_expect_batches : expect_batches_from_text(typed);
   const limits = ['max_missed_runs', 'max_missing_tests'].map(key => [key, (form[key] ?? '').trim()]).filter(([, text]) => text !== '');
   return {
     rules: form.rules.filter(row => row.kept || row.metric.trim() !== '' || row.limit.trim() !== '').map(rule_from_row),
@@ -330,7 +333,7 @@ export const rule_sentence = (row, info_of) => {
   const scope = scopes.map(field => ({ [field]: typed_names(row, field) })).map(part => scope_text(part)?.replace('only ', '')).filter(Boolean);
   return [
     `${only_warns(row) ? 'Warns, without failing,' : 'Fails'} when ${what} ${over}${but}.`,
-    ...(has_option('missing_values', kind) && row.missing_values === 'ignore' ? ["Tests may stop returning it."] : []),
+    ...(row.missing_values === 'ignore' ? [is_change_kind(kind) ? 'Tests may stop returning it.' : 'Tests may end NaN or infinite.'] : []),
     ...(scope.length > 0 ? [`Only for ${scope.join(', ')}.`] : []),
   ].join(' ');
 };

@@ -111,7 +111,7 @@ Without these keys, a rule checks every run of every label. Each takes a name, a
 | `reference` | the gate's | Compare with this branch, shared milestone or commit. Only for limits on changes. `qa gate --reference` doesn't change it. |
 | `on_fail` | `fail` | `warn`: say that the limit is broken, and don't fail. |
 
-Limits on values, like `max`, don't fail when a run lost its value: they say it. They do fail when a logged series ended NaN or infinite.
+Limits on values, like `max`, don't fail when a run lost its value: they say it. They do fail when a logged series ended NaN or infinite, unless the rule has `missing_values: ignore`.
 
 ## Keys of the gate {/* #set-the-rules */}
 

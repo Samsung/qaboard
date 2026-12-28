@@ -37,7 +37,7 @@ const Options = ({ id, row, onChange }) => {
     <div className={styles.fields}>
       {has_option('allowed_tests', row.kind) && text('allowed_tests', 'Tests that may be over', 'none, e.g. 2 or 5%')}
       {has_option('reference', row.kind) && text('reference', 'Compare with', "the gate's reference")}
-      {has_option('missing_values', row.kind) && select('missing_values', 'When a test stops returning it', [{ value: 'fail', label: "The rule isn't met" }, { value: 'ignore', label: "That's fine" }])}
+      {select('missing_values', is_change_kind(row.kind) ? 'When a test stops returning it' : 'When a test ends NaN or infinite', [{ value: 'fail', label: "The rule isn't met" }, { value: 'ignore', label: "That's fine" }])}
       {select('on_fail', "When the rule isn't met", [{ value: 'fail', label: 'Fail the gate' }, { value: 'warn', label: 'Only warn' }])}
     </div>
     {has_option('reference', row.kind) && <p className={styles.hint}>Compare with another branch, shared milestone or commit, e.g. <code>last-release</code>.</p>}

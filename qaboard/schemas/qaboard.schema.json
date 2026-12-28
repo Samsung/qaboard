@@ -411,7 +411,7 @@
                 "anyOf": [{"type": "integer", "minimum": 0}, {"type": "string", "pattern": "^\\s*[0-9.]+\\s*%\\s*$"}, {"type": "null"}],
                 "description": "How many tests may be over the per-test limit: 2, or 5% of them, rounded down. Those over are still listed. Default: none."
               },
-              "missing_values": {"enum": ["fail", "ignore", null], "description": "When a run doesn't return the metric (or returns NaN, or infinity) that its reference run has: fail (default), or ignore. For limits on changes."},
+              "missing_values": {"enum": ["fail", "ignore", null], "description": "When a run doesn't return the metric (or returns NaN, or infinity) that its reference run has: fail (default), or ignore. Limits on values (min, max...) only fail for runs whose series ended NaN or infinite."},
               "reference": {"type": ["string", "integer"], "description": "Another reference for this rule: a branch, a shared milestone or a commit. Default: the gate's. For limits on changes."},
               "on_fail": {"enum": ["fail", "warn", null], "description": "fail (default), or warn: the rule shows as a warning and doesn't fail the gate, e.g. to try it."},
               "aggregate": {

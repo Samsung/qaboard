@@ -110,8 +110,9 @@ def limit_sentence(rule: Mapping[str, Any], kind: str, info_of: InfoOf) -> str:
   if per_test and allowed and as_number(allowed) != 0:
     but = f", but for up to {allowed} {'of the tests' if allowed.endswith('%') else 'test' if as_number(allowed) == 1 else 'tests'}"
   sentences = [f"{'Warns, without failing,' if rule.get('on_fail') == 'warn' else 'Fails'} when {subject} {or_list(metrics)} {over}{but}."]
-  if kind not in ABSOLUTE_KINDS and rule.get('missing_values') == 'ignore':
-    sentences.append("Tests may stop returning it.")
+  if rule.get('missing_values') == 'ignore':
+    # limits on values fail only for those that ended NaN or infinite
+    sentences.append('Tests may end NaN or infinite.' if kind in ABSOLUTE_KINDS else 'Tests may stop returning it.')
   if scope := rule_scope(rule):
     sentences.append(f"Only for {', '.join(scope)}.")
   return ' '.join(sentences)

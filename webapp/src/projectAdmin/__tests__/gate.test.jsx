@@ -552,7 +552,7 @@ describe('Quality page, for owners', () => {
     expect(options()).toEqual(['Compare with', 'When a test stops returning it', ...everywhere]);
     type('Compare with', 'last-release');
     type('Check', 'per_test_max');
-    expect(options()).toEqual(['Tests that may be over', ...everywhere]);
+    expect(options()).toEqual(['Tests that may be over', 'When a test ends NaN or infinite', ...everywhere]);
     type('Limit', '0');
     type('Tests that may be over', '2');
     type("When the rule isn't met", 'warn');
@@ -743,7 +743,7 @@ describe('gate rules', () => {
       expect(sentence({ metric: 'psnr,ssim', limit: '1' })).toBe('Fails when the median of psnr or ssim is more than 1 (a value, not a %) worse than in the reference.');
     });
     it("doesn't say the options that another kind of limit had", () => {
-      expect(sentence({ metric: 'psnr', kind: 'min', limit: '20', allowed_tests: '1', reference: 'last-release', missing_values: 'ignore' })).toBe('Fails when the median of psnr is under 20.');
+      expect(sentence({ metric: 'psnr', kind: 'min', limit: '20', allowed_tests: '1', reference: 'last-release', missing_values: 'ignore' })).toBe('Fails when the median of psnr is under 20. Tests may end NaN or infinite.');
     });
   });
 
@@ -759,7 +759,15 @@ describe('gate rules', () => {
     expect(options_texts(row)).toEqual(['compared with v2', 'up to 1 test may be over', 'tests may stop returning it', 'only warns']);
     expect(options_count(row)).toBe(6);
     expect(options_count(new_rule())).toBe(0);
-    expect(options_texts({ ...row, kind: 'min' })).toEqual(['only warns']);
+    expect(options_texts({ ...row, kind: 'min' })).toEqual(['tests may end NaN or infinite', 'only warns']);
+  });
+
+  it('keeps what it shows another way: options of limits on values, and names with a colon', () => {
+    const gate = { rules: [{ metric: 'loss', max: 10, missing_values: 'ignore' }], expect_batches: ['a:b', 'c'] };
+    const form = form_from_gate(gate);
+    expect(gate_from_form(form)).toMatchObject(gate);
+    expect(gate_from_form({ ...form, expect_batches: 'a, c' }).expect_batches).toEqual(['a', 'c']);
+    expect(gate_from_form({ ...form, expect_batches: '' }).expect_batches ?? null).toBe(null);
   });
 
   it('matches names like qa gate', () => {

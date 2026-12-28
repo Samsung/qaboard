@@ -119,7 +119,7 @@ You need a few commits of your reference branch with [results from the CI](/docs
    </TabItem>
    <TabItem value="gitlab-ci" label="GitLab CI">
 
-   <RepoFile path="website/snippets/ci/gitlab-ci-gate.yml" title=".gitlab-ci.yml" highlight="19-27" untested />
+   <RepoFile path="website/snippets/ci/gitlab-ci-gate.yml" title=".gitlab-ci.yml" highlight="19-28" untested />
 
    To post the commit status and the comment, add a project access token with the `api` scope (role Developer or
    more) as a masked CI/CD variable named `GITLAB_ACCESS_TOKEN` (see
@@ -387,7 +387,7 @@ act, in a place commits don't reach, with the change in the server's audit log.
 - **`--wait`** checks again every `--interval` seconds (30) while it's undecidable, until `--timeout` (1800). Use it when the
   reference's CI, or another of your jobs, may still be running.
 - **`--allow-undecidable`** exits with 0 when the gate can't decide, and still says so. Use it for a project's first pull
-  requests, before the reference branch has results.
+  requests, before the reference branch has results. Then remove it: a commit that renames all its tests can't be decided either.
 
 ## When the gate can't decide {/* #undecidable */}
 *Undecidable* means the results aren't there to compare, not that the commit is bad. Rules that don't need a reference, like `max`,
@@ -426,8 +426,8 @@ another speed.
 <Anchor id="commit-statuses" /><Anchor id="several-jobs" /><Anchor id="dry-run" />
 
 `--post-status github` (or `gitlab`) posts a commit status, and `--post-comment github` one comment on the commit's pull request,
-that every `qa gate` job updates. The comment starts with **What changed**, what the commit page says
-[at a glance](/docs/user-guide/commit-page#messages), e.g. a metric without a rule that got worse on a few runs. It also says when
+that every `qa gate` job updates. The comment starts with the verdict and what failed. It has **What changed**, what the commit
+page says [at a glance](/docs/user-guide/commit-page#messages), e.g. a metric without a rule that got worse on a few runs. It also says when
 runs only passed after being done again, and when the commit loosens its rules. Set them up, and decide whether to block the merge,
 in [The gate on pull requests](/docs/quality-gate-pull-requests).
 

@@ -23,5 +23,6 @@ quality-gate:
   script:
     # posts a commit status, and a comment on the commit's merge request, with GITLAB_ACCESS_TOKEN
     # (a masked CI/CD variable, scope api)
-    # --allow-undecidable, optional: don't fail the pipeline when the gate can't decide, e.g. without a reference yet
-    - qa gate --post-status gitlab --post-comment gitlab --allow-undecidable
+    # Until your reference branch has results, the gate can't decide, and fails: add --allow-undecidable for the first ones.
+    # Then remove it, as a commit that renames all its tests can't be decided either
+    - qa gate --post-status gitlab --post-comment gitlab

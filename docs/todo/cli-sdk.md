@@ -158,9 +158,10 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 ## To check
 
 ### Quality gate
-- `/qa accept` on GitHub (`docs/rfcs/gate-accept.md`), only tried on fake answers: that `GITHUB_TOKEN` may read people's permission (with a fork's
-  read-only token too), that comments from GitHub's mobile app and `gh` don't have `performed_via_github_app`, what `commits/{sha}/pulls` answers after each
-  kind of merge and in a merge queue, `updated_at` when a comment is hidden or gets a reaction, running the job again, GitHub Enterprise.
+- `/qa accept` on GitHub (`docs/rfcs/gate-accept.md`) worked on one real pull request: status, comment, acceptance, blocking again. Not tried: the workflow
+  that runs the job again (it must be on the default branch), a fork's read-only token, comments from GitHub's mobile app and `gh` (without
+  `performed_via_github_app`?), what `commits/{sha}/pulls` answers after each kind of merge and in a merge queue, `updated_at` when a comment is hidden
+  or gets a reaction, GitHub Enterprise.
 - GitLab: the statuses of `--post-status gitlab` count in the pipeline. Try on a real GitLab that `--allow-undecidable` keeps it green, and that
   **Pipelines must succeed** blocks on a gate that fails.
 

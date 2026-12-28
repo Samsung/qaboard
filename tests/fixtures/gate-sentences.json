@@ -27,6 +27,7 @@
     {"about": "that don't agree on which way is better", "rule": {"metric": ["psnr", "latency_p50", "frames"], "max_regression": "5%"}, "sentences": ["Fails when the median of psnr, latency_p50 or frames is more than 5% worse than in the reference."]},
     {"rule": {"metric": "latency_*", "max": 12}, "sentences": ["Fails when the median of latency_* is over 12."]},
     {"about": "options", "rule": {"metric": "psnr", "max_regression": "1%", "reference": "last-release", "on_fail": "warn", "missing_values": "ignore"}, "sentences": ["Warns, without failing, when the median of psnr is more than 1% worse (lower) than in last-release. Tests may stop returning it."]},
+    {"about": "limits on values fail for NaN too", "rule": {"metric": "psnr", "min": 20, "missing_values": "ignore"}, "sentences": ["Fails when the median of psnr is under 20 dB. Tests may end NaN or infinite."]},
     {"about": "which runs", "rule": {"metric": "psnr", "per_test_min": 20, "allowed_tests": "5%", "batch": ["perf", "unit-*"], "label": "nightly"}, "sentences": ["Fails when any test's psnr is under 20 dB, but for up to 5% of the tests. Only for qa batch perf or qa batch unit-*, the label nightly."]},
     {"rule": {"metric": "latency_p99", "max": 12, "platform": "jetson-*", "configuration": ["low-light", "hdr"]}, "sentences": ["Fails when the median of latency_p99 is over 12 ms. Only for the configurations low-light, hdr, the platform jetson-*."]},
     {"rule": {"metric": "psnr", "per_test_min": 20, "allowed_tests": 0}, "sentences": ["Fails when any test's psnr is under 20 dB."]}
