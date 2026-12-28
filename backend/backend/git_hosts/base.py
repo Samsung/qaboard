@@ -5,6 +5,7 @@ import re
 import copy
 import hmac
 import base64
+import functools
 import hashlib
 from urllib.parse import urlparse, quote
 
@@ -20,9 +21,12 @@ def hostname_of(url):
     git@github.com:org/repo.git                 => github.com
     gitlab-srv                                  => gitlab-srv
   """
-  if not url:
-    return None
-  url = str(url).strip()
+  return _hostname_of(str(url).strip()) if url else None
+
+
+# lists of commits ask for their repository's, for each commit
+@functools.lru_cache(maxsize=1024)
+def _hostname_of(url):
   if '://' in url:
     try:
       hostname = urlparse(url).hostname

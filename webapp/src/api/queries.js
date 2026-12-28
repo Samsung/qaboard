@@ -176,10 +176,21 @@ export const branchesQuery = (project, search = '') => queryOptions({
 });
 
 
+// Lists ask for each qaboard.yaml and its metrics once (?config=once): most of the response, and often the same for all
+// commits. Those with the same as a commit before them say which one: we give them what it has.
+const with_configs = commits => {
+  const by_id = new Map(commits.map(commit => [commit.id, commit]));
+  return commits.map(({ same_config_as, ...commit }) => {
+    if (!same_config_as) return commit;
+    const { qatools_config, qatools_metrics } = by_id.get(same_config_as)?.data ?? {};
+    return { ...commit, data: { ...commit.data, ...(qatools_config !== undefined && { qatools_config }), ...(qatools_metrics !== undefined && { qatools_metrics }) } };
+  });
+};
+
 // commits pushed in the last seconds are shown even without results: their CI may still be running
 const normalize_commits = data => {
   const now = Date.now();
-  return data.map(commit => ({ ...normalize_commit(commit), is_recent: now - new Date(commit.authored_datetime) < 15 * 1000 }));
+  return with_configs(data).map(commit => ({ ...normalize_commit(commit), is_recent: now - new Date(commit.authored_datetime) < 15 * 1000 }));
 };
 
 // The commits of a project, a branch or a committer, in a date range.
@@ -189,7 +200,7 @@ export const commitsQuery = ({ project, branch, committer, from, to, metrics, ..
   queryFn: async ({ signal }) => {
     const url = committer ? '/api/v1/commits/' : `/api/v1/commits/${branch ?? ''}`;
     const { data } = await http.get(url, {
-      params: { project, committer, from, to, metrics: JSON.stringify(metrics ?? {}), ...extra_params },
+      params: { project, committer, from, to, metrics: JSON.stringify(metrics ?? {}), config: 'once', ...extra_params },
       signal,
     });
     return normalize_commits(data);
@@ -216,7 +227,7 @@ export const commitsPagesQuery = ({ project, branch, committer, from, to, metric
   queryKey: ['commits', project, { branch, committer, from, to, metrics, q, scope, origin, viewer, user, page_size, pages: true }],
   queryFn: async ({ signal, pageParam }) => {
     const { data, headers } = await http.get(commits_url({ branch, committer }), {
-      params: { project, committer, from, to, q, scope, origin, user, metrics: JSON.stringify(metrics ?? {}), limit: page_size, offset: pageParam },
+      params: { project, committer, from, to, q, scope, origin, user, metrics: JSON.stringify(metrics ?? {}), config: 'once', limit: page_size, offset: pageParam },
       signal,
     });
     // servers that predate pagination answer with everything at once, without the header

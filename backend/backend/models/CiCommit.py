@@ -133,7 +133,8 @@ class CiCommit(Base):
 
   @orm.reconstructor
   def init_on_load(self):
-    if not self.data:
+    # not when it's deferred (load_data): reading it here would be a query per commit
+    if 'data' not in orm.attributes.instance_state(self).unloaded and not self.data:
       self.data = {}
 
   def get_or_create_batch(self, label):
@@ -174,10 +175,11 @@ class CiCommit(Base):
   @property
   def artifacts_dir(self) -> Path:
     """Returns the folder in all the artifacts for this commit are stored."""
-    if self.project.id_relative:
-      return self.repo_artifacts_dir / self.project.id_relative
-    else:
-      return self.repo_artifacts_dir
+    return self.artifacts_dir_in(self.repo_artifacts_dir)
+
+  def artifacts_dir_in(self, repo_artifacts_dir: Path) -> Path:
+    """`repo_artifacts_dir`: the commit's, when we have it already"""
+    return repo_artifacts_dir / self.project.id_relative if self.project.id_relative else repo_artifacts_dir
 
   @property
   def uploaded_artifacts_dir(self) -> Optional[Path]:
@@ -762,11 +764,12 @@ class CiCommit(Base):
     project_url = (project_data.get('qatools_config') or {}).get('project', {}).get('url')
     return committer_avatar_url(self.committer_name, project_data.get('git'), project_url)
 
-  def to_dict(self, db_session, with_aggregation=None, with_batches=None, with_outputs=False, batch_stats=None, cache=None, outputs=None):
+  def to_dict(self, db_session, with_aggregation=None, with_batches=None, with_outputs=False, batch_stats=None, cache=None, outputs=None, same_config_as=None):
     """
     `batch_stats`: the batches' counts of outputs and aggregated metrics, from batches_stats(). Queried if not given.
     `cache`: a dict to share when serializing many commits of a project, for what doesn't change between them.
     `outputs`: with `with_outputs`, the batches' serialized outputs, from outputs_of_batches(). Queried if not given.
+    `same_config_as`: the id of a commit of the list with the same configuration (load_data): we don't send it again.
     """
     batches = [b for b in self.batches if not with_batches or b.label in with_batches]
     if batch_stats is None:
@@ -779,8 +782,9 @@ class CiCommit(Base):
     avatar_key = ('committer_avatar_url', self.project_id, self.committer_name)
     if avatar_key not in cache:
       cache[avatar_key] = self._get_avatar_url()
-    repo_artifacts_url = self.repo_artifacts_url
-    artifacts_url = self.artifacts_url
+    repo_artifacts_dir = self.repo_artifacts_dir
+    repo_artifacts_url = dir_to_url(repo_artifacts_dir)
+    artifacts_url = dir_to_url(self.artifacts_dir_in(repo_artifacts_dir))
     outputs_dir = self.outputs_dir
     out = {
         'id': self.hexsha,
@@ -810,11 +814,55 @@ class CiCommit(Base):
           for b in batches
         },
     }
-    if with_outputs:
-      out["data"] = self.data
+    if same_config_as:
+      out["data"] = {key: value for key, value in self.data.items() if key not in CONFIG_KEYS}
+      out["same_config_as"] = same_config_as
     return out
 
 
+
+
+# In CiCommit.data: the commit's qaboard.yaml and metrics. Nearly all its size, and often the same for all the commits of a list
+CONFIG_KEYS = ('qatools_config', 'qatools_metrics')
+
+# `|| '{}'` with OFFSET 0: the data is decompressed once, not each time we read a key
+CONFIG_HASHES_SQL = text("""
+  SELECT c.id, jsonb_hash_extended(d.data->'qatools_config', 0), jsonb_hash_extended(d.data->'qatools_metrics', 0)
+  FROM ci_commits c CROSS JOIN LATERAL (SELECT c.data || CAST('{}' AS jsonb) AS data OFFSET 0) d
+  WHERE c.id = ANY(:ids)
+""")
+LOAD_DATA_SQL = text("""
+  SELECT id, CASE WHEN id = ANY(:without_config) THEN data - CAST(:keys AS text[]) ELSE data END
+  FROM ci_commits WHERE id = ANY(:ids)
+""")
+
+
+def load_data(session, commits) -> dict:
+  """
+  Loads the `data` of commits queried with defer(CiCommit.data). Returns {commit.id: the first commit of the list with
+  the same configuration}, for those that aren't the first with theirs. PostgreSQL compares configurations much faster than
+  it sends them and we parse them (15 kB per commit), so we read each once: those commits share the first's objects, don't
+  change them in place.
+  """
+  if not commits:
+    return {}
+  ids = [c.id for c in commits]
+  hashes = {id: key for id, *key in session.execute(CONFIG_HASHES_SQL, {"ids": ids}) if key != [None, None]}
+  first_with, same_as = {}, {}
+  for commit in commits:
+    if commit.id in hashes:
+      first = first_with.setdefault(tuple(hashes[commit.id]), commit)
+      if first is not commit:
+        same_as[commit.id] = first
+  # (deleted since we listed them: as if they had no data)
+  rows = {id: data or {} for id, data in session.execute(LOAD_DATA_SQL, {"ids": ids, "without_config": list(same_as), "keys": list(CONFIG_KEYS)})}
+  for commit in commits:
+    data = rows.get(commit.id, {})
+    if commit.id in same_as:
+      config = rows.get(same_as[commit.id].id, {})
+      data = {**data, **{key: config[key] for key in CONFIG_KEYS if key in config}}
+    orm.attributes.set_committed_value(commit, 'data', data)
+  return same_as
 
 
 def latest_successful_commit(session, project_id, branch, batch_label=None, within_last=20):

@@ -7,7 +7,7 @@ import hashlib
 import itertools
 import logging
 from backend import clock
-from backend import hybrid_cache
+from backend import hybrid_cache, run_counts
 from pathlib import Path
 from typing import Any
 
@@ -15,14 +15,14 @@ from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, te
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import func, case, and_, cast
+from sqlalchemy import func, case, cast
 from sqlalchemy.exc import DataError
 
 from qaboard.conventions import batch_folder_name
 from qaboard.api import dir_to_url
 from qaboard.metrics import AGGREGATIONS
 
-from backend.database import Base, condition
+from backend.database import Base
 from .Output import Output, outputs_of_batches
 from backend.metrics_aggregation import metric_names
 from backend.storage import UnsafePathError
@@ -293,71 +293,43 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   Returns {batch_id: {'valid_outputs': 10, ..., 'aggregated_metrics': {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}}}
   Batches without outputs are missing. The metrics past max_aggregated_metrics are named: {'metrics_not_aggregated': [...]}
 
-  Aggregating metrics costs several times more than counting, and most batches don't change anymore: the processes share
-  the aggregates in Redis, saved with a fingerprint of the batch's rows that we read with the counts. Whatever changes
-  a run (the API, a job, SQL by hand...) changes the fingerprint, so nothing has to invalidate them.
+  The counts come from batch_run_counts, a few rows per batch, never from the runs (backend/run_counts.py). Aggregating
+  metrics reads all of them, and most batches don't change anymore: the processes share the aggregates in Redis, saved
+  with the batch's fingerprint, that we read with the counts. Whatever changes a run (the API, a job, SQL by hand...)
+  changes the fingerprint, so nothing has to invalidate them.
   """
   if not batch_ids:
     return {}
   # e.g. {"loss": 0.1}, a list of names, or anything clients send
   metrics = metric_names(metrics_to_aggregate)
   metrics, not_aggregated = metrics[:max_aggregated_metrics], metrics[max_aggregated_metrics:]
-  is_valid = and_(condition(~Output.is_failed), condition(~Output.is_pending))
-  def count(condition):
-    return func.count().filter(condition)
-  rows = (session
-    .query(
-      Output.batch_id,
-      count(is_valid), count(Output.is_pending), count(Output.is_running), count(Output.is_failed),
-      # among the valid ones: failed runs are failed
-      count(and_(is_valid, Output.missed.isnot(None))),
-      count(Output.deleted),
-      *(fingerprint_columns() if metrics else []),
-    )
-    .filter(Output.batch_id.in_(batch_ids))
-    .group_by(Output.batch_id)
-    .all()
-  )
   stats, fingerprints = {}, {}
-  for batch_id, valid, pending, running, failed, missed, deleted, *fingerprint in rows:
+  for batch_id, counts in run_counts.read(session, batch_ids).items():
     stats[batch_id] = {
       'aggregated_metrics': {},
       'metrics_not_aggregated': not_aggregated,
-      'valid_outputs': valid,
-      'pending_outputs': pending,
-      'running_outputs': running,
-      'failed_outputs': failed,
-      'missed_outputs': missed,
-      'deleted_outputs': deleted,
+      **{f'{status}_outputs': counts[status] for status in ('valid', 'pending', 'running', 'failed', 'missed', 'deleted')},
     }
-    fingerprints[batch_id] = fingerprint
-  if metrics:
+    # 0: no run to aggregate
+    if counts['fingerprint']:
+      fingerprints[batch_id] = counts['fingerprint']
+  if metrics and fingerprints:
     for batch_id, aggregated in _cached_aggregates(session, fingerprints, metrics).items():
       stats[batch_id]['aggregated_metrics'] = aggregated
   return stats
 
 
 # Fingerprints say when aggregates are outdated: this only bounds what Redis keeps
-AGGREGATES_TTL = 24 * 3600
+AGGREGATES_TTL = 7 * 24 * 3600
 # changes with what we compute, or servers would use the aggregates of the version before
-AGGREGATES_VERSION = 2
-
-
-def fingerprint_columns():
-  """
-  Changes whenever a batch's runs do. `xmin` is the transaction that wrote a row's current version: each update or
-  insert gives a row one it never had. Hashed, as sums of consecutive numbers could be equal.
-  It doesn't tell apart two updates of a run in the same transaction: a transaction that changes runs must commit before
-  it asks for its batches' stats.
-  """
-  return [func.count(), func.sum(func.hashtext(literal_column('outputs.xmin::text')))]
+AGGREGATES_VERSION = 3
 
 
 def _cached_aggregates(session, fingerprints, metrics):
   """{batch_id: aggregated metrics}, computed only for the batches ({batch_id: fingerprint}) whose runs changed"""
   # the ids, transactions and metrics are those of this database: others may use the same Redis
   of = hashlib.sha256(repr((str(session.get_bind().url), AGGREGATES_VERSION, metrics)).encode()).hexdigest()
-  keys = {batch_id: f"batch-aggregates:{of}:{batch_id}:{':'.join(map(str, fingerprint))}" for batch_id, fingerprint in fingerprints.items()}
+  keys = {batch_id: f"batch-aggregates:{of}:{batch_id}:{fingerprint}" for batch_id, fingerprint in fingerprints.items()}
   cached = hybrid_cache.get_many(list(keys.values()))
   aggregates = {batch_id: cached[key] for batch_id, key in keys.items() if key in cached}
   outdated = [batch_id for batch_id in keys if batch_id not in aggregates]
@@ -381,7 +353,7 @@ def _aggregate(session, batch_ids, metrics):
     .query(Output.batch_id, cast(Output.metrics, JSONB).label('metrics'))
     .filter(
       Output.batch_id.in_(batch_ids),
-      # The metrics of runs from old clients, with NULL statuses, count. Deleted runs' don't.
+      # The metrics of runs from old clients, with NULL statuses, count. Deleted runs' don't. The same as run_counts.AGGREGATED.
       Output.is_failed.isnot(True), Output.is_pending.isnot(True), Output.deleted.isnot(True),
     )
     .offset(0)

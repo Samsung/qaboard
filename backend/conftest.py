@@ -118,6 +118,7 @@ def pytest_configure():
         setattr(models_mod, name, MagicMock())
     models_mod.batches_stats = MagicMock()
     models_mod.outputs_of_batches = MagicMock()
+    models_mod.load_data = MagicMock(return_value={})
     models_mod.BatchNotification = MagicMock()
     models_mod.UsageEvent = MagicMock()
     for name in ('InputProject', 'Collection', 'CollectionVersion', 'CollectionMember', 'CollectionFavorite', 'CollectionPin'):
@@ -135,6 +136,7 @@ def pytest_configure():
     sa_mod = sys.modules.setdefault('sqlalchemy', types.ModuleType('sqlalchemy'))
     sa_orm = sys.modules.setdefault('sqlalchemy.orm', types.ModuleType('sqlalchemy.orm'))
     sa_orm.selectinload = MagicMock()
+    sa_orm.defer = MagicMock()
     if not hasattr(sa_orm, 'object_session'):
         sa_orm.object_session = MagicMock(return_value=None)
     if not hasattr(sa_mod, 'or_'):

@@ -155,7 +155,10 @@ def test_metrics_are_aggregated_again_only_when_runs_change(client, aggregated_b
     db_session.execute(text(change))
     db_session.commit()
     assert stats({"loss": None}) == {**first, 'a': {'loss_median': total if total == 1 else {11.0: 3.0, 4.0: 2.0}[total], 'loss_average': total / {11.0: 3, 4.0: 2, 1.0: 1}[total], 'loss_sum': total, 'loss_geomean': pytest.approx({11.0: 21 ** (1 / 3), 4.0: 3 ** 0.5, 1.0: 1}[total])}}
-    assert aggregated_batches.pop() == [ids['a']]
+    if total == 4.0:
+      assert not aggregated_batches, "its runs are those of the first time: so are the aggregates"
+    else:
+      assert aggregated_batches.pop() == [ids['a']]
   assert not aggregated_batches
 
   # other metrics aren't those we know
