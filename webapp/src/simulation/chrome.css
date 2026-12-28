@@ -54,6 +54,8 @@ html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :first-child { paddi
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :nth-child(n + 2) { padding-left: 0; padding-right: 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark.qa-compact { width: 32px; min-width: 0; padding: 0 7px; justify-content: flex-start; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { margin: auto var(--sim-caption-gap) var(--sim-caption-gap); padding: 4px; background: var(--sim-caption-fill); border: 0; border-radius: var(--sim-round-caption); box-shadow: none; }
+/* room for the pixel icons (PixelIcons.jsx), wider than Blueprint's */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) .qa-nav-list .bp6-menu-item-icon + .bp6-fill { padding-left: 4px; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) > :last-child .bp6-fill:has(.user-display) { overflow: visible; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) > :last-child .chevron-icon { position: relative; left: 7px; /* under the menu's carets */ }
 html[data-sim-palette]:not(.bp6-dark) .qa-comparison-header.qa-comparison-header { top: 6px !important; left: calc(var(--qa-sider-width) + 6px); right: 6px; width: auto !important; padding-left: calc(var(--qa-menu-room) + 8px) !important; border: 1px solid var(--sim-edge); border-radius: calc(var(--sim-round-window) + 2px); /* what scrolls behind it doesn't show around it */ box-shadow: var(--sim-raised), 0 0 0 6px var(--sim-desk); }
