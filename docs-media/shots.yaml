@@ -632,7 +632,7 @@ shots:
   - id: commit/video-differences
     kind: still
     project: image-quality
-    shows: 'The aisle video''s viewer after Differences (next to the timeline): new and reference side by side on the frame where they differ most (frame 12), the badge "✓ Frame 12 · both", bars over the timeline colored by how much each frame differs, the summary ("Differ in 72 of 72 frames · most at frame 12…"), and the regions menu open on "Differences, whole video".'
+    shows: 'The aisle video''s viewer after Differences (next to the timeline): new and reference side by side on the frame where they differ most (frame 12), bars over the timeline colored by how much each frame differs, the summary ("Differ in 72 of 72 frames · most at frame 12…"), and the regions menu open on "Differences, whole video".'
     pages: [user-guide/video-viewer]
     features: [video-differences]
     needs: merge-bilateral vs isp-4-1 (video batch)

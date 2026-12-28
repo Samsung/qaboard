@@ -2,14 +2,14 @@
  * The video viewer, with jsdom's <video> elements made to look loaded. Real playback is tested in e2e/videos.spec.js.
  * Run with: cd webapp && npm test -- VideoViewer
  */
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import { renderWithProviders } from '../../../test-utils';
 import { http } from '../../../api/http';
 import VideoViewer from '../VideoViewer';
 import { differencePeaks } from '../VideoCompare';
-import { frameStatus } from '../panels';
+import { FrameBadge, frameStatus, lossyNote, ValuesBadge } from '../panels';
 
 vi.mock('../../../api/http', async importOriginal => ({ ...await importOriginal(), http: { get: vi.fn(), post: vi.fn() } }));
 
@@ -364,9 +364,10 @@ describe('VideoViewer', () => {
       expect(await screen.findByText(/most at frame 1240 /)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Regions of interest' }));
       fireEvent.click(screen.getByText('Differences, whole video'));
-      expect((await screen.findAllByText('#1 · Δ 20% · frames 1238–1242'))[0]).toBeInTheDocument();
-      // the file's frame 40
-      expect(video.currentTime).toBeCloseTo(40.5 / 25);
+      expect((await screen.findAllByText('#1 · diff 20% · frames 1238–1242 (0.2 s)'))[0]).toBeInTheDocument();
+      // the loop too: the file's frames 28 to 52
+      expect(screen.getByRole('button', { name: 'Loop on the whole video' })).toHaveTextContent('1228–1252');
+      expect(video.currentTime).toBeCloseTo(28.5 / 25);
     });
   });
 
@@ -385,20 +386,57 @@ describe('VideoViewer', () => {
     load(video);
     load(screen.getByLabelText('Reference video'));
     fireEvent.click(screen.getByRole('button', { name: 'Differences' }));
-    expect(await screen.findByText(/Differ in 1 of 250 frames · most at frame 40 \(Δ 60, PSNR 31.5 dB\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Differ in 1 of 250 frames · most at frame 40 \(by 60, PSNR 31.5 dB\)/)).toBeInTheDocument();
     expect(http.post).toHaveBeenCalledWith('/api/v1/output/video/diff', expect.objectContaining({ path: 'video.mp4', output_dir_url_ref: '/s/outputs/ref' }), expect.anything());
     expect(container.querySelector('.video-difference-strip')).not.toBeNull();
-    // the regions, over the whole video: picking one shows its frame
+    // the regions, over the whole video: picking one plays when it differs, again and again
     fireEvent.click(screen.getByRole('button', { name: 'Regions of interest' }));
     fireEvent.click(screen.getByText('Differences, whole video'));
-    expect((await screen.findAllByText('#1 · Δ 24% · frames 38–42'))[0]).toBeInTheDocument();
-    expect(video.currentTime).toBeCloseTo(40.5 / 25);
+    expect((await screen.findAllByText('#1 · diff 24% · frames 38–42 (0.2 s)'))[0]).toBeInTheDocument();
     expect(container.querySelector('.video-region-outline')).not.toBeNull();
+    expect(video.play).toHaveBeenCalled();
+    expect(video.currentTime).toBeCloseTo(28.5 / 25);
+    expect(screen.getByRole('radio', { name: 'Loop' })).toHaveAttribute('aria-checked', 'true');
+    // the loop's ends can be changed
+    const end = screen.getByRole('slider', { name: 'End of the loop' });
+    expect(end).toHaveAttribute('aria-valuenow', '52');
+    fireEvent.keyDown(end, { key: 'ArrowRight' });
+    expect(end).toHaveAttribute('aria-valuenow', '53');
+    expect(screen.getByRole('button', { name: 'Loop on the whole video' })).toHaveTextContent('28–53');
+    // or the one frame where it differs most, paused. It's remembered
+    fireEvent.click(screen.getByRole('radio', { name: 'Worst frame' }));
+    expect(video.paused).toBe(true);
+    expect(video.currentTime).toBeCloseTo(40.5 / 25);
+    expect(screen.queryByRole('slider', { name: 'End of the loop' })).toBeNull();
+    expect(JSON.parse(localStorage.getItem('qaboard:video-viewer:region-plays'))).toBe('frame');
+    // l goes from one to the other
+    screen.getByRole('application').focus();
+    fireEvent.keyDown(document.activeElement, { key: 'l' });
+    expect(video.paused).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Loop on the whole video' }));
+    expect(screen.queryByRole('slider', { name: 'End of the loop' })).toBeNull();
     // n goes to the next frame where they differ most
     act(() => { video.currentTime = 0; });
     screen.getByRole('application').focus();
     fireEvent.keyDown(document.activeElement, { key: 'n' });
     expect(video.currentTime).toBeCloseTo(40.5 / 25);
+  });
+
+  it('shows the regions people asked for once they are found', async () => {
+    http.get.mockResolvedValue({ data: info() });
+    let answer;
+    http.post.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    viewer({ output_ref: output('ref') });
+    const video = screen.getByLabelText('New video');
+    load(video);
+    load(screen.getByLabelText('Reference video'));
+    fireEvent.click(screen.getByRole('button', { name: 'Regions of interest' }));
+    fireEvent.click(screen.getByText('Differences, whole video'));
+    expect(video.play).not.toHaveBeenCalled();
+    const frames = Array.from({ length: 250 }, (_, i) => ({ time: i / 25, ref: i, max: i === 100 ? 60 : 0, changed: 0, value: i === 100 ? 0.2 : 0, regions: [] }));
+    answer({ data: { frames, complete: true, regions: [{ x: 0, y: 0, w: 64, h: 64, value: 0.2, diff: 1, frame: 100, start: 100, end: 100 }] } });
+    expect((await screen.findAllByText('#1 · diff 20% · frame 100 only'))[0]).toBeInTheDocument();
+    await waitFor(() => expect(video.play).toHaveBeenCalled());
   });
 
   it("compares with the run's input or another of its videos, like the image viewer", async () => {
@@ -472,6 +510,41 @@ describe('VideoViewer', () => {
     viewer({ output_ref: output('ref') });
     fireEvent.click(screen.getByRole('button', { name: 'Differences' }));
     expect(await screen.findByTitle('The videos have different sizes: 640x360 and 320x180')).toBeInTheDocument();
+  });
+});
+
+describe('lossyNote', () => {
+  it('warns only when the values may not be those the code computed', () => {
+    const file = (codec, lossless) => ({ codec, lossless });
+    expect(lossyNote([file('vp9', true), file('ffv1', true)])).toBeNull();
+    // the server didn't read them
+    expect(lossyNote([undefined, null])).toBeNull();
+    expect(lossyNote([file('vp9', true), file('h264', false)])).toMatchObject({ text: 'lossy', title: expect.stringContaining('h264 changed the values') });
+    // the file doesn't say
+    expect(lossyNote([file('hevc', null)])).toMatchObject({ text: 'may be lossy' });
+  });
+});
+
+describe('ValuesBadge', () => {
+  const badge = (drawn, lossy = null) => render(<ValuesBadge drawn={drawn} lossy={lossy} />).container.textContent;
+  it('says which values are written, and what is wrong with them', () => {
+    expect(badge(null)).toBe('');
+    expect(badge({ hint: 'pause' })).toBe("Pause to read the pixels' values");
+    expect(badge({ source: 'decoded', mode: 'Y Cb Cr, 8-bit', loading: false })).toBe('Y Cb Cr, 8-bit');
+    expect(badge({ source: 'decoded', mode: 'Y Cb Cr, 8-bit', loading: false }, { text: 'lossy', title: 'why' })).toBe('Y Cb Cr, 8-bit · lossy');
+    expect(badge({ source: 'display', loading: false, error: 'Request failed' })).toBe("8-bit RGB, as displayed: the server can't decode this frame");
+  });
+});
+
+describe('FrameBadge', () => {
+  it('shows only when the videos show different frames', () => {
+    const at = index => ({ index, exact: true, mediaTime: index / 25 });
+    const badge = (a, b) => {
+      const snapshot = { ready: true, playing: false, settled: true, frame: a, presented: at(a), presentedReference: at(b) };
+      return render(<FrameBadge controller={{ subscribe: () => () => {}, getSnapshot: () => snapshot }} comparing names={{ new: 'new', reference: 'reference' }} />).container.textContent;
+    };
+    expect(badge(12, 12)).toBe('');
+    expect(badge(12, 6)).toBe('new 12 · reference 6');
   });
 });
 

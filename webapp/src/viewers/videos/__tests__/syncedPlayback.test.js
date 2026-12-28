@@ -439,6 +439,88 @@ describe('SyncedPlayback', () => {
     expect(playback.time).toBeCloseTo(60.5 / 25);
   });
 
+  describe('loops on a part of the video', () => {
+    const looping = range => {
+      const videos = setup({ fps: 25 });
+      const { leader, follower, playback } = videos;
+      const times = Array.from({ length: 250 }, (_, i) => i / 25);
+      playback.setFrameTimes(leader, times);
+      playback.setFrameTimes(follower, times);
+      const finishSeeks = () => { leader.finishSeek(); follower.finishSeek(); };
+      if (range) {
+        playback.loopOver(range);
+        finishSeeks();
+      }
+      // the frames the leader shows
+      const play = seconds => {
+        const shown = [];
+        for (let t = 0; t < seconds - 1e-9; t += 0.01) {
+          playBoth(leader, follower, 0.01);
+          // on the screen: the last one of a loop stays there while the videos seek
+          const frame = playback.frameAt(playback.presented.get(leader)?.mediaTime ?? 0);
+          if (shown.at(-1) !== frame) shown.push(frame);
+          finishSeeks();
+        }
+        return shown;
+      };
+      return { ...videos, play, finishSeeks };
+    };
+
+    test('from its first frame to its last, both videos', () => {
+      const { leader, follower, playback, play } = looping({ start: 50, end: 54 });
+      expect(playback.getSnapshot()).toMatchObject({ playing: true, range: { start: 50, end: 54 } });
+      const shown = play(1);
+      expect(new Set(shown)).toEqual(new Set([50, 51, 52, 53, 54]));
+      expect(shown.filter(frame => frame === 50).length).toBeGreaterThan(3);
+      expect(leader.paused || follower.paused).toBe(false);
+      expect(Math.abs(leader.currentTime - follower.currentTime)).toBeLessThan(0.04);
+    });
+
+    test('until people play from elsewhere, or loop on the whole video', () => {
+      const { playback, play, finishSeeks } = looping({ start: 50, end: 54 });
+      playback.seek(4);
+      finishSeeks();
+      expect(Math.max(...play(1))).toBeGreaterThan(120);
+      // before it: it loops once it's there
+      playback.seek(1.9);
+      finishSeeks();
+      expect(Math.max(...play(1))).toBe(54);
+      playback.setRange(null);
+      expect(Math.max(...play(1))).toBeGreaterThan(60);
+      expect(playback.getSnapshot()).toMatchObject({ loop: true, range: null });
+    });
+
+    test('also when it ends with the video', () => {
+      const { leader, playback, finishSeeks } = looping({ start: 240, end: 249 });
+      // the browser skipped the last frames
+      leader._time = leader.duration;
+      Object.assign(leader, { paused: true, ended: true });
+      leader.emit('ended');
+      finishSeeks();
+      expect(playback.frameAt(leader.currentTime)).toBe(240);
+      expect(playback.getSnapshot().playing).toBe(true);
+    });
+
+    test('until the loop is turned off, or the video changes', () => {
+      const { playback } = looping({ start: 50, end: 54 });
+      playback.setLoop(false);
+      expect(playback.getSnapshot()).toMatchObject({ loop: false, range: null });
+      playback.setRange({ start: 1, end: 9 });
+      expect(playback.getSnapshot()).toMatchObject({ loop: true, range: { start: 1, end: 9 } });
+      playback.attach(new FakeVideo(), null);
+      expect(playback.getSnapshot().range).toBeNull();
+    });
+
+    test('tells the viewer once per frame while playing: it renders each time', () => {
+      const { playback, play } = looping();
+      playback.play();
+      const listener = vi.fn();
+      playback.subscribe(listener);
+      const frames = play(1).length;
+      expect(listener.mock.calls.length).toBeLessThanOrEqual(frames + 1);
+    });
+  });
+
   test('detaching removes all listeners', () => {
     const { leader, follower, playback } = setup();
     playback.detach();
