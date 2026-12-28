@@ -156,7 +156,9 @@ def run(context):
 
 :::caution[The gate doesn't know the spread]
 A [gate rule](/docs/quality-gate#rules) like `{metric: codec_bm_encode_64, max_regression: 5%}` compares the values,
-not their noise: set limits larger than the spread your harness reports, or the gate fails on noise.
+not their noise: set limits larger than the spread your harness reports, or the gate fails on noise. `qa gate --backtest 20`
+says how often a limit would have failed, and `allowed_tests` lets a few benchmarks be over
+([noisy numbers](/docs/quality-gate#noisy)).
 :::
 
 ## Other harnesses, and Criterion's directory {/* #benchmarks-format */}

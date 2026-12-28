@@ -5,7 +5,7 @@
 export const SUPPORTED_KEYWORDS = new Set([
   "$schema", "$id", "$ref", "$defs", "$comment", "title", "description", "default", "examples", "deprecated",
   "type", "enum", "const", "properties", "patternProperties", "additionalProperties", "minProperties",
-  "items", "prefixItems", "minItems", "anyOf",
+  "items", "prefixItems", "minItems", "anyOf", "minimum", "pattern",
 ]);
 
 
@@ -60,7 +60,7 @@ const hint = (word, candidates) => {
 /**
  * Makes a validator for schemas that can reference each other by $id (e.g. "batches.schema.json#/$defs/database").
  * validate(value, schema) => [{path, message, kind, key?}]
- * - kind: "type" | "enum" | "unknown-key" | "deprecated" | "empty"
+ * - kind: "type" | "enum" | "value" | "unknown-key" | "deprecated" | "empty"
  * - key: true when the problem is about a mapping's key (the last part of path), e.g. an unknown key
  */
 export function makeValidator(schemas) {
@@ -132,6 +132,10 @@ export function makeValidator(schemas) {
     }
 
     const type = typeOf(value);
+    if (schema.minimum !== undefined && typeof value === "number" && value < schema.minimum)
+      problems.push({ path, kind: "value", message: `"${name}" should be at least ${schema.minimum}, not ${value}` });
+    if (schema.pattern && type === "string" && !new RegExp(schema.pattern, "u").test(value))
+      problems.push({ path, kind: "value", message: `"${name}" can't be ${describeValue(value)}: it isn't written as expected` });
     if (type === "object") {
       const keys = Object.keys(value);
       if (schema.minProperties && keys.length < schema.minProperties)

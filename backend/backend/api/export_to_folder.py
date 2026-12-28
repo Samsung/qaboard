@@ -16,6 +16,7 @@ import json
 import shutil
 import hashlib
 from pathlib import Path
+from typing import Any
 
 from requests.utils import quote
 from functools import wraps
@@ -109,7 +110,9 @@ def matching_output(output_reference, outputs):
     return {'configurations': output.configurations, 'extra_parameters': output.extra_parameters, 'platform': output.platform}
   def match_key(output):
     same_input = output.test_input.abs_path == output_reference.test_input.abs_path or output.test_input.path == output_reference.test_input.path
-    return (0 if same_input else 1, *run_distance(as_run(output_reference), as_run(output)))
+    # the same path in two databases is two inputs
+    other_database = same_input and output.test_input.abs_path != output_reference.test_input.abs_path
+    return (0 if same_input else 1, other_database, *run_distance(as_run(output_reference), as_run(output)))
   valid_outputs.sort(key=match_key)
   return valid_outputs[0]
 
@@ -243,7 +246,7 @@ def export_to_folder():
     output_refs[output.id] = matching_output(output, ref_outputs)
 
   # find common characteristics
-  common_data = {}
+  common_data: dict[str, Any] = {}
   if not ref_commit or ref_commit.id == new_commit.id:
     common_data['commit'] = new_commit.hexsha
   all_outputs = [*new_outputs, *list(output_refs.values())]

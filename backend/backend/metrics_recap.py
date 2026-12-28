@@ -116,7 +116,7 @@ def usual_changes(session, batches: List, metrics: List[Dict[str, Any]]) -> Dict
   return changes
 
 
-def latest_batch(session, project_id: str, branch: Optional[str]):
+def latest_batch(session, project_id: str, branch: str):
   """
   The latest finished CI batch of the branch, else its latest with results, else the project's latest with results. Is it
   the branch's? And the branch's latest finished CI batches, the most recent first.

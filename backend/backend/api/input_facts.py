@@ -22,7 +22,7 @@ its creator's only, and an input's facts are only shown to who sees the input fr
 renaming, describing or archiving it, needs collections.write on its project; sharing a set (or making it personal
 again) is its creator's, and sharing needs collections.write. Every change is audited, and kept in the fact's history.
 """
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from flask import request, jsonify
 from sqlalchemy.exc import IntegrityError
@@ -448,7 +448,7 @@ def edit_fact(fact_id):
     return jsonify({"error": "This box was deleted: restore it first.", "reason": "deleted"}), 409
   if fact['version'] != version:
     return jsonify(stale_error(fact, True)), 409
-  values = {}
+  values: Dict[str, Any] = {}
   try:
     if body.get('region') is not None:
       if fact.get('region') is None:

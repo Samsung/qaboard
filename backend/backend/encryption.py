@@ -210,7 +210,7 @@ def can_decrypt(value: str) -> bool:
     return False
 
 
-_checked = {"key_id": None, "at": 0.0}
+_checked: dict = {"key_id": None, "at": 0.0}
 _lock = threading.Lock()
 CHECK_SECONDS = 60
 

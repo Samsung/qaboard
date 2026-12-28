@@ -67,7 +67,7 @@ def clean_ref(value, name: str):
   if isinstance(value, dict):
     value = value.get('public_id') or value.get('id')
   parsed = parse_ref(value) if value is not None and not isinstance(value, bool) else None
-  if parsed is None or (parsed[0] == 'id' and parsed[1] <= 0):
+  if parsed is None or (isinstance(parsed[1], int) and parsed[1] <= 0):
     raise FactError(f"`{name}` must be an id")
   return parsed[1]
 

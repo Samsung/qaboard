@@ -47,7 +47,10 @@ const examples = [
 ];
 
 export const FilterHelp = () => <Help label="How to filter the runs" title="Filter the runs" page="user-guide/runs" anchor="filter" width={520}>
-  <p>Every word must match. The filter looks at every run of the time window, not only at those loaded.</p>
+  <p>
+    Every word must match. The filter looks at every run of the time window, not only at those loaded. It doesn&apos;t read
+    metrics: click the title of a metric&apos;s column to sort the runs by it.
+  </p>
   <table style={{ borderSpacing: '0 4px', marginBottom: 8 }}><tbody>
     {examples.map(([code, what]) => <tr key={code}>
       <td style={{ whiteSpace: 'nowrap', paddingRight: 10, verticalAlign: 'top' }}><code>{code}</code></td>

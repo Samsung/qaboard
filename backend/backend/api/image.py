@@ -489,7 +489,8 @@ def image_access():
     if denied:
       return denied
     # the file the image server is asked for: readable_file may answer a copy the server keeps
-    paths.append(path_from_url("/".join([image['output_dir_url'].rstrip("/"), image['path']])))
+    if (path := path_from_url("/".join([image['output_dir_url'].rstrip("/"), image['path']]))) is not None:
+      paths.append(path)
   secret, expires_at = tokens_lib.mint_for_images(g.actor, paths)
   db_session.commit()
   return jsonify({"token": secret, "expires_at": tokens_lib.iso(expires_at)}), 200, {'Cache-Control': 'no-store'}

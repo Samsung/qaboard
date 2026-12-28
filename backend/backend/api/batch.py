@@ -409,7 +409,7 @@ def redo_batch():
     refs = [parse_ref(id) for id in data['output_ids']] if data.get('output_ids') is not None else None
     if refs is not None and None in refs:
       raise ValueError
-    output_ids = {value for _, value in refs} if refs is not None else None
+    output_ids = {ref[1] for ref in refs if ref is not None} if refs is not None else None
   except (TypeError, ValueError):
     return jsonify({"error": "output_ids must be a list of run ids"}), 400
   outputs = [

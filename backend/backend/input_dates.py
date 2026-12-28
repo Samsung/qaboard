@@ -54,7 +54,8 @@ def parse_date(value) -> Optional[datetime.datetime]:
   if not match:
     return None
   try:
-    date = datetime.datetime(*(int(part or 0) for part in match.groups()))
+    year, month, day, hour, minute, second = (int(part or 0) for part in match.groups())
+    date = datetime.datetime(year, month, day, hour, minute, second)
   except ValueError:  # 0000:00:00, the 31st of February
     return None
   return date if date.year >= 1900 else None

@@ -7,6 +7,7 @@ import { is_running } from "../../runStatus";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
 import { loadable } from "../../utils/loadable";
+import { run_file_url } from "../../utils/paths";
 import { LevelInput } from "../LevelInput";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { LabelsTable } from "./LabelsTable";
@@ -210,19 +211,18 @@ const VolumeViewer = ({
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const [width, attach] = useWidth(px(style?.width, 840));
-  const url = (output, file) => output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
   const running_new = is_running(output_new);
   const running_ref = is_running(output_ref);
   const has_new_labels = has_file(manifests?.new, path_labels);
   const has_groundtruth = has_file(manifests?.new, path_groundtruth);
-  const query_new = useVolume(url(output_new, path), running_new);
-  const query_ref = useVolume(url(output_ref, path_ref), running_ref);
-  const query_labels = useVolume(has_new_labels ? url(output_new, path_labels) : undefined, running_new, 'labels');
-  const query_ref_labels = useVolume(has_file(manifests?.reference, path_labels) ? url(output_ref, path_labels) : undefined, running_ref, 'labels');
-  const query_groundtruth = useVolume(has_groundtruth ? url(output_new, path_groundtruth) : undefined, running_new, 'labels');
+  const query_new = useVolume(run_file_url(output_new, path), running_new);
+  const query_ref = useVolume(run_file_url(output_ref, path_ref), running_ref);
+  const query_labels = useVolume(has_new_labels ? run_file_url(output_new, path_labels) : undefined, running_new, 'labels');
+  const query_ref_labels = useVolume(has_file(manifests?.reference, path_labels) ? run_file_url(output_ref, path_labels) : undefined, running_ref, 'labels');
+  const query_groundtruth = useVolume(has_groundtruth ? run_file_url(output_new, path_groundtruth) : undefined, running_new, 'labels');
 
-  const measures_new = useMeasures(query_new, query_labels, query_groundtruth, [url(output_new, path), path_labels, path_groundtruth]);
-  const measures_ref = useMeasures(query_ref, query_ref_labels, query_groundtruth, [url(output_ref, path_ref), path_labels, url(output_new, path_groundtruth)]);
+  const measures_new = useMeasures(query_new, query_labels, query_groundtruth, [run_file_url(output_new, path), path_labels, path_groundtruth]);
+  const measures_ref = useMeasures(query_ref, query_ref_labels, query_groundtruth, [run_file_url(output_ref, path_ref), path_labels, run_file_url(output_new, path_groundtruth)]);
 
   const [position_chosen, setPosition] = useState(null);
   const [hover, setHover] = useState(null);

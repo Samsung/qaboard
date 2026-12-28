@@ -30,7 +30,7 @@ import hmac
 import logging
 import threading
 from html import escape
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
@@ -77,13 +77,15 @@ def offered() -> bool:
 
 def _serializer():
   from backend import app
-  return URLSafeTimedSerializer(app.secret_key, salt=SALT)
+  secret: Any = app.secret_key  # always set (backend/__init__.py)
+  return URLSafeTimedSerializer(secret, salt=SALT)
 
 
 def fingerprint(user) -> str:
   """Changes when the account's password or email does"""
   from backend import app
-  key = app.secret_key.encode() if isinstance(app.secret_key, str) else app.secret_key
+  secret: Any = app.secret_key  # always set (backend/__init__.py)
+  key = secret.encode() if isinstance(secret, str) else secret
   message = f"{user.id}\n{(user.email or '').lower()}\n{user.password or ''}".encode()
   return hmac.new(key, message, hashlib.sha256).hexdigest()[:32]
 

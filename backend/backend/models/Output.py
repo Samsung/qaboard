@@ -1,15 +1,17 @@
 """
 Describes an Output from `qa run`.
 """
+import datetime
 import logging
 import os
 import json
 import fnmatch
 from urllib.parse import quote
+from typing import Any
 from backend import clock
 
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, event, DDL
-from sqlalchemy.orm import relationship
+from sqlalchemy import CheckConstraint, ForeignKey, Index, event, DDL
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
 from sqlalchemy import text, and_, select, any_, bindparam, Integer, String, Boolean, DateTime, JSON
@@ -154,36 +156,36 @@ def outputs_of_batches(session, batches):
 
 class Output(Base):
   __tablename__ = 'outputs'
-  id = Column(Integer, primary_key=True)
+  id: Mapped[int] = mapped_column(Integer, primary_key=True)
   # What URLs and answers use instead of `id`, which tells how many runs the server has (backend/public_ids.py).
   # Null for runs from before it, until the public_ids job gives them one. Unique index: migration a7c3e5f1b9d2.
-  public_id = Column(String(32), default=new_public_id, nullable=True)
+  public_id: Mapped[str | None] = mapped_column(String(32), default=new_public_id, nullable=True)
 
-  batch_id = Column(Integer(), ForeignKey('batches.id'), index=True)
+  batch_id: Mapped[int | None] = mapped_column(Integer(), ForeignKey('batches.id'), index=True)
   batch = relationship("Batch", back_populates="outputs",)
-  created_date = Column(DateTime, default=clock.utcnow, index=True) # TODO make it desc
+  created_date: Mapped[datetime.datetime | None] = mapped_column(DateTime, default=clock.utcnow, index=True) # TODO make it desc
   # when we delete an output we still keep the metadata and manifest
   # to *really* delete it, feel free to delete Output.output_dir and remove the row
-  deleted = Column(Boolean(), default=False)
+  deleted: Mapped[bool | None] = mapped_column(Boolean(), default=False)
 
 
   ####  Where results are stored (eg logs, images, 6dof, whatever)
   # It is easier if there is a centralized way of storing results, but
   # we let people override this to use disk with different quotas
   # or even random folder (like for the CIS projects) 
-  output_dir_override = Column(String(), index=True)
+  output_dir_override: Mapped[str | None] = mapped_column(String(), index=True)
   # For runs that sent their files to a project's bucket (backend/buckets.py): where the files the server doesn't
   # keep in output_dir are, e.g. "s3://team-a/qaboard/<project>/-/<commit>/output/.../". Set by the server only.
-  storage_url = Column(String())
+  storage_url: Mapped[str | None] = mapped_column(String())
   #### What we ran
   # Different output types (slam/6dof, cis/siemens...) are visualized differently
-  output_type = Column(String())
-  test_input_id = Column(Integer(), ForeignKey('test_inputs.id'), index=True)
+  output_type: Mapped[str | None] = mapped_column(String())
+  test_input_id: Mapped[int | None] = mapped_column(Integer(), ForeignKey('test_inputs.id'), index=True)
   test_input = relationship("TestInput", lazy='joined', back_populates="outputs")
 
-  platform = Column(String())
-  configurations = Column(JSONB(), nullable=False, default=list, server_default='[]')
-  extra_parameters = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+  platform: Mapped[str | None] = mapped_column(String())
+  configurations: Mapped[list[Any]] = mapped_column(JSONB(), nullable=False, default=list, server_default='[]')
+  extra_parameters: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default='{}')
 
   # https://stackoverflow.com/questions/6626810/multiple-columns-index-when-using-the-declarative-orm-extension-of-sqlalchemy
   # CREATE INDEX CONCURRENTLY idx_outputs_config_params ON outputs (batch_id, test_input_id, configurations, extra_parameters, platform)
@@ -244,23 +246,23 @@ class Output(Base):
   )
 
   #### How good we ran
-  is_pending = Column(Boolean(), default=False)
-  is_running = Column(Boolean(), default=False) # a running run is pending too: set_status, and a check constraint
+  is_pending: Mapped[bool | None] = mapped_column(Boolean(), default=False)
+  is_running: Mapped[bool | None] = mapped_column(Boolean(), default=False) # a running run is pending too: set_status, and a check constraint
   # when a running run last told us something: runs that send heartbeats are failed when they stay silent (backend/heartbeats.py)
-  reported_at = Column(DateTime, nullable=True)
-  is_failed = Column(Boolean(), default=False)
+  reported_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+  is_failed: Mapped[bool | None] = mapped_column(Boolean(), default=False)
   # The latest attempt: when it was queued (e.g. sent to LSF by `qa batch`), started running, and ended.
   # Runs from before we saved them only have created_date. See set_status().
-  queued_at = Column(DateTime, nullable=True)
-  started_at = Column(DateTime, nullable=True)
-  finished_at = Column(DateTime, nullable=True)
+  queued_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+  started_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+  finished_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
 
   # JSONB (migration d3f5b7c9e1a4): reading a key doesn't parse the whole object. During a rolling deploy the column
   # may still be JSON: queries cast it, `CAST(metrics AS JSONB)` costs nothing on a JSONB column.
-  metrics = Column(JSONB(), nullable=False, default=dict, server_default='{}')
-  data = Column(JSON(), nullable=False, default=dict, server_default='{}')
+  metrics: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default='{}')
+  data: Mapped[dict[str, Any]] = mapped_column(JSON(), nullable=False, default=dict, server_default='{}')
   # the targets it misses, and the reasons it gave: NULL without any (backend/missed.py)
-  missed = Column(JSONB(none_as_null=True), nullable=True)
+  missed: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
 
   def copy(self):
@@ -521,7 +523,7 @@ class Output(Base):
       project_id = self.batch.ci_commit.project_id
       bucket = buckets.of_url(self.storage_url, project_id)
       listed = self._manifest_files() if soft else None
-      if bucket is None:
+      if bucket is None or not self.storage_url:
         data['bucket_left'] = 'no bucket is connected for this run anymore'
       elif not bucket.deletes:
         data['bucket_left'] = "QA-Board doesn't delete from this bucket"

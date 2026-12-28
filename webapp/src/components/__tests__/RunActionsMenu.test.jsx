@@ -120,6 +120,23 @@ describe('OutputActions', () => {
     })));
   });
 
+  it("tells WebCDE the output's folder, whatever characters are in its name", async () => {
+    const asked = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      asked.push([String(url), options?.body]);
+      return new Response('"cde run"', { status: 200 });
+    }));
+    const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/runs/50%25%20off', output_type: 'run' };
+    renderWithProviders(
+      <OutputActions output={run} manifests={{ new: { 'sim #1/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>,
+      { siteConfig: {} },
+    );
+    fireEvent.click(screen.getByText('WebCDE'));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[0][0]).toBe('/s/runs/50%25%20off/sim%20%231/cde.sh');
+    expect(JSON.parse(asked[1][1]).wd).toBe('\\runs\\50% off\\sim #1\\');
+  });
+
   it("offers the output directory's path to copy, and WebCDE", () => {
     const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
     renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: {} });

@@ -156,13 +156,14 @@ def producer_of(f: dict, item, export_dir, export_public_id) -> dict:
   }
 
 
-def save(spec: CollectionSpec, *, project_id: str, items, exported, export_dir, user_id: int, export_id, details: dict,
+def save(spec: CollectionSpec, *, project_id: str, items, exported, export_dir, user_id: Optional[int], export_id, details: dict,
          export_public_id: Optional[str] = None) -> dict:
   """
   Registers the exported files as inputs, with their lineage, and saves the collection. The answer's `collection`:
   {id, public_id, name, ref, version, size, shared, nb_registered, nb_new, nb_edges}, or {error, reason} (rolled back:
   the files stay).
   """
+  assert spec.name is not None  # only the preview does without one
   # links are the runs' own files (e.g. put there meanwhile): a collection lists copies only
   if links := [f['to'] for f in exported if not_a_copy(f, export_dir)]:
     return {"error": f"{len(links):,} exported files are links to the runs' files, not copies, e.g. {links[0]}: no collection was saved. "

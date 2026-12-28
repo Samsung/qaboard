@@ -16,7 +16,7 @@ import os
 import datetime
 from backend import clock
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from urllib.parse import urlparse
 
 from flask import request, g, jsonify, session, current_app
@@ -25,6 +25,9 @@ from flask.sessions import SecureCookieSessionInterface
 from .settings import setting
 from . import tokens as tokens_lib
 from .oauth import is_mcp_token
+
+if TYPE_CHECKING:
+  from .models import Token, User
 
 logger = logging.getLogger(__name__)
 
@@ -118,8 +121,8 @@ BATCH_TOKEN_READS = {
 
 @dataclass
 class Actor:
-  user: Optional[object] = None
-  token: Optional[object] = None
+  user: Optional["User"] = None
+  token: Optional["Token"] = None
   # who acts without a user, in the audit log, e.g. "qaboard-admin"
   label: Optional[str] = None
 
@@ -176,7 +179,7 @@ class Actor:
     return info
 
 
-def error(status: int, reason: str, message: str, **extra):
+def error(status: int, reason: Optional[str], message: Optional[str], **extra):
   return jsonify({"error": message, "reason": reason, **extra}), status
 
 

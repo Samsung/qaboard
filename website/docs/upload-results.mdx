@@ -270,8 +270,8 @@ at which commit: see [Trends](/docs/user-guide/trends#tests-and-benchmarks). `qa
   ```yaml title="qaboard.yaml"
   gate:
     rules:
-      - {metric: failed, max: 0, aggregate: max}       # no failing test, in any run
-      - {metric: tests, per_test_max_regression: 0%}   # no run loses tests
+      - {metric: failed, per_test_max: 0}            # no failing test, in any run
+      - {metric: tests, per_test_max_regression: 0%} # no run loses tests
   ```
 
 - **To get benchmark numbers you can compare**, count instructions or measure on a quiet machine, because shared CI

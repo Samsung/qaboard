@@ -2212,49 +2212,6 @@
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1088
     },
-    "commit/image-fullscreen": {
-      "alt": "The image viewer in full screen: its toolbar, the facade's leaves side by side, new and reference, as large as the screen allows, and the profiles of the view's columns and rows under them.",
-      "app_version": "2.0.0+077119b",
-      "caption": "Full screen gives the screen to the images, with the toolbar, and the analysis panel under them.",
-      "captured": "2026-12-14",
-      "dark": {
-        "files": {
-          "avif": {
-            "bytes": 177925,
-            "key": "shots/commit/image-fullscreen/d15e7dcd1552cc06.avif"
-          },
-          "png": {
-            "bytes": 716160,
-            "key": "shots/commit/image-fullscreen/e813e05dd4859ddc.png"
-          },
-          "webp": {
-            "bytes": 241382,
-            "key": "shots/commit/image-fullscreen/9cad3ca7faebb1e1.webp"
-          }
-        },
-        "lqip": "data:image/webp;base64,UklGRmAAAABXRUJQVlA4IFQAAADQAQCdASoQAAoAA4BaJZQC7ACz0acUAAD+vn5J/ED2/7GbwcUhDwQs4Xbr3xf8Qqz12FuezyjcpRh9CpBkVltsGfKk6VqeX7XhUgkuQURsiKAGQAA="
-      },
-      "files": {
-        "avif": {
-          "bytes": 176065,
-          "key": "shots/commit/image-fullscreen/f487d208c80498c8.avif"
-        },
-        "png": {
-          "bytes": 688166,
-          "key": "shots/commit/image-fullscreen/fce5220968a9dba2.png"
-        },
-        "webp": {
-          "bytes": 252510,
-          "key": "shots/commit/image-fullscreen/a98fce6f78a9b6ef.webp"
-        }
-      },
-      "height": 900,
-      "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRmQAAABXRUJQVlA4IFgAAADwAQCdASoQAAoAA4BaJZQCw7EQdnPtQAAA/gGw3X87EgTPWasLmXF1X5fGM5TGr3hmTA6/DssulKPIotRQu30cIoPPJlLD98iO/5XM+XjYcf4E3Qq9wAAA",
-      "project": "image-quality",
-      "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 1440
-    },
     "commit/image-perceptual-diff": {
       "alt": "The facade window, new and reference on each side of their perceptual difference: the window frame's edges stand out, from yellow through orange and purple to black where they differ most, the flat wall fades to white. Above them, the comparison modes and the difference's settings.",
       "app_version": "2.0.0+c5c7897",
@@ -3157,49 +3114,6 @@
       "project": "image-quality",
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1440
-    },
-    "commit/reference-tabs": {
-      "alt": "The bilateral denoiser's merge with two references stacked: under the bars, the tabs show the top results, then, after vs, the isp-4.1 milestone, shown, and ref 2, hovered: its tooltip gives its commit on main, its author, message and batch, still running.",
-      "app_version": "1.2.0+25396ff",
-      "caption": "Stack several references: their tabs hang below the bars, click one, or press r, to compare with it.",
-      "captured": "2026-11-24",
-      "dark": {
-        "files": {
-          "avif": {
-            "bytes": 52351,
-            "key": "shots/commit/reference-tabs/31c9de1aa49c749c.avif"
-          },
-          "png": {
-            "bytes": 194523,
-            "key": "shots/commit/reference-tabs/0958abad1383370a.png"
-          },
-          "webp": {
-            "bytes": 96410,
-            "key": "shots/commit/reference-tabs/2e464db2ebe9a455.webp"
-          }
-        },
-        "lqip": "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAACQAQCdASoQAAYAA4BaJZwAAlwYQGgA/u6cg/jelNJudUMC1cbUBG9fnnlv7KJtqEAAAA=="
-      },
-      "files": {
-        "avif": {
-          "bytes": 53688,
-          "key": "shots/commit/reference-tabs/d183fc075324b710.avif"
-        },
-        "png": {
-          "bytes": 185977,
-          "key": "shots/commit/reference-tabs/2bd5c643f13f9d3f.png"
-        },
-        "webp": {
-          "bytes": 96550,
-          "key": "shots/commit/reference-tabs/ef8c84371ae3f68e.webp"
-        }
-      },
-      "height": 427,
-      "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoQAAYAA4BaJZwAAn+xCVLQAAD+9PUR9+IVZ1W46MbxvpjxwACrGRk3oAA=",
-      "project": "image-quality",
-      "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 1240
     },
     "commit/regions-all-runs": {
       "alt": "The list of a commit's runs ranked by how much their output images differ from the reference's, with a bar, a percentage and the number of regions found for each; the 113 MP test wall, a TIFF, has no out.png to compare.",
@@ -6713,92 +6627,6 @@
       "project": "detection-eval",
       "source_spec": "docs-media/shots/tuning.spec.ts",
       "width": 1440
-    },
-    "whats-new/dialog": {
-      "alt": "The \"What's new in QA-Board\" dialog over the projects list: the latest release note's summary, its highlights as cards with an icon, an audience tag and a link to the docs, and the See all changes and Got it buttons.",
-      "app_version": "1.2.0+408776f",
-      "caption": "Once a month is over, What's new pops up with its highlights, tagged with who they matter to.",
-      "captured": "2026-12-10",
-      "dark": {
-        "files": {
-          "avif": {
-            "bytes": 70440,
-            "key": "shots/whats-new/dialog/000c300b9d39f33f.avif"
-          },
-          "png": {
-            "bytes": 207950,
-            "key": "shots/whats-new/dialog/9ad65b3132edaceb.png"
-          },
-          "webp": {
-            "bytes": 146304,
-            "key": "shots/whats-new/dialog/b065e3c1c8b1f8e3.webp"
-          }
-        },
-        "lqip": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoQABAAA4BaJZwCdAEPAumfYAD+6/bqbuNZ8rdIkql79Dk+3BQa2EWgAAA="
-      },
-      "files": {
-        "avif": {
-          "bytes": 71694,
-          "key": "shots/whats-new/dialog/8010bc4a71490b90.avif"
-        },
-        "png": {
-          "bytes": 199052,
-          "key": "shots/whats-new/dialog/bdb41b0eb434cef1.png"
-        },
-        "webp": {
-          "bytes": 148896,
-          "key": "shots/whats-new/dialog/8dfcf7855f572c93.webp"
-        }
-      },
-      "height": 716,
-      "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjgAAABXRUJQVlA4ICwAAABwAQCdASoQABAAA4BaJaV2AAGIAAD+8tUsW4Eodre3SaDZqt+ljdkgceBAAA==",
-      "project": null,
-      "source_spec": "docs-media/shots/whats-new.spec.ts",
-      "width": 720
-    },
-    "whats-new/drawer": {
-      "alt": "The What's new panel: a search box, then the release notes newest first. The current month's note is tagged In progress and open on its highlights; the notes not seen yet are tagged New.",
-      "app_version": "1.2.0+25396ff",
-      "caption": "The What's new panel keeps every release note, newest first, with a search box. The current month shows as In progress.",
-      "captured": "2026-11-24",
-      "dark": {
-        "files": {
-          "avif": {
-            "bytes": 73232,
-            "key": "shots/whats-new/drawer/67a4c1aca218102f.avif"
-          },
-          "png": {
-            "bytes": 241432,
-            "key": "shots/whats-new/drawer/961df0d2628e9d82.png"
-          },
-          "webp": {
-            "bytes": 161184,
-            "key": "shots/whats-new/drawer/4ce8287e65c87961.webp"
-          }
-        },
-        "lqip": "data:image/webp;base64,UklGRkwAAABXRUJQVlA4IEAAAABQAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JZ1nyADsB8NO/4AD+7dhk2BhowKAK44pmCbbz16z2HZvDWS+kAAAA"
-      },
-      "files": {
-        "avif": {
-          "bytes": 75289,
-          "key": "shots/whats-new/drawer/7e1a5a197a30eced.avif"
-        },
-        "png": {
-          "bytes": 231358,
-          "key": "shots/whats-new/drawer/8ec4241b607cf13a.png"
-        },
-        "webp": {
-          "bytes": 164648,
-          "key": "shots/whats-new/drawer/7b76fca7468ba511.webp"
-        }
-      },
-      "height": 900,
-      "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRkgAAABXRUJQVlA4IDwAAAAwAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JaQAAerfScpLgAP7wZ5pbnQtUMlG19YPJx4qJrnwe+F5gAAA=",
-      "project": null,
-      "source_spec": "docs-media/shots/whats-new.spec.ts",
-      "width": 720
     }
   },
   "version": 1

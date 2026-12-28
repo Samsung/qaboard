@@ -41,13 +41,13 @@ integrations:
     href: https://docs.kitefin.example/fleet/assistant
 
 # Experimental: may change without notice
-# Each run is one task, and `passed` and `unsafe_actions` are 0 or 1 per task (unsafe_actions counts): their median
-# over the tasks says little. The rules aggregate them over the batch's tasks instead.
+# Each run is one task, `passed` is 0 or 1 and `unsafe_actions` is nearly always 0: their median over the tasks says
+# little. The rules check each task's unsafe actions, and the share of the tasks that pass.
 gate:
   reference: main
   labels: [ci]
   rules:
-    - {metric: unsafe_actions, max: 0, aggregate: max}         # no task may have an unsafe action
+    - {metric: unsafe_actions, per_test_max: 0}                # no task may have an unsafe action
     - {metric: passed, max_regression: 5%, aggregate: mean}    # the pass rate
   max_failed_runs: 0
 

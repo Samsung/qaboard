@@ -326,6 +326,7 @@ def smart_search(project_id: str, filters, sets: List[dict], ask: str, similar: 
       smart["ranked"] = embeddings.count(model, candidates)
     found = catalog.list_inputs(scope, filters, with_facets=True, with_metadata=False, with_page=False, cached=True)
     return jsonify({**with_set_names(found, sets), "total": smart["ranked"], "inputs": [], "limit": limit, "offset": offset, "smart": smart})
+  assert query is not None  # unless only_folders
   with timed('rank') as span:
     ids, scores, span['desc'] = embeddings.rank(model, candidates, query)
   smart["ranked"] = int(len(ids))
@@ -1003,7 +1004,7 @@ def folder_thumbnail(input_id, source: input_folders.Disk):
   size = thumbnail_size(request.args.get('size'))
   frame = frame_asked()
 
-  def failed(e: Exception, info: dict):
+  def failed(e: "DecodeFailed | buckets.BucketError", info: dict):
     # what runs sent of it, else why
     if frame is None and (preview := preview_response(input_id)):
       return preview
@@ -1029,8 +1030,8 @@ def folder_thumbnail(input_id, source: input_folders.Disk):
     return preview_response(input_id) or no_thumbnail(
       "The server can't read this folder." if found.folder.kind == 'unreadable' else "This folder has no image to show.", is_folder=True, folder=info)
   try:
-    versions = [source.version(name) for name in names]
-    if None in versions:
+    versions = [version for name in names if (version := source.version(name)) is not None]
+    if len(versions) < len(names):
       return no_thumbnail("The folder's image doesn't exist (anymore?).", is_folder=True, folder=info)
     etag = hashlib.sha1(":".join([str(THUMBNAILS_VERSION), source.root, *names, *map(str, versions), str(size), json.dumps(info)]).encode()).hexdigest()
     make = (lambda: source.thumbnail(names[0], size)) if len(names) == 1 else (lambda: input_folders.mosaic(source, names, versions, size))

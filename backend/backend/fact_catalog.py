@@ -9,7 +9,7 @@ API does.
 """
 import json
 import datetime
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from . import input_catalog as catalog
 from .input_facts import SNAPSHOT, kind_of
@@ -64,7 +64,7 @@ def set_name_taken(project_id: str, name: str, except_id: Optional[int] = None) 
 def create_set(project_id: str, name: str, description: str, shared: bool, user_id: Optional[int],
                now: Optional[datetime.datetime] = None) -> int:
   now = now or utcnow()
-  row = catalog.one_of("""
+  row = catalog.inserted("""
     INSERT INTO fact_sets (public_id, project_id, name, kind, shared, description, created_by, created_at, updated_at)
     VALUES (:public_id, :project, :name, :kind, :shared, :description, CAST(:user_id AS integer), :now, :now) RETURNING id
   """, {"public_id": new_public_id(), "project": project_id, "name": name, "kind": kind_of(bool(shared)), "shared": bool(shared),
@@ -74,7 +74,8 @@ def create_set(project_id: str, name: str, description: str, shared: bool, user_
 
 def update_set(set_id: int, fields: dict, now: Optional[datetime.datetime] = None):
   """`fields`: name, description, shared (its kind follows), archived (True/False)"""
-  sets, params = [], {"id": set_id, "now": now or utcnow()}
+  sets: List[str] = []
+  params: Dict[str, Any] = {"id": set_id, "now": now or utcnow()}
   for column in ('name', 'description', 'shared'):
     if column in fields:
       sets.append(f"{column} = :{column}")
@@ -183,7 +184,7 @@ def create_fact(set_id: int, input_id: int, values: dict, user_id: Optional[int]
   `values`: region, key, value, method, output_id (cleaned). Its id, with its version 1 in the history.
   """
   now = now or utcnow()
-  row = catalog.one_of("""
+  row = catalog.inserted("""
     INSERT INTO facts (public_id, set_id, input_id, region, key, value, method, output_id,
                        created_by, created_at, updated_by, updated_at, version)
     VALUES (:public_id, :set_id, :input_id, CAST(:region AS jsonb), :key, CAST(:value AS jsonb), :method, CAST(:output_id AS integer),

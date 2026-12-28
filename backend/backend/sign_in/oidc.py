@@ -16,7 +16,7 @@ import base64
 import hashlib
 import secrets
 import threading
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlencode
 
 import requests
@@ -253,7 +253,8 @@ def verify_id_token(provider: Provider, id_token: str, nonce: Optional[str]) -> 
   from joserfc.errors import JoseError
   document = metadata(provider)
   def decode(refresh=False):
-    return jwt.decode(id_token, KeySet.import_key_set(jwks(provider, refresh=refresh)), algorithms=ALGORITHMS)
+    keys: Any = jwks(provider, refresh=refresh)
+    return jwt.decode(id_token, KeySet.import_key_set(keys), algorithms=ALGORITHMS)
   try:
     try:
       token = decode()
@@ -271,13 +272,13 @@ def verify_id_token(provider: Provider, id_token: str, nonce: Optional[str]) -> 
     if not isinstance(claims.get('tid'), str) or not claims['tid']:
       raise SignInError('sso_misconfigured', "The ID token has no tid claim, and the issuer depends on it")
     expected_issuer = expected_issuer.replace('{tenantid}', claims['tid'])
-  registry = jwt.JWTClaimsRegistry(
-    leeway=LEEWAY,
-    iss={"essential": True, "value": expected_issuer},
-    sub={"essential": True},
-    exp={"essential": True},
+  expected: dict[str, Any] = {
+    "iss": {"essential": True, "value": expected_issuer},
+    "sub": {"essential": True},
+    "exp": {"essential": True},
     **({"nonce": {"essential": True, "value": nonce}} if nonce is not None else {}),
-  )
+  }
+  registry = jwt.JWTClaimsRegistry(leeway=LEEWAY, **expected)
   try:
     registry.validate(claims)
   except JoseError as e:

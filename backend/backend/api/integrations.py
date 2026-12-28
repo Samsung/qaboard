@@ -652,7 +652,7 @@ def gitlab_job():
   """
   Get information about a GitlabCI manual job.
   """
-  data = request.get_json(silent=True)
+  data = request.get_json(silent=True) or {}
   try:
     host, project_id = gitlab_project(data, 'project.read')
     if data.get('job_id'):
@@ -676,7 +676,7 @@ def gitlab_play_manual_job():
   """
   if refused := server_actions.refusal('ci_jobs'):
     return refused
-  data = request.get_json(silent=True)
+  data = request.get_json(silent=True) or {}
   try:
     host, project_id = gitlab_project(data, 'runs.act')
     if not gitlab_job_declared(data['project'], data.get('commit_id'), data.get('job_name')):
@@ -1043,7 +1043,7 @@ def jenkins_build_trigger():
     if refused := secrets_refusal(project_id):
       return refused
     try:
-      secrets = project_secrets.resolve(project_id, data, trusted_integrations(project_id), 'jenkins', ignore=('project', 'wait'))
+      secrets = project_secrets.resolve(project_id or '', data, trusted_integrations(project_id), 'jenkins', ignore=('project', 'wait'))
       build_url = secrets.value.get('build_url')
       secrets.check_host(urlparse(build_url).hostname if isinstance(build_url, str) else None)
     except project_secrets.SecretError as e:
@@ -1188,7 +1188,7 @@ def jenkins_jobs(config):
 
 
 # Without a project, we look at all the projects: qa batch can start hundreds of builds
-_declared_jenkins_jobs = {"at": None, "build_urls": set()}
+_declared_jenkins_jobs: dict = {"at": None, "build_urls": set()}
 
 def declared_jenkins_jobs() -> set:
   """The Jenkins jobs of all the projects' qaboard.yaml, read again every few minutes"""

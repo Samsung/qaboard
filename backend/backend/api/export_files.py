@@ -188,7 +188,7 @@ class ExportError(Exception):
 @dataclass
 class Item:
   """A run to export, under a name: the same reference run can be exported once per new run it's compared to"""
-  output: object
+  output: Output
   side: str
   fields: dict = field(default_factory=dict)
   # regions of interest to crop, see check_regions
@@ -244,7 +244,7 @@ def check_regions(regions, index):
     name = region.get('name')
     if not isinstance(name, str) or not name.strip():
       raise ExportError(f"{where}: regions need a `name`, it names their crops")
-    numbers = {}
+    numbers: dict = {}
     for key in ('x', 'y', 'w', 'h', 'image_width', 'image_height'):
       value = region.get(key)
       if value is None and key.startswith('image_'):
@@ -282,7 +282,7 @@ def region_key(region):
 @dataclass(frozen=True)
 class InBucket:
   """A run's file in its project's bucket"""
-  bucket: object  # buckets.Bucket
+  bucket: buckets.Bucket
   key: str
   size: int
 
@@ -1067,6 +1067,7 @@ class Writer(Protocol):
 
   def readable(self, path) -> None:
     """Raises if the server mustn't read a run's file for the user, e.g. an image it crops. Nothing to check by default"""
+    return None
 
   def place(self, f, doing: Doing) -> Optional[str]:
     """Makes ready where the file goes: None, else what's there (EXPORTED, or why the file is skipped). Says what it does in `doing`"""
@@ -1684,7 +1685,7 @@ class ExportRequest:
   details: dict
   key: str
   # the first new run, else the first run: its commit is the export's
-  first: object
+  first: Item
 
 
 def read_request(body, destination='folder'):
@@ -1711,7 +1712,7 @@ def read_request(body, destination='folder'):
   # it creates links or copies in a folder, or sends them: an action on the project's runs
   if forbidden := require_project_access(g.user, project_id):
     return None, forbidden
-  ids = sorted({r['id'] for r in runs})
+  ids = sorted({id for id in found.values() if id is not None})
   outputs = {o.id: o for o in (Output.query
     .options(joinedload(Output.batch).joinedload(Batch.ci_commit))
     .filter(Output.id.in_(ids))

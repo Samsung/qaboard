@@ -529,8 +529,7 @@ const ExportDialog = ({
   try { parse_template(naming.template); } catch (e) { template_error = e.message; }
 
   // links only work on the same filesystem
-  const batch_dir = (batch_dir_url ?? '').slice(2);
-  const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir));
+  const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir_url ?? ''));
   const path_is_same_fs = !!chosen.linux && are_on_same_filesystem(linux_to_windows(chosen.linux), batch_output_fs);
   // collections are of files in the server's folders: not zips, buckets or team machines. Developers only (CollectionStep)
   const in_folder = dest.offer === 'folder' && !is_sent;

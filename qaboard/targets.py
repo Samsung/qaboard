@@ -20,7 +20,10 @@ MAX_REASON_LENGTH = 300
 
 
 def _is_number(value: Any) -> bool:
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+  try:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+  except OverflowError:  # an integer that no float can be
+    return False
 
 
 def as_reasons(value: Any) -> list[str] | None:

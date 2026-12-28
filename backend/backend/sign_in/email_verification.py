@@ -35,7 +35,7 @@ import re
 import threading
 import time
 from html import escape
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlencode
 
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
@@ -81,7 +81,8 @@ def required() -> bool:
 
 def _serializer():
   from backend import app
-  return URLSafeTimedSerializer(app.secret_key, salt=SALT)
+  secret: Any = app.secret_key  # always set (backend/__init__.py)
+  return URLSafeTimedSerializer(secret, salt=SALT)
 
 
 def make_token(user) -> str:

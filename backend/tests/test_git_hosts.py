@@ -626,6 +626,43 @@ def test_gitlab_jobs_played_are_listed_in_qaboard_yaml(integrations, dummy_app, 
   api.assert_not_called()
 
 
+def test_recreate_artifacts_with_a_gitlab_job(integrations, monkeypatch):
+  """recreate_artifacts.gitlabCI (backend/recreate_artifacts.py) starts the job of the project's own repository"""
+  import sys
+  from types import SimpleNamespace
+  from backend import git_hosts, recreate_artifacts
+  monkeypatch.setitem(sys.modules, "backend.api.integrations", integrations)
+  monkeypatch.setattr(git_hosts, "git_hosts", integrations.git_hosts)
+  gitlab = integrations.git_hosts.default
+  gitlab.token = "gl"
+  api = MagicMock(side_effect=lambda *args, **kwargs: next(responses))
+  monkeypatch.setattr(gitlab, "api", api)
+
+  def recreate(status, project="group/gitlab-repo", **git):
+    data = {**integrations.Project.projects[project].data, **({"git": git} if git else {})}
+    commit = SimpleNamespace(hexsha="abc", branch="main", artifacts_dir="/x", repo_artifacts_dir="/x",
+                             project=SimpleNamespace(id=project, id_relative="", id_git=project, data=data))
+    jobs = [{"id": 1, "name": "build", "status": "success"}, {"id": 3, "name": "build", "status": status, "web_url": "https://gitlab.example.com/-/jobs/3"}]
+    nonlocal responses
+    responses = iter([response(json_data={"last_pipeline": {"id": 7}}), response(json_data=jobs), response(json_data={"id": 4, "web_url": "https://gitlab.example.com/-/jobs/4"})])
+    api.reset_mock()
+    return recreate_artifacts.trigger({"gitlabCI": {"job_name": "build"}}, commit)
+
+  responses = iter([])
+  for status, action in (("success", "retry"), ("manual", "play")):
+    recreation = recreate(status)
+    assert (recreation["status"], recreation.get("web_url")) == ("triggered", "https://gitlab.example.com/-/jobs/4"), recreation
+    assert api.call_args_list[-1].args == ("POST", f"/projects/group%2Fgitlab-repo/jobs/3/{action}")
+  # already on its way: not started again
+  assert recreate("running")["web_url"] == "https://gitlab.example.com/-/jobs/3"
+  assert all(c.args[0] == "GET" for c in api.call_args_list)
+  # the token never goes to a host that isn't configured, or that isn't GitLab
+  assert recreate("success", project="org/repo")["status"] == "failed"
+  api.assert_not_called()
+  gitlab.token = ""
+  assert "token" in recreate("success")["error"]
+
+
 def test_jenkins_build_urls_use_the_configured_host(integrations, dummy_app, monkeypatch):
   # Jenkins answers with its configured root URL, here a FQDN, while JENKINS_AUTH and build_url use a short name
   monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t", "crumb": "c"}})

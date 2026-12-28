@@ -1,7 +1,9 @@
 import logging
 import os
 
-from sqlalchemy import create_engine
+from typing import cast
+
+from sqlalchemy import CursorResult, create_engine
 from sqlalchemy.orm import sessionmaker, scoped_session, declarative_base
 from sqlalchemy_utils import database_exists, create_database
 
@@ -123,6 +125,11 @@ def end_transaction(session) -> None:
     session.commit()
   finally:
     session.expire_on_commit = expire
+
+
+def rows_changed(result) -> int:
+  """How many rows an INSERT, UPDATE or DELETE sent with session.execute() changed: its type doesn't say it knows"""
+  return cast(CursorResult, result).rowcount
 
 
 Base = declarative_base() # prints (no name)

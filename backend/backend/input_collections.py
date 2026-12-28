@@ -803,7 +803,7 @@ def clean_group_id(value) -> Optional[int]:
   if parsed is None or parsed == ('id', 0):
     raise CollectionError("`group` must be a group id, or null for everyone")
   if parsed[0] == 'id':
-    return parsed[1]
+    return int(parsed[1])
   from .models import Group
   found = id_of(Group, value)
   return MISSING if found is None else found

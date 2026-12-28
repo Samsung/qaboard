@@ -74,6 +74,9 @@ def owner(path) -> Optional[str]:
 
 class Reporter:
   """Counters, logs and errors of a job. Subclasses decide where they go."""
+  # None from the command line
+  job_id: int | None = None
+
   def __init__(self):
     self.progress = {}
     self.nb_errors = 0

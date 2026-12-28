@@ -47,7 +47,24 @@ commit.
 
 `qa check-bit-accuracy` also compares the runs' input files (see [manifests](#input-and-output-manifests)), so it
 tells you when a change comes from the inputs. To fail on metrics instead of files, see the
-[quality gate](/docs/quality-gate), whose `require_bit_accuracy` checks the same files.
+[quality gate](/docs/quality-gate), that can [check files too](#in-the-gate).
+
+### In the quality gate {/* #in-the-gate */}
+If you use the [quality gate](/docs/quality-gate), it can check files next to your metrics, on the runs it already compares:
+
+```yaml title="qaboard.yaml"
+gate:
+  require_bit_accuracy: strict
+```
+
+| | `true` | `strict` |
+|---|---|---|
+| A file that both runs have differs | fails | fails |
+| A file of the reference's run is missing | says it, and fails when none is left | fails |
+| A new file | says it | says it |
+
+`strict` needs `qa` and a server from August 2027. It isn't quite `qa check-bit-accuracy --strict`, which also fails for new files. The
+gate's reference is the latest commit of the reference branch, and `qa check-bit-accuracy`'s [the one you started from](#which-reference).
 
 ## See which files changed {/* #soft-bit-accuracy-checks-from-the-ui */}
 The commit page's **Output files** view lists the files of each run that differ from the reference run's (identical
@@ -186,13 +203,14 @@ to compare with runs you shared, use `--reference-label "@<your-user>| <label>"`
 
 ## Options {/* #options */}
 - `--strict`: by default only the files that exist in both runs are compared. With `--strict`, files that exist in
-  only one of the runs are errors too.
+  only one of the runs are errors too. Even without it, a run that made files to check fails when its reference's
+  *manifest.outputs.json* lists no file at all: nothing says that its files are the same. Run the reference again.
 - `--compare-with latest`: compare with the reference branch's latest commit, not the one you started from
   (see [the latest commit instead](#latest)).
 - `--reference-label`: compare with the reference's runs that used another [label](/docs/using-the-qa-cli#qa---label-my-label),
   e.g. `qa --label new check-bit-accuracy --batch all --reference-label old`.
 - `--reference-match closest` compares each run with the reference's closest run on the same input, like the web app.
-  The closest is the one with the fewest different configurations, then tuning parameters, on the same platform if
+  The closest is in the same database if possible, and the one with the fewest different configurations, then tuning parameters, on the same platform if
   possible. Use it when the reference didn't run the same configurations, e.g. you're testing a new one. `qa` says which
   runs were compared with a different one, and how they differ. By default (`exact`), runs without an identical reference
   run fail.

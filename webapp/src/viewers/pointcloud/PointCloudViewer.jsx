@@ -4,6 +4,7 @@ import { useInView } from "react-intersection-observer";
 import { Button, ButtonGroup, Checkbox, Colors, HTMLSelect, InputGroup, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
 
 import { fileQuery } from "../../api/queries";
+import { run_file_url } from "../../utils/paths";
 import { plot_color } from "../../sideColors";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
@@ -169,10 +170,9 @@ const PointCloudViewer = ({
   const width = Math.min(asked_width, box_width || Infinity);
   const asked_height = px(style?.height, 480);
   const height = page_height && is_touch() ? Math.min(asked_height, width, Math.max(200, page_height - 160)) : asked_height;
-  const url = (output, file) => output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
-  const query_new = useCloud(url(output_new, path), output_new?.is_running);
-  const query_reference = useCloud(url(output_ref, path), output_ref?.is_running);
-  const query_groundtruth = useCloud(url(output_new, path_groundtruth), output_new?.is_running);
+  const query_new = useCloud(run_file_url(output_new, path), output_new?.is_running);
+  const query_reference = useCloud(run_file_url(output_ref, path), output_ref?.is_running);
+  const query_groundtruth = useCloud(run_file_url(output_new, path_groundtruth), output_new?.is_running);
   const data_new = query_new.data?.count ? query_new.data : undefined;
   const data_reference = query_reference.data?.count ? query_reference.data : undefined;
   const data_groundtruth = query_groundtruth.data?.count ? query_groundtruth.data : undefined;

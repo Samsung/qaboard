@@ -35,7 +35,7 @@ import shutil
 import time
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, List, Optional, Tuple
+from typing import IO, List, Optional, Tuple
 
 from qaboard.conventions import make_hash, slugify_hash, Reason
 
@@ -246,7 +246,7 @@ def commit_artifacts_dir(project_id: str, hexsha: str, base: Optional[Path] = No
   return project_runs_dir(project_id, base) / commit_folder(hexsha) / ARTIFACTS_FOLDER
 
 
-def is_commit_artifacts_dir(directory, project_id: str) -> bool:
+def is_commit_artifacts_dir(directory, project_id: Optional[str]) -> bool:
   """Whether a folder is one the server could have chosen for the artifacts of a commit of the project"""
   if not directory or not project_id or not supports_project(project_id) or os.path.normpath(str(directory)) != str(directory):
     return False
@@ -294,7 +294,7 @@ def project_of(path: str) -> Optional[Tuple[str, str]]:
   return max(found, key=lambda f: len(f[0]), default=None)
 
 
-def clean_path(path: str) -> PurePosixPath:
+def clean_path(path: Optional[str]) -> PurePosixPath:
   """The path of a file in its run's folder, as clients name it: relative, with "/", no way out of the folder"""
   if not isinstance(path, str) or not path or '\0' in path or '\\' in path or len(path) > MAX_PATH_LENGTH:
     raise UploadError(400, f"Files are named by their path in the run's folder, like \"plots/loss.png\", of at most {MAX_PATH_LENGTH} characters.", Reason.INVALID_PATH)
@@ -360,7 +360,7 @@ def remove_stale_temporary_files(max_age: float = 24 * 3600) -> int:
   return removed
 
 
-def _copy(source: BinaryIO, target: BinaryIO, length: int, sha256: Optional[str]) -> None:
+def _copy(source: IO[bytes], target: IO[bytes], length: int, sha256: Optional[str]) -> None:
   """Copies exactly `length` bytes, and checks their SHA-256 when the client sent it"""
   digest = hashlib.sha256()
   left = length
@@ -398,7 +398,7 @@ def too_large_message(path: str, size: int, artifact: bool = False, relayed: boo
   return f"{said} {buckets.by_mistake(artifact)} If it belongs with the results, {', '.join([*ways, ''])}{'or ' if ways else ''}{raise_it}."
 
 
-def save_file(directory: Path, path: str, source: BinaryIO, length: int, sha256: Optional[str] = None, offset: Optional[int] = None, **about) -> int:
+def save_file(directory: Path, path: str, source: IO[bytes], length: int, sha256: Optional[str] = None, offset: Optional[int] = None, **about) -> int:
   """
   Saves a file of a run, whose folder is `directory`, from `length` bytes of `source`. Returns the file's size.
   - Without `offset`, the file is replaced, at once: who reads it gets the previous file or the new one.
@@ -441,7 +441,7 @@ def save_file(directory: Path, path: str, source: BinaryIO, length: int, sha256:
     raise UploadError(409, "The run's folder changed while the file was sent: did the run start again?", Reason.PATH_CONFLICT) from None
 
 
-def _replace(target: Path, source: BinaryIO, length: int, sha256: Optional[str]) -> None:
+def _replace(target: Path, source: IO[bytes], length: int, sha256: Optional[str]) -> None:
   temporary = target.with_name(f"{TEMPORARY_PREFIX}{uuid.uuid4().hex}")
   try:
     with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644), 'wb') as f:
@@ -456,7 +456,7 @@ def _replace(target: Path, source: BinaryIO, length: int, sha256: Optional[str])
       pass
 
 
-def _append(target: Path, source: BinaryIO, length: int, sha256: Optional[str], offset: int) -> int:
+def _append(target: Path, source: IO[bytes], length: int, sha256: Optional[str], offset: int) -> int:
   with os.fdopen(os.open(target, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644), 'r+b') as f:
     # one writer at a time: the size we check is the size we write at
     fcntl.flock(f, fcntl.LOCK_EX)

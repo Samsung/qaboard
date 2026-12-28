@@ -19,7 +19,7 @@ import re
 import hmac
 import hashlib
 import secrets
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,8 @@ def setup_token() -> str:
   if os.environ.get('QABOARD_SETUP_TOKEN', '').strip():
     return os.environ['QABOARD_SETUP_TOKEN'].strip()
   from backend import app
-  key = app.secret_key.encode() if isinstance(app.secret_key, str) else app.secret_key
+  secret: Any = app.secret_key  # always set (backend/__init__.py)
+  key = secret.encode() if isinstance(secret, str) else secret
   digest = hmac.new(key, b'qaboard first admin setup token', hashlib.sha256).hexdigest()[:24]
   return '-'.join(digest[i:i + 4] for i in range(0, 24, 4))
 

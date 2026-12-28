@@ -66,8 +66,9 @@ def public_id_column():
   A model's `public_id`: nullable (rows from before have none until the job gives them one), its unique index is
   ix_<table>_public_id. Add the table to TABLES, and to a migration (a7c3e5f1b9d2 is the example to follow).
   """
-  from sqlalchemy import Column, String
-  return Column(String(32), default=new_public_id, nullable=True, unique=True, index=True)
+  from sqlalchemy import String
+  from sqlalchemy.orm import mapped_column
+  return mapped_column(String(32), default=new_public_id, nullable=True, unique=True, index=True)
 
 
 def find(model, ref, query=None):

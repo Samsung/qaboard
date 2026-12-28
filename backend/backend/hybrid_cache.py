@@ -161,7 +161,7 @@ def hybrid_cache(ttl=60, maxsize=128):
             except redis.RedisError:
                 pass
 
-        wrapper.cache_clear = cache_clear
+        setattr(wrapper, 'cache_clear', cache_clear)
         return wrapper
 
     return decorator

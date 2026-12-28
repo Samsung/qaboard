@@ -15,9 +15,9 @@ import json
 import math
 import fnmatch
 import statistics
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TypeGuard
 
-from qaboard.matching import config_distance
+from qaboard.matching import config_distance, settings_key
 from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregate, aggregation_of
 from qaboard.same_content import same_content
@@ -52,11 +52,33 @@ def prepare_output(output: Dict) -> Dict:
   return o
 
 
-def matching_output(output: Dict, ref_outputs: List[Dict]) -> Tuple[Optional[Dict], Optional[Dict]]:
+class Distances:
   """
-  The reference run that matches a run best, and how they differ (None if they're the same test).
+  config_distance(), remembered: a sweep's runs compare the same few configurations on every input. By their text, as
+  prepare_output() wrote it. Up to a size: sweeps can also have thousands of values on one input.
+  """
+  MAX = 200_000
+
+  def __init__(self):
+    self.known: Dict[Tuple[str, str], float] = {}
+
+  def between(self, ref: Dict, output: Dict, key: str) -> float:
+    pair = (ref[f'{key}_str'], output[f'{key}_str'])
+    distance = self.known.get(pair)
+    if distance is None:
+      distance = config_distance(ref.get(key), output.get(key))
+      if len(self.known) < self.MAX:
+        self.known[pair] = distance
+    return distance
+
+
+def matching_output(output: Dict, ref_outputs: List[Dict], distances: Optional[Distances] = None) -> Tuple[Optional[Dict], Optional[Dict]]:
+  """
+  The reference run that matches a run best, and how they differ (None if they're the same test). The same path in two databases is
+  two inputs: a run goes with its own database's when the reference has one, whatever its settings.
   Both must have gone through prepare_output(), and ref_outputs be sorted by id (the web app's order).
   """
+  distances = distances or Distances()
   output_id = output['test_input_metadata'].get('id')
   candidates = [
     o for o in ref_outputs
@@ -70,8 +92,9 @@ def matching_output(output: Dict, ref_outputs: List[Dict]) -> Tuple[Optional[Dic
     same_input = o['input_path'] == output['input_path'] or o.get('test_input_path') == output.get('test_input_path')
     return (
       0 if same_input else 1,
-      config_distance(o.get('configurations'), output.get('configurations')),
-      config_distance(o.get('extra_parameters'), output.get('extra_parameters')),
+      1 if same_input and o['input_path'] != output['input_path'] else 0,
+      distances.between(o, output, 'configurations'),
+      distances.between(o, output, 'extra_parameters'),
       0 if o.get('platform') == output.get('platform') else 1,
     )
   candidates.sort(key=sort_key)  # stable: ties keep the order of the ids
@@ -124,13 +147,37 @@ class ReferenceRuns:
     return [self.outputs[position] for position in sorted(positions)]
 
 
+def reference_only_runs(new_outputs: List[Dict], matched: List[Dict], ref_outputs: List[Dict]) -> List[Dict]:
+  """
+  The tests of the reference that didn't run: its finished runs that worked, that no new run is matched with, and that aren't
+  the same test (input, configurations, tuning parameters, platform) as a matched one or as a new run. So neither the
+  reference's other seeds or reruns of a test, nor tests whose new run failed or is still pending.
+  All must have gone through prepare_output(). Tuning iterations are nobody's tests. In the order of `ref_outputs`.
+  """
+  keys: Dict[str, Tuple] = {}
+  def key_of(text: str, value: Any) -> Tuple:
+    # most runs share a few configurations: read each once
+    if text not in keys:
+      keys[text] = settings_key(value)
+    return keys[text]
+  def test_of(o: Dict) -> Tuple:
+    return (o['input_path'], key_of(o['configurations_str'], o.get('configurations')), key_of(o['extra_parameters_str'], o.get('extra_parameters')), o.get('platform'))
+  ran = {test_of(o) for o in [*new_outputs, *matched]}
+  matched_ids = {o['id'] for o in matched}
+  return [o for o in finished_outputs(ref_outputs) if not o.get('is_failed') and o['id'] not in matched_ids and test_of(o) not in ran]
+
+
 # ---------------------------------------------------------------------------- numbers
 
-def is_number(value) -> bool:
+def is_number(value) -> TypeGuard[float]:
   """Metrics that are numbers. Not booleans like is_failed: failed runs have their own counts."""
   if isinstance(value, bool) or not isinstance(value, (int, float)):
     return False
-  return math.isfinite(value)
+  try:
+    return math.isfinite(value)
+  except OverflowError:
+    # JSON has integers of any size, and computing with those that no float can be fails
+    return False
 
 
 def finite(value: Optional[float]) -> Optional[float]:
@@ -209,8 +256,9 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
     info[key] = {
       'label': label,
       'short_label': m.get('short_label') or label,
-      'suffix': m.get('suffix') or '',
-      'scale': m.get('scale') or 1.0,
+      # metrics files can have anything: a text can't be multiplied
+      'suffix': str(m.get('suffix') or ''),
+      'scale': m['scale'] if is_number(m.get('scale')) and m['scale'] else 1.0,
       'smaller_is_better': smaller_is_better(m),
       'direction_guessed': m.get('direction_guessed') is True,
       'target': m.get('target'),
@@ -231,7 +279,7 @@ def finished_outputs(outputs: List[Dict]) -> List[Dict]:
 
 def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], count_failed: bool = False) -> Tuple[List[Dict], List[Dict]]:
   """
-  The runs `qa gate`'s medians are over: finished runs, and all the reference's runs on the same inputs. Not those that
+  The runs `median` and `count` are over, for `qa` from before August 2027: finished runs, and all the reference's runs on the same inputs. Not those that
   failed, whose metrics are what they sent before, unless the project counts them.
   """
   counts = lambda o: not o.get('is_pending') and (count_failed or not o.get('is_failed'))  # noqa: E731
@@ -239,6 +287,56 @@ def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], count_fail
   new_inputs = {o.get('test_input_path') for o in new}
   ref = [o for o in ref_outputs if counts(o) and o.get('test_input_path') in new_inputs]
   return new, ref
+
+
+def metrics_with_numbers(outputs: List[Dict]) -> List[str]:
+  """The names of the metrics that some of those runs have a number for, in the order they first appear"""
+  return list(dict.fromkeys(key for o in outputs for key in numbers_of(o, None)))
+
+
+def metrics_with_results(outputs: List[Dict]) -> List[str]:
+  """...and those that some have a result for: see results_of"""
+  return list(dict.fromkeys(key for o in outputs for key in results_of(o, None)))
+
+
+def diverged_metrics(output: Optional[Dict], metrics: Optional[List[str]] = None) -> Dict[str, int]:
+  """
+  {metric: since which step} for those whose series ended NaN or infinite (`data.not_finite`, sent by the SDK), among `metrics` if
+  given. The run's metric is then the last finite value: it isn't its result (`_not_finite` in qaboard/active_run.py).
+  """
+  data = (output or {}).get('data')
+  if not isinstance(data, dict) or not isinstance(not_finite := data.get('not_finite'), dict):
+    return {}
+  # a value that a script gave the run since is one
+  added = data.get('added_metrics')
+  return {key: step for key, step in not_finite.items() if (metrics is None or key in metrics) and not (isinstance(added, dict) and key in added)}
+
+
+def results_of(output: Dict, metrics: Optional[List[str]]) -> Dict[str, float]:
+  """A run's metrics that are its results: numbers, and not the last one before it diverged"""
+  diverged = diverged_metrics(output)
+  return {key: value for key, value in numbers_of(output, metrics).items() if key not in diverged}
+
+
+def numbers_of(output: Dict, metrics: Optional[List[str]]) -> Dict[str, float]:
+  """A run's metrics that are numbers, among `metrics` if given"""
+  values = output.get('metrics') or {}
+  return {key: values[key] for key in (values if metrics is None else metrics) if is_number(values.get(key))}
+
+
+def test_fields(o: Dict) -> Dict[str, Any]:
+  """What says which test a run is, in `tests` and `reference_only`: `qa gate` names tests and applies rules' scopes with them"""
+  return {
+    'test_input_path': o.get('test_input_path'),
+    'test_input_database': o.get('test_input_database'),
+    'label': o['test_input_metadata'].get('label'),
+    'platform': o.get('platform'),
+    'configurations': o.get('configurations'),
+    'extra_parameters': o.get('extra_parameters'),
+    # the batch of qaboard.yaml the run comes from (`qa batch <name>`), for the gate's rules on some batches.
+    # Not a number of the views: the web app's helpers (compare.js) have nothing to mirror.
+    'batch': o['data'].get('batch') if isinstance(o.get('data'), dict) else None,
+  }
 
 
 def number_of(output: Optional[Dict], key: str) -> Optional[float]:
@@ -265,30 +363,37 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   Per metric, {value, median, count, pass_rate} of the new and reference runs.
   - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
     many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
-  - `median`, `count`, and the medians' `delta` and `delta_relative`: for `qa gate`, over all the reference's runs on the same
+  - `median`, `count`, and the medians' `delta` and `delta_relative`: for older `qa gate`, over all the reference's runs on the same
     inputs.
   Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
-  Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
-  `metrics` restricts the metrics, by default all those with numbers in the new runs.
+  Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric. `lost_metrics`, only when
+  there are some: {metric: the reference run's result} when the new run has none (not returned, null, NaN, infinite, text, or its
+  series ended NaN), failed runs included. `not_finite`, `reference_not_finite`, only when there are some: the metrics whose series
+  ended NaN or infinite, and since which step. The numbers and the cells still have their last finite value, like the web app.
+  `metrics` restricts the metrics, by default all those with numbers in the new runs (in the reference's, for `lost_metrics` and
+  `reference_only`).
+
+  For the gate, also:
+  - `reference_only`: the reference's tests that didn't run, with their numbers. See reference_only_runs.
+  - `new_metrics`, `ref_metrics`: the names of the metrics that the runs that count have results for, whatever `metrics` asks.
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
   ref_all = sorted((prepare_output(o) for o in ref_outputs), key=lambda o: o['id'])
   new = finished_outputs(new_all)
   new_counted, ref = summary_outputs(new_all, ref_all, count_failed)
   reference_runs = ReferenceRuns(ref_all)
-  matches = [matching_output(o, reference_runs.candidates(o)) for o in new]
+  # the runs still pending too: they say which tests of the reference are being run
+  runs = [o for o in new_all if o.get('output_type') != 'optim_iteration']
+  distances = Distances()
+  matches_by_id = {o['id']: matching_output(o, reference_runs.candidates(o), distances) for o in runs}
+  matches = [matches_by_id[o['id']] for o in new]
   # the runs in the numbers, each with its reference run if that one counts too
   counted_ids = {o['id'] for o in new_counted}
   counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) else None)
              for o, (output_ref, _) in zip(new, matches) if o['id'] in counted_ids]
   matched = list({output_ref['id']: output_ref for _, output_ref in counted if output_ref}.values())
 
-  if metrics is None:
-    keys = []
-    for o in new:
-      keys.extend(k for k, v in (o.get('metrics') or {}).items() if is_number(v) and k not in keys)
-  else:
-    keys = list(metrics)
+  keys = metrics_with_numbers(new) if metrics is None else list(metrics)
   info = metrics_info(available_metrics, keys)
 
   summary = {}
@@ -326,6 +431,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
         cells[key] = {**cell, 'within_tolerance': within_tolerance(new_value, cell['ref'], info[key])} if info[key]['tolerance'] is not None else cell
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
+    not_finite, reference_not_finite = diverged_metrics(o, metrics), diverged_metrics(output_ref, metrics)
+    lost_metrics = {key: value for key, value in results_of(output_ref or {}, metrics).items() if number_of(o, key) is None or key in not_finite}
     tests.append({
       'id': o['id'],
       'reference_id': output_ref['id'] if output_ref else None,
@@ -333,25 +440,36 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'public_id': o.get('public_id'),
       'reference_public_id': output_ref.get('public_id') if output_ref else None,
       'reference_mismatch': mismatch,
-      'test_input_path': o.get('test_input_path'),
-      'test_input_database': o.get('test_input_database'),
-      'label': o['test_input_metadata'].get('label'),
-      'platform': o.get('platform'),
-      'configurations': o.get('configurations'),
-      'extra_parameters': o.get('extra_parameters'),
+      **test_fields(o),
+      # only when it's another one: a rule of the gate on some batches checked the reference run there
+      **({'reference_batch': test_fields(output_ref)['batch']} if output_ref and test_fields(output_ref)['batch'] != test_fields(o)['batch'] else {}),
       'is_failed': bool(o.get('is_failed')),
       'reference_is_failed': bool(output_ref.get('is_failed')) if output_ref else None,
       # the targets it misses, and its reference run's (backend/missed.py): null for none
       'missed': o.get('missed'),
       'reference_missed': output_ref.get('missed') if output_ref else None,
-      # the batch of qaboard.yaml the run comes from (`qa batch <name>`), for the gate's rules on some batches.
-      # Not a number of the views: the web app's helpers (compare.js) have nothing to mirror.
-      'batch': o['data'].get('batch') if isinstance(o.get('data'), dict) else None,
       'metrics': cells,
+      # apart from `metrics`, whose cells always have a `new` number for the clients that read them
+      **({'lost_metrics': lost_metrics} if lost_metrics else {}),
+      **({'not_finite': not_finite} if not_finite else {}),
+      **({'reference_not_finite': reference_not_finite} if reference_not_finite else {}),
       # filled in by compare_bit_accuracy()
       'bit_accurate': None,
     })
-  return {'metrics': summary, 'tests': tests}
+
+  matched_all = [output_ref for output_ref, _ in matches_by_id.values() if output_ref]
+  reference_only = [
+    {'id': o['id'], 'public_id': o.get('public_id'), **test_fields(o), 'metrics': results_of(o, metrics)}
+    for o in reference_only_runs(runs, matched_all, ref_all)
+  ]
+  counts = lambda o: count_failed or not o.get('is_failed')  # noqa: E731
+  return {
+    'metrics': summary,
+    'tests': tests,
+    'reference_only': reference_only,
+    'new_metrics': metrics_with_results(new_counted),
+    'ref_metrics': metrics_with_results([o for o in finished_outputs(ref_all) if counts(o)]),
+  }
 
 
 def pass_fail_target(definition: Any) -> Optional[Dict]:
@@ -400,26 +518,47 @@ def run_counts(outputs: List[Dict]) -> Dict[str, int]:
 IGNORED_FILES = ['manifest.inputs.json', 'manifest.outputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*']
 
 
+# the logs of the runners (qaboard/attempts.py): a run done elsewhere hasn't the same
+RUNNER_LOG = re.compile(r'log\.(lsf|dask|k8s|pending)\.txt')
+
+
+def _as_list(value: Any) -> List:
+  return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def checked_files(manifest: Dict, bit_accuracy_config: Optional[Dict] = None) -> List[str]:
+  """The files of a manifest that count for bit accuracy: those that `bit_accuracy.patterns` and `ignore` say, but QA-Board's own"""
+  config = bit_accuracy_config or {}
+  patterns = [f'*{pattern}' for pattern in _as_list(config.get('patterns') or ['*'])]
+  ignored = [f'{i}*' for i in [*_as_list(config.get('ignore') or []), *IGNORED_FILES]]
+  return [filename for filename in manifest
+          if any(fnmatch.fnmatch(filename, p) for p in patterns) and not any(fnmatch.fnmatch(filename, i) for i in ignored)]
+
+
+def one_sided_files(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> Tuple[List[str], List[str], bool]:
+  """
+  The checked files that only the reference run has, those that only the new run has, and whether nothing is left of the
+  reference's: no checked file in common. `qa check-bit-accuracy` only fails for one-sided files with --strict.
+  """
+  new, ref = [{f for f in checked_files(manifest, bit_accuracy_config) if not RUNNER_LOG.fullmatch(f)} for manifest in (manifest_new, manifest_ref)]
+  return sorted(ref - new), sorted(new - ref), bool(ref) and not (ref & new)
+
+
 def compare_manifests(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> Tuple[List[str], List[str]]:
   """
   The files that differ between two output manifests, and those they can't compare: a manifest lists them without a
-  hash (e.g. the run was killed). Files in only one of them are not compared.
+  hash (e.g. the run was killed), or the reference's lists no file at all. Else files in only one of them are not
+  compared: see one_sided_files. Like `qa check-bit-accuracy` (is_bit_accurate, qaboard/bit_accuracy.py).
   """
-  config = bit_accuracy_config or {}
-  patterns = config.get('patterns') or ['*']
-  patterns = patterns if isinstance(patterns, (list, tuple)) else [patterns]
-  ignore = config.get('ignore') or []
-  ignore = [*(ignore if isinstance(ignore, (list, tuple)) else [ignore]), *IGNORED_FILES]
   mismatch, unknown = set(), set()
-  for pattern in patterns:
-    for filename, meta in manifest_new.items():
-      if not fnmatch.fnmatch(filename, f'*{pattern}') or any(fnmatch.fnmatch(filename, f'{i}*') for i in ignore):
-        continue
-      if filename not in manifest_ref:
-        continue
-      is_same = same_content(filename, meta, manifest_ref[filename])
-      if is_same is None:
+  for filename in checked_files(manifest_new, bit_accuracy_config):
+    if filename not in manifest_ref:
+      if not manifest_ref:
         unknown.add(filename)
-      elif not is_same:
-        mismatch.add(filename)
+      continue
+    is_same = same_content(filename, manifest_new[filename], manifest_ref[filename])
+    if is_same is None:
+      unknown.add(filename)
+    elif not is_same:
+      mismatch.add(filename)
   return sorted(mismatch), sorted(unknown)

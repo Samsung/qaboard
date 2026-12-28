@@ -24,9 +24,6 @@ export const usePreference = (name, initial) => {
   return [value, update];
 };
 
-export const fileUrl = (output, path) =>
-  `${output.output_dir_url}/${path.split('/').map(encodeURIComponent).join('/')}`;
-
 // 75.5 => 1:15.500
 export const formatTime = seconds => {
   if (!Number.isFinite(seconds)) return '-:--';

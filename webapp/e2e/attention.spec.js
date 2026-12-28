@@ -100,8 +100,11 @@ test('j and k go from run to run, from where people are, and links open the page
   await page.keyboard.press('k');
   await expect(current).toHaveAttribute('data-output-id', '3');
   await expect(page).toHaveURL(/[?&]run=3/);
-  // the letters typed in the filter are letters
-  await page.getByPlaceholder('Filter runs...').first().or(page.getByRole('textbox').first()).first().press('j');
+  // the letters typed in the filter are letters: they filter the runs, and people stay on the same one
+  const filter = page.getByRole('textbox', { name: 'Filter runs', exact: true });
+  await filter.press('j');
+  await expect(page.getByRole('heading', { name: 'No run matches “j”' })).toBeVisible();
+  await filter.press('Backspace');
   await expect(current).toHaveAttribute('data-output-id', '3');
 
   // a link to a run of a folded section

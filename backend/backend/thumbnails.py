@@ -130,6 +130,8 @@ def oriented_size(image) -> Tuple[int, int]:
 def full_size_of(image) -> Optional[Tuple[int, int]]:
   """The input's full size a decoder said (SIZE_INFO), if it's two positive integers"""
   size = getattr(image, 'info', {}).get(SIZE_INFO) if image is not None else None
+  if size is None:
+    return None
   try:
     width, height = (int(v) for v in size)
   except (TypeError, ValueError):
@@ -459,6 +461,8 @@ def warm(paths: List[str], size: int = WARM_SIZE) -> int:
 def make_in_background(path: str, size: int) -> Optional[bytes]:
   """The file's thumbnail, kept: made out of the requests' slots, for warm() only. Raises when a decoder failed (not remembered)"""
   cache = disk_cache()
+  if cache is None:
+    return None
   stat = os.stat(path)
   file = cache.key(path, stat.st_mtime_ns, size)
   hit, data = cache.get(file)

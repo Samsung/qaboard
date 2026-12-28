@@ -5,6 +5,7 @@ import { is_running } from "../runStatus";
 import { useQuery } from "@tanstack/react-query";
 
 import { fileQuery } from "../api/queries";
+import { run_file_url } from "../utils/paths";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { useLabels } from "../hooks";
 import { TranscriptReport } from "./transcript/TranscriptReport";
@@ -16,8 +17,8 @@ const LoadableTextViewer = lazy(() => import('./textViewer'));
 //   conversation the viewer reads, it's shown as text, as before the viewer existed
 const TranscriptViewer = ({ output_new, output_ref, path, labels, height, fallback_to_text, ...props }) => {
   const resolved_labels = useLabels(labels);
-  const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
-  const url_ref = url_new && output_ref?.output_dir_url ? `${output_ref.output_dir_url}/${path}` : undefined;
+  const url_new = run_file_url(output_new, path);
+  const url_ref = url_new && run_file_url(output_ref, path);
   const query_new = useQuery(fileQuery(url_new, { is_running: is_running(output_new), responseType: 'text' }));
   // without the reference's file, we show the new one alone
   const query_ref = useQuery(fileQuery(url_ref, { is_running: is_running(output_ref), responseType: 'text' }));

@@ -233,7 +233,7 @@ def _look(source: Disk, version: Optional[int]) -> Shown:
   from PIL import Image
   import io
   listed: Dict[str, Optional[int]] = {}
-  problems: List[Exception] = []
+  problems: "List[thumbnails.DecodeFailed | buckets.BucketError]" = []
 
   def listing(name: str, limit: int) -> Optional[Listing]:
     # before listing: files added meanwhile are seen the next time
@@ -263,7 +263,7 @@ def _look(source: Disk, version: Optional[int]) -> Shown:
 
 class WithoutPicture(Exception):
   """The folder is `shown`, and `why` (DecodeFailed, BucketError) there is no picture of it"""
-  def __init__(self, shown: Shown, why: Exception):
+  def __init__(self, shown: Shown, why: "thumbnails.DecodeFailed | buckets.BucketError"):
     super().__init__(str(why))
     self.shown = shown
     self.why = why
@@ -316,7 +316,7 @@ def mosaic(source: Disk, names: List[str], versions: List[int], size: int) -> Op
     return None
   out = io.BytesIO()
   rules.mosaic(images, width, width * 3 // 4, gap=max(2, width // 170)).save(out, format='JPEG', quality=thumbnails.JPEG_QUALITY, optimize=True)
-  if cache is not None and len(images) == len(names):
+  if cache is not None and file is not None and len(images) == len(names):
     cache.put(file, out.getvalue())
   return out.getvalue()
 
@@ -348,7 +348,7 @@ def files(source: Disk, limit: int) -> tuple:
   Sizes are for the files read as text: nobody needs those of images and videos.
   """
   media = rules.PICTURES | rules.VIDEO_FILES | rules.RAW
-  folders: List[tuple] = []
+  folders: List[List[str]] = []
   left, truncated = rules.MAX_FOLDERS, False
 
   def walk(folder: str, depth: int):

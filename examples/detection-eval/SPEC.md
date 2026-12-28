@@ -232,8 +232,8 @@ ones are the quantized model's reference arithmetic (below). Latency isn't.
 - **Gate rules** (experimental): `{metric: map, min: 0.15}` (median over the `ci` runs), `{metric: ap_small,
   max_regression: 10%}`, `{metric: map, per_test_max_regression: 25%}`, `max_failed_runs: 0`. It fails on
   `qdq-se-gates` (crashed runs) and passes on `crowd-boxes` (median mAP 0.19, every slice a little better): the seeder
-  runs `qa gate` for those checks. It can't see the int8 regression at `int8-minmax`: the reference has no int8 runs
-  to compare with.
+  runs `qa gate` for those checks. Not checked at `int8-minmax`: the reference has no int8 runs, so the gate
+  compares them with its fp32 runs, and says so.
 - **Targets**: mAP 0.15 (against the reference model's labels, SSDlite's mAP is 0.08 to 0.4 depending on the slice),
   recall small 0.5, latency 25 ms.
 - **Also**: a `model_version` flag gives runs their `params.model` (`kd-1.3-int8-320`) and a model card badge; a

@@ -665,6 +665,25 @@ describe('MetricsTags', () => {
     expect(tags('found', 3)).toBe('statusfoundwas 3');
   });
 
+  it('leaves out data that is no value to read, e.g. a metric per frame, and gives its room to others', () => {
+    const tags = (metrics_new, metrics_ref) => {
+      const { container, unmount } = renderWithProviders(<MetricsTags metrics_new={metrics_new} metrics_ref={metrics_ref} available_metrics={available_metrics}/>);
+      const text = [...container.querySelectorAll(`.${Classes.COMPOUND_TAG}`)].map(tag => tag.textContent);
+      unmount();
+      return text;
+    };
+    const frames = pcmd => [{ frame_path_idx: 0, pcmd }];
+    expect(tags({ frames: frames(0.1) }, { frames: frames(0.4) })).toEqual([]);
+    expect(tags({ frames: [5], curve: [], per_class: { car: 1 } }, { frames: [4], curve: 1, per_class: { car: 2 } })).toEqual([]);
+    const lists = Object.fromEntries('abcdef'.split('').map(key => [key, [1, 2]]));
+    expect(tags({ ...lists, zoom: 2 }, {})).toEqual(['zoom2']);
+    // the reference's too
+    expect(tags({ zoom: 2 }, { zoom: [1, 2] })).toEqual(['zoom2']);
+    // text is a value, also when it reads as a number
+    expect(tags({ status: 'found', version: '12', none: '' }, {})).toEqual(['statusfound', 'version12']);
+    expect(tags({ found: true }, {})).toEqual(['found1']);
+  });
+
   it('colors the values that miss a target of 0', () => {
     const failed = { failed: metric('failed', { target: 0 }) };
     const { container } = renderWithProviders(<><MetricsTags metrics_new={{ failed: 3 }} available_metrics={failed}/><MetricsTags metrics_new={{ failed: 0 }} available_metrics={failed}/></>);

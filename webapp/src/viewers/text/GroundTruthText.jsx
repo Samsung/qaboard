@@ -7,6 +7,7 @@ import { Button, SegmentedControl } from "@blueprintjs/core";
 import { fileQuery } from "../../api/queries";
 import { useLabels } from "../../hooks";
 import { is_running } from "../../runStatus";
+import { run_file_url } from "../../utils/paths";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import GenericTextViewer from "../text";
 import { compare_to_truth } from "./words";
@@ -51,8 +52,6 @@ const Text = ({ root, comparison, labels, max_lines }) => {
   </>;
 };
 
-const url_of = (output, path) => output?.output_dir_url && path ? `${output.output_dir_url}/${path}` : undefined;
-
 const GroundTruthText = ({ output_new, output_ref, path, path_ref, path_groundtruth, max_lines = 40, ...props }) => {
   const labels = useLabels(props.labels);
   const [view, setView] = useState('truth');
@@ -67,7 +66,7 @@ const GroundTruthText = ({ output_new, output_ref, path, path_ref, path_groundtr
     const box = root.current.getBoundingClientRect(), at = errors[current.current].getBoundingClientRect();
     root.current.scrollTop += at.top - box.top - box.height / 3;
   };
-  const text = (output, file) => fileQuery(url_of(output, file), { is_running: is_running(output), responseType: 'text' });
+  const text = (output, file) => fileQuery(run_file_url(output, file), { is_running: is_running(output), responseType: 'text' });
   const query_new = useQuery(text(output_new, path));
   // without the reference's file, we show the new one alone
   const query_ref = useQuery(text(output_ref, path_ref ?? path));
@@ -79,7 +78,7 @@ const GroundTruthText = ({ output_new, output_ref, path, path_ref, path_groundtr
 
   const diff = <GenericTextViewer
     {...props}
-    text_url_new={url_of(output_new, path)} text_url_ref={url_of(output_ref, path_ref ?? path)}
+    text_url_new={run_file_url(output_new, path)} text_url_ref={run_file_url(output_ref, path_ref ?? path)}
     filename={path} filename_ref={path_ref} max_lines={max_lines}
     is_running={is_running(output_new) || is_running(output_ref)}
   />;

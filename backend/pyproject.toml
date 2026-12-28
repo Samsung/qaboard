@@ -111,6 +111,31 @@ qaboard-admin = "backend.scripts.admin:cli"
 testpaths = ["tests"]
 markers = ["real_ingest_default: the integration test keeps ingest.auth's real default (integration_tests/conftest.py)"]
 
+# Types: `uv run ty check --project backend` from the repository's root, whose environment has ty. The root's
+# pyproject.toml configures it for the qaboard package: each is checked with its own dependencies
+[tool.ty.environment]
+# "..": qaboard from this checkout, not the copy in the venv, which can be old
+root = [".", ".."]
+python = ".venv"
+python-version = "3.11"
+# the server runs on Linux
+python-platform = "linux"
+
+[tool.ty.src]
+include = ["backend"]
+# migrations are never changed once merged
+exclude = ["backend/alembic"]
+
+[tool.ty.analysis]
+# Compiled from source, with C headers: CI checks the types without them. Not typed, so nothing is lost
+replace-imports-with-any = ["ldap.**", "lxml.**", "onelogin.**", "psycopg2.**", "uwsgi", "xmlsec.**"]
+# cde: Samsung's image library, on some servers. The others: notifications/preview.py, a script, imports its neighbours
+allowed-unresolved-imports = ["cde.**", "batch_email", "mail"]
+
+[tool.ty.terminal]
+# warnings too: CI keeps them at zero
+error-on-warning = true
+
 [dependency-groups]
 dev = [
     # tests don't monkeypatch the shared mocks' attributes: 9.2 deletes them when it undoes it (tests/TESTING.md)

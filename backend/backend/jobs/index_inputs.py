@@ -18,7 +18,7 @@ from typing import Dict, List, Optional
 
 from sqlalchemy import text
 
-from ..database import db_session
+from ..database import db_session, rows_changed
 from .. import embeddings
 from . import params as p
 from .report import Reporter, utcnow
@@ -161,7 +161,7 @@ def image_of(row: dict):
         preview = preview_of(row['id'])
         return (preview, 'preview', None, None) if preview else (None, None, None, 'folder')
       absolute = cover
-    if stat is not None:
+    if stat is not None and absolute is not None:
       try:
         data = thumbnail_of(absolute, stat.st_mtime_ns, SIZE)
       except DecodeFailed as e:
@@ -433,13 +433,14 @@ def schedule_params() -> dict:
 
 def retry_skipped(model: str, reasons: Optional[List[str]] = None) -> int:
   """Forgets why inputs were skipped (those of `reasons`, else all): the next run tries them again. The caller commits."""
-  where, values = "", {"model": model}
+  where = ""
+  values: dict = {"model": model}
   if reasons:
     where, values["reasons"] = f"AND {REASON_SQL} = ANY(:reasons)", list(reasons)
   result = db_session.execute(text(f"""
     DELETE FROM input_embeddings e WHERE e.model = :model AND e.embedding IS NULL {where}
   """), values)
-  return result.rowcount or 0
+  return rows_changed(result) or 0
 
 
 def iso(value) -> Optional[str]:

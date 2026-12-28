@@ -9,6 +9,7 @@ import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, u
 import { LISTING, bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withListingHash, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"
 import { match_query, compare_data, is_same_data } from "../../utils"
+import { run_file_url } from "../../utils/paths"
 import { useLabels } from "../../hooks"
 import { has_viewer_options, is_readable, view_of_file, view_options_of } from "../viewOptions"
 
@@ -175,8 +176,7 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
             icon={<Icon icon="download" color={labels.colors.new.css}/>}
             text={`Download (${labels.new})`}
             onClick={() => {
-              const downloadUrl = `${output_new.output_dir_url}/${node.id}`;
-              window.open(downloadUrl, '_blank');
+              window.open(run_file_url(output_new, node.id), '_blank');
             }}
           />
         )}
@@ -185,8 +185,7 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
             icon={<Icon icon="download" color={labels.colors.reference.css}/>}
             text={`Download (${labels.reference})`}
             onClick={() => {
-              const downloadUrl = `${output_ref.output_dir_url}/${node.id}`;
-              window.open(downloadUrl, '_blank');
+              window.open(run_file_url(output_ref, node.id), '_blank');
             }}
           />
         )}

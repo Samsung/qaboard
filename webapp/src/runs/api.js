@@ -98,13 +98,19 @@ export const runsPagesQuery = ({ project, experiment, state }) => {
 export const runs_of = data => [...new Map((data?.pages ?? []).flatMap(page => page.runs).map(run => [run.id, run])).values()];
 
 // Runs of the address that the filters leave out, e.g. a link to a run older than the time window
-export const MAX_IDS = 200;
+// The server takes this many ids at once
+const MAX_IDS = 200;
 export const runsByIdQuery = ({ project, ids }) => queryOptions({
   queryKey: ['runs', { project, ids }],
   queryFn: async ({ signal }) => {
-    const { data } = await http.get('/api/v1/runs', { params: { project, ids: ids.join(','), since_days: DEFAULT_DAYS }, signal });
-    // (servers from before ?ids= answer the latest runs)
-    return data.map(as_run).filter(run => ids.includes(run.id));
+    const asked = new Set(ids);
+    const found = [];
+    for (let start = 0; start < ids.length; start += MAX_IDS) {
+      const { data } = await http.get('/api/v1/runs', { params: { project, ids: ids.slice(start, start + MAX_IDS).join(','), since_days: DEFAULT_DAYS }, signal });
+      // (servers from before ?ids= answer the latest runs)
+      found.push(...data.map(as_run).filter(run => asked.has(run.id)));
+    }
+    return found;
   },
   enabled: !!project && ids.length > 0,
   staleTime: 15 * 1000,

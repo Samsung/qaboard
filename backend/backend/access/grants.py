@@ -23,7 +23,7 @@ def clean_path(value) -> str:
   return '/'.join(parts)
 
 
-def subject_exists(subject: dict):
+def subject_exists(subject: Optional[dict]):
   """(type, integer id) of a {type: user|group, id} the client sent: `id` is their integer or public id (backend/public_ids.py)"""
   from ..models import User, Group
   from ..public_ids import find, parse_ref
@@ -71,7 +71,7 @@ def check_keeps_an_owner(grant, actor, new_role: Optional[str] = None):
     raise AccessError(f"It's the last owner of {grant.resource_id}: add another owner first.")
 
 
-def set_grant(actor, subject: dict, role: str, resource_type: str, resource_id: str, expires_at=None, source: str = 'manual'):
+def set_grant(actor, subject: Optional[dict], role: Optional[str], resource_type: str, resource_id: str, expires_at=None, source: str = 'manual'):
   """Creates the grant, or changes the role of the same subject on the same resource. Returns (grant, created)."""
   from backend import db_session
   from ..models import RoleGrant
