@@ -77,7 +77,7 @@ Check bit accuracy with this version of `qa` or a later one: older ones don't kn
 | | What | Notes |
 |---|---|---|
 | **Memory** | The resident memory (RSS) of the run's processes, its own and its subprocesses', summed, like LSF counts it. | Pages that forked workers share, like PyTorch's DataLoader workers, count for each. Samples miss spikes shorter than the interval: the exact peak of the biggest process is measured too, when the run ends. |
-| **cgroup memory** | When the run has a cgroup of its own (a Kubernetes pod, an LSF or Slurm job with cgroups): its peak and limit, what the kernel kills the job for, and how many processes it killed. | The peak counts the files' cache: reading large images raises it. The working set, also shown, doesn't. |
+| **cgroup memory** | When the run has a cgroup of its own (a Kubernetes pod, an LSF or Slurm job with cgroups; not on Dask workers, whose jobs do many runs): its peak and limit, what the kernel kills the job for, and how many processes it killed. | The peak counts the files' cache: reading large images raises it. The working set, also shown, doesn't. |
 | **CPU** | How many cores the run's processes used: 1.0 is one core busy. Its peak between samples, and its average over the run. | Next to the cores the job was given, when the scheduler pins them. |
 | **GPUs** | Utilization, memory, temperature and power of the GPUs the run may use, and the GPU memory of the run's own processes. | With [NVML](https://pypi.org/project/nvidia-ml-py/) if installed (`pip install nvidia-ml-py`), else `nvidia-smi`. |
 

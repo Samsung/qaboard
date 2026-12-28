@@ -1,0 +1,12 @@
+runners:
+  default: dask
+  dask:
+    concurrency: 8         # at most 8 runs at the same time
+    cluster:
+      type: sge
+      queue: short.q
+      cores: 2             # runs per worker job
+      memory: 1GB          # what Dask thinks a worker job has: Grid Engine isn't told
+      resource_spec: "h_vmem=1G"             # per core
+      job_extra_directives: ["-pe smp 2"]    # as many as `cores`: without it, the job has 1 core
+      walltime: "00:30:00"
