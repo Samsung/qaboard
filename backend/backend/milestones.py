@@ -5,7 +5,7 @@ versions, and what we answer. The API is in api/milestones.py, the model in mode
 import re
 import datetime
 from backend import clock
-from typing import Optional, Tuple, Dict, Set, Iterable
+from typing import AbstractSet, Optional, Tuple, Dict, Set, Iterable
 
 from qaboard.filters import searched_text
 
@@ -48,7 +48,7 @@ def clean_fields(body: dict, partial: bool = False) -> Tuple[dict, Optional[str]
       value, error = _text(body.get(name), max_length, name)
       if error:
         return {}, error
-      fields[name] = normalize_group(value) if name == 'group' else value
+      fields[name] = normalize_group(value or '') if name == 'group' else value
   if 'shared' in body or not partial:
     fields['shared'] = body.get('shared') in (True, 'true')
 
@@ -149,7 +149,7 @@ def slugify(label: str) -> str:
   return slug[:60].strip('-')
 
 
-def serialize(milestone, user_id: Optional[int] = None, favorite_ids: Set[int] = frozenset(), user_name: Optional[str] = None) -> dict:
+def serialize(milestone, user_id: Optional[int] = None, favorite_ids: AbstractSet[int] = frozenset(), user_name: Optional[str] = None) -> dict:
   data = milestone.data or {}
   owner = milestone.user
   return {

@@ -8,12 +8,12 @@ import fnmatch
 import datetime
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
-from sqlalchemy import Column, Boolean, Integer, String, DateTime, JSON, ForeignKey
+from sqlalchemy import Boolean, Integer, String, DateTime, JSON, ForeignKey
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import or_, text, UniqueConstraint, Index, orm
-from sqlalchemy.orm import relationship, selectinload
+from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import flag_modified
@@ -62,26 +62,26 @@ class CiCommit(Base):
   We keep some useful data in the database, but for the rest it used gitpython.
   """
   __tablename__ = 'ci_commits'
-  id = Column(Integer(), primary_key=True)
-  hexsha = Column(String(), index=True, nullable=False)
+  id: Mapped[int] = mapped_column(Integer(), primary_key=True)
+  hexsha: Mapped[str] = mapped_column(String(), index=True, nullable=False)
   # indexed by ix_ci_commits_project_id_authored_datetime below
-  project_id = Column(String(), ForeignKey('projects.id'))
+  project_id: Mapped[str | None] = mapped_column(String(), ForeignKey('projects.id'))
 
   project = relationship("Project", back_populates="ci_commits")
 
-  data = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+  data: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default='{}')
 
-  authored_datetime = Column(DateTime(timezone=True), index=True)
-  committer_name = Column(String(), index=True)
+  authored_datetime: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+  committer_name: Mapped[str | None] = mapped_column(String(), index=True)
   # who wrote it (the author's email, else the committer's, lowercase), to show users their commits (backend/mine.py)
-  author_email = Column(String())
-  message = Column(String())
+  author_email: Mapped[str | None] = mapped_column(String())
+  message: Mapped[str | None] = mapped_column(String())
   # The first branch the commit was seen on, or the project's reference branch once the CI ran there (update_branch).
   # For commits first seen in a tag's CI job, the tag. All of them are in commit_refs: look for a branch's commits with
   # git_refs.on_branch()
-  branch = Column(String(), index=True)
+  branch: Mapped[str | None] = mapped_column(String(), index=True)
   # Whether commit_refs has its branch. None: not yet, the worker will save it (git_refs.fill)
-  refs_saved = Column(Boolean(), nullable=True)
+  refs_saved: Mapped[bool | None] = mapped_column(Boolean(), nullable=True)
 
   __table_args__ = (
     UniqueConstraint('project_id', 'hexsha', name='_project_hexsha'),
@@ -103,18 +103,18 @@ class CiCommit(Base):
   # that info is not enough to reconstruct the commit graph.
   # Right now we don't display parents in the web application, so we also remove it from the API. 
   # Instead of  JSON, we could use an Array of String instead, so that we can search for descendents. But do we really need it? 
-  parents = Column(JSON())
+  parents: Mapped[list[str] | None] = mapped_column(JSON())
 
-  commit_dir_override = Column(String())
+  commit_dir_override: Mapped[str | None] = mapped_column(String())
   # Where the artifacts `qa save-artifacts` sent are in the project's bucket for artifacts (backend/buckets.py), like
   # outputs.storage_url: "s3://bucket/prefix/<project>/-/<commit>/artifacts/". Set by the server only, the first time
   # a file goes there; None: all on the server (uploaded_artifacts_dir) or in a shared storage. The manifests and the
   # files the server reads stay on the server (api/commit_artifacts.py `server_keeps`)
-  storage_url = Column(String(), nullable=True)
+  storage_url: Mapped[str | None] = mapped_column(String(), nullable=True)
   # Right now we don't really use this field, it's always "git".
   # The client uses "local" in case there is no git info, but
   # even then it doesn't send the information!
-  commit_type = Column(String(), default='git')
+  commit_type: Mapped[str | None] = mapped_column(String(), default='git')
   
   batches = relationship("Batch",
                          back_populates="ci_commit",
@@ -124,9 +124,9 @@ class CiCommit(Base):
 
   # When runs were last sent (or batches started from the web app). None: it never got any, e.g. a commit only
   # `qa save-artifacts` sent. The lists show commits that have batches or had runs (api.py commit_is_listed).
-  latest_output_datetime = Column(DateTime(timezone=True))
+  latest_output_datetime: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
   # Whether its artifacts were deleted (what `qa save-artifacts` saved), nothing about its runs: they have their own `deleted`
-  artifacts_deleted = Column(Boolean(), default=False)
+  artifacts_deleted: Mapped[bool | None] = mapped_column(Boolean(), default=False)
 
 
   @orm.reconstructor
@@ -167,7 +167,7 @@ class CiCommit(Base):
 
   @property
   def authored_date(self):
-    return self.authored_datetime.date()
+    return self.authored_datetime.date() if self.authored_datetime else None
 
   @property
   def artifacts_dir(self) -> Path:
@@ -223,10 +223,10 @@ class CiCommit(Base):
     """Raises UnsafePathError unless the server may write, delete or run code in the commit's artifacts, as its project"""
     from backend.models import Project
     def project_ids():
-      return [project_id for project_id, in orm.object_session(self).query(Project.id)] if orm.object_session(self) else []
+      return [project_id for project_id, in session.query(Project.id)] if (session := orm.object_session(self)) else []
     for directory in {self.repo_artifacts_dir, self.artifacts_dir}:
       check_storage_path(directory)
-      uploads.check_owner(directory, self.project_id, project_ids)
+      uploads.check_owner(directory, self.project.id, project_ids)
 
   @property
   def artifacts_url(self) -> str:
@@ -324,7 +324,8 @@ class CiCommit(Base):
       # most files are in the project's bucket for artifacts (api/commit_artifacts.py): one listing, not a request per file
       from ..api.commit_artifacts import commit_bucket, bucket_objects
       try:
-        in_bucket = bucket_objects(self, commit_bucket(self))
+        bucket = commit_bucket(self)
+        in_bucket = bucket_objects(self, bucket) if bucket is not None else {}
         elsewhere = in_bucket.__contains__
       except Exception as e:
         bucket_warning = f"Could not list the artifacts in the project's bucket ({self.storage_url}): {e}"
@@ -373,7 +374,7 @@ class CiCommit(Base):
       return refused
     if settings:
       recreation = self.data.get('artifacts_recreation')
-      if not force and recreate_artifacts.in_progress(recreation):
+      if not force and recreation and recreate_artifacts.in_progress(recreation):
         return {"status": "recreating", "message": f"The artifacts are being recreated by {recreation.get('via')}, since {recreation['at']}.", "recreation": recreation, "in_progress": True}
       recreation = recreate_artifacts.trigger(settings, self, user=user)
       self.data = {**self.data, 'artifacts_recreation': recreation}
@@ -556,7 +557,7 @@ class CiCommit(Base):
     left = None
     try:
       bucket = buckets.of_url(self.storage_url, self.project_id)
-      if bucket is None:
+      if bucket is None or not self.storage_url:
         left = 'no bucket is connected for these artifacts anymore'
       elif not bucket.deletes:
         left = "QA-Board doesn't delete from this bucket"
@@ -719,7 +720,7 @@ class CiCommit(Base):
     default_branch = data.get('project_default_branch') if data else None
     if isinstance(default_branch, str) and 0 < len(default_branch) <= 255 and ci_commit.project is not None:
       project_data = ci_commit.project.data or {}
-      git = project_data.get('git') if isinstance(project_data.get('git'), dict) else {}
+      git = value if isinstance(value := project_data.get('git'), dict) else {}
       if not git.get('default_branch'):
         ci_commit.project.data = {**project_data, 'git': {**git, 'default_branch': default_branch}}
         flag_modified(ci_commit.project, "data")
@@ -789,8 +790,8 @@ class CiCommit(Base):
         'message': self.message,
         'committer_name': self.committer_name,
         'committer_avatar_url': cache[avatar_key],
-        'authored_datetime': self.authored_datetime.isoformat(),
-        'authored_date': self.authored_date.isoformat(),
+        'authored_datetime': self.authored_datetime.isoformat() if self.authored_datetime else None,
+        'authored_date': authored_date.isoformat() if (authored_date := self.authored_date) else None,
         'latest_output_datetime': self.latest_output_datetime.isoformat() if self.latest_output_datetime else None,
         'artifacts_deleted': self.artifacts_deleted,
         # the former name, for older clients
@@ -803,7 +804,7 @@ class CiCommit(Base):
         'repo_commit_dir_url': repo_artifacts_url, # idem
         'batches': {
           b.label: b.to_dict(db_session, with_outputs=with_outputs, with_aggregation=with_aggregation, stats=batch_stats.get(b.id, no_stats),
-                             outputs=outputs.get(b.id, {}) if with_outputs else None, outputs_dir=outputs_dir)
+                             outputs=outputs.get(b.id, {}) if with_outputs and outputs is not None else None, outputs_dir=outputs_dir)
           for b in batches
         },
     }

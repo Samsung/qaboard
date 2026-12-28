@@ -81,7 +81,7 @@ def run(params: dict, report: Reporter):
     commit = batch.ci_commit
     project_id = commit.project_id
     if project_id not in milestones:
-      milestones[project_id] = db_session.get(Project, project_id).milestone_batches
+      milestones[project_id] = db_session.get_one(Project, project_id).milestone_batches
     runs = (db_session.query(Output).filter(Output.batch_id == batch_id, Output.deleted.isnot(True)))
     if owner is not None:
       # like storage_usage.RUN_USER: the account that sent the run when the server knows it, else who it says

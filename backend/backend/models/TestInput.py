@@ -1,12 +1,15 @@
 """
 Describes the inputs that runs use: a path relative to a database (a folder).
 """
+import datetime
+from typing import Any
+
 from pathlib import Path
 
-from sqlalchemy import Column, Index, Integer, String, JSON, Text, Computed, DateTime
+from sqlalchemy import Index, Integer, String, JSON, Text, Computed, DateTime
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.exc import IntegrityError
 
@@ -26,16 +29,16 @@ def input_output_folder(path):
 
 class TestInput(Base):
   __tablename__ = 'test_inputs'
-  id = Column(Integer(), primary_key=True)
+  id: Mapped[int] = mapped_column(Integer(), primary_key=True)
   # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
-  public_id = public_id_column()
+  public_id: Mapped[str | None] = public_id_column()
 
   # Relative to the root of the database folder
-  path = Column(String(), index=True, nullable=False)
-  database = Column(String(), index=True, nullable=False)
+  path: Mapped[str] = mapped_column(String(), index=True, nullable=False)
+  database: Mapped[str] = mapped_column(String(), index=True, nullable=False)
   # Who shares the input: '' every project, 'ns/<namespace>', 'repo/<root project>'. Decided by the server
   # (backend/input_scopes.py), never sent by clients.
-  scope = Column(Text(), nullable=False, default='', server_default='')
+  scope: Mapped[str] = mapped_column(Text(), nullable=False, default='', server_default='')
   __table_args__ = (
     Index('uq_test_inputs_scope_database_path', 'scope', 'database', 'path', unique=True),
     # For the code of earlier versions (ON CONFLICT (database, path)) while servers share inputs: dropped the first
@@ -61,27 +64,27 @@ class TestInput(Base):
     """The path without .bin"""
     return self.path.split('/')[-1]
 
-  data = Column(JSON(), nullable=False, default=dict, server_default='{}')
+  data: Mapped[dict[str, Any]] = mapped_column(JSON(), nullable=False, default=dict, server_default='{}')
   # Stored, for the Inputs page's filters and facets (backend/input_catalog.py): data.metadata as jsonb (NULL unless
   # it's an object), and the full path users see (database/path). PostgreSQL computes them: never write them.
   # Same expressions as the migration d2f4a6c8e0b1.
-  meta = Column(JSONB(), Computed("CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END", persisted=True))
-  full_path = Column(Text(), Computed("CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END", persisted=True))
+  meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), Computed("CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END", persisted=True))
+  full_path: Mapped[str | None] = mapped_column(Text(), Computed("CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END", persisted=True))
 
   # When the server found the input's file missing, while its folder was reachable (backend/input_files.py): the Inputs
   # page hides these inputs. NULL: found, or never checked. Cleared when the file is found again or a run records it.
-  file_missing_since = Column(DateTime(), nullable=True)
+  file_missing_since: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
 
   # Its dates, for the Inputs page's filters (backend/input_dates.py): when it was recorded, as the clock said there (no
   # time zone); when its file was created, at the latest (UTC), and last modified (UTC). NULL: unknown. Read by the input_dates job, at dates_checked_at:
   # set to NULL to have them read again (its metadata, which may say when it was recorded, changed).
-  recorded_at = Column(DateTime(), nullable=True)
-  file_created_at = Column(DateTime(), nullable=True)
-  file_modified_at = Column(DateTime(), nullable=True)
-  dates_checked_at = Column(DateTime(), nullable=True)
+  recorded_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
+  file_created_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
+  file_modified_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
+  dates_checked_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
   # Who owns its file (a folder input's: the folder), their account's name. '': the server can't tell. NULL: the
   # input_dates job hasn't looked yet, or the server doesn't know the account's name: tried again
-  file_owner = Column(Text(), nullable=True)
+  file_owner: Mapped[str | None] = mapped_column(Text(), nullable=True)
 
   @property
   def abs_path(self):
@@ -133,6 +136,6 @@ class UnreachableFolder(Base):
   (backend/input_files.py). The Inputs page hides the inputs under it. Removed once the folder is back.
   """
   __tablename__ = 'unreachable_folders'
-  folder = Column(Text(), primary_key=True)
-  since = Column(DateTime(), nullable=False)
-  checked_at = Column(DateTime(), nullable=False)
+  folder: Mapped[str] = mapped_column(Text(), primary_key=True)
+  since: Mapped[datetime.datetime] = mapped_column(DateTime(), nullable=False)
+  checked_at: Mapped[datetime.datetime] = mapped_column(DateTime(), nullable=False)

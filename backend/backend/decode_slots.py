@@ -63,6 +63,7 @@ def slot(kind: str, deadline: float):
 
 
 def _locked(file) -> bool:
+  assert fcntl is not None  # slot() takes none without it
   try:
     fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     return True

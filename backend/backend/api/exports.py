@@ -60,7 +60,7 @@ def export_later(kind):
     destination = cls.of_request(req, body)
     plan = plan_request(req)
     why = destination.refusal()
-    result = {**describe(plan, req.items, destination), "type": "copy", "windows": req.windows, "delivery": kind,
+    result: dict = {**describe(plan, req.items, destination), "type": "copy", "windows": req.windows, "delivery": kind,
               "refusal": {"message": why[0], "reason": why[1]} if why else None, **export_jobs.later_info(g.user.get('user_name'))}
     if dry_run:
       return jsonify(result)

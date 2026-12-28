@@ -14,10 +14,13 @@ the agent's token it has as a CI secret. Nothing about the batch goes through th
 """
 import re
 import logging
-from typing import Optional, Tuple
+from typing import TYPE_CHECKING, Optional, Tuple
 
 from . import encryption
 from .clock import utcnow
+
+if TYPE_CHECKING:
+  from .models import AgentDispatch
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +147,7 @@ def _problem(response, gitlab: bool = False) -> str:
   return f"HTTP {response.status_code}" + (f": {hint}" if hint else '') + (f" ({detail})" if detail else '')
 
 
-def save(project: str, body: dict, user) -> Tuple[object, bool]:
+def save(project: str, body: dict, user) -> "Tuple[AgentDispatch, bool]":
   """
   Sets the project's (or folder's) dispatch from {repo, workflow, ref?, host?, token?}, after checking with the host
   that the workflow is there. Without `token`, the saved one is kept when the host and repository are the same.

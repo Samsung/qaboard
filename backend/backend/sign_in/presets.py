@@ -11,9 +11,12 @@ On public services (github.com, gitlab.com, Google, Microsoft's multi-tenant end
 accounts are never matched by user name there (`public_service`), only by identity, or by verified email.
 """
 import os
-from typing import Optional, List
+from typing import TYPE_CHECKING, Any, Optional, List
 
 from ..settings import env_list
+
+if TYPE_CHECKING:
+  from .providers import Provider
 
 
 GITHUB = 'github'
@@ -21,7 +24,7 @@ GITHUB = 'github'
 NAMES = {"google": "Google", "microsoft": "Microsoft", "github": "GitHub", "gitlab": "GitLab"}
 MICROSOFT_PUBLIC_TENANTS = ('common', 'organizations', 'consumers')
 
-DEFAULTS = {
+DEFAULTS: dict[str, dict[str, Any]] = {
   "google": {
     "scopes": ['openid', 'email', 'profile'],
     # Google has no preferred_username: its users choose their user name at their first sign-in, emails never name
@@ -144,7 +147,7 @@ def apply(preset: str, config: dict) -> dict:
   return config
 
 
-def env_providers() -> List["Provider"]:  # noqa: F821
+def env_providers() -> List["Provider"]:
   """
   QABOARD_<NAME>_CLIENT_ID and QABOARD_<NAME>_CLIENT_SECRET, for google, microsoft, github and gitlab. Optional:
   QABOARD_<NAME>_BUTTON_LABEL, _SCOPES, _MATCH_USERS (none or email), QABOARD_MICROSOFT_TENANT,

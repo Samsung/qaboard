@@ -408,7 +408,7 @@ def deserialize_config(configuration: str) -> list:
   return configurations
 
 
-def serialize_config(configurations: list) -> str:
+def serialize_config(configurations: list | str) -> str:
   if not configurations:
     return '-'
   if isinstance(configurations, str):
@@ -476,7 +476,7 @@ def get_commit_ci_dir(ci_dir, commit):
   return ci_dir / get_commit_dirs(commit)
 
 
-def batch_folder_name(label:str) -> Path:
+def batch_folder_name(label: str | None) -> Path:
   return Path('output') if label == 'default' else Path('output') / slugify_hash(label)
 
 

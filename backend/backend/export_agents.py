@@ -19,7 +19,7 @@ people start (backend/agents.py), which calls nothing here: api/agents.py adds `
 import datetime
 import logging
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from qaboard.conventions import EXPORT_ROOT_NAME
 from .export_destinations.agent import KIND
@@ -156,7 +156,7 @@ def report(token, export_id, body: dict) -> dict:
   def count(key):
     value = body.get(key)
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
-  data = {**(export.data or {}), "claim": {**claim_of(export), "reported_at": now.isoformat()}}
+  data: dict[str, Any] = {**(export.data or {}), "claim": {**claim_of(export), "reported_at": now.isoformat()}}
   if count('done') is not None:
     data['nb_done'] = count('done')
   if count('failed') is not None:

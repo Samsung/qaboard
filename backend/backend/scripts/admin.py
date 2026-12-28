@@ -13,7 +13,6 @@ import getpass
 
 import click
 
-import backend
 from backend import db_session
 from backend.models import User
 from backend.audit import system_audit, purge
@@ -78,12 +77,13 @@ def setup_token():
 @click.argument('user_name')
 def remove_admin(user_name):
   """Removes the admin role USER_NAME (or email) has in the database"""
+  from backend.admins import is_env_admin
   user = find_user(user_name)
   if user.is_admin:
     user.is_admin = False
     system_audit('user.update', target_type='user', target_id=user.id, target_label=user.user_name, changes={"is_admin": {"from": True, "to": False}})
     db_session.commit()
-  if backend.admins.is_env_admin(user):
+  if is_env_admin(user):
     click.echo(f"Removed {user.user_name}'s admin role in the database: they stay an admin through $QABOARD_ADMINS.")
   else:
     click.echo(f"{user.user_name} is not an admin anymore.")

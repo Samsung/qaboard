@@ -39,7 +39,7 @@ def tables() -> list:
 def table_bytes(names) -> int:
   """What the tables take on disk, with their indexes"""
   return int(db_session.execute(text("SELECT coalesce(sum(pg_total_relation_size(to_regclass(name))), 0) FROM unnest(CAST(:names AS text[])) name"),
-                                {"names": list(names)}).scalar())
+                                {"names": list(names)}).scalar_one())
 
 
 def overview() -> dict:
@@ -48,7 +48,7 @@ def overview() -> dict:
   for table in found:
     areas[table['area']] = areas.get(table['area'], 0) + table['bytes']
   return {
-    "bytes": int(db_session.execute(text("SELECT pg_database_size(current_database())")).scalar()),
+    "bytes": int(db_session.execute(text("SELECT pg_database_size(current_database())")).scalar_one()),
     "tables": found,
     "areas": areas,
   }
@@ -66,5 +66,5 @@ def scan_sizes() -> dict:
     return {}
   # reltuples, not n_live_tup: counted when the shares were, by the last analyze
   entries = db_session.execute(text("""
-    SELECT greatest(reltuples, 0), pg_total_relation_size(oid) FROM pg_class WHERE oid = 'public.storage_scan_entries'::regclass""")).first()
+    SELECT greatest(reltuples, 0), pg_total_relation_size(oid) FROM pg_class WHERE oid = 'public.storage_scan_entries'::regclass""")).one()
   return {scan_id: {"rows": round(share * entries[0]), "bytes": round(share * entries[1])} for scan_id, share in zip(row[0], row[1])}

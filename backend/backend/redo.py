@@ -234,7 +234,7 @@ def redo_outputs(batch, outputs, user_info, actor=None, selection=None) -> dict:
         db_session.commit()
       submission.update(submit_driver(script_path, log_dir, user_info, ci_commit, command_id, on_prepared=record_driver, token=token))
       submission["status"] = "submitted"
-    elif runner == 'bridge':
+    elif runner == 'bridge' and command is not None:
       logger.info("Running the batch %s with the bridge: %s", command_id, command)
       with (log_dir / 'log.txt').open('a') as log:
         process = subprocess.run(command, shell=True, stdout=log, stderr=subprocess.STDOUT)

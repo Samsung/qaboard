@@ -155,11 +155,11 @@ def admin_test_notification():
     return jsonify({"error": "Send {\"rule\": {...}}."}), 400
   definition = settings_lib.DEFINITIONS['notifications.rules']
   saved = settings_lib.setting('notifications.rules') or []
-  same = next((r for r in saved if rule.get('id') and r.get('id') == rule.get('id')), None) or next((r for r in saved if r.get('name') == rule.get('name')), None)
+  same = next((r for r in saved if rule.get('id') and r.get('id') == rule.get('id')), None) or next((r for r in saved if r.get('name') == rule.get('name')), None) or {}
   rule = {k: v for k, v in rule.items() if k != 'id'}
   for field in definition.fields:
     if field.secret and rule.get(field.name) is True:
-      if not (same or {}).get(field.name):
+      if not same.get(field.name):
         return jsonify({"error": f"Type the {field.label.lower()} again."}), 400
       rule[field.name] = same[field.name]
   try:

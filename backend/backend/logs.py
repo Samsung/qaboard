@@ -41,8 +41,7 @@ def level_from(env: Mapping[str, str]) -> int:
   value = (env.get(LEVEL_VARIABLE) or '').strip()
   if value.isdigit():
     return int(value)
-  level = logging.getLevelName(value.upper()) if value else logging.INFO
-  return level if isinstance(level, int) else logging.INFO
+  return logging.getLevelNamesMapping().get(value.upper(), logging.INFO)
 
 
 def url_for_logs(url) -> str:
@@ -112,8 +111,8 @@ class JsonFormatter(logging.Formatter):
       "logger": record.name,
       "message": record.getMessage(),
     }
-    if getattr(record, 'request_id', None):
-      line['request_id'] = record.request_id
+    if request_id := getattr(record, 'request_id', None):
+      line['request_id'] = request_id
     for key, value in vars(record).items():
       if key not in _STANDARD and not key.startswith('_'):
         line[key] = value

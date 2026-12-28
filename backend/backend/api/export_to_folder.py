@@ -16,6 +16,7 @@ import json
 import shutil
 import hashlib
 from pathlib import Path
+from typing import Any
 
 from requests.utils import quote
 from functools import wraps
@@ -243,7 +244,7 @@ def export_to_folder():
     output_refs[output.id] = matching_output(output, ref_outputs)
 
   # find common characteristics
-  common_data = {}
+  common_data: dict[str, Any] = {}
   if not ref_commit or ref_commit.id == new_commit.id:
     common_data['commit'] = new_commit.hexsha
   all_outputs = [*new_outputs, *list(output_refs.values())]

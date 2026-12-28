@@ -141,7 +141,7 @@ def _read_tiff(image_path):
   import tifffile
   # tifffile allocates what the header says: checked first, like Pillow does
   with tifffile.TiffFile(image_path) as tiff:
-    page = tiff.pages[0]
+    page = tiff.pages.first
     size = math.prod(page.shape) * (page.dtype.itemsize if page.dtype is not None else 1)
     if _tiff_pixels(page) > MAX_PIXELS or size > MAX_BYTES:
       raise ValueError(f"The image is too big to be read: {page.imagewidth}x{page.imagelength}, {size / 1024 ** 3:.1f} GB decoded")

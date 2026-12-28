@@ -136,8 +136,8 @@ def kubernetes_location(options: dict, notes: Optional[List[str]] = None) -> Dic
   """{"namespace", "context"} from untrusted options, validated. Raises NotAllowed for namespaces we may not use."""
   location = {"namespace": allowed_namespace(options.get('namespace'))}
   context = options.get('context')
-  if allowed_context(context):
-    location['context'] = context
+  if allowed := allowed_context(context):
+    location['context'] = allowed
   elif context:
     message = (f"The kubeconfig context {context!r} is not one QA-Board may use (QABOARD_KUBERNETES_CONTEXTS): "
                "it uses its default cluster.")
@@ -589,7 +589,7 @@ DRIVER_DIR = '/tmp/qaboard-batch'
 # A ConfigMap holds at most 1 MiB, the scripts included
 MAX_DRIVER_FILES_BYTES = 768 * 1024
 
-def driver_without_storage(ci_commit, runner: str) -> bool:
+def driver_without_storage(ci_commit, runner: Optional[str]) -> bool:
   """Whether the batch's `qa batch` runs in a Kubernetes pod that doesn't see the server's storage"""
   return runner == 'kubernetes' and ci_commit.uploaded_artifacts_dir is not None
 
@@ -683,7 +683,8 @@ def submit_driver(script_path: Path, log_dir: Path, user_info: dict, ci_commit, 
     record = {"kubernetes_job": driver_name(command_id), "namespace": job_options['namespace']}
     if on_prepared:
       on_prepared(record)
-    Runner = runners['kubernetes']
+    # Any: `files` and `log_to_file` are options of this runner only (qaboard/runners/kubernetes.py)
+    Runner: Any = runners['kubernetes']
     result = Runner.submit_detached(script, record['kubernetes_job'], log_path, job_options, files=files, log_to_file=shared) or {}
     logger.info("Started the Kubernetes driver of %s: %s", command_id, result)
     return {

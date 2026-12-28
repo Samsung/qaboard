@@ -135,7 +135,7 @@ class HardDelete:
     self.before = p.to_datetime(params['created_before'], now)
     self.after = p.to_datetime(params['created_after'], now)
     # what the current project's audit log says (storage.hard_delete)
-    self.event = None
+    self.event: GarbageEvent | None = None
 
   def run(self):
     report = self.report
@@ -164,7 +164,7 @@ class HardDelete:
     """Returns whether we went through all the project, else we were asked to stop"""
     self.event = GarbageEvent(project_id, {
       "which": self.runs, "created_before": self.params['created_before'], "created_after": self.params['created_after'],
-      **({"job_id": self.report.job_id} if getattr(self.report, 'job_id', None) else {}),
+      **({"job_id": self.report.job_id} if self.report.job_id else {}),
     }, action='storage.hard_delete', label='hard delete', counts=("runs", "batches", "runs_with_files", "bytes"))
     with finishing([self.event]):
       return self._project(project_id)
@@ -274,6 +274,7 @@ class HardDelete:
     if self.dry_run or not to_delete:
       report.add(runs_deleted=len(to_delete))
       return
+    assert self.event is not None  # set by project()
     try:
       for ids in chunks(to_delete, ROWS_PER_DELETE):
         db_session.query(Output).filter(Output.id.in_(ids)).delete(synchronize_session=False)

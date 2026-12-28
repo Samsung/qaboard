@@ -4,7 +4,7 @@ Authentication for qaboard - LOCAL, LDAP and SAML.
 import logging
 import os
 from functools import wraps, lru_cache
-from typing import Optional
+from typing import Any, Optional
 
 import yaml
 import ldap
@@ -48,7 +48,7 @@ def env_flag(name: str) -> bool:
 
 is_login_restricted = env_flag("QABOARD_LOGIN_RESTRICTED")
 if is_login_restricted:
-  users_restrict_yaml = os.getenv("QABOARD_LOGIN_RESTRICTED_YAML")
+  users_restrict_yaml = os.getenv("QABOARD_LOGIN_RESTRICTED_YAML", "")
   try:
     with open(users_restrict_yaml, 'r') as f:
       users_restrict_config = yaml.load(f, Loader=yaml.SafeLoader)
@@ -79,7 +79,7 @@ if login_type == "LDAP":
 
 elif login_type == "SAML":
   # the directory that contains the settings files and certs
-  app.config['SAML_PATH'] = os.path.abspath(os.getenv('QABOARD_SAML_DIR'))
+  app.config['SAML_PATH'] = os.path.abspath(os.environ['QABOARD_SAML_DIR'])
   # User attributes
   saml_attr_email = os.environ.get('QABOARD_SAML_ATTRIBUTE_EMAIL')
   saml_attr_user_name = os.environ.get('QABOARD_SAML_ATTRIBUTE_USER_NAME')
@@ -235,7 +235,7 @@ def verify_email():
   """
   body = request.get_json(silent=True) or {}
   try:
-    user, changed = email_verification.confirm(body.get('token') if isinstance(body.get('token'), str) else '')
+    user, changed = email_verification.confirm(token if isinstance(token := body.get('token'), str) else '')
   except email_verification.VerificationError as e:
     return jsonify({"error": e.message, "reason": e.reason}), 400
   if changed:
@@ -617,7 +617,7 @@ def admin_required(f):
   return wrapper
 
 
-def require_project_access(user_info: dict, project_id: str, permission: str = 'runs.act'):
+def require_project_access(user_info: Optional[dict], project_id: Optional[str], permission: str = 'runs.act'):
   """
   None if the current user (or token) has the permission on the project (backend/access/policy.py), else the
   response to return: 401 to sign in, 403 with whom to ask.
@@ -654,7 +654,7 @@ def hidden_refusal(project_id: str, not_found):
   return not_found
 
 
-def ingest_access(project_id: str, require_token: bool = False):
+def ingest_access(project_id: Optional[str], require_token: bool = False):
   """
   For the endpoints where `qa` sends results: (submitted_by, None) or (None, an error response).
   `submitted_by` says who really sent them (a token's user), None for unverified results.
@@ -876,7 +876,7 @@ def matches_rules(user_info: dict, perms_data: dict) -> bool:
   return is_authorized
 
 
-def is_authorized_user(user_info: dict, project=None):
+def is_authorized_user(user_info: Optional[dict], project=None):
   """
   Check if the given user is authorized to access the server or to a specified project.
 
@@ -1173,7 +1173,7 @@ def saml_auth():
             else: 
             # if len(session['samlUserdata']) > 0:
               samlUserdata = session['samlUserdata']
-              user_info = {
+              user_info: dict[str, Any] = {
               "login_type": login_type,
               # "is_ldap": False,
               # "is_sso": True,
@@ -1288,7 +1288,7 @@ def change_password():
     return jsonify({"error": "Your current password is wrong.", "reason": "invalid_credentials", "field": "current_password"}), 403
   if problem := password_problem(new_password):
     return jsonify({"error": problem, "field": "new_password"}), 400
-  user.password = generate_password_hash(new_password)
+  user.password = generate_password_hash(str(new_password))
   current = g.get('session_row')
   signed_out = sessions.revoke_all(user.id, except_id=current.id if current is not None else None)
   audit('user.password_change', 'user', user.id, user.user_name, meta={"sessions_revoked": signed_out})

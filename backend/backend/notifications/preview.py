@@ -45,7 +45,7 @@ info = {
 
 def runs(n_inputs, strengths, failures=0, seed=1, missed=0):
   rng = random.Random(seed)
-  result = []
+  result: list[dict] = []
   for strength in strengths:
     for i in range(n_inputs):
       quality = 1 - abs(strength - 0.35)

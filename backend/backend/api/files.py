@@ -43,7 +43,7 @@ NOT_READABLE = "QA-Board only reads the files in its storage and in the data fol
 
 # The projects (and their storage settings) change rarely, we don't want a database query for each file
 PROJECT_DIRS_TTL = 300 # seconds
-_project_dirs = {"expires": 0.0, "dirs": {}}
+_project_dirs: dict = {"expires": 0.0, "dirs": {}}
 
 
 def invalidate_project_dirs():
@@ -165,7 +165,7 @@ def check_read_access(path: str, missing=None):
   return None
 
 
-_scope_projects = {"expires": 0.0, "ids": ()}
+_scope_projects: dict = {"expires": 0.0, "ids": ()}
 
 
 def project_ids() -> tuple:
@@ -293,7 +293,7 @@ def authorize_files():
   if original_path is not None or (original_uri and not is_image_server_url(original_uri)):
     # files under /s/ (snippets/qaboard-files-auth.conf). nginx configurations older than QABOARD_ORIGINAL_PATH send
     # the URL as the client sent it: read like nginx does
-    path = path_from_nginx(original_path) if original_path is not None else path_from_url(original_uri)
+    path = path_from_nginx(original_path) if original_path is not None else path_from_url(original_uri or '')
     if path is None:
       return jsonify({"error": "This URL isn't a file QA-Board serves.", "reason": "forbidden"}), 403
     hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
@@ -543,7 +543,7 @@ def image_server_object():
   asked us, and only the image server can sign the request (&expires=&signature=, with its secret).
   """
   path = request.args.get('path')
-  if not image_server.verify(path or '', request.args.get('expires'), request.args.get('signature')):
+  if not path or not image_server.verify(path, request.args.get('expires'), request.args.get('signature')):
     return jsonify({"error": "Only the image server can ask this, signed with $QABOARD_IMAGE_SERVER_SECRET.", "reason": "forbidden"}), 403
   if not path.startswith('/'):
     return jsonify({"error": "Which file? ?path=/its/absolute/path is missing"}), 400

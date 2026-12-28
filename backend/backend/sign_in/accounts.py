@@ -153,6 +153,7 @@ def oidc_account(provider, claims: dict, linking_user=None):
     raise NameNeeded(provider, claims)
 
   # like local sign-up, public providers' names are compared ignoring case: "ACME" next to "acme" would pass for it
+  assert user_name is not None  # only public providers' can be missing
   taken = User.query.filter(User.user_name == user_name).one_or_none() is not None
   if taken:
     raise SignInError('account_exists', f"There is already a QA-Board account named {user_name}, and {provider.name} isn't set to match accounts by user name")

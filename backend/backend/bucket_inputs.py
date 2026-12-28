@@ -132,7 +132,7 @@ def find(path):
   from .bucket_files import BucketFile
   url = url_of(path)
   bucket = bucket_for(url) if url else None
-  if bucket is None:
+  if url is None or bucket is None:
     return None
   key = key_of(url)
   relative = key[len(bucket.prefix):] if key.startswith(bucket.prefix) else ''

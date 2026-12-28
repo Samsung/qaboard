@@ -17,7 +17,7 @@ import time
 from sqlalchemy import text
 
 from .. import database_size
-from ..database import db_session, end_transaction, engine
+from ..database import db_session, end_transaction, engine, rows_changed
 from ..models import Export, Job, JobError, JobSchedule, StorageScan
 from . import params as p
 from .report import Reporter, utcnow
@@ -126,10 +126,10 @@ def delete_scan(scan_id: int, report=None) -> bool:
   while True:
     if report is not None and report.should_stop():
       return False
-    count = db_session.execute(text("""
+    count = rows_changed(db_session.execute(text("""
       DELETE FROM storage_scan_entries WHERE ctid = ANY(ARRAY(
         SELECT ctid FROM storage_scan_entries WHERE scan_id = :scan LIMIT :limit))
-    """), {"scan": scan_id, "limit": ROWS_PER_DELETE}).rowcount
+    """), {"scan": scan_id, "limit": ROWS_PER_DELETE}))
     db_session.commit()
     if not count:
       break
@@ -151,10 +151,10 @@ def delete_jobs(ids: list) -> int:
 def trim_resume_state() -> int:
   """What jobs that ended before QA-Board trimmed it (queue.without_resume_state) needed to resume"""
   from .queue import FINISHED, RESUME_KEYS
-  count = db_session.execute(text("""
+  count = rows_changed(db_session.execute(text("""
     UPDATE jobs SET progress = progress - CAST(:keys AS text[])
     WHERE status = ANY(:finished) AND jsonb_exists_any(progress, CAST(:keys AS text[]))
-  """), {"keys": list(RESUME_KEYS), "finished": list(FINISHED)}).rowcount
+  """), {"keys": list(RESUME_KEYS), "finished": list(FINISHED)}))
   db_session.commit()
   return count
 

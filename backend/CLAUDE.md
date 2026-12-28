@@ -16,6 +16,10 @@ app: root `CLAUDE.md`, "Change together". Adding a route or a job: skill `new-en
   ```
   Without a Redis that answers at `REDIS_HOST`:`REDIS_PORT`, each test waits tens of seconds. In CI the parallel tests
   share one Redis: don't assert on counters or caches kept there, give the test a fake or keys of its own.
+- **Types**: `uv run ty check --project backend` from the repo root (in CI; `[tool.ty]` in `pyproject.toml`). The whole
+  backend is at zero, keep it there. Columns are `Mapped[...]`: `X | None` unless `nullable=False`, and always say
+  `nullable=` when the type is `Any`, which means NOT NULL otherwise. When `None` can't happen, say why: an `assert` or
+  `db_session.get_one`, rather than `# ty: ignore`. What comes from a request's body is checked where it's read.
 - The venv has a copy of `qaboard/`: `uv sync --reinstall-package qaboard` before testing changes made there.
 - Lists that tests compare with the code, so a new one fails until you add it (all are in CI, not all in `tests/`):
   - a **setting** (`settings.py`): `test_settings_list` in `integration_tests/test_admin.py` (and, untested, its row in

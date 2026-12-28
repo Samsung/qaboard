@@ -207,7 +207,7 @@ def request_project_access():
   role, _ = role_of(user, project_id)
   if LEVELS[role] >= LEVELS[wanted]:
     return jsonify({"error": f"You're already a {role} of {project_id}."}), 400
-  message = body.get('message') if isinstance(body.get('message'), str) else ''
+  message = value if isinstance(value := body.get('message'), str) else ''
   existing = pending_requests(project_id, user.id)
   request_row = existing[0] if existing else AccessRequest(user_id=user.id, kind='project', resource_id=project_id, status='pending', created_at=utcnow())
   request_row.role, request_row.message = wanted, message.strip()[:2000]

@@ -106,6 +106,15 @@ jobs:
       - name: Type checks with ty
         # the qaboard package ([tool.ty] in pyproject.toml); 3.11 without the optional dependencies, 3.14 with them
         run: uv run --no-sync ty check --output-format=github
+      - name: Type checks of the backend with ty
+        # with the backend's own dependencies ([tool.ty] in backend/pyproject.toml), but those compiled from source, which
+        # need C headers: ty reads them as Any
+        if: matrix.python == '3.14'
+        run: |
+          uv sync --locked --directory backend --no-install-project --no-install-package qaboard --no-install-package uwsgi \
+            --no-install-package lxml --no-install-package xmlsec --no-install-package psycopg2 --no-install-package python-ldap \
+            --no-install-package python3-saml
+          uv run --no-sync ty check --project backend --output-format=github
       - name: Release notes
         # valid frontmatter and docs links, and notes being written short enough to read (see CLAUDE.md)
         if: matrix.python == '3.11'

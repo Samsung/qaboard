@@ -146,7 +146,7 @@ class DeletePaths:
       if event is None:
         event = GarbageEvent(project_id, {
           "paths": [], "scan_id": params['scan_id'], "requested_by": params.get('requested_by'),
-          **({"job_id": report.job_id} if getattr(report, 'job_id', None) else {}),
+          **({"job_id": report.job_id} if report.job_id else {}),
         }, action='storage.delete_paths', label='storage cleanup', counts=("deleted", "bytes"))
         events.append(event)
       event.settings = {**event.settings, "paths": [*event.settings["paths"], *(capped(path) for path, _ in paths)][:MAX_PATHS]}

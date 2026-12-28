@@ -147,7 +147,7 @@ class DeleteArtifacts:
     self.event = GarbageEvent(project_id, {
       "older_than": older_than, "threshold": threshold.isoformat() + 'Z',
       "can_delete_reference_branch": self.params['can_delete_reference_branch'], "keep": keep, "dry_run": False,
-      **({"job_id": self.report.job_id} if getattr(self.report, 'job_id', None) else {}),
+      **({"job_id": job_id} if (job_id := getattr(self.report, 'job_id', None)) else {}),
     }, action='storage.delete_artifacts', label='artifacts cleanup')
     try:
       return self._project(project_id, protection, keep, folders, threshold)

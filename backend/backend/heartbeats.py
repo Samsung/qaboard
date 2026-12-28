@@ -70,7 +70,7 @@ def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:
             text("(outputs.data->>'heartbeat') = 'true'"))
     # only the runs' rows: Output.test_input is loaded with an outer join, which PostgreSQL can't lock
     .with_for_update(skip_locked=True, of=Output).all())
-  reasons = {}  # the batch's command: why one of its runs failed
+  reasons: dict[str, str] = {}  # the batch's command: why one of its runs failed
   for output in silent:
     # like the runs "Fail stuck runs" fails (backend/run_activity.py:fail_runs), shown in Runs activity
     reason = f"Stopped reporting at {output.reported_at.strftime('%Y-%m-%d %H:%M')} UTC, e.g. its machine was killed or lost the network: marked as failed after {config.silent_run_timeout_minutes:g} minute{'' if config.silent_run_timeout_minutes == 1 else 's'}."
@@ -78,8 +78,8 @@ def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:
     flag_modified(output, 'data')
     output.is_failed = True
     output.set_status(False, False, now=now)
-    if output.data.get('root_command_id'):
-      reasons[output.data['root_command_id']] = reason
+    if root_command_id := output.data.get('root_command_id'):
+      reasons[str(root_command_id)] = reason
   db_session.commit()
   # like for stuck runs: no "batch ended" email for batches whose runs we failed, but one saying why
   from .run_activity import cancel_notifications

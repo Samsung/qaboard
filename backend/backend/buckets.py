@@ -190,7 +190,7 @@ def normalize_endpoint(endpoint: str) -> str:
 def is_public_host(host: str) -> bool:
   """Whether a host only resolves to public addresses: not the server's own network, its metadata service..."""
   try:
-    addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    addresses = {str(info[4][0]) for info in socket.getaddrinfo(host, None)}
   except (OSError, KeyError):
     return False
   return bool(addresses) and all(is_public_address(a) for a in addresses)
@@ -372,7 +372,7 @@ def max_file_size_of(options: dict) -> int:
   return min(MAX_OBJECT_SIZE, int(own)) if isinstance(own, int) and not isinstance(own, bool) and own > 0 else DEFAULT_MAX_FILE_SIZE
 
 
-_cache = {"expires": 0.0, "buckets": ()}
+_cache: dict = {"expires": 0.0, "buckets": ()}
 _clients: Dict[tuple, tuple] = {}
 _clients_lock = threading.Lock()
 
@@ -444,12 +444,12 @@ def for_project(project_id: str, purpose: str = 'runs') -> Optional[Bucket]:
   return max(scored, key=lambda s: s[:2])[2] if scored else None
 
 
-def of_url(storage_url: Optional[str], project_id: str) -> Optional[Bucket]:
+def of_url(storage_url: Optional[str], project_id: Optional[str]) -> Optional[Bucket]:
   """
   The bucket that reaches a run's storage_url. Only among those for the run's project: a bucket someone connects for
   another project never serves this one's files, whatever URL it claims.
   """
-  if not storage_url:
+  if not storage_url or project_id is None:
     return None
   found = [b for b in buckets() if storage_url.startswith(b.url) and covers(b.scope, project_id)]
   return max(found, key=lambda b: (len(b.url), b.enabled, covers(b.scope, project_id), b.id or 0), default=None)
@@ -1073,7 +1073,7 @@ def trust_policy(options: dict, principal: Optional[str]) -> dict:
   }]}
 
 
-_identity = {"expires": 0.0, "arn": None}
+_identity: dict = {"expires": 0.0, "arn": None}
 
 
 def server_identity() -> Optional[str]:
@@ -1324,7 +1324,7 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
     db_session.flush()
     action, changes = 'bucket.create', None
   else:
-    changes = {key: {"from": existing.get(key), "to": options.get(key)} for key in OPTION_KEYS if (existing or {}).get(key) != options.get(key)}
+    changes = {key: {"from": (existing or {}).get(key), "to": options.get(key)} for key in OPTION_KEYS if (existing or {}).get(key) != options.get(key)}
     if encrypted and secret != (encryption.decrypt(row.secret_encrypted) if row.secret_encrypted else None):
       changes["secret_access_key"] = {"from": "(hidden)", "to": "(changed)"}
     if not row.enabled:

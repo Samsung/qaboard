@@ -764,7 +764,7 @@ def get_branches():
   except ValueError as e:
     return jsonify({"error": f"Invalid limit: {e}"}), 400
 
-  branches, name, latest = branches_query(db_session, project_id)
+  branches, name, latest = branches_query(db_session, project_id or '')
   if search is None and limit is None:
     return jsonify([b for b, _ in branches.order_by(name).yield_per(1000)])
 

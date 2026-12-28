@@ -15,7 +15,7 @@ import json
 import math
 import fnmatch
 import statistics
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TypeGuard
 
 from qaboard.matching import config_distance
 from qaboard.metric_directions import undeclared_definition
@@ -126,7 +126,7 @@ class ReferenceRuns:
 
 # ---------------------------------------------------------------------------- numbers
 
-def is_number(value) -> bool:
+def is_number(value) -> TypeGuard[float]:
   """Metrics that are numbers. Not booleans like is_failed: failed runs have their own counts."""
   if isinstance(value, bool) or not isinstance(value, (int, float)):
     return False
