@@ -123,15 +123,19 @@ const color_from_query = value => {
   return Number.isInteger(color) && color >= 0 && color < side_color_count ? color : undefined;
 };
 
+// ?batch=a&batch=b is a list: where there can be only one, the first. Anything else (?batch[x]=a) is nothing
+/** @type {(value: any) => string | undefined} */
+const one = value => typeof value === 'string' ? value : Array.isArray(value) ? value.find(item => typeof item === 'string') : undefined;
+
 /** @type {(item: any, project: string | null) => Side} */
 const side_from_query = (item, project) => {
   const value = typeof item === 'object' && item !== null ? item : { commit: item };
   return {
-    project: value.project || project,
-    commit_id: value.commit ?? null,
-    batch: value.batch || 'default',
-    filter: value.filter ?? '',
-    label: value.label ?? '',
+    project: one(value.project) || project,
+    commit_id: one(value.commit) ?? null,
+    batch: one(value.batch) || 'default',
+    filter: one(value.filter) ?? '',
+    label: one(value.label) ?? '',
     color: color_from_query(value.color),
     together: value.together !== '0' && value.together !== 'false',
   };
@@ -210,24 +214,24 @@ export const selection_from_url = (match, search) => {
   const { path, params } = match;
   const query = parse_query(search);
   const route = route_info(path, params);
-  const project = decode(params.project_id) ?? query.project ?? null;
+  const project = decode(params.project_id) ?? one(query.project) ?? null;
 
   // '' is a special value: nothing should be selected
   let new_commit_id;
   if (route.is_commit)
     new_commit_id = query.new_commit_id === '' ? '' : (decode(params.name) ?? null);
   else
-    new_commit_id = query.commit ?? null;
+    new_commit_id = one(query.commit) ?? null;
 
   // older ids (?selected_views=bit-accuracy) read as the views' ids now. undefined: the default views
   const selected_views = normalize_views(as_list(query.selected_views));
 
   const ref_side = {
-    project: query.ref_project || project,
-    commit_id: query.reference ?? query.commit_ref_folder ?? null,
-    batch: query.batch_ref || "default",
+    project: one(query.ref_project) || project,
+    commit_id: one(query.reference) ?? one(query.commit_ref_folder) ?? null,
+    batch: one(query.batch_ref) || "default",
     filter: text_param(query.filter_ref),
-    label: query.label_ref ?? "",
+    label: one(query.label_ref) ?? "",
     color: color_from_query(query.color_ref),
     // the reference shown is always shown
     together: true,
@@ -242,21 +246,21 @@ export const selection_from_url = (match, search) => {
     // everything in the URL's query string, e.g. options of plots
     query,
     // the project page shows all the latest commits, or those from a branch or committer
-    branch: ((route.is_commits || route.is_history) ? decode(params.name) : query.branch) || null,
-    committer: decode(params.committer) || query.committer || null,
+    branch: ((route.is_commits || route.is_history) ? decode(params.name) : one(query.branch)) || null,
+    committer: decode(params.committer) || one(query.committer) || null,
 
     // users can compare results from different projects
-    new_project: query.new_project || project,
-    ref_project: query.ref_project || project,
+    new_project: one(query.new_project) || project,
+    ref_project: one(query.ref_project) || project,
 
     new_commit_id,
     ref_commit_id: ref_side.commit_id,
 
-    selected_batch_new: query.batch || query.batch_new || "default",
+    selected_batch_new: one(query.batch) || one(query.batch_new) || "default",
     selected_batch_ref: ref_side.batch,
     filter_batch_new: text_param(query.filter),
     filter_batch_ref: ref_side.filter,
-    label_new: query.label ?? "",
+    label_new: one(query.label) ?? "",
     color_new: color_from_query(query.color_new),
     label_ref: ref_side.label,
     color_ref: ref_side.color,
@@ -277,8 +281,8 @@ export const selection_from_url = (match, search) => {
     list_view: ['batches', 'commits'].includes(query.view) ? query.view : null,
     // 1: ascending, -1: descending, undefined: the default for what runs are sorted by (see selectors/sorting.js)
     sort_order: [1, -1].includes(Number(query.sort_order)) ? /** @type {1 | -1} */ (Number(query.sort_order)) : undefined,
-    sort_by: query.sort_by || undefined, // undefined: what needs a look first, see default_sort_by
-    group_by: query.group_by || undefined, // undefined: the default for what runs are sorted by (see selectors/groups.js)
+    sort_by: one(query.sort_by) || undefined, // undefined: what needs a look first, see default_sort_by
+    group_by: one(query.group_by) || undefined, // undefined: the default for what runs are sorted by (see selectors/groups.js)
     selected_views,
     selected_metrics: as_list(query.selected_metrics),
     // null without one, or when it's no id. Steps from run to run are there first, then here: useCurrentRun (src/routing/currentRun.js)

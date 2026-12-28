@@ -10,8 +10,6 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
-- **The commit page crashes when the project's default metric is called `attention`** and a run doesn't have it: `sort_value`
-  (`src/selectors/sorting.js`) takes it for the order of the same name, which has no `value`. [S, behaviour]
 - **The home of a project that doesn't exist, or that people can't see, stays blank** (`/dev/nope`): its requests answer 403, and nothing says so.
   Its other pages do ("You don't have access to dev/nope", `NoProjectAccess`): `src/runs/ProjectHome.jsx` should too. Seen in the three browsers. [S, behaviour]
 - **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit

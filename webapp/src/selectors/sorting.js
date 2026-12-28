@@ -122,8 +122,8 @@ export const sort_value = (output, id, sort_by, ref_outputs, spread, available_m
   const metric = output.metrics?.[sort_by];
   if (metric !== undefined && metric !== null) return metric;
   const key = run_sort_keys[sort_by];
-  // @ts-expect-error "attention" has no value: a project whose default metric has this name, on a run without it
-  if (key) return key.value(output, id);
+  // "attention" has none: a project's default metric can have its name
+  if (key?.value) return key.value(output, id);
   return output.params?.[sort_by] ?? _get(output.params, sort_by) ?? _get(output, sort_by);
 };
 
