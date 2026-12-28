@@ -177,7 +177,7 @@ describe('what is written', () => {
   it('names, and nothing for what git didn\'t say', () => {
     expect([known('main'), known('<NA>'), known('<local:alice>'), known(undefined)]).toEqual(['main', '', '', '']);
     expect([labelName('nightly'), labelName('@alice| default'), labelName('@alice| tuning')]).toEqual(['nightly', 'alice · local run', 'alice · tuning']);
-    expect([sha('a1b2c3d400000000000000000000000000000000'), sha('<local:alice>')]).toEqual(['a1b2c3d4', '<local:alice>']);
+    expect([sha('a1b2c3d400000000000000000000000000000000'), sha('<local:alice>')]).toEqual(['a1b2c3d4', 'local:alice']);
     const now = Date.parse('2026-12-28T12:00:00Z');
     expect(ago('2026-12-27T10:00:00Z', now)).toBe('yesterday');
     expect(ago('not a date', now)).toBe('');

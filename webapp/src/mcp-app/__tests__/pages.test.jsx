@@ -134,6 +134,19 @@ describe('the app', () => {
     expect(await screen.findByRole('option', { name: 'bob · tuning (12)' })).toBeInTheDocument();
   });
 
+  it('opens runs without a commit on what they have: nothing compares them', async () => {
+    const answer = callTool.getMockImplementation(), local = '<local:chloe>';
+    callTool.mockImplementation(async (name, args) => args.commit === local && args.page === 'batch' ? { structuredContent: { ...batch, commit: { id: local, message: local }, reference: null, messages: ['These runs have no commit. To see their results, call `runs_table`.'] } } : answer(name, args));
+    open({ ...project, commits: [{ ...project.commits[0], commit: local, message: local, batches: [{ label: '@chloe| default', runs: 3 }] }] });
+    fireEvent.click(screen.getByRole('button', { name: 'local:chloe' }));
+    expect(await screen.findByText('night/01')).toBeInTheDocument();
+    expect(heading()).toHaveTextContent('Runs without a commit');
+    // what is said to agents isn't for people
+    expect(screen.getByText(/These runs have no commit/).parentElement).not.toHaveTextContent('runs_table');
+    expect(screen.queryByRole('tab', { name: 'Overview' })).not.toBeInTheDocument();
+    expect(calls()).toEqual([['browse', { page: 'batch', project: 'group/repo', commit: local, label: '@chloe| default' }]]);
+  });
+
   it('shows what failed, and a run\'s settings and metrics', async () => {
     open(compare);
     fireEvent.click(tab(/Problems/));
@@ -165,6 +178,20 @@ describe('the app', () => {
     // the runs of a combination
     fireEvent.click(screen.getAllByRole('row').find(row => row.cells?.[0].textContent.trim() === '2'));
     expect(await screen.findByRole('searchbox', { name: 'Filter runs' })).toHaveValue('denoise=1');
+  });
+
+  it('shows the image of every run, with what tells the runs of a tuning apart', async () => {
+    const answer = callTool.getMockImplementation();
+    callTool.mockImplementation(async (name, args) => name === 'look_at_output' ? { structuredContent: { view: 'files', files: [{ path: 'out.png', type: 'image' }, { path: 'a.txt', type: 'text' }] } }
+      : name === 'thumbnails' ? { structuredContent: { view: 'thumbnails', path: args.path, images: args.run_ids.map(run_id => ({ run_id, image: run_id === 1 ? 'https://elsewhere/x.png' : 'data:image/jpeg;base64,AAAA' })) } } : answer(name, args));
+    open({ ...batch, params: ['denoise'], runs: runs.map((r, i) => ({ ...r, params: { denoise: i } })) });
+    fireEvent.click(tab('Images'));
+    expect(await screen.findByText('denoise 1')).toBeInTheDocument();
+    expect(calls()).toContainEqual(['thumbnails', { run_ids: [1, 11, 2, 12, 3, 13], path: 'out.png', size: 320 }]);
+    // images that the server made, never addresses
+    await vi.waitFor(() => expect(document.querySelectorAll('.qa-tile img')).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    await vi.waitFor(() => expect(calls().at(-1)).toEqual(['thumbnails', { run_ids: [1, 2, 3], path: 'out.png', size: 320 }]));
   });
 
   it('stays with what an older qa answers', () => {

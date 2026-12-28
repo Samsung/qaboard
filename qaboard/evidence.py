@@ -269,6 +269,10 @@ def fetch_comparison(api: Api, selection: Selection, metrics: Optional[Sequence[
   asked otherwise: an agent's own label (`qa --label agent/x`) has no runs on the reference branch, so then we
   compare with the reference's CI runs, and say so.
   """
+  # `start_run()` outside of a git repository makes one up, "<local:alice>"
+  if not is_sha(selection.commit):
+    raise EvidenceError(f"These runs have no commit ({selection.commit}): their code wasn't in a git repository. QA-Board compares commits, so it can't compare them. "
+                        "To see their results, call `runs_table` or `find_runs`.")
   params: Dict[str, Any] = {'project': selection.project, 'batch': selection.label}
   if selection.reference:
     params['reference'] = selection.reference

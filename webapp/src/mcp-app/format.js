@@ -99,7 +99,7 @@ export function ago(date, now = Date.now()) {
 }
 export function moment(date) {
   const time = as_date(date);
-  return Number.isFinite(time.getTime()) ? time.toLocaleString() : "";
+  return Number.isFinite(time.getTime()) ? time.toLocaleString("en") : "";
 }
 
 // A metric's change from `ref` to `value`: { text, relative, verdict: better, worse, changed or same }. same: within the
@@ -118,8 +118,9 @@ export const direction = metric => metric.smaller_is_better === true ? "↓" : m
 export const directionHint = metric => metric.smaller_is_better === undefined || metric.smaller_is_better === null ? ""
   : `better when ${metric.smaller_is_better ? "lower" : "higher"}${metric.direction_guessed === true ? " (a guess from its name)" : ""}`;
 
-// (runs of the SDK without git have a made up commit, "<local:alice>")
-export const sha = commit => /^[0-9a-f]{9,}$/i.test(text(commit)) ? text(commit).slice(0, 8) : text(commit);
+// Runs of the SDK without git have a made up commit, "<local:alice>": nothing compares it
+export const isCommit = commit => /^[0-9a-f]{7,64}$/i.test(text(commit));
+export const sha = commit => isCommit(commit) ? text(commit).slice(0, 8) : text(commit).replace(/^<(.*)>$/, "$1");
 // What git told us, or nothing: placeholders like "<NA>" say that it didn't
 export const known = value => /^<.*>$/.test(text(value)) ? "" : text(value);
 // "@alice| tuning" is Alice's own batch, from their computer: `batch_name` in ../utils.js

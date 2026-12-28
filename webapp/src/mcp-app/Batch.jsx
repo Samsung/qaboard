@@ -5,7 +5,7 @@ import { Icon, PopoverNext } from "@blueprintjs/core";
 import { useHost, useLooking } from "./host";
 import { useTool } from "./useTool";
 import { batchArgs, useNav } from "./nav";
-import { known, labelName, list, quoted, sha, strings, text } from "./format";
+import { isCommit, known, labelName, list, quoted, sha, strings, text } from "./format";
 import { BatchRuns } from "./runs";
 import { Compare } from "./Compare";
 import { ContactSheet } from "./ContactSheet";
@@ -66,7 +66,8 @@ export function Batch({ route }) {
   const nav = useNav();
   const given = route.given ?? {};
   const its_runs = given.batch?.runs ? given.batch : null;  // (runs_table's answer has rows of cells)
-  const tab = route.tab ?? "overview";
+  const compares = isCommit(route.commit);
+  const tab = compares ? route.tab ?? "overview" : route.tab === "overview" || !route.tab ? "runs" : route.tab;
   // the comparison says enough of the commit for its own tab: the runs are asked for when they show
   const needs_runs = !given.compare || ["runs", "outputs"].includes(tab);
   const page = useAnswer("browse", needs_runs ? { page: "batch", ...batchArgs(route) } : null, its_runs);
@@ -84,12 +85,12 @@ export function Batch({ route }) {
   useLooking(0, `${tab === "overview" ? "the comparison" : `the ${tab}`} of ${quoted(route.project)} ${quoted(text(route.commit).slice(0, 12))} (label ${quoted(route.label)})${name ? ` with ${quoted(name)}` : ""}`);
   const id = `batch ${route.label} ${route.reference ?? ""} ${route.reference_label ?? ""}`;
   const tabs = [
-    { id: "overview", name: "Overview" }, { id: "runs", name: "Runs", count: total }, { id: "outputs", name: "Images" },
+    ...(compares ? [{ id: "overview", name: "Overview" }] : []), { id: "runs", name: "Runs", count: total }, { id: "outputs", name: "Images" },
     { id: "failures", name: "Problems", count: Number(failed) + Number(missed) || undefined }, { id: "tuning", name: "Tuning" },
   ];
   return <>
     <header className="qa-header">
-      <h2 className="qa-ellipsis" title={text(commit.message)}>{known(commit.message).split("\n")[0] || `Commit ${sha(route.commit)}`}</h2>
+      <h2 className="qa-ellipsis" title={text(commit.message)}>{known(commit.message).split("\n")[0] || (compares ? `Commit ${sha(route.commit)}` : "Runs without a commit")}</h2>
       <div className="qa-row qa-meta">
         <span><Sha commit={route.commit}/><Copy what="Copy the commit's id" value={text(route.commit)}/></span>
         {known(commit.branch) && <span className="qa-muted"><Icon icon="git-branch" size={12}/> {known(commit.branch)}</span>}
@@ -97,8 +98,8 @@ export function Batch({ route }) {
         {commit.date && <Ago date={commit.date}/>}
         {batches.length > 1 ? <Select label="Label" value={route.label} onChange={label => nav.go({ ...route, label, given: undefined, reference_label: undefined })}>
           {batches.map(b => <option key={text(b.label)} value={text(b.label)}>{labelName(b.label)} ({text(b.runs)})</option>)}</Select> : <Label label={route.label}/>}
-        <Reference route={route} name={page.error ? "" : name || (data || compare ? "nothing" : "")} batches={batches}/>
-        <Out quiet url={data?.links?.metrics_diff ?? compare?.links?.metrics_diff ?? data?.links?.commit}>Open the Metrics diff</Out>
+        {compares && <Reference route={route} name={page.error ? "" : name || (data || compare ? "nothing" : "")} batches={batches}/>}
+        <Out quiet url={data?.links?.metrics_diff ?? compare?.links?.metrics_diff ?? data?.links?.commit}>{reference ? "Open the Metrics diff" : "Open in the web app"}</Out>
       </div>
       {tab !== "overview" && <Notes notes={strings(data?.messages)}/>}
     </header>

@@ -229,7 +229,7 @@ body, body.bp6-dark { margin: 0; padding: 12px 14px; font: 13px/1.45 var(--qa-fo
 .qa-file-name { margin-bottom: 4px; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .qa-files { grid-template-columns: minmax(0, 1fr); } .qa-files-list { max-height: 200px; }
-  .qa-bar-top { flex-wrap: wrap; } .qa-bar-top .qa-wide { display: none; } .qa-goto { order: 5; flex: 1 1 100%; } .qa-commit { flex-wrap: wrap; }
+  .qa-bar-top { flex-wrap: wrap; } .qa-crumbs { flex-basis: 0; } .qa-bar-top .qa-wide { display: none; } .qa-goto { order: 5; flex: 1 1 100%; } .qa-commit { flex-wrap: wrap; }
 }
 
 /* the contact sheet, logged media, videos */

@@ -1175,6 +1175,11 @@ class TestMcp(FakeServer):
     self.assertIn('| `psnr` | higher |', result.content[0].text)
     self.assertEqual(result.structured_content['view'], 'compare')
 
+  def test_runs_without_a_commit_have_no_comparison(self):
+    selection = evidence.Selection(fake.PROJECT, '<local:alice>')
+    with self.assertRaisesRegex(evidence.EvidenceError, "no commit .<local:alice>.: their code wasn't in a git repository"):
+      evidence.fetch_comparison(evidence.Api(self.url), selection)
+
   def test_the_app_knows_what_this_qa_can_do(self):
     result = self.run_client(lambda c: c.call_tool('failures', {'project': fake.PROJECT, 'commit': fake.NEW}))
     self.assertIn('browse', result.structured_content['can'])

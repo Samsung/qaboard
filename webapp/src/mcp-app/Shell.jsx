@@ -4,7 +4,7 @@ import { Icon } from "@blueprintjs/core";
 
 import { callTool, canFullscreen, refresh, setDisplayMode, useHost } from "./host";
 import { useTool } from "./useTool";
-import { list, runName, sha, text } from "./format";
+import { labelName, list, runName, sha, text } from "./format";
 import { routeOf, useNav } from "./nav";
 import { Button } from "./ui";
 
@@ -85,7 +85,7 @@ export function crumbsOf(route, data = {}) {
   if (project && commit) {
     const label = route.label ?? data.batch ?? data.label ?? "default";
     const { reference, reference_label } = route;
-    crumbs.push({ name: `${sha(commit)}${label !== "default" ? ` · ${text(label)}` : ""}`, route: { page: "batch", project, commit, label: text(label), tab: route.page === "run" ? "runs" : "overview", reference, reference_label } });
+    crumbs.push({ name: `${sha(commit)}${label !== "default" ? ` · ${labelName(label)}` : ""}`, route: { page: "batch", project, commit, label: text(label), tab: route.page === "run" ? "runs" : "overview", reference, reference_label } });
   }
   const run_id = route.run_id ?? data.run_id;
   if (run_id !== undefined && run_id !== null) crumbs.push({ name: route.name || (data.test ? text(data.test) : data.input ? runName(data) : `run ${text(run_id)}`), route: { page: "run", project, commit, label: route.label, run_id, reference_run_id: route.reference_run_id ?? data.reference_run_id ?? undefined } });

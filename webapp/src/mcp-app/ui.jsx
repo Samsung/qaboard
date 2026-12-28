@@ -101,7 +101,7 @@ export const Out = ({ url, children, quiet = false }) => typeof url === "string"
   ? <Button className={quiet ? "qa-quiet" : ""} onClick={() => openLink(url)} title="Opens in your browser">{children} <Icon icon="share" size={11}/></Button> : null;
 
 // (what they say of the tools' arguments, "To compare..., pass `reference`.", is for the model)
-export const Notes = ({ notes }) => (Array.isArray(notes) ? notes : []).map(note => text(note).split(/(?<=\.) (?=[A-Z])/).filter(sentence => !/\bpass `/.test(sentence)).join(" "))
+export const Notes = ({ notes }) => (Array.isArray(notes) ? notes : []).map(note => text(note).split(/(?<=\.) (?=[A-Z])/).filter(sentence => !/\b(pass|call) `/.test(sentence)).join(" "))
   .filter(Boolean).map((note, i) => <div className="qa-note" key={i}><Icon icon="info-sign" size={12}/> {note.replaceAll("`", "")}</div>);
 
 // What a page shows until its data is there, and instead when it can't be

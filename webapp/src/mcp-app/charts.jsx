@@ -171,8 +171,7 @@ export function History({ series, points, data }) {
         onPointerMove={event => setHovered(near(event).i)} onPointerLeave={() => setHovered(null)} onBlur={() => setHovered(null)} onKeyDown={keys}
         onClick={event => { const d = near(event); if (event.shiftKey) ask(why(d)); else open(d); }}>
         <Axes width={width} height={HEIGHT} x={x} y={y} x_ticks={dated} x_name={i => text(points[i]?.date).slice(5, 10)} y_ticks={ticks((low - margin) * by, (high + margin) * by).map(v => v / by)} y_name={v => tick(v * by)}/>
-        {finite(series.target) && <g><line x1={PAD.l} x2={width - PAD.r} y1={y(series.target)} y2={y(series.target)} className="qa-target"/>
-          <text x={width - PAD.r} y={y(series.target) - 4} textAnchor="end">target {number(series.target, series.suffix, series.scale)}</text></g>}
+        {finite(series.target) && <line x1={PAD.l} x2={width - PAD.r} y1={y(series.target)} y2={y(series.target)} className="qa-target"/>}
         <path d={linePath(values.map(d => d.i), values.map(d => d.v), x, y)} className="qa-line-new"/>
         {tip && <line x1={x(tip.i)} x2={x(tip.i)} y1={PAD.t} y2={HEIGHT - PAD.b} className="qa-crosshair"/>}
         {/* a point for each commit while they can be told apart, always for the steps the wrong way */}
@@ -180,6 +179,7 @@ export function History({ series, points, data }) {
           const bad = steps.some(s => s.commit === d.p.commit);
           return <circle key={d.i} cx={x(d.i)} cy={y(d.v)} r={bad || d.i === hovered ? 5 : 3.5} className={bad ? "qa-worse-dot" : "qa-line-new-dot"}/>;
         })}
+        {finite(series.target) && <text x={width - PAD.r} y={y(series.target) - 4} textAnchor="end">target {number(series.target, series.suffix, series.scale)}</text>}
       </svg>}
     {/* on the side of the point with room, so that it doesn't hide it */}
     {tip && <div className="qa-tip" style={{ top: 30, ...(x(tip.i) > width / 2 ? { right: width - x(tip.i) + 14 } : { left: x(tip.i) + 14 }) }}>
