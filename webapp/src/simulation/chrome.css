@@ -17,7 +17,7 @@ html[data-sim-palette] body { background: var(--sim-desk); }
 /* pictures of people and projects made of their initials: tinted */
 html[data-sim-palette] :is(#qa-sider, .qa-comparison-header) img { filter: grayscale(1); }
 html[data-sim-palette] :is(.qa-comparison-header, .qa-sim) :is(.bp6-tag, .bp6-icon):is(.bp6-intent-success, .bp6-intent-warning, .bp6-intent-primary) { color: var(--sim-select); }
-html[data-sim-palette] :is(.qa-comparison-header, .qa-sim) .bp6-tag:is(.bp6-intent-success, .bp6-intent-warning, .bp6-intent-primary, .bp6-minimal) { color: var(--sim-text); background: var(--sim-caption-end); border-radius: 0; }
+html[data-sim-palette] :is(.qa-comparison-header, .qa-sim) .bp6-tag:is(.bp6-intent-success, .bp6-intent-warning, .bp6-intent-primary, .bp6-minimal) { color: var(--sim-text); background: var(--sim-caption-end); border-radius: var(--sim-round-mark); }
 .qa-sim .qiv.qaboard-image-viewer { --qiv-pressed: color-mix(in srgb, var(--sim-select) 16%, transparent); }
 
 /* the sidebar */
@@ -26,20 +26,20 @@ html[data-sim-palette] #qa-sider > :first-child { background: var(--sim-caption-
 html[data-sim-palette] #qa-sider > :nth-child(n + 4) { border-color: var(--sim-shade); box-shadow: inset 0 1px var(--sim-light); }
 html[data-sim-palette] #qa-sider :is(.qa-brand, .project-name, .project-path, .project-path a, .qa-header-actions .bp6-button) { color: var(--sim-text); }
 html[data-sim-palette] #qa-sider :is(.bp6-button .bp6-icon, .qa-sider-item .bp6-icon, .qa-nav-toggle .bp6-icon, .bp6-menu-item-icon) { color: inherit; opacity: 1; }
-html[data-sim-palette] #qa-sider .qa-dark { color: var(--sim-muted); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: 0; box-shadow: inset 1px 1px var(--sim-shade); }
-html[data-sim-palette] #qa-sider kbd { color: var(--sim-text); background: var(--sim-face); border-radius: 0; box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
+html[data-sim-palette] #qa-sider .qa-dark { color: var(--sim-muted); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
+html[data-sim-palette] #qa-sider kbd { color: var(--sim-text); background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
 html[data-sim-palette] #qa-sider [id^="qa-sider-"] { font-size: var(--sim-size); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--sim-text); }
-html[data-sim-palette] #qa-sider .qa-sider-item { min-height: 26px; padding-top: 3px; padding-bottom: 3px; color: var(--sim-text); border-radius: 0; }
+html[data-sim-palette] #qa-sider .qa-sider-item { min-height: 26px; padding-top: 3px; padding-bottom: 3px; color: var(--sim-text); border-radius: var(--sim-round); }
 html[data-sim-palette] #qa-sider :is(.qa-sider-item, .qa-nav-toggle, a):hover { color: var(--sim-text); background: var(--sim-caption-end); }
 html[data-sim-palette] #qa-sider .qa-sider-item:is(.bp6-active, [aria-current="page"]) { color: var(--sim-select-text); background: var(--sim-select); }
 html[data-sim-palette] #qa-sider .qa-sider-item:is(.bp6-active, [aria-current="page"]) > .bp6-icon { color: inherit; }
 html[data-sim-palette] #qa-sider .qa-sider-item:is(.bp6-active, [aria-current="page"])::before { content: none; }
-html[data-sim-palette] #qa-sider .qa-nav-toggle { color: var(--sim-text); border-radius: 0; }
+html[data-sim-palette] #qa-sider .qa-nav-toggle { color: var(--sim-text); border-radius: var(--sim-round); }
 html[data-sim-palette] #qa-sider :is(.user-display, .user-display *) { color: var(--sim-text); }
 
 /* the header of what the page shows */
 html[data-sim-palette] .qa-comparison-header.qa-comparison-header { font-family: var(--sim-font); color: var(--sim-text); background: var(--sim-face); border-bottom: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); }
-html[data-sim-palette] .qa-comparison-header :is(.bp6-button, .bp6-input, .qa-row-context > *, .commit-header-side) { border-radius: 0 !important; }
+html[data-sim-palette] .qa-comparison-header :is(.bp6-button, .bp6-input, .qa-row-context > *, .commit-header-side) { border-radius: var(--sim-round) !important; }
 
 /* at night, the app's own colors too: the terminal has one */
 html.bp6-dark[data-sim-palette] {
