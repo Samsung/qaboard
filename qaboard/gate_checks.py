@@ -32,8 +32,16 @@ def knows_lost_values(data: dict[str, Any]) -> bool:
   return data.get('reference_only') is not None or any('lost_metrics' in test for test in data.get('tests') or [])
 
 
-def upgrade_server(what: str) -> str:
-  return f"QA-Board's server doesn't say which batch each run comes from: upgrade it to check {what}"
+def upgrade_server(unsaid: str, what: str) -> str:
+  return f"QA-Board's server doesn't say {unsaid}: upgrade it to check {what}"
+
+
+def server_too_old(what: str) -> str:
+  return f"QA-Board's server is too old to say if {what}, upgrade it"
+
+
+# Servers from before `tests[].batch` (knows_batches)
+RUNS_BATCHES = 'which batch each run comes from'
 
 
 def smaller_is_better(metric: str, local_metrics: dict[str, Any], server_info: dict[str, Any] | None) -> bool | None:
@@ -214,26 +222,24 @@ def relative_change(new: float, ref: float) -> float | None:
   return (new - ref) / abs(ref)
 
 
+AGGREGATE_FUNCTIONS: dict[str, Callable[[list[float]], float]] = {
+  'median': statistics.median, 'mean': lambda values: sum(values) / len(values), 'sum': math.fsum, 'min': min, 'max': max,
+  'geomean': lambda values: math.exp(statistics.fmean(math.log(value) for value in values)),
+}
+
+
 def aggregate_of(values: list[float], how: str) -> float | None:
   """None when it can't be computed: the geometric mean of values that aren't all above 0"""
-  if how == 'geomean':
-    return math.exp(statistics.fmean(math.log(v) for v in values)) if min(values) > 0 else None
+  if how == 'geomean' and min(values) <= 0:
+    return None
   percentile = parse_percentile(how)
-  if percentile is not None:
-    # between the two closest values, like numpy.percentile's default
-    ordered = sorted(values)
-    position = (len(ordered) - 1) * percentile / 100
-    low, high = ordered[math.floor(position)], ordered[math.ceil(position)]
-    return low + (high - low) * (position - math.floor(position))
-  if how == 'mean':
-    return sum(values) / len(values)
-  if how == 'sum':
-    return math.fsum(values)
-  if how == 'min':
-    return min(values)
-  if how == 'max':
-    return max(values)
-  return statistics.median(values)
+  if percentile is None:
+    return AGGREGATE_FUNCTIONS[how](values)
+  # between the two closest values, like numpy.percentile's default
+  ordered = sorted(values)
+  position = (len(ordered) - 1) * percentile / 100
+  low, high = ordered[math.floor(position)], ordered[math.ceil(position)]
+  return low + (high - low) * (position - math.floor(position))
 
 
 def counts_failed_runs(data: dict[str, Any]) -> bool:
@@ -630,7 +636,7 @@ def check_rule(rule: Rule, data: dict[str, Any], tests: list[dict[str, Any]], lo
   if rule.only_some_runs:
     # Only the runs of some `qa batch`, or on some inputs: until they're there, the gate can't decide
     if rule.batch is not None and data['tests'] and not knows_batches(data['tests']):
-      return {**check, 'status': 'unknown', 'message': upgrade_server(f"rules for {batches_text(rule.batch)}")}
+      return {**check, 'status': 'unknown', 'message': upgrade_server(RUNS_BATCHES, f"rules for {batches_text(rule.batch)}")}
     check['tests_matched'] = len(tests)
     if moved := moved_tests(rule, tests, data):
       check['moved_tests'] = counted_list(moved)
@@ -660,7 +666,7 @@ def check_rule(rule: Rule, data: dict[str, Any], tests: list[dict[str, Any]], lo
   check = check_changes(rule, check, counted, tests, data, local_metrics, from_project)
   if maybe_lost:
     lost_text = runs_that(maybe_lost, 'may have lost its value', 'may have lost their value')
-    add_note(check, f"{lost_text}: {upgrade_server_short('it is gone')}")
+    add_note(check, f"{lost_text}: {server_too_old('it is gone')}")
   if rule.only_some_runs and (not_run := tests_not_run(rule, data)):
     check['missing_tests'] = len(not_run)
     add_note(check, f"{plural(len(not_run), 'test')} of the reference {runs_text(rule)} didn't run")
@@ -674,10 +680,6 @@ def lost_values(rule: Rule, lost: list[dict[str, Any]]) -> dict[str, Any]:
   """The runs that lost their value, what it was, and how many of them ended NaN or infinite"""
   diverged = len(diverged_tests(rule, lost))
   return {**counted_list(lost, ref=lambda t: (t.get('lost_metrics') or {}).get(rule.metric)), **({'diverged': diverged} if diverged else {})}
-
-
-def upgrade_server_short(what: str) -> str:
-  return f"QA-Board's server is too old to say if {what}, upgrade it"
 
 
 def check_values(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]], tests: list[dict[str, Any]],
@@ -786,14 +788,16 @@ def nothing_to_compare(rule: Rule, check: dict[str, Any], tests: list[dict[str, 
 
 @dataclass
 class Moved:
-  """How much a metric changed from the reference's value, in a run or over all of them"""
+  """How much a metric changed from the reference's value, in a run (`test`) or over all of them"""
   new: float
   ref: float
   # What the limit is about: how much worse, negative when it's better. When it's how much it moved, whichever way, always
   # positive. A fraction, infinite when the reference is 0, or in the metric's unit
   by: float
-  # ...as checks say it
+  # ...as checks say it, and as a fraction, signed: None when the reference is 0
   said: dict[str, Any]
+  change: float | None
+  test: dict[str, Any] | None = None
 
 
 def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]], tests: list[dict[str, Any]], data: dict[str, Any],
@@ -833,7 +837,8 @@ def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any
         raise
       no_limit = str(e).removeprefix('gate: ')
 
-  pairs = [t for t in counted if value_of(t, rule.metric) is not None and value_of(t, rule.metric, 'ref') is not None]
+  values = [(value_of(test, rule.metric), value_of(test, rule.metric, 'ref'), test) for test in counted]
+  pairs = [(new, ref, test) for new, ref, test in values if new is not None and ref is not None]
   if not pairs:
     # the values are gone wherever the reference has some: check_rule says it, and fails
     return check if check.get('lost_values') else nothing_to_compare(rule, check, tests, data)
@@ -842,73 +847,65 @@ def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any
   if either_way and not both_ways:
     check['direction_unknown'] = True
   check['tests_compared'] = len(pairs)
-  if others := compared_with_others(pairs):
+  if others := compared_with_others([test for _, _, test in pairs]):
     check['compared_with_others'] = others
 
-  def moved(new: float, ref: float) -> Moved:
+  def moved(new: float, ref: float, test: dict[str, Any] | None = None) -> Moved:
     # not the server's delta_relative: older ones divide by |ref| + 0.00001, and hide what happens to tiny metrics
     change, delta = relative_change(new, ref), new - ref
     size = delta if absolute else change if change is not None else math.copysign(math.inf, delta)
     if either_way:
-      return Moved(new, ref, abs(size), {'change': change, **({'delta': delta} if absolute else {})})
+      return Moved(new, ref, abs(size), {'change': change, **({'delta': delta} if absolute else {})}, change, test)
     worse = size if is_smaller_better else -size
-    return Moved(new, ref, worse, {'change': change, 'regression': worse})
+    return Moved(new, ref, worse, {'regression': worse}, change, test)
   # limits in the metric's unit, and on results that shouldn't move, can be tiny
-  tolerance = EPSILON * limit if absolute or either_way else EPSILON
-  def is_over(change: Moved) -> bool:
-    return change.by > limit + tolerance
-
+  highest = limit + EPSILON * (limit if absolute or either_way else 1)
+  def listed(some: list[Moved]) -> list[dict[str, Any]]:
+    return [{**named([each.test])[0], **each.said, 'new': each.new, 'ref': each.ref} for each in some if each.test]
   # each test, those that got the worst first
-  changes = [(moved(test['metrics'][rule.metric]['new'], test['metrics'][rule.metric]['ref']), test) for test in pairs]
-  changes.sort(key=lambda each: each[0].by, reverse=True)
-  def listed(some: list[tuple[Moved, dict[str, Any]]]) -> list[dict[str, Any]]:
-    return [{**named([test])[0], **{k: v for k, v in change.said.items() if either_way or k != 'change'}, 'new': change.new, 'ref': change.ref}
-            for change, test in some]
+  changes = sorted((moved(*pair) for pair in pairs), key=lambda each: each.by, reverse=True)
 
   if rule.kind not in PER_TEST_KINDS:
     aggregate = rule.aggregate or 'median'
-    check['new'] = new = aggregate_of([test['metrics'][rule.metric]['new'] for test in pairs], aggregate)
-    check['ref'] = ref = aggregate_of([test['metrics'][rule.metric]['ref'] for test in pairs], aggregate)
-    if new is None:
-      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, pairs, 'new')}
-    if ref is None:
-      # skipped, not failed: the commit that removes the zeros must be able to pass
-      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, pairs, 'ref')}
+    check['new'] = new = aggregate_of([new for new, _, _ in pairs], aggregate)
+    check['ref'] = ref = aggregate_of([ref for _, ref, _ in pairs], aggregate)
+    if new is None or ref is None:
+      # skipped when it's the reference's, not failed: the commit that removes the zeros must be able to pass
+      side, status = ('new', 'fail') if new is None else ('ref', 'skip')
+      return {**check, 'status': status, 'message': no_geomean(rule.metric, [test for _, _, test in pairs], side)}
     if aggregate in ('min', 'max'):
-      check['new_run'] = run_with_value(pairs, rule.metric, new)
+      check['new_run'] = run_with_value([test for _, _, test in pairs], rule.metric, new)
     total = moved(new, ref)
     # said in the table, and that's all: a commit could raise its tolerance, only the limit decides
-    check.update(total.said, within_tolerance=within_tolerance(new, ref, info))
-    if is_over(total):
+    check.update({'change': total.change, **total.said}, within_tolerance=within_tolerance(new, ref, info))
+    if total.by > highest:
       # which runs to open first
-      check['worst_tests'] = listed([each for each in changes if each[0].by > 0][:MAX_WORST])
-    return known_direction({**check, 'status': 'fail' if is_over(total) else 'pass'})
+      check['worst_tests'] = listed([each for each in changes if each.by > 0][:MAX_WORST])
+    return known_direction({**check, 'status': 'fail' if total.by > highest else 'pass'})
 
-  worst, worst_test = changes[0]
-  over = [(change, test) for change, test in changes if is_over(change)]
+  worst, over = changes[0], [each for each in changes if each.by > highest]
   check.update(
-    worst.said, new=worst.new, ref=worst.ref, within_tolerance=within_tolerance(worst.new, worst.ref, info),
+    {'change': worst.change, **worst.said}, new=worst.new, ref=worst.ref, within_tolerance=within_tolerance(worst.new, worst.ref, info),
     over_limit=len(over), over_limit_tests=listed(over[:MAX_LISTED]),
   )
   # when it passes and all the tests changed as much, e.g. not at all, none is the worst
-  if over or len(changes) == 1 or worst.by != changes[-1][0].by:
-    check['worst'] = run_named(worst_test)
-  over_changes = [change for change, _ in over]
-  if from_zero := [change for change in over_changes if math.isinf(change.by)]:
+  if worst.test and (over or len(changes) == 1 or worst.by != changes[-1].by):
+    check['worst'] = run_named(worst.test)
+  if from_zero := [each for each in over if math.isinf(each.by)]:
     # no percentage says how much they moved: what a person who accepts it must know (limit_needed, gate_accept.py)
-    check['from_zero'] = {'delta': max(abs(change.new - change.ref) for change in from_zero),
-                          'others': next((change.by for change in over_changes if not math.isinf(change.by)), None)}
+    check['from_zero'] = {'delta': max(abs(each.new - each.ref) for each in from_zero),
+                          'others': next((each.by for each in over if not math.isinf(each.by)), None)}
   if both_ways:
     # for the same reason: who accepts lower values doesn't accept higher ones
-    lower, higher = [c for c in over_changes if c.new < c.ref], [c for c in over_changes if c.new > c.ref]
-    check['over_limit_ways'] = {way: over_limit_way(some, absolute) for way, some in (('lower', lower), ('higher', higher)) if some}
+    ways = {'lower': [each for each in over if each.new < each.ref], 'higher': [each for each in over if each.new > each.ref]}
+    check['over_limit_ways'] = {way: over_limit_way(some, absolute) for way, some in ways.items() if some}
   return known_direction(with_allowed_tests(rule, check))
 
 
 def over_limit_way(over: list[Moved], absolute: bool) -> dict[str, Any]:
   """The tests over a limit both ways that moved one way: how many, how much the worst did, and those that moved from 0"""
-  finite = [change.by for change in over if not math.isinf(change.by)]
-  from_zero = [abs(change.new - change.ref) for change in over if math.isinf(change.by)]
+  finite = [each.by for each in over if not math.isinf(each.by)]
+  from_zero = [abs(each.new - each.ref) for each in over if math.isinf(each.by)]
   return {'count': len(over), **({'delta' if absolute else 'change': max(finite)} if finite else {}),
           **({'from_zero': max(from_zero)} if from_zero else {})}
 
@@ -928,7 +925,7 @@ def check_expected_batches(expected: list[str], tests: list[dict[str, Any]]) -> 
   """`expect_batches`: each must have at least one run, else the results aren't complete yet"""
   check: dict[str, Any] = {'kind': 'expect_batches', 'metric': None, 'limit': expected, 'message': ''}
   if tests and not knows_batches(tests):
-    return {**check, 'status': 'unknown', 'message': upgrade_server(f"that {batches_text(expected)} have runs")}
+    return {**check, 'status': 'unknown', 'message': upgrade_server(RUNS_BATCHES, f"that {batches_text(expected)} have runs")}
   batches = {t.get('batch') for t in tests}
   missing = [pattern for pattern in expected if not any(matches(batch, [pattern]) for batch in batches)]
   check.update(new=len(expected) - len(missing), missing=missing)
@@ -962,7 +959,7 @@ def check_missing_tests(limit: int, data: dict[str, Any]) -> dict[str, Any]:
   if only_reference_missing(data):
     return {**check, 'status': 'unknown', 'message': NO_REFERENCE}
   if tests is None:
-    return {**check, 'status': 'unknown', 'message': "QA-Board's server doesn't say which tests of the reference didn't run: upgrade it to check max_missing_tests"}
+    return {**check, 'status': 'unknown', 'message': upgrade_server("which tests of the reference didn't run", 'max_missing_tests')}
   if data.get('status') != 'complete':
     return {**check, 'status': 'unknown', 'message': "some runs may still be to come: we don't know yet which tests of the reference didn't run"}
   return {**check, 'new': len(tests), 'status': 'pass' if len(tests) <= limit else 'fail'}
@@ -983,7 +980,7 @@ def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, A
   check: dict[str, Any] = {'kind': 'max_missed_runs', 'metric': None, 'limit': limit, 'new': missed,
                            'ref': ((data.get('reference') or {}).get('runs') or {}).get('missed'), 'message': ''}
   if missed is None:
-    return {**check, 'status': 'unknown', 'message': "QA-Board's server doesn't say which runs miss their targets: upgrade it to check max_missed_runs"}
+    return {**check, 'status': 'unknown', 'message': upgrade_server('which runs miss their targets', 'max_missed_runs')}
   valid = [t for t in data['tests'] if not t.get('is_failed')]
   not_returned = lambda t: [metric for metric in t.get('targets_not_returned') or [] if not is_new_test(t, metric)]
   if gone := [t for t in valid if not_returned(t)]:
@@ -1003,8 +1000,9 @@ def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, A
   missed_tests = []
   for test in valid:
     own, theirs = test.get('missed') or [], missed_by_reference_only(test) if from_project else []
-    if own or theirs:
-      reasons = [*([describe(own, definitions)] if own else []), *([f"by the reference's targets: {describe(theirs, definitions)}"] if theirs else [])]
+    reasons = [describe(own, definitions)] if own else []
+    reasons += [f"by the reference's targets: {describe(theirs, definitions)}"] if theirs else []
+    if reasons:
       missed_tests.append({**named([test])[0], 'missed': own, 'reason': ', '.join(reasons), **({'missed_by_reference': theirs} if theirs else {})})
   return {**check, 'status': 'fail', 'missed_tests': missed_tests[:MAX_LISTED]}
 
@@ -1015,15 +1013,18 @@ def check_bit_accuracy(data: dict[str, Any], required: bool | str, source: str |
   noted: with `strict`, those that the reference's run has and ours doesn't do. New files never do: `qa check-bit-accuracy --strict`,
   that people run on their own changes, is stricter.
   """
-  strict, counts, tests = required == 'strict', data.get('bit_accuracy') or {}, data['tests']
+  strict, tests = required == 'strict', data['tests']
+  counts = {key: count for key, count in (data.get('bit_accuracy') or {}).items() if key != 'checked_files'}
   if new_tests := [t for t in tests if 'new_test' in t]:
     # the server compared their files with another test's
     tests = with_names([t for t in tests if 'new_test' not in t])
-    of_new_tests = {'checked': lambda t: t.get('bit_accurate') is not None, 'mismatched': lambda t: t.get('bit_accurate') is False, 'unavailable': lambda t: t.get('bit_accurate') is None,
-                    'missing_files': lambda t: t.get('bit_accuracy_missing'), 'added_files': lambda t: t.get('bit_accuracy_added')}
-    counts = {key: value - sum(1 for t in new_tests if of_new_tests[key](t)) if key in of_new_tests else value for key, value in counts.items()}
-  check: dict[str, Any] = {'kind': 'require_bit_accuracy', 'metric': None, 'limit': None, **{k: v for k, v in counts.items() if k != 'checked_files'}, 'message': '',
-                           **({'strict': True} if strict else {}), **({'source': source} if source else {})}
+    for test in new_tests:
+      same = test.get('bit_accurate')
+      counted = {'checked': same is not None, 'mismatched': same is False, 'unavailable': same is None,
+                 'missing_files': bool(test.get('bit_accuracy_missing')), 'added_files': bool(test.get('bit_accuracy_added'))}
+      counts = {key: count - counted[key] for key, count in counts.items()}
+  check: dict[str, Any] = with_source({'kind': 'require_bit_accuracy', 'metric': None, 'limit': None, **counts, 'message': '',
+                                       **({'strict': True} if strict else {})}, source)
   if only_reference_missing(data):
     return {**check, 'status': 'unknown', 'message': NO_REFERENCE}
   missing = [t for t in tests if t.get('bit_accuracy_missing')]
@@ -1031,19 +1032,21 @@ def check_bit_accuracy(data: dict[str, Any], required: bool | str, source: str |
   differ = [t for t in tests if t.get('bit_accurate') is False or (strict and t.get('bit_accuracy_missing'))]
   if differ:
     def files(test: dict[str, Any]) -> list[str]:
-      changed, gone = test.get('bit_accuracy_mismatch') or [], [f"{name} (missing)" for name in test.get('bit_accuracy_missing') or []]
+      changed = test.get('bit_accuracy_mismatch') or []
+      gone = [f"{name} (missing)" for name in test.get('bit_accuracy_missing') or []]
       return [*changed, *gone] if strict or not changed else changed
     check.update(status='fail', differing=len(differ), differing_tests=named(differ, files=files))
   elif counts.get('mismatched'):
     # a server that doesn't say which
     check['status'] = 'fail'
   elif counts.get('unavailable') or not counts:
-    check.update(status='unknown', message="some runs have no manifest.outputs.json to compare, or it has no hashes for some files (e.g. the run was killed)")
+    check.update(status='unknown', message="some runs have no manifest.outputs.json to compare, or it has no hashes for some files "
+                                           "(e.g. the run was killed)")
   elif not counts.get('checked'):
     # e.g. every input was renamed: nothing differs, as nothing was compared
     check.update(status='unknown', message="no test in common with the reference")
   elif strict and 'missing_files' not in counts:
-    check.update(status='unknown', message=upgrade_server_short("some files are missing"))
+    check.update(status='unknown', message=server_too_old("some files are missing"))
   else:
     check['status'] = 'pass'
 

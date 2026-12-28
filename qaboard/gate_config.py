@@ -271,15 +271,8 @@ def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
   if unknown:
     raise GateConfigError(f"the project's gate settings have keys this version of qa doesn't know ({', '.join(sorted(unknown))}): upgrade qaboard")
   try:
-    project = parse_config({'gate': {
-      'rules': project_gate.get('rules') or [],
-      'max_failed_runs': project_gate.get('max_failed_runs'),
-      'max_missed_runs': project_gate.get('max_missed_runs'),
-      'max_missing_tests': project_gate.get('max_missing_tests'),
-      'require_bit_accuracy': project_gate.get('require_bit_accuracy') or False,
-      'expect_batches': project_gate.get('expect_batches'),
-      'accept': project_gate.get('accept'),
-    }})
+    settings = {key: value for key, value in project_gate.items() if key != 'on_looser_rules' and value is not None}
+    project = parse_config({'gate': {'max_failed_runs': None, **settings}})
   except GateConfigError as e:
     # the server accepted them with its own version of parse_config
     raise GateConfigError(f"the project's gate settings, set in the web app: {e}. The server accepts them, this version of qa doesn't: upgrade qaboard")
