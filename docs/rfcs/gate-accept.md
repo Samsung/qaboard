@@ -77,4 +77,4 @@ could be about a later, stricter command.
 - A merge queue's group reads only the comments of the pull request that its branch names.
 
 ## Later
-GitLab (notes, members' access level, retry the job). An **Accept** button in the web app, with the ledger.
+GitLab: what its API says of comments, their authors and their edits is in `docs/todo/cli-sdk.md` and `realworld/gitlab/FACTS.md`. An **Accept** button in the web app, with the ledger.

@@ -121,9 +121,9 @@ You need a few commits of your reference branch with [results from the CI](/docs
 
    <RepoFile path="website/snippets/ci/gitlab-ci-gate.yml" title=".gitlab-ci.yml" highlight="19-28" untested />
 
-   To post the commit status and the comment, add a project access token with the `api` scope (role Developer or
-   more) as a masked CI/CD variable named `GITLAB_ACCESS_TOKEN` (see
-   [the gate on pull requests](/docs/quality-gate-pull-requests)).
+   To post the commit status and the comment, add a project access token with the `api` scope and the Developer role as a CI/CD
+   variable named `GITLAB_ACCESS_TOKEN`, masked and not protected (see
+   [which token on GitLab](/docs/quality-gate-pull-requests#gitlab-tokens)).
 
    </TabItem>
    <TabItem value="jenkins" label="Jenkins">

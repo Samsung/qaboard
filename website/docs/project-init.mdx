@@ -194,6 +194,8 @@ hosted, even before the first push event.
    - **Trigger:** push events and tag push events
 2. Click **Test > Push events**: GitLab shows that the hook answered `200 OK`.
 
+A self-hosted GitLab refuses the URL of a server on a private address (*Invalid url given*) until its administrators allow it: **Admin → Settings → Network → Outbound requests**.
+
 ### Gitea, Forgejo and Bitbucket {/* #gitea-forgejo-and-bitbucket */}
 Like GitHub, with the payload URL `https://<your-qaboard>/webhook/gitea` (or `/webhook/forgejo`) and the push event.
 For Bitbucket Cloud, use `https://<your-qaboard>/webhook/bitbucket` with the **Repository push** trigger.

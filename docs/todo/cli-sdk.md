@@ -16,8 +16,18 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Quality gate
-- **GitLab's `/qa accept`**: read the merge request's notes and the members' access level, and retry the job. GitHub has it
-  (`docs/rfcs/gate-accept.md`). [M, behaviour]
+- **GitLab's `/qa accept`**. GitHub has it (`docs/rfcs/gate-accept.md`). What a real GitLab says, checked by `realworld/gitlab/run.sh accept`:
+  - Read the notes with GraphQL (`mergeRequest.notes`), not REST: `lastEditedBy` is null until someone edits the text, `author.bot`, and
+    `maxAccessLevelOfAuthor` (inherited roles included) say all that the rules need, in one request. In REST a reaction changes `updated_at` like
+    an edit does, nothing says who edited, and a Maintainer can edit anyone's comment. `lastEditedAt` is `updatedAt` when nobody edited.
+  - The token: a Reporter's with `read_api` reads all that. `CI_JOB_TOKEN` doesn't: GraphQL refuses it, and REST refuses it the members.
+  - `/qa accept` stays in the comment: GitLab only takes the quick actions it knows.
+  - The merged merge request: `GET /projects/:id/repository/commits/:sha/merge_requests` gives it for the merge commit, the squashed one and the branch's.
+  - The status posted when the job runs again replaces the failed one, and the pipeline passes.
+  Who counts, and what runs the gate again: see **To decide**. [M, behaviour]
+- **`qa` in a job of a GitLab with a private CA**: its calls to GitLab fail on the certificate, though the runner gives the CA in
+  `CI_SERVER_TLS_CA_FILE`. `website/docs/ci-integration.mdx` has the workaround. `qa` could try again with that file, only for the job's GitLab, when
+  the CAs it knows don't do. [S, behaviour]
 - The first commit with a `gate:` section lists all its rules under "This commit changes the gate's rules": one line would do. [S, behaviour]
 - Two limits of one kind on a metric, like 1% with `allowed_tests: 5%` and a strict 10%, have the same name in `/qa accept`: neither can be
   accepted. One line could accept all the rules of its name that it covers (`qaboard/gate_accept.py`). [S, behaviour]
@@ -118,6 +128,15 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
 
 ### Quality gate
+- **`/qa accept` on GitLab: who counts, and what runs the gate again** (**To fix** has the rest). GitHub's rule is "can write to the repository". On
+  GitLab that's a Developer, who can push branches and usually not merge into `main`: Developer, or whoever may merge into the target branch? And no pipeline
+  starts when someone comments. Either people run the gate's job again (a Developer can, on a branch), or a webhook of the project's *comment*
+  events asks QA-Board's server to do it, with a token that has the `api` scope and the Developer role.
+  A thread instead of a comment is another way: GitLab CE can refuse to merge until threads are resolved, and says who resolved them, but the merge
+  request's author can, and without a bound or a reason. Approvals don't fit: in CE they are optional, authors can approve their own, and they stay after a push. [M, behaviour]
+- **`--post-status gitlab` and `allow_failure`**: a failed status fails the pipeline, also when the gate's job may fail, and GitLab ignores `allow_failure` in a
+  status. The docs say to leave the status out while the gate only reports. Or an option that posts `success` with the verdict in its description? Or no status
+  in the docs' GitLab example, as the job already blocks and the comment has the link? [S, behaviour]
 - A limit on the median hides a minority of runs that collapse, 2 of 5 at -80%, and so does accepting it. Say it in a note? [S, behaviour]
 - A configuration that's renamed is compared with the closest name, even when that run already has its own same test. Match by elimination, with the
   reference runs that no other run is? When one configuration is renamed, the gate then compares the right ones. When all are at once, names
@@ -162,14 +181,13 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   that runs the job again (it must be on the default branch), a fork's read-only token, comments from GitHub's mobile app and `gh` (without
   `performed_via_github_app`?), what `commits/{sha}/pulls` answers after each kind of merge and in a merge queue, `updated_at` when a comment is hidden
   or gets a reaction, GitHub Enterprise.
-- GitLab: the statuses of `--post-status gitlab` count in the pipeline. Try on a real GitLab that `--allow-undecidable` keeps it green, and that
-  **Pipelines must succeed** blocks on a gate that fails.
+- GitLab's statuses, comments and **Pipelines must succeed** are checked on a real GitLab CE 19.7 (`realworld/gitlab`, by hand). Not there: merged
+  results pipelines and merge trains (Premium), where the status goes on the pipeline's temporary commit (`gitlab_pipeline` in `qaboard/git_hosts.py`,
+  written from GitLab's documentation), gitlab.com, and older versions.
 
 ### CI
 - The branch, tag and commit of Azure Pipelines, Buildkite, Bitbucket Pipelines, Travis CI, Jenkins multibranch and GitLab's
   merged results come from their documentation (`qaboard/ci_commit.py`), never from a real job.
-- `lastest_successful_ci_commit` (git_hosts.py) asks GitLab for the reference commit's statuses with `ref=` *our* branch: GitLab
-  may answer none, which counts as "the CI passed", and `qa check-bit-accuracy` wouldn't wait for it.
 
 ### Runs created from code
 - Verified end to end only without a shared storage (CI's `docker` job, `.github/scripts/uploads_e2e.py`); with a
