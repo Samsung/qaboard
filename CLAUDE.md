@@ -57,7 +57,8 @@ From change to pull request (what each job runs, `gh api`, reading `ci-ok`, merg
   feature's bullet rather than append, in the note being written: the newest `website/release-notes/YYYY-MM.md` with
   `draft: true`, often months ahead of the calendar. Skip refactors, CI-only and typo changes. Skill `release-notes`.
 - **Docs in the same PR**: a change to how people use the web app updates its `website/docs/user-guide/` page; a change
-  to qaboard.yaml keys, `qa` options or the `Run` object also updates `skills/` (CI checks their docs links).
+  to qaboard.yaml keys, `qa` options or the `Run` object also updates `skills/` (CI checks their docs links). Before you
+  finish, `uv run scripts/docs_for_change.py` lists the pages, skills and examples your change may have made wrong: open them.
 - **Audit log**: an endpoint or job that runs code, deletes or changes something records an `audit(...)` event,
   registered in `backend/backend/audit_actions.py` (or listed in `NOT_AUDITED` with why). Skill `new-endpoint`.
 - **The repo and website are public**: no internal hostnames, paths, emails, people, commit shas or ticket ids in
