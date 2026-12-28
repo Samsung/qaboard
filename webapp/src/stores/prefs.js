@@ -64,6 +64,8 @@ export const usePrefsStore = create()(persist(
     // project => { [visualization, or '*' for all of them]: 'overlay' | 'side-by-side' }: how people want to see their Plotly
     // plots compared. Others: what qaboard.yaml says, else what suits the plot (viewers/plotly/)
     plotViews: {},
+    // project => [names]: the order people gave the visualizations of the runs' cards. Others: the default (viewers/viewOrder.js)
+    visualizationsOrder: {},
     // { prose, code: boolean }: whether the text viewers wrap long lines, per kind of file. Those people didn't choose: prose
     // wraps, code doesn't (viewers/text.jsx)
     textWrap: {},
@@ -174,6 +176,11 @@ export const usePrefsStore = create()(persist(
       const { [plot]: _previous, ...others } = plot === '*' ? {} : state.plotViews?.[project ?? ''] ?? {};
       return { plotViews: { ...state.plotViews, [project ?? '']: view ? { ...others, [plot]: view } : others } };
     }),
+    // order: undefined to go back to the default
+    setVisualizationsOrder: (project, order) => set(state => {
+      const { [project ?? '']: _previous, ...others } = state.visualizationsOrder ?? {};
+      return { visualizationsOrder: order ? { ...others, [project ?? '']: order } : others };
+    }),
     setAudioWaveformDb: on => set({ audioWaveformDb: !!on }),
     setTextWrap: (kind, on) => set(state => ({ textWrap: { ...state.textWrap, [kind]: !!on } })),
     setCardsFullWidth: (project, on) => set(state => {
@@ -243,6 +250,8 @@ export const usePrefsStore = create()(persist(
 ));
 
 export const useCardsFullWidth = project => usePrefsStore(state => !!state.cardsFullWidth?.[project ?? '']);
+// undefined: the default order
+export const useVisualizationsOrder = project => usePrefsStore(state => state.visualizationsOrder?.[project ?? '']);
 export const useTuningForm = project => usePrefsStore(state => state.tuning[project] ?? empty);
 // whatever was saved, "comfortable" or "compact"
 export const useCommitListDensity = () => usePrefsStore(state => state.commitListDensity === 'compact' ? 'compact' : 'comfortable');

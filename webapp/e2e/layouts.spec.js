@@ -349,3 +349,35 @@ test('on phones, tiles are two by two and rows take two lines: nothing overflows
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   }
 });
+
+test("people order the visualizations in the View options: the cards follow, also after a reload", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('controls-panel-expanded', 'true'));
+  await mock(page, {
+    config: { outputs: { visualizations: ['Photo', 'Contours', 'Mask'].map(name => ({ name, path: `${name}.png` })) } },
+    files: id => Object.fromEntries(['Photo', 'Contours', 'Mask'].map(name => [`${name}.png`, { md5: `${name}${id}`, st_size: 9 }])),
+  });
+  await page.goto(`${url}&layout=cards`);
+  const list = page.getByRole('list', { name: 'Visualizations, in the order of the cards' });
+  const row = name => list.getByRole('listitem').filter({ hasText: name });
+  // the viewers of a run's card, from top to bottom: their id starts with their place in qaboard.yaml
+  const views = page.locator('[data-output-id="2"] .output-card-views > div[id]');
+  const shown = () => views.evaluateAll(viewers => viewers.map(({ id }) => ['Photo', 'Contours', 'Mask'][parseInt(id)]));
+  await expect.poll(shown).toEqual(['Photo', 'Contours', 'Mask']);
+  await row('Mask').getByRole('button', { name: 'Move Mask' }).dragTo(row('Photo'));
+  await expect(list.getByRole('listitem')).toHaveText(['Mask', 'Photo', 'Contours']);
+  await expect.poll(shown).toEqual(['Mask', 'Photo', 'Contours']);
+  // with the keyboard, the handle keeps the focus: press again to go on
+  const handle = list.getByRole('button', { name: 'Move Mask' });
+  await handle.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(list.getByRole('listitem')).toHaveText(['Photo', 'Mask', 'Contours']);
+  await page.reload();
+  await expect.poll(shown).toEqual(['Photo', 'Mask', 'Contours']);
+  await page.getByRole('button', { name: 'Default order' }).click();
+  await expect.poll(shown).toEqual(['Photo', 'Contours', 'Mask']);
+});

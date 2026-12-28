@@ -67,7 +67,7 @@ export const Tile = memo(function Tile({ list, output, output_ref, attention, in
     <RunCover
       className={styles.cover}
       {...{ output, output_ref, side, ratio, hovered, peeked }}
-      config={list.config} facts={list.cover_facts} controls={list.controls} labels={list.labels} onRegisterOutputOptions={list.onRegisterOutputOptions}
+      config={list.config} facts={list.cover_facts} controls={list.controls} views_order={list.views_order} labels={list.labels} onRegisterOutputOptions={list.onRegisterOutputOptions}
       fallback={no_cover}
     />
     <div className={styles.caption}>
