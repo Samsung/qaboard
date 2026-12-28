@@ -4,6 +4,7 @@ It might by a CI job, or tuning experiments.
 """
 import datetime
 import hashlib
+import itertools
 import logging
 from backend import clock
 from backend import hybrid_cache
@@ -19,6 +20,7 @@ from sqlalchemy.exc import DataError
 
 from qaboard.conventions import batch_folder_name
 from qaboard.api import dir_to_url
+from qaboard.metrics import AGGREGATIONS
 
 from backend.models import Base, Output
 from backend.models.Output import outputs_of_batches
@@ -381,7 +383,7 @@ def _aggregate(session, batch_ids, metrics):
   # We only aggregate numbers (not strings, booleans...), from valid outputs (not failed, pending or deleted),
   # well within floats: one value whose sum overflows would fail the query, and every batch would lose its metrics.
   # Below 1e300, sums overflow only past 1e8 values, and medians stay finite. jsonb can't hold Infinity or NaN.
-  # Aggregates ignore NULLs. Like backend/metrics_aggregation.py.
+  # Aggregates ignore NULLs.
   def as_float(value):
     # jsonb numbers cast to numeric directly: through text, it costs a third of the query's time
     number = cast(value, Numeric)
@@ -395,13 +397,16 @@ def _aggregate(session, batch_ids, metrics):
   columns = [values.c.batch_id]
   for index in range(len(metrics)):
     value = values.c[f'value_{index}']
-    columns.append(func.percentile_cont(0.5).within_group(value))
-    # not avg(): over floats it also sums the squares, which overflow from 1e154. Over the same rows, sum()
-    # adds them in the same order as avg(): the same float.
-    columns.append(func.sum(value) / cast(func.count(value), Float))
-    columns.append(func.sum(value))
-    # the geometric mean, null if a value isn't above 0. ln() is only given those above
-    columns.append(case((func.min(value) > 0, func.exp(func.avg(func.ln(case((value > 0, value))))))))
+    aggregations = {
+      'median': func.percentile_cont(0.5).within_group(value),
+      # not avg(): over floats it also sums the squares, which overflow from 1e154. Over the same rows, sum()
+      # adds them in the same order as avg(): the same float.
+      'average': func.sum(value) / cast(func.count(value), Float),
+      'sum': func.sum(value),
+      # the geometric mean, null if a value isn't above 0. ln() is only given those above
+      'geomean': case((func.min(value) > 0, func.exp(func.avg(func.ln(case((value > 0, value))))))),
+    }
+    columns += [aggregations[name] for name in AGGREGATIONS]
   try:
     # if anything still fails: we'd rather show batches without metrics than an error
     with session.begin_nested():
@@ -413,14 +418,7 @@ def _aggregate(session, batch_ids, metrics):
   aggregates = {}
   for batch_id, *numbers in rows:
     aggregated = aggregates[batch_id] = {}
-    for index, metric in enumerate(metrics):
-      median, average, total, geomean = numbers[4 * index:4 * index + 4]
-      if median is not None:
-        aggregated[f'{metric}_median'] = median
-      if average is not None:
-        aggregated[f'{metric}_average'] = average
-      if total is not None:
-        aggregated[f'{metric}_sum'] = total
-      if geomean is not None:
-        aggregated[f'{metric}_geomean'] = geomean
+    for (metric, name), number in zip(itertools.product(metrics, AGGREGATIONS), numbers):
+      if number is not None:
+        aggregated[f'{metric}_{name}'] = number
   return aggregates
