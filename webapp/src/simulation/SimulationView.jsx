@@ -150,7 +150,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const metric_keys = card_metric_keys(metrics?.main_metrics, metrics?.available_metrics ?? {}, shown.metrics ?? {});
 
   return <>
-    <PixelIcons palette={palette}/>
+    <PixelIcons/>
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
     <div className="qa-sim" data-full-screen={full_screen || undefined} style={{ '--qa-sim-height': `calc(100vh - ${around}px)` }} data-testid="simulation">
       <div className="qa-sim-bar">

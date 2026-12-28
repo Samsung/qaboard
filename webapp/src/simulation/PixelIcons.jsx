@@ -1,14 +1,9 @@
-// The sidebar's icons while the simulation is open, by day: objects of old computers, in pixels and in the palette's colors.
+// The sidebar's icons while the simulation is open, by day: objects of old computers, in pixels, black and grey.
 // They take the place of the Blueprint icons of the same name (hidden). One character per pixel: `ink`.
-import { memo } from "react";
-
 const size = 24;
 
 // d: outlines, s: dark, m: shade, c: the object, o: light, w: white, g: grey
-export const ink = {
-  blue: { d: '#0a5fc4', s: '#3881d3', m: '#6da9e4', c: '#c0e8ff', o: '#e6f6ff', w: '#ffffff', g: '#cfcfcc' },
-  pink: { d: '#c2186f', s: '#d1498e', m: '#e483b4', c: '#ffdbec', o: '#fff1f7', w: '#ffffff', g: '#cfcfcc' },
-};
+export const ink = { d: '#1a1a1a', s: '#5a5a58', m: '#a2a29f', c: '#dcdcd9', o: '#efefed', w: '#ffffff', g: '#c6c6c3' };
 
 export const pixel_icons = {
   // back: a key of a keyboard
@@ -38,31 +33,31 @@ export const pixel_icons = {
     '........................',
     '........................',
   ],
-  // metrics: a calculator
+  // metrics: a meter with a needle
   'timeline-bar-chart': [
     '........................',
-    '.....dddddddddddddd.....',
-    '....dwwwwwwwwwwwwwwd....',
-    '....dwddddddddddddmd....',
-    '....dwdooooooodoodmd....',
-    '....dwdooooododoodmd....',
-    '....dwdooodododoodmd....',
-    '....dwdododododoodmd....',
-    '....dwddddddddddddmd....',
-    '....dwccccccccccccmd....',
-    '....dwccccccccccccmd....',
-    '....dwwwwcwwwcdddcmd....',
-    '....dwmmmcmmmcdddcmd....',
-    '....dwccccccccccccmd....',
-    '....dwwwwcwwwcdddcmd....',
-    '....dwmmmcmmmcdddcmd....',
-    '....dwccccccccccccmd....',
-    '....dwwwwcwwwcdddcmd....',
-    '....dwmmmcmmmcdddcmd....',
-    '....dwccccccccccccmd....',
-    '....dwccccccccccccmd....',
-    '....dwmmmmmmmmmmmmmd....',
-    '.....dddddddddddddd.....',
+    '........................',
+    '........................',
+    '..dddddddddddddddddddd..',
+    '.dwwwwwwwwwwwwwwwwwwwwd.',
+    '.dwddddddddddddddddddmd.',
+    '.dwdwwwwwwwwwwwwwwwwdmd.',
+    '.dwdwwwwwwdwwdwwwwwwdmd.',
+    '.dwdwwwwdwwwwwwdwwwwdmd.',
+    '.dwdwwdwwwwwwwdwsdwwdmd.',
+    '.dwdwwwwwwwwwwdwwwwwdmd.',
+    '.dwdwdwwwwwwwdwwwwdwdmd.',
+    '.dwdwwwwwwwwwdwwwwwwdmd.',
+    '.dwdwwwwwwwwdwwwwwwwdmd.',
+    '.dwdwwwwwwddddwwwwwwdmd.',
+    '.dwddddddddddddddddddmd.',
+    '.dwccccccccccccccccccmd.',
+    '.dwccccccccccccdddcccmd.',
+    '.dwcccddddcccccdwdcccmd.',
+    '.dwmmmmmmmmmmmmdddmmmmd.',
+    '..dddddddddddddddddddd..',
+    '...ddd............ddd...',
+    '........................',
     '........................',
   ],
   // visualizations: an instant photo
@@ -146,29 +141,29 @@ export const pixel_icons = {
     '.....dddddddddddddd.....',
     '........................',
   ],
-  // artifacts and configs: a mixer
+  // artifacts and configs: an open box
   'settings': [
     '........................',
     '........................',
+    '........................',
+    'dddddddd........dddddddd',
+    'dccccccd........dccccccd',
+    'dcccccccd......dcccccccd',
+    '.dcccccc.d....d.ccccccd.',
+    '..dccccc..d..d..cccccd..',
     '...dddddddddddddddddd...',
-    '..dwwwwwwwwwwwwwwwwwwd..',
-    '..dwccccccccccccccccmd..',
-    '..dwccddccddddccddccmd..',
-    '..dwccddccdwwdccddccmd..',
-    '..dwccddccdwwdccddccmd..',
-    '..dwccddccddddccddccmd..',
-    '..dwccddcccddcccddccmd..',
-    '..dwccddcccddcccddccmd..',
-    '..dwcddddccddcccddccmd..',
-    '..dwcdwwdccddcccddccmd..',
-    '..dwcdwwdccddcccddccmd..',
-    '..dwcddddccddccddddcmd..',
-    '..dwccddcccddccdwwdcmd..',
-    '..dwccddcccddccdwwdcmd..',
-    '..dwccddcccddccddddcmd..',
-    '..dwccddcccddcccddccmd..',
-    '..dwccccccccccccccccmd..',
-    '..dwmmmmmmmmmmmmmmmmmd..',
+    '...dwcccccmmmmcccccmd...',
+    '...dwcccccmmmmcccccmd...',
+    '...dwcccccmmmmcccccmd...',
+    '...dwcccccmmmmcccccmd...',
+    '...dwcccccmmmmcccccmd...',
+    '...dwcccccmmmmcccccmd...',
+    '...dwcccccddddcccccmd...',
+    '...dwccccccccccccccmd...',
+    '...dwddddccccccccccmd...',
+    '...dwddddccccccccccmd...',
+    '...dwccccccccccccccmd...',
+    '...dwmmmmmmmmmmmmmmmd...',
     '...dddddddddddddddddd...',
     '........................',
     '........................',
@@ -372,11 +367,9 @@ export const icon_svg = (rows, colors) => {
 };
 
 const icon_of = name => `html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-sider-item > .bp6-menu-item-icon > .bp6-icon-${name}`;
-const css = palette => Object.entries(pixel_icons).map(([name, rows]) =>
+const css = Object.entries(pixel_icons).map(([name, rows]) =>
   // 24px in the room of Blueprint's 16px
-  `${icon_of(name)} { width: ${size}px; height: ${size}px; margin: -4px; background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, ink[palette]))}"); }
+  `${icon_of(name)} { width: ${size}px; height: ${size}px; margin: -4px; background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, ink))}"); }
 ${icon_of(name)} > svg { visibility: hidden; }`).join('\n');
 
-export const PixelIcons = memo(function PixelIcons({ palette }) {
-  return <style>{css(palette)}</style>;
-});
+export const PixelIcons = () => <style>{css}</style>;
