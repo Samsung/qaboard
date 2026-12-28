@@ -144,6 +144,9 @@ class TestFacts(unittest.TestCase):
     change = lambda **mismatch: common_change([settings_change({**new, 'reference_mismatch': mismatch})])  # noqa: E731
     self.assertEqual(change(extra_parameters={'prompt': 'v2'}), 'prompt v3 instead of v2')
     self.assertEqual(change(configurations=['fp32', 'size-320'], platform=None), 'int8 instead of fp32')
+    # those in configurations, by name: not as JSON
+    isp = lambda gain: {'isp': {'nr': {'gain': gain}, 'awb': 'auto'}}  # noqa: E731
+    self.assertEqual(common_change([settings_change({**new, 'configurations': ['base', isp(4)], 'reference_mismatch': {'configurations': ['base', isp(3)]}})]), 'isp.nr.gain 4 instead of 3')
     # links on the cards aren't settings
     self.assertIsNone(change(extra_parameters={'prompt': 'v3', 'badges': []}))
     # other values for each run: only what they are
@@ -154,10 +157,10 @@ class TestFacts(unittest.TestCase):
     runs = [{'test_input_database': '/', 'test_input_path': 'a.png', 'configurations': [c, {'badges': [{'href': 'https://x.example'}]}], 'extra_parameters': {'p': 1}} for c in ('day', 'night')]
     index = evidence.tests_by_name(runs)
     self.assertEqual(run_name(runs[0], index), 'a.png (day)')
-    self.assertEqual(evidence.test_name(runs[0], index), 'a.png (day, {"p": 1})')
-    # the same configurations: their parameters tell them apart
+    self.assertEqual(evidence.test_name(runs[0], index), 'a.png (day, p=1)')
+    # the same configurations: their parameters tell them apart, and nothing else is said
     runs[1] = {**runs[0], 'extra_parameters': {'p': 2}}
-    self.assertEqual(run_name(runs[0], evidence.tests_by_name(runs)), 'a.png (day, {"p": 1})')
+    self.assertEqual(run_name(runs[0], evidence.tests_by_name(runs)), 'a.png (p=1)')
 
   def test_changes_read_like_people_think_of_them(self):
     self.assertEqual(change_text(33, 30, {'suffix': ' dB'}), '+3 dB')

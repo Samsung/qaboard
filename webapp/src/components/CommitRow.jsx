@@ -50,6 +50,11 @@ const CommitDetails = styled.div`
 
 const Message = styled.span`
   font-weight: 600;
+  /* a milestone's star */
+  .${Classes.ICON} {
+    margin-right: 4px;
+    vertical-align: -2px;
+  }
 `;
 
 // The commit's message opens its page: it reads as text, a link when pointed at
@@ -531,8 +536,7 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
       <CommitDetails>
         <CommitContent style={{ maxWidth: "600px" }}>
           {tag}
-          {commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}
-          <Message className={maybe_skeletton}>{has_data
+          <Message className={maybe_skeletton}>{commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}{has_data
             ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)}>{message_title || short_id}</MessageLink>
             : 'xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx'}</Message>
           {has_data && !!message_body && <MessageBody className={Classes.TEXT_MUTED} title={message_body}>{message_body}</MessageBody>}

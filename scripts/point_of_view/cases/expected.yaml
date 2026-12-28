@@ -151,3 +151,9 @@ seeded-flaky-upload:
   names: ['flaky']
   false: ['nothing got worse']
   tone: [look, mixed]
+settings-in-objects:
+  why: The denoiser's gain changed in the configurations, and one run gets worse. Settings are said by name.
+  names: ['isp\.nr\.gain 4 instead of 3', 'PSNR']
+  false: ['[{}]', 'awb']
+  start: 'sensor\.iso: 800\)'
+  tone: [mixed, look]

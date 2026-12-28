@@ -233,7 +233,7 @@ def misses(value: float, info: Dict[str, Any]) -> bool:
 
 
 def value_text(value: Any) -> str:
-  text = ' '.join((value if isinstance(value, str) else json.dumps(value, sort_keys=True)).split())
+  text = ' '.join(evidence.setting_text(value).split())
   return text if len(text) <= MAX_VALUE else text[:MAX_VALUE - 1] + '…'
 
 
@@ -245,15 +245,21 @@ def settings_change(test: Dict[str, Any]) -> Dict[str, str]:
   found = {}
   if other.get('platform') is not None:
     found['the platform'] = f"{value_text(test.get('platform'))} instead of {value_text(other['platform'])}"
+  # settings with a name, by their name: not the JSON of the configuration they're in
+  named: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
   if other.get('configurations') is not None:
-    new, ref = ([value_text(c) for c in map(evidence.without_badges, configs or []) if c != {}] for configs in (test.get('configurations'), other['configurations']))
+    configs = (test.get('configurations') or [], other['configurations'] or [])
+    new, ref = ([value_text(c) for c in some if not isinstance(c, dict)] for some in configs)
     added, gone = [c for c in new if c not in ref], [c for c in ref if c not in new]
     if added and gone:
       found['the configurations'] = f"{', '.join(added)} instead of {', '.join(gone)}"
     elif added or gone:
       found['the configurations'] = f"{'with' if added else 'without'} {', '.join(added or gone)}"
+    new, ref = ({k: v for c in some if isinstance(c, dict) for k, v in evidence.leaf_settings(c).items()} for some in configs)
+    named.append((new, ref))
   if other.get('extra_parameters') is not None:
-    new, ref = evidence.without_badges(test.get('extra_parameters') or {}), evidence.without_badges(other['extra_parameters'])
+    named.append((evidence.leaf_settings(test.get('extra_parameters') or {}), evidence.leaf_settings(other['extra_parameters'])))
+  for new, ref in named:
     for key in sorted({*new, *ref}):
       if key not in ref:
         found[key] = f"{key} {value_text(new[key])}"
@@ -301,12 +307,19 @@ def find_slices(changes: List[Change], key: str, info: Dict[str, Any]) -> List[T
 
 
 def run_name(test: Dict[str, Any], index: Any) -> str:
-  """Its input, with its named configurations when they're enough to tell it from the other runs of this input"""
+  """Its input, with its named configurations when they're enough to tell it from the other runs of this input, else the settings they don't all have"""
   names = lambda t: tuple(c for c in t.get('configurations') or [] if isinstance(c, str))  # noqa: E731
   same = index.get(evidence.test_key(test), [])
-  if len(same) > 1 and sum(names(t) == names(test) for t in same) == 1:
-    return f"{test.get('label') or test.get('test_input_path')} ({', '.join(names(test)) or 'no configuration'})"
-  return evidence.test_name(test, index)
+  name = evidence.test_name(test)
+  if len(same) <= 1:
+    return name
+  if sum(names(t) == names(test) for t in same) == 1:
+    return f"{name} ({', '.join(names(test)) or 'no configuration'})"
+  others = [set(evidence.settings_texts(t)) for t in same]
+  details = [text for text in evidence.settings_texts(test) if not all(text in settings for settings in others)]
+  if test.get('platform') and any(t.get('platform') != test['platform'] for t in same):
+    details.insert(0, str(test['platform']))
+  return f"{name} ({', '.join(details)})" if details else name
 
 
 def concentrated(worse: List[Change], index: Any) -> Optional[str]:
