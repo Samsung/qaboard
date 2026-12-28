@@ -11,7 +11,8 @@ import { routes } from '../../routes';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
 import { GatePage } from '../GatePage';
-import { blocks_text, form_from_metrics, latest_text, metrics_from_form, move_star, quality_rows, set_direction, set_tolerance, starred, toggle_star, usual_change_text } from '../quality';
+import { blocks_text, form_from_metrics, known_metrics, latest_text, matched_metrics, metrics_from_form, move_star, quality_rows, rule_problems, set_direction, set_tolerance, starred, suggested_metrics, toggle_star, usual_change_text } from '../quality';
+import { form_from_gate, new_rule } from '../rules';
 
 const project = 'group/repo';
 const number = (metric, value, definition = null, rest) => ({ metric, kind: 'number', runs: 18, aggregation: 'median', value, definition, ...rest });
@@ -114,8 +115,93 @@ describe('the rows', () => {
     expect(blocks_text({ kind: 'max_change', limit: 0.5, unit: 'K', aggregate: 'p99', input: 'hot/*' }, { suffix: ' K' })).toMatch(/^if p99 changed by over 0.5 K, only .*hot/);
     expect(blocks_text({ kind: 'per_test_max_change', limit: 0.001, unit: '%' }, {})).toBe('if a test changed by over 0.1%');
     expect(blocks_text({ kind: 'max', limit: 0.05, aggregate: 'max', batch: 'perf' }, info)).toBe('if max over 5%, only qa batch perf');
+    expect(blocks_text({ kind: 'per_test_max', limit: 0.05, aggregate: null }, info)).toBe('if a test is over 5%');
+    expect(blocks_text({ kind: 'per_test_min', limit: 1, allowed_tests: 1, on_fail: 'warn' }, {})).toBe('warns if over 1 test are under 1');
+    expect(blocks_text({ kind: 'per_test_max_regression', limit: '10%', allowed_tests: '5%', reference: 'last-release', platform: ['jetson-*'] }, {}))
+      .toBe('if over 5% of the tests are worse by over 10%, compared with last-release, only the platform jetson-*');
+    // from a newer server
+    expect(blocks_text({ kind: null, limit: '', unknown: { max_zscore: 3 } }, {})).toBe('max_zscore: 3');
     expect(latest_text({ kind: 'check', value: 0.944 }, {})).toBe('94.4% pass');
     expect(latest_text({ kind: 'label', distinct: 40, values: null }, {})).toBe('40 different texts');
+  });
+});
+
+
+describe('the rules being edited', () => {
+  const many = recap({
+    metrics: [
+      number('psnr', 31.2, { suffix: ' dB', smaller_is_better: false }, { usual_change: { relative: 0.008, absolute: 0.25, changes: 9 } }),
+      number('latency_p50', 9, { suffix: ' ms', smaller_is_better: true }), number('latency_p99', 20, { suffix: ' ms', smaller_is_better: true }),
+      number('frames', 240),
+      { metric: 'found_target', kind: 'check', runs: 18, value: 0.9, definition: null },
+      { metric: 'verdict', kind: 'label', runs: 18, distinct: 2, values: null, definition: null },
+    ],
+    total: 6,
+  });
+  const known = known_metrics({ recap: many, metrics: null });
+  const problems = (rule, k = known) => rule_problems({ ...new_rule(), ...rule }, k);
+
+  test('metrics no run returned', () => {
+    expect(problems({ metric: 'psnr', limit: '1%' })).toEqual([]);
+    expect(problems({ metric: 'pnsr', limit: '1%' })).toEqual(['No run returned pnsr in the latest results. Did you mean "psnr"?']);
+    expect(problems({ metric: 'psnr, loss, sharpness', limit: '1%' })).toEqual(['No run returned loss or sharpness in the latest results.']);
+    expect(problems({ metric: 'latency_*', limit: '1%' })).toEqual([]);
+    expect(problems({ metric: 'gpu_*', limit: '1%' })).toEqual(['No metric is named like gpu_* in the latest results.']);
+    // we only looked at one batch: other runs may return it
+    expect(problems({ metric: 'coverage', kind: 'min', limit: '1', batch: 'unit' })).toEqual([]);
+    // nor do we know without results, with more metrics than we have, or while they load
+    expect(problems({ metric: 'loss', kind: 'min', limit: '1' }, known_metrics({ recap: recap({ batch: null, metrics: [], total: 0 }), metrics: null }))).toEqual([]);
+    expect(problems({ metric: 'loss', kind: 'min', limit: '1' }, known_metrics({ recap: { ...many, total: 500 }, metrics: null }))).toEqual([]);
+    expect(problems({ metric: 'loss', limit: '1%' }, null)).toEqual([]);
+    // a name with a comma, as it was saved
+    const [saved] = form_from_gate({ rules: [{ metric: 'acc@1,5', min: 1 }] }).rules;
+    expect(rule_problems(saved, known)).toEqual(['No run returned acc@1,5 in the latest results.']);
+  });
+
+  test('metrics a rule could not check well', () => {
+    expect(problems({ metric: 'frames', limit: '1%' })).toEqual([expect.stringMatching(/^Which way is better for frames\?/)]);
+    expect(problems({ metric: 'frames', kind: 'per_test_max_regression', limit: '1%' })).toHaveLength(1);
+    expect(problems({ metric: 'frames', kind: 'max_change', limit: '1%' })).toEqual([]);
+    // the owners say it
+    expect(problems({ metric: 'frames', limit: '1%' }, known_metrics({ recap: many, metrics: { key: [], definitions: { frames: { smaller_is_better: false } } } }))).toEqual([]);
+    expect(problems({ metric: 'found_target', kind: 'min', limit: '1' })).toEqual([expect.stringMatching(/^found_target: runs pass or fail, and the median/)]);
+    expect(problems({ metric: 'found_target', kind: 'min', limit: '0.9', aggregate: 'mean' })).toEqual([]);
+    expect(problems({ metric: 'found_target', kind: 'per_test_min', limit: '1' })).toEqual([]);
+    expect(problems({ metric: 'found_target', limit: '1%' })).toEqual([expect.stringMatching(/doesn't know which one is better/)]);
+    expect(problems({ metric: 'verdict', kind: 'min', limit: '1' })).toEqual(['verdict: runs return a text, and the gate checks numbers.']);
+  });
+
+  test('limits', () => {
+    expect(problems({ metric: 'psnr', limit: 'a lot' })).toEqual([expect.stringMatching(/^Write the limit as a percentage/)]);
+    expect(problems({ metric: 'psnr', kind: 'min', limit: '30 dB' })).toEqual([expect.stringMatching(/^Write the limit as a number alone/)]);
+    expect(problems({ metric: 'psnr', limit: '2 ms' })).toEqual(['psnr is in dB: the limit is in another unit.']);
+    expect(problems({ metric: 'psnr', limit: '1 dB' })).toEqual([]);
+    expect(problems({ metric: 'psnr', limit: '' })).toEqual([]);
+    // it would fail for no reason
+    expect(problems({ metric: 'psnr', limit: '0.1%' })).toEqual(['psnr usually moves by 0.8% between commits: this would often fail.']);
+    expect(problems({ metric: 'psnr', limit: '0.1%', reference: 'last-release' })).toEqual([]);
+    expect(problems({ metric: 'psnr', limit: '0.1%', aggregate: 'p99' })).toEqual([]);
+    const allowed = allowed_tests => problems({ metric: 'psnr', kind: 'per_test_min', limit: '20', allowed_tests });
+    expect([allowed('2'), allowed('5%'), allowed('2.5 %'), allowed('')]).toEqual([[], [], [], []]);
+    expect([allowed('2.5'), allowed('-1'), allowed('a few')].map(found => found.length)).toEqual([1, 1, 1]);
+  });
+
+  test('suggestions', () => {
+    const names = (typed, listed = []) => suggested_metrics(known, typed, listed).map(({ metric }) => metric);
+    // no texts
+    expect(names('')).toEqual(['psnr', 'latency_p50', 'latency_p99', 'frames', 'found_target']);
+    expect(names('F')).toEqual(['frames', 'found_target']);
+    expect(names('p9')).toEqual(['latency_p99']);
+    // those that start with it first
+    expect(names('p')).toEqual(['psnr', 'latency_p50', 'latency_p99']);
+    expect(names('la', ['latency_p50'])).toEqual(['latency_p99']);
+    expect(matched_metrics({ ...new_rule(), metric: 'psnr, latency_*' }, known)).toEqual([{ pattern: 'latency_*', metrics: ['latency_p50', 'latency_p99'] }]);
+  });
+
+  test('rules on several metrics, or patterns, show on each', () => {
+    const rows = quality_rows({ recap: many, form: form_from_metrics(null), reference: null, gate: { rules: [{ metric: ['psnr', 'latency_*', 'gone'], per_test_max_regression: '9%' }] } });
+    expect(rows.filter(row => row.rules.length > 0).map(row => row.metric)).toEqual(['psnr', 'latency_p50', 'latency_p99', 'gone']);
+    expect(rows.map(row => row.metric)).not.toContain('latency_*');
   });
 });
 
@@ -211,8 +297,39 @@ describe('the table', () => {
     renderPage(settings());
     fireEvent.click(await screen.findByRole('button', { name: 'Add a gate rule on runtime' }));
     const rule = within(screen.getByRole('group', { name: 'Rule 1' }));
-    expect(rule.getByRole('textbox', { name: 'Metric' })).toHaveValue('runtime');
+    expect(rule.getByRole('combobox', { name: 'Metric' })).toHaveValue('runtime');
     expect(rule.getByRole('textbox', { name: 'Limit' })).toHaveFocus();
+  });
+
+  it('suggests the metrics in the rules, with the keyboard or a click', async () => {
+    const sent = renderPage(settings({ gate: { rules: [{ metric: 'psnr', max_regression: '1%' }] } }));
+    const field = within(await screen.findByRole('group', { name: 'Rule 1' })).getByRole('combobox', { name: 'Metric' });
+    await screen.findByRole('table', { name: 'Metrics' });
+    const options = () => screen.queryAllByRole('option').filter(option => option.closest('[role="listbox"]')).map(option => option.querySelector('code').textContent);
+    const type = text => { fireEvent.change(field, { target: { value: text } }); };
+    expect(field).toHaveAttribute('aria-expanded', 'false');
+    // a click shows the others
+    fireEvent.click(field);
+    expect(options()).toEqual(['runtime', 'frames']);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(options()).toEqual([]);
+    type('psnr, fr');
+    // not one that no run returned: they're typing
+    expect(screen.queryByText(/No run returned/)).not.toBeInTheDocument();
+    expect(options()).toEqual(['frames']);
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(field).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { name: /^frames/ }).id);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field).toHaveValue('psnr, frames');
+    expect(options()).toEqual([]);
+    expect(screen.getByText(/^Which way is better for frames/)).toBeInTheDocument();
+    type('psnr, run');
+    fireEvent.click(screen.getByRole('option', { name: /^runtime/ }));
+    expect(field).toHaveValue('psnr, runtime');
+    type('psnr, typo');
+    fireEvent.blur(field);
+    expect(screen.getByText('No run returned typo in the latest results.')).toBeInTheDocument();
+    expect(sent).toEqual([]);
   });
 
   it('shows the first of many metrics, and those that matter', async () => {

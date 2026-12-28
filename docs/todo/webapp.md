@@ -17,7 +17,7 @@ What each section means: [README.md](README.md).
   - Many configurations with a value each: the line under the table lists them all. Show a few, then "and 27 more".
   - `closest_name` compares with every name at each render: slow over ~5,000 parameters with several unknown rows.
 - **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit
-  page's metrics, Trends, `qa gate` and `qa mcp` still take the last finite value as the run's result. [M, behaviour]
+  page's metrics, Trends and `qa mcp` still take the last finite value as the run's result. [M, behaviour]
 - **The commit page's header** (December 2026, reviews by four personas), left to do:
   - At 200% zoom, the end of a row's ⋯ menu can be below the window (its submenus can't scroll with it: Blueprint renders
     them inside).
@@ -202,8 +202,6 @@ What each section means: [README.md](README.md).
   read backwards. Decided in December 2026: not for now. Pick the commit before as the reference.
 - **Projects that count failed runs** (`count_failed_runs` in their metrics settings) do in comparisons and the gate only: Trends, lists, emails and
   the Runs page still leave them out, since their numbers are aggregated in SQL and cached for everyone.
-- **The gate's medians aren't input by input** (`compare_outputs` in `backend/backend/compare.py`): they are over all the reference's runs on the
-  same inputs, unlike the Summary. A sweep with more runs on some inputs can move them. CI batches run each input as often.
 - **Local changes** (`components/LocalChanges/`): what differs between two runs' code leaves out what changed between their commits, and
   their unpushed commits: we only have patches, not the files. A version of the code without a saved patch can't be compared.
   Patches over 256 KB wait for a click. Which files matter is guessed from their names: a project can't say it. `/api/v1/runs` sends each run's list of

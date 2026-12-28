@@ -37,7 +37,7 @@ in your shell ([Shell completion](#shell-completion)), and `--json` prints resul
 | `qa restore <run>` | Makes a branch with the code a local run ran: its commit and its uncommitted changes. | [Local changes](/docs/local-changes#restore) |
 | `qa save-artifacts` | Saves what your runs need to be redone from the web app, e.g. your build. | [Artifacts](/docs/storage/artifacts) |
 | `qa check-bit-accuracy` | Compares a commit's output files with a reference's, byte for byte. | [Bit accuracy](/docs/bit-accuracy) |
-| `qa gate` | Experimental: fails the CI when metrics regress. | [Quality gate](/docs/quality-gate) |
+| `qa gate` | Experimental: fails the CI when results regress. `--init` writes first rules, `--explain` says what they do, `--backtest 20` tries them on past commits. | [Quality gate](/docs/quality-gate) |
 | `qa optimize` | Searches for the best parameters, and continues a search it saved. | [Automated tuning](/docs/auto-optimization) |
 
 <Anchor id="qa---share" />
@@ -204,7 +204,7 @@ qa run -i a.jpg | tail -n 1 | jq .loss    # qa run and qa postprocess end with t
 | `qa batch --list <batch>` | The runs the batch would do (already JSON, no need for `--json`). |
 | `qa batch --list-batches --json` | `batches`: `name`, `kind` (`batch` or `alias`), `file`. |
 | `qa runs <url> --json` | The runs of a web app page: input, configurations, parameters, metrics, `status`, `missed`, `output_dir`... ([Runs in scripts](/docs/apis#runs-in-scripts)). |
-| `qa gate --json` | The verdict and each check ([Quality gate](/docs/quality-gate)). |
+| `qa gate --json` | The verdict and each check ([its keys](/docs/quality-gate-reference#from-scripts-and-agents)). `--explain` and `--backtest` take `--json` too. |
 | `qa doctor --json` | `ok`, `exit_code`, `errors`, `warnings`, `next_step`, `runner`, `offline`, and `checks`: `section`, `name`, `status` (`ok`, `warning`, `error`, `skipped`), `message`, `fix`. |
 | `qa auth status --json` | `server`, `server_from`, `signed_in`, `token_from`, `user` (`user_name`, `full_name`), `token` (`name`, `prefix`, `scopes`, `projects`, `expires_at`...), `error`, `reason`, `fix`, `other_logins`, `admin` (the sign-in of `qa auth login --scope admin`: `user`, `expires_at`, `expired`). |
 | `qa get <setting> --json` | The setting's value: a string, a list, an object... (paths as strings). |

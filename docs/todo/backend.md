@@ -20,6 +20,8 @@ change with it.
   - `get_group` and this endpoint run `qa` with the same code twice (`describe_here`), and only this one limits how many
     run at once (`MAX_COMPUTING`): together they can take all the threads of a small server.
   - Its tests replace `run_with_timeout`: none runs `qa batch --params` for real. With `examples/tuning-params` it takes under a second.
+- `GET /commit/<sha>/compare` without `metrics` sends every number of each test in `reference_only`: 10 runs against 10,000 with 30 metrics is 10 MB
+  (it was 0.1). Leave out their `metrics` unless asked, or cap the list and send a count: `qa gate` uses their names for rules on patterns. [S, behaviour]
 - **The app of `qa mcp` can't open images with `%`, `#` or `?` in their name** (from reading the code, not tried): `image_access`
   (`api/image.py`) joins `output_dir_url`, which is encoded, with the file's path, which isn't, before `path_from_url` decodes
   both: the token is for another file. Encode the path first. [S]
