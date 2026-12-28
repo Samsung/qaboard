@@ -36,7 +36,7 @@ export const useProjectParams = ({ project, selection, commit_id, available_test
   // the changes belong to the batches they were found for: others aren't asked with them
   const [found, setFound] = useState({ selected: null, changes: no_changes });
   const changes = found.selected === selected ? found.changes : no_changes;
-  const { data, error, isFetching, isPlaceholderData } = useQuery({
+  const { data, error, isFetching, isPlaceholderData, refetch } = useQuery({
     queryKey: ['tests-params', project, selected, commit_id ?? null, available_tests_files, batches_files ?? null, run_on ?? null, changes],
     queryFn: async ({ signal }) => {
       const params = { project, name: selection.length > 1 ? selection : selection[0], commit: commit_id, ...(run_on ? { run_on } : {}) };
@@ -53,7 +53,7 @@ export const useProjectParams = ({ project, selection, commit_id, available_test
   // the previous question's answer says nothing about this one: neither its names, nor the values it refuses
   const answer = !selected || error || isPlaceholderData || data?.pending ? null : data;
   const catalog = useMemo(() => answer ? catalog_from(answer) : no_catalog, [answer]);
-  const loading = !!selected && ((isFetching && !answer) || !!data?.pending) && !error;
+  const loading = !!selected && ((isFetching && !answer) || !!data?.pending) && (!error || isFetching);
 
   // One more question per edit of the values: an answer may imply other changes than those it was asked with, and
   // following each answer would never end. `followed`: the values the last changes came from
@@ -61,6 +61,19 @@ export const useProjectParams = ({ project, selection, commit_id, available_test
   useEffect(() => {
     followed.current = null;
   }, [selected]);
+  // the values whose question failed: with others, we start again from the answer without changes
+  const failed = useRef(null);
+  useEffect(() => {
+    if (!error) {
+      failed.current = null;
+      return;
+    }
+    const values = JSON.stringify(sets);
+    failed.current ??= values;
+    if (values === failed.current || changes === no_changes) return;
+    followed.current = null;
+    setFound({ selected, changes: no_changes });
+  }, [error, sets, changes, selected]);
   useEffect(() => {
     if (!answer) return;
     const next = structural_changes(catalog, sets);
@@ -73,7 +86,8 @@ export const useProjectParams = ({ project, selection, commit_id, available_test
   return {
     catalog, loading, changes,
     pending: isPlaceholderData ? null : data?.pending ?? null,
-    error: error ? errorMessage(error) : null,
+    error: error && !isFetching ? errorMessage(error) : null,
+    retry: refetch,
     computed_at: answer?.computed_at ?? null,
   };
 };
@@ -102,14 +116,14 @@ const Configuration = ({ configuration }) => {
 };
 
 /** One line above the values: being read, how many parameters (a click tells for which tests), or why there are none */
-export const ParamsStatus = ({ catalog, loading, pending, error, computed_at, changes }) => {
+export const ParamsStatus = ({ catalog, loading, pending, error, retry, computed_at, changes }) => {
   // (warnings come without parameters too: a server that runs no projects' code says so)
   const problems = [...catalog.errors, ...catalog.warnings];
   if (!loading && !error && !catalog.available && !problems.length) return null;
   const when = described(computed_at);
   return <div className={Classes.TEXT_MUTED} style={{ fontSize: 13, marginBottom: 10, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} data-testid="tuning-params-status" aria-live="polite">
     {loading && <><Spinner size={14}/> {loading_text(pending)} You can type names meanwhile. The first answer on a commit can take a few minutes.</>}
-    {error && <span style={{ color: 'var(--qa-text-danger)' }}><Icon icon="warning-sign" size={12}/> Could not read the project's parameters: {error.replace(/\.$/, '')}. You can still type names.</span>}
+    {error && <span style={{ color: 'var(--qa-text-danger)' }}><Icon icon="warning-sign" size={12}/> Could not read the project's parameters: {error.replace(/\.$/, '')}. You can still type names. <Button variant="minimal" size="small" intent={Intent.PRIMARY} onClick={() => retry()}>Try again</Button></span>}
     {catalog.available && <PopoverNext placement="bottom-start" content={<div style={{ padding: 14, maxWidth: 480, maxHeight: 400, overflow: 'auto', fontSize: 12 }}>
       <div>The project describes them in its code, for the tests you chose{when && <> ({when})</>}.</div>
       {Object.keys(changes).length > 0 && <div style={{ marginTop: 6 }}>With {Object.entries(changes).map(([key, value]) => <code key={key} style={{ marginRight: 6 }}>{key} = {String(value)}</code>)}</div>}

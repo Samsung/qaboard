@@ -118,7 +118,7 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   which keeps new project ids from starting with `~`.
 - **Parameters projects describe** (`params(context)`): the contract is `qaboard/params_contract.py`, for `qa batch --params`, the
   server (`api/tuning_params.py`, `params_answers.py`) and agents (`qaboard/agent.py` / `backend/backend/params_agents.py`), read by
-  `webapp/src/components/tuning/params.js`. How many runs a tuning starts: `TunedParameters` / `runs_with_partial`. Example: `examples/tuning-params`.
+  `webapp/src/components/tuning/params.js`. How many runs a tuning starts: `TunedParameters` / `count_partial_runs`. Example: `examples/tuning-params`.
 - **Links the web app opens filled in**: Run tests (`?prefill=`), from `prepare_tuning` in `qaboard/evidence_work.py` to
   `webapp/src/components/tuning/prefill_link.js`; the Runs page's URL keys, `webapp/src/runs/state.js` / `_runs_page` in
   `qaboard/results.py`.

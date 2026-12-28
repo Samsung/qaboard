@@ -26,6 +26,18 @@ export const describe_configuration = configs => {
   return { extras, files };
 };
 
+// What several configurations allow for a parameter: a value is refused only when it's out of range for all of them.
+// (without a bound in one of them, there is none)
+const widest = (a, b) => ({
+  min: a.min === undefined || b.min === undefined ? undefined : Math.min(a.min, b.min),
+  max: a.max === undefined || b.max === undefined ? undefined : Math.max(a.max, b.max),
+  categories: a.categories && b.categories ? [...a.categories, ...b.categories.filter(c => !a.categories.some(o => same(o, c)))] : undefined,
+  readonly: a.readonly && b.readonly,
+  structural: a.structural || b.structural,
+  // the type and the shape say how to read a value: when they differ, only the project's code can check it
+  ...(a.type !== b.type || !same(a.shape, b.shape) ? { mixed: true } : {}),
+});
+
 /**
  * The answer, merged by key: {available, total_tests, configurations: [{label, tests, configs, error}], warnings, errors,
  * params: Map(key => {key, type, min, max, categories, shape, default, description, path, readonly, structural,
@@ -41,7 +53,8 @@ export const catalog_from = answer => {
     const { label, tests } = configurations[index];
     for (const p of configuration.params ?? []) {
       if (!p?.key) continue;
-      const known = params.get(p.key) ?? { ...p, values: [], tests: 0, configurations: [] };
+      const before = params.get(p.key);
+      const known = before ? Object.assign(before, widest(before, p)) : { ...p, values: [], tests: 0, configurations: [] };
       known.tests += tests;
       known.configurations.push(label);
       const existing = known.values.find(v => same(v.value, p.value));
@@ -55,8 +68,10 @@ export const catalog_from = answer => {
       params.set(p.key, known);
     }
   });
+  // where params() fails, tests get every parameter (params_contract.TunedParameters)
+  const failed_tests = configurations.reduce((sum, c) => sum + (c.error ? c.tests : 0), 0);
   for (const p of params.values()) {
-    p.partial = p.tests < total_tests ? p.configurations : null;
+    p.partial = p.tests + failed_tests < total_tests ? p.configurations : null;
     delete p.value;
     delete p.source;
   }
@@ -182,13 +197,14 @@ export const closest_name = (catalog, name) => {
 
 /**
  * What a row says about its parameter: {param, errors: [{value, error}], unknown, suggestion}.
- * Unknown names are a warning only: the project may read parameters it doesn't describe.
+ * Unknown names are a warning only: the project may read parameters it doesn't describe. The values the project has now
+ * are never refused, whatever its description says.
  */
 export const check_row = (catalog, key, values) => {
   if (!catalog.available || !key) return null;
   const param = catalog.params.get(key);
   if (!param) return { param: null, errors: [], unknown: true, suggestion: closest_name(catalog, key) };
-  const errors = values.map(value => ({ value, error: check_value(value, param) })).filter(e => e.error);
+  const errors = values.filter(value => !param.values.some(v => same(v.value, value))).map(value => ({ value, error: check_value(value, param) })).filter(e => e.error);
   return { param, errors, unknown: false, suggestion: null };
 };
 
@@ -219,20 +235,34 @@ export const structural_changes = (catalog, sets) => {
 };
 
 /**
- * How many runs a grid starts when some parameters exist only in some tests: `qa batch` gives each test only the
- * parameters it has, and doesn't repeat it for the values of the others (params_contract.TunedParameters).
- * null when nothing changes the usual count (tests × combinations), or the catalog doesn't list the same tests.
+ * How many runs start when some parameters exist only in some tests: `qa batch` gives each test only the parameters it
+ * has, and doesn't repeat it for the values of the others (params_contract.TunedParameters). `total`: the usual count
+ * (tests × combinations), never less than what starts.
+ * {runs, up_to}: `up_to` when only `qa batch` can tell, as it asks the project again for each structural value, and runs
+ * once what several sets or samples have in common. null when nothing changes the usual count.
  */
-export const runs_with_partial = (catalog, sets, tests) => {
-  if (!catalog.available || !sets || catalog.total_tests !== tests) return null;
+export const count_partial_runs = (catalog, sets, { tests, total, search_type = 'grid' }) => {
+  if (!catalog.available || !Number.isFinite(total)) return null;
+  const params = [...catalog.params.values()];
+  const up_to = { runs: total, up_to: true };
+  // code: we don't know which parameters it gives
+  if (!sets) return params.some(p => p.partial || p.structural) ? up_to : null;
   const filled = sets.map(rows => rows.filter(r => r.key.trim() && r.values.length > 0)).filter(rows => rows.length > 0);
-  const partial = key => catalog.params.get(key.trim())?.partial;
-  if (!filled.some(rows => rows.some(r => partial(r.key)))) return null;
-  return catalog.configurations.reduce((total, configuration) => {
-    const kept = filled.map(rows => rows.filter(r => !partial(r.key) || partial(r.key).includes(configuration.label)));
-    const tuned = kept.filter(rows => rows.length > 0);
-    // (the sets whose parameters these tests don't have are all the same run, without any)
-    const combinations = tuned.reduce((sum, rows) => sum + rows.reduce((product, r) => product * r.values.length, 1), tuned.length < kept.length ? 1 : 0);
-    return total + configuration.tests * combinations;
-  }, 0);
+  const rows = filled.flat().map(r => ({ ...r, param: catalog.params.get(r.key.trim()) }));
+  const partial = rows.some(r => r.param?.partial);
+  const structural = rows.filter(r => r.param?.structural);
+  // (a name this version of a block doesn't have may be one of another version)
+  if (structural.length > 0 && (partial || filled.length > 1 || structural.some(r => r.values.length > 1) || rows.some(r => !r.param))) return up_to;
+  // the same values in two sets run once
+  const overlap = filled.some((a, i) => filled.slice(i + 1).some(b => a.length === b.length && a.every(r =>
+    b.some(o => o.key.trim() === r.key.trim() && o.values.some(v => r.values.some(w => same(v, w)))))));
+  if (overlap) return up_to;
+  if (!partial) return null;
+  if (filled.length > 1 || search_type !== 'grid' || catalog.total_tests !== tests) return up_to;
+  const has = (configuration, r) => configuration.error || !r.param?.partial || r.param.partial.includes(configuration.label);
+  return {
+    runs: catalog.configurations.reduce((sum, configuration) => sum + configuration.tests *
+      rows.filter(r => has(configuration, r)).reduce((product, r) => product * r.values.length, 1), 0),
+    up_to: false,
+  };
 };

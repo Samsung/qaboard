@@ -5,8 +5,8 @@
  */
 import { useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { catalog_from, check_row, closest_name, describe_configuration, describe_current, describe_partial, describe_source, describe_type, matching_params, refused_values, runs_with_partial, structural_changes, suggest_values, no_catalog } from '../params';
-import { check_value, parse_value } from '../values';
+import { catalog_from, check_row, closest_name, count_partial_runs, describe_configuration, describe_current, describe_partial, describe_source, describe_type, matching_params, refused_values, structural_changes, suggest_values, no_catalog } from '../params';
+import { check_value, parse_value, typed_value } from '../values';
 import { ParametersTable } from '../ParametersTable';
 import { row } from '../model';
 
@@ -73,18 +73,35 @@ describe('the catalog of parameters', () => {
     expect(catalog.params.get('denoise.strength').partial).toBe(null);
   });
 
+  const rows = (...pairs) => pairs.map(([key, values]) => ({ ...row(key), values }));
+
   it('counts the runs when tests get only the parameters they have', () => {
-    const rows = (...pairs) => pairs.map(([key, values]) => ({ ...row(key), values }));
     // night tests: 2 × 2 values; the others: 2 values of strength only
-    expect(runs_with_partial(catalog, [rows(['denoise.chroma_sigma', [10, 30]], ['denoise.strength', [0.4, 0.5]])], 12)).toBe(6 * 4 + 6 * 2);
-    // nothing partial, or another list of tests: the usual count
-    expect(runs_with_partial(catalog, [rows(['denoise.strength', [0.4, 0.5]])], 12)).toBe(null);
-    expect(runs_with_partial(catalog, [rows(['denoise.chroma_sigma', [10, 30]])], 7)).toBe(null);
+    expect(count_partial_runs(catalog, [rows(['denoise.chroma_sigma', [10, 30]], ['denoise.strength', [0.4, 0.5]])], { tests: 12, total: 48 }))
+      .toEqual({ runs: 6 * 4 + 6 * 2, up_to: false });
+    // nothing partial: the usual count
+    expect(count_partial_runs(catalog, [rows(['denoise.strength', [0.4, 0.5]])], { tests: 12, total: 24 })).toBe(null);
+    expect(count_partial_runs(catalog, [rows(['denoise.__Version__', ['1.2.0']], ['denoise.strength', [0.4, 0.5]])], { tests: 12, total: 24 })).toBe(null);
   });
 
-  it('counts once the tests that have none of the parameters of several sets', () => {
-    const only_night = value => [{ ...row('denoise.chroma_sigma'), values: [value] }];
-    expect(runs_with_partial(catalog, [only_night(10), only_night(30)], 12)).toBe(6 * 2 + 6);
+  it('says "up to" when only qa batch can tell how many runs start', () => {
+    const chroma = rows(['denoise.chroma_sigma', [10, 30]]);
+    const up_to = total => ({ runs: total, up_to: true });
+    // another list of tests, a sampler, several sets, code
+    expect(count_partial_runs(catalog, [chroma], { tests: 7, total: 14 })).toEqual(up_to(14));
+    expect(count_partial_runs(catalog, [chroma], { tests: 12, total: 60, search_type: 'sampler' })).toEqual(up_to(60));
+    expect(count_partial_runs(catalog, [chroma, chroma], { tests: 12, total: 48 })).toEqual(up_to(48));
+    expect(count_partial_runs(catalog, null, { tests: 12, total: 48 })).toEqual(up_to(48));
+    // each version may have other parameters
+    expect(count_partial_runs(catalog, [rows(['denoise.__Version__', ['1.1.0', '1.2.0']], ['denoise.chroma_sigma', [10, 30]])], { tests: 12, total: 48 })).toEqual(up_to(48));
+    expect(count_partial_runs(no_catalog, [chroma], { tests: 12, total: 24 })).toBe(null);
+  });
+
+  it('gives every parameter to the tests whose params() fails, like qa batch', () => {
+    const [day, night] = answer.configurations;
+    const failed = catalog_from({ ...answer, configurations: [{ configs: day.configs, tests: 6, params: [], error: 'ValueError' }, night] });
+    expect(failed.params.get('denoise.chroma_sigma').partial).toBe(null);
+    expect(count_partial_runs(failed, [rows(['denoise.chroma_sigma', [10, 30]])], { tests: 12, total: 24 })).toBe(null);
   });
 
   it('without a hook, or nothing picked', () => {
@@ -109,6 +126,28 @@ describe('the catalog of parameters', () => {
       'sharpen.gain: 4 is above the maximum, 3',
       'sensor.channels: read-only: the project sets it',
     ]);
+  });
+
+  it('refuses only what every configuration refuses', () => {
+    const merged = (...described) => catalog_from({ available: true, configurations: described.map((p, i) => ({ configs: [`${i}.yaml`], tests: 1, params: [{ key: 'p', type: 'Real', value: 1, ...p }] })) });
+    const errors = (catalog, ...values) => check_row(catalog, 'p', values).errors.map(e => e.error);
+    // the night sensor goes further: its own current value was refused with the first configuration's range
+    const ranges = merged({ min: 0, max: 8 }, { min: -1, max: 16, value: 12 });
+    expect(errors(ranges, 12, -1)).toEqual([]);
+    expect(errors(ranges, 17)).toEqual(['17 is above the maximum, 16']);
+    expect(describe_type(ranges.params.get('p'))).toBe('Real, -1 to 16');
+    expect(errors(merged({ max: 8 }, {}), 100)).toEqual([]);
+    const options = merged({ type: 'Categorical', categories: ['a', 'b'], value: 'a' }, { type: 'Categorical', categories: ['b', 'c'], value: 'c' });
+    expect(errors(options, 'a', 'c')).toEqual([]);
+    expect(errors(options, 'd')).toEqual(['d is not one of a, b, c']);
+    expect(errors(merged({ readonly: true }, {}), 2)).toEqual([]);
+    expect(errors(merged({ type: 'Integer' }, { type: 'String', value: 'auto' }), 'auto')).toEqual([]);
+  });
+
+  it('never refuses the values the project has now', () => {
+    const catalog = catalog_from({ available: true, configurations: [{ configs: [], tests: 1, params: [{ key: 'p', type: 'Real', value: 9, max: 8 }] }] });
+    expect(check_row(catalog, 'p', [9]).errors).toEqual([]);
+    expect(check_row(catalog, 'p', [10]).errors).toHaveLength(1);
   });
 
   it('asks again with the structural parameters given one value', () => {
@@ -147,6 +186,14 @@ describe('checking a value against its description', () => {
   it('parse_value checks with a description', () => {
     expect(parse_value('4', { type: 'Real', max: 3 })).toEqual({ value: 4, error: '4 is above the maximum, 3' });
     expect(parse_value('4')).toEqual({ value: 4, error: null });
+  });
+
+  it('reads as text what looks like a number, when the description says so', () => {
+    expect(typed_value('2.0', { type: 'String' })).toEqual({ value: '2.0', error: null });
+    expect(typed_value('2.0', { type: 'Categorical', categories: ['1.0', '2.0'] })).toEqual({ value: '2.0', error: null });
+    expect(typed_value('2', { type: 'Categorical', categories: [1, 2] })).toEqual({ value: 2, error: null });
+    expect(typed_value('2.0', { type: 'Real' })).toEqual({ value: 2, error: null });
+    expect(typed_value('2.0')).toEqual({ value: 2, error: null });
   });
 });
 

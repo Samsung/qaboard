@@ -5,7 +5,7 @@ import styled from "styled-components";
 import { Button, Classes, Icon, InputGroup, Intent, PopoverNext, SegmentedControl, Switch, TagInput, Tooltip } from "@blueprintjs/core";
 
 import { model_from_text, model_to_text, set_combinations, filled_rows, row as make_row } from "./model";
-import { parse_value, format_value, split_values, range_values, is_number_text } from "./values";
+import { typed_value, format_value, split_values, range_values, is_number_text } from "./values";
 import { model_from_registers } from "./registers";
 import { no_catalog, matching_params, check_row, describe_type, describe_current, describe_partial, describe_source, suggest_values } from "./params";
 
@@ -274,7 +274,7 @@ export const ParametersTable = ({ value, onChange, known = [], catalog = no_cata
       };
       const typeValues = (r, texts) => {
         // the project's checks show under the row (ParameterAbout): here, only what doesn't read as a value
-        const read = texts.flatMap(text => split_values(String(text))).map(text => ({ text, ...parse_value(text) }));
+        const read = texts.flatMap(text => split_values(String(text))).map(text => ({ text, ...typed_value(text, catalog.params.get(r.key.trim())) }));
         setTypedErrors(errors => ({ ...errors, [r.id]: read.filter(v => v.error && v.text !== '') }));
         changeRow(r.id, { values: unique(read.filter(v => v.text !== '').map(v => v.value)) });
       };

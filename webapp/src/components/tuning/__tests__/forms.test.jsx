@@ -201,11 +201,15 @@ describe('TuningForm', () => {
     expect(await screen.findByText('Start 4 runs')).toBeEnabled();
 
     act(() => usePrefsStore.getState().updateTuning('proj', { selected_group: 'smoke' }));
-    expect(await screen.findByText('Counting the runs…')).toBeInTheDocument();
+    // at once, not only when we ask for its tests, once people stop choosing
+    expect(answer_smoke).toBe(undefined);
+    expect(screen.getByText('Counting the runs…')).toBeInTheDocument();
     expect(screen.getByText('Counting the tests…')).toBeInTheDocument();
     expect(screen.getByTestId('tuning-start')).toHaveTextContent('Start runs');
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
 
+    await waitFor(() => expect(answer_smoke).toBeDefined());
+    expect(screen.getByTestId('tuning-start')).toBeDisabled();
     await act(async () => answer_smoke(new Response(JSON.stringify({ tests: [{ input_path: 'a.jpg', configurations: ['base'] }] }), { headers: { 'Content-Type': 'application/json' } })));
     expect(await screen.findByText('Start 2 runs')).toBeEnabled();
   });
@@ -475,6 +479,36 @@ describe('TuningForm', () => {
       described_by(() => json({ version: 1, available: false, configurations: [], warnings: ["This server doesn't run projects' code"] }));
       render_form();
       await waitFor(() => expect(screen.getByTestId('tuning-params-status')).toHaveTextContent("This server doesn't run projects' code"));
+    });
+
+    it('describes the parameters again after a structural value the project fails on', async () => {
+      const version = { key: 'denoise.__Version__', type: 'Categorical', value: '1.1.0', categories: ['1.1.0', '1.2.0'], structural: true };
+      const answer = { version: 1, available: true, warnings: [], configurations: [{ configs: ['base.yaml'], tests: 1, params: [version] }] };
+      usePrefsStore.getState().updateTuning('proj', {
+        experiment_name: 'exp', selected_group: 'nightly', values_mode: 'text', parameter_search: '{"denoise.__Version__": ["1.2.0"]}',
+      });
+      let fails = true;
+      const fetch = described_by((url, init) => fails && JSON.parse(init.body).changes['denoise.__Version__']
+        ? json({ error: 'KeyError: 1.2.0' }, 400) : json(answer));
+      render_form();
+      const status = () => screen.getByTestId('tuning-params-status');
+      await waitFor(() => expect(status()).toHaveTextContent('KeyError: 1.2.0'));
+      expect(params_calls(fetch)).toHaveLength(2);
+
+      // another value: from the answer we had, without asking the question that failed again
+      fireEvent.change(screen.getByTestId('editor-tuning-set'), { target: { value: '{"denoise.__Version__": ["1.1.0", "1.2.0"]}' } });
+      await waitFor(() => expect(screen.getByTestId('tuning-params-count')).toHaveTextContent('1 parameter'));
+      expect(params_calls(fetch)).toHaveLength(2);
+
+      // the same values, once the project is fixed
+      fireEvent.change(screen.getByTestId('editor-tuning-set'), { target: { value: '{"denoise.__Version__": ["1.2.0"]}' } });
+      await waitFor(() => expect(status()).toHaveTextContent('KeyError: 1.2.0'));
+      fails = false;
+      const asked = params_calls(fetch).length;
+      fireEvent.click(within(status()).getByText('Try again'));
+      await waitFor(() => expect(screen.getByTestId('tuning-params-count')).toHaveTextContent('1 parameter'));
+      await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
+      expect(params_calls(fetch)).toHaveLength(asked + 1);
     });
 
     it("doesn't send the previous batch's structural changes to the next one", async () => {

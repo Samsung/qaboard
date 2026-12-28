@@ -21,9 +21,23 @@ const register_list = trimmed => {
  * refuses has an `error` too (check_value).
  */
 export const parse_value = (text, description = undefined) => {
-  const read = read_value(text);
+  const read = typed_value(text, description);
   if (read.error || !description) return read;
   return { value: read.value, error: check_value(read.value, description) };
+};
+
+/**
+ * parse_value without the project's checks: {value, error}. The description only says how to read what looks like a
+ * number: 2.0 is text for a String, and the option "2.0" of a Categorical.
+ */
+export const typed_value = (text, description = undefined) => {
+  const read = read_value(text);
+  const { type, categories, shape, mixed } = description ?? {};
+  if (read.error || mixed || shape?.length || !['number', 'boolean'].includes(typeof read.value)) return read;
+  const trimmed = String(text).trim();
+  if (type === 'String') return { value: trimmed, error: null };
+  const option = type === 'Categorical' ? categories?.find(c => String(c) === trimmed) : undefined;
+  return option === undefined ? read : { value: option, error: null };
 };
 
 const read_value = text => {
@@ -64,8 +78,9 @@ const cells = (value, shape) => {
  * shape, read-only parameters. Basic checks only: whether values go together is the project's code to say.
  */
 export const check_value = (value, description) => {
-  const { type, min, max, categories, shape, readonly } = description ?? {};
+  const { type, min, max, categories, shape, readonly, mixed } = description ?? {};
   if (readonly) return 'read-only: the project sets it';
+  if (mixed) return null;
   if (shape?.length) {
     const flat = cells(value, shape);
     if (flat === null) return `${compact_json(value)} is not a ${shape.join('×')} matrix`;
