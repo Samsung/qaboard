@@ -197,7 +197,8 @@ def counts_failed_runs(data: Data, rule: Rule | None = None) -> bool:
 
 def value_of(test: Test, metric: str, side: str = 'new') -> float | None:
   """What a run returned for a metric, or what its reference run did: `ref`"""
-  return ((test.get('metrics') or {}).get(metric) or {}).get(side)
+  cell = (test.get('metrics') or {}).get(metric)
+  return cell.get(side) if cell else None
 
 
 def without_ref(test: Test, metric: str) -> Test:
@@ -282,6 +283,8 @@ def as_compared(tests: list[Test], metric: str) -> list[Test]:
   - new tests have no reference run
   """
   def seen(test: Test) -> Test:
+    if not (test.get('not_finite') or test.get('reference_not_finite') or 'new_test' in test):
+      return test
     if metric in (test.get('not_finite') or {}):
       test = {**test, 'metrics': {}}
     elif metric in (test.get('reference_not_finite') or {}):
