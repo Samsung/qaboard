@@ -24,7 +24,7 @@ All 165 checks passed (55 in each engine), of these versions: Chromium 159.0.815
 version in `webapp/package-lock.json`). What isn't a plain "ok":
 
 - HEVC and MPEG-4 part 2 don't play in Chromium, nor the latter in Firefox. The page says so, and how to convert them: that's what is checked.
-- Firefox doesn't play sounds without a sound device, and the image has none: they were played once with a virtual one (`--sound`).
+- Firefox doesn't play sounds without a sound device, and the image has none: the table says so. With `--sound`, a virtual one, the five formats play.
 - WebKit shows the right frame of H.264 and HEVC in *.mp4* and *.mov*, and the page can't tell which one it is ("Frame 10?").
 - TIFF needs the image server, that this server doesn't have. Copied links are read back in Chromium and Firefox only.
 
