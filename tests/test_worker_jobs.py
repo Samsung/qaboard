@@ -97,6 +97,23 @@ class TestWorkerJobs(unittest.TestCase):
     self.assertEqual(jobs.jobs, {'SLURMCluster-0': '3', 'SLURMCluster-1': '2'})
     self.assertEqual(jobs.why_ended('SLURMCluster-0'), jobs.last_why)
 
+  def test_stopped_in_the_web_app(self):
+    """The server cancels the jobs: we don't start others"""
+    from qaboard.runners.dask_runner import batch_was_stopped
+    jobs = self.start()
+    self.cluster.connect('SLURMCluster-0', 'SLURMCluster-1')
+    self.check(jobs, 10)
+    self.cluster.lose('SLURMCluster-0')
+    self.check(jobs, 10, after=1)
+    self.now += 30
+    with mock.patch('qaboard.api.get_output', return_value={'id': 7, 'batch_stopped_at': '2026-12-28T08:29:37Z'}) as get_output:
+      self.assertEqual(jobs.check(10, lambda: batch_was_stopped([{}, {'id': 7}])), "the batch was stopped from QA-Board")
+    get_output.assert_called_once_with(7)
+    self.assertEqual(self.cluster.submitted, 2)
+    with mock.patch('qaboard.api.get_output', return_value=None):  # the server is away
+      self.assertFalse(batch_was_stopped([{'id': 7}]))
+    self.assertFalse(batch_was_stopped([{}]))  # offline
+
   def test_words_that_come_later(self):
     """PBS copies the job's logs once it ended"""
     jobs = self.start(cluster_type='pbs')

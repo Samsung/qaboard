@@ -93,10 +93,13 @@ def test_stopped_runs_say_why_and_end_their_batch(logged_in, world, runners):
   batch = world.db.get(Batch, batch_id)
   world.db.add(BatchNotification(command_id=LSF_ID, ci_commit_id=batch.ci_commit_id, batch_id=batch_id, user_name='alice', status='waiting'))
   world.db.commit()
+  assert alice.get(f"/api/v1/output/{run.id}/").get_json()["batch_stopped_at"] is None
   assert alice.post("/api/v1/batch/stop/", json={"id": batch_id}).status_code == 200
   db_session.expire_all()
   run = db_session.query(Output).filter(Output.batch_id == batch_id).one()
   assert run.is_failed and run.data["failed_reason"] == "Its batch was stopped."
+  # its `qa batch`, if it waits, learns that it's why its jobs ended
+  assert alice.get(f"/api/v1/output/{run.id}/").get_json()["batch_stopped_at"]
   # no "batch ended" email when users stop their batch (user guide)
   assert db_session.query(BatchNotification).filter_by(command_id=LSF_ID).one().status == 'cancelled'
 

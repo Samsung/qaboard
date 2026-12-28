@@ -707,8 +707,18 @@ def job_to_task(job: Job, job_options: dict[str, Any]) -> dict[str, Any]:
     # Commands start with "cd {subproject}" if needed. Note: job_options['cwd'] is where the user called `qa` from.
     "cwd": os.getcwd() if cluster_type != 'kubernetes' else task_path(os.getcwd(), cluster_type),
     "output_dir": task_path(output_dir, cluster_type) if output_dir else None,
-    **({"id": job.id, "failed_report": job.failed_report} if job.failed_report else {}),
+    **({"id": job.id} if job.id is not None else {}),
+    **({"failed_report": job.failed_report} if job.failed_report else {}),
   }
+
+
+def batch_was_stopped(tasks: list[dict[str, Any]]) -> bool:
+  """Whether QA-Board stopped it, that knows the runs by their `id` (servers from before August 2027 don't say)"""
+  run_id = next((task['id'] for task in tasks if task.get('id') is not None), None)
+  if run_id is None:
+    return False
+  from ..api import get_output
+  return bool((get_output(run_id) or {}).get('batch_stopped_at'))
 
 
 def tell_why(jobs: list[Job], tasks: list[dict[str, Any]]):
@@ -853,8 +863,8 @@ def run_tasks_on(tasks: list[dict[str, Any]], options: DaskOptions, cluster, cli
         said = submit_errors[-1].partition('stderr:\n')[2].strip() or submit_errors[-1]
         abort(why=f"its worker job was refused: {' '.join(said.split())}")
     if worker_jobs and (pending or in_flight):
-      if why := worker_jobs.check(runs_left=len(pending) + len(in_flight)):
-        ui.error(f"{why}, giving up.", hint=f"Their logs: {worker_jobs.log_directory}")
+      if why := worker_jobs.check(len(pending) + len(in_flight), lambda: batch_was_stopped(tasks)):
+        ui.error(f"{why[0].upper()}{why[1:]}, giving up.", hint=f"Their logs: {worker_jobs.log_directory}")
         abort(why=why)
     # when we can tell, jobs that wait in the queue may wait as long as they need, like the first ones
     in_queue = worker_jobs and worker_jobs.jobs and worker_jobs.finds_unstarted_jobs
@@ -1103,22 +1113,23 @@ def stop_jobqueue_jobs(cluster_type: str, command_id: str, user: str | None = No
   if user is not None and not re.match(r'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$', user):
     raise ValueError(f"Invalid user name: {user!r}")
   workers, driver = job_names(cluster_type, command_id)
+  # The driver goes first: else it gives the runs of the workers that end to those that are left, and they start again
   qselect_user = f' -u "{user}"' if user else ''
-  pbs = (f'ids=$(qselect -N "{workers}"{qselect_user}) && ids2=$(qselect -N "{driver}"{qselect_user}) '
+  pbs = (f'ids=$(qselect -N "{driver}"{qselect_user}) && ids2=$(qselect -N "{workers}"{qselect_user}) '
          '&& if [ -n "$ids$ids2" ]; then qdel $ids $ids2; fi')
   # The names have no SQL LIKE wildcards: we compare them exactly
-  oar_where = f"(job_name = '{workers}' or job_name = '{driver}')" + (f" and job_user = '{user}'" if user else '')
-  condor_constraint = f'(JobBatchName =?= "{workers}" || JobBatchName =?= "{driver}")' + (f' && Owner =?= "{user}"' if user else '')
+  oar_user = f" and job_user = '{user}'" if user else ''
+  condor_user = f' && Owner =?= "{user}"' if user else ''
   scancel_user = f' --user "{user}"' if user else ''
   qdel_user = f'-u "{user}" ' if user else ''
   # The commands, the tools they need, and what they say when the jobs are already gone
   commands: dict[str, tuple[list[str], list[str], tuple[str, ...]]] = {
-    'slurm': ([f'scancel --name "{workers}"{scancel_user}', f'scancel --name "{driver}"{scancel_user}'], ['scancel'], ()),
-    'sge': ([f'qdel {qdel_user}"{workers}" "{driver}"'], ['qdel'], ('does not exist',)),
+    'slurm': ([f'scancel --name "{name}"{scancel_user}' for name in (driver, workers)], ['scancel'], ()),
+    'sge': ([f'qdel {qdel_user}"{driver}" "{workers}"'], ['qdel'], ('does not exist',)),
     'pbs': ([pbs], ['qselect', 'qdel'], ('Unknown Job',)),
     'moab': ([pbs], ['qselect', 'qdel'], ('Unknown Job',)),
-    'oar': ([f'oardel --sql "{oar_where}"'], ['oardel'], ('No job',)),
-    'htcondor': ([f"condor_rm -constraint '{condor_constraint}'"], ['condor_rm'], ("Couldn't find",)),
+    'oar': ([f'oardel --sql "job_name = \'{name}\'{oar_user}"' for name in (driver, workers)], ['oardel'], ('No job',)),
+    'htcondor': ([f"condor_rm -constraint 'JobBatchName =?= \"{name}\"{condor_user}'" for name in (driver, workers)], ['condor_rm'], ("Couldn't find",)),
   }
   cancel_commands, tools, already_gone = commands[cluster_type]
   missing = [tool for tool in tools if not shutil.which(tool)]

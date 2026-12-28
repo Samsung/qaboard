@@ -26,6 +26,7 @@ from backend.metrics_aggregation import metric_names
 from backend.storage import UnsafePathError
 from backend.run_folders import SharedFolderError
 from backend.public_ids import public_id_column
+from backend.attempts import iso_utc
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +216,10 @@ class Batch(Base):
         session.add(o)
         if o.data.get('root_command_id'):
           stopped_commands.add(o.data['root_command_id'])
+      # A `qa batch` that waits for its runs asks (GET /api/v1/output/<id>): else it starts other jobs for those we cancelled
+      self.data = {**(self.data or {}), 'stopped_commands': {**((self.data or {}).get('stopped_commands') or {}),
+                                                             **dict.fromkeys(stopped_commands, iso_utc(clock.utcnow()))}}
+      session.add(self)
       session.commit()
       # users who stop their batch get no "batch ended" email (user guide), but it doesn't wait forever
       cancel_notifications(sorted(stopped_commands), "Its batch was stopped.")

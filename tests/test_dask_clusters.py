@@ -476,19 +476,20 @@ class TestStop(TempDirTestCase):
 
   def test_jobqueue(self):
     tools = {'slurm': ['scancel'], 'sge': ['qdel'], 'pbs': ['qselect', 'qdel'], 'moab': ['qselect', 'qdel'], 'oar': ['oardel'], 'htcondor': ['condor_rm']}
+    # the driver first: else it gives the runs of the workers that end to the others
     cases = [
-      ('slurm', None, ['scancel --name qaabcdefgh_dask', 'scancel --name qaabcdefgh_drv']),
-      ('slurm', 'alice', ['scancel --name qaabcdefgh_dask --user alice', 'scancel --name qaabcdefgh_drv --user alice']),
-      ('sge', None, ['qdel qaabcdefgh_dask qaabcdefgh_drv']),
-      ('sge', 'alice', ['qdel -u alice qaabcdefgh_dask qaabcdefgh_drv']),
-      ('pbs', None, ['qselect -N qaabcdefgh_dask', 'qselect -N qaabcdefgh_drv', 'qdel 12.server 12.server']),
-      ('pbs', 'alice', ['qselect -N qaabcdefgh_dask -u alice', 'qselect -N qaabcdefgh_drv -u alice', 'qdel 12.server 12.server']),
-      ('moab', 'alice', ['qselect -N qaabcdefgh_dask -u alice', 'qselect -N qaabcdefgh_drv -u alice', 'qdel 12.server 12.server']),
+      ('slurm', None, ['scancel --name qaabcdefgh_drv', 'scancel --name qaabcdefgh_dask']),
+      ('slurm', 'alice', ['scancel --name qaabcdefgh_drv --user alice', 'scancel --name qaabcdefgh_dask --user alice']),
+      ('sge', None, ['qdel qaabcdefgh_drv qaabcdefgh_dask']),
+      ('sge', 'alice', ['qdel -u alice qaabcdefgh_drv qaabcdefgh_dask']),
+      ('pbs', None, ['qselect -N qaabcdefgh_drv', 'qselect -N qaabcdefgh_dask', 'qdel 12.server 12.server']),
+      ('pbs', 'alice', ['qselect -N qaabcdefgh_drv -u alice', 'qselect -N qaabcdefgh_dask -u alice', 'qdel 12.server 12.server']),
+      ('moab', 'alice', ['qselect -N qaabcdefgh_drv -u alice', 'qselect -N qaabcdefgh_dask -u alice', 'qdel 12.server 12.server']),
       # exact names, no LIKE wildcards
-      ('oar', None, ["oardel --sql (job_name = 'qaabcdefgh_dask' or job_name = 'qaabcdefgh_drv')"]),
-      ('oar', 'alice', ["oardel --sql (job_name = 'qaabcdefgh_dask' or job_name = 'qaabcdefgh_drv') and job_user = 'alice'"]),
-      ('htcondor', None, ['condor_rm -constraint (JobBatchName =?= "qaabcdefgh_dask" || JobBatchName =?= "qaabcdefgh_drv")']),
-      ('htcondor', 'alice', ['condor_rm -constraint (JobBatchName =?= "qaabcdefgh_dask" || JobBatchName =?= "qaabcdefgh_drv") && Owner =?= "alice"']),
+      ('oar', None, ["oardel --sql job_name = 'qaabcdefgh_drv'", "oardel --sql job_name = 'qaabcdefgh_dask'"]),
+      ('oar', 'alice', ["oardel --sql job_name = 'qaabcdefgh_drv' and job_user = 'alice'", "oardel --sql job_name = 'qaabcdefgh_dask' and job_user = 'alice'"]),
+      ('htcondor', None, ['condor_rm -constraint JobBatchName =?= "qaabcdefgh_drv"', 'condor_rm -constraint JobBatchName =?= "qaabcdefgh_dask"']),
+      ('htcondor', 'alice', ['condor_rm -constraint JobBatchName =?= "qaabcdefgh_drv" && Owner =?= "alice"', 'condor_rm -constraint JobBatchName =?= "qaabcdefgh_dask" && Owner =?= "alice"']),
     ]
     for cluster_type, user, expected_calls in cases:
       with self.subTest(cluster_type=cluster_type, user=user):
@@ -513,7 +514,7 @@ class TestStop(TempDirTestCase):
     self.fakes.add('qdel', '')
     with self.fakes.on_path(), mock.patch('qaboard.runners.dask_runner.ui'), mock.patch('builtins.print'):
       self.stop(cluster_type='pbs')
-    self.assertEqual(self.fakes.called(), ['qselect -N qaabcdefgh_dask', 'qselect -N qaabcdefgh_drv'])
+    self.assertEqual(self.fakes.called(), ['qselect -N qaabcdefgh_drv', 'qselect -N qaabcdefgh_dask'])
 
   def test_errors(self):
     # already gone: no error

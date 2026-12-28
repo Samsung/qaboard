@@ -227,6 +227,18 @@ def stop_from_the_web_app(lab: Lab):
   expect(set(lab.states('web')) == {'failed'}, "QA-Board doesn't know", str(lab.runs('web')))
 
 
+def stop_while_qa_batch_waits(lab: Lab):
+  """Stop runs, in the web app, a batch whose `qa batch` waits in a terminal: it doesn't start other jobs, and exits with 1"""
+  batch = lab.start_qa("qa --label waits batch long")
+  lab.wait_running('waits', 2)
+  answer = lab.server.api('batch/stop', method='POST', body={'id': lab.batch('waits')['id']})
+  expect('error' not in answer and not answer.get('warnings'), "the server couldn't", str(answer))
+  out, _ = batch.communicate(timeout=120)
+  expect(batch.returncode == 1 and 'stopped from QA-Board' in out and 'instead' not in out, "it went on", out)
+  lab.no_jobs_left()
+  expect(set(lab.states('waits')) == {'failed'}, "QA-Board doesn't know", str(lab.runs('waits')))
+
+
 def bad_queue(lab: Lab):
   """a queue that doesn't exist: `qa batch` stops at once, with the scheduler's error"""
   project = lab.project(HOME / 'bad-queue', **lab.cluster.bad_settings)
@@ -312,7 +324,7 @@ def tuning(lab: Lab):
 OWN_CHECKS = {'slurm': [jobs_that_end_together, gpu_and_modules, system_metrics, without_a_shared_folder, tuning]}
 
 CHECKS = [doctor, runs, many_runs, failures, too_much_memory, cancelled_by_hand, node_dies, ctrl_c, qa_batch_dies, no_wait, stop_from_the_web_app,
-          bad_queue, folder_with_spaces, job_that_cannot_start]
+          stop_while_qa_batch_waits, bad_queue, folder_with_spaces, job_that_cannot_start]
 # they wait for jobs of a minute to end: in the background of the others
 SLOW_CHECKS = [time_limit, run_over_time_limit]
 

@@ -17,7 +17,7 @@ import math
 import re
 import subprocess
 import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -186,8 +186,11 @@ class WorkerJobs:
     """Jobs with several `processes` have a worker for each, named after the job: `SLURMCluster-0-1`"""
     return worker_name if worker_name in self.ids else worker_name.rpartition('-')[0]
 
-  def check(self, runs_left: int) -> str | None:
-    """Replaces the jobs that ended. Returns why the batch can't go on, when it can't"""
+  def check(self, runs_left: int, was_stopped: Callable[[], bool] = lambda: False) -> str | None:
+    """
+    Replaces the jobs that ended. Returns why the batch can't go on, when it can't. `was_stopped`: whether someone
+    stopped the batch in the web app, where the server cancels its jobs.
+    """
     now = time.time()
     ended: list[tuple[str, bool]] = []  # their ids, and whether their worker connected
     # SpecCluster forgets the jobs it lost: we keep them
@@ -218,6 +221,8 @@ class WorkerJobs:
       why = self.last_why = self._why(job_id)
       ui.warning(f"Worker job {job_id} ended {'before the batch did' if started else 'before its worker started'}: "
                  + (why or "cancelled, or its node died? Its logs don't say"))
+    if ended and was_stopped():
+      return "the batch was stopped from QA-Board"
     gives_up = self._failed_starts >= MAX_FAILED_STARTS or self._lost >= MAX_LOST_PER_JOB * self.wanted
     missing = min(self.wanted, math.ceil(runs_left / self.runs_per_job)) - len(self.jobs)
     if ended and missing > 0 and not gives_up:
