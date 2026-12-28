@@ -359,17 +359,52 @@ export const pixel_icons = {
   ],
 };
 
+// The menu's arrows, in bigger pixels: 2px each
+const arrows = {
+  'caret-right': [
+    'd..',
+    'dd.',
+    'ddd',
+    'dd.',
+    'd..',
+  ],
+  'chevron-down': [
+    'd...d',
+    '.d.d.',
+    '..d..',
+  ],
+  'double-chevron-left': [
+    '..d..d',
+    '.d..d.',
+    'd..d..',
+    '.d..d.',
+    '..d..d',
+  ],
+  'double-chevron-right': [
+    'd..d..',
+    '.d..d.',
+    '..d..d',
+    '.d..d.',
+    'd..d..',
+  ],
+};
+
 // each run of pixels of one color in a row is a rectangle
 export const icon_svg = (rows, colors) => {
   const rects = rows.flatMap((row, y) => [...row.matchAll(/([a-z])\1*/g)].map(({ 0: { length }, 1: color, index }) =>
     `<path fill="${colors[color]}" d="M${index} ${y}h${length}v1h-${length}z"/>`));
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges">${rects.join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges">${rects.join('')}</svg>`;
 };
 
-const icon_of = name => `html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-sider-item > .bp6-menu-item-icon > .bp6-icon-${name}`;
-const css = Object.entries(pixel_icons).map(([name, rows]) =>
+const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';
+const image = rows => `background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, ink))}")`;
+const rules = (icon, look) => `${icon} { ${look} }\n${icon} > svg { visibility: hidden; }`;
+const css = [
   // 24px in the room of Blueprint's 16px
-  `${icon_of(name)} { width: ${size}px; height: ${size}px; margin: -4px; background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, ink))}"); }
-${icon_of(name)} > svg { visibility: hidden; }`).join('\n');
+  ...Object.entries(pixel_icons).map(([name, rows]) =>
+    rules(`${menu} .qa-sider-item > .bp6-menu-item-icon > .bp6-icon-${name}`, `width: ${size}px; height: ${size}px; margin: -4px; ${image(rows)};`)),
+  ...Object.entries(arrows).map(([name, rows]) =>
+    rules(`${menu} .bp6-icon-${name}`, `${image(rows)}; background-repeat: no-repeat; background-position: center; background-size: ${2 * rows[0].length}px ${2 * rows.length}px;`)),
+].join('\n');
 
 export const PixelIcons = () => <style>{css}</style>;
