@@ -132,7 +132,8 @@ it. What owners do is in [Keep a project's files in your own bucket](/docs/stora
 server's environment (the `.env` file, or the chart's `config`):
 
 - **Who connects buckets**: `QABOARD_PROJECT_BUCKETS`, `owners` by default, `admins` or `off`.
-- **Which storages, besides Amazon S3** (MinIO, Cloudflare R2...): list their addresses in `QABOARD_BUCKET_ENDPOINTS`. The server
+- **Which storages, besides Amazon S3** (Cloudflare R2, [your own server](/docs/storage/s3-servers)...): list their addresses in
+  `QABOARD_BUCKET_ENDPOINTS`. The server
   connects to them: only list storages you'd let any project owner make it talk to.
   <Anchor id="buckets-public-endpoints" />`*` allows [any public address](/docs/backend-admin/uploads-reference#buckets-public-endpoints).
 - <Anchor id="buckets-tls" />**A storage with a private CA**: give its certificate in `QABOARD_BUCKET_CA_FILE`
