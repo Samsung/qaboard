@@ -164,10 +164,10 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 ## To check
 
 ### Quality gate
-- `/qa accept` on GitHub (`docs/rfcs/gate-accept.md`) worked on one real pull request: status, comment, acceptance, blocking again. Not tried: the workflow
-  that runs the job again (it must be on the default branch), a fork's read-only token, comments from GitHub's mobile app and `gh` (without
-  `performed_via_github_app`?), what `commits/{sha}/pulls` answers after each kind of merge and in a merge queue, `updated_at` when a comment is hidden
-  or gets a reaction, GitHub Enterprise.
+- `/qa accept` on GitHub (`docs/rfcs/gate-accept.md`) worked on real pull requests: status, comment, acceptance, blocking again, and the workflow of the docs that runs
+  the gate's job again (green 43 s after the comment). A merge commit's pull request is found from it (`commits/{sha}/pulls`). Not tried: a fork's read-only token,
+  comments from GitHub's mobile app and `gh` (without `performed_via_github_app`?), what `commits/{sha}/pulls` answers after a squash, a rebase and in a merge
+  queue, `updated_at` when a comment is hidden or gets a reaction, GitHub Enterprise.
 - GitLab's statuses, comments and **Pipelines must succeed** are checked on a real GitLab CE 19.7 (`realworld/gitlab`, by hand). Not there: merged
   results pipelines and merge trains (Premium), where the status goes on the pipeline's temporary commit (`gitlab_pipeline` in `qaboard/git_hosts.py`,
   written from GitLab's documentation), gitlab.com, and older versions.
