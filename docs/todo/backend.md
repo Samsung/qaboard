@@ -9,6 +9,17 @@ change with it.
 ## To fix
 
 ### Server
+- **Parameters agents describe** (`backend/params_agents.py`): [S each]
+  - `ask` puts a question back in the queue while `claim` takes it (between `_unqueue` and the CLAIMED `_write`): two
+    agents can get it. Claim it with one Redis script, or skip the `_queue` when it's asked again.
+  - Someone who looks at `MAX_WAITING` batches in 45 s gets a 429 for the next: drop their oldest question instead.
+  - A commit still building can take several of the agent's places at once, a question each: share one build.
+- **Describing parameters on the server** (`api/tuning_params.py`): [S each]
+  - The lock of a killed worker lasts `COMPUTE_SECONDS + 30`: 290 s of "Reading the project's parameters…". Renew a short lock.
+  - Each time the form asks again (`pending`), all the batches files are read and parsed again before the key is known.
+  - `get_group` and this endpoint run `qa` with the same code twice (`describe_here`), and only this one limits how many
+    run at once (`MAX_COMPUTING`): together they can take all the threads of a small server.
+  - Its tests replace `run_with_timeout`: none runs `qa batch --params` for real. With `examples/tuning-params` it takes under a second.
 - **The app of `qa mcp` can't open images with `%`, `#` or `?` in their name** (from reading the code, not tried): `image_access`
   (`api/image.py`) joins `output_dir_url`, which is encoded, with the file's path, which isn't, before `path_from_url` decodes
   both: the token is for another file. Encode the path first. [S]
@@ -51,6 +62,11 @@ change with it.
 ## To decide
 
 ### Server
+- **How long parameters projects describe are kept** (`params_answers.KEEP_SECONDS`): a week, and nothing asks again before.
+  What isn't in the key (a file outside the commit's artifacts, inputs that appeared) isn't seen. "Describe again" in the
+  form, a day instead of a week, or both? [S]
+- **Audit what describes parameters?** `POST /api/v1/tests/params` runs the project's code, maybe on a team's machine, and is
+  in `NOT_AUDITED` like `get_group`. The rule says that an endpoint that runs code is audited. [S]
 - `qaboard_clean_untracked_outputs` deletes the old commits' folders, also those of runs QA-Board tracks, without marking
   them as deleted. It keeps whole commits with a milestone, but not the runs outside their commit's folder. Skip the
   folders with tracked runs (`run_folders.other_runs_in`), mark them, or remove the command: scans find untracked runs?

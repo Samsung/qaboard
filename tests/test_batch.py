@@ -627,7 +627,7 @@ class TestRunnerOptions(QaBatchTestCase):
     """`batch` takes them as **runner_params: one that runner_options.py doesn't know would be ignored"""
     used = {*runner_options.LOCAL_OPTIONS, *runner_options.LSF_OPTIONS, *runner_options.DASK_OPTIONS}
     of_batch = inspect.signature(qa_module.batch.callback).parameters
-    of_decorators = {'as_json', 'list_batches', 'run_on'}
+    of_decorators = {'as_json', 'list_batches', 'show_params', 'params_changes', 'run_on'}
     self.assertEqual({param.name for param in qa_module.batch.params} - {*of_batch, *of_decorators}, used)
     self.assertEqual({option for title, options, *_ in qa_module.BATCH_HELP_SECTIONS if '(--runner ' in title for option in options}, used)
 

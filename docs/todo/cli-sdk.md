@@ -122,6 +122,13 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
      can't change). `expect_batches` only sees whole batches. The recommendation: both, the second as a rule owners set. [M, behaviour]
 
 ### CLI
+- **Parameters projects describe** (`params(context)`, `qaboard/params_contract.py`), before a release makes it public:
+  - Fields we don't know (`unit`, `step`, `group`, `widget`...) are dropped by the project's `qa`, the agent and the server.
+    Adding one later needs all of them upgraded. Pass them through, within the size limit? [S]
+  - Its name: `params`, or `parameters` like the roadmap's sketch? [S]
+  - `TunedParameters` (tests get only the parameters they have) applies to `--tuning-search`, not to `--tuning` nor `qa optimize`:
+    the same values then give runs with other parameters, so other output folders. Everywhere, or nowhere? [M, behaviour]
+  - One run's parameters can't be asked: `--params` needs a batch, and ignores `--runs-file`. Tuning one run live needs it. [S]
 - `qa check-bit-accuracy --batch <batch>` warns and passes when the batch exists but none of its inputs do ("There are
   no runs to compare"), like `qa batch` does. Failing would break the CI jobs that pass this way today. [S, behaviour]
 - Batches from a computer are named after the login on it (`@$USER| <label>`, `QA_USER` overrides, qa.py's

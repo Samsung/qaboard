@@ -300,8 +300,9 @@ def params(context):
 | `value` | yes | The value this configuration sets now |
 | `min`, `max`, `categories` | no | The allowed range, or options |
 | `shape` | no | Rows and columns of a matrix; `type` is its cells' |
-| `default`, `description` | no | Shown in the form |
-| `path` | no | Where it belongs, as a list, e.g. its block: `["denoise"]` |
+| `description` | no | Shown in the form |
+| `default` | no | Its value without configuration. The form doesn't show it yet |
+| `path` | no | Where it belongs, as a list, e.g. its block: `["denoise"]`. The form doesn't show it yet |
 | `source` | no | Where the value comes from: `{"path": ..., "comment": ...}` |
 | `structural` | no | `true` when changing it changes which parameters exist: the form asks again with the new value |
 | `readonly` | no | `true` when it is shown but can't be tuned |

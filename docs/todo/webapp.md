@@ -10,6 +10,12 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
+- **The parameters table of Run tests** (`components/tuning/ParametersTable.jsx`): [S each]
+  - Search automatically gets nothing from the parameters the project describes: neither names, ranges nor options.
+  - Values refused are shown, not announced: no `aria-invalid` on the cell, no live region. The second step's tick stays green.
+  - While the project is asked again (a structural parameter changed), what it refuses disappears, and Start is enabled.
+  - Many configurations with a value each: the line under the table lists them all. Show a few, then "and 27 more".
+  - `closest_name` compares with every name at each render: slow over ~5,000 parameters with several unknown rows.
 - **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit
   page's metrics, Trends, `qa gate` and `qa mcp` still take the last finite value as the run's result. [M, behaviour]
 - **The commit page's header** (December 2026, reviews by four personas), left to do:
@@ -97,6 +103,10 @@ What each section means: [README.md](README.md).
   matching is shared with `qa gate` and `qa mcp` (`matching/match.js`, `backend/backend/compare.py`): decide for all. [M, behaviour]
 
 ### Pages and viewers
+- **A value out of the described range can't be started** (Run tests / tuning): the description may be wrong or late, and people
+  tune to find where things break. A warning, or "Start anyway"? [S]
+- **The runs a tuning starts are counted twice**, by `qa batch` and `count_partial_runs` (`components/tuning/params.js`): where they
+  can't agree the form says "up to". Ask `qa batch --list` for the count instead? It takes the time of a `get_group`. [M]
 - **The commit page's "At a glance" box moves the results down when it arrives** (`pointOfView/PointOfView.jsx`): the page
   shows without waiting for it, on purpose. Waiting with the reference (`useIsOpening`, up to a second) would keep the
   page still, and show the results later; keeping its room empty meanwhile would be wrong when there's nothing to say. [S]
