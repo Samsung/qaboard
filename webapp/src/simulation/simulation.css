@@ -28,6 +28,8 @@ html[data-sim-palette] {
   --sim-size: 12px;
   --sim-mono-size: 11px;
   --sim-round-window: 12px;
+  --sim-round-caption: 9px;   /* captions and bars, a little inside their window */
+  --sim-caption-gap: 2px;
   --sim-round: 7px;           /* buttons and fields */
   --sim-round-mark: 5px;      /* what's small: marks, checkboxes, handles */
   --sim-raised: inset 1px 1px var(--sim-light), inset -1px -1px var(--sim-shade);
@@ -73,6 +75,8 @@ html.bp6-dark[data-sim-palette] {
   --sim-size: 17px;
   --sim-mono-size: 17px;
   --sim-round-window: 0;
+  --sim-round-caption: 0;
+  --sim-caption-gap: 0;
   --sim-round: 0;
   --sim-round-mark: 0;
   --sim-raised: 0 0 transparent;
@@ -108,10 +112,12 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 /* captions: the window's and the panels' */
 .qa-sim-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 5px 8px; }
 .qa-sim-bar:first-child, .qa-sim-panel > h3 {
+  margin: var(--sim-caption-gap);
+  border-radius: var(--sim-round-caption);
   color: var(--sim-text);
   background: var(--sim-caption-fill);
 }
-.qa-sim-bar:first-child { padding: 2px 4px 2px 8px; border-radius: var(--sim-round-window) var(--sim-round-window) 0 0; }
+.qa-sim-bar:first-child { padding: 2px 4px 2px 8px; }
 .qa-sim-bar .bp6-control { margin: 0; font-size: var(--sim-size); }
 .qa-sim-bar .bp6-control .bp6-control-indicator { width: 13px; height: 13px; margin-top: 1px; font-size: 13px; border-radius: var(--sim-round-mark); color: var(--sim-text); background: var(--sim-field) !important; border: 1px solid var(--sim-edge); box-shadow: inset 1px 1px var(--sim-shade) !important; }
 .qa-sim-bar .bp6-control input:checked ~ .bp6-control-indicator::before { background: var(--sim-text); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11' shape-rendering='crispEdges'%3E%3Cpath d='M2 4h1v1h1v1h1V5h1V4h1V3h1V2h1v3H8v1H7v1H6v1H5v1H4V8H3V7H2z'/%3E%3C/svg%3E") center / 11px no-repeat; width: 11px; height: 11px; }
@@ -140,18 +146,19 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-palette button[aria-pressed="true"] { background: var(--sim-field); box-shadow: var(--sim-sunken); }
 .qa-sim-palette button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: 1px; }
 
-.qa-sim[data-full-screen], .qa-sim[data-full-screen] > .qa-sim-bar { border-radius: 0; }
+.qa-sim[data-full-screen] { border-radius: 0; }
 .qa-sim-panels { display: grid; grid-template-columns: minmax(300px, 1.15fr) minmax(280px, 1fr) minmax(340px, 1.5fr); gap: 3px; height: var(--qa-sim-height, 700px); min-height: 420px; }
 .qa-sim-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--sim-shade); border-radius: var(--sim-round-window); }
-.qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
+.qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
 .qa-sim-panel > h3 small { font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
 .qa-sim-scroll { flex: 1; min-height: 0; overflow: auto; }
 .qa-sim-panel:first-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-note { margin: 0; padding: 10px; color: var(--sim-muted); }
 
 /* the list of blocks */
-.qa-sim-blocks { width: 100%; border-collapse: collapse; }
-.qa-sim-blocks th { position: sticky; top: 0; z-index: 1; padding: 2px 6px; font-weight: 400; text-align: left; white-space: nowrap; background: var(--sim-face); box-shadow: var(--sim-raised), inset 0 -1px var(--sim-edge); }
+.qa-sim-blocks { width: 100%; border-collapse: separate; border-spacing: 0; }
+.qa-sim-blocks th { position: sticky; top: 0; z-index: 1; padding: 3px 7px; font-weight: 400; text-align: left; white-space: nowrap; background: var(--sim-field); }
+.qa-sim-blocks th::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
 .qa-sim-blocks td { height: 20px; padding: 0 6px; white-space: nowrap; border-bottom: 1px solid var(--sim-line); }
 .qa-sim-blocks td + td { border-left: 1px solid var(--sim-line); }
 .qa-sim-blocks :is(td, th):first-child:not([colspan]) { width: 1%; text-align: right; font-variant-numeric: tabular-nums; }
@@ -213,10 +220,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 
 /* the status bar: a sunken cell for each thing it says */
 .qa-sim-status { display: flex; flex-wrap: wrap; align-items: stretch; gap: 2px; margin-top: 3px; }
-.qa-sim-status > * { display: flex; align-items: center; min-height: 24px; padding: 1px 8px; border-radius: var(--sim-round); box-shadow: var(--sim-sunken); }
-/* they follow the window's corners */
-.qa-sim-status > :first-child { border-bottom-left-radius: var(--sim-round-window); }
-.qa-sim-status > :last-child { border-bottom-right-radius: var(--sim-round-window); }
+.qa-sim-status > * { display: flex; align-items: center; min-height: 24px; padding: 1px 10px; border-radius: var(--sim-round-caption); box-shadow: var(--sim-sunken); }
 /* the metrics share the width: a name, a field, and how it changed */
 .qa-sim-status > .qa-sim-metrics { flex: 1; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 4px 12px; }
 .qa-sim-metrics > div { display: flex; flex: 1 1 150px; align-items: center; gap: 8px; max-width: 260px; }

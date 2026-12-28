@@ -12,6 +12,8 @@ html[data-sim-palette] {
 }
 html[data-sim-palette] :is(:focus, :focus-visible) { outline-color: var(--sim-select) !important; }
 html[data-sim-palette] :is(.qa-comparison-header .bp6-icon:not([class*="bp6-intent-"]), .qa-sim-param .bp6-icon) { color: var(--sim-muted); }
+/* only the keyboard shows where the focus is: a click leaves no frame */
+html[data-sim-palette] :is(button, a, [role="button"]):focus:not(:focus-visible) { outline: none !important; }
 html[data-sim-palette] body { background: var(--sim-desk); }
 
 /* pictures of people and projects made of their initials: tinted */
@@ -28,7 +30,7 @@ html[data-sim-palette] #qa-sider :is(.qa-brand, .project-name, .project-path, .p
 html[data-sim-palette] #qa-sider :is(.bp6-button .bp6-icon, .qa-sider-item .bp6-icon, .qa-nav-toggle .bp6-icon, .bp6-menu-item-icon) { color: inherit; opacity: 1; }
 html[data-sim-palette] #qa-sider .qa-dark { color: var(--sim-muted); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
 html[data-sim-palette] #qa-sider kbd { color: var(--sim-text); background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
-html[data-sim-palette] #qa-sider [id^="qa-sider-"] { font-size: var(--sim-size); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--sim-text); }
+html[data-sim-palette] #qa-sider:not(.collapsed) [id^="qa-sider-"] { font-size: var(--sim-size); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--sim-text); }
 html[data-sim-palette] #qa-sider .qa-sider-item { min-height: 26px; padding-top: 3px; padding-bottom: 3px; color: var(--sim-text); border-radius: var(--sim-round); }
 html[data-sim-palette] #qa-sider :is(.qa-sider-item, .qa-nav-toggle, a):hover { color: var(--sim-text); background: var(--sim-caption-end); }
 html[data-sim-palette] #qa-sider .qa-sider-item:is(.bp6-active, [aria-current="page"]) { color: var(--sim-select-text); background: var(--sim-select); }
@@ -40,6 +42,16 @@ html[data-sim-palette] #qa-sider :is(.user-display, .user-display *) { color: va
 /* the header of what the page shows */
 html[data-sim-palette] .qa-comparison-header.qa-comparison-header { font-family: var(--sim-font); color: var(--sim-text); background: var(--sim-face); border-bottom: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); }
 html[data-sim-palette] .qa-comparison-header :is(.bp6-button, .bp6-input, .qa-row-context > *, .commit-header-side) { border-radius: var(--sim-round) !important; }
+
+/* by day, the sidebar and the header are round windows on the desk too, and so are the bars at the sidebar's ends */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider { top: 6px; left: 6px; height: calc(100vh - 12px); padding: 2px; border: 1px solid var(--sim-edge); border-radius: calc(var(--sim-round-window) + 2px); }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.overlay) { width: calc(var(--qa-sider-width) - 6px); }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :first-child { height: auto; min-height: 42px; margin: var(--sim-caption-gap); padding-left: 10px; border: 0; border-radius: var(--sim-round-caption); }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :first-child { padding: 6px 0; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :nth-child(n + 2) { padding-left: 0; padding-right: 0; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark.qa-compact { width: 32px; min-width: 0; padding: 0 7px; justify-content: flex-start; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { margin: auto var(--sim-caption-gap) var(--sim-caption-gap); padding: 4px; background: var(--sim-caption-fill); border: 0; border-radius: var(--sim-round-caption); box-shadow: none; }
+html[data-sim-palette]:not(.bp6-dark) .qa-comparison-header.qa-comparison-header { top: 6px !important; left: calc(var(--qa-sider-width) + 6px); right: 6px; width: auto !important; padding-left: calc(var(--qa-menu-room) + 8px) !important; border: 1px solid var(--sim-edge); border-radius: calc(var(--sim-round-window) + 2px); /* what scrolls behind it doesn't show around it */ box-shadow: var(--sim-raised), 0 0 0 6px var(--sim-desk); }
 
 /* at night, the app's own colors too: the terminal has one */
 html.bp6-dark[data-sim-palette] {
