@@ -117,6 +117,11 @@ def find_reference(reference: str) -> Reference:
           from .ui import warning
           warning(f"Could not ask the git remote {remote} for {name}: qa uses its commit from your last `git fetch`, {known[:8]}.")
           return Reference(known, remote, name)
+        if not _commit_of(name) and not _commit_of(reference):
+          # (without git's words: they can have the remote's address)
+          from .ui import warning
+          warning(f"Could not ask the git remote {remote} for {name}: qa compares with what QA-Board has last on it.",
+                  hint=f"`git ls-remote {remote}` says why. In a CI job, git may need your git host's CA: GIT_SSL_CAINFO")
     # a short id, a branch that wasn't pushed, HEAD~2...
     return Reference(_commit_of(name) or _commit_of(reference) or reference)
 

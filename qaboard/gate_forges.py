@@ -17,6 +17,7 @@ from .gate_checks import overall_verdict, verdict_of
 from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, GateConfig, section_label
 from .gate_report import ICONS, count_accepted, markdown_refused, markdown_rules_changes, markdown_section, markdown_text, markdown_title, \
   status_description
+from .git_hosts import GITLAB_STATUS_HINT, gitlab_pipeline
 from .http_client import LOG_HOOKS, credentials_stay_on_host
 
 
@@ -57,12 +58,9 @@ def post_commit_status(forge: str, result: dict[str, Any], context: str, project
     payload |= {'state': 'success' if is_ok else 'failure' if verdict == 'fail' else 'error', 'context': context}
   else:
     # the pipeline's project: for a merge request from a fork, comments go in another one
-    url = f"{client.api}/projects/{os.environ.get('CI_PROJECT_ID') or client.repository}/statuses/{sha}"
-    payload |= {'state': 'success' if is_ok else 'failed', 'name': context}
-    if os.environ.get('CI_PIPELINE_ID'):
-      payload['pipeline_id'] = os.environ['CI_PIPELINE_ID']
-    if os.environ.get('CI_COMMIT_REF_NAME'):
-      payload['ref'] = os.environ['CI_COMMIT_REF_NAME']
+    pipeline_commit, pipeline = gitlab_pipeline(sha)
+    url = f"{client.api}/projects/{os.environ.get('CI_PROJECT_ID') or client.repository}/statuses/{pipeline_commit}"
+    payload |= {'state': 'success' if is_ok else 'failed', 'name': context, **pipeline}
   try:
     # posting it twice changes nothing
     r = with_retry(lambda: client.send('POST', url, json=payload))
@@ -70,7 +68,8 @@ def post_commit_status(forge: str, result: dict[str, Any], context: str, project
   except Exception as e:
     response = getattr(e, 'response', None)
     details = f" {response.text[:300]}" if response is not None else ''
-    return redact(f"could not post the commit status to {forge}: {e}{details}", forge_token(forge))
+    hint = f". {GITLAB_STATUS_HINT}" if forge == 'gitlab' and response is not None and response.status_code in (401, 403) else ''
+    return redact(f"could not post the commit status to {forge}: {e}{details}{hint}", forge_token(forge))
   return None
 
 
@@ -563,8 +562,11 @@ def post_comment(forge: str, result: dict[str, Any], context: str, project_root:
     response = getattr(e, 'response', None)
     details = f" {response.text[:300]}" if response is not None else ''
     hint = ''
-    if response is not None and response.status_code in (401, 403):
-      hint = " The workflow needs `pull-requests: write`; pull requests from forks only get a read-only token." if forge == 'github' else " The token needs the `api` scope, and the Reporter role or more."
+    if forge == 'github' and response is not None and response.status_code in (401, 403):
+      hint = " The workflow needs `pull-requests: write`; pull requests from forks only get a read-only token."
+    elif forge == 'gitlab' and response is not None and response.status_code in (401, 403, 404):
+      # 404: GitLab doesn't say that a private project exists to who can't see it
+      hint = " GITLAB_ACCESS_TOKEN needs the `api` scope, and the Reporter role or more in the project. CI_JOB_TOKEN can't comment."
     return commented, redact(f"could not comment on {forge}: {e}{details}{hint}", forge_token(forge))
   if not commented:
     message = f"no open {client.kind} has the commit {sha[:10]}: nothing to comment"

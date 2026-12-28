@@ -1074,12 +1074,13 @@ class TestGateServer(unittest.TestCase):
 
   def test_gitlab_status(self):
     g = gate_module()
-    env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42', 'CI_PIPELINE_ID': '7', 'CI_COMMIT_REF_NAME': 'feature'}
+    env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42', 'CI_PIPELINE_ID': '7', 'CI_COMMIT_SHA': SHA,
+           'CI_COMMIT_REF_NAME': 'feature'}
     session = FakeSession({})
     with mock.patch.dict(os.environ, env), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
       self.assertIsNone(g.post_commit_status('gitlab', self.result('pass'), 'qaboard/gate', 'kitefin/camera-isp'))
     self.assertEqual(session.calls, [('POST', f'https://gitlab.example/api/v4/projects/42/statuses/{SHA}', {
-      'state': 'success', 'name': 'qaboard/gate', 'target_url': 'http://qa/p/commit/x', 'pipeline_id': '7', 'ref': 'feature',
+      'state': 'success', 'name': 'qaboard/gate', 'target_url': 'http://qa/p/commit/x', 'pipeline_id': '7',
       'description': 'pass: 1 checks vs main',
     })])
     self.assertEqual(session.headers, {'PRIVATE-TOKEN': 'token'})
@@ -1090,6 +1091,34 @@ class TestGateServer(unittest.TestCase):
       g.post_commit_status('gitlab', self.result('undecidable'), 'qaboard/gate', 'kitefin/camera-isp')
     (_, url, status), = session.calls
     self.assertEqual((url, status['state']), (f'https://gitlab.example/api/v4/projects/kitefin%2Fcamera-isp/statuses/{SHA}', 'failed'))
+
+  def test_gitlab_status_in_the_jobs_pipeline(self):
+    """GitLab finds a pipeline by its id, commit and `ref`: 404 when they don't agree, as seen on GitLab 19.7 (realworld/gitlab)"""
+    g = gate_module()
+    def posted(**env):
+      env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42', 'CI_PIPELINE_ID': '7',
+             'CI_COMMIT_SHA': SHA, 'CI_COMMIT_REF_NAME': 'feature', **env}
+      session = FakeSession({})
+      with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
+        self.assertIsNone(g.post_commit_status('gitlab', self.result('pass'), 'qaboard/gate', 'kitefin/camera-isp'))
+      (_, url, status), = session.calls
+      # a merge request's pipeline isn't on the branch, unless it runs in a fork: nothing tells them apart
+      self.assertNotIn('ref', status)
+      return url.rsplit('/', 1)[1], status.get('pipeline_id')
+    self.assertEqual(posted(), (SHA, '7'))
+    merge_request = {'CI_MERGE_REQUEST_IID': '8', 'CI_MERGE_REQUEST_REF_PATH': 'refs/merge-requests/8/head', 'CI_MERGE_REQUEST_SOURCE_BRANCH_SHA': ''}
+    self.assertEqual(posted(**merge_request), (SHA, '7'))
+    # merged results: the pipeline's commit is a temporary merge
+    self.assertEqual(posted(**{**merge_request, 'CI_MERGE_REQUEST_SOURCE_BRANCH_SHA': SHA, 'CI_COMMIT_SHA': 'e' * 40}), ('e' * 40, '7'))
+    # qa gate --commit <another one>: this job isn't in its pipeline
+    self.assertEqual(posted(CI_COMMIT_SHA='e' * 40), (SHA, None))
+
+  def test_gitlab_says_which_role_a_status_needs(self):
+    g = gate_module()
+    env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42'}
+    session = FakeSession({('POST', f'https://gitlab.example/api/v4/projects/42/statuses/{SHA}'): 403})
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate_forges.credentials_stay_on_host', return_value=session):
+      self.assertIn('Maintainer on a protected branch', g.post_commit_status('gitlab', self.result('pass'), 'qaboard/gate', 'p') or '')
 
   def test_gitlabs_token_stays_on_its_host(self):
     """GitLab redirects, e.g. to its new address: another host doesn't get the token"""
@@ -1306,7 +1335,7 @@ class TestCommentInjection(unittest.TestCase):
       self.assertNotIn(raw, text)
     # nothing left that would end a cell or escape ours
     self.assertNotIn('|', text.replace('\\|', ''))
-    self.assertEqual(text, 'a\\|b `x` &lt;!-- qaboard/gate end --&gt; @&#8203;octocat [click]\\(http://evil) !\\[i]\\(http://evil/i.png) &lt;img src=x&gt; \\\\ \\*bold\\* &amp;#64;team')
+    self.assertEqual(text, 'a\\|b `x` &lt;!-- qaboard/gate end --&gt; @&#8203;octocat [click]\\(http://evil) !\\[i]\\(http://evil/i.png) &lt;img src=x&gt; \\\\ \\*bold\\* &amp;#&#8203;64;team')
     # our code spans stay code, and readable
     self.assertEqual(g.markdown_text('no runs from `qa batch perf` yet'), 'no runs from `qa batch perf` yet')
     self.assertEqual(g.markdown_text('my_test_file.py, psnr [perf, project rule]'), 'my_test_file.py, psnr [perf, project rule]')
@@ -1314,6 +1343,16 @@ class TestCommentInjection(unittest.TestCase):
     self.assertEqual(g.markdown_text('a`b'), 'a\\`b')
     self.assertEqual(g.markdown_text('`a|b`'), '`a\\|b`')
     self.assertEqual(g.markdown_text('x\r\ny'), 'x y')
+
+  def test_names_that_look_like_references(self):
+    """GitLab and GitHub make links of them, and write in the issue that this comment mentions it"""
+    g = gate_module()
+    for name in ('case #12', 'a !3', 'x$4', 'top %5', 'at %v1.0', 'GL-6', 'GH-7', '[issue:8]', '[[wiki]]', 'org/repo#9', ':smile:', ':100:', '{+a+}', '{-b-}', '@someone'):
+      text = g.markdown_text(name)
+      self.assertIn('&#8203;', text, name)
+      self.assertEqual(text.replace('&#8203;', '').replace('\\', ''), name)
+    for name in ('30% worse', '100 %', 'a # b', '12:30:45', 'psnr [each test]', 'f(x)!', 'cost $', 'EGL-', 'C#'):
+      self.assertEqual(g.markdown_text(name), name)
 
   def test_the_comment_stays_ours(self):
     g = gate_module()

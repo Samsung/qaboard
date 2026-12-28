@@ -21,8 +21,8 @@ on each push. Then you choose [what blocks the merge](#block-the-merge).
 1. **Give the job a token that can write:**
    - **GitHub Actions:** `GITHUB_TOKEN`, with `statuses: write` and `pull-requests: write` in the workflow's
      `permissions`.
-   - **GitLab CI:** a project access token with the `api` scope, role Developer or more, as a masked CI/CD variable
-     named `GITLAB_ACCESS_TOKEN`.
+   - **GitLab CI:** a project access token with the `api` scope and the Developer role, as a CI/CD variable named
+     `GITLAB_ACCESS_TOKEN`, masked and not protected ([which token](#gitlab-tokens)).
 2. **Add the options to `qa gate`:**
 
    ```bash
@@ -48,6 +48,7 @@ comment never changes the exit code. The first comment notifies the people who f
 A comment asks people to look, a required check stops them. Block rarely: a gate that blocks good changes gets removed.
 
 1. **Report first.** Post the comment for a few weeks and require nothing. Watch what fails, and [adjust the limits](/docs/quality-gate#quick-start).
+   On GitLab, give the job `allow_failure: true`, and leave `--post-status gitlab` out: a failed status fails the pipeline, whatever the job may do.
 2. **Choose what blocks**: crashes, unsafe actions, tests that no longer run, and regressions far above the noise. Keep the other rules
    as warnings, with [`on_fail: warn`](/docs/quality-gate#quick-start): they're in the comment, for reviewers to judge.
 3. **Require the check** on the branch:
@@ -65,7 +66,12 @@ A comment asks people to look, a required check stops them. Block rarely: a gate
    <TabItem value="gitlab" label="GitLab">
 
    In the project's **Settings → Merge requests**, under **Merge checks**, turn on **Pipelines must succeed**. The gate's job must
-   not have `allow_failure: true`. With several pipelines or skipped ones, see also **Skipped pipelines are considered successful**: leave it off.
+   not have `allow_failure: true`. Leave **Skipped pipelines are considered successful** off: GitLab then refuses merge requests whose
+   pipeline was skipped, or that have none.
+
+   GitLab can't require the gate itself: a commit that removes its job from *.gitlab-ci.yml* has a pipeline that succeeds. To prevent it,
+   keep the pipeline's file in another project: in **Settings → CI/CD → General pipelines**, set **CI/CD configuration file** to
+   `gitlab-ci.yml@<group>/<project>`. Whoever pushes needs to be able to read that project.
 
    </TabItem>
    </Tabs>
@@ -80,7 +86,7 @@ A comment asks people to look, a required check stops them. Block rarely: a gate
 
    Or set the rules that must hold [in the web app](/docs/quality-gate#project-rules), where commits don't reach.
 
-An undecidable gate blocks too: the job exits with 2, and the status is an error. `--wait` waits for results that are on their way.
+An undecidable gate blocks too: the job exits with 2, and the status is an error (GitLab: failed). `--wait` waits for results that are on their way.
 With `--allow-undecidable`, for projects that don't have a reference yet, both pass, and the status says that nothing was decided.
 
 ## Accept a regression {/* #accept */}
@@ -179,7 +185,8 @@ keeps the others.
 [subproject](/docs/monorepo-subprojects)), that links to the Metrics diff. You can [require it](#block-the-merge).
 
 - **GitHub:** `success`, `failure`, or `error` when the gate can't decide.
-- **GitLab:** `success`, or `failed`.
+- **GitLab:** `success`, or `failed`. It's in the pipeline of the gate's job, which it can fail, also when it's a merge request's pipeline. When you run the job
+  again, the new status replaces it.
 - With `--allow-undecidable`, a gate that can't decide posts `success`, with a description that starts with *Undecided*.
 
 :::note
@@ -188,6 +195,24 @@ last commit instead, for the results and the status. Check it out too, see
 [GitHub Actions](/docs/ci-integration#example-with-github-actions). `on: push` is usually enough.
 :::
 
+## Which token on GitLab {/* #gitlab-tokens */}
+What a project access token can do (checked on GitLab 19.7, December 2026):
+
+| Token | Comment | Status on a branch | Status on a protected branch, like `main` |
+|---|---|---|---|
+| `api`, Maintainer | yes | yes | yes |
+| `api`, Developer | yes | yes | only if Developers may push to it or merge into it |
+| `api`, Reporter | yes | no | no |
+| `api`, Guest; or `read_api`; or `CI_JOB_TOKEN` | no | no | no |
+
+- **Prefer a Developer's token.** Every branch's jobs can read the variable, so whoever can push a branch can use the token. On `main`,
+  `qa gate` then warns that it can't post its status. The job still passes or fails as it should.
+- **Don't protect the variable**: GitLab gives protected variables only to the pipelines of protected branches and tags, not to your merge requests.
+- **Merge requests from forks** run their pipeline in the fork, without your variables: QA-Board refuses their results, and the job fails. A
+  member of your project can read the changes, then click **Run pipeline** in the merge request's **Pipelines** tab: it runs in your project, with
+  your variables, and the gate comments. The fork's code can then read them.
+- **With a private CA**, `qa` needs it to call GitLab: see [GitLab CI](/docs/ci-integration#example-with-gitlab-ci).
+
 ## Try it without posting {/* #dry-run */}
 `qa --dryrun gate --post-comment github` prints the comment it would post, and on which pull request (a new comment,
 or the one it would update), on stderr, without writing anything. `--post-status` prints the status it would post.
@@ -195,7 +220,7 @@ It still reads from GitHub or GitLab to find the pull request and the comment, w
 it prints the comment, and says why it couldn't look the pull request up.
 
 <details>
-<summary>Which pull requests, tokens and hosts</summary>
+<summary>Which pull requests and hosts</summary>
 
 - **GitHub:** `qa gate` reads the repository and the API's URL from `GITHUB_REPOSITORY` and `GITHUB_API_URL`, that
   GitHub Actions sets (GitHub Enterprise included). With `on: pull_request` (or `pull_request_target`), the comment

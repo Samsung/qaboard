@@ -76,7 +76,7 @@ get their own status, like `QA | nightly`, and in a [subproject](/docs/monorepo-
 | CI | Token |
 |---|---|
 | GitHub Actions | `GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}` in the job's `env`, and `statuses: write` in its `permissions`. GitHub Actions doesn't put its token in the environment by itself. |
-| GitLab CI | A `GITLAB_ACCESS_TOKEN` CI/CD variable (masked), a project access token with the `api` scope. |
+| GitLab CI | A `GITLAB_ACCESS_TOKEN` CI/CD variable (masked), a project access token with the `api` scope and the Developer role. On protected branches, statuses need a Maintainer's: [which token on GitLab](/docs/quality-gate-pull-requests#gitlab-tokens). |
 | Other CIs | The token of the git host in `QABOARD_GIT_HOSTS`, else `GITLAB_ACCESS_TOKEN` or `GITHUB_ACCESS_TOKEN` (see [other CI tools](#other-ci-tools)). |
 
 Without a token, `qa batch` works the same and sets no status.
@@ -90,10 +90,11 @@ job saves its files in a shared storage, a token is optional until your server r
    `group/repo/ci[bot]`, and the token keeps working when you leave the team
    ([service accounts](/docs/user-guide/project-access#service-accounts)). You need to be an owner of the project:
    else, ask its owners, or create a token as yourself in **Settings → Access tokens**, restricted to your project.
-   Long-lived tokens are fine for CI, stored as protected secrets.
+   Long-lived tokens are fine for CI, stored as secrets.
 2. Store it in your CI's secrets as `QABOARD_TOKEN`: `qa` sends it. In GitHub Actions, add
-   `QABOARD_TOKEN: ${{ secrets.QABOARD_TOKEN }}` to the job's `env`. In GitLab CI, add a masked, protected CI/CD
-   variable named `QABOARD_TOKEN`.
+   `QABOARD_TOKEN: ${{ secrets.QABOARD_TOKEN }}` to the job's `env`. In GitLab CI, add a masked CI/CD variable named
+   `QABOARD_TOKEN`. Don't protect it, unless only protected branches run your tests: the jobs of other branches, so of merge requests, don't get
+   protected variables. Those who can push a branch can then read it: to have no token to read, let jobs [sign in as themselves](#ci-without-secrets).
 
 CI jobs that run as people, with their own tokens, work too: nobody has to create a service account. On servers whose
 admins [only believe verified senders](/docs/backend-admin/project-access#who-updates-configurations), new servers for instance, they save results but don't update the
@@ -197,6 +198,20 @@ wait for the CI of reference commits), as a CI/CD variable or in your site's sha
 
 If your project uses a shared storage, the GitLab runner must mount it: with the docker executor, add it to the
 runner's `volumes`.
+
+**A GitLab with a private CA.** The runner trusts it with `tls-ca-file` in its configuration, but not what your jobs run: `qa` warns that it can't
+set the commit status (*certificate verify failed*), or ask git for the reference branch. Give them the CA, before you call `qa`:
+
+```yaml title=".gitlab-ci.yml"
+default:
+  before_script:
+    - pip install qaboard -r requirements.txt
+    - cat "$(python -m certifi)" "$CI_SERVER_TLS_CA_FILE" > /tmp/ca.pem
+    - export REQUESTS_CA_BUNDLE=/tmp/ca.pem GIT_SSL_CAINFO=/tmp/ca.pem
+```
+
+We ran the GitLab CI examples of this page, the [quality gate](/docs/quality-gate#quick-start)'s and [bit accuracy](/docs/bit-accuracy)'s on a self-hosted GitLab 19.7
+(Community Edition), with its runner, in December 2026.
 
 ## Jenkins and other CI tools {/* #other-ci-tools */}
 `qa` knows that it runs in a CI when the `CI` environment variable is set (most CIs set it), or `GIT_COMMIT` (set by

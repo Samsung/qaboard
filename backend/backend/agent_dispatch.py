@@ -126,7 +126,11 @@ def send_form(url: str, data: dict):
 
 def _problem(response, gitlab: bool = False) -> str:
   try:
-    detail = str(response.json().get('message') or '')[:200]
+    message = response.json().get('message') or ''
+    if isinstance(message, dict):
+      # GitLab's {"base": ["Reference not found"]}
+      message = ', '.join(str(text) for texts in message.values() for text in (texts if isinstance(texts, list) else [texts]))
+    detail = str(message)[:200]
   except Exception:
     detail = ''
   if gitlab:

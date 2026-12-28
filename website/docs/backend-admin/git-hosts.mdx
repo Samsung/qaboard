@@ -88,7 +88,7 @@ A setting can be invalid, e.g. when `QABOARD_GIT_HOSTS` is not valid JSON, its f
 | Host | To clone private repositories | For CI integrations and avatars |
 |------|-------------------------------|---------------------|
 | GitHub | *Contents: Read* (fine-grained token) or `repo` | *Actions: Read and write* to show and start workflows |
-| GitLab | `read_repository` | `read_api` to show CI job statuses and committers' avatars (it lists the users), `api` to play manual jobs. With an admin token, avatars also match committers by email |
+| GitLab | `read_repository` | `read_api` to show CI job statuses and committers' avatars (it lists the users), `api` to play manual jobs, with a role that can run them: Developer, or Maintainer for the jobs of protected branches. With an admin token, avatars also match committers by email |
 | Gitea/Forgejo | `read:repository` | |
 | Bitbucket | a repository access token with *Read*, or `user:app_password` | |
 

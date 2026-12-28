@@ -172,6 +172,10 @@ class TestReferences(unittest.TestCase):
       self.assertEqual(latest_commit('main'), self.released)
     self.assertIn('last `git fetch`', warning.call_args.args[0])
     self.assertEqual(latest_commit('v1.0'), self.released)
+    # a branch the clone doesn't have, like in CI jobs: its name is all we know, and we don't say it's a commit
+    with mock.patch('qaboard.ui.warning') as warning:
+      self.assertEqual(latest_commit('release/2'), 'release/2')
+    self.assertIn('Could not ask the git remote origin for release/2', warning.call_args.args[0])
 
   def on_a_branch(self, clone=None):
     """A commit on a branch that started from main's commit when the clone was made, before main moved"""

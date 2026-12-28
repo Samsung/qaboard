@@ -187,3 +187,6 @@ def test_gitlab_pipelines_are_started_with_a_trigger_token(team, client, make_cl
   Answer.status_code, Answer.ok = 400, False
   refused = start(team['bob'], label='again')
   assert refused.status_code == 502 and "QABOARD_AGENT" in refused.get_json()["error"]
+  # what GitLab 19.7 says of a branch that doesn't exist
+  monkeypatch.setattr(Answer, 'json', lambda self: {"message": {"base": ["Reference not found"]}}, raising=False)
+  assert "(Reference not found)" in start(team['bob'], label='and-again').get_json()["error"]
