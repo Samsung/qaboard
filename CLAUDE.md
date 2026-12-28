@@ -17,7 +17,7 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), embeddings (the model of smart search)... | nginx: `services/nginx/CLAUDE.md` |
 | `tests/` | Python tests of `qaboard/`, `scripts/`, nginx's config; `tests/fixtures/` are shared with the web app's tests | |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`). The ones for this repository: `.claude/skills/` | |
-| `realworld/` | QA-Board on real servers (S3...), a command per case: what unit tests' fakes can't prove. Run by hand, not in CI | `README.md` in each |
+| `realworld/` | QA-Board on real servers (S3, job schedulers...), a command per case: what unit tests' fakes can't prove. Run by hand, not in CI | `README.md` in each |
 | `examples/`, `docs-media/` | Demo projects whose history feeds the demo server; the pipeline that captures the docs' screenshots | `README.md` in each |
 | `docs/` | Design docs, RFCs, to-do lists (see below) | |
 | `qatools/` | Backward-compatibility alias (`import qatools`) | |

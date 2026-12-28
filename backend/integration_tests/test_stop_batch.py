@@ -108,14 +108,18 @@ def test_a_run_that_starts_while_the_batch_stops(logged_in, world, runners):
   """Cancelling jobs takes a while: a run can start, and say so, after we read it"""
   from sqlalchemy import text
   from backend.database import db_session, engine
-  from backend.models import Output
+  from backend.models import Batch, Output
   alice = logged_in('alice')
   batch_id = make_batch(world, {"commands": {LSF_ID: {"runner": "lsf", "user": "alice"}}})
+  run = world.db.query(Output).filter(Output.batch_id == batch_id).one()
+  run.data = {**run.data, "root_command_id": LSF_ID}
+  world.db.commit()
 
   def starts_meanwhile(jobs, job_options):
     with engine.begin() as connection:
       connection.execute(text("""UPDATE outputs SET is_running = true, started_at = now(),
                                  data = (coalesce(data::jsonb, '{}') || '{"heartbeat": true}')::json WHERE batch_id = :id"""), {"id": batch_id})
+      connection.execute(text("""UPDATE batches SET data = (coalesce(data::jsonb, '{}') || '{"label_color": "red"}')::json WHERE id = :id"""), {"id": batch_id})
   with mock.patch.object(runners, 'stop_jobs', starts_meanwhile):
     answer = alice.post("/api/v1/batch/stop/", json={"id": batch_id})
   assert answer.status_code == 200, answer.get_json()
@@ -124,6 +128,8 @@ def test_a_run_that_starts_while_the_batch_stops(logged_in, world, runners):
   assert run.is_failed and not run.is_pending and not run.is_running
   # what it said stays
   assert run.data["heartbeat"] is True and run.data["failed_reason"] == "Its batch was stopped."
+  data = db_session.get(Batch, batch_id).data
+  assert data["label_color"] == "red" and list(data["stopped_commands"]) == [LSF_ID]
 
 
 def test_injected_kubernetes_commands_dont_block_stopping(logged_in, world, runners):

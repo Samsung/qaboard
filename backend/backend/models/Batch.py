@@ -216,11 +216,16 @@ class Batch(Base):
         session.add(o)
         if o.data.get('root_command_id'):
           stopped_commands.add(o.data['root_command_id'])
-      # A `qa batch` that waits for its runs asks (GET /api/v1/output/<id>): else it starts other jobs for those we cancelled
-      self.data = {**(self.data or {}), 'stopped_commands': {**((self.data or {}).get('stopped_commands') or {}),
-                                                             **dict.fromkeys(stopped_commands, iso_utc(clock.utcnow()))}}
-      session.add(self)
       session.commit()
+      if stopped_commands:
+        # A `qa batch` that waits for its runs asks (GET /api/v1/output/<id>): else it starts other jobs for those we cancelled.
+        # Read again too: someone may have started runs in the batch since. Locked on its own, never with its runs
+        session.refresh(self, with_for_update=True)
+        data = self.data or {}
+        now = iso_utc(clock.utcnow())
+        self.data = {**data, 'stopped_commands': {**(data.get('stopped_commands') or {}), **dict.fromkeys(stopped_commands, now)}}
+        session.add(self)
+        session.commit()
       # users who stop their batch get no "batch ended" email (user guide), but it doesn't wait forever
       cancel_notifications(sorted(stopped_commands), "Its batch was stopped.")
       self.revoke_tokens()

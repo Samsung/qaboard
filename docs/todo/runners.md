@@ -173,6 +173,8 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
 - Worker jobs that end are replaced (`qaboard/runners/worker_jobs.py`), also those someone cancels by hand: stop
   `qa batch` or its driver's job instead, then they all go. Runs start again from the beginning, at most 4 times
   (Dask's `allowed-failures`), with what shared the worker job of a run that used too much memory. [S, behaviour]
+- Batches stopped from the web app of a server from before August 2027: it doesn't tell a `qa batch` that waits in a terminal, which
+  replaces the worker jobs the server cancelled. Its runs still stop. Upgrade the server first. [S, no change]
 - When the `--no-wait` driver's job is killed at once (its node dies, or it is cancelled while it waits), nobody tells
   QA-Board: the runs that didn't start stay "pending". When it gets a SIGTERM (`scancel`, its time limit), it says so. [M, behaviour]
 - A run that was starting when its batch is stopped from the web app can say it runs just after, and be killed: it shows as
