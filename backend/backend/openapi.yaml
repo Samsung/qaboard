@@ -11106,7 +11106,7 @@ components:
         accept:
           type: [string, "null"]
           enum: [write, others, never, null]
-          description: "Who may accept a regression with `/qa accept` on the pull request: people who can write to the repository, those of them who didn't open the pull request, nobody. Absent or `null`: nobody can accept what breaks the project's rules, and commits decide for their own."
+          description: "Who may accept a regression with `/qa accept` on the pull request: people who can write to the repository (GitLab: merge into the target branch), those of them who didn't open the pull request, nobody. Absent or `null`: nobody can accept what breaks the project's rules, and commits decide for their own."
         expect_batches:
           description: "The batches that must have runs: a list, or a list per label (`*` for all)."
           oneOf:

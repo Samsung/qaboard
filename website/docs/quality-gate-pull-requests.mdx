@@ -90,8 +90,8 @@ An undecidable gate blocks too: the job exits with 2, and the status is an error
 With `--allow-undecidable`, for projects that don't have a reference yet, both pass, and the status says that nothing was decided.
 
 ## Accept a regression {/* #accept */}
-Some regressions are worth it: 2% slower for a much better image. On GitHub, someone who can write to the repository accepts one in a
-comment on the pull request, with how far it may go and why. The rules don't change, and the next pull request is checked as before.
+Some regressions are worth it: 2% slower for a much better image. Someone who can write to the repository (on GitLab: who can merge
+into the target branch) accepts one in a comment on the pull request, with how far it may go and why. The rules don't change, and the next pull request is checked as before.
 
 1. **Copy the line** for the check that failed, under its table in the gate's comment.
 2. **Post it as a new comment**, with your reason:
@@ -103,13 +103,14 @@ comment on the pull request, with how far it may go and why. The rules don't cha
    The bound and the reason are both required. Write one line per check, several in a comment if you like. For a limit on each
    test, the bound is for the worst one, with how many are over: `up to 12% on 3 tests`. For `max_change`, it says which way: `up to 5% lower` doesn't accept
    that it's higher.
-3. **The gate runs again**, reads the comments, and passes. The title says *pass, with 1 regression accepted*, and the table what was
+3. **The gate runs again**, reads the comments, and passes. On GitLab, that's for you to do: run the gate's job again, in the pipeline. The title says *pass, with 1 regression accepted*, and the table what was
    accepted, up to where, by whom and why.
 
 When a later commit makes it worse than what was accepted, the gate fails again, with a new line to copy. After the merge, the gate of
 your main branch reads the comments of the pull request that the commit comes from.
 
-**Set it up.** `qa gate --post-comment github` reads the comments each time it runs. To have it run when someone comments:
+**Set it up.** `qa gate --post-comment github` (or `gitlab`) reads the comments each time it runs. On GitLab there's nothing else to set up: no pipeline
+starts when someone comments, so a member runs the gate's job again. On GitHub, to have it run when someone comments:
 
 1. Give the gate its own job, named `gate`, like in the [quality gate's example](/docs/quality-gate#quick-start): it can then run again
    without the tests.
@@ -121,7 +122,12 @@ your main branch reads the comments of the pull request that the commit comes fr
 
 Without it, run the gate's job again from the **Actions** tab, or push.
 
-**Who can.** People who can write to the repository when the gate runs. Not bots or apps, including an agent that comments through an
+**Who can**, when the gate runs:
+- **GitHub:** people who can write to the repository.
+- **GitLab:** people who can merge into the merge request's target branch: Maintainers when it's protected, and Developers when they're allowed to merge into it
+  or when it isn't protected. When the same commit is in several open merge requests, they must be able to merge them all.
+
+Not bots or apps, including an agent that comments through an
 app on your behalf. An agent that uses a person's own token can't be told from that person: don't give agents one that can write
 if people must decide. The [`accept` key](/docs/quality-gate-reference#set-the-rules) of the gate's settings goes further: `write` (the
 default), `others` (not the author of the pull request) or `never`. The [project's rules](/docs/quality-gate#project-rules) can't be

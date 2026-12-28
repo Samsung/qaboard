@@ -448,10 +448,10 @@ def sign_in_with_gitlab(name: str, password: str) -> dict:
 
 
 # --- what `/qa accept` could rely on (docs/todo/cli-sdk.md) -------------------------------------------------------------------
-def accept(world: World) -> None:
-  """What GitLab says of comments and of who wrote them, for a `/qa accept` that isn't written yet"""
-  check = lambda *args: world.check('accept', *args)
-  project = world.project('accept', 'nothing:\n  script: [echo]\n  rules: [{if: $NEVER}]\n', visibility='public')
+def comments(world: World) -> None:
+  """What GitLab says of comments and of who wrote them, that `/qa accept` relies on"""
+  check = lambda *args: world.check('comments', *args)
+  project = world.project('comments', 'nothing:\n  script: [echo]\n  rules: [{if: $NEVER}]\n', visibility='public')
   project('PUT', '', {'only_allow_merge_if_pipeline_succeeds': False})
   project.commit('main', 'First version', project.first_files)
   project.commit('faster', 'Faster', {'settings.json': FASTER}, start='main', by=world.dan)
@@ -485,6 +485,68 @@ def accept(world: World) -> None:
   check("approvals have no rules in this edition", world.maya.ask('GET', f'projects/{project.id}/approval_rules')[0] == 404, world.maya.ask('GET', f'projects/{project.id}/approval_rules'))
 
 
+def accept(world: World) -> None:
+  """`/qa accept` on a merge request: who may, what gets around it, and the merge"""
+  check = lambda *args: world.check('accept', *args)
+  project = world.project('accept', snippet('gitlab-ci-gate.yml'))
+  project.pipeline(project.commit('main', 'First version', project.first_files))
+  # main is protected: maintainers merge into it. Developers merge into develop
+  project('POST', 'repository/branches?branch=develop&ref=main')
+  slower = project.commit('slower', 'A better denoiser [slower]', {'settings.json': SLOWER}, start='main', by=world.dan)
+  iid = project.merge_request('slower', 'A better denoiser', by=world.dan)
+  easier = project.merge_request('slower', 'The same, for develop', target='develop', by=world.dan)
+  pipeline = project.pipeline(slower, seconds=900)
+  shown = gate_notes(project, iid)[0]['body']
+  # one for the limit on the median, one for the limit on each test
+  lines = [line for line in shown.splitlines() if line.startswith('/qa accept ')]
+  check("the gate's comment has a line to copy for each check, and says who can accept", len(lines) == 2 and all(line.endswith('<why>') for line in lines) and 'someone who can merge into the target branch can accept each' in shown, shown)
+
+  def comment(by: GitLab, text: str, on: int = iid) -> dict:
+    return by('POST', f'projects/{project.id}/merge_requests/{on}/notes', {'body': text})
+  def gate_again() -> Tuple[str, str]:
+    """The gate's job done again, by the developer: the pipeline's status, and the gate's comment"""
+    before = project.jobs(pipeline)['quality-gate']['id']
+    world.dan('POST', f'projects/{project.id}/jobs/{before}/retry')
+    status = wait_for("the job done again", lambda: (job := project.jobs(pipeline)['quality-gate'])['id'] != before and job['status'] in OVER and job['status'], 400)
+    return status, gate_notes(project, iid)[0]['body']
+
+  yes = '\n'.join(lines).replace('<why>', 'the images are much better')
+  comment(world.dan, yes)
+  comment(world.dan, yes, on=easier)
+  comment(project.token('robot', ['api'], MAINTAINER), yes)
+  edited = comment(world.maya, 'Looks good')
+  world.maya('PUT', f"projects/{project.id}/merge_requests/{iid}/notes/{edited['id']}", {'body': yes})
+  status, body = gate_again()
+  check("a developer who can't merge into main can't accept, nor with another merge request to develop", status == 'failed' and "of dan wasn't accepted: they can't merge into the target branch" in body, body)
+  check("nor can a bot, even a maintainer's", 'it was posted by an app' in body, body)
+  check("nor does an edited comment", "of maya wasn't accepted: it was edited" in body, body)
+  check("GitLab doesn't merge it", project.mergeable(iid) == 'ci_must_pass', project.mergeable(iid))
+
+  comment(world.maya, yes.splitlines()[0])
+  status, body = gate_again()
+  check("accepting one of the two isn't enough", status == 'failed' and 'fail, with 1 regression accepted' in body, body)
+  accepted = comment(world.maya, yes)
+  world.dan('POST', f"projects/{project.id}/merge_requests/{iid}/notes/{accepted['id']}/award_emoji", {'name': 'thumbsup'})
+  status, body = gate_again()
+  check("a maintainer accepts it, also with a reaction on the comment", status == 'success' and 'pass, with 2 regressions accepted' in body and 'by maya: the images are much better' in body, body)
+  said = status_of(project, slower) or {}
+  check("the commit's status says so", said.get('status') == 'success' and 'accepted by maya' in said.get('description', ''), said)
+  check("GitLab merges it", project.mergeable(iid) == 'mergeable' and project('PUT', f'merge_requests/{iid}/merge', by=world.maya)['state'] == 'merged', project.mergeable(iid))
+  merged = wait_for("the merge commit", lambda: project('GET', f'merge_requests/{iid}')['merge_commit_sha'], 60)
+  job = project.jobs(project.pipeline(merged, seconds=900))['quality-gate']
+  check("after the merge, the gate of main's new commit reads what was accepted", merged != slower and job['status'] == 'success' and 'by maya: the images' in project.log(job), project.log(job)[-1500:])
+
+  # what decides who can merge, read with a Reporter's token
+  reads = project.token('reads', ['read_api'], REPORTER)
+  def says(name: str, **levels: int) -> Tuple[bool, bool]:
+    project('POST', 'protected_branches', {'name': name, **levels})
+    project('POST', f'repository/branches?branch={quoted(name.replace("*", "1"))}&ref=main')
+    branch = reads('GET', f'projects/{project.id}/repository/branches/{quoted(name.replace("*", "1"))}')
+    return branch['protected'], branch['developers_can_merge']
+  got = (says('for-developers', merge_access_level=DEVELOPER), says('release/*', merge_access_level=MAINTAINER), says('nobody', merge_access_level=0))
+  check("GitLab says who merges into a branch: developers, maintainers through a pattern, nobody", got == ((True, True), (True, False), (True, False)), got)
+
+
 STORIES: Dict[str, Callable[[World], None]] = {
-  'gate': gate, 'merge-request-pipelines': merge_request_pipelines, 'forks': forks, 'tokens': tokens, 'bit-accuracy': bit_accuracy, 'server': server, 'identity': identity, 'accept': accept,
+  'gate': gate, 'merge-request-pipelines': merge_request_pipelines, 'forks': forks, 'tokens': tokens, 'bit-accuracy': bit_accuracy, 'server': server, 'identity': identity, 'comments': comments, 'accept': accept,
 }

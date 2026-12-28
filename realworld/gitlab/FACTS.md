@@ -54,17 +54,19 @@ December 28, 2026, on GitLab Community Edition 19.7.0 with GitLab Runner 19.7.0 
 
 ## Comments, for `/qa accept`
 - `/qa accept ...` stays in the comment. GitLab removes the lines with its own quick actions (`/label ~bug`) and does them, for a comment posted with the API too; not in
-  code blocks, lists, or after spaces. (accept; by hand)
+  code blocks, lists, or after spaces. (comments; by hand)
 - **In REST, a reaction changes `updated_at` like an edit does**, and nothing says that a comment was edited, or by whom. A Maintainer can edit anyone's, and it still shows
-  as its author's. GitHub's rule, "`updated_at` isn't `created_at`", would refuse a comment that got a 👍. (accept)
+  as its author's. GitHub's rule, "`updated_at` isn't `created_at`", would refuse a comment that got a 👍. (comments)
 - **GraphQL says it all in one request**: `notes { nodes { lastEditedBy { username } author { username bot } maxAccessLevelOfAuthor } }`. `lastEditedBy` is null until the
   text is edited, by its author too. `lastEditedAt` isn't: it's `updatedAt` when nobody edited. `maxAccessLevelOfAuthor` has inherited roles, and is null for who isn't a
-  member, the server's admins included. A Reporter's `read_api` token is enough. (accept; by hand)
+  member, the server's admins included. A Reporter's `read_api` token is enough. (comments; by hand)
+- **Who can merge into a branch**: `developers_can_merge` of `repository/branches/:branch`, with a Reporter's `read_api` token. It follows patterns of protected branches. A branch
+  where nobody may merge answers like one for Maintainers. (accept)
 - In REST: `users/:id` has `bot`, notes don't. `members/all/:id` has inherited members, `members/:id` doesn't (404). (by hand)
 - Nothing in *.gitlab-ci.yml* starts a pipeline when someone comments. (GitLab's documentation of `CI_PIPELINE_SOURCE`)
 - Threads: **All threads must be resolved** exists in this edition. GitLab says who resolved one; the merge request's author can, a Reporter or a stranger can't. A bot can open
-  it again. (accept; by hand)
-- Approvals: authors can approve their own merge request, approvals stay after a push, and there are no approval rules (404). (accept; by hand)
+  it again. (comments; by hand)
+- Approvals: authors can approve their own merge request, approvals stay after a push, and there are no approval rules (404). (comments; by hand)
 - `commits/:sha/merge_requests` finds the merged merge request from the merge commit, the squashed commit and the branch's last commit. (by hand)
 
 ## The server

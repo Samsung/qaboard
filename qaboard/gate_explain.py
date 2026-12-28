@@ -27,8 +27,8 @@ OFTEN = 0.75
 MAX_NAMES = 6
 # `accept`, when it's set: a comment on the pull request accepts a regression (gate_accept.py)
 ACCEPT_SENTENCES = {
-  'write': "People who can write to the repository can accept a regression, with `/qa accept` on the pull request (accept: write).",
-  'others': "People who can write to the repository, but not the pull request's author, can accept a regression with `/qa accept` (accept: others).",
+  'write': "People who can write to the repository (GitLab: merge into the target branch) can accept a regression, with `/qa accept` on the pull request (accept: write).",
+  'others': "People who can write to the repository (GitLab: merge into the target branch), but not the pull request's author, can accept a regression with `/qa accept` (accept: others).",
   'never': "Nobody can accept a regression with `/qa accept` (accept: never).",
 }
 # {level: 'error' or 'warning', message, fix}

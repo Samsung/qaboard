@@ -16,15 +16,8 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Quality gate
-- **GitLab's `/qa accept`**. GitHub has it (`docs/rfcs/gate-accept.md`). What a real GitLab says, checked by `realworld/gitlab/run.sh accept`:
-  - Read the notes with GraphQL (`mergeRequest.notes`), not REST: `lastEditedBy` is null until someone edits the text, `author.bot`, and
-    `maxAccessLevelOfAuthor` (inherited roles included) say all that the rules need, in one request. In REST a reaction changes `updated_at` like
-    an edit does, nothing says who edited, and a Maintainer can edit anyone's comment. `lastEditedAt` is `updatedAt` when nobody edited.
-  - The token: a Reporter's with `read_api` reads all that. `CI_JOB_TOKEN` doesn't: GraphQL refuses it, and REST refuses it the members.
-  - `/qa accept` stays in the comment: GitLab only takes the quick actions it knows.
-  - The merged merge request: `GET /projects/:id/repository/commits/:sha/merge_requests` gives it for the merge commit, the squashed one and the branch's.
-  - The status posted when the job runs again replaces the failed one, and the pipeline passes.
-  Who counts, and what runs the gate again: see **To decide**. [M, behaviour]
+- **GitLab: run the gate again when someone writes `/qa accept`**. No pipeline starts on a comment, so people run the gate's job again. A webhook of the
+  project's *comment* events could ask QA-Board's server to do it, with a token that has the `api` scope and the Developer role. [M, behaviour]
 - **`qa` in a job of a GitLab with a private CA**: its calls to GitLab fail on the certificate, though the runner gives the CA in
   `CI_SERVER_TLS_CA_FILE`. `website/docs/ci-integration.mdx` has the workaround. `qa` could try again with that file, only for the job's GitLab, when
   the CAs it knows don't do. [S, behaviour]
@@ -128,12 +121,6 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
 
 ### Quality gate
-- **`/qa accept` on GitLab: who counts, and what runs the gate again** (**To fix** has the rest). GitHub's rule is "can write to the repository". On
-  GitLab that's a Developer, who can push branches and usually not merge into `main`: Developer, or whoever may merge into the target branch? And no pipeline
-  starts when someone comments. Either people run the gate's job again (a Developer can, on a branch), or a webhook of the project's *comment*
-  events asks QA-Board's server to do it, with a token that has the `api` scope and the Developer role.
-  A thread instead of a comment is another way: GitLab CE can refuse to merge until threads are resolved, and says who resolved them, but the merge
-  request's author can, and without a bound or a reason. Approvals don't fit: in CE they are optional, authors can approve their own, and they stay after a push. [M, behaviour]
 - **`--post-status gitlab` and `allow_failure`**: a failed status fails the pipeline, also when the gate's job may fail, and GitLab ignores `allow_failure` in a
   status. The docs say to leave the status out while the gate only reports. Or an option that posts `success` with the verdict in its description? Or no status
   in the docs' GitLab example, as the job already blocks and the comment has the link? [S, behaviour]

@@ -499,13 +499,16 @@ MAX_PROPOSED = 20
 def proposals(batch: Mapping[str, Any]) -> list[tuple[str, list[str]]]:
   """The lines that accept what failed, for people to copy: [(who can, lines)]"""
   groups = []
-  for who, whose in (('write', ''), ('others', " and didn't open the pull request")):
+  for who in ('write', 'others'):
     accept = [check['accept'] for check in batch['checks'] if (check.get('accept') or {}).get('who') == who]
     commands = list(dict.fromkeys(a['command'] for a in accept))
     if commands:
       more = f" ({len(commands) - MAX_PROPOSED} more aren't shown)" if len(commands) > MAX_PROPOSED else ''
-      groups.append((f"If it's worth it, someone who can write to the repository{whose} can accept {'it' if len(commands) == 1 else 'each'}: "
-                     f"comment on {' or '.join(accept[0]['on'])} with its line, and say why{more}.", commands[:MAX_PROPOSED]))
+      whose = f" and didn't open the {accept[0]['kind']}" if who == 'others' else ''
+      # nothing starts a pipeline of GitLab when someone comments
+      then = " Then run the gate's job again." if accept[0]['forge'] == 'GitLab' else ''
+      groups.append((f"If it's worth it, someone who can {accept[0]['can']}{whose} can accept {'it' if len(commands) == 1 else 'each'}: "
+                     f"comment on {' or '.join(accept[0]['on'])} with its line, and say why{more}.{then}", commands[:MAX_PROPOSED]))
   return groups
 
 
