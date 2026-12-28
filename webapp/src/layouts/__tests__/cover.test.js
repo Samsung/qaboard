@@ -37,6 +37,14 @@ describe('projects', () => {
     expect(path_of(config, runs[0][0], { facts: facts_of(config, same) })).toBe('photo.jpg');
   });
 
+  test("among images whose names say as much, the first in people's order; an input they moved up isn't one", () => {
+    const config = project([['Input', 'input.jpg'], ['Left', 'left.png'], ['Right', 'right.png']]);
+    const manifest = files(['input.jpg', 'left.png', 'right.png']);
+    const first = views_order => rank_covers(covers_of({ output: run(), manifest, config, views_order }).covers)[0].path;
+    expect(first(undefined)).toBe('left.png');
+    expect(first(['Input', 'Right', 'Left'])).toBe('right.png');
+  });
+
   test('videos: a frame that shows something, else the video', () => {
     const config = project([['Clip', 'clip.mp4'], ['Frames', 'frames/:frame.png']]);
     const manifest = { ...files(['clip.mp4', 'frames/001.png', 'frames/002.png', 'frames/003.png', 'frames/004.png']), ...files(['frames/000.png', 'frames/005.png'], 100) };

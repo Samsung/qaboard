@@ -15,15 +15,17 @@ import {
 import { is_image } from "../viewers/images/utils";
 import { ALL_PLOTS, is_plot } from "../viewers/plotly/choice";
 import { has_run_view, is_visualization_shown, run_shown } from "../viewers/runView";
+import { move_view, order_views, view_key } from "../viewers/viewOrder";
 import { DEFAULT_MODE, MODES } from "../image-viewer/modes";
 import DynamicOptionControl from "./DynamicOptionControl";
 import { defaultRule, optionLabel, resolveOptionValue } from "../utils/dynamicOptions";
 import SidePanel from "./SidePanel";
 import { AddVisualization } from "./AddVisualization";
+import { ReorderableList } from "./ReorderableList";
 import { SharedSettings, useSharedConfiguration, useHideSharedSettings, useShortenLongSettings } from "../configurations/ConfigurationsTags";
 import { HideSharedSwitch, ShortenLongSettingsSwitch } from "../configurations/ConfigurationOverview";
 import { FileOptionSwitches, file_options_summary } from "../viewers/bit_accuracy/utils";
-import { usePrefsStore, useRunNameOrigin } from "../stores/prefs";
+import { usePrefsStore, useRunNameOrigin, useVisualizationsOrder } from "../stores/prefs";
 import { RunsLayoutContext, is_dense, setRunsLayout, useContactSheet } from "../layouts/layout";
 import { run_name_origin_options } from "./RunInfoMenu";
 import { useSides } from "../hooks";
@@ -177,6 +179,8 @@ const ViewOptionsPanel = ({
   const setMatrixLayout = usePrefsStore(state => state.setMetricsMatrixLayout);
   const plot_view = usePrefsStore(state => state.plotViews?.[project ?? '']?.[ALL_PLOTS]) ?? 'auto';
   const setPlotView = usePrefsStore(state => state.setPlotView);
+  const views_order = useVisualizationsOrder(project);
+  const setViewsOrder = usePrefsStore(state => state.setVisualizationsOrder);
   const run_name_origin = useRunNameOrigin();
   const setRunNameOrigin = usePrefsStore(state => state.setRunNameOrigin);
 
@@ -208,15 +212,19 @@ const ViewOptionsPanel = ({
   // Which visualizations have files is known as the cards load their runs' files
   const knows_files = visualizations_with_files.size > 0;
   // those people added stay listed, so they can remove them
-  const has_files = view => !knows_files || !!view.added || visualizations_with_files.has(view.name || view.path);
+  const has_files = view => !knows_files || !!view.added || visualizations_with_files.has(view_key(view));
   const visualizations_without_files = visualizations.filter(view => !has_files(view));
-  // what the app adds by itself comes first, as on the cards: shown unless people hide it
+  // what the app adds by itself comes first by default, as on the cards: shown unless people hide it
   const automatic = automatic_views.filter(name => !visualizations.some(view => view.name === name)).map(name => ({ name, automatic: true }));
-  const visualizations_in_runs = [...automatic, ...visualizations.filter(has_files)];
+  const all_visualizations = [...automatic, ...visualizations];
+  // in people's order, like the cards
+  const is_listed = view => view.automatic || has_files(view);
+  const visualizations_in_runs = order_views(all_visualizations, views_order).filter(is_listed);
+  const is_reordered = all_visualizations.filter(is_listed).some((view, index) => view !== visualizations_in_runs[index]);
   const nb_shown = visualizations_in_runs.filter(isVisualizationEnabled).length;
 
   // with the app's own, e.g. the frames of a run's images (their :frame slider)
-  const visualizations_by_name = new Map([...automatic, ...visualizations].map(v => [v.name, v]));
+  const visualizations_by_name = new Map(all_visualizations.map(v => [v.name, v]));
   // shown on a card at least: runs can ask for their own (viewers/runView.js)
   const asked_by_runs = Object.values(new_batch.outputs ?? {}).map(run => run_shown(run, visualizations));
   const is_on_a_card = view => view.automatic || asked_by_runs.length === 0
@@ -256,12 +264,11 @@ const ViewOptionsPanel = ({
   const removeAdded = name => changeAdded(added.filter(view => view.name !== name));
 
   const filter = visualizationFilter.toLowerCase();
-  const visualization_switches = visualizations_in_runs
+  const visualization_rows = visualizations_in_runs
     .filter(view => !filter || (view.label || view.name || view.path).toLowerCase().includes(filter))
-    .map((view, idx) => {
+    .map(view => {
       const nb_asking = asked_by.get(view.name) ?? 0;
-      return <Switch
-        key={view.name ?? idx}
+      return { key: view_key(view), label: view.label || view_key(view), content: <Switch
         checked={isVisualizationEnabled(view)}
         onChange={onToggleShow(view.name)}
         labelElement={<>
@@ -279,7 +286,7 @@ const ViewOptionsPanel = ({
           </Tooltip>}
           {nb_asking > 0 && <Tag minimal style={{ marginLeft: 6 }} title={`${nb_asking} run${nb_asking === 1 ? ' shows' : 's show'} it by default: their own view`}>{nb_asking} run{nb_asking === 1 ? '' : 's'}</Tag>}
         </>}
-      />;
+      /> };
     });
 
   const viewer_switches = [
@@ -381,7 +388,7 @@ const ViewOptionsPanel = ({
 
   // What differs from the project's defaults, whatever the view: counted in the header, a dot on the rail's icons
   const changes = {
-    visualizations: [...automatic, ...visualizations]
+    visualizations: all_visualizations
       .filter(view => isVisualizationEnabled(view) === !!view.default_hidden)
       .map(view => `${view.label || view.name || view.path} ${isVisualizationEnabled(view) ? 'shown' : 'hidden'}`)
       .concat(nb_runs_with_view > 0 && !run_views_on ? ["Each test's own view off"] : []),
@@ -434,8 +441,18 @@ const ViewOptionsPanel = ({
           style={{ marginBottom: 8 }}
         />}
         {run_views_switch}
-        {visualization_switches}
-        {filter && visualization_switches.length === 0 && <Hint>No visualizations match “{visualizationFilter}”</Hint>}
+        <ReorderableList
+          aria-label="Visualizations, in the order of the cards"
+          items={visualization_rows}
+          onMove={(name, target) => setViewsOrder(project, move_view(all_visualizations, views_order, name, target))}
+        />
+        {is_reordered && <Tooltip
+          content={<div style={{ maxWidth: 280 }}>You ordered this project's visualizations: only you see them this way. Go back to the project's order.</div>}
+          placement="left"
+        >
+          <Button icon="reset" text="Default order" variant="minimal" size="small" onClick={() => setViewsOrder(project, undefined)} />
+        </Tooltip>}
+        {filter && visualization_rows.length === 0 && <Hint>No visualizations match “{visualizationFilter}”</Hint>}
         {visualizations_without_files.length > 0 && <Hint>
           <Explained
             label={`${visualizations_without_files.length} more without files in these runs`}

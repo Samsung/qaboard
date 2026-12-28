@@ -3,10 +3,11 @@
  * view options list them, and people hide them like the project's visualizations. Hidden, they ask for no file: a
  * batch of 200 such runs doesn't poll 200 series. Run with: cd webapp && npm test -- automaticViews
  */
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 
 import { OutputCard } from '../OutputCard';
 import { renderWithProviders } from '../../test-utils';
+import { usePrefsStore } from '../../stores/prefs';
 
 vi.mock('../../components/Plot', () => ({ usePreloadPlotly: () => {}, default: () => <div data-testid="plot"/> }));
 vi.mock('../images/QaboardImageViewer', () => ({ default: props => <div data-testid="image-viewer" data-path={props.path}/> }));
@@ -47,6 +48,20 @@ test("a run started from code shows its series, and tells the view options it do
   expect(await screen.findByRole('heading', { name: 'Logged series' })).toBeInTheDocument();
   await waitFor(() => expect(requested()).toContain('/s/run/series.json'));
   await waitFor(() => expect(onRegister).toHaveBeenCalledWith(1, {}, expect.objectContaining({ 'series.json': expect.anything() }), ['Logged series']));
+});
+
+test("cards follow people's order, and their viewers stay when it changes", async () => {
+  render({ show: { 'System metrics': false } }, { ...output, output_dir_url: '/s/upload' });
+  const viewers = () => screen.getAllByTestId('image-viewer');
+  const paths = () => viewers().map(viewer => viewer.dataset.path);
+  await waitFor(() => expect(paths()).toEqual(['results/frames/frame_001.png', 'results/cat.png']));
+  const [frame, cat] = viewers();
+  act(() => usePrefsStore.getState().setVisualizationsOrder('p', ['Cat', 'Frame']));
+  expect(viewers()[0]).toBe(cat);
+  expect(viewers()[1]).toBe(frame);
+  expect(paths()).toEqual(['results/cat.png', 'results/frames/frame_001.png']);
+  act(() => usePrefsStore.getState().setVisualizationsOrder('p', undefined));
+  expect(viewers()[0]).toBe(frame);
 });
 
 test("hidden in the view options, the run's series aren't asked for", async () => {
