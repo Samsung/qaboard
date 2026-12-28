@@ -20,8 +20,8 @@ from sqlalchemy.exc import DataError
 from qaboard.conventions import batch_folder_name
 from qaboard.api import dir_to_url
 
-from backend.models import Base, Output
-from backend.models.Output import outputs_of_batches
+from backend.database import Base, condition
+from .Output import Output, outputs_of_batches
 from backend.metrics_aggregation import metric_names
 from backend.storage import UnsafePathError
 from backend.run_folders import SharedFolderError
@@ -288,7 +288,7 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   # e.g. {"loss": 0.1}, a list of names, or anything clients send
   metrics = metric_names(metrics_to_aggregate)
   metrics, not_aggregated = metrics[:max_aggregated_metrics], metrics[max_aggregated_metrics:]
-  is_valid = and_(~Output.is_failed, ~Output.is_pending)
+  is_valid = and_(condition(~Output.is_failed), condition(~Output.is_pending))
   def count(condition):
     return func.count().filter(condition)
   rows = (session

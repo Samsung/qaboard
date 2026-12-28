@@ -27,7 +27,8 @@ from sqlalchemy.orm import joinedload
 from qaboard.conventions import serialize_config
 from qaboard.matching import run_distance
 from qaboard.filters import searched_text
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 
 from backend.fs_utils import as_user, mkdir_shared
 from backend.storage import check_storage_path, UnsafePathError, shared_paths

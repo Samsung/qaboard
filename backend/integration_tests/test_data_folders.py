@@ -67,7 +67,8 @@ def test_the_servers_and_systems_folders_are_refused(admin, datasets):
 
 def test_new_servers_require_data_roots(admin, datasets, monkeypatch):
   """Their setup saves storage.data_roots_required: without QABOARD_DATA_ROOTS, no data folder, and admins can't undo it"""
-  from backend import config, db_session, settings
+  from backend.database import db_session
+  from backend import config, settings
   monkeypatch.setattr(config, "data_roots", [])
   settings.save('storage.data_roots_required', True)
   db_session.commit()

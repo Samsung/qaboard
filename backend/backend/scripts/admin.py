@@ -13,7 +13,7 @@ import getpass
 
 import click
 
-from backend import db_session
+from backend.database import db_session
 from backend.models import User
 from backend.audit import system_audit, purge
 from backend.settings import setting

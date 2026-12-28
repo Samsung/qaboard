@@ -11,7 +11,9 @@ import datetime
 from flask import jsonify, request, g
 from sqlalchemy import func
 
-from backend import app, db_session, clock
+from backend.flask_app import app
+from backend.database import db_session
+from backend import clock
 from .auth import login_required
 from ..models import User, Batch, CiCommit
 from ..mine import user_named, strict_identity_of, Identity, batch_is_mine

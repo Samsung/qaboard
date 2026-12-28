@@ -229,7 +229,7 @@ def runs_in(url: str) -> int:
 
 def add(url: Optional[str], path: Optional[str], projects: Iterable[str] = (), check: bool = True, record: Optional[Callable] = None):
   """Adds a location: its runs store <url>/<their folder>, the server reaches them in `path`"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import StorageLocation
   from .audit import audit
   url = _url(url)
@@ -268,7 +268,7 @@ def update(url: str, path: Optional[str] = None, projects: Optional[Iterable[str
 
 def remove(url: str, force: bool = False, record: Optional[Callable] = None) -> int:
   """Removes a location, not its files. Refused while runs are in it, unless `force`. Returns how many runs were"""
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit
   row = find(url)
   if row is None:

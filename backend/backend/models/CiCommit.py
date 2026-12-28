@@ -21,7 +21,9 @@ from sqlalchemy.orm.attributes import flag_modified
 from qaboard.conventions import get_commit_dirs
 from qaboard.api import dir_to_url
 
-from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs_of_batches
+from backend.database import Base
+from .Batch import Batch, batches_stats, no_stats
+from .Output import Output, outputs_of_batches
 from ..git_hosts import committer_avatar_url, committers
 from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
 from ..run_folders import MAX_LISTED, RunFolder, describe as describe_runs, other_runs_in

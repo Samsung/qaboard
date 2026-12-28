@@ -840,7 +840,7 @@ def test_overview_checklist_follows_settings(admin, monkeypatch):
   monkeypatch.setenv('QABOARD_LOGIN_REQUIRED', '1')
   monkeypatch.setenv('QABOARD_INGEST_AUTH', 'token')
   # set when the server starts, from QABOARD_URL=https://... or QABOARD_COOKIE_SECURE
-  from backend import app
+  from backend.flask_app import app
   monkeypatch.setitem(app.config, 'SESSION_COOKIE_SECURE', True)
   checklist = {item["id"]: item for item in admin.get('/api/v1/admin/overview').get_json()["checklist"]}
   for id in ["require_sign_in", "ingest_auth", "https"]:

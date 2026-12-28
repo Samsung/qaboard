@@ -5,7 +5,8 @@ create them, and their secret is only returned once.
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import User, Token
 from ..access import authorize, denied
 from ..access.grants import changed

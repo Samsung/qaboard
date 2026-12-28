@@ -8,7 +8,8 @@ The limits on what a person does (backend/limits.py), as they and admins see the
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import User
 from ..audit import audit, diff
 from ..public_ids import resolves

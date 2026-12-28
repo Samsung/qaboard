@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from flask import request, jsonify
 
-from backend import app
+from backend.flask_app import app
 from ..annotations import annotation_sources, annotations_of, for_user, image_size
 from .auth import get_current_user
 from .files import readable_file

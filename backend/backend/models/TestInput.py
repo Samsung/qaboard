@@ -14,7 +14,7 @@ from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.exc import IntegrityError
 
 from qaboard.conventions import slugify_hash
-from backend.models import Base
+from backend.database import Base
 from backend.public_ids import public_id_column
 
 

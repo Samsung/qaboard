@@ -7,7 +7,7 @@ from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String,
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend import clock
-from backend.models import Base
+from backend.database import Base
 
 
 class GitRef(Base):

@@ -9,7 +9,8 @@ Secrets come in, and never go out.
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import bucket_files, buckets, uploads
 from ..access import authorize, can, denied
 from ..buckets import BucketError

@@ -21,7 +21,8 @@ from typing import Optional
 from flask import request, jsonify
 from qaboard.targets import missed_targets
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .auth import is_authorized_user, forbidden_project
 from ..commit_ids import id_filter
 from ..git_refs import on_branch, is_on_branch

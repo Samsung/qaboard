@@ -13,7 +13,8 @@ import html
 from flask import request, jsonify, g, redirect, Response
 from werkzeug.datastructures import MultiDict
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import OAuthClient, OAuthGrant
 from .. import oauth
 from .auth import login_required, session_required, admin_required

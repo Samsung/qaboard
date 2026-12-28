@@ -9,7 +9,7 @@ from backend import clock
 from sqlalchemy import Integer, String, DateTime, ForeignKey, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 
 
 class ProjectView(Base):

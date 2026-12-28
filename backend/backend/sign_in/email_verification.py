@@ -80,8 +80,8 @@ def required() -> bool:
 
 
 def _serializer():
-  from backend import app
-  secret: Any = app.secret_key  # always set (backend/__init__.py)
+  from backend.flask_app import app
+  secret: Any = app.secret_key  # always set (backend/flask_app.py)
   return URLSafeTimedSerializer(secret, salt=SALT)
 
 
@@ -212,7 +212,7 @@ def remember(user):
 def signed_up_here():
   """The account this browser signed up, while its link works, if it never signed in and has the same password. Else None"""
   from flask import session
-  from backend import db_session
+  from backend.database import db_session
   from ..models import User
   from .password_reset import fingerprint
   saved = session.get(SESSION_KEY)
@@ -251,7 +251,7 @@ def confirm(token: str):
   beyond auth.signups_per_day: signup_limits.hold). Raises
   VerificationError. Doesn't commit.
   """
-  from backend import db_session
+  from backend.database import db_session
   from ..models import User
   from .access import initial_status
   try:
@@ -284,7 +284,7 @@ def release_stale(user_name: Optional[str], email: Optional[str]) -> bool:
   can take them. Whether any was. Doesn't commit.
   """
   from sqlalchemy import func, or_
-  from backend import db_session
+  from backend.database import db_session
   from ..models import User
   from ..search import escape_like
   rules = []
@@ -321,7 +321,7 @@ def discard_unconfirmed(user):
   """
   if user is None or user.status != UNVERIFIED:
     return user
-  from backend import db_session
+  from backend.database import db_session
   logger.info("Deleted the account %s, whose email was never confirmed: a sign-in method says who has this name", user.user_name)
   db_session.delete(user)
   db_session.flush()

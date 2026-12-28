@@ -15,7 +15,8 @@ import logging
 from flask import request, jsonify
 from sqlalchemy import or_
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput
 from backend.milestones import summarize_runs, normalize_group, clean_fields, from_legacy, same_results, can_edit, serialize
 from backend.audit import audit, capped, diff

@@ -1,7 +1,7 @@
 """Admin > Projects: every project's runs, deleted runs, storage, inputs... (backend/projects_overview.py)"""
 from flask import jsonify
 
-from backend import app
+from backend.flask_app import app
 from .. import clock, projects_overview
 from ..hybrid_cache import hybrid_cache
 from .auth import admin_required

@@ -15,7 +15,7 @@ SIGNATURE_BYTES = hashlib.sha256().digest_size
 
 
 def _signature(key: str, value) -> bytes:
-  from . import app
+  from backend.flask_app import app
   secret = app.secret_key if isinstance(app.secret_key, bytes) else str(app.secret_key).encode()
   signing_key = hmac.digest(secret, b'qaboard-cache-values', 'sha256')
   # the key's digest: a fixed length, so that no key ends with the start of another's value

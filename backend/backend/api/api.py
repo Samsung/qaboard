@@ -21,7 +21,8 @@ from qaboard.compat import mappings as _path_mappings
 from qaboard.key_metrics import key_metrics, with_key_metrics
 from qaboard.sentry_utils import traces_sample_rate
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import Project, CiCommit, Batch, Output, ProjectSettings, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
 from ..git_refs import on_branch, branches_query

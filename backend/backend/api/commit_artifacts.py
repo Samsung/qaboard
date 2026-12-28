@@ -34,7 +34,8 @@ from typing import Optional
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..access import invalid_project
 from .auth import is_authorized_user, ingest_access, forbidden_project
 from ..actor import batch_token_refused

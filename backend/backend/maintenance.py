@@ -198,7 +198,7 @@ def _drop_session():
   closes the session. Its objects are detached first, as they are: the hooks after the request still read what was
   loaded (e.g. who called, for the logs), and a rollback would expire it, to be read again from a database that's down.
   """
-  from backend import db_session
+  from backend.database import db_session
   try:
     db_session.expunge_all()
     db_session.rollback()

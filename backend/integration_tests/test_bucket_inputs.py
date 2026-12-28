@@ -133,7 +133,7 @@ def test_qa_lists_and_downloads_inputs_through_the_server(team, s3):
 
 
 def test_the_server_reads_inputs_in_buckets_for_the_viewers(team, s3, client):
-  from backend import app
+  from backend.flask_app import app
   token = bearer(new_token(team['alice'])['token'])
   run = lambda path: ingest(app.test_client(), headers=token, database=DATABASE, rel_input_path=path, is_pending=True, is_running=True)
 

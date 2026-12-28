@@ -20,8 +20,8 @@ from qaboard.api import json_ready
 from qaboard.conventions import deserialize_config, Reason
 from qaboard.utils import outputs_manifest
 
-from backend import app, db_session
-from backend.database import end_transaction
+from backend.flask_app import app
+from backend.database import db_session, end_transaction
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
 from ..fs_utils import measure

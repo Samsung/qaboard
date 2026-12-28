@@ -191,7 +191,7 @@ def check_create(actor, project_id: Optional[str], root: Optional[str] = None) -
   if not is_valid_project_id(project_id, new=True):
     check.reason, check.error = 'invalid_project', "This isn't a valid project: name it like namespace/name, without . or .. or empty parts, not starting with ~."
     return check
-  from backend import db_session
+  from backend.database import db_session
   if db_session.get(Project, project_id) is not None:
     if hidden_from(actor, project_id):
       # projects.hide_from_outsiders: refused like a project that doesn't exist, unless they could create that one
@@ -303,7 +303,7 @@ def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, 
 
 def lock(path: str):
   """Two requests creating the same namespace or project at once (a batch's first runs): one waits for the other"""
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy import text
   db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"qaboard-namespace:{path}"})
 
@@ -320,7 +320,7 @@ def ensure_namespace(actor, path: str, kind: str = 'org', display_name: Optional
   The namespace, created if needed: with its creator as owner (people only). Returns (namespace, created).
   Named like someone's account, it's theirs, not its creator's. Except for admins: they can create an organization's.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import Namespace
   from .audit import audit
   namespace = find_namespace(path)
@@ -364,7 +364,7 @@ def repo_from_url(url) -> Optional[dict]:
 
 
 def link_repo(project_id: str, git_host: str, repo_path: str, subdir: str = ''):
-  from backend import db_session
+  from backend.database import db_session
   from .models import ProjectRepo
   existing = ProjectRepo.query.filter(ProjectRepo.project_id == project_id, ProjectRepo.git_host == (git_host or ''),
                                       ProjectRepo.repo_path == repo_path).one_or_none()
@@ -391,7 +391,7 @@ def create(actor, project_id: str, via: str, display_name: Optional[str] = None,
   members and its repository link, in the current session: the caller commits. Returns the project, or the one
   another request created meanwhile.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import Project
   from .audit import audit
   from .access.grants import set_grant, set_visibility
@@ -445,7 +445,7 @@ def _clear_access_cache():
 
 
 def is_archived(project_id: str) -> bool:
-  from backend import db_session
+  from backend.database import db_session
   from .models import Project
   project = db_session.get(Project, project_id) if project_id else None
   return project is not None and project.archived_at is not None

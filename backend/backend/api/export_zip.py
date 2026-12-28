@@ -37,7 +37,7 @@ from typing import ClassVar, Optional
 from flask import request, jsonify, g, Response, stream_with_context
 
 from qaboard.export_names import ExportNameError
-from backend import app
+from backend.flask_app import app
 from backend.buckets import human_size
 from backend.export_destinations import refused_offer
 from backend.export_problems import DownloadError, RefusedFile

@@ -24,7 +24,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from flask import Response, request, jsonify, g, has_request_context
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import Project, Output, User
 from ..config import files_unix_permissions_roots
 from ..files import normalize, path_from_url, path_from_nginx, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
