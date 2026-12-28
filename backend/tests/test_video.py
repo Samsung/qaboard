@@ -29,13 +29,15 @@ def frame_values(index):
   return y, u, v
 
 
-def write_video(path, frames=30, fps=25, codec='ffv1', change=None, pix_fmt='yuv420p'):
+def write_video(path, frames=30, fps=25, codec='ffv1', change=None, pix_fmt='yuv420p', options=None):
   """change(index, y, u, v): edits the planes of a frame"""
   with av.open(str(path), 'w') as container:
     stream = container.add_stream(codec, rate=fps)
     stream.width, stream.height, stream.pix_fmt = WIDTH, HEIGHT, pix_fmt
     if codec == 'libx264':
       stream.options = {'g': '10', 'bf': '2'}
+    if options:
+      stream.options = options
     for index in range(frames):
       y, u, v = frame_values(index)
       if change:
@@ -86,11 +88,45 @@ def test_probe(clips):
 def test_probe_lossy_with_b_frames(clips):
   info = videos.probe(clips['h264'])
   assert info['codec'] == 'h264'
-  assert info['lossless'] is None
+  assert info['lossless'] is False
   # in presentation order, whatever the order they're stored in
   assert info['times'] == sorted(info['times'])
   assert info['frame_count'] == 30
   assert info['keyframes'][0] == 0
+
+
+def black_intro(index, y, u, v):
+  if index < 10:
+    y[:], u[:], v[:] = 16, 128, 128
+
+
+@pytest.mark.parametrize('name, codec, options, lossless', [
+  ('lossless.webm', 'libvpx-vp9', {'lossless': '1', 'cpu-used': '8'}, True),
+  ('lossy.webm', 'libvpx-vp9', {'b': '200k', 'cpu-used': '8', 'g': '10'}, False),
+  ('lossless.mp4', 'libx264', {'qp': '0'}, True),
+  # the profile of lossless files, but quantized
+  ('lossy444.mp4', 'libx264', {'crf': '20', 'g': '10'}, False),
+])
+def test_probe_says_whether_the_file_is_lossless(tmp_path, name, codec, options, lossless):
+  path = write_video(tmp_path / name, codec=codec, options=options, change=black_intro, pix_fmt='yuv444p' if '444' in name else 'yuv420p')
+  assert videos.probe(path)['lossless'] is lossless
+  if lossless and '444' not in name:
+    y, _, _ = videos.frame_planes(videos.FrameReader(path).frame(20))[0]
+    np.testing.assert_array_equal(y, frame_values(20)[0])
+
+
+@pytest.mark.parametrize('options', [{'g': '10', 'bf': '3'}, {'g': '10', 'bf': '3', 'x264-params': 'open-gop=1'}, {'g': '10', 'x264-params': 'intra-refresh=1:bframes=0'}])
+def test_every_frame_is_exact_not_only_the_keyframes(tmp_path, options):
+  """The viewer says that decoded values are the file's: whatever the frame, and the ones read before"""
+  path = write_video(tmp_path / 'video.mp4', codec='libx264', options=options)
+  with av.open(str(path)) as container:
+    in_order = [videos.frame_planes(frame)[0] for frame in container.decode(video=0)]
+  assert len(in_order) == 30
+  reader = videos.FrameReader(path)
+  for index in [17, 3, 29, 4, 11, 10, 9, 25, 0, 24]:
+    for plane, expected in zip(videos.frame_planes(reader.frame(index))[0], in_order[index]):
+      np.testing.assert_array_equal(plane, expected)
+  reader.close()
 
 
 @pytest.mark.parametrize('order', [[0, 1, 2, 29], [17, 3, 25, 4, 4]])

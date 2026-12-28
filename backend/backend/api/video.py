@@ -20,6 +20,8 @@ from .. import videos
 videos_cache_dir = image_cache_dir / 'videos'
 videos_cache_dir.mkdir(exist_ok=True, parents=True)
 VIDEOS_VERSION = 1
+# what probe() says: 2, whether H.264 and VP9 files are lossless
+INFO_VERSION = 2
 
 
 def _clean():
@@ -73,7 +75,7 @@ def get_video_info():
   if videos.av is None:
     return jsonify({"error": "The server can't read videos: it needs PyAV"}), 501
   try:
-    body, hit = _cached(['info', *_file_key(path)], lambda: videos.probe(path))
+    body, hit = _cached(['info', INFO_VERSION, *_file_key(path)], lambda: videos.probe(path))
   except Exception as e:
     return jsonify({"error": f"Can't read the video: {e}"}), 400
   return Response(body, mimetype='application/json', headers={'X-Video-Cache': 'hit' if hit else 'miss'})

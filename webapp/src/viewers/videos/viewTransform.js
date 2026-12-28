@@ -21,11 +21,13 @@ export const fitRect = (pane, media) => {
   return { x: (pane.width - width) / 2, y: (pane.height - height) / 2, width, height };
 };
 
+// CSS pixels per video pixel at most: like the image viewer (maxZoomPixelRatio), enough to write three values on a pixel
+export const MAX_MAGNIFICATION = 100;
 // native: the zoom where a video pixel is a CSS pixel
 export const zoomLimits = (pane, media) => {
   const fit = fitRect(pane, media);
   const native = media?.width && fit.width ? media.width / fit.width : 1;
-  return { min: Math.min(1, native), max: Math.max(4, 32 * native), native };
+  return { min: Math.min(1, native), max: Math.max(4, MAX_MAGNIFICATION * native), native };
 };
 
 // Along an axis: where the video starts, given the point we want at the center.

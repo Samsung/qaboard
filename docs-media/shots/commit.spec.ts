@@ -443,8 +443,8 @@ shot('commit/video-differences', {
   project: IQ,
   url: videoBatch,
   storage: { 'qaboard:video-viewer:mode': '"side-by-side"' },
-  alt: 'The aisle video, new and reference side by side, on the frame where they differ most, a badge saying both show '
-    + 'it; above the timeline, a bar per frame, taller and darker where they differ more, and a summary of the '
+  alt: 'The aisle video, new and reference side by side, on the frame where they differ '
+    + 'most; above the timeline, a bar per frame, taller and darker where they differ more, and a summary of the '
     + 'comparison; the regions menu lists Differences, whole video.',
   caption: 'Differences compares every decoded frame on the server: how much each frame differs, over the timeline, and '
     + 'where and when they differ most.',
@@ -456,10 +456,10 @@ shot('commit/video-differences', {
     const summary = viewer.locator('.video-difference-summary');
     await summary.waitFor({ timeout: 60_000 });
     await ui.settle();
-    // "Differ in 72 of 72 frames · most at frame 12 (Δ 99, PSNR 31.0 dB)": both videos on that frame, as decoded
+    // "Differ in 72 of 72 frames · most at frame 12 (by 99, PSNR 31.0 dB)": both videos on that frame, as decoded
     const most = Number(/most at frame (\d+)/.exec(await summary.textContent() ?? '')?.[1] ?? 0);
     await stepFrames(ui, most);
-    await viewer.locator('.video-frame-badge', { hasText: new RegExp(`Frame ${most} · both`) }).waitFor();
+    await viewer.locator('.video-time[data-frames="exact"]', { hasText: new RegExp(`frame ${most} /`) }).waitFor();
     await mouseAway(ui);
     // the regions where and when they differ most, found by the same comparison
     await ui.click(viewer.getByRole('button', { name: 'Regions of interest' }));
