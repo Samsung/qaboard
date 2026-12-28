@@ -11,7 +11,10 @@ from typing import Any
 from .gate_config import ABSOLUTE_KINDS, PER_TEST_KINDS, RULE_KINDS, RULE_SCOPES, is_pattern
 from .tolerance import split_unit
 
-AGGREGATE_WORDS = {'median': 'the median of', 'mean': 'the mean of', 'geomean': 'the geometric mean of', 'sum': 'the sum of', 'min': 'the lowest', 'max': 'the highest'}
+AGGREGATE_WORDS = {
+  'median': 'the median of', 'mean': 'the mean of', 'geomean': 'the geometric mean of', 'sum': 'the sum of',
+  'min': 'the lowest', 'max': 'the highest',
+}
 # How a metric is shown and which way is better: {smaller_is_better, suffix, scale}, as the server's comparisons have it
 InfoOf = Callable[[str], Mapping[str, Any] | None]
 
@@ -27,7 +30,9 @@ def number_text(value: float) -> str:
 
 
 def as_text(value: Any) -> str:
-  return number_text(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else str(value if value is not None else '').strip()
+  if isinstance(value, (int, float)) and not isinstance(value, bool):
+    return number_text(value)
+  return '' if value is None else str(value).strip()
 
 
 def as_number(text: str) -> float | None:
@@ -71,8 +76,11 @@ def limit_words(kind: str, limit: Any, info: Mapping[str, Any]) -> str:
 def rule_scope(rule: Mapping[str, Any]) -> list[str]:
   parts = []
   for scope in RULE_SCOPES:
-    if names := names_of(rule.get(scope)):
-      parts.append(' or '.join(f"qa batch {name}" for name in names) if scope == 'batch' else f"the {scope}{'s' if len(names) > 1 else ''} {', '.join(names)}")
+    names = names_of(rule.get(scope))
+    if names and scope == 'batch':
+      parts.append(' or '.join(f"qa batch {name}" for name in names))
+    elif names:
+      parts.append(f"the {scope}{'s' if len(names) > 1 else ''} {', '.join(names)}")
   return parts
 
 
@@ -100,7 +108,7 @@ def limit_sentence(rule: Mapping[str, Any], kind: str, info_of: InfoOf) -> str:
   }[kind.removeprefix('per_test_')]
   allowed, but = as_text(rule.get('allowed_tests')), ''
   if per_test and allowed and as_number(allowed) != 0:
-    but = f", but for up to {allowed} of the tests" if allowed.endswith('%') else f", but for up to {allowed} test{'' if as_number(allowed) == 1 else 's'}"
+    but = f", but for up to {allowed} {'of the tests' if allowed.endswith('%') else 'test' if as_number(allowed) == 1 else 'tests'}"
   sentences = [f"{'Warns, without failing,' if rule.get('on_fail') == 'warn' else 'Fails'} when {subject} {or_list(metrics)} {over}{but}."]
   if kind not in ABSOLUTE_KINDS and rule.get('missing_values') == 'ignore':
     sentences.append("Tests may stop returning it.")
@@ -124,15 +132,18 @@ def other_checks(gate: Mapping[str, Any], failed_runs_default: int | None = None
       sentences.append(f"Waits until there are runs of {' and '.join(f'qa batch {name}' for name in names)}{where}.")
   failed = gate.get('max_failed_runs', failed_runs_default)
   if failed is not None:
-    sentences.append('Fails when a run fails.' if failed == 0 else f"Fails when more than {failed} run{'s' if failed > 1 else ''} fail{'s' if failed == 1 else ''}.")
+    sentences.append('Fails when a run fails.' if failed == 0 else f"Fails when more than {failed} {'runs fail' if failed > 1 else 'run fails'}.")
   elif 'max_failed_runs' in gate and failed_runs_default is not None:
     sentences.append("Doesn't fail when runs fail (max_failed_runs: null).")
   missed = gate.get('max_missed_runs')
   if missed is not None:
-    sentences.append('Fails when a run misses its targets.' if missed == 0 else f"Fails when more than {missed} run{'s miss their' if missed > 1 else ' misses its'} targets.")
+    sentences.append('Fails when a run misses its targets.' if missed == 0 else
+                     f"Fails when more than {missed} {'runs miss their' if missed > 1 else 'run misses its'} targets.")
   missing = gate.get('max_missing_tests')
   if missing is not None:
-    sentences.append("Fails when a test of the reference didn't run." if missing == 0 else f"Fails when more than {missing} test{'s' if missing > 1 else ''} of the reference didn't run.")
+    sentences.append("Fails when a test of the reference didn't run." if missing == 0 else
+                     f"Fails when more than {missing} test{'s' if missing > 1 else ''} of the reference didn't run.")
   if bit_accuracy := gate.get('require_bit_accuracy'):
-    sentences.append(f"Fails when a run's output files differ from the reference's{', or some are missing' if bit_accuracy == 'strict' else ', among those both have'}.")
+    which = 'or some are missing' if bit_accuracy == 'strict' else 'among those both have'
+    sentences.append(f"Fails when a run's output files differ from the reference's, {which}.")
   return sentences

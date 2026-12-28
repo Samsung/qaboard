@@ -3,12 +3,11 @@ The results that `qa gate --init`, `--explain` and `--backtest` read from the se
 commits of a branch, and what the project says of its metrics. They only read, and do without what an older server, or none,
 doesn't answer. See gate.py for the command.
 """
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
-from .gate_checks import Comparison, run_total
+from .gate_checks import run_total
 from .gate_config import section_label
 from .http_client import LOG_HOOKS
 
@@ -36,7 +35,8 @@ class Server:
     url = f"{self.api_prefix}/{path}"
     try:
       check_destination(url)
-      r = requests.get(url, params={'project': self.project, **params}, headers=self.headers, verify=self.verify, timeout=TIMEOUT, hooks=LOG_HOOKS)
+      params = {'project': self.project, **params}
+      r = requests.get(url, params=params, headers=self.headers, verify=self.verify, timeout=TIMEOUT, hooks=LOG_HOOKS)
       r.raise_for_status()
       return r.json(), None, dict(r.headers)
     except (requests.RequestException, ValueError) as e:
@@ -44,86 +44,38 @@ class Server:
       problem = f"answered {response.status_code}" if response is not None else request_problem(e) if is_connection_error(e) else str(e)
       return None, redact(f"QA-Board at {self.api_prefix}: {problem}", self.headers.get('Authorization')), {}
 
-  def commits(self, branch: str | None, label: str, count: int, finished: bool = False, with_failed: bool = False) -> tuple[list[dict[str, Any]], str | None]:
+  def commits(self, branch: str | None, label: str, count: int, with_failed: bool = False) -> tuple[list[dict[str, Any]], str | None]:
     """
-    The latest `count` commits of the branch (None: of any) that have results with this label, the newest first, or why we can't
-    know. `finished`: without those that still have runs to come. `with_failed`: also those whose runs all failed.
+    The latest `count` commits of the branch (None: of any) whose results with this label are all there, the newest first, or why
+    we can't know. `with_failed`: also those whose runs all failed.
     """
     label = section_label(label)
+    path = f"commits/{quote(branch, safe='/')}" if branch else 'commits'
     found: list[dict[str, Any]] = []
     for page in range(MAX_PAGES):
-      commits, error, headers = self.get(f"commits/{quote(branch, safe='/')}" if branch else 'commits', batch=label, limit=PAGE_SIZE, offset=page * PAGE_SIZE,
-                                         # else only the last days are listed
-                                         **{'from': '1970-01-01T00:00:00.000Z'})
+      # without `from` only the last days are listed
+      since = {'from': '1970-01-01T00:00:00.000Z'}
+      commits, error, headers = self.get(path, batch=label, limit=PAGE_SIZE, offset=page * PAGE_SIZE, **since)
       if error is not None or not isinstance(commits, list):
         return found, error or "QA-Board didn't answer with a list of commits"
       for commit in commits:
         batch = (commit.get('batches') or {}).get(label) or {}
-        if (batch.get('valid_outputs') or (with_failed and batch.get('failed_outputs'))) and not (finished and batch.get('pending_outputs')):
+        has_results = batch.get('valid_outputs') or (with_failed and batch.get('failed_outputs'))
+        if has_results and not batch.get('pending_outputs'):
           found.append(commit)
       if len(found) >= count or len(commits) < PAGE_SIZE or headers.get('X-Has-More') == 'false':
         break
     return found[:count], None
 
   def settings(self) -> dict[str, Any]:
-    """What the project's owners set, and what the server knows of its reference branch. {} when it doesn't say"""
+    """What the project's owners set. {} when the server doesn't say"""
     settings, _, _ = self.get('project/settings')
     return settings if isinstance(settings, dict) else {}
-
-  def reference_branch(self) -> str | None:
-    branch = (self.settings().get('reference') or {}).get('branch')
-    return str(branch) if branch else None
 
   def metrics(self) -> dict[str, Any]:
     """What the project measures and how much it usually moves (backend/backend/metrics_recap.py). {} when it doesn't say"""
     recap, _, _ = self.get('project/metrics')
     return recap if isinstance(recap, dict) else {}
-
-
-def usual_changes(recap: dict[str, Any]) -> dict[str, dict[str, Any]]:
-  """{metric: {relative, absolute, changes}}: how much it usually moves between two commits of the reference branch"""
-  return {metric['metric']: metric['usual_change'] for metric in recap.get('metrics') or [] if metric.get('usual_change')}
-
-
-@dataclass
-class Found:
-  """The results that say what the project measures: the commit's, else the reference branch's latest"""
-  data: dict[str, Any]
-  label: str
-  # said to people when they aren't the commit's
-  note: str | None = None
-
-
-def find_results(server: Server, commit: str | None, labels: list[str], branches: list[str], fetch: Callable[[str], Comparison],
-                 fetch_commit: Callable[[str, str], Comparison]) -> tuple[Found | None, str]:
-  """
-  The commit's results, compared with the reference, else the latest that finished on the first of `branches` that has some,
-  else of any branch: a commit that was just made has none yet. Or (None, why there are none).
-  `fetch(label)`: the comparison of the commit. `fetch_commit(sha, label)`: another commit's
-  """
-  problem = None
-  if commit:
-    for label in labels:
-      data, error = fetch(label)
-      if data is not None and run_total(data, 'commit'):
-        return Found(data, label), ''
-      problem = problem or error
-      if error and 'could not reach' in error:
-        return None, error
-  for branch in [*dict.fromkeys(branches), None]:
-    for label in labels:
-      commits, error = server.commits(branch, label, 1, finished=True)
-      if not commits:
-        problem = problem or error
-        continue
-      sha = commits[0]['id']
-      data, error = fetch_commit(sha, label)
-      if data is None or not run_total(data, 'commit'):
-        problem = problem or error
-        continue
-      whose = f"the latest of {branch}" if branch else "the project's latest"
-      return Found(data, label, f"{commit[:8] if commit else 'This checkout'} has no results yet: used those of {sha[:8]}, {whose}."), ''
-  return None, problem or f"no commit of {server.project} has results labelled {' or '.join(labels)} yet"
 
 
 def one_line(text: Any, length: int = 0) -> str:
