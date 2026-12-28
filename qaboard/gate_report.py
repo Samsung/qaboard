@@ -691,7 +691,8 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
   if reruns:
     lines += [f"🔁 {markdown_text(reruns[0])}", *([f"- {markdown_text(line)}" for line in reruns[1:]] if details else []), '']
   for who, commands in proposals(batch):
-    lines += [markdown_text(who), *markdown_code_block(commands), '']
+    # `who` is our words and the pull requests' numbers, which the forge makes links of
+    lines += [who, *markdown_code_block(commands), '']
   if passed:
     # last: when the comment is too long, it's what is cut
     skipped = sum(check['status'] == 'skip' for check in passed)
