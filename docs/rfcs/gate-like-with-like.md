@@ -119,5 +119,5 @@ What the code does that the sections above don't say, or say otherwise:
   doesn't.
 - **An `unknown` check of a rule with `on_fail: warn`** doesn't make the gate undecidable.
 - **`--init`** falls back to the reference branch's latest results, takes at most 8 key metrics (4 when nobody chose them), and writes
-  `max_missing_tests` as a comment: it can't know if every CI job runs all the tests.
+  `max_missing_tests: 0` when the last commits all ran the same tests, else as a comment that says why.
 - **`--backtest`** leaves out rules with their own `reference`: we don't know what the release was then.

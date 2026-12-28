@@ -23,21 +23,28 @@ forge or to lose. An acceptance is a limit for this pull request only: it never 
 - **A check has a name** that is readable, unique in the result, and doesn't change between commits: the metric, then all that makes the check
   unusual: `latency_p99`, `psnr [each test]`, `latency [p99, max, platform jetson-*]`, `"mAP@[.5:.95]" [vs last-release, project rule]`,
   `latency_p99 [label nightly, subproject isp]`, `failed runs`. It depends on nothing but its rule: adding another rule, or a commit's results, don't
-  change it. Only rules that nothing else tells apart have their limit in their names, `psnr [limit 1 dB]`. Other names are JSON strings, with what's
-  hidden or would do something in a comment escaped.
-- **Checks that count** (failed runs, missing tests, bit accuracy) take a count, `up to 2 runs`. Lost values are apart: `up to 5% and 2 lost values`.
+  change it. Other names are JSON strings, with what's hidden or would do something in a comment escaped.
+- **A bound is one number with its unit**, as the gate's table shows it: `3.2%`, `1.5 dB`. What needs more can't be accepted (below).
+- **Checks that count** (failed runs, missing tests, bit accuracy) take a count, `up to 2 runs`.
 - **Limits on each test**: the bound is for the worst test, and how many are over: `up to 12% on 3 tests`.
-- **Limits both ways** (`max_change`) say which: `up to 5% lower`, `up to 5% lower on 3 tests and 4% higher on 2 tests`. Who accepts that it's lower
-  doesn't accept that it's higher. A line without it isn't read, and the refusal says how to write it.
-- **Limits on values** say the value: `down to 28.1 dB` for a `min`. **From a reference of 0** there's no percentage: `up to 0.5 ms from 0`.
-- **A metric with a scale has both numbers**, `up to 3.2 ms (0.0032)`: else a commit could change the scale, and 3.2 ms would be 3.2 s.
+- **Limits both ways** (`max_change`) say which: `up to 5% lower`. Who accepts that it's lower doesn't accept that it's higher. A line without it
+  isn't read, and the refusal says how to write it.
+- **Limits on values** say the value: `down to 28.1 dB` for a `min`.
+- **The scale must be the reference's** for bounds in the metric's unit: else a commit could change it, and the 3.2 ms accepted would be 3.2 s.
+  A reference (or an older server) that doesn't say counts as one without a scale. Bounds in % don't depend on it.
 - **Another reference is another check**: when the commit's qaboard.yaml says to compare with something else than the project's reference branch,
-  names have it, `psnr [vs develop]`. 5% worse than main isn't 5% worse than a bad commit.
+  names have it, `psnr [vs develop]`. 5% worse than main isn't 5% worse than a bad commit. Limits on values have it too, for the scale.
 - **Not against the commit's own branch**: 5% would be accepted again for each commit. The gate always says when it compares so.
 - **Both a bound and a reason are required.** Without: not accepted, and the comment says what to write.
-- **What can't be accepted**: an undecidable gate, a commit that loosens its rules when the project fails those, a configuration error.
-- **Shown everywhere**: the check's status is `accepted`, never `pass`; the commit status, the table, the JSON (`accepted: {by, reason, up_to,
-  url, at}`) and JUnit say so. The verdict is `pass`, "with 1 regression accepted".
+- **What can't be accepted**: an undecidable gate, a commit that loosens its rules when the project fails those, a configuration error. And
+  rare cases, that made commands hard to read and the code hard to check: people fix them, or change the rule. The gate proposes no line for
+  them, and says what to do instead to whoever tries (`limit_needed`, `limit_to_accept`):
+  - values that are lost: `missing_values: ignore` in the rule;
+  - a percentage of a reference of 0: a limit in the metric's unit;
+  - a limit on each test, both ways, when some tests are higher and others lower;
+  - rules that nothing but their limit tells apart, like 1% and 1 dB on the same median: keep one.
+- **Shown everywhere**: the check's status is `accepted`, never `pass`; the commit status, the table, the JSON (`accepted: {by, reason, direction,
+  up_to, url, at}`) and JUnit say so. The verdict is `pass`, "with 1 regression accepted".
 
 ## Who
 - **People who can write to the repository**, as GitHub says for that user when the gate runs. Not what the comment claims.

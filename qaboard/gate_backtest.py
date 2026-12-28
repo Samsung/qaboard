@@ -67,9 +67,9 @@ def count_over(values: list[float], limit: float) -> int:
 def lowest_limit(level: float, points: bool, each: bool) -> float:
   """
   The lowest limit people would set on changes: 1% of `level`, about how much the metric is, and 5 times that on each test.
-  `points`: for percentages, 5% of the level, up to a point.
+  `points`: for percentages, 5% of the level, from 0.1 to 1 point: less would be noise on a small one, like 0.6% of errors.
   """
-  lowest = min(1., level / 20) if points else level / 100
+  lowest = min(1., max(.1, level / 20)) if points else level / 100
   return round_up(lowest * (5 if each else 1))
 
 

@@ -38,11 +38,11 @@ You need a few commits of your reference branch with [results from the CI](/docs
      reference: main
      rules:
        # Latency p99: lower is better, usually moves by 1.7% between commits of main
-       - {metric: latency_p99, max_regression: 5%, per_test_max_regression: 15%}
+       - {metric: latency_p99, max_regression: 4%, per_test_max_regression: 15%}
        # Latency p50: lower is better, usually moves by 0.96% between commits of main
-       - {metric: latency_p50, max_regression: 3%, per_test_max_regression: 8%}
+       - {metric: latency_p50, max_regression: 2%, per_test_max_regression: 5%}
        # Throughput: higher is better, usually moves by 0.23% between commits of main
-       - {metric: throughput, max_regression: 2%, per_test_max_regression: 5%}
+       - {metric: throughput, max_regression: 1%, per_test_max_regression: 5%}
        # Dropped: lower is better, and it's 0 on every test
        - {metric: dropped, per_test_max: 0}
        # Without a rule: cpu_per_req
@@ -61,7 +61,7 @@ You need a few commits of your reference branch with [results from the CI](/docs
    ```
 
    ```text
-   1. Fails when the median of latency_p99 is more than 5% worse (higher) than in the reference.
+   1. Fails when the median of latency_p99 is more than 4% worse (higher) than in the reference.
       Fails when any test's latency_p99 is more than 15% worse (higher) than in the reference.
    ```
 
@@ -69,7 +69,7 @@ You need a few commits of your reference branch with [results from the CI](/docs
    Run it again when you edit a rule:
 
    ```text
-   1. Fails when the median of latency_p9 is more than 5% worse than in the reference.
+   1. Fails when the median of latency_p9 is more than 4% worse than in the reference.
       error: No run returns latency_p9: the gate fails.
       fix: Did you mean latency_p99?
    ```
@@ -84,14 +84,14 @@ You need a few commits of your reference branch with [results from the CI](/docs
    Commit    Date        Message                                   Verdict  Why
    ...
    c728532d  2026-12-19  gateway: borrow payloads, no copy         pass
-   d849efd6  2026-12-18  gateway: copy payloads into the batch     FAIL     latency_p99, median: 31.0% worse (limit: 5% worse) (and 1 more)
+   d849efd6  2026-12-18  gateway: copy payloads into the batch     FAIL     latency_p99, median: 31.0% worse (limit: 4% worse) (and 1 more)
    cebbfff6  2026-12-17  gateway: test the queue policies on a s…  pass
    ...
 
    With these rules, of 11 commits: 10 pass, 1 fail.
 
    Rule                    Limit       Failed   Worst                   Median change
-   latency_p99, median     5% worse    1 of 11  31.0% worse (d849efd6)  1.7%
+   latency_p99, median     4% worse    1 of 11  31.0% worse (d849efd6)  1.7%
    latency_p99, each test  15% worse   1 of 11  36.3% worse (d849efd6)  4.9%
    ...
    ```
@@ -105,8 +105,8 @@ You need a few commits of your reference branch with [results from the CI](/docs
    ```yaml title="qaboard.yaml"
    gate:
      rules:
-       - {metric: throughput, max_regression: 2%}
-       - {metric: latency_p99, max_regression: 5%, on_fail: warn}
+       - {metric: throughput, max_regression: 1%}
+       - {metric: latency_p99, max_regression: 4%, on_fail: warn}
    ```
 
 5. **Run it in the CI, after `qa batch`.** Run it even when `qa batch` failed, so that it reports the failed runs too:

@@ -19,9 +19,8 @@ What each section means: [README.md](README.md).
 - **GitLab's `/qa accept`**: read the merge request's notes and the members' access level, and retry the job. GitHub has it
   (`docs/rfcs/gate-accept.md`). [M, behaviour]
 - The first commit with a `gate:` section lists all its rules under "This commit changes the gate's rules": one line would do. [S, behaviour]
-- `qa gate --explain` says that a metric is "0 or 1" when it's 0 everywhere, even a percentage like dropped requests, and then proposes
-  its mean (`gate_explain.py`). [S, behaviour]
-
+- Two limits of one kind on a metric, like 1% with `allowed_tests: 5%` and a strict 10%, have the same name in `/qa accept`: neither can be
+  accepted. One line could accept all the rules of its name that it covers (`qaboard/gate_accept.py`). [S, behaviour]
 - The web app's gate settings keep the project's `accept` and don't show it: only the API sets it (`webapp/src/projectAdmin/rules.js`). [S, behaviour]
 
 ### CLI

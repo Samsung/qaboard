@@ -557,6 +557,9 @@ def new_check(rule: Rule, data: Data) -> Check:
     check['scope_label'] = rule.label
   if info := info_of(data, rule.metric):
     check.update(label=info.get('label') or rule.metric, scale=info.get('scale') or 1, suffix=info.get('suffix') or '')
+    if check['scale'] != ((info.get('reference_unit') or {}).get('scale') or 1):
+      # or the reference doesn't say. What a person accepts in the metric's unit would mean something else (limit_needed, gate_accept.py)
+      check['scale_changed'] = True
     if info.get('tolerance') is not None:
       check['tolerance'] = info['tolerance']
   return check
@@ -846,23 +849,10 @@ def check_changes(rule: Rule, check: Check, counted: list[Test], tests: list[Tes
   # when it passes and all the tests changed as much, e.g. not at all, none is the worst
   if worst.test and (over or len(changes) == 1 or worst.by != changes[-1].by):
     check['worst'] = run_named(worst.test)
-  if from_zero := [each for each in over if math.isinf(each.by)]:
-    # no percentage says how much they moved: what a person who accepts it must know (limit_needed, gate_accept.py)
-    check['from_zero'] = {'delta': max(abs(each.new - each.ref) for each in from_zero),
-                          'others': next((each.by for each in over if not math.isinf(each.by)), None)}
   if both_ways:
-    # for the same reason: who accepts lower values doesn't accept higher ones
-    ways = {'lower': [each for each in over if each.new < each.ref], 'higher': [each for each in over if each.new > each.ref]}
-    check['over_limit_ways'] = {way: over_limit_way(some, absolute) for way, some in ways.items() if some}
+    # who accepts lower values doesn't accept higher ones (limit_needed, gate_accept.py)
+    check['over_limit_ways'] = sorted({'lower' if each.new < each.ref else 'higher' for each in over})
   return known_direction(with_allowed_tests(rule, check))
-
-
-def over_limit_way(over: list[Moved], absolute: bool) -> dict[str, Any]:
-  """The tests over a limit both ways that moved one way: how many, how much the worst did, and those that moved from 0"""
-  finite = [each.by for each in over if not math.isinf(each.by)]
-  from_zero = [abs(each.new - each.ref) for each in over if math.isinf(each.by)]
-  return {'count': len(over), **({'delta' if absolute else 'change': max(finite)} if finite else {}),
-          **({'from_zero': max(from_zero)} if from_zero else {})}
 
 
 def known_direction(check: Check) -> Check:
