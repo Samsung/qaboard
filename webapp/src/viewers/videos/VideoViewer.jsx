@@ -14,6 +14,7 @@ import { presetRegions } from '../images/regionProviders';
 import { frame_moment_of } from '../moment';
 import { run_view } from '../runView';
 import '../images/image-viewer-theme.css';
+import { describeWhen } from './loops';
 import { frameNumber, numberingOf } from './numbering';
 import { VideoCompare } from './VideoCompare';
 
@@ -76,11 +77,12 @@ const getPixels = async (frame, { x, y, w, h }, { signal }) => {
 
 // Where the videos differ, as the image viewer's regions: colored from small (yellow) to large (black)
 const percent = value => `${(100 * value).toFixed(value < 0.1 ? 1 : 0)}%`;
-const toRegion = (region, i, label) => {
+// name: on the videos. label: in the list, it also says when. Not "Δ 24%": next to frames, people read it as a time
+const toRegion = (region, i, when) => {
   const [red, green, blue] = colorAt('inferno', 1 - Math.max(0, Math.min(1, region.diff ?? 1)));
-  return { ...region, label: label(region, i), color: `rgb(${red}, ${green}, ${blue})` };
+  const name = `#${i + 1} · diff ${percent(region.value)}`;
+  return { ...region, name, label: when ? `${name} · ${when}` : name, color: `rgb(${red}, ${green}, ${blue})` };
 };
-const regionFrames = ({ start, end }, numbering) => start === end ? `frame ${frameNumber(start, numbering)}` : `frames ${frameNumber(start, numbering)}–${frameNumber(end, numbering)}`;
 
 const summarize = (data, numbering) => {
   const frames = data.frames ?? [];
@@ -88,10 +90,10 @@ const summarize = (data, numbering) => {
   const worst = frames.reduce((best, f, i) => f.value > (frames[best]?.value ?? -1) ? i : best, 0);
   const summary = differing === 0
     ? `Identical decoded frames${data.complete ? '' : ' (so far)'}`
-    : `Differ in ${differing} of ${frames.length} frames · most at frame ${frameNumber(worst, numbering)} (Δ ${frames[worst].max}${frames[worst].psnr ? `, PSNR ${frames[worst].psnr.toFixed(1)} dB` : ''})`;
+    : `Differ in ${differing} of ${frames.length} frames · most at frame ${frameNumber(worst, numbering)} (by ${frames[worst].max}${frames[worst].psnr ? `, PSNR ${frames[worst].psnr.toFixed(1)} dB` : ''})`;
   return {
     summary: data.complete ? summary : `${summary} · ${data.reason}`,
-    summaryTitle: 'The decoded frames, compared by the server, each with the frame of the reference shown at the same time. Δ: the largest difference of a value (Y′, Cb, Cr…). Hover the timeline for each frame, n / N go from one difference to the next.',
+    summaryTitle: 'The decoded frames, compared by the server, each with the frame of the reference shown at the same time. By how much: the largest difference of a value (Y′, Cb, Cr…). Hover the timeline for each frame, n / N go from one difference to the next.',
   };
 };
 
@@ -207,6 +209,7 @@ const VideoViewer = ({
   const load = signed_in ? () => queryClient.fetchQuery(diff_query).catch(() => {}) : undefined;
   const diff_error = !signed_in ? SIGN_IN.compare : diff.error && !isAbort(diff.error) ? errorMessage(diff.error) : undefined;
   const data = diff.data;
+  const frame_times = data?.frames?.map(frame => frame.time);
   const differences = comparing && !animation ? {
     frames: data?.frames,
     loading: diff.fetchStatus === 'fetching',
@@ -228,8 +231,8 @@ const VideoViewer = ({
       ...search,
       id: 'auto-video',
       label: 'Differences, whole video',
-      description: 'Where and when the videos differ most: the server compares every decoded frame (Y′, Cb, Cr…). Picking a region shows its frame.',
-      regions: data?.regions?.map((region, i) => toRegion(region, i, (r, j) => `#${j + 1} · Δ ${percent(r.value)} · ${regionFrames(r, numbering)}`)),
+      description: 'Where and when the videos differ most: the server compares every decoded frame (Y′, Cb, Cr…). For each region: its largest difference, then the frames around it that differ at least half as much.',
+      regions: data?.regions?.map((region, i) => toRegion(region, i, describeWhen(region, frame_times, numbering))),
     });
     region_sets.push({
       ...search,
@@ -238,7 +241,7 @@ const VideoViewer = ({
       description: 'Where the decoded frame shown differs most from the reference\'s: it follows the frame',
       perFrame: true,
       regions: data?.frames ? [] : undefined,
-      regionsAt: frame => data?.frames?.[frame]?.regions?.map((region, i) => toRegion(region, i, (r, j) => `#${j + 1} · Δ ${percent(r.value)}`)) ?? (data ? [] : null),
+      regionsAt: frame => data?.frames?.[frame]?.regions?.map((region, i) => toRegion(region, i)) ?? (data ? [] : null),
     });
   }
 

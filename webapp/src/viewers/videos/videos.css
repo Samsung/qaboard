@@ -94,6 +94,11 @@
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
+/* the frames before and after those where it differs */
+.video-region-outside {
+  border-style: dashed;
+  opacity: 0.55;
+}
 .video-region-outline span {
   position: absolute;
   left: -2px;
@@ -187,7 +192,7 @@
   display: block;
 }
 
-/* Which frames show: exact, estimated, different frames, playing */
+/* The videos show different frames */
 .video-frame-badge {
   display: inline-flex;
   align-items: center;
@@ -195,42 +200,28 @@
   padding: 3px 7px;
   border-radius: 3px;
   background: rgba(17, 20, 24, 0.75);
-  color: #fff;
+  color: #fbd065;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: auto;
   cursor: help;
+  /* not while they seek */
+  animation: video-appear 0s 0.3s both;
 }
 .video-frame-badge .qiv-icon {
   fill: currentColor;
 }
-.video-frame-exact {
-  color: #72ca9b;
+@keyframes video-appear {
+  from { visibility: hidden; }
 }
-.video-frame-exact,
-.video-frame-estimated,
-.video-frame-unknown,
-.video-frame-mismatch {
-  outline: 1px solid transparent;
+.video-buffering {
+  animation: video-appear 0s 0.4s both;
 }
-.video-frame-estimated,
-.video-frame-unknown {
-  color: #e5e8eb;
-}
-.video-frame-mismatch {
-  color: #fbd065;
-}
-.video-frame-playing,
-.video-frame-seeking {
-  color: #c5cbd3;
-}
-.video-frame-type {
-  padding: 0 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
-  font-weight: 600;
+.video-lossy {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
 }
 
 /* What's in the files */
@@ -275,7 +266,17 @@
 /* regions say when too: wider */
 .video-viewer .qiv-region,
 .video-viewer .qiv-region span {
-  max-width: 180px;
+  max-width: 270px;
+}
+.video-viewer .qiv-region .qiv-swatch {
+  margin-right: 4px;
+}
+/* as wide as what it says: the others in the corner are too */
+.video-viewer .qiv-values-badge {
+  max-width: none;
+}
+.video-region-plays {
+  flex: 0 0 auto;
 }
 
 /* The transport and the timeline */
@@ -344,6 +345,78 @@
   bottom: 0;
   left: 0;
   background: var(--qiv-primary);
+}
+/* when the region shown differs */
+.video-scrubber-differs {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  background: #ec9a3c;
+}
+/* The part that plays in a loop: the ends are easier to grab than they look */
+.video-loop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border-radius: 3px;
+  background: rgba(76, 144, 240, 0.18);
+  pointer-events: none;
+}
+.video-loop-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+  outline: none;
+  z-index: 1;
+}
+.video-loop-start {
+  right: calc(100% - 4px);
+}
+.video-loop-end {
+  left: calc(100% - 4px);
+}
+.video-loop-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--qiv-accent);
+}
+.video-loop-start::after {
+  right: 0;
+}
+.video-loop-end::after {
+  left: 0;
+}
+.video-loop-handle:hover::after,
+.video-loop-handle:focus-visible::after {
+  box-shadow: 0 0 0 2px rgba(76, 144, 240, 0.5);
+}
+.video-loop-text {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #1c2127;
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  z-index: 8;
+}
+.video-loop-button {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .video-scrubber-thumb {
   position: absolute;

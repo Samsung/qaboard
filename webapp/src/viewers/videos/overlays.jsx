@@ -28,10 +28,11 @@ export const useOnFrames = (controller, draw, deps) => {
   useEffect(() => redraw(), deps);
 };
 
-// A number that changes when the videos show another frame: for components that read them as they render
-export const useFrameVersion = controller => {
+// A number that changes when the videos show another frame: for components that read them as they render.
+// `enabled`: whether they do now, else they'd render at each frame for nothing
+export const useFrameVersion = (controller, enabled = true) => {
   const [version, setVersion] = useState(0);
-  useOnFrames(controller, () => setVersion(v => v + 1), [controller]);
+  useOnFrames(controller, () => { if (enabled) setVersion(v => v + 1); }, [controller]);
   return version;
 };
 
@@ -100,8 +101,24 @@ export const HighlightLayer = ({ controller, video, highlight, view, pane, media
 // The values of the pixels, written on them once zoomed in enough, when the videos are paused.
 // content: the video shown in the pane ('new' or 'reference'), or 'diff' (first − second).
 // source: 'decoded' (the server's, with `tiles`), 'display' (8-bit RGB, as the browser shows), or 'off'.
+// Returns what it wrote: { source, loading, mode, error? }, { hint: 'pause' } when pausing would show them, or null
 const drawValues = (canvas, { content, videos, frames, order, view, pane, source, tiles, base, playing }) => {
   const ratio = window.devicePixelRatio || 1;
+  const main = content === 'diff' ? order[0] : content;
+  const video = videos[main];
+  const media = hasFrame(video) ? { width: video.videoWidth, height: video.videoHeight } : null;
+  const t = media && transformOf(view, pane, media);
+  const scale = media ? t.width * t.scale / media.width : 0;
+  const readable = source !== 'off' && scale >= MIN_CELL;
+  if (!readable || playing) {
+    // Most of the time: nothing to write. No canvas to clear and composite at each frame, for each pane
+    if (canvas.width !== 1) {
+      canvas.width = 1;
+      canvas.height = 1;
+    }
+    // three values fit
+    return readable && cellFont(scale, 3, 3) ? { hint: 'pause' } : null;
+  }
   const w = Math.max(1, Math.round(pane.width * ratio));
   const h = Math.max(1, Math.round(pane.height * ratio));
   if (canvas.width !== w || canvas.height !== h) {
@@ -112,14 +129,6 @@ const drawValues = (canvas, { content, videos, frames, order, view, pane, source
   if (!context) return null;
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, w, h);
-  if (source === 'off' || playing) return null;
-  const main = content === 'diff' ? order[0] : content;
-  const video = videos[main];
-  if (!hasFrame(video)) return null;
-  const media = { width: video.videoWidth, height: video.videoHeight };
-  const t = transformOf(view, pane, media);
-  const scale = t.width * t.scale / media.width;
-  if (scale < MIN_CELL) return null;
   const visible = visiblePixels({ origin: { x: t.x, y: t.y }, scale }, pane, media);
   if (!visible) return null;
   const cols = visible.x1 - visible.x0;
@@ -133,7 +142,9 @@ const drawValues = (canvas, { content, videos, frames, order, view, pane, source
     displayed[name] = displayRegion(other, visible);
     if (!displayed[name]) return null;
   }
-  const decoded = source === 'decoded' && !!tiles?.getPixels && names.every(name => frames[name]);
+  // the server can't decode this frame: what's on the screen is better than nothing, and the badge says it
+  const error = source === 'decoded' && tiles?.getPixels ? names.map(name => frames[name] && tiles.error(frames[name])).find(Boolean) ?? null : null;
+  const decoded = source === 'decoded' && !error && !!tiles?.getPixels && names.every(name => frames[name]);
   if (decoded) for (const name of names) tiles.request(frames[name], media, visible);
   let loading = false;
   const values = (i, j) => {
@@ -183,7 +194,9 @@ const drawValues = (canvas, { content, videos, frames, order, view, pane, source
   context.strokeStyle = 'rgba(128, 128, 128, 0.45)';
   context.lineWidth = 1 / ratio;
   context.stroke();
-  const drawn = { source: decoded ? 'decoded' : 'display', loading, mode: decoded ? tiles.mode(frames[main]) : null };
+  // the grid alone, until they fit
+  if (!font_size && !loading) return null;
+  const drawn = { source: decoded ? 'decoded' : 'display', loading, mode: decoded ? tiles.mode(frames[main]) : null, ...(error ? { error } : {}) };
   if (!font_size) return drawn;
   context.font = `${font_size}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
   context.textAlign = 'center';
@@ -213,7 +226,7 @@ const drawValues = (canvas, { content, videos, frames, order, view, pane, source
   return drawn;
 };
 
-// onDrawn({ source, loading, mode } | null): what it shows, when it changes
+// onDrawn: what drawValues returns, when it changes
 export const PixelValues = ({ controller, tiles, onDrawn, ...props }) => {
   const canvas = useRef(null);
   const version = useSyncExternalStore(tiles.subscribe, tiles.getVersion);
@@ -233,12 +246,18 @@ export const PixelValues = ({ controller, tiles, onDrawn, ...props }) => {
 };
 
 
-// The region of interest shown, outlined
-export const RegionOutline = ({ region, view, pane, media }) => {
+// The region of interest shown, outlined. Dashed on the frames where it doesn't differ: { start, end }, when we know them
+export const RegionOutline = ({ controller, region, view, pane, media }) => {
+  const differs = useSyncExternalStore(controller.subscribe, () => {
+    if (!Number.isInteger(region?.start)) return true;
+    const { frame } = controller.getSnapshot();
+    return frame === null || (frame >= region.start && frame <= region.end);
+  });
   if (!region || !media?.width) return null;
   const rect = regionRect(region, view, pane, media);
-  return <div className="video-region-outline" style={{ ...rect, borderColor: region.color ?? undefined }} title={region.label}>
-    {region.label && <span>{region.label}</span>}
+  const name = region.name ?? region.label;
+  return <div className={`video-region-outline ${differs ? '' : 'video-region-outside'}`} style={{ ...rect, borderColor: region.color ?? undefined }} title={region.label}>
+    {name && <span>{name}</span>}
   </div>;
 };
 
