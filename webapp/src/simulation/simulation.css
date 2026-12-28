@@ -1,8 +1,10 @@
 /* The simulation of a run. It looks like the desktop simulators people come from: light grey windows with captions,
    raised buttons, sunken fields and lists, a grid of short rows whose columns line up, and dithered corners. The image
    viewer inside keeps the app's look. */
+/* Blue is made from Pantone 15-3919 (Serenity, #93a9d1), pink from 17-2031 (Fuchsia Rose, #c74375): captions are the base
+   or its tints. White isn't readable on Serenity, so what's selected in blue is a deeper tone of the same hue. */
 html[data-sim-palette] {
-  --sim-desk: #d7dadd;        /* the page behind the windows */
+  --sim-desk: #d9dce3;        /* the page behind the windows */
   --sim-face: #ececea;        /* windows */
   --sim-field: #ffffff;       /* fields and lists */
   --sim-text: #1a1a1a;
@@ -11,10 +13,10 @@ html[data-sim-palette] {
   --sim-light: #ffffff;       /* the lit and shaded edges of what's raised */
   --sim-shade: #a3a3a0;
   --sim-edge: #6f6f6d;
-  --sim-caption: #c3d3e6;
-  --sim-caption-end: #dfe8f2;
-  --sim-dither: #a9bdd6;
-  --sim-select: #0a5fc4;
+  --sim-caption: #93a9d1;
+  --sim-caption-end: #d4dded;
+  --sim-dither: #aebedc;
+  --sim-select: #4467a7;
   --sim-select-text: #ffffff;
   --sim-error: #c40000;
   --sim-error-field: #ffd9d6;
@@ -35,10 +37,10 @@ html[data-sim-palette="pink"] {
   --sim-face: #efeced;
   --sim-line: #e0d8db;
   --sim-shade: #aaa0a4;
-  --sim-caption: #f2bdd6;
-  --sim-caption-end: #fbe3ee;
-  --sim-dither: #e79bc0;
-  --sim-select: #c2186f;
+  --sim-caption: #eab8cb;
+  --sim-caption-end: #f6e1e9;
+  --sim-dither: #e29db7;
+  --sim-select: #c74375;
 }
 /* At night: an old terminal. One glowing color on black, thin lines, a pixel font, and what's selected inverted.
    `--night`: the text, `--night-strong`: lines and filled areas, `--night-dim`: the quiet lines */
@@ -128,15 +130,15 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-palette { display: flex; gap: 3px; margin-left: auto; }
 .qa-sim-palette button { color: var(--sim-text); width: 22px; height: 22px; padding: 0; background: var(--sim-face) content-box; border: 1px solid var(--sim-edge); border-radius: 0; box-shadow: var(--sim-raised); cursor: pointer; }
 .qa-sim-palette button[data-color]::before { content: ""; display: block; width: 12px; height: 12px; margin: auto; border: 1px solid var(--sim-edge); }
-.qa-sim-palette button[data-color="blue"]::before { background: #7fa8d9; }
-.qa-sim-palette button[data-color="pink"]::before { background: #f08cb9; }
+.qa-sim-palette button[data-color="blue"]::before { background: #93a9d1; }
+.qa-sim-palette button[data-color="pink"]::before { background: #c74375; }
 .qa-sim-palette button[aria-pressed="true"] { background: var(--sim-field); box-shadow: var(--sim-sunken); }
 .qa-sim-palette button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: 1px; }
 
 .qa-sim-panels { display: grid; grid-template-columns: minmax(300px, 1.15fr) minmax(280px, 1fr) minmax(340px, 1.5fr); gap: 3px; height: var(--qa-sim-height, 700px); min-height: 420px; }
 .qa-sim-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--sim-shade); }
 .qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
-.qa-sim-panel > h3 small { font-size: var(--sim-size); color: var(--sim-muted); }
+.qa-sim-panel > h3 small { font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
 .qa-sim-scroll { flex: 1; min-height: 0; overflow: auto; }
 .qa-sim-panel:first-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-note { margin: 0; padding: 10px; color: var(--sim-muted); }
