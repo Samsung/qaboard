@@ -152,17 +152,18 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-blocks button.qa-sim-name::after { content: ""; position: absolute; inset: 0; }
 .qa-sim-blocks button.qa-sim-name:focus-visible { outline: none; }
 .qa-sim-blocks button.qa-sim-name:focus-visible::after { outline: 1px dotted var(--sim-select-text); outline-offset: -2px; }
-.qa-sim-blocks tr[data-block]:hover { background: var(--sim-face); }
-.qa-sim-blocks tr[data-selected] { color: var(--sim-select-text); background: var(--sim-select) !important; }
+.qa-sim-blocks tr[data-selected] { color: var(--sim-select-text); background: var(--sim-select); }
 .qa-sim-blocks tr[data-off] .qa-sim-name { opacity: 0.65; text-decoration: line-through; }
 .qa-sim-blocks tr[data-group] td { font-weight: 700; }
 .qa-sim-edited { display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; background: currentColor; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-mono-size)/15px var(--sim-mono); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: 0; cursor: pointer; }
+/* The block selected: outputs are full, inputs framed, in the palette's color, or white on its row. "from": where its
+   input comes from, "to": where the output under the pointer goes */
+.qa-sim-blocks .qa-sim-stream[data-link="from"] { color: var(--sim-select-text); background: var(--sim-select); }
+.qa-sim-blocks .qa-sim-stream[data-link="to"] { color: var(--sim-select); border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+.qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="to"] { color: var(--sim-select); background: var(--sim-select-text); box-shadow: none; }
 .qa-sim-blocks .qa-sim-stream[data-link="input"] { border-color: currentColor; }
-/* where the input of the block selected comes from: full. Where its output goes: hollow */
-.qa-sim-blocks .qa-sim-stream[data-link="from"] { color: var(--sim-field); background: var(--sim-text); }
-.qa-sim-blocks .qa-sim-stream[data-link="to"] { color: var(--sim-text); background: var(--sim-field); border-color: var(--sim-text); box-shadow: inset 0 0 0 1px var(--sim-text); }
 /* a stream of another block */
 .qa-sim-blocks .qa-sim-stream[data-link="hover"] { outline: 2px dashed var(--sim-select); outline-offset: -1px; }
 .qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="hover"] { outline-color: currentColor; }
