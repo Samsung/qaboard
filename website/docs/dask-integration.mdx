@@ -35,6 +35,152 @@ Then check your setup, and start a worker that runs `id; hostname`:
 qa doctor --runner dask --test-job
 ```
 
+## Settings for your scheduler {/* #schedulers */}
+Copy your scheduler's lines in *qaboard.yaml*, change the queue, and run `qa batch`. Each worker job does `cores` runs at
+the same time: `memory` is for all of them.
+
+<Tabs groupId="scheduler" queryString>
+<TabItem value="slurm" label="Slurm" default>
+
+```yaml title="qaboard.yaml"
+runners:
+  default: dask
+  dask:
+    concurrency: 20        # at most 20 runs at the same time
+    cluster:
+      type: slurm
+      queue: <your-partition>
+      # account: <your-account>
+      cores: 4             # runs per worker job
+      memory: 16GB         # per worker job: for its 4 runs
+      walltime: "04:00:00"
+      # job_extra_directives: ["--gres=gpu:1"]    # one GPU per worker job, that its runs share
+```
+
+`sinfo` lists the partitions, and `sacctmgr show assoc` your accounts. Tested with Slurm 24.11, December 2026.
+
+</TabItem>
+<TabItem value="pbs" label="PBS">
+
+```yaml title="qaboard.yaml"
+runners:
+  default: dask
+  dask:
+    concurrency: 20        # at most 20 runs at the same time
+    cluster:
+      type: pbs
+      queue: <your-queue>
+      cores: 4             # runs per worker job
+      memory: 16GB         # per worker job: for its 4 runs
+      walltime: "04:00:00"
+```
+
+The jobs ask for `select=1:ncpus=4:mem=15GB` (PBS counts in units of 1024). To ask for something else, write
+it all in `resource_spec`, e.g. `resource_spec: "select=1:ncpus=4:mem=16gb"`. OpenPBS only stops jobs that use more memory than they
+asked for if your admins set it up (`$enforce mem`, or the cgroups hook). Tested with OpenPBS 23.06, December 2026.
+
+</TabItem>
+<TabItem value="sge" label="Grid Engine">
+
+```yaml title="qaboard.yaml"
+runners:
+  default: dask
+  dask:
+    concurrency: 20        # at most 20 runs at the same time
+    cluster:
+      type: sge
+      queue: <your-queue>
+      cores: 4                               # runs per worker job
+      job_extra_directives: ["-pe smp 4"]    # the same number: Grid Engine isn't told about `cores`
+      memory: 16GB                           # nor about `memory`:
+      resource_spec: "h_vmem=4G"             # ...ask for it, per core
+      walltime: "04:00:00"
+```
+
+:::caution[Say it twice]
+Without the `-pe` line, the job asks for one core and does 4 runs. `smp` is the name of a parallel environment of your
+site: `qconf -spl` lists them. How to ask for memory also depends on the site (`h_vmem`, `mem_free`...).
+:::
+
+`h_vmem` limits the memory a process reserves, not what it uses: runs over it often fail with a `MemoryError`. With
+`--no-wait`, the machines that run jobs must also be allowed to submit some (`qconf -ss` lists those that are).
+Tested with Son of Grid Engine 8.1.9 (Debian's), December 2026.
+
+</TabItem>
+<TabItem value="htcondor" label="HTCondor">
+
+```yaml title="qaboard.yaml"
+runners:
+  default: dask
+  dask:
+    concurrency: 20        # at most 20 runs at the same time
+    cluster:
+      type: htcondor
+      cores: 4             # runs per worker job
+      memory: 16GB         # per worker job: for its 4 runs
+      disk: 10GB
+      job_extra_directives:
+        allowed_execute_duration: 14400   # its time limit, in seconds
+```
+
+There is no `walltime` on HTCondor. The jobs run where your project's folder is shared, under the same
+`FILESYSTEM_DOMAIN` as where you start `qa batch`. HTCondor gives jobs a `/tmp` of their own: they don't see a project
+that is in `/tmp`. Tested with HTCondor 25.0, December 2026.
+
+</TabItem>
+<TabItem value="oar" label="OAR">
+
+```yaml title="qaboard.yaml"
+runners:
+  default: dask
+  dask:
+    concurrency: 20        # at most 20 runs at the same time
+    cluster:
+      type: oar
+      queue: <your-queue>
+      cores: 4             # runs per worker job
+      memory: 16GB         # OAR isn't told: it doesn't limit the memory of jobs
+      memory_per_core_property_name: not_applicable
+      walltime: "04:00:00" # without it: 30 minutes
+    driver:
+      walltime: "12:00:00" # for --no-wait: as long as the batch
+```
+
+If your site gives its machines a property with their memory per core, put its name in
+`memory_per_core_property_name`. Tested with OAR 2.6, December 2026.
+
+</TabItem>
+</Tabs>
+
+LSF is the default: see its settings [below](#configuration). The five above ran on small real clusters for this page. LSF
+and Moab, which need a license, didn't.
+
+**Your environment.** The runs get the environment where you start `qa batch`: activate your virtual environment and load
+your modules (`module load`) there. `job_script_prologue: ["source /etc/profile.d/modules.sh", "module load ..."]` adds
+lines to the jobs' script, for what depends on the machine; for the variables both set, like `PATH`, yours win.
+
+## When a job dies {/* #when-a-job-dies */}
+Jobs end before the batch does: they reach their time limit, their machine dies, someone cancels them. `qa batch` starts
+others while there are runs left, and says why, with the scheduler's words when it gives them:
+
+```
+warning: Worker job 37 ended before the batch did: slurmstepd-node2: error: *** JOB 37 ON node2 CANCELLED AT 2026-12-28T05:59:15 DUE TO TIME LIMIT ***
+Starting 1 worker job(s) instead: 5 runs left.
+```
+
+| What happens | The run | The batch |
+|---|---|---|
+| Your code raises, exits with an error, or crashes | Fails, with the error or the signal (`killed by SIGSEGV`) on its card | Goes on, and `qa batch` exits with 1 at the end |
+| A run uses too much memory, and the kernel kills it (Slurm, with cgroups) | Fails: `out of memory: killed by the kernel` | Goes on, on the same worker job |
+| A run uses too much memory, and the scheduler kills the whole job (PBS, HTCondor) | Starts again on another job, and so do those that shared it. After 4 times, it fails with why, e.g. `PBS: job killed: mem 3291544kb exceeded limit 976896kb` | Goes on |
+| The worker job reaches its time limit | Starts again on another job, from the beginning | Goes on. The runs that ended aren't done again |
+| A run is longer than the job's time limit | Fails after 4 times, with the scheduler's words | Goes on. Give a longer `walltime` |
+| The machine dies, or someone cancels the worker job | Starts again on another job | Goes on |
+| Jobs can't start: a queue that doesn't exist, a line of `job_script_prologue` that fails | Fails, with why | Stops: at once if the scheduler refuses the jobs, else after 3 of them |
+| You press `Ctrl-C`, or stop it from the web app | Fails: its batch was stopped | Stops, with all its jobs |
+
+So give worker jobs a `walltime` that is a few times your longest run, not the whole batch's.
+
 ## Configuration
 On LSF, the default:
 
@@ -85,24 +231,7 @@ cluster's class, so they are the options of its scheduler:
 | `kubernetes` | Pods, with the [Dask Kubernetes operator](https://kubernetes.dask.org/en/latest/operator.html) | `KubeCluster`; the image, namespace, resources and user default to `runners.kubernetes` |
 | `local` | Processes on the machine that runs `qa batch` | `LocalCluster`, for big machines and tests |
 
-On Slurm, with 4 runs per worker job:
-
-```yaml title="qaboard.yaml"
-runners:
-  default: dask
-  dask:
-    concurrency: 20
-    cluster:
-      type: slurm
-      queue: <your-partition>
-      account: <your-account>
-      cores: 4             # runs per worker job
-      memory: 64GB         # per worker job: for its 4 runs
-      walltime: "08:00:00"
-```
-
-`<your-partition>` and `<your-account>` are your Slurm partition and account (`sinfo` and `sacctmgr show assoc`
-list them). Besides `type`, `cluster` takes the cluster class's arguments. On every scheduler but LSF, their defaults
+[Settings to start from](#schedulers), for each scheduler. Besides `type`, `cluster` takes the cluster class's arguments. On every scheduler but LSF, their defaults
 are 1 core, 1 process and 4GB per worker job (and 1GB of disk on HTCondor), and no time limit: the queue decides, unless
 you set `walltime`. Each worker job does `cores` runs at the same time.
 
@@ -123,12 +252,11 @@ Jobs are cancelled by their name: `<batch-prefix>_dask` for the workers and `<ba
 `--no-wait` driver on LSF, `qa<batch-prefix>_dask` and `qa<batch-prefix>_drv` on the other schedulers, where
 `<batch-prefix>` is the first 8 characters of the batch's command id. On Slurm, PBS, SGE, HTCondor and OAR, the
 QA-Board server only cancels the jobs of the user who started the batch. The QA-Board server's image doesn't have Slurm, PBS, SGE, HTCondor or OAR's
-commands: your QA-Board admins add them to stop these batches from the web app.
+commands: your QA-Board admins [add them](/docs/backend-admin/runners#stop-on-hpc) to stop these batches from the web app.
 
 :::caution[OAR]
 On OAR, set `walltime` (and `driver.walltime` for `--no-wait`): otherwise dask-jobqueue's default applies, and the
-jobs are killed after 30 minutes. `qa doctor` warns about it. The `--no-wait` driver also gets OAR's login
-environment, not yours: OAR can't forward it.
+jobs are killed after 30 minutes. `qa doctor` warns about it.
 :::
 
 ### Dask on Kubernetes {/* #kubernetes */}
@@ -220,6 +348,8 @@ For one pod per run, or several runs per pod, without Dask, see the [kubernetes 
 If the scheduler refuses the worker jobs (an unknown queue, too many resources...), `qa batch` stops with its error.
 If no worker starts within `worker_start_timeout` seconds, it stops too: by default after 15 minutes on Kubernetes
 and with `local`, and never on the other schedulers, whose queues can be long.
+Jobs that you cancel while they wait in the queue are replaced too: stop `qa batch`, or its driver's job, rather than the
+workers'.
 
 With `--no-wait`, steps 1-4 happen in a "driver" job, and `qa batch` returns as soon as it is sent. It needs little,
 and runs until the last run ends:
@@ -229,7 +359,8 @@ and runs until the last run ends:
   creates the DaskCluster: it needs the same permissions as you.
 - On Slurm, PBS, SGE..., it gets the workers' settings (queue, account...) without their resources and time limit:
   1 core and 2GB, and what `runners.dask.driver` sets, e.g. a `walltime` long enough for the whole batch. It gets your
-  environment (`sbatch --export=ALL`, `qsub -V`...), and starts the workers from the node it runs on.
+  environment: on Slurm with the job, on the others from a file in `~/.qaboard` that only you can read, as those show the
+  environment of jobs to every user. It starts the workers from the node it runs on, which must be allowed to submit jobs. On HTCondor, the driver runs on the machine where you start `qa batch` (the `local` universe).
 
 ### Logs
 - Each run's output is saved in its output directory as `log.dask.txt` (in addition to the usual `log.txt`).
@@ -238,7 +369,7 @@ and runs until the last run ends:
   - with `--no-wait`: `driver.log` (live progress), `driver.lsf.log` (LSF's report, at the end) and `tasks.json` (the runs it was asked to execute).
 - Your environment variables are forwarded to the runs, except those specific to your host or scheduler job (`LSB_*`, `SLURM_*`, `PBS_*`, `TMPDIR`, `CUDA_VISIBLE_DEVICES`...).
 - Stopping a batch from QA-Board cancels the worker and driver jobs (on LSF: `bkill -J "{batch-prefix}*"`). `Ctrl-C` on `qa batch` kills the running runs and the workers.
-- If a worker job dies while running something (e.g. killed by LSF for using too much memory), Dask retries the run on another worker, up to 3 times.
+- If a worker job dies while it does runs, they start again on another one: see [when a job dies](#when-a-job-dies).
 
 :::caution[Requirements & limitations]
 - Workers open a TCP connection to the host running `qa batch`. It's usually fine within a cluster; otherwise set `cluster.interface`.

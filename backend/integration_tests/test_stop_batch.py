@@ -93,12 +93,37 @@ def test_stopped_runs_say_why_and_end_their_batch(logged_in, world, runners):
   batch = world.db.get(Batch, batch_id)
   world.db.add(BatchNotification(command_id=LSF_ID, ci_commit_id=batch.ci_commit_id, batch_id=batch_id, user_name='alice', status='waiting'))
   world.db.commit()
+  assert alice.get(f"/api/v1/output/{run.id}/").get_json()["batch_stopped_at"] is None
   assert alice.post("/api/v1/batch/stop/", json={"id": batch_id}).status_code == 200
   db_session.expire_all()
   run = db_session.query(Output).filter(Output.batch_id == batch_id).one()
   assert run.is_failed and run.data["failed_reason"] == "Its batch was stopped."
+  # its `qa batch`, if it waits, learns that it's why its jobs ended
+  assert alice.get(f"/api/v1/output/{run.id}/").get_json()["batch_stopped_at"]
   # no "batch ended" email when users stop their batch (user guide)
   assert db_session.query(BatchNotification).filter_by(command_id=LSF_ID).one().status == 'cancelled'
+
+
+def test_a_run_that_starts_while_the_batch_stops(logged_in, world, runners):
+  """Cancelling jobs takes a while: a run can start, and say so, after we read it"""
+  from sqlalchemy import text
+  from backend.database import db_session, engine
+  from backend.models import Output
+  alice = logged_in('alice')
+  batch_id = make_batch(world, {"commands": {LSF_ID: {"runner": "lsf", "user": "alice"}}})
+
+  def starts_meanwhile(jobs, job_options):
+    with engine.begin() as connection:
+      connection.execute(text("""UPDATE outputs SET is_running = true, started_at = now(),
+                                 data = (coalesce(data::jsonb, '{}') || '{"heartbeat": true}')::json WHERE batch_id = :id"""), {"id": batch_id})
+  with mock.patch.object(runners, 'stop_jobs', starts_meanwhile):
+    answer = alice.post("/api/v1/batch/stop/", json={"id": batch_id})
+  assert answer.status_code == 200, answer.get_json()
+  db_session.expire_all()
+  run = db_session.query(Output).filter(Output.batch_id == batch_id).one()
+  assert run.is_failed and not run.is_pending and not run.is_running
+  # what it said stays
+  assert run.data["heartbeat"] is True and run.data["failed_reason"] == "Its batch was stopped."
 
 
 def test_injected_kubernetes_commands_dont_block_stopping(logged_in, world, runners):

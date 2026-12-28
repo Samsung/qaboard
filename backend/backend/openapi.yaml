@@ -854,6 +854,7 @@ paths:
                       commit_id: {type: string, description: The commit of the run's batch.}
                       batch_id: {type: integer}
                       batch_label: {type: string, description: "The batch's label (`qa --label`), `default` for the CI's."}
+                      batch_stopped_at: {type: [string, "null"], format: date-time, description: "When someone stopped the `qa batch` that started the run, in the web app or with `POST /api/v1/batch/stop/`."}
                       storage_quota:
                         description: "With `?storage_quota=1`, when a storage quota is nearly full. Else it's missing."
                         $ref: "#/components/schemas/QuotaLeft"

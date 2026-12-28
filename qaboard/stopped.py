@@ -37,6 +37,18 @@ def reason(started_at: float | None) -> str | None:
   return f"stopped by SIGTERM after {duration(_sigterm_at - started_at)}" + (f" ({job})" if job else '')
 
 
+def killed_by(returncode: int | None) -> str | None:
+  """Which signal ended a program: subprocess's negative return codes, or 128 + the signal when a shell ran it"""
+  if returncode is None or returncode == 0:
+    return None
+  number = -returncode if returncode < 0 else returncode - 128
+  try:
+    name = signal.Signals(number).name
+  except ValueError:
+    return None
+  return f"killed by {name}" + {'SIGKILL': ", often for using too much memory", 'SIGSEGV': " (segmentation fault)"}.get(name, '')
+
+
 def scheduler_job(environ: Mapping[str, str] = os.environ) -> str | None:
   """The Slurm job we are in, by the name `sacct -j` takes: `1234`, or `1234_7` for the task 7 of an array"""
   array_job, task = environ.get('SLURM_ARRAY_JOB_ID'), environ.get('SLURM_ARRAY_TASK_ID')

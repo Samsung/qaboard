@@ -26,6 +26,7 @@ from backend.metrics_aggregation import metric_names
 from backend.storage import UnsafePathError
 from backend.run_folders import SharedFolderError
 from backend.public_ids import public_id_column
+from backend.attempts import iso_utc
 
 logger = logging.getLogger(__name__)
 
@@ -204,15 +205,21 @@ class Batch(Base):
     else:
       from backend.run_activity import cancel_notifications
       stopped_commands = set()
-      for o in self.outputs:
-        if o.is_pending:
-          o.is_failed = True
-          o.set_status(False, False)
-          # also says the server ended it: if it still runs, it ends when it says so (api/outputs.py)
-          o.data = {**(o.data or {}), 'failed_reason': "Its batch was stopped."}
-          session.add(o)
-          if o.data.get('root_command_id'):
-            stopped_commands.add(o.data['root_command_id'])
+      # Read again, and locked: cancelling the jobs took a while, some runs started or ended since
+      pending = (session.query(Output).filter(Output.batch_id == self.id, Output.is_pending).order_by(Output.id)
+        .with_for_update(of=Output).populate_existing().all())
+      for o in pending:
+        o.is_failed = True
+        o.set_status(False, False)
+        # also says the server ended it: if it still runs, it ends when it says so (api/outputs.py)
+        o.data = {**(o.data or {}), 'failed_reason': "Its batch was stopped."}
+        session.add(o)
+        if o.data.get('root_command_id'):
+          stopped_commands.add(o.data['root_command_id'])
+      # A `qa batch` that waits for its runs asks (GET /api/v1/output/<id>): else it starts other jobs for those we cancelled
+      self.data = {**(self.data or {}), 'stopped_commands': {**((self.data or {}).get('stopped_commands') or {}),
+                                                             **dict.fromkeys(stopped_commands, iso_utc(clock.utcnow()))}}
+      session.add(self)
       session.commit()
       # users who stop their batch get no "batch ended" email (user guide), but it doesn't wait forever
       cancel_notifications(sorted(stopped_commands), "Its batch was stopped.")
