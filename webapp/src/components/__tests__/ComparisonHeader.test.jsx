@@ -105,6 +105,12 @@ test('milestones, and commits from the same branch', async () => {
   expect(header().getByRole('button', { name: 'Copy the commit id aaaaaaa' })).toBeInTheDocument();
 });
 
+test("more references on new's commit don't say its id again", async () => {
+  show(`/p/commit/${a}?reference=${d}&compare=${a}`);
+  expect(await header().findByText(/The same runs as new/)).toBeInTheDocument();
+  await waitFor(() => expect(header().getAllByRole('button', { name: /^Copy the commit id/ }).map(button => button.textContent)).toEqual(['aaaaaaa', 'ddddddd']));
+});
+
 test('without a reference, the row says to pick one', async () => {
   show(`/p/commit/${d}?reference=`);
   expect(await header().findByRole('button', { name: /^No reference: pick one/ })).toBeInTheDocument();
@@ -148,6 +154,8 @@ test('the same commit with another batch is called by its batch', async () => {
   show(`/p/commit/${a}?reference=${a}&batch_ref=nightly`);
   await waitFor(() => expect(screen.getByTestId('labels')).toHaveTextContent('new vs nightly'));
   expect(header().getByText(/Same commit as new/)).toBeInTheDocument();
+  // its id is on new's row
+  expect(header().getAllByRole('button', { name: /^Copy the commit id/ })).toHaveLength(1);
 });
 
 const baseline_row = () => header().getByText('baseline').closest('.qa-row');

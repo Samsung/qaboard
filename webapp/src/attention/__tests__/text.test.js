@@ -21,6 +21,16 @@ test('the change that decided, then its size, the target and the other metrics',
   expect(text({ psnr: 40.04 }, { psnr: 40 })).toMatchObject({ label: 'Small changes', text: 'PSNR +0.04 dB', detail: '+0.1%' });
 });
 
+test("doesn't say again the changes shown next to it", () => {
+  const without = (shown, values, ref_values, rest) =>
+    attention_text(attention_of(run(values, rest), run(ref_values), ['psnr', 'halo'], metrics), metrics, 'main', new Set(shown));
+  expect(without(['psnr', 'halo'], { psnr: 34, halo: 0.2 }, { psnr: 36, halo: 0.1 })).toMatchObject({ text: '', more: '' });
+  expect(without(['halo'], { psnr: 34, halo: 0.2 }, { psnr: 36, halo: 0.1 })).toMatchObject({ text: '', more: 'also worse: PSNR -2 dB' });
+  expect(without(['psnr'], { psnr: 29 }, { psnr: 31 })).toMatchObject({ text: '', more: 'PSNR now misses its target ≥ 30 dB' });
+  const missed = [{ metric: 'psnr', value: 28, target: 30, smaller_is_better: false }];
+  expect(without(['psnr'], { psnr: 28 }, { psnr: 34 }, { missed })).toMatchObject({ text: 'PSNR 28 dB, target ≥ 30 dB', more: '' });
+});
+
 test('says what the project tolerates', () => {
   const tolerant = tolerance => {
     const definitions = { ...metrics, psnr: { ...metrics.psnr, tolerance } };

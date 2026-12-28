@@ -780,10 +780,12 @@ const why_text = (reference, commit, new_label, fields, picked) => {
       : undefined;
   }
 };
-// Who and when, next to it: the commit's author, or who saved the milestone. Same commit as new: its row says it
+// The new commit, with another batch or filter: new's row says its author, id and branch already
+const is_new_commit = reference => ['same-commit', 'same-runs'].includes(reference?.origin?.kind);
+// Who and when, next to it: the commit's author, or who saved the milestone
 const who_of = (reference, commit, fields) => {
   if (reference?.milestone) return <MilestoneSaved milestone={reference.milestone} fields={fields}/>;
-  if (['loading', 'error', 'same-commit', 'same-runs'].includes(reference?.origin?.kind)) return null;
+  if (['loading', 'error'].includes(reference?.origin?.kind) || is_new_commit(reference)) return null;
   return <WhoWhen commit={commit}/>;
 };
 
@@ -939,7 +941,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
       {why_text(reference, reference.commit, new_label, fields) ?? <span className="qa-text">{reference.commit_id?.slice(0, 7)}</span>}
     </ResultsPick></span>
     <span className="qa-row-who">{who_of(reference, reference.commit, fields)}</span>
-    <CommitId commit={reference.commit} id={reference.commit?.id ?? reference.commit_id}/>
+    <CommitId commit={reference.commit} id={is_new_commit(reference) ? null : reference.commit?.id ?? reference.commit_id}/>
     <span className="qa-row-batch">
       <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} onAdd={add_batch(picker_row)} shown={batches_shown(picker_row)} compact/>
       {match}
@@ -1372,6 +1374,7 @@ export const ComparisonHeader = () => {
         // people removed it: '', not undefined, that waits for the default one
         context={selected.ref_commit_id === '' ? <span className="qa-text">No reference: pick one</span> : reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields, picked)}
         who={who_of(reference, ref_commit, fields)}
+        shows_id={!is_new_commit(reference)}
         extra={<span className="qa-row-end">{add_here}</span>}
         reference_label={ref_side.label}
         new_label={new_label}
