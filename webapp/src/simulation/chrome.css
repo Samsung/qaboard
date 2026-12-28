@@ -62,7 +62,9 @@ html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:fir
 html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:last-child { margin-bottom: auto; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-sider-item { min-height: 29px; }
 /* titles: only their letters are pressed in, darker on the side of the shadow and lit on the other */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"] { margin: auto 0 0; padding: 2px 4px; font-size: 13px; line-height: 18px; text-align: center; color: #6e6e6b; text-shadow: 1px 1px #ffffff, -0.5px -0.5px #3a3a38; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"] { display: flex; align-items: center; gap: 8px; margin: auto 0 0; padding: 2px 4px; font-size: 13px; line-height: 18px; color: #6e6e6b; text-shadow: 1px 1px #ffffff, -0.5px -0.5px #3a3a38; }
+/* between dashes, like in the text files of old programs: —— Results —— */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"]::before, html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"]::after { content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, #6e6e6b 80%, transparent 0) 0 0 / 10px 1px round no-repeat, linear-gradient(90deg, #ffffff 80%, transparent 0) 0 1px / 10px 1px round no-repeat; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :first-child { padding: 6px 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :nth-child(n + 2) { padding-left: 0; padding-right: 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark.qa-compact { width: 32px; min-width: 0; padding: 0 7px; justify-content: flex-start; }
