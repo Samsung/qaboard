@@ -49,7 +49,8 @@ December 28, 2026, on GitLab Community Edition 19.7.0 with GitLab Runner 19.7.0 
 - `when: manual` on the gate, which may then fail by default: GitLab merges without it. (by hand)
 - **A fork's merge request runs its pipeline in the fork**, with the fork's file and none of our variables, and GitLab counts it. A member can run it in our project
   (`POST /merge_requests/:iid/pipelines`), where the fork's code gets our variables. (forks)
-- A new GitLab turns Auto DevOps on: a project without *.gitlab-ci.yml* has a pipeline that builds it, and pulled a 600 MB image here. We turn it off. (by hand)
+- A new GitLab turns Auto DevOps on: a project without *.gitlab-ci.yml* has a pipeline that builds and tests it, and pulled 2.9 GB of
+  images here before we cancelled it. We turn it off. (by hand)
 
 ## Comments, for `/qa accept`
 - `/qa accept ...` stays in the comment. GitLab removes the lines with its own quick actions (`/label ~bug`) and does them, for a comment posted with the API too; not in
