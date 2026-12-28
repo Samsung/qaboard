@@ -120,7 +120,7 @@ except KeyboardInterrupt:
   def test_runs_that_never_started_say_so(self):
     from qaboard.runners import job as job_module
     run_context = SimpleNamespace(obj={}, rel_input_path='c.csv', is_failed=lambda verbose: True, output_dir=Path('/none'))
-    job = SimpleNamespace(run_context=run_context, qaboard_output=None)
+    job = SimpleNamespace(run_context=run_context, qaboard_output=None, why_failed=None, returncode=None)
     with mock.patch.object(job_module, 'notify_qa_database') as notify, mock.patch.object(job_module, 'saved_metrics', return_value={}), mock.patch('qaboard.config.uploads_files', False, create=True):
       job_module.JobGroup.settle_pending_run(job, {}, stopped_batch='stopped by SIGTERM after 12 s')
       self.assertEqual(notify.call_args.kwargs['data'], {'stopped': 'its batch was stopped by SIGTERM after 12 s'})

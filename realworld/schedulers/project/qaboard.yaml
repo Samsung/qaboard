@@ -1,0 +1,17 @@
+project:
+  name: realworld/image-pipeline
+  url: https://git.example.com/realworld/image-pipeline
+  entrypoint: qa/main.py
+  reference_branch: main
+
+inputs:
+  database:
+    linux: inputs
+  globs: '*.txt'
+  batches: qa/batches.yaml
+
+outputs:
+  metrics: qa/metrics.yaml
+  visualizations:
+    - name: Report
+      path: report.json

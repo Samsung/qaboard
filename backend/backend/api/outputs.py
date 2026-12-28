@@ -236,6 +236,8 @@ def get_output(output_id):
     'batch_id': batch.id,
     'batch_public_id': batch.public_id,
     'batch_label': batch.label,
+    # when someone stopped the `qa batch` that started it
+    'batch_stopped_at': ((batch.data or {}).get('stopped_commands') or {}).get((output.data or {}).get('root_command_id')),
   })
 
 

@@ -12,6 +12,8 @@ class BaseRunner:
   # Job options that apply to all the jobs started together, e.g. how many run at the same time.
   # Batches can set their own: JobGroup starts the jobs by groups with the same values.
   group_options: tuple[str, ...] = ()
+  # With --no-wait, whether what it starts tells QA-Board about the runs that couldn't say they failed (job.failed_report)
+  reports_failures = False
 
   def __init__(self, run_context : RunContext):
     self.run_context = run_context

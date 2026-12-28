@@ -38,7 +38,7 @@ def refresh_soon(batch_ids):
 
 
 # Keys of batch.data that only the server writes: clients (POST /api/v1/batch, unauthenticated) can't send them in `data`
-SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'best_iter')
+SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'stopped_commands', 'best_iter')
 
 
 def find_batch(batch_id):

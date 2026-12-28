@@ -148,6 +148,9 @@ class TestJobqueueClusters(TempDirTestCase):
     self.assertEqual(kwargs['job_extra_directives'], {"+Project": '"algo"', "batch_name": "abcdefgh_dask"})
     self.assertEqual(kwargs['disk'], "1GB")
     self.assertNotIn('job_name', kwargs)
+    # dask-jobqueue leaves OAR's logs in the current folder. What users add comes after, and wins
+    kwargs = jobqueue_kwargs(DaskOptions(cluster={"type": "oar", "job_extra_directives": ["-t besteffort"]}), 'oar', 'qaabcdefgh_dask', self.root)
+    self.assertEqual(kwargs['job_extra_directives'], [f'-O {self.root}/%jobname%-%jobid%.out', f'-E {self.root}/%jobname%-%jobid%.err', '-t besteffort'])
     self.assertNotIn('job_directives_skip', jobqueue_kwargs(DaskOptions(cluster={"walltime": "01:00:00"}), 'pbs', 'abcdefgh_dask', self.root))
 
   def test_walltime_skip_keeps_resource_spec(self):
@@ -245,7 +248,7 @@ class TestLocalCluster(TempDirTestCase):
     self.assertEqual((logs_dir / 'driver.pid').read_text().strip(), str(info['pid']))
     # The batch directory may be served without authentication: no secrets there
     self.assertNotIn('secret-token', (logs_dir / 'tasks.json').read_text())
-    self.assertNotIn('env', json.loads((logs_dir / 'tasks.json').read_text()))
+    self.assertEqual(json.loads((logs_dir / 'tasks.json').read_text())['paths']['PATH'], os.environ['PATH'])
     deadline = time.time() + 60
     while time.time() < deadline and '3 runs done' not in (logs_dir / 'driver.log').read_text():
       time.sleep(0.2)
@@ -298,24 +301,37 @@ class TestDriver(TempDirTestCase):
     self.assertIn('#SBATCH -t 48:00:00', self.fakes.script('sbatch'))
 
   def test_other_schedulers(self):
-    from qaboard.runners.dask_runner import DaskRunner
+    from qaboard.runners.dask_runner import DaskRunner, driver_env
     cases = {
       # type: submit command, its output, the job id we parse, lines of the script
-      'pbs': ('qsub', '12.pbs-server', '12', ['#PBS -N qaabcdefgh_drv', '#PBS -V']),
-      'sge': ('qsub', 'Your job 13 ("qaabcdefgh_drv") has been submitted', '13', ['#$ -N qaabcdefgh_drv', '#$ -V']),
-      'htcondor': ('condor_submit', '1 job(s) submitted to cluster 14.', '14.0', ['batch_name = qaabcdefgh_drv', 'getenv = True']),
+      'pbs': ('qsub', '12.pbs-server', '12', ['#PBS -N qaabcdefgh_drv']),
+      'sge': ('qsub', 'Your job 13 ("qaabcdefgh_drv") has been submitted', '13', ['#$ -N qaabcdefgh_drv']),
+      'htcondor': ('condor_submit', '1 job(s) submitted to cluster 14.', '14.0', ['batch_name = qaabcdefgh_drv', 'universe = local']),
       'oar': ('oarsub', 'OAR_JOB_ID=15', '15', ['qaboard.runners.dask_runner']),
-      'moab': ('msub', '16', '16', ['#PBS -N qaabcdefgh_drv', '#PBS -V']),
+      'moab': ('msub', '16', '16', ['#PBS -N qaabcdefgh_drv']),
     }
     for cluster_type, (command, output, job_id, lines) in cases.items():
       with self.subTest(cluster_type):
         self.fakes.add(command, output)
         jobs = make_jobs(['echo run'], self.root, batch_dir=str(self.root / cluster_type), cluster={"type": cluster_type})
-        with self.fakes.on_path(), mock.patch('qaboard.runners.dask_runner.ui'):
+        with self.fakes.on_path(), mock.patch('qaboard.runners.dask_runner.ui'), \
+             mock.patch.dict(os.environ, {'QABOARD_TOKEN': 'secret-token', 'HOME': str(self.root / 'home')}):
+          self.on_path = os.environ['PATH']
           info = DaskRunner.start_jobs(jobs, jobs[0].run_context.job_options, blocking=False)
         self.assertEqual(info, {"job_id": job_id})
         for line in lines:
           self.assertIn(line, self.fakes.script(command))
+        # every user of the cluster can read the environment that is sent with a job: ours goes in a private file
+        script = self.fakes.script(command)
+        self.assertNotRegex(script, r'secret-token|-V\b|getenv')
+        data = json.loads((self.root / cluster_type / 'dask' / 'abcdefgh' / 'tasks.json').read_text())
+        self.assertNotIn('secret-token', json.dumps(data))
+        env_file = Path(data['env_file'])
+        self.assertEqual((env_file.stat().st_mode & 0o777, env_file.parent.stat().st_mode & 0o777), (0o600, 0o700))
+        self.assertEqual(driver_env(data)['QABOARD_TOKEN'], 'secret-token')
+        self.assertFalse(env_file.exists())
+        # again, once it's deleted: what it can't do without
+        self.assertEqual(driver_env(data)['PATH'], self.on_path)
 
   def test_submit_failure(self):
     from qaboard.runners.dask_runner import DaskRunner
@@ -362,7 +378,7 @@ class TestDriver(TempDirTestCase):
     self.assertEqual(name, 'qa-abcdefgh-dask-driver')
     self.assertEqual(log_file, logs_dir / 'driver.k8s.log')
     self.assertEqual(job_options, {"type": "kubernetes", "namespace": "algo", "image": "qa:1", "resources": {"cpu": 1}, "command_id": "abcdefgh-1234"})
-    self.assertIn(f'python3 -m qaboard.runners.dask_runner "{logs_dir}/tasks.json"', script)
+    self.assertIn(f'python3 -W ignore::RuntimeWarning:runpy -m qaboard.runners.dask_runner "{logs_dir}/tasks.json"', script)
     self.assertIn(f'cd "{self.root}"', script)
 
     # Without the kubernetes runner we say what to install, before writing anything
@@ -393,7 +409,7 @@ class TestDriver(TempDirTestCase):
       with mock.patch.dict(runners, {'kubernetes': FakeKubernetesRunner}):
         DaskRunner.start_jobs(jobs, jobs[0].run_context.job_options, blocking=False)
       script, log_file = submitted[0]
-      self.assertIn(f'cd "{link}" && python3 -m qaboard.runners.dask_runner "{link}/batch/dask/abcdefgh/tasks.json"', script)
+      self.assertIn(f'cd "{link}" && python3 -W ignore::RuntimeWarning:runpy -m qaboard.runners.dask_runner "{link}/batch/dask/abcdefgh/tasks.json"', script)
       self.assertEqual(log_file, link / 'batch' / 'dask' / 'abcdefgh' / 'driver.k8s.log')
       # elsewhere, as before
       jobs = make_jobs(['echo run'], link, cluster={"type": "slurm"})
@@ -463,19 +479,20 @@ class TestStop(TempDirTestCase):
 
   def test_jobqueue(self):
     tools = {'slurm': ['scancel'], 'sge': ['qdel'], 'pbs': ['qselect', 'qdel'], 'moab': ['qselect', 'qdel'], 'oar': ['oardel'], 'htcondor': ['condor_rm']}
+    # the driver first: else it gives the runs of the workers that end to the others
     cases = [
-      ('slurm', None, ['scancel --name qaabcdefgh_dask', 'scancel --name qaabcdefgh_drv']),
-      ('slurm', 'alice', ['scancel --name qaabcdefgh_dask --user alice', 'scancel --name qaabcdefgh_drv --user alice']),
-      ('sge', None, ['qdel qaabcdefgh_dask qaabcdefgh_drv']),
-      ('sge', 'alice', ['qdel -u alice qaabcdefgh_dask qaabcdefgh_drv']),
-      ('pbs', None, ['qselect -N qaabcdefgh_dask', 'qselect -N qaabcdefgh_drv', 'qdel 12.server 12.server']),
-      ('pbs', 'alice', ['qselect -N qaabcdefgh_dask -u alice', 'qselect -N qaabcdefgh_drv -u alice', 'qdel 12.server 12.server']),
-      ('moab', 'alice', ['qselect -N qaabcdefgh_dask -u alice', 'qselect -N qaabcdefgh_drv -u alice', 'qdel 12.server 12.server']),
+      ('slurm', None, ['scancel --name qaabcdefgh_drv', 'scancel --name qaabcdefgh_dask']),
+      ('slurm', 'alice', ['scancel --name qaabcdefgh_drv --user alice', 'scancel --name qaabcdefgh_dask --user alice']),
+      ('sge', None, ['qdel qaabcdefgh_drv qaabcdefgh_dask']),
+      ('sge', 'alice', ['qdel -u alice qaabcdefgh_drv qaabcdefgh_dask']),
+      ('pbs', None, ['qselect -N qaabcdefgh_drv', 'qselect -N qaabcdefgh_dask', 'qdel 12.server 12.server']),
+      ('pbs', 'alice', ['qselect -N qaabcdefgh_drv -u alice', 'qselect -N qaabcdefgh_dask -u alice', 'qdel 12.server 12.server']),
+      ('moab', 'alice', ['qselect -N qaabcdefgh_drv -u alice', 'qselect -N qaabcdefgh_dask -u alice', 'qdel 12.server 12.server']),
       # exact names, no LIKE wildcards
-      ('oar', None, ["oardel --sql (job_name = 'qaabcdefgh_dask' or job_name = 'qaabcdefgh_drv')"]),
-      ('oar', 'alice', ["oardel --sql (job_name = 'qaabcdefgh_dask' or job_name = 'qaabcdefgh_drv') and job_user = 'alice'"]),
-      ('htcondor', None, ['condor_rm -constraint (JobBatchName =?= "qaabcdefgh_dask" || JobBatchName =?= "qaabcdefgh_drv")']),
-      ('htcondor', 'alice', ['condor_rm -constraint (JobBatchName =?= "qaabcdefgh_dask" || JobBatchName =?= "qaabcdefgh_drv") && Owner =?= "alice"']),
+      ('oar', None, ["oardel --sql job_name = 'qaabcdefgh_drv'", "oardel --sql job_name = 'qaabcdefgh_dask'"]),
+      ('oar', 'alice', ["oardel --sql job_name = 'qaabcdefgh_drv' and job_user = 'alice'", "oardel --sql job_name = 'qaabcdefgh_dask' and job_user = 'alice'"]),
+      ('htcondor', None, ['condor_rm -constraint JobBatchName =?= "qaabcdefgh_drv"', 'condor_rm -constraint JobBatchName =?= "qaabcdefgh_dask"']),
+      ('htcondor', 'alice', ['condor_rm -constraint JobBatchName =?= "qaabcdefgh_drv" && Owner =?= "alice"', 'condor_rm -constraint JobBatchName =?= "qaabcdefgh_dask" && Owner =?= "alice"']),
     ]
     for cluster_type, user, expected_calls in cases:
       with self.subTest(cluster_type=cluster_type, user=user):
@@ -500,7 +517,7 @@ class TestStop(TempDirTestCase):
     self.fakes.add('qdel', '')
     with self.fakes.on_path(), mock.patch('qaboard.runners.dask_runner.ui'), mock.patch('builtins.print'):
       self.stop(cluster_type='pbs')
-    self.assertEqual(self.fakes.called(), ['qselect -N qaabcdefgh_dask', 'qselect -N qaabcdefgh_drv'])
+    self.assertEqual(self.fakes.called(), ['qselect -N qaabcdefgh_drv', 'qselect -N qaabcdefgh_dask'])
 
   def test_errors(self):
     # already gone: no error
