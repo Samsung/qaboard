@@ -6,6 +6,8 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 ## To fix
 
 ### Screenshots
+- **The quality gate's**, from before its new comment and settings page: `cli/gate`, `ci/step-summary`, `ci/pr-comment`, `project-admin/gate`. None shows a
+  regression that was accepted. [S, docs]
 - **`commit/recording`** is a stand-in (`docs-media/standins/make.py`): a capture on the demo needs a real device scale factor
   of 2 (a headful browser with `--force-device-scale-factor=2`), and the demo's snapshot recomputed so its runs have
   *recording.mcap*.

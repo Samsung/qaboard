@@ -18,7 +18,8 @@ It prints a table of what passed, exits with 1 if something didn't, and cleans u
 - **bit-accuracy**: the docs' pipeline with `qa check-bit-accuracy`, that waits for the reference's.
 - **server**: push events, qaboard.yaml read in a private repository, manual jobs, batches that a GitLab job runs.
 - **identity**: jobs that send results with their ID token, and signing in with GitLab.
-- **accept**: what GitLab says of comments and their authors, for a `/qa accept` that isn't written yet (`docs/todo/cli-sdk.md`).
+- **accept**: `/qa accept`: a developer who can't merge into `main` tries to accept a regression, also from another merge request, then a maintainer accepts it, GitLab merges, and `main` passes.
+- **comments**: what GitLab says of comments and their authors, that `/qa accept` relies on.
 
 What we learnt: [FACTS.md](FACTS.md).
 

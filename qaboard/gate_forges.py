@@ -1,7 +1,7 @@
 """
 Posts the quality gate's result on GitHub and GitLab: a commit status, and one comment per pull request that each `qa gate` of
-the commit updates (docs/rfcs/gate-scopes-and-comments.md). On GitHub, also reads the comments that accept a regression, and who can
-(read_acceptances, docs/rfcs/gate-accept.md).
+the commit updates (docs/rfcs/gate-scopes-and-comments.md). Also reads the comments that accept a regression, and who can (read_acceptances,
+docs/rfcs/gate-accept.md).
 """
 import os
 import re
@@ -437,7 +437,7 @@ def github_discussed_pulls(forge: Forge, sha: str) -> list[dict[str, Any]]:
 
 
 def github_discussion(forge: Forge, sha: str) -> Discussion:
-  """The comments of the commit's pull requests, and who can write. Raises when GitHub doesn't say"""
+  """The comments of the commit's pull requests, and who can write to the repository. Raises when GitHub doesn't say"""
   pulls = github_discussed_pulls(forge, sha)
   comments: list[dict[str, Any]] = []
   for pull in pulls:
@@ -448,10 +448,8 @@ def github_discussion(forge: Forge, sha: str) -> Discussion:
     comments += some
   comments.sort(key=lambda c: (str(c.get('created_at')), c.get('id') if isinstance(c.get('id'), int) else 0))
 
-  id_of = lambda user: user.get('id') if isinstance(user, Mapping) and isinstance(user.get('id'), int) else None
   rank = lambda c: ASSOCIATIONS.index(c['author_association']) if c.get('author_association') in ASSOCIATIONS else len(ASSOCIATIONS)
-  asking = [id_of(c.get('user')) for c in sorted(comments, key=rank) if find_commands(c.get('body'))]
-  asked = list(dict.fromkeys(person for person in asking if person is not None))[:MAX_PEOPLE]
+  asked = people_to_ask(sorted(comments, key=rank))
 
   @cache
   def has_permission(person: int, login: str) -> bool:
@@ -478,10 +476,128 @@ def github_discussion(forge: Forge, sha: str) -> Discussion:
     is_open = [pull for pull in github_pulls_of(forge, sha) if pull.get('state') == 'open']
     ids = [id_of(pull.get('user')) for pull in [*pulls, *is_open]]
     return None if None in ids else {person for person in ids if person is not None}
-  return Discussion(pull_requests=[f"#{pull['number']}" for pull in pulls], comments=comments, can_write=can_write, authors=authors)
+  return Discussion(pull_requests=[f"#{pull['number']}" for pull in pulls], comments=comments, is_trusted=can_write, authors=authors)
 
 
-def read_acceptances(result: dict[str, Any], gate: GateConfig, project_root: str, subproject: str = '') -> None:
+def id_of(user: Any) -> int | None:
+  return user.get('id') if isinstance(user, Mapping) and isinstance(user.get('id'), int) else None
+
+
+def people_to_ask(comments: list[dict[str, Any]]) -> list[int]:
+  """The first ones who wrote commands"""
+  asking = [id_of(comment.get('user')) for comment in comments if find_commands(comment.get('body'))]
+  return list(dict.fromkeys(person for person in asking if person is not None))[:MAX_PEOPLE]
+
+
+# GitLab's REST API can't tell an edited comment from one that got a reaction (realworld/gitlab/FACTS.md)
+GITLAB_NOTES = """query($id: MergeRequestID!, $after: String) { mergeRequest(id: $id) { notes(first: 100, after: $after) {
+  pageInfo { hasNextPage endCursor }
+  nodes { id body url system createdAt lastEditedBy { id } author { id username bot } maxAccessLevelOfAuthor }
+} } }"""
+# GitLab's roles, by their number
+DEVELOPER, MAINTAINER = 30, 40
+
+
+def gitlab_discussed(forge: Forge, sha: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+  """
+  The merge requests whose comments can accept a regression of the commit: the pipeline's, else the merged one that brought it to its branch,
+  else the open ones that the commit is the last of. And all the open ones with this commit.
+  """
+  r = forge.request('GET', f"{forge.api}/projects/{forge.repository}/repository/commits/{sha}/merge_requests", params={'per_page': 100})
+  # not a commit of this project: a fork's
+  if r.status_code != 404:
+    r.raise_for_status()
+  found = [] if r.status_code == 404 else [mr for mr in r.json() if isinstance(mr.get('iid'), int)]
+  is_open = [mr for mr in found if mr.get('state') == 'opened']
+  if iid := os.environ.get('CI_MERGE_REQUEST_IID'):
+    r = forge.request('GET', f"{forge.api}/projects/{forge.repository}/merge_requests/{int(iid)}")
+    r.raise_for_status()
+    return [r.json()], is_open
+  branch = os.environ.get('CI_COMMIT_BRANCH')
+  same = lambda value: isinstance(value, str) and len(sha) >= 7 and value.startswith(sha)
+  # a fast-forward has no commit of its own: only the branch says that it's after the merge
+  merged = [mr for mr in found if mr.get('state') == 'merged' and branch in (None, mr.get('target_branch'))
+            and (same(mr.get('merge_commit_sha')) or same(mr.get('squash_commit_sha')) or (branch is not None and same(mr.get('sha'))))]
+  return (merged or [mr for mr in is_open if same(mr.get('sha'))] or is_open)[:MAX_PULL_REQUESTS], is_open
+
+
+def gitlab_comments(forge: Forge, merge_request: Mapping[str, Any]) -> list[dict[str, Any]]:
+  """A merge request's comments, written like GitHub's"""
+  found: list[dict[str, Any]] = []
+  after = None
+  url = f"{forge.api.removesuffix('/v4')}/graphql"
+  number_of = lambda gid: int(match[1]) if (match := re.fullmatch(r'gid://gitlab/\w+/(\d+)', str(gid))) else None
+  for _ in range(MAX_COMMENT_PAGES):
+    query = {'query': GITLAB_NOTES, 'variables': {'id': f"gid://gitlab/MergeRequest/{merge_request['id']}", 'after': after}}
+    r = with_retry(lambda: forge.send('POST', url, json=query))
+    r.raise_for_status()
+    answer = r.json()
+    if answer.get('errors') or not ((answer.get('data') or {}).get('mergeRequest')):
+      raise ValueError(f"no comments of !{merge_request['iid']}: {str(answer.get('errors') or 'not found')[:300]}")
+    notes = answer['data']['mergeRequest']['notes']
+    for note in notes['nodes']:
+      if note['system']:
+        continue
+      author = note['author'] or {}
+      found.append({
+        'id': number_of(note['id']), 'body': note['body'], 'html_url': note['url'], 'created_at': note['createdAt'],
+        'updated_at': None if note['lastEditedBy'] else note['createdAt'],
+        'user': {'id': number_of(author.get('id')), 'login': author.get('username'), 'type': 'User' if author.get('bot') is False else 'Bot'},
+        'is_member': bool(note['maxAccessLevelOfAuthor']),
+      })
+    if not notes['pageInfo']['hasNextPage']:
+      return found
+    after = notes['pageInfo']['endCursor']
+  # the last ones can lower what was accepted before
+  raise ValueError(f"!{merge_request['iid']} has more than {len(found)} comments, too many to read")
+
+
+def gitlab_discussion(forge: Forge, sha: str) -> Discussion:
+  """The comments of the commit's merge requests, and who can merge them. Raises when GitLab doesn't say"""
+  merge_requests, is_open = gitlab_discussed(forge, sha)
+  comments = [comment for mr in merge_requests for comment in gitlab_comments(forge, mr)]
+  comments.sort(key=lambda c: (str(c['created_at']), c['id'] or 0))
+  asked = people_to_ask(sorted(comments, key=lambda c: not c['is_member']))
+
+  @cache
+  def role_needed() -> int:
+    """
+    To merge all the open merge requests with this commit: a pipeline is the commit's, and whoever can push a branch can open another one, to a
+    branch that isn't protected.
+    """
+    needed = DEVELOPER
+    for branch in {mr['target_branch'] for mr in [*merge_requests, *is_open]}:
+      r = forge.request('GET', f"{forge.api}/projects/{forge.repository}/repository/branches/{quote(branch, safe='')}")
+      r.raise_for_status()
+      answer = r.json()
+      if answer['protected'] and not answer['developers_can_merge']:
+        needed = MAINTAINER
+    return needed
+
+  @cache
+  def has_role(person: int) -> bool:
+    # with the roles of its groups, and of those it's shared with
+    r = forge.request('GET', f"{forge.api}/projects/{forge.repository}/members/all/{person}")
+    if r.status_code == 404:
+      return False
+    r.raise_for_status()
+    member = r.json()
+    return member.get('id') == person and member.get('state') == 'active' and int(member['access_level']) >= role_needed()
+
+  def can_merge(user: Mapping[str, Any]) -> bool | None:
+    person = id_of(user)
+    if person is None:
+      return False
+    return has_role(person) if person in asked else None
+
+  def authors() -> set[int] | None:
+    ids = [id_of(mr.get('author')) for mr in [*merge_requests, *is_open]]
+    return None if None in ids else {person for person in ids if person is not None}
+  return Discussion(forge='GitLab', kind='merge request', can='merge into the target branch', pull_requests=[f"!{mr['iid']}" for mr in merge_requests],
+                    comments=comments, is_trusted=can_merge, authors=authors)
+
+
+def read_acceptances(forge: str, result: dict[str, Any], gate: GateConfig, project_root: str, subproject: str = '') -> None:
   """
   Turns what people accepted in the comments of the commit's pull request from `fail` to `accepted`, and decides the verdict again. In
   result['acceptances']: which commands weren't accepted, or why nothing could be read, and then nothing is accepted.
@@ -489,20 +605,23 @@ def read_acceptances(result: dict[str, Any], gate: GateConfig, project_root: str
   # nothing to accept: nothing to ask
   if not any(check['status'] == 'fail' for batch in result['batches'] if batch['verdict'] == 'fail' for check in batch['checks']):
     return
-  client, _ = make_forge('github', project_root)
+  client, _ = make_forge(forge, project_root)
   if client is None:
     # post_comment says it
     return
   try:
-    discussion = github_discussion(client, result['commit'])
+    discussion = (github_discussion if forge == 'github' else gitlab_discussion)(client, result['commit'])
     if not discussion.pull_requests:
       return
     apply_acceptances(result, gate, discussion, subproject)
   except Exception as e:
     status = getattr(getattr(e, 'response', None), 'status_code', None)
-    hint = '. The workflow needs `pull-requests: read`' if status in (401, 403) else ''
+    if forge == 'github':
+      said, hint = "GitHub didn't say what people commented, or who can write to the repository", '. The workflow needs `pull-requests: read`'
+    else:
+      said, hint = "GitLab didn't say what people commented, or who can merge", '. GITLAB_ACCESS_TOKEN needs the `api` scope, and the Reporter role or more'
     result['acceptances'] = {'pull_requests': [], 'refused': [], 'refused_count': 0,
-                             'error': redact(f"GitHub didn't say what people commented, or who can write to the repository: {e}{hint}", forge_token('github'))}
+                             'error': redact(f"{said}: {e}{hint if status in (401, 403) else ''}", forge_token(forge))}
     return
   for batch in result['batches']:
     if batch['verdict'] == 'fail':

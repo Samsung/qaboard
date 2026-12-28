@@ -39,7 +39,7 @@ ON_FAIL = ('fail', 'warn')
 # `require_bit_accuracy`, from the loosest
 BIT_ACCURACY = (False, True, 'strict')
 # `accept`, who may accept a regression from the pull request (gate_accept.py), from the loosest: those who can write to the
-# repository, those of them who didn't open the pull request, nobody
+# repository (GitLab: merge into the target branch), those of them who didn't open the pull request, nobody
 ACCEPT = ('write', 'others', 'never')
 # How the rules on all the runs (min, max, max_regression) aggregate them. The server gives medians, the others are
 # computed from each test's values: e.g. `max` for 0/1 metrics that no test may have.

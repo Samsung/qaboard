@@ -1,6 +1,6 @@
 # RFC: accept a regression from the pull request, `/qa accept`
 
-Status: being built, December 2026, GitHub first (`qaboard/gate_accept.py`, `gate_forges.py`). Nothing is stored in QA-Board: the
+Status: experimental, December 2026, on GitHub and GitLab (`qaboard/gate_accept.py`, `gate_forges.py`). Nothing is stored in QA-Board: the
 decision is a comment on the pull request. Recording decisions next to the evidence is `docs/quality-ledger-plan.md` (D).
 
 ## Why
@@ -47,10 +47,13 @@ forge or to lose. An acceptance is a limit for this pull request only: it never 
   up_to, url, at}`) and JUnit say so. The verdict is `pass`, "with 1 regression accepted".
 
 ## Who
-- **People who can write to the repository**, as GitHub says for that user when the gate runs. Not what the comment claims.
+- **GitHub: people who can write to the repository**, as GitHub says for that user when the gate runs. Not what the comment claims.
+- **GitLab: people who can merge into the target branch** (the owner's decision, December 2026: a Developer pushes branches and usually can't merge into `main`).
+  `developers_can_merge` of the branch says which role it takes, with patterns of protected branches: Developer, else Maintainer. With several open merge
+  requests for the commit, the role that merges them all: else a developer would open another one to an unprotected branch, and accept there.
 - **Never bots or apps**: `user.type` is Bot, or `performed_via_github_app` is set (an agent that posts through an app on someone's
   behalf). An agent with a person's own token can't be told from them: docs say so.
-- **Not edited comments** (`updated_at` isn't `created_at`): someone else could have changed it. Write a new one.
+- **Not edited comments** (`updated_at` isn't `created_at`; GitLab: `lastEditedBy`, only in GraphQL): someone else could have changed it. Write a new one.
 - Commands in quotes or code blocks don't count: people quote the gate's comment. Nor does the gate's own comment.
 - **`accept`**, in the gate's settings: `write` (anyone who can write, the default for the commit's own rules, which they can edit
   anyway), `others` (not the pull request's author), `never`. The stricter of the commit's and the project's wins.
@@ -60,7 +63,11 @@ forge or to lose. An acceptance is a limit for this pull request only: it never 
 - **`others`** leaves out whoever opened any open pull request with the commit. Like GitHub's own approvals, it doesn't stop two accounts.
 
 ## Running again
-`qa gate --post-comment github` reads the comments each time. A small workflow on `issue_comment` runs the failed gate job again
+`qa gate --post-comment` reads the comments each time it runs.
+
+**On GitLab**, someone runs the gate's job again: no pipeline starts on a comment. A webhook could later.
+
+**On GitHub**, a small workflow on `issue_comment` runs the failed gate job again
 (`actions: write`): it checks out nothing and runs none of the pull request's code, as it has a token that can write. It runs only the gate's job
 again, not all the failed ones: when a run failed, the tests' job did too. So the gate needs its own job.
 
@@ -76,5 +83,8 @@ could be about a later, stricter command.
 - A commit that changes the workflow, or what `qa gate` runs: required reviews of these files do.
 - A merge queue's group reads only the comments of the pull request that its branch names.
 
+- On GitLab, a merge request whose target changes after it was accepted: GitLab doesn't run its pipeline again. Who merges it sees the comment, and what it accepted.
+- GitLab's Premium lets chosen people or groups merge into a protected branch: `qa` only knows roles, so developers chosen this way can't accept.
+
 ## Later
-GitLab: what its API says of comments, their authors and their edits is in `docs/todo/cli-sdk.md` and `realworld/gitlab/FACTS.md`. An **Accept** button in the web app, with the ledger.
+On GitLab, run the gate again when someone comments. An **Accept** button in the web app, with the ledger.

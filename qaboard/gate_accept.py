@@ -3,7 +3,7 @@
 Design, and why each rule: docs/rfcs/gate-accept.md.
 
 What is said and decided, without the network: how checks are named (check_names), the line that accepts a result (proposal), the
-commands in comments (find_commands), and which of them count (apply_acceptances). gate_forges.py reads the comments and says who can write.
+commands in comments (find_commands), and which of them count (apply_acceptances). gate_forges.py reads the comments and says who can accept.
 
 All of this comes from people we don't trust: comments are anyone's, and the names of metrics, their units and scales are the commit's.
 - In doubt, nothing is accepted: comments that can't be read, edited, from apps, in quotes, names that two checks have...
@@ -371,12 +371,16 @@ MAX_REFUSED = 5
 @dataclass
 class Discussion:
   """What the forge says of the pull requests of the commit"""
+  # What people read: our words only, never a branch's name
+  forge: str = 'GitHub'
+  kind: str = 'pull request'
+  can: str = 'write to the repository'
   # like `#12`
   pull_requests: list[str] = field(default_factory=list)
   # every comment, the oldest first
   comments: list[dict[str, Any]] = field(default_factory=list)
-  # Whether someone can write to the repository, now. None: too many people to ask for each. Raises when the forge doesn't say
-  can_write: Callable[[Mapping[str, Any]], bool | None] = lambda user: False
+  # Whether someone can do that, now. None: too many people to ask for each. Raises when the forge doesn't say
+  is_trusted: Callable[[Mapping[str, Any]], bool | None] = lambda user: False
   # The ids of those who opened the commit's pull requests, None when some aren't known. Raises when the forge doesn't say
   authors: Callable[[], set[int] | None] = lambda: None
 
@@ -442,10 +446,10 @@ def is_for_us(name: str, result: Mapping[str, Any], subproject: str) -> bool:
 
 
 def login_of(comment: Mapping[str, Any]) -> str:
-  """Who wrote it, for our comment and the API's URLs. GitHub's names are letters, digits, `-`, and `_` in some companies"""
+  """Who wrote it, for our comment. GitHub's names are letters, digits, `-`, and `_` in some companies. GitLab's have dots too, but `www.` would make a link"""
   user = comment.get('user')
   login = user.get('login') if isinstance(user, Mapping) else None
-  return login if isinstance(login, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,100}', login) else 'someone'
+  return login if isinstance(login, str) and re.fullmatch(r'(?!www\.)[A-Za-z0-9_.-]{1,255}', login) else 'someone'
 
 
 def comment_url(comment: Mapping[str, Any]) -> str | None:
@@ -462,10 +466,10 @@ def why_untrusted(comment: Mapping[str, Any], discussion: Discussion) -> str | N
   if not created or created != comment.get('updated_at'):
     return 'it was edited: write a new comment instead'
   # the last: it's a request per person, and anyone can comment
-  can_write = discussion.can_write(user)
-  if can_write is None:
-    return "too many people wrote commands to check who can write to the repository"
-  return None if can_write else "they can't write to this repository"
+  is_trusted = discussion.is_trusted(user)
+  if is_trusted is None:
+    return f"too many people wrote commands to check who can {discussion.can}"
+  return None if is_trusted else f"they can't {discussion.can}"
 
 
 @dataclass
@@ -511,8 +515,8 @@ def apply_acceptances(result: dict[str, Any], gate: GateConfig, discussion: Disc
     if who_may_accept(check, gate) == 'others':
       authors = discussion.authors()
       if authors is None or author in authors:
-        unknown = ", and GitHub doesn't say who did" if authors is None else ''
-        raise CannotAccept(f"someone who didn't open the pull request must accept it{unknown}")
+        unknown = f", and {discussion.forge} doesn't say who did" if authors is None else ''
+        raise CannotAccept(f"someone who didn't open the {discussion.kind} must accept it{unknown}")
     if command.problem:
       raise CannotAccept(command.problem)
     return about[0], read_limit(check, command.direction, command.limit)
@@ -554,7 +558,8 @@ def apply_acceptances(result: dict[str, Any], gate: GateConfig, discussion: Disc
       line = f"{COMMAND} {named.name} {limit_to_accept(by_name[named.name], gate)}: {WHY}"
     except CannotAccept:
       continue
-    named.check['accept'] = {'command': line, 'who': who_may_accept(named.check, gate), 'on': discussion.pull_requests}
+    named.check['accept'] = {'command': line, 'who': who_may_accept(named.check, gate), 'on': discussion.pull_requests, 'forge': discussion.forge,
+                             'kind': discussion.kind, 'can': discussion.can}
   # Once a check is accepted, or passes, what was wrong with other commands doesn't matter
   refused = [refusal for refusal in refused if still_failed and (not refusal.about or any(named in still_failed for named in refusal.about))]
   refused = list({(refusal.by, refusal.why): refusal for refusal in sorted(refused, key=lambda refusal: not refusal.trusted)}.values())

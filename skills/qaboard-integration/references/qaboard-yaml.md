@@ -92,8 +92,8 @@ Start with `qa gate --init >> qaboard.yaml`, check with `qa gate --explain`, cho
 - `max_failed_runs` (default 0; failed runs aren't in the medians and other aggregates, unless the project's owners turn on
   **Count failed runs** in **Admin → Quality**), `max_missed_runs` (runs that miss their targets), `max_missing_tests` (tests of
   the reference that didn't run): not checked by default. `require_bit_accuracy`: true, or `strict` when no file may be missing.
-- `accept`: who may accept a regression, with `/qa accept` in a comment on the GitHub pull request: `write` (default, people who can write to the
-  repository), `others` (not the pull request's author) or `never`. It's a person's decision: never post it, propose the change of `accept` instead of making it.
+- `accept`: who may accept a regression, with `/qa accept` in a comment on the pull request: `write` (default, people who can write to the
+  repository, or on GitLab merge into the target branch), `others` (not the pull request's author) or `never`. It's a person's decision: never post it, propose the change of `accept` instead of making it.
 
 What isn't in https://samsung.github.io/qaboard/docs/quality-gate is in https://samsung.github.io/qaboard/docs/quality-gate-reference
 (`qa` from before August 2027 knows fewer of these keys, and stops with an error for the others).

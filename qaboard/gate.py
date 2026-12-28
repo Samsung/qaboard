@@ -431,9 +431,9 @@ def gate(ctx, reference, labels, batches, reference_label, commit, init, explain
     click.secho(f"Waiting {interval:g}s: {' '.join(reasons)}", dim=True, err=True)
     time.sleep(interval)
 
-  if comment_on == 'github':
+  if comment_on:
     # what people accepted on the pull request since: the gate runs again for it
-    read_acceptances(result, gate_config, Path(project_root).as_posix() if project_root else project_name, subproject_name)
+    read_acceptances(comment_on, result, gate_config, Path(project_root).as_posix() if project_root else project_name, subproject_name)
     if error := (result.get('acceptances') or {}).get('error'):
       warning(f"Nothing could be accepted. {error}")
   for batch in result['batches']:
