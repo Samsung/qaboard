@@ -1,3 +1,4 @@
+// @ts-check
 // Checks values against our JSON schemas (qaboard/schemas/), with messages written for people editing YAML.
 // It supports the keywords our schemas use (SUPPORTED_KEYWORDS, a test checks it), not all of JSON Schema.
 // We don't use a generic validator: their messages for anyOf are hard to read, and some compile schemas with eval.
@@ -9,6 +10,15 @@ export const SUPPORTED_KEYWORDS = new Set([
 ]);
 
 
+/** A schema, or a part of one. Problems: see makeValidator
+ * @typedef {{ type?: string | string[], anyOf?: Schema[], enum?: unknown[], items?: Schema | boolean, prefixItems?: Array<Schema | boolean>,
+ *   properties?: Record<string, Schema | boolean>, patternProperties?: Record<string, Schema | boolean>, additionalProperties?: Schema | boolean,
+ *   [keyword: string]: any }} Schema
+ * @typedef {Array<string | number>} Path
+ * @typedef {{ path: Path, message: string, kind: "type" | "enum" | "value" | "unknown-key" | "deprecated" | "empty", key?: true }} Problem
+ */
+
+/** @type {(value: unknown) => string} */
 const typeOf = value => {
   if (value === null || value === undefined) return "null";
   if (Array.isArray(value)) return "array";
@@ -16,24 +26,30 @@ const typeOf = value => {
   if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
   return typeof value; // string, boolean, object
 };
+/** @type {(value: unknown, type: string) => boolean} */
 const matchesType = (value, type) => {
   const actual = typeOf(value);
   return actual === type || (type === "number" && actual === "integer");
 };
 
+/** @type {Record<string, string>} */
 const TYPE_NAMES = {
   object: "a mapping", array: "a list", string: "text", number: "a number", integer: "an integer",
   boolean: "true or false", null: "empty", date: "a date",
 };
+/** @type {(value: unknown) => string} */
 const describeValue = value => typeOf(value) === "string" ? `"${value}"` : TYPE_NAMES[typeOf(value)];
+/** @type {(items: string[]) => string} */
 const orList = items => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 
 // my-batch.inputs[2]
-export const formatPath = path => path.reduce((text, part) => typeof part === "number"
+/** @param {Path} path @returns {string} */
+export const formatPath = path => path.reduce((/** @type {string} */ text, part) => typeof part === "number"
   ? `${text}[${part}]`
   : text ? `${text}.${part}` : String(part), "");
 
 // Edits to go from a to b, a swap of neighbor letters counting as one (optimal string alignment)
+/** @type {(a: string, b: string) => number} */
 const distance = (a, b) => {
   const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => i || j));
   for (let i = 1; i <= a.length; i++)
@@ -43,6 +59,7 @@ const distance = (a, b) => {
     }
   return d[a.length][b.length];
 };
+/** @type {(word: unknown, candidates: string[]) => string} */
 export const didYouMean = (word, candidates) => {
   const lower = String(word).toLowerCase();
   const best = candidates
@@ -51,6 +68,7 @@ export const didYouMean = (word, candidates) => {
     .sort((a, b) => a.d - b.d)[0];
   return best ? ` Did you mean "${best.c}"?` : "";
 };
+/** @type {(word: string, candidates: string[]) => string} */
 const hint = (word, candidates) => {
   const suggestion = didYouMean(word, candidates);
   return suggestion && `.${suggestion}`;
@@ -62,12 +80,16 @@ const hint = (word, candidates) => {
  * validate(value, schema) => [{path, message, kind, key?}]
  * - kind: "type" | "enum" | "value" | "unknown-key" | "deprecated" | "empty"
  * - key: true when the problem is about a mapping's key (the last part of path), e.g. an unknown key
+ * @param {Schema[]} schemas
+ * @returns {(value: unknown, schema: Schema) => Problem[]}
  */
 export function makeValidator(schemas) {
+  /** @type {Record<string, Schema>} */
   const byName = {};
   for (const schema of schemas)
     if (schema.$id) byName[schema.$id.split("/").pop()] = schema;
 
+  /** @type {(schema: Schema, root: Schema) => { schema: Schema, root: Schema }} */
   const resolve = (schema, root) => {
     let seen = 0;
     while (schema.$ref) {
@@ -87,12 +109,15 @@ export function makeValidator(schemas) {
   };
 
   // Does the value pass, ignoring deprecations?
+  /** @type {(value: any, schema: Schema, root: Schema) => boolean} */
   const passes = (value, schema, root) => check(value, schema, root, []).every(p => p.kind === "deprecated");
 
+  /** @param {any} value @param {Schema | boolean | undefined} schema @param {Schema} root @param {Path} path @returns {Problem[]} */
   function check(value, schema, root, path) {
     if (schema === true || schema === undefined) return [];
     if (schema === false) return [{ path, message: `"${formatPath(path)}" is not allowed here`, kind: "unknown-key", key: true }];
     ({ schema, root } = resolve(schema, root));
+    /** @type {Problem[]} */
     const problems = [];
     const name = formatPath(path);
 
@@ -149,7 +174,7 @@ export function makeValidator(schemas) {
         }
         const pattern = Object.keys(schema.patternProperties ?? {}).find(p => new RegExp(p, "u").test(key));
         if (pattern !== undefined) {
-          problems.push(...check(value[key], schema.patternProperties[pattern], root, keyPath));
+          problems.push(...check(value[key], /** @type {Record<string, Schema | boolean>} */ (schema.patternProperties)[pattern], root, keyPath));
           continue;
         }
         if (schema.additionalProperties === false) {
@@ -166,7 +191,7 @@ export function makeValidator(schemas) {
     if (type === "array") {
       if (schema.minItems && value.length < schema.minItems)
         problems.push({ path, kind: "empty", message: `"${name}" should not be empty` });
-      value.forEach((item, idx) => {
+      value.forEach((/** @type {any} */ item, /** @type {number} */ idx) => {
         const itemSchema = schema.prefixItems?.[idx] ?? schema.items;
         if (itemSchema !== undefined) problems.push(...check(item, itemSchema, root, [...path, idx]));
       });

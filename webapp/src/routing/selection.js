@@ -1,8 +1,10 @@
+// @ts-check
 // What the user is looking at: the project, the commits compared, batches, filters, views...
 //
 // The URL is the only source of truth: we derive the selection from it, and we "select" by navigating.
 // Links can be shared, reloads keep the state, and the browser's back/forward buttons just work.
 import { useMemo } from "react";
+// @ts-expect-error @types/qs isn't installed: qs is any
 import qs from "qs";
 
 import { history, useRouter, matchRoutes } from "./router";
@@ -14,8 +16,11 @@ import { normalize_views } from "./views";
 import { parse_ref } from "../publicIds";
 import { same_side } from "../comparison/references";
 import { date_range_from_query, date_from_query, to_day } from "../utils/dateRange";
+/** @import { Route, Selection, SelectionChanges, Side } from "../api/types" */
+/** @typedef {{ path: string, params: Record<string, string | undefined> }} Match */
 
 // Names in the URL's query string
+/** @type {Record<string, string>} */
 const url_keys = {
   ref_project: "ref_project",
   new_project: "new_project",
@@ -37,10 +42,12 @@ const url_keys = {
   other_refs: "compare",
 };
 
+/** @type {Record<string, string>} */
 const route_names = Object.fromEntries(Object.entries(route_paths).map(([name, path]) => [path, name]));
 const page_routes = project_routes;
 
 // What kind of page a route pattern is. `params`: what the pattern matched, for the pages that have sections
+/** @type {(path: string, params?: Match["params"]) => Route} */
 export const route_info = (path, params = {}) => {
   const name = route_names[path];
   const is_committer = name === 'committer';
@@ -62,6 +69,7 @@ export const route_info = (path, params = {}) => {
   return { is_home, is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
 };
 
+/** @type {(value: string | null | undefined) => string | null | undefined} */
 const decode = value => {
   if (value === undefined || value === null) return value;
   try {
@@ -72,7 +80,9 @@ const decode = value => {
 };
 
 // qs turns long lists into objects unless we raise its limit, and reads ?a=1 as a string
+/** @type {(search: string) => Record<string, any>} */
 export const parse_query = search => qs.parse(search.replace(/^\?/, ''), { arrayLimit: 10000 });
+/** @type {(value: any) => any[] | undefined} */
 const as_list = value => {
   if (value === undefined || value === null) return undefined;
   if (value === '') return [];
@@ -80,11 +90,13 @@ const as_list = value => {
 };
 
 // For paths: project ids and branches have slashes, but also e.g. '#'
+/** @param {string | number} value */
 export const path_segment = value => String(value).split('/').map(encodeURIComponent).join('/');
 
 // A project's page. Projects named like a page of the app (e.g. "projects", "settings") don't get /<project>:
 // the app's page wins (routing/route_paths.js), their commits list is their page.
 const app_routes = Object.values(app_paths).map(path => ({ path, exact: true }));
+/** @param {string} project */
 export const project_url = project => matchRoutes(app_routes, `/${project}`)
   ? `/${path_segment(project)}/commits`
   : `/${path_segment(project)}`;
@@ -104,12 +116,14 @@ export const project_url = project => matchRoutes(app_routes, `/${project}`)
 // (?compare[0][together]=0), it follows it when references move. The primary is always shown.
 // Together, one of them is the base, for the images and the metrics alike: the primary, whichever it is, or the new
 // results with ?base=new (see `base` below).
+/** @type {(value: any) => number | undefined} */
 const color_from_query = value => {
   if (value === undefined || value === null || value === '') return undefined;
   const color = Number(value);
   return Number.isInteger(color) && color >= 0 && color < side_color_count ? color : undefined;
 };
 
+/** @type {(item: any, project: string | null) => Side} */
 const side_from_query = (item, project) => {
   const value = typeof item === 'object' && item !== null ? item : { commit: item };
   return {
@@ -123,6 +137,7 @@ const side_from_query = (item, project) => {
   };
 };
 
+/** @type {(side: Partial<Side>, project: string | null | undefined) => string | Record<string, string | number | undefined> | undefined} */
 const side_to_query = (side, project) => {
   const value = {
     commit: side.commit_id ?? undefined,
@@ -138,6 +153,7 @@ const side_to_query = (side, project) => {
 };
 
 // Plain commit ids are repeated: ?compare=a&compare=b, else qs's indices: ?compare[0][commit]=a&compare[0][batch]=b
+/** @type {(sides: Array<Partial<Side>>, project: string | null | undefined) => string[] | Record<string, any> | undefined} */
 export const other_refs_to_query = (sides, project) => {
   const items = sides.map(side => side_to_query(side, project));
   if (items.length === 0) return undefined;
@@ -147,6 +163,10 @@ export const other_refs_to_query = (sides, project) => {
 // The same, now: the URL changes at once, the page shows it a moment later. People add two references, or press r twice, faster
 // than that: the second change starts from the first one's, else it would undo it.
 // `rendered`: the selection the page shows (resolved_selection)
+/**
+ * @typedef {Pick<Selection, "query" | "project" | "new_commit_id"> & { references: Array<Pick<Side, "project" | "commit_id" | "batch" | "filter">> }} Rendered
+ * @type {<S extends Rendered>(rendered: S) => S | Selection}
+ */
 export const latest_selection = rendered => {
   const { pathname, search } = window.location;
   const matched = matchRoutes(page_routes, pathname);
@@ -155,6 +175,7 @@ export const latest_selection = rendered => {
   if (current.project !== rendered.project) return rendered;
   if (stringify_query(current.query) === stringify_query(rendered.query) && (!current.new_commit_id || current.new_commit_id === rendered.new_commit_id)) return rendered;
   // the default reference: its id isn't in the URL, the page found it. Not another project's, or another batch's
+  /** @param {Side} side */
   const id_of = side => rendered.references.find(other => same_side({ ...other, commit_id: null }, side))?.commit_id ?? null;
   return {
     ...current,
@@ -164,8 +185,10 @@ export const latest_selection = rendered => {
 };
 
 // Where the reference the page shows at `index` is in the latest selection, -1 if it's gone: people act on what they see
+/** @type {(latest: Pick<Rendered, "references">, rendered: Pick<Rendered, "references">, index: number) => number} */
 export const latest_index = (latest, rendered, index) => {
   if (latest === rendered) return index;
+  /** @type {(other: Rendered["references"][number]) => (side: Rendered["references"][number]) => boolean} */
   const is = other => side => side.project === other.project && (side.batch || 'default') === (other.batch || 'default') && (side.filter ?? '') === (other.filter ?? '')
     // the page writes full ids back
     && (side.commit_id === other.commit_id || (!!side.commit_id && !!other.commit_id && (side.commit_id.startsWith(other.commit_id) || other.commit_id.startsWith(side.commit_id))));
@@ -178,9 +201,11 @@ export const latest_index = (latest, rendered, index) => {
 };
 
 // ?search=a&search=b is a list: we search for both
+/** @type {(value: any) => string} */
 const text_param = value => (value == null ? "" : typeof value === 'string' ? value : [].concat(value).filter(v => typeof v === 'string').join(' '));
 
 // Pure, so it's easy to test: (route match, location.search) => selection
+/** @type {(match: Match, search: string) => Selection} */
 export const selection_from_url = (match, search) => {
   const { path, params } = match;
   const query = parse_query(search);
@@ -251,7 +276,7 @@ export const selection_from_url = (match, search) => {
     // the project page lists batches or commits, null for the default
     list_view: ['batches', 'commits'].includes(query.view) ? query.view : null,
     // 1: ascending, -1: descending, undefined: the default for what runs are sorted by (see selectors/sorting.js)
-    sort_order: [1, -1].includes(Number(query.sort_order)) ? Number(query.sort_order) : undefined,
+    sort_order: [1, -1].includes(Number(query.sort_order)) ? /** @type {1 | -1} */ (Number(query.sort_order)) : undefined,
     sort_by: query.sort_by || undefined, // undefined: what needs a look first, see default_sort_by
     group_by: query.group_by || undefined, // undefined: the default for what runs are sorted by (see selectors/groups.js)
     selected_views,
@@ -278,6 +303,7 @@ export function useSelected() {
 }
 
 // Values we don't need in the URL: URLs stay short and readable, and links follow the defaults
+/** @type {Record<string, any>} */
 const selection_defaults = {
   selected_batch_new: 'default',
   selected_batch_ref: 'default',
@@ -290,6 +316,7 @@ const selection_defaults = {
   base: 'reference',
   ...rules_defaults,
 };
+/** @type {(value: any, default_value: any) => boolean} */
 const same_value = (value, default_value) => Array.isArray(value) || Array.isArray(default_value)
   ? JSON.stringify([].concat(value)) === JSON.stringify([].concat(default_value))
   : String(value) === String(default_value);
@@ -297,13 +324,14 @@ const same_value = (value, default_value) => Array.isArray(value) || Array.isArr
 // Where to go to apply changes to the selection.
 // Pure as well, takes the current URL: (changes, {pathname, search}, defaults) => {pathname, search}
 // Values equal to their default are removed from the URL. Callers give the defaults of their own options.
+/** @type {(selected: SelectionChanges, url: { pathname: string, search: string }, defaults?: Record<string, any>) => { pathname: string, search: string }} */
 export const url_for_selection = (selected, { pathname, search }, defaults = {}) => {
   defaults = { ...selection_defaults, ...defaults };
   const query = parse_query(search);
   const matched = matchRoutes(page_routes, pathname);
   const route = route_info(matched?.route.path ?? '', matched?.match.params);
   const project = decode(matched?.match.params.project_id);
-  const project_path = `/${path_segment(project)}`;
+  const project_path = `/${path_segment(/** @type {string} */ (project))}`;
   const on_commit_page = route.is_commit;
   // the project page lists commits, but selecting one opens it
   const on_list_page = route.is_history || (route.is_list && !route.is_home);
@@ -384,6 +412,7 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
 // Changes the selection, by navigating to a new URL.
 // By default it adds a browser history entry, use {replace: true} for changes users don't want to "go back" to.
 // {defaults}: values that don't need to be in the URL, e.g. {show_all_files: false}
+/** @type {(selected?: SelectionChanges, options?: { replace?: boolean, defaults?: Record<string, any> }) => void} */
 export const updateSelected = (selected = {}, { replace = false, defaults } = {}) => {
   const url = url_for_selection(selected, window.location, defaults);
   if (url.pathname === window.location.pathname && `?${url.search}` === (window.location.search || '?'))
@@ -394,6 +423,7 @@ export const updateSelected = (selected = {}, { replace = false, defaults } = {}
 
 // Usage analytics: users chose another reference commit (the comparison header, milestones, the history's chart,
 // switching new and reference). Not the default references, nor the full ids the page writes back (replace).
+/** @type {(selected: SelectionChanges, replace: boolean) => void} */
 const recordComparison = (selected, replace) => {
   const chosen = selected.ref_commit_id;
   if (replace || typeof chosen !== 'string' || !chosen) return;
@@ -404,6 +434,7 @@ const recordComparison = (selected, replace) => {
 };
 
 // The project of a project page's URL, or undefined (the app's own pages)
+/** @param {string} pathname */
 const project_of = pathname => {
   const matched = matchRoutes(project_routes, pathname);
   return matched && !matchRoutes(app_routes, pathname) ? decode(matched.match.params?.project_id) : undefined;
@@ -411,7 +442,9 @@ const project_of = pathname => {
 
 // qs reads ?compare[0]=a&compare[1][commit]=b as a list with objects: "repeat" would write it compare=a&compare[commit]=b,
 // that reads back as other references. Those lists keep their indices.
+/** @param {any} value */
 const has_objects = value => Array.isArray(value) && value.some(item => typeof item === 'object' && item !== null);
+/** @param {Record<string, any>} query */
 export const stringify_query = query => qs.stringify(
   Object.fromEntries(Object.entries(query).map(([key, value]) => [key, has_objects(value) ? { ...value } : value])),
   { arrayFormat: 'repeat' },

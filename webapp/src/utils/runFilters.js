@@ -1,7 +1,12 @@
+// @ts-check
 // The filters of runs people type: "night psnr>30 status:failed". The same as qaboard/filters.py, on the cases of tests/fixtures/filters.json
 import { ref } from "../publicIds";
 import { misses_targets } from "../metrics/missed";
 
+/** @import { AnyBatch, FilteredBatch, Run } from "../api/types" */
+/** @typedef {(searched: string) => boolean} Matcher */
+
+/** @param {string} s */
 const safe_regex = s => {
   // creating regexes with user input can lead to invalid regexes...
   try {
@@ -17,9 +22,11 @@ const safe_regex = s => {
 // The same as _number_matcher in qaboard/filters.py
 const on_number = /^([a-z0-9_./@-]+)(:|[<>]:?)([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?)$/;
 const is_number_text = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?$/;
+/** @type {Record<string, (a: number, b: number) => boolean>} */
 const compare_numbers = {
   ':': (a, b) => a === b, '<': (a, b) => a < b, '>': (a, b) => a > b, '<:': (a, b) => a <= b, '>:': (a, b) => a >= b,
 };
+/** @type {(token: string) => Matcher | null} */
 const number_matcher = token => {
   const parsed = token.match(on_number);
   if (!parsed || /^id:\d+$/.test(token)) return null;
@@ -27,7 +34,7 @@ const number_matcher = token => {
   const start = `${key}:`;
   return searched => {
     for (let at = searched.indexOf(start); at >= 0; at = searched.indexOf(start, at + start.length)) {
-      const value = searched.slice(at + start.length).match(/^[^\s,}\]]*/)[0];
+      const value = /** @type {RegExpMatchArray} */ (searched.slice(at + start.length).match(/^[^\s,}\]]*/))[0];
       if (is_number_text.test(value) ? compare_numbers[operator](Number(value), Number(text)) : operator === ':' && value.startsWith(text))
         return true;
     }
@@ -35,6 +42,7 @@ const number_matcher = token => {
   };
 };
 
+/** @type {(pattern: string | null | undefined) => Matcher} */
 export const match_query = pattern => {
   if (pattern === undefined || pattern === null)
     return () => true
@@ -53,11 +61,14 @@ export const match_query = pattern => {
     .map(t => t.substring(1));
   const positive_tokens = tokens.filter(t => t[0] !== "-");
   // id:12 is run 12, not 123
+  /** @param {string} t */
   const token_regex = t => /^id:\d+$/.test(t) ? new RegExp(`${t}(?!\\d)`) : safe_regex(t)
+  /** @type {Matcher[]} */
   const positive_matchers = positive_tokens.map(t => {
     const regex = number_matcher(t) ?? token_regex(t)
     return typeof regex === 'function' ? regex : s => regex.test(s)
   })
+  /** @type {Matcher[]} */
   const negative_matchers = negative_tokens.map(t => number_matcher(t) ?? (/^id:\d+$/.test(t) ? s => token_regex(t).test(s) : s => s.includes(t)))
   // console.log(positive_tokens, negative_tokens)
   return query => {
@@ -74,6 +85,7 @@ export const match_query = pattern => {
 
 // Runs that recorded their local changes (docs/rfcs/local-changes.md): changes:local (uncommitted changes), changes:none,
 // changes:unknown (git couldn't tell)
+/** @param {Run} output */
 const changes_keyword = output => {
   const changes = output.data?.local_changes;
   const dirty = changes ? changes.dirty : output.data?.dirty;
@@ -84,6 +96,7 @@ const changes_keyword = output => {
 
 // Which runs a chart over commits keeps, like the filter of the runs on the Trends page: words that must all
 // match the input, platform, metadata or configurations. Not the pending runs.
+/** @type {(output_filter: string) => (o: Run) => boolean} */
 export const make_output_filter = output_filter => {
   const matcher = match_query(output_filter)
   return o => {
@@ -97,10 +110,12 @@ export const make_output_filter = output_filter => {
 
 // A run's ids in the text filters search, like searched_text in qaboard/filters.py: the public id (backend/public_ids.py)
 // before the integer id, so that links with id:<id>$ keep matching
+/** @type {(output: Run, id: string) => string} */
 const run_ids_text = (output, id) => output.public_id ? `id:${output.public_id} id:${id}` : `id:${id}`
 // How links and API calls name a run: its public id, else (older runs and servers) its integer id. The server takes both.
 export const run_ref = ref
 
+/** @type {(batch: AnyBatch, filter_values: string | null | undefined) => FilteredBatch["filtered"]} */
 export const filter_batch = (batch, filter_values) => {
   if (filter_values === undefined || filter_values === null || filter_values.length === 0)
     return {
@@ -116,7 +131,7 @@ export const filter_batch = (batch, filter_values) => {
   const matcher = match_query(filter_values)
 
   let filtered = {
-    outputs: [],
+    outputs: /** @type {string[]} */ ([]),
     valid_outputs: 0,
     running_outputs: 0,
     pending_outputs: 0,
@@ -155,10 +170,15 @@ export const filter_batch = (batch, filter_values) => {
 
 // The filter that keeps the runs that failed, among those `filter` keeps, and back
 const failed_token = 'status:failed'
+/** @param {string | null | undefined} filter */
 const filter_tokens = filter => (filter ?? '').trim().split(/\s+/).filter(Boolean)
+/** @type {(filter: string | null | undefined) => boolean} */
 export const shows_only_failed = filter => filter_tokens(filter).some(t => t.toLowerCase() === failed_token)
+/** @type {(filter: string | null | undefined) => string} */
 export const only_failed_filter = filter => shows_only_failed(filter) ? (filter ?? '') : [...filter_tokens(filter), failed_token].join(' ')
+/** @type {(filter: string | null | undefined) => string} */
 export const without_failed_filter = filter => filter_tokens(filter).filter(t => t.toLowerCase() !== failed_token).join(' ')
 // ...that keeps only one of them
 const run_id_token = /^id:(\d+\$?|[a-z2-7]{16})$/i
+/** @type {(filter: string | null | undefined, ref: string | number) => string} */
 export const only_run_filter = (filter, ref) => [...filter_tokens(filter).filter(t => !run_id_token.test(t)), `id:${ref}`].join(' ')

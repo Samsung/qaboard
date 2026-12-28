@@ -1,9 +1,12 @@
+// @ts-check
 // Numbers for people, and their averages
 // of the runs that have the metric, like the median
+/** @type {(array: Array<number | null | undefined>) => number | null} */
 export const average = array => {
   const values = array.filter(x => x !== undefined && x !== null);
   return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
 };
+/** @type {(array: Array<number | null | undefined>) => number | null} */
 export const median = array => {
   const sorted = array.filter(x => x !== undefined && x !== null).sort((a, b) => a - b);
   if (sorted.length === 0) return null;
@@ -12,6 +15,7 @@ export const median = array => {
 };
 
 // 1234567.5 => "1,234,567.5". `integer`: only digits
+/** @type {(integer: string) => string} */
 export const with_thousands = integer => integer.replace(/\B(?=(\d{3})+$)/g, ',');
 
 // Formats numbers for people: `precision` significant digits rounded half up from the shortest representation
@@ -20,17 +24,18 @@ export const with_thousands = integer => integer.replace(/\B(?=(\d{3})+$)/g, ','
 // - Exponential notation below 1e-3, and from 1e5 when it's shorter: format(1234567.8, {precision: 3}) => "1.23e+6",
 //   but with {precision: 7} => "1,234,568"
 // - A `precision` of 0, that metrics can have, gives whole numbers: format(80.09, {precision: 0}) => "80", 0.02 => "0.02"
+/** @type {(value: number, options?: { precision?: number | null }) => string} */
 export const format = (value, { precision } = {}) => {
   if (!Number.isFinite(value)) return String(value);
   if (precision === 0) return Math.abs(value) < 0.5 ? format(value, { precision: 1 }) : format(Math.round(value));
   // past 2^53, doubles are whole but their last digits mean nothing
   if (Number.isSafeInteger(value)) return `${value < 0 ? '-' : ''}${with_thousands(String(Math.abs(value)))}`;
   // 1234.5 => digits "12345", exponent 3
-  const [, sign, mantissa, exp = '0'] = /^(-?)([\d.]+)(?:e([+-]\d+))?$/.exec(String(value));
+  const [, sign, mantissa, exp = '0'] = /** @type {RegExpExecArray} */ (/^(-?)([\d.]+)(?:e([+-]\d+))?$/.exec(String(value)));
   const dot = mantissa.indexOf('.');
   let digits = mantissa.replace('.', '');
   let exponent = Number(exp) + (dot === -1 ? mantissa.length : dot) - 1;
-  const leading_zeros = /^0*/.exec(digits)[0].length;
+  const leading_zeros = /** @type {RegExpExecArray} */ (/^0*/.exec(digits))[0].length;
   exponent -= leading_zeros;
   digits = digits.slice(leading_zeros).replace(/0+$/, '');
   if (!digits) { digits = '0'; exponent = 0; }

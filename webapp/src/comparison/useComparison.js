@@ -1,3 +1,4 @@
+// @ts-check
 // What the project's pages compare: the new commit, its references, their batches and metrics, computed once
 // (ComparisonProvider) and read with useComparison(), useSides(), useLabels()...
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState } from "react";
@@ -23,21 +24,35 @@ import { commit_error, useCommit } from "../hooks/commits";
 import { useCommitsListState } from "../commitLists/commitsList";
 import { useProjectData } from "../hooks/projects";
 
+/** @import { ReactNode } from "react" */
+/** @import { UseQueryResult } from "@tanstack/react-query" */
+/** @import { Attention, Commit, Comparison, Labels, LoadingCommit, Metrics, Milestone, ProjectSelection, Reference, ReferenceRules, ShownSide, Side, TogetherReference } from "../api/types" */
+/** @import { Milestones, Naming } from "./useReferenceNames" */
+
 // The keys of a Set of metrics, as a string that only changes when they do
+/** @type {(used_metrics: Iterable<string> | null | undefined) => string} */
 export const used_metrics_signature = used_metrics => [...(used_metrics ?? [])].sort().join('\n');
 
 // The project's metrics with all those of the runs (`used_metrics_key`, from used_metrics_signature), declared or not.
 // The same object when no metric is missing.
+/**
+ * @template {Partial<Metrics>} M
+ * @param {M} metrics
+ * @param {string} used_metrics_key
+ * @returns {M & Pick<Metrics, "available_metrics">}
+ */
 export const with_used_metrics = (metrics, used_metrics_key) => {
   const available_metrics = with_undeclared_metrics(metrics?.available_metrics, used_metrics_key ? used_metrics_key.split('\n') : []);
-  return available_metrics === metrics?.available_metrics ? metrics : { ...metrics, available_metrics };
+  return available_metrics === metrics?.available_metrics ? /** @type {M & Pick<Metrics, "available_metrics">} */ (metrics) : { ...metrics, available_metrics };
 };
 
 // Commits are often selected by a short id, as "the latest on a branch", or a branch or tag name.
 // Once we know their full id, we put it in the URL, so that the page can be shared.
+/** @type {(selected: ProjectSelection, new_commit: LoadingCommit | null | undefined, ref_commit: LoadingCommit | null | undefined) => void} */
 function useCommitIdsInUrl(selected, new_commit, ref_commit) {
   const queryClient = useQueryClient();
   const { new_project, ref_project, new_commit_id, ref_commit_id } = selected;
+  /** @type {(commit: LoadingCommit | null | undefined, commit_project: string, selected_id: string | null, attribute: "new_commit_id" | "ref_commit_id") => void} */
   const sync = (commit, commit_project, selected_id, attribute) => {
     if (!commit?.is_loaded || commit.error || !commit.id) return;
     if (selected_id === '' || selected_id === commit.id) return;
@@ -53,10 +68,12 @@ function useCommitIdsInUrl(selected, new_commit, ref_commit) {
 // Milestones are called by their name, unless users called them something else on this page (names we give, like
 // "ref 2", don't count)
 // `given`: the name we give them, see src/comparison/names.js
+/** @type {<F extends string | undefined>(milestone: Milestone | undefined, label: string, fallback: F, given?: string) => string | F} */
 const side_label = (milestone, label, fallback, given) => label && !is_default_name(label) ? label
   : milestone ? milestone_name(milestone) : given || label || fallback;
 
 // TanStack Query keeps the same array while the commits are the same: the comparison changes only when they do
+/** @type {(results: UseQueryResult<Commit>[]) => Array<{ commit?: Commit, loading: boolean, error?: string }>} */
 const commits_state = results => results.map(result => ({
   commit: result.data,
   // placeholders are the commit without its outputs
@@ -64,6 +81,7 @@ const commits_state = results => results.map(result => ({
   error: commit_error(result.error),
 }));
 
+/** @type {(sides: Array<Pick<Side, "project" | "batch" | "filter"> & { commit_id?: string | null }>) => string[]} */
 const reference_ids = sides => {
   const seen = new Map();
   return sides.map(side => {
@@ -82,6 +100,7 @@ const reference_ids = sides => {
 // `id` identifies a reference whatever its place or its name: its project, commit, batch and filter (a copy of a
 // reference that changed none yet is "#2").
 // naming: what names the references users didn't name, see src/comparison/useReferenceNames.js
+/** @type {(selected: ProjectSelection, ref_commit: LoadingCommit | null | undefined, milestones: Milestones, enabled: boolean, together_mode: "all" | "one", naming: Naming) => Reference[]} */
 function useReferences(selected, ref_commit, milestones, enabled, together_mode, naming) {
   const queryClient = useQueryClient();
   const { references, ref_index, color_new } = selected;
@@ -111,6 +130,7 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
       const is_shown = index === ref_index;
       const shown_together = together && !is_shown && side.together;
       const other = is_shown ? undefined : cached_others[index < ref_index ? index : index - 1];
+      /** @type {LoadingCommit | undefined} */
       const commit = (is_shown ? ref_commit : other?.commit) ?? undefined;
       // e.g. the default reference: the latest commit on the reference branch
       const commit_id = side.commit_id ?? (is_shown || shown_together ? commit?.id ?? null : null);
@@ -124,6 +144,7 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
   return useMemo(() => {
     const names = reference_names(references);
     // what a reference is called if users clear its name
+    /** @param {number} index */
     const default_name = index => reference_names(references.map((r, i) => i === index ? { ...r, label: '' } : r))[index];
     const colors = side_colors(color_new, references).slice(1);
     return references.map((side, index) => {
@@ -145,7 +166,7 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
         milestone,
         // what the header's rows and the viewers call it: its milestone's name, else what users called it,
         // else "ref", "ref 2"... (see reference_names). Numbers, not letters: blind tests call images A and B.
-        display_label: side_label(given[index].name ? undefined : milestone, names[index], undefined, given[index].name),
+        display_label: /** @type {string} */ (side_label(given[index].name ? undefined : milestone, names[index], undefined, given[index].name)),
         default_label: given[index].name || (milestone ? milestone_name(milestone) : default_name(index)),
         // the name isn't known yet: the header shows its place, the rest of the page "ref"
         name_pending: given[index].pending,
@@ -166,11 +187,15 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
 // They are there at once: `loading` until their runs are, viewers keep their place.
 // `rules`: how runs find their reference run on this page, those that apply to any reference (shared_rules).
 // The same array while nothing changes, e.g. when the primary refreshes: output cards don't render again.
+/** @type {TogetherReference[]} */
 const no_together = [];
+/** @type {Array<keyof TogetherReference>} */
 const together_fields = ['id', 'key', 'index', 'number', 'label', 'project', 'commit', 'loading', 'error', 'batch', 'match', 'find'];
+/** @type {(a: TogetherReference[], b: TogetherReference[]) => boolean} */
 const same_together = (a, b) => a.length === b.length
   && a.every((entry, i) => together_fields.every(field => entry[field] === b[i][field]) && entry.color.slot === b[i].color.slot);
 
+/** @type {(references: Reference[], rules: ReferenceRules) => TogetherReference[]} */
 function useTogether(references, rules) {
   const entries = useMemo(() => {
     const shown = references.filter(reference => reference.together && !reference.is_shown);
@@ -198,8 +223,9 @@ function useTogether(references, rules) {
 
 // What the project pages show, computed once for the sidebar, the navbar and the page:
 // the commits listed, the new and reference commits we compare, their batches, configuration and metrics.
+/** @returns {Comparison} */
 function useComparisonState() {
-  const selected = useSelected();
+  const selected = /** @type {ProjectSelection} */ (useSelected());
   const { project, new_project, route } = selected;
   const project_data = useProjectData(project);
   const new_project_data = useProjectData(new_project);
@@ -208,7 +234,7 @@ function useComparisonState() {
   const on_commit_page = route.is_commit;
   // new commits appear on lists of commits, unless they end before today (searches ignore the dates)
   const [loaded_at] = useState(() => Date.now());
-  const may_get_new_commits = !!selected.search?.trim() || selected.date_range[1] >= loaded_at;
+  const may_get_new_commits = !!selected.search?.trim() || /** @type {any} compared as a number */ (selected.date_range[1]) >= loaded_at;
   const list_options = {
     enabled: !on_commit_page,
     refetchInterval: route.is_list && may_get_new_commits ? 60 * 1000 : undefined,
@@ -218,6 +244,7 @@ function useComparisonState() {
   // Without a search, both are the same queries: this one only observes them.
   const unsearched_list = useCommitsListState(selected, project_data, { ...list_options, enabled: list_options.enabled && !!searched_list.search, ignore_search: true });
   const default_list = searched_list.search ? unsearched_list : searched_list;
+  /** @type {(id: string | null, index: number) => string | undefined} */
   const pick = (id, index) => {
     if (id === '') return '';
     if (on_commit_page) return id ?? undefined;
@@ -225,6 +252,7 @@ function useComparisonState() {
   };
   const new_id = pick(selected.new_commit_id, 0);
   const ref_id = pick(selected.ref_commit_id, 1);
+  /** @param {string | undefined} id */
   const from_list = id => on_commit_page ? undefined : (default_list.data?.find(c => c.id === id) ?? searched_list.data?.find(c => c.id === id));
   const new_commit = useCommit({ project: new_project, id: new_id, enabled: on_commit_page, placeholder: from_list(new_id) });
   const default_ref_commit = useCommit({ project: selected.ref_project, id: ref_id, enabled: on_commit_page, placeholder: from_list(ref_id) });
@@ -282,7 +310,7 @@ function useComparisonState() {
   // how runs find their reference run: the same object while the rules are the same (rules_from_query)
   const reference_rules = selected.reference_rules;
   // While runs finish, those shown stay where people saw them. `settled`: { key, attention }, for the results of `key`
-  const [settled, setSettled] = useState(null);
+  const [settled, setSettled] = useState(/** @type {{ key: string, attention: Record<string, Attention> } | null} */ (null));
   const results_key = [new_project, new_commit?.id, selected_batch_new, selected.ref_project, ref_commit?.id, selected_batch_ref].join('|');
   const settled_attention = settled?.key === results_key ? settled.attention : undefined;
   const batches = useMemo(() => compute_batches({
@@ -306,7 +334,7 @@ function useComparisonState() {
     [config.config.outputs, batches.new_batch.outputs],
   );
   const facts_key = `${new_project}|${new_commit?.id}|${raw_new_batch?.id ?? selected_batch_new}`;
-  const [settled_facts, setSettledFacts] = useState(null);
+  const [settled_facts, setSettledFacts] = useState(/** @type {{ key: string, facts: ReturnType<typeof batch_facts> } | null} */ (null));
   if (facts.ready && settled_facts?.key !== facts_key) setSettledFacts({ key: facts_key, facts });
   const shown_facts = settled_facts?.key === facts_key ? settled_facts.facts : facts;
   const automatic_view = automatic_default_view(shown_facts);
@@ -316,7 +344,7 @@ function useComparisonState() {
     [selected.selected_views, default_views],
   );
 
-  const compared = useMemo(() => [
+  const compared = useMemo(/** @returns {Comparison["compared"]} */ () => [
     {
       key: 'new', label: new_label, default_label: new_milestone ? milestone_name(new_milestone) : 'new', color: new_color, project: new_project, commit: new_commit,
       batch: batches.new_batch, filter: filter_batch_new, milestone: new_milestone, id: 'new', name_pending: !milestones_known,
@@ -348,14 +376,15 @@ function useComparisonState() {
   );
 }
 
-export const ComparisonContext = createContext(null);
+export const ComparisonContext = createContext(/** @type {Comparison | null} */ (null));
 
 // The references shown together, on their own: run cards read them, and don't render again when anything else about
 // the comparison changes
 export const TogetherContext = createContext(no_together);
 // ...and the results shown, with the base (useComparison().sides). None without a comparison.
-export const SidesContext = createContext(null);
+export const SidesContext = createContext(/** @type {ShownSide[] | null} */ (null));
 
+/** @param {{ children?: ReactNode }} props */
 export const ComparisonProvider = ({ children }) => {
   const comparison = useComparisonState();
   return createElement(ComparisonContext.Provider, { value: comparison },
@@ -364,22 +393,31 @@ export const ComparisonProvider = ({ children }) => {
 };
 
 // useComparison().together, or none without a comparison (e.g. the Trends page's previews)
+/** @type {() => TogetherReference[]} */
 export const useReferencesTogether = () => useContext(TogetherContext);
 // useComparison().sides, or null without a comparison
+/** @type {() => ShownSide[] | null} */
 export const useSides = () => useContext(SidesContext);
 
 // Everything about the comparison of the new and reference commits: commits, batches, configuration and metrics
+/** @type {() => Comparison | null} */
 export const useComparison = () => useContext(ComparisonContext);
 
 // What viewers call the new and reference results, and their colors: { new, reference, colors: { new, reference } }.
 // Those given, else the page's (useComparison().labels): milestones' names, what users called them...
+/**
+ * @template [L=Labels]
+ * @param {L | null} [labels]
+ * @returns {L | Labels | undefined}
+ */
 export const useLabels = labels => {
   const comparison = useContext(ComparisonContext);
   return labels ?? comparison?.labels;
 };
 
 // The commits listed on the current page. With `ignore_search`, the list without the search from the URL
+/** @param {{ ignore_search?: boolean }} [options] */
 export const useCommitsList = ({ ignore_search = false } = {}) => {
-  const comparison = useContext(ComparisonContext);
+  const comparison = /** @type {Comparison} */ (useContext(ComparisonContext));
   return ignore_search ? comparison.unsearched_list : comparison.list;
 };

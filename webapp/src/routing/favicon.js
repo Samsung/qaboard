@@ -1,3 +1,4 @@
+// @ts-check
 // The tab's icon, with a dot for the status of the runs it shows (see routing/pageTitle.js): yellow while they run, red when
 // some failed, green when they finished while the tab was in the background. When tabs get narrow, the icon is all
 // that is left of them: the dot tells the tabs apart at a glance. Drawn on a canvas over the site's icon.
@@ -5,16 +6,22 @@
 import { useEffect } from 'react'
 
 // Yellow, red and green, like CI status dots (Blueprint's gold, danger and success)
+/** @typedef {"running" | "failed" | "finished"} RunsState */
 export const badge_colors = { running: '#F0B726', failed: '#CD4246', finished: '#238551' }
 
+/** @type {() => HTMLLinkElement[]} */
 const icon_links = () => Array.from(document.querySelectorAll('link[rel~="icon"]'))
 
 // The icons the dots are drawn on (the site's, or the server's logo): Map<link, href>
+/** @type {Map<HTMLLinkElement, string> | null} */
 let original_hrefs = null
 // {state: data URL}: each badge is drawn once
+/** @type {Map<RunsState, string | null>} */
 const drawn = new Map()
+/** @type {Promise<HTMLImageElement> | null} */
 let base_image = null
 
+/** @type {(href: string) => Promise<HTMLImageElement>} */
 const load_base_image = href => new Promise((resolve, reject) => {
   const image = new Image()
   // a logo from another host can be drawn on (and read from) the canvas only with CORS: else no dot
@@ -26,6 +33,7 @@ const load_base_image = href => new Promise((resolve, reject) => {
 
 const size = 32
 // The dot: in the bottom right corner, with a light ring so it stands out on the icon
+/** @type {(state: RunsState, href: string) => Promise<string | null>} */
 export const draw_badge = async (state, href) => {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = size
@@ -47,15 +55,18 @@ export const draw_badge = async (state, href) => {
 }
 
 // The state shown, so that a slow drawing doesn't overwrite a newer state
+/** @type {RunsState | null} */
 let shown = null
 
 // Shows the state's dot on the tab's icon, or the plain icon without a state.
 // `draw(state, href)` resolves to the icon's URL (tests inject theirs: jsdom has no canvas).
+/** @param {RunsState | null} state @param {{ draw?: typeof draw_badge }} [options] */
 export async function set_favicon_state(state, { draw = draw_badge } = {}) {
   shown = state
   const links = icon_links()
   if (links.length === 0) return
   if (!original_hrefs) original_hrefs = new Map(links.map(link => [link, link.href]))
+  // @ts-expect-error original_hrefs is set just above
   const restore = () => links.forEach(link => { if (original_hrefs.has(link)) link.href = original_hrefs.get(link) })
   if (!state || !badge_colors[state]) return restore()
   try {
@@ -74,7 +85,9 @@ export async function set_favicon_state(state, { draw = draw_badge } = {}) {
 }
 
 // The server's logo (web.logo_url) replaces the site's icons, under the dots too. null: the site's icons.
+/** @type {Map<HTMLLinkElement, string> | null} */
 let site_hrefs = null
+/** @param {string | null | undefined} href @param {{ draw?: typeof draw_badge }} [options] */
 export function set_favicon_base(href, options) {
   const links = icon_links()
   if (links.length === 0) return
@@ -100,6 +113,7 @@ export const reset_favicon = () => {
 }
 
 // The dot follows `state` while the component is shown, the plain icon is back when it leaves
+/** @type {(state: RunsState | null) => void} */
 export const useFavicon = state => {
   useEffect(() => {
     set_favicon_state(state)

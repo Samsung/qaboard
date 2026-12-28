@@ -69,6 +69,10 @@ def array_of(schema: dict, indent: str) -> str:
   return f"Array<{type_of(schema.get('items') or {}, indent)}>"
 
 
+def key(name: str) -> str:
+  return name if re.fullmatch(r"[A-Za-z_$][\w$]*", name) else json.dumps(name)
+
+
 def object_of(schema: dict, indent: str) -> str:
   others, properties = schema.get("additionalProperties"), schema.get("properties")
   # any: what's inside is the projects' (qaboard.yaml, metadata...), nobody describes it
@@ -76,8 +80,8 @@ def object_of(schema: dict, indent: str) -> str:
   if not properties:
     return f"Record<string, {values or 'any'}>"
   required, inner = set(schema.get("required") or []), indent + "  "
-  lines = "".join(f"{comment(p.get('description'), inner)}{inner}{name if re.fullmatch(r'[A-Za-z_$][\w$]*', name) else json.dumps(name)}"
-                  f"{'' if name in required else '?'}: {type_of(p, inner)};\n" for name, p in properties.items())
+  lines = "".join(f"{comment(p.get('description'), inner)}{inner}{key(name)}{'' if name in required else '?'}: {type_of(p, inner)};\n"
+                  for name, p in properties.items())
   if values:
     # what isn't described: an index signature must accept the described ones too
     lines += f"{inner}[key: string]: {'any' if values == 'any' else 'unknown'};\n"

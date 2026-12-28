@@ -1,3 +1,4 @@
+// @ts-check
 // The lists of commits and batches of a project's pages: whose, with the CI's or not, how many
 import { useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -9,10 +10,16 @@ import { reference_branch_of } from "../defaults";
 import { chosen_metrics, list_metric_keys, with_key_metrics } from "../metrics/keyMetrics";
 import { useUser } from "../hooks/server";
 
+/** @import { Query } from "@tanstack/react-query" */
+/** @import { StoreApi, UseBoundStore } from "zustand" */
+/** @import { CommitsList, ListedCommit, Metrics, Project, Selection, User } from "../api/types" */
+/** @typedef {{ scope: 'mine' | 'all', is_default: boolean, has_scope: boolean, ready: boolean, user_id: number | null, hide_ci: boolean, user: string | null, fell_back?: boolean, may_show_ci?: boolean }} ListScope */
+
 // The metrics the commits endpoint aggregates per batch (median, average), with their targets:
 // The Trends page's (dashboard_metrics), else those that rows of commits and the branch's chart show (metrics/keyMetrics.js).
 // Metrics without a target need one: JSON leaves out undefined values, and the server would not aggregate them.
 // They don't need to be declared.
+/** @type {(qatools_metrics: Metrics | null | undefined, options?: { dashboard?: boolean }) => Record<string, number>} */
 export const aggregation_metrics = (qatools_metrics, { dashboard = false } = {}) => {
   const { available_metrics = {}, dashboard_metrics } = qatools_metrics ?? {};
   // The server aggregates a limited number of metrics (max_aggregated_metrics): the most important ones are first
@@ -22,9 +29,11 @@ export const aggregation_metrics = (qatools_metrics, { dashboard = false } = {})
     .map(m => [m, available_metrics[m]?.target ?? 0]));
 };
 
+/** @type {(c: ListedCommit) => boolean} */
 const has_batches = c => Object.keys(c.batches ?? {}).length > 0;
 
 // Pages can overlap when new commits arrive between their requests
+/** @type {(commits: ListedCommit[]) => ListedCommit[]} */
 const unique_commits = commits => {
   const seen = new Set();
   return commits.filter(c => !seen.has(c.id) && seen.add(c.id));
@@ -35,10 +44,14 @@ const unique_commits = commits => {
 // {scope, is_default}: the default falls back to everyone's when users have nothing in the project, and theirs show
 // the CI's results when they have nothing else (useOwnResults).
 // `ready`: we know who the user is, lists wait for it rather than show everyone's, then theirs.
+/**
+ * @param {Selection} selected
+ * @returns {ListScope}
+ */
 export function useListScope(selected) {
   const { data: user_data, isPending: user_pending } = useQuery(userQuery);
   const user = user_data ?? logged_out_user;
-  const remembered = usePrefsStore(state => state.listScope?.[selected.project]);
+  const remembered = usePrefsStore(state => state.listScope?.[/** @type {string} */ (selected.project)]);
   const own_results = useOwnResults(state => state.keys[`${user.user_id}|${selected.project}`]);
   const { route, branch } = selected;
   const has_scope = route.is_commits && !branch;
@@ -46,6 +59,7 @@ export function useListScope(selected) {
   const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci, user: null };
   // without them, their list would be empty
   const hide_ci = info.hide_ci && !(hide_ci_info.is_default && own_results === 'ci');
+  /** @type {Omit<ListScope, "is_default">} */
   const mine = { ...info, scope: 'mine', hide_ci, may_show_ci: hide_ci && hide_ci_info.is_default };
   if (!has_scope) return { ...info, scope: 'all', is_default: true };
   // ?user=alice: alice's work, as "mine" is the user's (links from people's pages). Signed-in users only, like the pages.
@@ -62,6 +76,7 @@ export function useListScope(selected) {
 // something in the project (deleted batches count), commits for the others. That doesn't depend on whose or on hiding
 // the CI: picking those never changes the view. Searches list commits.
 // view: 'batches', 'commits', or null on pages without the choice. view_known: we know the default
+/** @type {(options: { selected: Selection, has_scope: boolean }) => { view: 'batches' | 'commits' | null, view_known: boolean }} */
 export const useListView = ({ selected, has_scope }) => {
   const user = useUser();
   const { project } = selected;
@@ -83,9 +98,15 @@ export const useListView = ({ selected, has_scope }) => {
 // picked there, else yes for those who ran something there outside the CI: they look for it. What colleagues ran
 // doesn't hide the CI's results from people who never did.
 // Branch and committer pages show the CI's unless the URL says otherwise: their CI's results are what they're about.
+/**
+ * @param {Selection} selected
+ * @param {boolean} has_scope
+ * @param {User} user
+ * @returns {{ hide_ci: boolean, ready: boolean, is_default?: boolean }}
+ */
 function useHideCi(selected, has_scope, user) {
   const { route, project } = selected;
-  const remembered = usePrefsStore(state => state.listHideCi?.[project]);
+  const remembered = usePrefsStore(state => state.listHideCi?.[/** @type {string} */ (project)]);
   const applies = route.is_commits || route.is_committer;
   const wants_default = applies && has_scope && selected.hide_ci === null && remembered === undefined && user.is_logged;
   const { data, isPending } = useInfiniteQuery({
@@ -104,6 +125,8 @@ function useHideCi(selected, has_scope, user) {
 
 // What users have in the projects where their list was empty, for the session: 'ci', commits that only the CI ran:
 // their list shows the CI's results, or 'none': they see everyone's. Shared by the page and the sidebar.
+/** @typedef {'ci' | 'none'} OwnResults */
+/** @type {UseBoundStore<StoreApi<{ keys: Record<string, OwnResults>, add: (key: string, results: OwnResults) => void }>>} */
 const useOwnResults = create(set => ({
   keys: {},
   add: (key, results) => set(state => ({ keys: { ...state.keys, [key]: results } })),
@@ -114,13 +137,19 @@ const useOwnResults = create(set => ({
 // On lists of commits they come in pages (fetchNextPage, hasNextPage...), and the `search` from the URL
 // searches all the commits on the server. `ignore_search` gives the list without the search,
 // e.g. for the commits selected by default.
+/**
+ * @param {Selection} selected
+ * @param {Project} project_data
+ * @param {{ enabled: boolean, refetchInterval?: number, ignore_search?: boolean }} options
+ * @returns {CommitsList}
+ */
 export function useCommitsListState(selected, project_data, { enabled, refetchInterval, ignore_search = false }) {
   const { project, branch, committer, date_range, route, selected_batch_new } = selected;
   const paginated = !route.is_history;
   const search = paginated && !ignore_search ? selected.search.trim() : '';
   const dashboard = route.is_history;
   // On branches, metrics can differ from the project's: once we know the latest commit, we ask once more with its metrics.
-  const [branch_metrics, setBranchMetrics] = useState({ key: null, qatools_metrics: undefined });
+  const [branch_metrics, setBranchMetrics] = useState(/** @type {{ key: string | null, qatools_metrics?: Metrics }} */ ({ key: null, qatools_metrics: undefined }));
   const list_key = `${project}|${branch}`;
   const known_branch_metrics = branch && branch_metrics.key === list_key ? branch_metrics.qatools_metrics : undefined;
   const project_metrics = project_data.data?.qatools_metrics;
@@ -140,6 +169,7 @@ export function useCommitsListState(selected, project_data, { enabled, refetchIn
   const query_scope = search ? 'all' : scope;
   const query_hide_ci = !search && hide_ci;
   // which commits the list has, whatever their dates (e.g. to look for older ones)
+  /** @type {CommitsList["filters"]} */
   const filters = useMemo(() => ({
     project,
     branch: branch ?? undefined,
@@ -166,13 +196,14 @@ export function useCommitsListState(selected, project_data, { enabled, refetchIn
   // Branch pages show their metrics over time: we get the whole date range at once
   const page_size = branch && !search ? 1000 : commits_page_size;
   // Infinite queries refetch all their pages one after the other: we only refresh lists users didn't scroll through
+  /** @type {number | ((query: Query<any, any, any, any>) => number | false) | undefined} */
   const pages_refetch_interval = refetchInterval && (query => (query.state.data?.pages?.length ?? 0) > 1 ? false : refetchInterval);
   const pages_query = useInfiniteQuery({ ...commitsPagesQuery({ ...params, q: search || undefined, page_size }), enabled: can_fetch && paginated, refetchInterval: pages_refetch_interval });
   const query = paginated ? pages_query : all_query;
 
   const default_branch = reference_branch_of(project_data, null) ?? undefined;
   const { data: query_data, isPlaceholderData } = query;
-  const data = useMemo(() => paginated ? unique_commits(commits_of(query_data)) : query_data, [paginated, query_data]);
+  const data = useMemo(() => paginated ? unique_commits(commits_of(query_data)) : /** @type {ListedCommit[] | undefined} */ (query_data), [paginated, query_data]);
   const commit_metrics = branch && !search && !isPlaceholderData ? data?.[0]?.data?.qatools_metrics : undefined;
   const metrics_settings = project_data.data?.metrics_settings;
   const latest_metrics = useMemo(() => commit_metrics && with_key_metrics(commit_metrics, metrics_settings), [commit_metrics, metrics_settings]);
@@ -222,7 +253,7 @@ export function useCommitsListState(selected, project_data, { enabled, refetchIn
 
   // Only what pages use: TanStack Query re-renders components when the fields they read change, and spreading
   // the whole query would read them all (dataUpdatedAt, isStale, failureCount...)
-  const { error, refetch, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = query;
+  const { error, refetch, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = /** @type {typeof all_query & Partial<Pick<typeof pages_query, "hasNextPage" | "fetchNextPage" | "isFetchingNextPage">>} */ (query);
   const isPending = query.isPending || finding_own;
   const isSuccess = query.isSuccess && !finding_own;
   const has_scope = scope_info.has_scope;

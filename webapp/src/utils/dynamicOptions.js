@@ -1,11 +1,14 @@
+// @ts-check
 import { parse, compile } from 'path-to-regexp';
 import { matchPath } from "../routing/router";
 
 // Adapted from
 // https://github.com/ReactTraining/react-router/blob/82ce94c3b4e74f71018d104df6dc999801fa9ab2/packages/react-router/modules/matchPath.js
+/** @type {Record<string, (params?: any) => string>} */
 const cache = {};
 const cacheLimit = 10000;
 let cacheCount = 0;
+/** @param {string} path */
 function compilePath(path) {
   if (cache[path]) return cache[path];
   const regexp = compile(path);
@@ -17,6 +20,7 @@ function compilePath(path) {
 }
 
 // Extract meaningful context from path for unnamed groups
+/** @param {string | undefined} path */
 function extractPathContext(path) {
   if (!path) return null;
   
@@ -53,18 +57,38 @@ function extractPathContext(path) {
 }
 
 // Extract option parsing logic from OutputCard.js
+/**
+ * A visualization of qaboard.yaml's outputs.visualizations. Without a path: a viewer of the whole run
+ * @typedef {{ name?: string, path?: string, display?: "single" | "all" | "viewer" | string, [key: string]: any }} View
+ * An option of the views' paths, ":frame" in ":frame/output.jpg"
+ * @typedef {{ name: string, views: Array<string | undefined>, paths: string[], unnamed_group?: number, [token: string]: any }} PathOption
+ * With its values in the manifest (configureOption): a slider when they are integers in a row
+ * @typedef {PathOption & {
+ *   values: string[], type: "slider" | "select", defaultValue?: string,
+ *   toRaw?: Record<number, string>, min?: number, max?: number, numericValues?: Set<number>,
+ * }} Option
+ * The values selected, by option
+ * @typedef {Record<string, string[]>} SelectedOptions
+ * @typedef {{ new?: Record<string, any> | null, reference?: Record<string, any> | null }} Manifests
+ */
+
+/** @type {(views: View[]) => { options: Record<string, PathOption>, parseErrors: Array<{ path: string, message: string }> }} */
 export const parseVisualizationOptions = views => {
+  /** @type {Record<string, PathOption>} */
   const options = {};
+  /** @type {Array<{ path: string, message: string }>} */
   const parseErrors = [];
   
   views.forEach((view, idx) => {
     if (view.path === undefined) return;
     
+    // a token of a path: a text, or an option, that we name when it has only a number
+    /** @type {any[]} */
     let viewOptions;
     try {
       viewOptions = parse(view.path);
     } catch (error) {
-      parseErrors.push({ path: view.path, message: error.message });
+      parseErrors.push({ path: view.path, message: /** @type {Error} */ (error).message });
       return;
     }
     
@@ -87,12 +111,12 @@ export const parseVisualizationOptions = views => {
       }
       
       if (options[token.name] === undefined) {
-        options[token.name] = { views: [], paths: [] };
+        options[token.name] = /** @type {any} */ ({ views: [], paths: [] });
       }
       
       options[token.name] = { ...options[token.name], ...token };
       options[token.name].views.push(view.name);
-      options[token.name].paths.push(view.path);
+      options[token.name].paths.push(/** @type {string} */ (view.path));
     });
   });
   
@@ -100,9 +124,11 @@ export const parseVisualizationOptions = views => {
 };
 
 // "2" before "10"
+/** @type {(a: string, b: string) => number} */
 const by_value = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 
 // Calculate available values for an option based on manifest paths (optimized)
+/** @type {(option: PathOption, manifestPaths: string[]) => string[]} */
 export const calculateOptionValues = (option, manifestPaths) => {
   const values = new Set();
   
@@ -122,12 +148,14 @@ export const calculateOptionValues = (option, manifestPaths) => {
 };
 
 // Determine option type and configuration
+/** @param {PathOption} option @param {string[]} values @returns {Option} */
 export const configureOption = (option, values) => {
   const hasMultipleValues = values.length > 1;
   const allIsInteger = hasMultipleValues && values.length > 0 && values.every(v => Number.isInteger(Number(v)));
   const allNumbers = allIsInteger && values.every(v => !isNaN(parseFloat(v)));
   
   if (allIsInteger) {
+    /** @type {Record<number, string>} */
     const toRaw = {};
     let min = Infinity;
     let max = -Infinity;
@@ -165,6 +193,7 @@ export const configureOption = (option, values) => {
 };
 
 // Generate paths for a view with selected options
+/** @type {(view: View, selectedOptions: SelectedOptions, manifests: Manifests) => Array<string | undefined>} */
 export const generateViewPaths = (view, selectedOptions, manifests) => {
   if (view.display === 'viewer' || view.path === undefined) {
     return [view.path];
@@ -223,7 +252,9 @@ export const generateViewPaths = (view, selectedOptions, manifests) => {
 // The options of all output cards, as one: what the controls panel shows.
 // Runs often have different values (e.g. a different number of frames): we take them all,
 // and each card shows the value closest to the one selected (see resolveOptionValue).
+/** @type {(optionsList: Array<Record<string, Option>>) => Record<string, Option>} */
 export const mergeOptions = optionsList => {
+  /** @type {Record<string, PathOption & { all_values: Set<string> }>} */
   const merged = {};
   for (const options of optionsList) {
     for (const [name, option] of Object.entries(options)) {
@@ -244,6 +275,7 @@ export const mergeOptions = optionsList => {
 // Which of an option's values to show, given the one we want (e.g. selected for all cards).
 // When it's missing, e.g. the run has fewer frames, we use the closest number, or the default.
 // {exact: false} lets us tell users why they don't see what they selected.
+/** @type {(option: Option, wanted: string | null | undefined) => { value: string | undefined, exact: boolean }} */
 export const resolveOptionValue = (option, wanted) => {
   const values = option.values ?? [];
   if (wanted === undefined || wanted === null)
@@ -252,6 +284,7 @@ export const resolveOptionValue = (option, wanted) => {
     return { value: wanted, exact: true };
   const target = Number(wanted);
   if (values.length > 0 && wanted !== '' && !isNaN(target) && values.every(v => v !== '' && !isNaN(Number(v)))) {
+    /** @type {(v: string) => number} */
     const distance = v => Math.abs(Number(v) - target);
     const closest = values.reduce((best, v) => distance(v) < distance(best) ? v : best);
     return { value: closest, exact: false };
@@ -260,6 +293,7 @@ export const resolveOptionValue = (option, wanted) => {
 };
 
 // How users see an option's name, from the visualizations' paths: "debug_maps" -> "Debug maps"
+/** @type {(name: string) => string} */
 export const optionLabel = name => {
   const text = String(name).replace(/[_-]+/g, ' ').trim();
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -268,6 +302,7 @@ export const optionLabel = name => {
 // The options in the visualizations' paths (e.g. :frame/output.jpg), and their values in the manifest. The views are
 // the project's, and those the app adds to runs created from code (with_run_files: their images by :frame...)
 // `views` and `paths` of an option are those that use it: they have files here, and show one picked with it.
+/** @type {(views: View[], manifest: Record<string, any> | null | undefined) => { options: Record<string, Option>, parse_errors: Array<{ path: string, message: string }>, should_register: boolean }} */
 export const compute_options = (views, manifest) => {
   if (!manifest) return { options: {}, parse_errors: [], should_register: false };
   const manifest_paths = Object.keys(manifest);
@@ -279,10 +314,12 @@ export const compute_options = (views, manifest) => {
   const { options, parseErrors } = parseVisualizationOptions(views);
   // the others show every file, or their viewer gets the pattern (generateViewPaths)
   const picks_file = new Set(views.filter(view => (view.display ?? 'single') === 'single').map(view => view.name));
+  /** @type {Record<string, Option>} */
   const configured = {};
   for (const [name, option] of Object.entries(options)) {
     try {
       const values = new Set();
+      /** @type {Pick<PathOption, "views" | "paths">} */
       const used_by = { views: [], paths: [] };
       option.paths.forEach((path, idx) => {
         if (!picks_file.has(option.views[idx])) return;
@@ -303,6 +340,7 @@ export const compute_options = (views, manifest) => {
 
 // Until users pick a value, each run shows its own default (see configureOption):
 // its last value when they are numbers (e.g. the last frame), else its first.
+/** @type {(option: Option) => "last" | "first"} */
 export const defaultRule = option => {
   const values = option.values ?? [];
   return values.length > 1 && option.defaultValue === values[values.length - 1] ? 'last' : 'first';

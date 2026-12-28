@@ -1,3 +1,4 @@
+// @ts-check
 // URL patterns of project pages, first match wins. Project ids and branches can contain slashes.
 // src/routing/routes.js says which components render them.
 import { matchRoutes } from "./router";
@@ -85,6 +86,7 @@ export const app_paths = {
 
 // The project whose page we're on, if any (the app's own pages are matched first, like in App.jsx)
 const app_routes = Object.values(app_paths).map(path => ({ path, exact: true }));
+/** @type {(pathname: string) => string | null} */
 export const current_project = pathname => {
   if (pathname === '/' || matchRoutes(app_routes, pathname)) return null;
   const id = matchRoutes(project_routes, pathname)?.match.params.project_id;

@@ -1,3 +1,4 @@
+// @ts-check
 import { createElement } from "react";
 import { project_routes, app_paths } from "./route_paths";
 import { matchRoutes } from "./router";
@@ -7,6 +8,7 @@ import EmptyLoading from "../components/EmptyLoading";
 import { loadable } from "../utils/loadable";
 
 // Pages are loaded on demand: each pulls heavy dependencies (plotly, monaco...)
+/** @param {() => Promise<{ default: import("react").ComponentType<any> }>} loader */
 const page = loader => loadable(loader, { fallback: () => createElement(EmptyLoading) });
 const CiCommitList = page(() => import("../commitLists/CiCommitList"));
 const CiCommitResults = page(() => import("../commitPage/CiCommitResults"));
@@ -35,6 +37,7 @@ const PersonPage = page(() => import("../people/PersonPage"));
 // The pages most clicks lead to are fetched ahead of time (App.jsx): the first click shows them at once
 export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
 
+/** @type {Record<string, any>} */
 const pages = {
   committer: CiCommitList,
   branch: CiCommitList,
@@ -61,6 +64,7 @@ const pages = {
 // Project pages, in matching order: the first match wins
 export const routes = project_routes.map(route => ({ ...route, main: pages[route.name] }));
 
+/** @type {Record<string, any>} */
 const app_pages = {
   settings: SettingsPage,
   admin_user: AdminPage,
@@ -85,4 +89,5 @@ const app_pages = {
 export const app_routes = Object.entries(app_paths).map(([name, path]) => ({ name, path, exact: true, main: app_pages[name] }));
 
 // The app's own pages (settings, admin...), else null for the projects' pages
+/** @param {string} pathname */
 export const matchAppRoute = pathname => matchRoutes(app_routes, pathname);
