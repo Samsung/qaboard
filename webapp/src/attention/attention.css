@@ -30,7 +30,7 @@
   border: 2px solid var(--kind);
 }
 
-/* Why a run is where it is, on its card */
+/* Why a run is where it is, on its card. Before its metrics' tags, on their line */
 .qa-reason {
   display: flex;
   flex-wrap: wrap;
@@ -42,8 +42,7 @@
   font-variant-numeric: tabular-nums;
 }
 .qa-reason-label { font-weight: 600; }
-.qa-reason:is([data-kind="small"], [data-kind="same"]) { color: var(--qa-text-muted); }
-.qa-reason:is([data-kind="small"], [data-kind="same"]) .qa-reason-label { font-weight: 400; }
+.qa-reason.is-inline { display: inline-flex; max-width: 100%; margin: 3px 8px 3px 5px; vertical-align: middle; }
 .qa-reason-detail { color: var(--qa-text-muted); }
 
 /* A section of the runs: its header stays under the page's while its runs scroll */

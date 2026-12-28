@@ -15,6 +15,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 - **One order, one current run, for every view.** Going from Metrics diff to Visualizations, or from Cards to Tiles,
   keeps the filter, the order and the run people are on.
 - **Every run says why it is where it is**: "PSNR −1.8 dB (−5%)", "misses its target ≥ 30 dB", "failed, like main".
+  Once: a card leaves out what its section and its metrics' tags say, and says nothing of small or no changes.
 - **Hide nothing silently.** Folded sections keep a header with their count and, for small changes, the largest one.
   When nothing needs a look, the page says so, and shows the runs.
 - **Say only what we know.** "Same metrics" is not "identical": the page knows the files of the cards that loaded theirs.

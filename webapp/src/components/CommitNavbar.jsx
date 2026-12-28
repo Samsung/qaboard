@@ -97,14 +97,14 @@ const confirmations = {
 // references: for the reference, all those users selected (see useComparison), we show one at a time
 // side: what we compare, from useComparison().compared: its label, color, milestone...
 // slot: what's before the name (the swap button, the radio of the reference compared), context: what we say about
-// the commit instead of its message, who: its author and date, extra: more actions at the end of the row (on new's: the
+// the commit instead of its message, who: its author and date, shows_id: its id and branch, extra: more actions at the end of the row (on new's: the
 // page's link and refresh),
 // handle: to drag the row by its name,
 // onCopy: adds the same results to the references, to change their batch or filter
 // onMove(by), canMove(by): moves the row, with several references
 // new_label, reference_label: what the page calls the two results swapped
 // badge: after the name (e.g. "base"), match: after the batch (how the new runs found their run in this one)
-const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, same_as_new = false, references, side, slot, context, who, extra, handle, badge, match, onCopy, onMove, canMove, new_label = 'new', reference_label = 'the reference' }) => {
+const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, same_as_new = false, references, side, slot, context, who, shows_id = true, extra, handle, badge, match, onCopy, onMove, canMove, new_label = 'new', reference_label = 'the reference' }) => {
   const refreshCommit = useRefreshCommit();
   const [waiting, setWaiting] = useState(false);
   const is_logged = useUser().is_logged;
@@ -576,7 +576,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
       </Tooltip>}
     </span>
     <span className="qa-row-who">{who}</span>
-    <CommitId commit={commit}/>
+    <CommitId commit={shows_id ? commit : undefined}/>
     <span className="qa-row-batch">
       <SelectBatchesNav
         commit={commit}
