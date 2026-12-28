@@ -12,7 +12,7 @@ async function main() {
   // ?csp=none: a host that doesn't open it to the declared domains
   const declared = params.get("csp") === "none" ? {} : await (await fetch("/csp")).json();
   const sources = list => (list || []).join(" ");
-  const policy = ["default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'",
+  const policy = ["default-src 'none'", `script-src 'unsafe-inline' ${sources(declared.resourceDomains)}`, "style-src 'unsafe-inline'",
     `img-src data: ${sources(declared.resourceDomains)}`, `connect-src ${sources(declared.connectDomains) || "'none'"}`,
     `font-src ${sources(declared.resourceDomains) || "'none'"}`, "media-src data:"].join("; ");
   const html = (await (await fetch("/app.html")).text()).replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`);

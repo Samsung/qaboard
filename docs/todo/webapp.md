@@ -61,9 +61,11 @@ What each section means: [README.md](README.md).
   that the code had uncommitted changes. With **Hide the CI**, a commit shows a local batch's averages without its name. [S, behaviour]
 - On a phone, the comparison's header doesn't name the batch, and cuts the reference's name. [S]
 
-### The app of qa mcp
-- **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't
-  use. It loads in a quarter of a second anyway; pruning it by the classes the bundle names would halve it. [S, MCP]
+### Covers of runs
+- **Behind some proxies, the covers of the Tiles and Rows layouts load whole images**: `layouts/cover.js` asks the image server for
+  `/full/!320,320/0/...`, and a server behind a CDN answered 400 *Invalid size* to every size with a `!` (likely sent on as `%21`:
+  not proven). The cover then falls back to the file itself, up to many MB each. `qa mcp` had it too, and now asks by width (`320,`). Do the
+  same, with the height capped in CSS, or decode the size in the image server's delegate. [S, Viewers]
 
 ### Performance
 - **JUnit reports still move the commit page as they open** (December 2026, layout shift around 0.11; other pages are under
@@ -134,8 +136,11 @@ What each section means: [README.md](README.md).
 - **Flame graphs on a canvas**: d3-flame-graph 5 still renders SVG recursively, so `viewers/flamegraph/profile.js` drops narrow and deep frames. Our own canvas renderer, like `viewers/parallel/`, would lift those limits (3-4 days).
 
 ### The app of qa mcp
-- **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
-  Plotly (4 MB). Audio and video don't open. [L, MCP]
+- **Starting and changing things from the app** (`docs/rfcs/mcp-server.md`, "third version"): a batch or a tuning, milestones, annotations,
+  archiving. They are links to the web app: `qa mcp` only reads, with tokens that can only read. Doing it in the chat needs the
+  `act` scope for chat clients, and a confirmation that a model or a host can't give in the person's place. [L, MCP]
+- **What still only opens in the web app**: point clouds and trajectories in 3D, recordings, HTML reports (they'd run in a frame that hosts
+  don't allow), files over 4 MB. And small versions of the inputs in the Inputs table: the server has them (`input_previews`). [M, MCP]
 
 - **Fields of numbers in the image viewer's other places** (`webapp/src/viewers/fields/`): with several references, only the one compared
   shows (the image viewer's `numeric` isn't in its tiles, `tiles.jsx`). No row and column profiles nor histogram: the analysis panel is off, its

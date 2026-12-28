@@ -478,6 +478,7 @@ def image_access():
   from flask import g
   from backend.database import db_session
   from .. import tokens as tokens_lib
+  from urllib.parse import quote
   from ..files import path_from_url
   data = request.get_json(silent=True) or {}
   images = data.get('images')
@@ -489,7 +490,8 @@ def image_access():
     if denied:
       return denied
     # the file the image server is asked for: readable_file may answer a copy the server keeps
-    if (path := path_from_url("/".join([image['output_dir_url'].rstrip("/"), image['path']]))) is not None:
+    # (the folder's URL is encoded, the file's name isn't)
+    if (path := path_from_url("/".join([image['output_dir_url'].rstrip("/"), quote(image['path'])]))) is not None:
       paths.append(path)
   secret, expires_at = tokens_lib.mint_for_images(g.actor, paths)
   db_session.commit()

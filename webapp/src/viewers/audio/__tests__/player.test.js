@@ -1,6 +1,6 @@
 // Playback and decoding with a fake Web Audio API: jsdom has none. Run with: cd webapp && npm test -- --run src/viewers/audio
 import { createPlayer } from '../player';
-import { cachedTrack, decodeAudio, MAX_CACHED_SAMPLES } from '../tracks';
+import { cachedTrack, decodeAudio, loadTrack, MAX_CACHED_SAMPLES } from '../tracks';
 import { encodeWav } from '../wav';
 
 class FakeBuffer {
@@ -91,6 +91,15 @@ describe('decoding', () => {
     expect(result.channels[0]).not.toBe(decoded.data[0]);
     expect(Array.from(result.channels[0])).toEqual(Array.from(decoded.data[0]));
     expect(result.buffer).toBeUndefined();
+  });
+
+  it('reads a data: URL without a request: pages may play it that may not fetch it', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const wav = new Uint8Array(encodeWav([new Float32Array([0, 0.5, -0.5])], 8000));
+    const track = await loadTrack(`data:audio/wav;base64,${btoa(String.fromCharCode(...wav))}`);
+    expect(track.channels[0]).toHaveLength(3);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('keeps about 100 MB of decoded tracks', async () => {

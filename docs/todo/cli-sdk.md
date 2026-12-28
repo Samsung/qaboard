@@ -263,7 +263,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   declared axis. Another series picked in the web app's axis menu is matched by step (`at_steps` in
   `webapp/src/viewers/series/series.js`): exact until that series is downsampled (~1000 points), then the mean of
   its bucket, e.g. a fractional epoch at an epoch's boundary. Points logged before the axis was declared have no x
-  (a gap). `qa mcp`'s series comparisons (`evidence_outputs.py`) are by step only. [S, behaviour]
+  (a gap). `qa mcp`'s series comparisons (`qaboard/evidence/outputs.py`) are by step only. [S, behaviour]
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
