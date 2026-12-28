@@ -126,13 +126,13 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   (10 s): runs that a scheduler already started only stop if `qa batch` stops them on Ctrl+C; the driver's log is the
   end of its output (64 KB, `batch_requests.log`, sent with each report), not the whole file; the tuning form doesn't list a batch's inputs. The Access page lists a project's agents (`webapp/src/access/Agents.jsx`), not a folder's or the server's. Agents are found by scanning service accounts'
   tokens (fine for tens). Folders' agents are created with the API. Windows wasn't tried. On servers that run batches too, a batch sent to an agent (`run_on`) can't use the CI workflow by name, and "Start from a previous batch" doesn't remember who ran it. `--run-as-command` was tried with a stand-in command only, never with sudo or a scheduler's bridge: the working copy's permissions for other users, `agent.setup` running as the agent, and stopping a batch that runs as someone else (signals) are untested. [M]
-- **Batches run by a CI job** (`backend/agent_dispatch.py`): GitHub Actions and GitLab CI (no Jenkins); a GitLab trigger token is only checked by the first batch, and the
-  docs' .gitlab-ci.yml (its `--clone-url` with the job's token) was never run;
+- **Batches run by a CI job** (`backend/agent_dispatch.py`): GitHub Actions and GitLab CI (no Jenkins); a GitLab trigger token is only checked by the first batch;
+  each job takes the batch that waits for the longest, not the one it was started for: when a job fails before asking, the last batch waits for the next one;
   a folder's workflow is set with the API (the Access page sets a project's); one job per batch, started only when no agent is online, even when the
   one online can't take the project's repository or is busy for hours; we don't follow the job (its run isn't
   linked from the batch: GitHub's dispatch doesn't say which run it started), so a job that fails before asking
   shows as "waiting" until the request expires (`agents.wait_minutes`); the project's GitHub token isn't checked again after it is
-  saved (expired tokens are found at the next batch). Tried against a fake GitHub and a fake GitLab only. [M]
+  saved (expired tokens are found at the next batch). GitLab CI is tried on a real GitLab (`realworld/gitlab`, by hand), GitHub Actions against a fake only. [M]
 
 ### Kubernetes
 - Without a shared filesystem, `qa batch` needs an image per commit (`{commit}` in `image`, with `workdir`) and
