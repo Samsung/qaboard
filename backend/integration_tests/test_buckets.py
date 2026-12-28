@@ -238,7 +238,8 @@ def test_runs_send_big_files_to_the_bucket_and_the_server_keeps_the_index(team, 
   # only the big file that isn't part of the index
   assert answer["direct"] is True and answer["min_size"] == 1024 and list(answer["files"]) == ['plots/big.bin']
   signed = answer["files"]['plots/big.bin']
-  assert 'x-amz-checksum-sha256' in signed["headers"]
+  # with the algorithm's name: Ceph doesn't check a checksum that comes without it
+  assert 'x-amz-checksum-sha256' in signed["headers"] and signed["headers"]["x-amz-sdk-checksum-algorithm"] == 'SHA256'
   # its size and SHA-256 are part of what is signed
   assert 'content-length' in signed["url"] and 'x-amz-checksum-sha256' in signed["url"]
   assert requests.put(signed["url"], data=BIG, headers=signed["headers"]).status_code == 200
@@ -964,6 +965,52 @@ def test_unfinished_uploads_go_with_their_run(team, parts):
   output.delete(soft=False)
   db_session.commit()
   assert unfinished(parts) == ['qaboard/someone-else/file.bin']
+
+
+def test_unfinished_uploads_of_storages_that_dont_list_them_by_folder(team, parts, monkeypatch):
+  """MinIO and its forks list a file's uploads with its whole key as the prefix, or all the bucket's: nothing for a folder"""
+  from backend import buckets
+  assert connect(team['alice']).status_code == 200
+  bucket = buckets.for_project(PROJECT)
+  folder = 'qaboard/a/b/c/'
+  for key in (f'{folder}plots/big.bin', 'qaboard/a/b/other/big.bin'):
+    parts.create_multipart_upload(Bucket=BUCKET, Key=key)
+  real = buckets.client(bucket)
+
+  class MinIO:
+    def __getattr__(self, name):
+      return getattr(real, name)
+
+    def get_paginator(self, name):
+      paginator = real.get_paginator(name)
+      if name != 'list_multipart_uploads':
+        return paginator
+      whole = lambda page, prefix: {**page, "Uploads": [u for u in page.get('Uploads') or [] if prefix in ('', u['Key'])]}  # noqa: E731
+      return SimpleNamespace(paginate=lambda Bucket, Prefix='': [whole(page, Prefix) for page in paginator.paginate(Bucket=Bucket)])
+
+  monkeypatch.setattr(buckets, 'client', lambda bucket: MinIO())
+  # AWS filters by prefix: nothing found is nothing there, the rest of the bucket isn't listed
+  assert buckets.abort_uploads(bucket, folder) == 0
+  compatible = buckets.Bucket(id=None, scope=PROJECT, url=bucket.url, options={**bucket.options, "provider": 's3'})
+  assert buckets.abort_uploads(compatible, folder) == 1
+  assert unfinished(parts) == ['qaboard/a/b/other/big.bin']
+
+
+def test_a_bucket_another_process_just_connected_is_found(team, s3):
+  """Each server process keeps the buckets it read for a moment: one that doesn't know a run's bucket yet reads them again"""
+  import time
+  from backend import buckets
+  stale = {"expires": time.monotonic() + 60, "buckets": ()}
+  assert connect(team['alice']).status_code == 200
+  url = f"s3://{BUCKET}/qaboard/{PROJECT}/-/ab/cd/output/x/"
+  buckets._cache.update(stale)
+  assert buckets.of_url(url, PROJECT) is not None
+  buckets._cache.update(stale)
+  assert buckets.of_url(url, 'group/other') is None
+  s3.put_object(Bucket=BUCKET, Key='datasets/a.png', Body=b'x')
+  assert connect(team['alice'], purposes=['inputs'], prefix='datasets').status_code == 200
+  buckets._cache.update(stale)
+  assert buckets.for_inputs(f's3://{BUCKET}/datasets/a.png', PROJECT) is not None
 
 
 def test_a_completed_file_of_another_size_is_removed(team, parts, client):
