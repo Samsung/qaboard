@@ -64,7 +64,8 @@ containers (Chromium preinstalled); sign in with `context.request.post('http://l
 `localStorage['qaboard.release-notes.last-seen'] = '9999-12-31'` if you use a production build (`npm run preview`).
 
 ## A project's bucket (bring your own bucket)
-`backend/buckets.py` talks to S3: moto plays it (a dev dependency of the backend).
+`backend/buckets.py` talks to S3: moto plays it (a dev dependency of the backend). It checks no signature, size or
+checksum: `realworld/s3/run.sh garage` tries your change on a real server (MinIO, Ceph...: its `README.md`).
 ```bash
 (cd backend && uv run moto_server -H 127.0.0.1 -p 5999 &)                       # a fake S3, in memory
 QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up          # the server may connect to it
