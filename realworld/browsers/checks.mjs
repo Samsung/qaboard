@@ -84,8 +84,7 @@ const has_sound = async page => {
   await blank.setContent('<button>Play</button>');
   await blank.evaluate(() => { document.querySelector('button').onclick = () => { window.sound = new AudioContext(); }; });
   await blank.click('button');
-  await blank.waitForTimeout(1000);
-  const running = await blank.evaluate(() => window.sound.currentTime > 0);
+  const running = await until('it plays', () => blank.evaluate(() => window.sound.currentTime > 0), 5000).catch(() => false);
   await blank.close();
   return running;
 };
@@ -277,10 +276,14 @@ for (const name of names) {
   console.log(`---- ${versions[name]}: ${Math.round((Date.now() - seconds) / 1000)} s`);
 }
 
+// `ok` alone is for what works entirely
+const in_short = ({ ok, note = '' }) => !ok ? 'FAIL'
+  : note.startsWith("can't play") ? "can't play, says so" : note.includes('NOT TRIED') ? 'ok, NOT PLAYED' : note.includes('image server') ? 'needs an image server'
+    : note.includes('right frame but') ? 'ok, frame number: "?"' : 'ok';
 const width = Math.max(...groups.map(({ name }) => name.length));
 console.log(`\n${''.padEnd(width)}  ${names.map(name => versions[name].padEnd(26)).join('')}`);
 for (const [what, by_browser] of Object.entries(results))
-  console.log(`${what.padEnd(width)}  ${names.map(name => (by_browser[name].ok ? (by_browser[name].note?.startsWith("can't play") ? "can't play" : 'ok') : 'FAIL').padEnd(26)).join('')}`);
+  console.log(`${what.padEnd(width)}  ${names.map(name => in_short(by_browser[name]).padEnd(26)).join('')}`);
 if (args.shots) {
   const cell = file => file ? `<td><a href="${file}"><img src="${file}" loading="lazy" width="600"></a></td>` : '<td>none</td>';
   writeFileSync(`${args.shots}/index.html`, `<!doctype html><meta charset="utf-8"><title>Browsers side by side</title><table><tr><th></th>${names.map(name => `<th>${versions[name]}</th>`).join('')}</tr>${

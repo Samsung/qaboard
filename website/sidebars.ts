@@ -129,7 +129,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Help',
       collapsed: false,
-      items: ['user-guide/tips-and-faq'],
+      items: ['user-guide/tips-and-faq', 'user-guide/browsers'],
     },
   ],
 

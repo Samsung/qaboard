@@ -98,7 +98,7 @@ what each one shows:
 | Badge | What it means |
 |---|---|
 | *✓ Frame 42 · both* | Both videos show their frame 42, as decoded from the files. |
-| *Frame 42?* | An estimate from the frame rate, e.g. when you're signed out. |
+| *Frame 42?* | An estimate from the frame rate, e.g. when you're signed out, or your browser didn't say which frame it shows. |
 | *new 42 · reference 21* | Different frames, e.g. because the frame rates differ: the videos are compared at the same time. |
 
 **I** marks a keyframe, stored whole. After **Differences**, **P** and **B** mark the frames predicted from others.
@@ -118,7 +118,8 @@ What to look for:
   algorithm did.
 - **Bit rate**: with the same encoder settings, more bits for the same scene means more detail, or more noise.
 - **Frames**: a different count means that one video dropped or added some.
-- **Color range** and **matrix**: when they're *unspecified*, your browser guesses how to show the colors.
+- **Color range** and **matrix**: when they're *unspecified*, your browser guesses how to show the colors, and
+  [browsers don't guess the same way](/docs/user-guide/browsers#colors).
 
 :::caution
 To compare exact values, write lossless videos: with lossy codecs, two runs can differ only because of the encoder. Browsers
@@ -188,8 +189,8 @@ clicked, else the one under your mouse.
 
 ## "Can't play this video" {/* #cant-play-this-video */}
 Your browser doesn't play the video's codec or container. Browsers play **H.264**, **VP9** and **AV1** videos, in
-*.mp4* or *.webm* files; HEVC (H.265), MPEG-4 part 2 or *.avi* files show this message, with the command to convert
-them and a link to open the file. **What's in the files** still works: the server reads any format FFmpeg reads.
+*.mp4* or *.webm* files; MPEG-4 part 2 or *.avi* files show this message, with the command to convert
+them and a link to open the file. HEVC (H.265) [plays in some](/docs/user-guide/browsers#codecs). **What's in the files** still works: the server reads any format FFmpeg reads.
 
 Animated *.webp* and *.gif* files show in the same viewer, side by side, with a wipe or one at a time, but your browser
 plays them on its own: they aren't synced, and have no **Difference** mode.

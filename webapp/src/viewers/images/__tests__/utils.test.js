@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { iiif_url, getIiifEndpoint, run_image_urls } from '../utils';
+import { iiif_url, getIiifEndpoint, is_image, run_image_urls } from '../utils';
 
 describe('run_image_urls', () => {
   const run = '/s/mnt/qaboard/project/run';
@@ -43,6 +43,13 @@ describe('names that mean something in URLs', () => {
     expect(iiif).not.toMatch(/[#? ]/);
     expect(decodeURIComponent(iiif)).toBe(`/iiif/2/data/50%/${name}`);
   });
+});
+
+it('knows images by their extension', () => {
+  for (const path of ['a.png', 'a.jpg', 'a.bmp', 'a.avif', 'a.tiff'])
+    expect([path, is_image({ path })]).toEqual([path, true]);
+  for (const path of ['a.txt', 'a.mp4', undefined])
+    expect([path, !!is_image({ path })]).toEqual([path, false]);
 });
 
 describe('iiif_url', () => {

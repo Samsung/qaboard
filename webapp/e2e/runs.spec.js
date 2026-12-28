@@ -296,6 +296,7 @@ test('an experiment opens on all its runs, a project on its latest', async ({ pa
   await page.goto(`/${project}/runs`);
   const rows = page.getByRole('table', { name: 'Runs' }).locator('tbody tr.qa-run');
   await expect(rows).toHaveCount(runs.length - old.slice(2).length);
+  await page.waitForLoadState('networkidle');
   await page.goto(`/${project}/runs/detector/lr-sweep`);
   await expect(rows).toHaveCount(11);
   await expect(page.getByRole('combobox', { name: 'Time window' })).toHaveValue('3650');

@@ -1,0 +1,62 @@
+---
+id: browsers
+title: Does it work in my browser?
+sidebar_label: Browsers
+description: "What works in Chrome, Firefox and Safari, viewer by viewer: the video codecs each one plays, sounds, 3D views and phones, from tests of the three browser engines."
+---
+The web app works in the three browser engines: the one of Chrome and Edge, Firefox's, and Safari's. A few files depend on your
+browser, mostly videos: this page says which ones.
+
+## Each viewer {/* #viewers */}
+We open a run per kind of file in the three engines, on Linux, and check what shows. **We didn't test Safari itself**, on a Mac
+or an iPhone, but its engine, WebKit: what depends on the computer (video codecs, 3D) can differ there.
+
+| | Chrome, Edge (Chromium) | Firefox | Safari's engine (WebKit) |
+|---|---|---|---|
+| Images: PNG, JPEG, BMP, WebP, AVIF | ✓ | ✓ | ✓ |
+| [Videos](/docs/user-guide/video-viewer): H.264, VP8, VP9, AV1 | ✓ | ✓ | ✓ [Frame numbers](#frames) |
+| Videos: HEVC (H.265) | [Depends](#codecs) | ✓ [Depends](#codecs) | ✓ |
+| Sounds: WAV, FLAC, MP3, AAC (*.m4a*), Opus | ✓ | ✓ | ✓ |
+| Plots, training curves, CSV files, S-parameters, SPICE | ✓ | ✓ | ✓ |
+| Fields of numbers, 3D volumes | ✓ | ✓ | ✓ |
+| Point clouds, trajectories | ✓ | ✓ | ✓ |
+| [Robotics recordings](/docs/user-guide/other-viewers#recordings) | ✓ | ✓ | ✓ |
+| Events, test reports, benchmarks, flame graphs, LLM conversations, text, HTML | ✓ | ✓ | ✓ |
+
+Tested in December 2026 with Chromium 159, Firefox 159 and WebKit 27.2. Images of other formats, like TIFF or camera raws,
+don't depend on your browser: the [image server](/docs/viewers#images) reads them.
+
+3D views (point clouds, trajectories, recordings) need WebGL. If one stays empty or says it couldn't start, check that your
+browser uses hardware acceleration, in its settings.
+
+## Videos that don't play {/* #codecs */}
+H.264, VP8, VP9 and AV1 videos, in *.mp4* or *.webm* files, play in the three engines. **HEVC depends on your computer**: Firefox and
+Safari's engine played it in our tests, Chromium didn't, and Chrome needs a hardware decoder for it. MPEG-4 part 2 (what older cameras and
+scripts write) didn't play in Chromium nor in Firefox. The viewer then says so, with the command to [convert the video](/docs/viewers#videos).
+
+## Which frame shows {/* #frames */}
+When you pause or step through a video, the [badge](/docs/user-guide/video-viewer#which-frames-you-are-looking-at) says which
+frame you see. In the three engines, the frames shown were the right ones, checked on their pixels. In Safari's engine, the badge isn't
+sure for H.264 and HEVC in *.mp4* and *.mov* files, and says *Frame 42?*.
+
+## Colors that change with the browser {/* #colors */}
+When a video doesn't say how its colors are coded, each browser guesses, and not the same way. This red, `220, 40, 40`,
+in a video written without this information:
+
+| | Chromium | Firefox | Safari's engine |
+|---|---|---|---|
+| H.264, 1280×720 | 236, 58, 40 | 236, 58, 40 | 234, 54, 36 |
+| VP9, 1280×720 | 220, 41, 40 | 236, 58, 40 | 234, 54, 36 |
+| H.264, 640×360 | 220, 41, 40 | 236, 58, 40 | 218, 37, 39 |
+| Any of them, with its colors described | 220, 40, 42 | 220, 40, 42 | 218, 36, 39 |
+
+Both videos of a comparison are shown by the same browser, so they stay comparable, unless only one describes its colors.
+**What's in the files** says *unspecified* when a video doesn't. Whoever writes the videos can
+[describe their colors](/docs/viewers#video-colors).
+
+## Phones {/* #phones */}
+Pages fit a phone's screen, and a tap does what a mouse does: we check it in the three engines, at the size of a phone. iPhones
+don't let web pages show images in full screen, so the button isn't there.
+
+## Something looks wrong? {/* #report */}
+Tell us with **Feedback**, at the bottom right of the pages: it says which browser you use.
