@@ -1,0 +1,62 @@
+# A trial of website/snippets/ci/github-actions-accept.yml on a real pull request: GitHub only runs it from the default branch. To be removed after it
+# Runs the quality gate again when someone comments `/qa accept` on a pull request: the gate reads the comments,
+# and decides whether they count (experimental). GitHub only runs it once it's on the default branch.
+# It has a token that can write, so it never checks out, installs or runs anything from the pull request, and
+# what people wrote only reaches the shell in variables.
+name: QA-Board accept (trial)
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  actions: write        # to run the job again
+  pull-requests: read   # to find the pull request's last commit
+
+jobs:
+  rerun:
+    if: >-
+      github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
+      contains(github.event.comment.body, '/qa accept')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run the gate again
+        shell: bash
+        env:
+          WORKFLOW: gate-trial.yml  # the file of the workflow that runs the gate, in .github/workflows/
+          GATE_JOB: gate         # its job
+          GH_TOKEN: ${{ github.token }}
+          GH_ENTERPRISE_TOKEN: ${{ github.token }}  # for GitHub Enterprise Server
+          REPO: ${{ github.repository }}
+          PULL: ${{ github.event.issue.number }}
+          LOGIN: ${{ github.event.comment.user.login }}
+          COMMENT: ${{ github.event.comment.body }}
+        run: |
+          export GH_HOST="${GITHUB_SERVER_URL#https://}"
+          grep -qE '^/qa accept([[:space:]]|$)' <<< "$COMMENT" || { echo "No line starts with /qa accept"; exit 0; }
+          # The gate checks it too. Here, strangers don't get to start jobs
+          permission=$(gh api "repos/$REPO/collaborators/$LOGIN/permission" --jq .permission)
+          case "$permission" in
+            admin|write) ;;
+            *) echo "::notice::Only people who can write to the repository can accept a regression"; exit 0 ;;
+          esac
+          sha=$(gh api "repos/$REPO/pulls/$PULL" --jq 'if .merged then .merge_commit_sha else .head.sha end')
+
+          # The latest run for each event: some workflows run on push and on pull_request
+          latest='.workflow_runs | group_by(.event)[] | max_by(.run_number) | "\(.id) \(.status)"'
+          for _ in {1..20}; do
+            runs=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?head_sha=$sha&per_page=100" --jq "$latest")
+            [ -n "$runs" ] || { echo "::notice::$WORKFLOW didn't run for $sha"; exit 0; }
+            grep -qv ' completed$' <<< "$runs" || break
+            sleep 30  # it can't run again until it's done
+          done
+
+          while read -r run _; do
+            job=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == env.GATE_JOB and .conclusion == "failure") | .id][0] // empty')
+            if [ -n "$job" ]; then
+              gh api --method POST "repos/$REPO/actions/jobs/$job/rerun" > /dev/null
+              echo "::notice::The gate runs again"
+            else
+              echo "Run $run has no failed job named $GATE_JOB"
+            fi
+          done <<< "$runs"
