@@ -13,6 +13,19 @@ import { useFrameVersion } from './overlays';
 import { formatFps, formatTime } from './utils';
 
 // Users mix them up: we say which is which
+// Whether the values are those the code computed. `infos`: what's in the files read. Decoding is exact, for predicted frames
+// like for keyframes (backend/tests/test_video.py): what isn't is the encoding. Said next to the values, only when it applies.
+export const lossyNote = infos => {
+  const lossy = infos.filter(info => info?.codec && !info.lossless);
+  if (lossy.length === 0) return null;
+  const codecs = [...new Set(lossy.map(info => info.codec))].join(', ');
+  const sure = lossy.some(info => info.lossless === false);
+  return {
+    text: sure ? 'lossy' : 'may be lossy',
+    title: `Not bit-exact with what your code wrote: ${codecs} ${sure ? 'changed the values when it encoded the frames' : 'usually changes the values when it encodes the frames, and the file doesn\'t say if it did'}, keyframes too. Small differences can come from the encoder alone. To compare exact values, write lossless videos.`,
+  };
+};
+
 export const DECODED_VALUES = "The decoded values: the frame's own, as the codec stores them (e.g. Y′, Cb, Cr in 10 bits), decoded by the server";
 export const DISPLAY_VALUES = 'The displayed values: the 8-bit RGB on your screen, after your browser converted the decoded frame';
 
@@ -43,7 +56,7 @@ const ROWS = [
   ['File', info => formatBytes(info.size)],
   ['Container', info => info.container],
   ['Codec', info => info.codec ? `${info.codec}${info.profile ? ` (${info.profile})` : ''}` : null, 'codec_long_name'],
-  ['Compression', info => info.lossless ? 'lossless' : info.codec ? 'lossy, unless encoded losslessly' : null],
+  ['Compression', info => info.lossless ? 'lossless' : info.codec ? (info.lossless === false ? 'lossy' : 'lossy, unless encoded losslessly') : null],
   ['Pixel format', info => info.pix_fmt],
   ['Bit depth', info => info.bit_depth ? `${info.bit_depth}-bit` : null],
   ['Chroma', info => info.chroma_subsampling ?? (info.pix_fmt ? 'none (gray)' : null)],
@@ -68,7 +81,7 @@ const notes = info => {
   if (yuv) list.push(`Your browser shows 8-bit RGB: it converts the decoded Y′CbCr with the ${info.color_matrix ?? 'BT.601 or BT.709 (it guesses: unspecified)'} matrix, ${info.color_range ?? 'limited (it guesses: unspecified)'} range. The decoded values (p) are the file's.`);
   if (info.bit_depth > 8) list.push(`${info.bit_depth}-bit: the displayed values are rounded to 8 bits, the decoded ones aren't.`);
   if (info.chroma_subsampling === '4:2:0' || info.chroma_subsampling === '4:2:2') list.push(`Chroma ${info.chroma_subsampling}: colors are stored at ${info.chroma_subsampling === '4:2:0' ? 'half the width and height' : 'half the width'}, colored edges bleed whatever the algorithm did.`);
-  if (!info.lossless) list.push(`${info.codec} is lossy unless encoded losslessly: the frames differ from what the code wrote. To compare exact values, encode losslessly, e.g. ffmpeg -i in -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p out.webm (plays in Chrome and Firefox).`);
+  if (!info.lossless) list.push(`${info.lossless === false ? `This ${info.codec} file is lossy` : `${info.codec} is lossy unless encoded losslessly`}: the frames differ from what the code wrote. To compare exact values, encode losslessly, e.g. ffmpeg -i in -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p out.webm (plays in Chrome and Firefox).`);
   if (info.variable_frame_rate) list.push('Variable frame rate: frames are numbered from their timestamps in the file.');
   return list;
 };
@@ -134,24 +147,25 @@ const useDecodedValue = (tiles, frame, size, pixel) => {
   return { value, mode: tiles.mode(frame), error: value === null ? tiles.error(frame) : null };
 };
 
-const PixelOf = ({ label, intent, display, decoded, pixel, base, why, showMode = true }) => <span className="qiv-readout-image">
+// The value of a pixel: the decoded one, else the displayed one. The other is in its tooltip
+const PixelOf = ({ label, intent, display, decoded, pixel, base, why, showKind = true, lossy }) => <span className="qiv-readout-image">
   <span className={`qiv-readout-label qiv-${intent}`}>{label}</span>{' '}
-  {display && <span className="qiv-swatch" style={{ background: `rgb(${display[0]},${display[1]},${display[2]})` }} title="The displayed color" />}
-  {decoded && <span title={`${DECODED_VALUES}${decoded.mode ? `. Here: ${decoded.mode}` : ''}`}>
-    <Chip>decoded</Chip>{' '}
-    {decoded.value ? <Values values={decoded.value} base={base} />
-      : decoded.value === undefined ? <span className="qiv-muted">…</span>
-      : <span className="qiv-warning-text" title={decoded.error ?? "Can't read the decoded values"}>unavailable</span>}
-    {decoded.mode && showMode && <span className="qiv-muted"> {decoded.mode}</span>}{' '}
-  </span>}
-  {display && <span title={DISPLAY_VALUES}><Chip>display</Chip> <Values values={display.slice(0, 3)} base={base} />{' '}</span>}
+  {display && <span className="qiv-swatch" style={{ background: `rgb(${display[0]},${display[1]},${display[2]})` }} title={`On your screen: RGB ${display.slice(0, 3).join(' ')}`} />}
+  {decoded ? <span title={`${DECODED_VALUES}${decoded.mode ? `. Here: ${decoded.mode}` : ''}${display ? `. On your screen: RGB ${display.slice(0, 3).join(' ')}` : ''}`}>
+    {showKind && <><Chip>decoded</Chip>{' '}</>}
+    {decoded.value ? <Values values={decoded.value} base={base} /> : <span className="qiv-muted">…</span>}
+    {decoded.mode && showKind && <span className="qiv-muted"> {decoded.mode}</span>}{' '}
+  </span>
+    : display && <span title={DISPLAY_VALUES}>{showKind && <><Chip>display</Chip>{' '}</>}<Values values={display.slice(0, 3)} base={base} />{' '}</span>}
+  {lossy && !why && (decoded || display) && <span className="qiv-muted video-lossy" title={lossy.title}>{lossy.text} </span>}
   {!decoded && why && <span className="qiv-muted" title={DECODED_VALUES}>({why}) </span>}
   {!display && pixel === null && <span className="qiv-muted">outside</span>}
 </span>;
 
 // The pixel under the pointer (point: { u, v } in [0, 1] of the frames), for the videos in the order they show
+// source: 'decoded' or 'display', the values people chose. lossy: lossyNote's.
 // labeled: the videos' labels already say their sizes. hint: the gestures, for touch screens (no tooltips)
-export const Readout = ({ controller, point, videos, sizes, frames, why, order, comparing, names, neutral, diff, base, onToggleBase, tiles, pinned = false, onUnpin, pinHint = 'click a pixel to pin it', labeled = false, hint }) => {
+export const Readout = ({ controller, point, videos, sizes, frames, why, order, comparing, names, neutral, diff, base, onToggleBase, tiles, pinned = false, onUnpin, pinHint = 'click a pixel to pin it', labeled = false, hint, source = 'decoded', lossy }) => {
   'use no memo';
   const pixel = which => {
     const size = sizes[which];
@@ -160,15 +174,22 @@ export const Readout = ({ controller, point, videos, sizes, frames, why, order, 
   };
   const pixels = { new: pixel('new'), reference: comparing ? pixel('reference') : null };
   // read again when the frame changes
-  useFrameVersion(controller);
+  useFrameVersion(controller, !!point);
   const display = {
     new: pixels.new && displayPixel(videos.new, pixels.new.x, pixels.new.y),
     reference: pixels.reference && displayPixel(videos.reference, pixels.reference.x, pixels.reference.y),
   };
-  const decoded = {
-    new: useDecodedValue(tiles, frames.new, sizes.new, pixels.new),
-    reference: useDecodedValue(tiles, comparing ? frames.reference : null, sizes.reference, pixels.reference),
+  const read = {
+    new: useDecodedValue(tiles, source === 'decoded' ? frames.new : null, sizes.new, pixels.new),
+    reference: useDecodedValue(tiles, comparing && source === 'decoded' ? frames.reference : null, sizes.reference, pixels.reference),
   };
+  // both videos' or none: decoded values next to displayed ones would look like a difference
+  const failed = Object.values(read).find(value => value?.value === null);
+  const both = !failed && (!comparing || !pixels.new || !pixels.reference || (!!read.new && !!read.reference));
+  const decoded = both ? read : {};
+  // not the difference of other values meanwhile
+  const waiting = both && Object.values(read).some(value => value && value.value === undefined);
+  const why_displayed = source !== 'decoded' ? null : failed ? 'decoded values unavailable' : why;
   const shown = comparing ? order : ['new'];
   const [first, second] = order;
   const intent = which => neutral ? 'neutral' : which === 'new' ? 'primary' : 'warning';
@@ -206,15 +227,17 @@ export const Readout = ({ controller, point, videos, sizes, frames, why, order, 
       decoded={decoded[which]}
       pixel={pixels[which]}
       base={base}
-      why={i === 0 ? why : null}
+      why={i === 0 ? why_displayed : null}
+      lossy={i === 0 ? lossy : null}
       // said once, when they're the same
-      showMode={i === 0 || decoded[which]?.mode !== decoded[shown[0]]?.mode}
+      showKind={i === 0 || decoded[which]?.mode !== decoded[shown[0]]?.mode}
     />)}
-    {delta && <span className="qiv-readout-image" title={`${names[first]} − ${names[second]}`}>
+    {delta && !waiting && <span className="qiv-readout-image" title={`${names[first]} − ${names[second]}`}>
       <span className="qiv-readout-label">Δ</span>{' '}
       {decoded_delta
-        ? <span title={DECODED_VALUES}><Chip>decoded</Chip> <Values values={decoded_delta} signed /></span>
-        : <span title={DISPLAY_VALUES}><Chip>display</Chip> <Values values={delta.delta} signed /></span>}
+        ? <span title={`${names[first]} − ${names[second]}, the decoded values`}><Values values={decoded_delta} signed /></span>
+        // the displayed colors, when the videos have other sizes: not the values on its left
+        : <span title={`${names[first]} − ${names[second]}. ${DISPLAY_VALUES}`}>{(a || b) && <><Chip>display</Chip>{' '}</>}<Values values={delta.delta} signed /></span>}
       {formatDiffValue(method, delta.value) && <span className="qiv-diff-value" title={`${DIFF_METHODS[method].title}, on the displayed colors`}>
         {' '}{method === 'perceptual' ? 'perceptual ' : ''}{formatDiffValue(method, delta.value)}
       </span>}
@@ -227,14 +250,14 @@ export const Readout = ({ controller, point, videos, sizes, frames, why, order, 
 
 // --- Values written on the pixels ---
 
-export const ValuesPanel = ({ source, available, unavailable, onChange }) => {
+export const ValuesPanel = ({ source, available, unavailable, onChange, lossy }) => {
   const options = [
-    { value: 'decoded', label: 'Decoded values', description: `${DECODED_VALUES}. Exact: the server decodes the very frame your browser shows.`, disabled: !available },
-    { value: 'display', label: 'Displayed values', description: `${DISPLAY_VALUES}.` },
+    { value: 'decoded', label: 'Decoded values', description: `${DECODED_VALUES}. Exactly what's in the file, for every frame: the server decodes the very one your browser shows.`, disabled: !available },
+    { value: 'display', label: 'Displayed values', description: `${DISPLAY_VALUES}: rounded, and with the color matrix it guesses.` },
     { value: 'off', label: 'Off' },
   ];
-  return <div className="qiv-panel qiv-values-panel" role="radiogroup" aria-label="Values written on the pixels">
-    <div className="qiv-panel-title"><span>Values written on the pixels</span></div>
+  return <div className="qiv-panel qiv-values-panel" role="radiogroup" aria-label="Values of the pixels">
+    <div className="qiv-panel-title"><span>Values of the pixels</span></div>
     {options.map(option => <label key={option.value} className={`qiv-option ${option.disabled ? 'qiv-disabled' : ''}`}>
       <input type="radio" name="video-values" value={option.value} checked={source === option.value} disabled={option.disabled} onChange={() => onChange(option.value)} />
       <span>
@@ -243,14 +266,25 @@ export const ValuesPanel = ({ source, available, unavailable, onChange }) => {
         {option.disabled && <span className="qiv-option-description">{unavailable ?? "Not available: the server can't read these videos."}</span>}
       </span>
     </label>)}
-    <div className="qiv-hint">They show once you zoom in enough, on paused videos. The line above the videos shows both for the pixel under the pointer. <kbd>p</kbd> shows or hides them.</div>
+    {lossy && <div className="qiv-hint video-lossy-hint"><strong>{lossy.text === 'lossy' ? 'Lossy' : 'May be lossy'}.</strong> {lossy.title}</div>}
+    <div className="qiv-hint">Pause and zoom in: they're written on the pixels. <kbd>p</kbd> shows or hides them. Hover a pixel to read it above the videos.</div>
   </div>;
 };
 
-export const ValuesBadge = ({ drawn }) => drawn && <div className="qiv-values-badge" title={drawn.source === 'decoded' ? DECODED_VALUES : DISPLAY_VALUES}>
-  {drawn.source === 'decoded' ? <>Values: decoded{drawn.mode ? ` (${drawn.mode})` : ''}</> : <>Values: displayed, 8-bit RGB</>}
-  {drawn.loading && <Spinner size={10} label="Loading the values" />}
-</div>;
+// Which values are written on the pixels. drawn: PixelValues' onDrawn
+export const ValuesBadge = ({ drawn, lossy }) => {
+  if (!drawn) return null;
+  if (drawn.hint === 'pause') return <div className="qiv-values-badge">Pause to read the pixels' values</div>;
+  const decoded = drawn.source === 'decoded';
+  return <div className="qiv-values-badge" title={[decoded ? DECODED_VALUES : DISPLAY_VALUES, drawn.error, lossy?.title].filter(Boolean).join('. ')}>
+    <span>
+      {decoded ? drawn.mode ?? 'Decoded values' : '8-bit RGB, as displayed'}
+      {drawn.error && ": the server can't decode this frame"}
+      {lossy && ` · ${lossy.text}`}
+    </span>
+    {drawn.loading && <Spinner size={10} label="Loading the values" />}
+  </div>;
+};
 
 
 // --- Which frames show ---
@@ -288,18 +322,23 @@ export const frameStatus = (s, comparing, names, numbering = BOTH_FROM_ZERO) => 
   };
 };
 
-export const FrameBadge = memo(({ controller, comparing, names, numbering, frameType }) => {
-  const s = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const status = frameStatus(s, comparing, names, numbering);
-  if (!status) return null;
-  const type = status.kind === 'exact' || status.kind === 'estimated' ? frameType?.(s.presented?.index) : null;
-  return <div className={`video-frame-badge video-frame-${status.kind}`} title={status.title} aria-label="Frames shown">
-    {status.kind === 'exact' && <Icon icon="tick" size={11} />}
-    {status.kind === 'mismatch' && <Icon icon="warning-sign" size={11} />}
+// Only what people shouldn't trust: the videos show different frames, or the frame's number is an estimate. That both show
+// the frame written under them is what people expect: its tooltip has the details (Transport.jsx)
+export const FrameBadge = memo(({ controller, comparing, names, numbering }) => {
+  const status = useFrameStatus(controller, comparing, names, numbering);
+  const mismatch = status?.kind === 'mismatch';
+  if (!mismatch && !(status?.kind === 'estimated' && status.text.endsWith('?'))) return null;
+  return <div className={`video-frame-badge ${mismatch ? 'video-frame-mismatch' : ''}`} title={status.title} aria-label="Frames shown">
+    {mismatch && <Icon icon="warning-sign" size={11} />}
     {status.text}
-    {type && <span className="video-frame-type" title="The frame's type: I (intra, a keyframe), P (predicted), B (bi-directional)">{type}</span>}
   </div>;
 });
+
+// frameStatus, updated when it changes: not each time the videos' does
+export const useFrameStatus = (controller, comparing, names, numbering) => {
+  const key = useSyncExternalStore(controller.subscribe, () => JSON.stringify(frameStatus(controller.getSnapshot(), comparing, names, numbering)));
+  return JSON.parse(key);
+};
 
 
 // --- Keyboard shortcuts ---
@@ -320,6 +359,7 @@ export const SHORTCUTS = [
   ['Drag', 'Pan (or move the wipe when not zoomed)'],
   ['p', 'Show / hide the pixel values when zoomed in'],
   ['[ ]', 'Previous / next region of interest'],
+  ['l', 'For a region where the videos differ: play it in a loop, or show the frame where it differs most'],
   ['n N', 'Next / previous frame where the videos differ most (once found)'],
   ['h', 'Blind test: the videos in a random order, called A and B. h again reveals them, then ends it'],
   ['f', 'Full screen (or double-click the video)'],
