@@ -207,14 +207,14 @@ test('says which frames show, their decoded values, and where the videos differ'
         pixels.push(Object.fromEntries(params));
         const [w, h] = [Number(params.get('w')), Number(params.get('h'))];
         return route.fulfill({
-          body: Buffer.alloc(w * h * 3, 77),
+          body: Buffer.alloc(w * h * 3, Buffer.from([77, 128, 131])),
           contentType: 'application/octet-stream',
           headers: { 'X-Pixels-Dtype': 'uint8', 'X-Pixels-Shape': `${h},${w},3`, 'X-Pixels-Mode': 'Y Cb Cr, 8-bit' },
         });
       },
       '/api/v1/output/video/diff': route => route.fulfill({ json: {
         frames, compared: 100, complete: true, reason: null, width: 320, height: 180, max_value: 255,
-        regions: [{ x: 200, y: 100, w: 80, h: 60, value: 141 / 255, diff: 1, frame: 74, start: 0, end: 99 }],
+        regions: [{ x: 200, y: 100, w: 80, h: 60, value: 141 / 255, diff: 1, frame: 74, start: 70, end: 78 }],
       } }),
     },
   });
@@ -229,13 +229,14 @@ test('says which frames show, their decoded values, and where the videos differ'
   await stage.hover();
   for (let i = 0; i < 11; i++) await page.keyboard.press('ArrowRight');
   await expect(frame).toHaveText('frame 11 / 100');
-  // its type (P) is known once the server compared the videos
-  await expect(page.getByLabel('Frames shown')).toHaveText('Frame 11 · both');
+  await expect(frame).toHaveAttribute('data-frames', 'exact');
+  // nothing to warn about
+  await expect(page.getByLabel('Frames shown')).toHaveCount(0);
 
   // the decoded values of the pixel under the pointer, of that very frame
   const box = await stage.boundingBox();
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
-  await expect(page.locator('.qiv-readout')).toContainText('decoded 77 77 77');
+  await expect(page.locator('.qiv-readout')).toContainText('decoded 77 128 131');
   expect(pixels.some(p => p.frame === '11' && p.video_url.endsWith('/output/video.mp4'))).toBe(true);
 
   // a click pins the pixel, like in the image viewer: its values stay while the mouse moves, and the video doesn't play
@@ -251,6 +252,20 @@ test('says which frames show, their decoded values, and where the videos differ'
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
   await expect(readout).not.toContainText(pinned);
 
+  // zoomed in as far as it goes, the three values are written on each pixel. They used not to fit: only the grid showed
+  await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.5);
+  for (let i = 0; i < 30; i++) await page.mouse.wheel(0, -400);
+  await expect(page.locator('.qiv-values-badge').first()).toContainText('Y Cb Cr, 8-bit');
+  // the grid's lines are translucent, the digits aren't
+  const digits = () => page.locator('.video-pixel-values').evaluateAll(canvases => canvases.map(canvas => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    return data.filter((value, i) => i % 4 === 3 && value > 230).length > 1000;
+  }));
+  await expect.poll(digits).toEqual([true, true]);
+  // on their pixels: the video's box isn't rounded to whole pixels, which the zoom would magnify
+  expect(await page.locator('video').evaluateAll(videos => videos.map(v => [v.offsetWidth, v.offsetHeight]))).toEqual([[320, 180], [320, 180]]);
+  await page.keyboard.press('0');
+
   // what's in the files
   await page.getByRole('button', { name: "What's in the files" }).click();
   await expect(page.locator('.video-info')).toContainText('av1 (Main)');
@@ -263,9 +278,28 @@ test('says which frames show, their decoded values, and where the videos differ'
   await expect(page.locator('.video-difference-strip')).toBeVisible();
   await page.getByRole('button', { name: 'Regions of interest' }).click();
   await page.getByText('Differences, whole video').click();
-  await expect(frame).toHaveText('frame 74 / 100');
-  await expect(page.getByLabel('Frames shown')).toHaveText('Frame 74 · bothP');
+  // it says when: a period, and how long
+  await expect(page.getByText(/#1 · diff 55% · frames 70–78 \(0\.4 s\)/).first()).toBeVisible();
   await expect(page.locator('.video-region-outline').first()).toBeVisible();
+  // it loops on these frames, with a bit of the video around them, from a keyframe
+  await expect(page.getByRole('slider', { name: 'Start of the loop' })).toHaveAttribute('aria-valuenow', '50');
+  await expect(page.getByRole('slider', { name: 'End of the loop' })).toHaveAttribute('aria-valuenow', '86');
+  const seen = await page.getByLabel('New video').evaluate(async video => {
+    const all = [];
+    while (all.length < 400 && all.filter((time, i) => i > 0 && time < all[i - 1] - 0.5).length < 2) {
+      all.push(video.currentTime);
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    return { restarts: all.filter((time, i) => i > 0 && time < all[i - 1] - 0.5).length, from: Math.min(...all), to: Math.max(...all) };
+  });
+  expect(seen.restarts).toBe(2);
+  expect(seen.from).toBeGreaterThan(1.99);
+  expect(seen.to).toBeLessThan(3.6);
+  // or pauses on the frame where it differs most
+  await page.getByRole('radio', { name: 'Worst frame' }).click();
+  await expect(frame).toHaveText('frame 74 / 100');
+  await expect(frame).toHaveAttribute('data-frames', 'exact');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });
 
 test('numbers the frames like the project does, and goes to the one clicked on a plot', async ({ page }) => {
@@ -309,7 +343,7 @@ test('numbers the frames like the project does, and goes to the one clicked on a
   await page.getByLabel('Go to frame').fill('1242');
   await page.keyboard.press('Enter');
   await expect(frame).toHaveText('frame 1242 in 1200–1398');
-  await expect(page.getByLabel('Frames shown')).toHaveText('Frame 1242 · both');
+  await expect(frame).toHaveAttribute('data-frames', 'exact');
   expect((await times(page)).every(time => Math.abs(time - 21.5 / 25) < 0.021)).toBe(true);
 
   // click a point of the plot

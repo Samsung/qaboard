@@ -1,4 +1,5 @@
-import { FIT, fitRect, zoomLimits, transformOf, zoomAt, zoomTo, panBy, videoPointAt } from '../viewTransform';
+import { cellFont } from '../../../image-viewer/pixels';
+import { FIT, MAX_MAGNIFICATION, fitRect, zoomLimits, transformOf, zoomAt, zoomTo, panBy, videoPointAt } from '../viewTransform';
 
 const pane = { width: 800, height: 450 };
 const media = { width: 1920, height: 1080 };
@@ -14,9 +15,14 @@ describe('viewTransform', () => {
     const { min, max, native } = zoomLimits(pane, media);
     expect(native).toBeCloseTo(2.4);
     expect(min).toBe(1);
-    expect(max).toBeCloseTo(32 * 2.4);
+    expect(max).toBeCloseTo(100 * 2.4);
     // smaller than the pane: we can zoom out to its actual size
     expect(zoomLimits(pane, { width: 400, height: 225 }).min).toBe(0.5);
+  });
+
+  test('zooms enough to write the values of the pixels on them', () => {
+    // it stopped at 32 pixels per pixel, where three values (Y Cb Cr, RGB) don't fit: only a grid showed
+    for (const digits of [3, 4, 5, 6]) expect(cellFont(MAX_MAGNIFICATION, 3, digits)).not.toBeNull();
   });
 
   test('zooms on the pointer', () => {
@@ -50,7 +56,7 @@ describe('viewTransform', () => {
 
   test('clamps the zoom', () => {
     expect(zoomAt(FIT, 0.1, { x: 0, y: 0 }, pane, media)).toEqual(FIT);
-    expect(zoomTo(FIT, 1e6, pane, media).zoom).toBeCloseTo(32 * 2.4);
+    expect(zoomTo(FIT, 1e6, pane, media).zoom).toBeCloseTo(100 * 2.4);
   });
 
   test('the view is independent of the pane size', () => {

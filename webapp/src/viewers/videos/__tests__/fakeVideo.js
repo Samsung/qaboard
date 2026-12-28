@@ -72,6 +72,8 @@ export class FakeVideo extends EventTarget {
     while (this.frameTime(this._time) + 1 / this.fps <= Math.min(end, this.duration) + 1e-9) {
       this._time = this.frameTime(this._time) + 1 / this.fps;
       this.present();
+      // a listener seeked elsewhere
+      if (this.seeking) return;
     }
     this._time = Math.min(end, this.duration);
     if (this._time >= this.duration) {

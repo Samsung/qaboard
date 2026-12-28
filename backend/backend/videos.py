@@ -8,6 +8,7 @@ and Cr in 10 bits), and frames are numbered in presentation order, like `ffmpeg 
 """
 import math
 import queue
+import struct
 import threading
 import time
 from collections import OrderedDict
@@ -76,6 +77,53 @@ def channel_names(pix_fmt):
   return ['Y', 'Cb', 'Cr']
 
 
+# AVVideoEncParams: nb_blocks, blocks_offset, block_size, type, qp, delta_qp[4][2], then the blocks, that start with
+# src_x, src_y, w, h, delta_qp
+_ENC_PARAMS = struct.Struct('@IQQii8i')
+
+def _keeps_every_value(frame) -> Optional[bool]:
+  """Whether a decoded frame was quantized at all. None: its decoder doesn't say"""
+  from av.sidedata.sidedata import Type
+  params = frame.side_data.get(Type.VIDEO_ENC_PARAMS)
+  if params is None:
+    return None
+  data = bytes(params)
+  nb_blocks, offset, block_size, _, *quantizers = _ENC_PARAMS.unpack_from(data)
+  if any(quantizers):
+    return False
+  return all(struct.unpack_from('@i', data, offset + i * block_size + 16)[0] == 0 for i in range(nb_blocks))
+
+
+def is_lossless(path, codec_name, profile, duration) -> Optional[bool]:
+  """
+  Whether the file has the values its encoder was given. Some codecs always do. H.264 and VP9 can, and their decoders
+  tell how much they quantized: we look at frames at the start, middle and end, since lossy encoders may not need to quantize
+  e.g. a black intro. None: we can't tell (HEVC, AV1...).
+  """
+  if codec_name in LOSSLESS_CODECS:
+    return True
+  if codec_name not in ('h264', 'vp9'):
+    return None
+  # the only one of H.264's profiles that skips its transform, which isn't exact even when nothing is quantized
+  if codec_name == 'h264' and profile != 'High 4:4:4 Predictive':
+    return False
+  try:
+    with open_media(path) as container:
+      stream = container.streams.video[0]
+      stream.codec_context.options = {'export_side_data': 'venc_params'}
+      for position in (0, 0.5, 0.95):
+        container.seek(int(position * (duration or 0) * 1_000_000), backward=True)
+        for i, frame in enumerate(container.decode(stream)):
+          exact = _keeps_every_value(frame)
+          if not exact:
+            return exact
+          if i == 1:
+            break
+    return True
+  except Exception: # it's only a detail of the file: the rest is still worth saying
+    return None
+
+
 def probe(path):
   """What's in a video file, and the timestamp, size and kind of each of its frames (in presentation order)"""
   require_av()
@@ -100,10 +148,11 @@ def probe(path):
     bits = max((c.bits for c in codec.format.components), default=8) if codec.format else 8
     variable = bool(len(deltas) > 2 and (deltas.max() - deltas.min()) > 0.25 * float(np.median(deltas)))
     audio = [{'codec': s.codec_context.name, 'channels': s.codec_context.channels, 'sample_rate': s.codec_context.sample_rate} for s in container.streams.audio]
+    codec_name = getattr(codec.codec, 'canonical_name', None) or codec.name
     return {
       'container': container.format.name,
       # the format's name (av1), not its decoder's (libdav1d)
-      'codec': getattr(codec.codec, 'canonical_name', None) or codec.name,
+      'codec': codec_name,
       'decoder': codec.name,
       'codec_long_name': codec.codec.long_name,
       'profile': codec.profile,
@@ -125,7 +174,8 @@ def probe(path):
       'frame_count': len(packets),
       'bit_rate': (8 * size / duration) if duration else container.bit_rate,
       'keyframes': keyframes,
-      'lossless': True if (getattr(codec.codec, 'canonical_name', None) or codec.name) in LOSSLESS_CODECS else None,
+      # None: we can't tell
+      'lossless': is_lossless(path, codec_name, codec.profile, duration),
       'audio': audio,
       # per frame: when it shows (its timestamp, in seconds), and its size in the file (bytes)
       'times': times,
