@@ -2,7 +2,7 @@
 // references' (plotly/), or a table whose rows are matched with the reference's (csv/CsvTable.jsx, AG Grid). The text
 // is always a click away. csv/ reads, plans and compares; this loads the files, and keeps what people chose.
 //
-// The options in qaboard.yaml: x, columns, key (it comes as row_key: React keeps `key`), tolerance, and layout, Plotly's.
+// The options in qaboard.yaml: x, columns, key (it comes as row_key: React keeps `key`), tolerance, layout, Plotly's, and frame_axis (plotly/frames.js).
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import { Button, Classes, HTMLSelect, InputGroup, SegmentedControl, Tag } from "@blueprintjs/core";
@@ -19,6 +19,7 @@ import { humanFileSize } from "./bit_accuracy/utils";
 import { run_file_url } from "../utils/paths";
 import { Callout } from "../components/headings";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
+import { plot_frames } from "./moment";
 import { px, useRoom } from "./room";
 import { EMPTY, read_table } from "./csv/parse";
 import { MAX_POINTS, ROWS, axis_choices, axis_column, curve_columns, curves_figure, opens_on, plan_plots } from "./csv/curves";
@@ -87,7 +88,7 @@ const Select = ({ label, ...props }) => <label className={styles.select}>{label}
 const SHOWN_AT_FIRST = 12;
 
 // plan: which columns share a plot, by default those with close values. log: whether plots can have a log axis. x_axis: Plotly's settings of the axis. The signals' viewer gives them (signals-viewer.jsx)
-export const Curves = ({ sides, missing, x, x_axis, columns, plan, log = true, shown_at_first = SHOWN_AT_FIRST, width, room, fit, layout, side_by_side, project, name, path, config, is_dark }) => {
+export const Curves = ({ sides, missing, x, x_axis, columns, plan, log = true, shown_at_first = SHOWN_AT_FIRST, width, room, fit, layout, side_by_side, project, name, path, config, is_dark, frames }) => {
   const together = usePrefsStore(state => state.plotsZoomTogether !== false);
   const [show_all, setShowAll] = useState(false);
   const { table } = sides[0];
@@ -109,7 +110,7 @@ export const Curves = ({ sides, missing, x, x_axis, columns, plan, log = true, s
     <PlotComparison
       sides={figures} missing={missing} width={width} room={room} fit={fit} layout={layout} side_by_side={side_by_side}
       project={project} plot={name ?? path} name={name} path={path} config={config}
-      group={together ? `csv:${path}:${axis >= 0 ? table.columns[axis].name : ''}` : `csv-card:${sides[0].url}`} together={together} is_dark={is_dark}
+      group={together ? `csv:${path}:${axis >= 0 ? table.columns[axis].name : ''}` : `csv-card:${sides[0].url}`} together={together} is_dark={is_dark} frames={frames}
     />
     {names.length > nb_shown && <Button size="small" variant="minimal" icon="chevron-down" onClick={() => setShowAll(true)}>
       Show the {plural(names.length - nb_shown, 'other column')}
@@ -196,7 +197,7 @@ const VIEW_NAMES = { curves: 'Curves', table: 'Table', text: 'Text' };
 // - others: the references shown together with the one compared, on the curves. The table compares with one.
 // - fallback_to_text: the file was picked by its extension, without `type: csv`
 const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
-  const { output_new, output_ref, others = no_others, path, path_ref = path, style, labels: labels_, x: x_config, columns: columns_config, row_key, tolerance, layout, side_by_side, name, project, config, manifests } = props;
+  const { output_new, output_ref, others = no_others, path, path_ref = path, style, labels: labels_, x: x_config, columns: columns_config, row_key, tolerance, layout, side_by_side, name, project, config, manifests, moment, frame_axis } = props;
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const [room_ref, room] = useRoom();
@@ -278,6 +279,7 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
       : view === 'curves' ? <Curves
           sides={sides} missing={missing} x={x} columns={columns} width={width} room={style?.width ? undefined : room} fit={fit} layout={layout} side_by_side={side_by_side}
           project={project} name={name} path={path} config={config} is_dark={is_dark}
+          frames={plot_frames({ output: output_new, manifest: manifests?.new, moment, axis: frame_axis, onControlsChange })}
         />
       : <ComparedTable table={table} ref_table={ref_table} reference={labels.reference} columns={columns} row_key={row_key} tolerance={tolerance} height={420} path={path}/>}
     {view !== 'text' && (table.before > 0 || table.uneven > 0) && <p className={`${styles.note} ${Classes.TEXT_MUTED}`}>

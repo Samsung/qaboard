@@ -2,15 +2,17 @@
 // batch opens on it, instead of the same visualizations for every run.
 //
 // The hint is a `view` mapping, given where regions of interest (`roi`) always were: in the input's metadata, or in
-// a mapping of the run's configurations.
+// a mapping of the run's configurations. The run's code can also find it out: run() returns it in its `params`.
 //   view:
 //     show: [Histogram]        # the visualizations shown by default, by their name in qaboard.yaml
 //     images:                  # options of the viewers, per kind of file: they also apply to files opened from
 //       analysis: profiles     # the output files, which have no visualization
 //       roi: [{x, y, w, h, label}]
+//     videos:
+//       first_frame: 1200      # how their frames are numbered (videos/numbering.js)
 // A top-level `roi` is the same as `view.images.roi`.
-// When several hints apply: the input's metadata first, then the configurations in order. The last wins, key by
-// key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
+// When several hints apply: the input's metadata first, then the configurations in order, then what run() returned. The
+// last wins, key by key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
 import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_trajectory, is_events, is_groundtruth_name, is_surely_volume, is_volume } from "./fileTypes";
 import { is_series } from "./series/series";
@@ -32,6 +34,10 @@ export const run_view = output => {
   if (cached) return cached;
 
   const sources = [output.test_input_metadata, ...(Array.isArray(output.configurations) ? output.configurations : [])].filter(is_object);
+  // code that returns all its parameters gives back the view of its configuration: its regions would show twice
+  const returned = output.data?.params?.view;
+  if (is_view_hint(returned) && !sources.some(({ view }) => JSON.stringify(view) === JSON.stringify(returned)))
+    sources.push({ view: returned });
   const view = { images: { roi: [] } };
   const add_regions = regions => {
     if (Array.isArray(regions)) view.images.roi.push(...regions.filter(is_object));
@@ -66,10 +72,11 @@ export const run_shown = (output, visualizations) => {
   return names.length > 0 ? new Set(names) : null;
 };
 
-// Whether the run asks for more than regions: what the "Each test's own view" switch of the view options turns off
+// Whether the run asks for more than regions: what the "Each test's own view" switch of the view options turns off.
+// Not the numbers of its videos' frames: they say what the frames are, not how to show them, and always apply.
 export const has_run_view = output => {
-  const { show, images, ...others } = run_view(output);
-  return !!show || Object.keys(images).length > 1 || Object.keys(others).length > 0;
+  const { show, images, videos: { first_frame: _first, frame_step: _step, ...videos } = {}, ...others } = run_view(output);
+  return !!show || Object.keys(images).length > 1 || Object.keys(videos).length > 0 || Object.keys(others).length > 0;
 };
 
 // Is a visualization shown on a run's card? What users chose in the view options wins, then what the run asks for,

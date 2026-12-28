@@ -125,7 +125,8 @@ matters, give it `default_hidden: true` too: it stays out of the cards.
 ## Show each test what matters for it {/* #per-test-views */}
 A batch often mixes tests that each have their own thing to look at: a histogram for one, a debug image for another,
 the profile across an edge for a third. A run can say what its card opens on, with a `view` mapping. It goes in the
-batch's configurations, or in the [input's metadata](/docs/metadata-integration-external-databases):
+batch's configurations, in the [input's metadata](/docs/metadata-integration-external-databases), or in the `params` your
+`run()` returns, for what only your code knows:
 
 ```yaml title="qa/batches.yaml"
 histograms:
@@ -178,6 +179,7 @@ defaults, like before.
 | `images.diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference) until people change them: `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). Given whole: the last `diff` replaces the others. |
 | `images.analysis` | Opens the analysis panel under the run's images, on `histogram`, `profiles` (rows and columns) or `stats`. |
 | `images.roi` | [Regions of interest](#regions-of-interest). A `roi` key next to `view` does the same. |
+| `videos.first_frame`, `videos.frame_step` | How the frames of the run's videos are [numbered](/docs/viewers#frame-numbers), e.g. from 1200 for a clip cut from a recording. |
 
 - **Image options are for all the run's images**, not for one visualization: they also apply to an image opened from
   the **Output files**.
@@ -185,10 +187,11 @@ defaults, like before.
   [data folder](/docs/backend-admin/storage#data-folders), like in the viewer's
   [**vs** menu](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run). When a run doesn't have the file
   asked for, its viewer says so and compares with the reference. Values the viewer doesn't know are ignored.
-- **When several apply**, the input's metadata comes first, then the configurations in order: the last one wins, key
-  by key, and lists of regions add up.
+- **When several apply**, the input's metadata comes first, then the configurations in order, then what `run()` returned: the
+  last one wins, key by key, and lists of regions add up.
 - **People keep the last word.** What they turn on or off in the **View options** applies to all runs, and
-  **Each test's own view**, there, turns off what runs ask for: every run then shows the project's defaults.
+  **Each test's own view**, there, turns off what runs ask for: every run then shows the project's defaults. The numbers of the
+  videos' frames stay: they are facts, not a way to show them.
 - **In a configuration, `view` is part of the run's configuration**, like any mapping: your code gets it as
   `context.params['view']`, and a batch with another `view` makes new runs. The web app doesn't show it in the
   runs' configuration tags, and ignores it when it matches runs with the reference's. A `view` that isn't a mapping,
