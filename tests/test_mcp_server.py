@@ -519,8 +519,8 @@ class TestOutputs(FakeServer):
     self.assertEqual(post[2]['output_dir_url_ref'], fake.REF_OUTPUTS[12]['output_dir_url'])
     crops = [r[1] for r in fake.Handler.requests_seen if r[1].startswith('/iiif/') and not r[1].endswith('info.json')]
     # never more pixels than there are: image servers refuse to upscale
-    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/0,0,96,96/!96,96/0/default.png', crops)
-    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/full/!640,640/0/default.png', crops)
+    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/0,0,96,96/96,/0/default.png', crops)
+    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/full/640,/0/default.png', crops)
     self.assertIn('640x480 pixels', answer.text)
 
   def test_a_region(self):
@@ -1178,6 +1178,8 @@ class TestMcp(FakeServer):
   def test_the_app_knows_what_this_qa_can_do(self):
     result = self.run_client(lambda c: c.call_tool('failures', {'project': fake.PROJECT, 'commit': fake.NEW}))
     self.assertIn('browse', result.structured_content['can'])
+    # and where QA-Board is, for the library of its plots: what its Content-Security-Policy lets in
+    self.assertEqual(result.structured_content['origin'], self.url)
 
   def test_open_qaboard(self):
     for arguments, view, said in (({}, 'home', 'their projects and recent work'), ({'project': fake.PROJECT}, 'project', "group/repo's commits"),

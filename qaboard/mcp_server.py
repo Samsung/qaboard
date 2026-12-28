@@ -59,10 +59,11 @@ QA-Board tracks the outputs and metrics of each commit's runs (one input, some c
 """
 
 
-def answer_result(answer, with_images: bool = True, for_app: bool = True):
+def answer_result(answer, with_images: bool = True, for_app: bool = True, origin: Optional[str] = None):
   """
   An Answer (qaboard/evidence.py) as an MCP tool result: text for the model, data for the app, then the images. Without an
   app (`for_app`), no data: some hosts, like Claude Code, give models the data of tools without a view *instead of* the text.
+  `origin`: where the app finds QA-Board, for what it loads when it needs it (its plots' library).
   """
   from mcp_types import CallToolResult, TextContent, ImageContent
   content: List[Any] = [TextContent(type='text', text=answer.text)]
@@ -73,7 +74,7 @@ def answer_result(answer, with_images: bool = True, for_app: bool = True):
   if not for_app or not answer.data:
     return CallToolResult(content=content)
   from .evidence_browse import CAN
-  return CallToolResult(content=content, structured_content={**answer.data, 'can': list(CAN)})
+  return CallToolResult(content=content, structured_content={**answer.data, 'can': list(CAN), **({'origin': origin} if origin else {})})
 
 
 def error_result(message: str):
@@ -181,7 +182,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 
   def answered(answer):
-    return answer_result(answer, for_app=app is not None)
+    return answer_result(answer, for_app=app is not None, origin=origin)
 
   def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Errors the model can act on are tool results, not exceptions"""

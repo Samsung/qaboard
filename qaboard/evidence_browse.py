@@ -279,7 +279,8 @@ def thumbnails(api: Api, run_ids: Sequence[RunRef], path: str, size: int = 240) 
   def one(run_id: RunRef) -> Dict[str, Any]:
     try:
       image = Image(api, run_with_files(api, run_id), path)
-      content = api.fetch(f"{image.base}/full/!{size},{size}/0/default.jpg", max_bytes=THUMBNAIL_BYTES, truncate=False)
+      # by its width, not "!w,h": see Image.png
+      content = api.fetch(f"{image.base}/full/{size},/0/default.jpg", max_bytes=THUMBNAIL_BYTES, truncate=False)
     except (EvidenceError, ResultsError) as e:
       return {'run_id': run_id, 'error': one_line(str(e), 200)}
     kind = 'image/png' if content.startswith(b'\x89PNG') else 'image/jpeg' if content.startswith(b'\xff\xd8') else None

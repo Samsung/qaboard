@@ -265,11 +265,11 @@ def runs_answer(query):
   return found[offset:offset + limit]
 
 
-def history_answer():
+def history_answer(label='nightly'):
   commits = []
   for i, (sha, psnr) in enumerate(((NEW, 30.0), (REF, 31.5), (OLDER, 31.4))):
     commits.append({'id': sha, 'branch': 'main', 'message': f"commit {i}", 'committer_name': 'someone', 'authored_datetime': f"2026-11-{12 - i:02d}T10:00:00",
-                    'batches': {'nightly': {'label': 'nightly', 'valid_outputs': 6, 'failed_outputs': int(i == 0), 'missed_outputs': LISTED_MISSES['nightly'] * int(i == 0), 'pending_outputs': 0, 'running_outputs': 0,
+                    'batches': {label: {'label': label, 'valid_outputs': 6, 'failed_outputs': int(i == 0), 'missed_outputs': LISTED_MISSES['nightly'] * int(i == 0), 'pending_outputs': 0, 'running_outputs': 0,
                                             'aggregated_metrics': {'psnr_median': psnr, 'psnr_average': psnr}}}})
   return commits
 
@@ -353,6 +353,7 @@ class Handler(BaseHTTPRequestHandler):
   signed_in = True
   # whether the web app serves the app of `qa mcp` (servers older than it don't)
   has_app = True
+  plotly = None  # the file of Plotly the app asks for, when the web app is built (tests/mcp_app/harness.py)
   # whether the server gives tokens for images (POST output/image/access: servers older than it don't)
   has_image_access = True
   # api.hide_integer_ids (backend/integer_ids.py): ids are public ids, and older qa are refused
@@ -429,6 +430,8 @@ class Handler(BaseHTTPRequestHandler):
     if path == '/mcp-app.html':
       # the web app's build has the app; without it, the web app answers its page for any path
       return self.answer(200, (APP if Handler.has_app else '<html><div id="root"></div></html>').encode(), 'text/html')
+    if path == '/mcp-app-plotly.js' and Handler.plotly:
+      return self.answer(200, Handler.plotly.read_bytes(), 'text/javascript')
     if path == '/api/v1/config':
       return self.answer(200, {'image_servers': {'default': '/iiif/2/'}, 'storage': {'shared_folders': True, 'shared_paths': Handler.shared_paths}, 'exports': {'destinations': ['folder']}})
     if path == '/api/v1/project':
@@ -466,8 +469,8 @@ class Handler(BaseHTTPRequestHandler):
                                                'owner': {'user_name': 'bob', 'full_name': 'Bob'}}],
                                'favorite_groups': []})
     if path.startswith('/api/v1/commits'):
-      if query.get('batch') == 'nightly':
-        return self.answer(200, history_answer())
+      if query.get('batch') in ('nightly', 'default'):
+        return self.answer(200, history_answer(query['batch']))
       return self.answer(200, [commit_answer(NEW, NEW_OUTPUTS)])
     if path == f"/api/v1/commit/{NEW}/compare":
       # like the server: the reference's runs have the same label, unless asked otherwise. main only has CI runs

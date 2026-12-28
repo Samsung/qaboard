@@ -671,7 +671,8 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
                     *([f"- … and {len(missing) - 10} more."] if len(missing) > 10 else [])]
   if not failed:
     text = f"No failed runs in {selection.project} {selection.commit[:8]} (label `{selection.label}`): {len(runs)} runs, {len(unfinished)} unfinished. {commit_page}"
-    return Answer('\n'.join([text, *missed_lines]), {'view': 'failures', 'groups': [], 'runs': len(runs), 'missed': len(missing), 'misses': misses,
+    return Answer('\n'.join([text, *missed_lines]), {'view': 'failures', 'project': selection.project, 'commit': selection.commit, 'label': selection.label,
+                                                     'groups': [], 'runs': len(runs), 'failed': 0, 'missed': len(missing), 'misses': misses,
                                                      'links': {'commit': commit_page}})
 
   # whether each test failed in the reference too: the comparison pairs runs like the web app
@@ -784,8 +785,10 @@ class Image:
     # never ask for more pixels than there are: image servers refuse to upscale by default
     full = region[2:] if region else self.size()
     side = min(max_size, max(full)) if full else max_size
+    # by its width. Not "!w,h" (fit in a box): Cantaloupe refuses it when a proxy in front, such as Cloudflare, writes "!" as "%21"
+    width = max(1, round(full[0] * side / max(full))) if full else side
     try:
-      return self.api.fetch(f"{self.base}/{region_text}/!{side},{side}/0/default.png"), 'image/png'
+      return self.api.fetch(f"{self.base}/{region_text}/{width},/0/default.png"), 'image/png'
     except ResultsError as e:
       ext = extension(self.path)
       if region is None and ext in DIRECT_IMAGES:
@@ -1096,14 +1099,17 @@ def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Option
       raise EvidenceError(f"{path} of run {run_ref(run)} is a binary file: open it from {api.file_url(run['output_dir_url'], path)}")
     return text
 
-  new = content_of(run)
   reference, notes = None, []
-  # logs are read alone, like look_at_output does: their end says what happened
-  if reference_run_id is not None and not is_log(path):
-    try:
-      reference = content_of(run_with_files(api, reference_run_id))
-    except EvidenceError as e:
-      notes.append(f"Without the reference's: {e}")
+  # both at once: people wait for them, and walk through many files.
+  # Logs are read alone, like look_at_output does: their end says what happened
+  with ThreadPoolExecutor(1) as pool:
+    reading = pool.submit(lambda: content_of(run_with_files(api, reference_run_id))) if reference_run_id is not None and not is_log(path) else None
+    new = content_of(run)
+    if reading:
+      try:
+        reference = reading.result()
+      except EvidenceError as e:
+        notes.append(f"Without the reference's: {e}")
   links = {'file': api.file_url(run['output_dir_url'], path)}
   if run.get('project') and run.get('commit_id'):
     links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id)
@@ -1342,7 +1348,7 @@ def find_results(api: Api, project: Optional[str] = None, branch: Optional[str] 
     batches = batches_of(c)
     rows.append({'commit': c['id'], 'branch': c.get('branch'), 'date': c.get('authored_datetime'), 'committer': c.get('committer_name'),
                  'message': one_line(c.get('message'), 80), 'batches': batches, 'url': api.page(project, 'commit', c['id'])})
-    batches_text = ', '.join(f"`{b['label']}` {b['runs']} runs" + (f" ({b['failed']} failed)" if b['failed'] else '') + (f" ({count_text(b['missed'])})" if b['missed'] else '') + (f" ({b['unfinished']} unfinished)" if b['unfinished'] else '') for b in batches)
+    batches_text = ', '.join(f"`{b['label']}` {b['runs']} run{'' if b['runs'] == 1 else 's'}" + (f" ({b['failed']} failed)" if b['failed'] else '') + (f" ({count_text(b['missed'])})" if b['missed'] else '') + (f" ({b['unfinished']} unfinished)" if b['unfinished'] else '') for b in batches)
     lines.append(f"- {c['id'][:8]} {(c.get('authored_datetime') or '')[:10]} {code(c.get('branch') or '')} {c.get('committer_name') or ''}: {code(one_line(c.get('message'), 70))} — {batches_text}")
   lines.append("Labels are `qa --label` (`default` is the CI's). Next: `compare`, `metric_history`, `failures`.")
   return Answer('\n'.join(lines), {'view': 'commits', 'version': 1, 'project': project, 'branch': branch, 'search': search,
