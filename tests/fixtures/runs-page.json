@@ -1,0 +1,222 @@
+{
+  "_comment": "The Runs page's address: what the web app reads and writes in it (webapp/src/runs/state.js, webapp/src/__tests__/sameAnswers.test.js) and what `qaboard.runs(url)` reads (qaboard/results.py _runs_page, tests/test_same_answers.py). `reads` has the names of runs()'s arguments. A new key goes in `keys`: `read_by_both` when it changes which runs the page lists, with a case, else `only_the_page`.",
+  "keys": {
+    "read_by_both": [
+      "scope",
+      "days",
+      "from",
+      "to",
+      "status",
+      "ci",
+      "q",
+      "user",
+      "selected",
+      "nb_selected",
+      "run"
+    ],
+    "only_the_page": [
+      "hidden",
+      "nb_hidden",
+      "group_by",
+      "lines",
+      "metrics",
+      "sort",
+      "vs",
+      "smoothing",
+      "log",
+      "x"
+    ]
+  },
+  "cases": [
+    {
+      "search": "",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": 30,
+        "until": null,
+        "status": null,
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "",
+      "experiment": "backbone/lr-sweep",
+      "reads": {
+        "scope": "all",
+        "since": 3650,
+        "until": null,
+        "status": null,
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?ci=1",
+      "experiment": "backbone/lr-sweep",
+      "reads": {
+        "scope": "all",
+        "since": 90,
+        "until": null,
+        "status": null,
+        "include_ci": true,
+        "filter": null,
+        "user": null,
+        "selected": [],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?scope=mine&days=7&status=running,failed&q=lr%3D0.01&user=alice",
+      "experiment": null,
+      "reads": {
+        "scope": "mine",
+        "since": 7,
+        "until": null,
+        "status": [
+          "running",
+          "failed"
+        ],
+        "include_ci": false,
+        "filter": "lr=0.01",
+        "user": "alice",
+        "selected": [],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?status=missed,unknown&scope=else&days=-1",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": 30,
+        "until": null,
+        "status": [
+          "missed"
+        ],
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?days=99999",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": 3650,
+        "until": null,
+        "status": null,
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?from=2026-12-01&to=2026-12-05",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": "2026-12-01",
+        "until": "2026-12-05",
+        "status": null,
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?from=yesterday&to=2026-13-45",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": 30,
+        "until": null,
+        "status": null,
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?selected=11,12",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": 30,
+        "until": null,
+        "status": null,
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [
+          "11",
+          "12"
+        ],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?selected=11,12&run=12",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": 30,
+        "until": null,
+        "status": null,
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [
+          "12"
+        ],
+        "nb_selected": 0
+      }
+    },
+    {
+      "search": "?nb_selected=512&q=lr",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": 30,
+        "until": null,
+        "status": null,
+        "include_ci": false,
+        "filter": "lr",
+        "user": null,
+        "selected": [],
+        "nb_selected": 512
+      }
+    },
+    {
+      "search": "?hidden=11&group_by=lr&lines=mean&metrics=loss&sort=-loss&vs=12&smoothing=0.5&log=1&x=time",
+      "experiment": null,
+      "reads": {
+        "scope": "all",
+        "since": 30,
+        "until": null,
+        "status": null,
+        "include_ci": false,
+        "filter": null,
+        "user": null,
+        "selected": [],
+        "nb_selected": 0
+      }
+    }
+  ]
+}

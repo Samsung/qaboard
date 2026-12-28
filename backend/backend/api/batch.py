@@ -5,7 +5,8 @@ from pathlib import Path
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import CiCommit, Batch
 from .. import deleted_batches
 from ..storage import check_storage_path, UnsafePathError, shared_folders

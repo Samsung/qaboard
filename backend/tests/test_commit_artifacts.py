@@ -388,7 +388,7 @@ def test_batch_tokens(monkeypatch):
   from backend import tokens
   minted = []
   monkeypatch.setattr(tokens, "mint", lambda user, **kwargs: (minted.append((user, kwargs)), (None, "qab_bat_secret"))[1])
-  monkeypatch.setitem(sys.modules["backend"].__dict__, "db_session", MagicMock())
+  monkeypatch.setitem(sys.modules["backend.database"].__dict__, "db_session", MagicMock())
   alice = SimpleNamespace(id=1, user_name="alice")
   # projects with a shared storage: nothing changes
   assert tokens.mint_for_batch(SimpleNamespace(user=alice), a_commit(uploaded=False), "c0ffee00-1", "local", batch_label="tuning") is None
@@ -412,7 +412,7 @@ def test_batch_tokens(monkeypatch):
 def test_batch_tokens_with_a_shared_storage_when_the_server_requires_tokens(monkeypatch):
   from backend import tokens, settings
   monkeypatch.setattr(tokens, "mint", lambda user, **kwargs: (None, "qab_bat_secret"))
-  monkeypatch.setitem(sys.modules["backend"].__dict__, "db_session", MagicMock())
+  monkeypatch.setitem(sys.modules["backend.database"].__dict__, "db_session", MagicMock())
   alice = SimpleNamespace(id=1, user_name="alice")
   for mode, expected in (("off", None), ("warn", None), ("token", "qab_bat_secret")):
     monkeypatch.setattr(settings, "setting", lambda key, mode=mode: mode if key == "ingest.auth" else None)

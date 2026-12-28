@@ -9,7 +9,8 @@ from flask import request, jsonify, g, Response, stream_with_context
 from sqlalchemy import func, or_, cast, Text
 from sqlalchemy.exc import OperationalError
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import Job, JobError, JobSchedule, Project
 from ..audit import audit
 from ..jobs import queue, kinds

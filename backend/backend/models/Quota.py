@@ -9,7 +9,7 @@ from backend import clock
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import BigInteger, Integer, String, Text, DateTime, ForeignKey, UniqueConstraint, Index
 
-from backend.models import Base
+from backend.database import Base
 from backend.public_ids import public_id_column
 
 

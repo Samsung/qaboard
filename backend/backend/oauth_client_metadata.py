@@ -196,7 +196,7 @@ def save(client):
   allowed it first), a document that changed is audited. Returns the row: another request may have added it first.
   """
   from sqlalchemy.exc import IntegrityError
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit
   if client.id is None:
     try:

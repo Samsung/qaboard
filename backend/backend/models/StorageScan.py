@@ -12,7 +12,7 @@ from sqlalchemy import Integer, BigInteger, String, Text, DateTime, Boolean, For
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 
 
 class StorageScan(Base):

@@ -8,7 +8,7 @@ import datetime
 from sqlalchemy import Integer, Text, LargeBinary, DateTime, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 
 
 class InputEmbedding(Base):

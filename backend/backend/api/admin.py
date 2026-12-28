@@ -11,7 +11,8 @@ from flask import request, jsonify, g
 from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import User, Token, AuditEvent
 from ..admins import is_admin, is_env_admin, env_admin_candidates
 from ..audit import audit, diff, serialize as serialize_event, with_public_refs
@@ -152,7 +153,7 @@ def checklist() -> list:
          f"QABOARD_TUNING_RUNNER={runner}: anyone who can send a project's artifacts or start its batches runs code as the backend's account, with what it can read. Use kubernetes or lsf for a shared server.",
          "Not set, the server starts no batches: set QABOARD_TUNING_RUNNER to kubernetes or lsf to start them from the web app." if runner is None else None)
 
-  from backend import app
+  from backend.flask_app import app
   secure = bool(app.config.get('SESSION_COOKIE_SECURE'))
   item('https', secure, 'warning', "Cookies are only sent over HTTPS" if secure else "Cookies can be sent over plain HTTP",
        "Serve QA-Board over HTTPS and set QABOARD_URL=https://…: session cookies then get the Secure flag.")

@@ -8,7 +8,8 @@ import datetime
 
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import Token, DeviceAuthorization
 from ..settings import setting
 from ..audit import audit

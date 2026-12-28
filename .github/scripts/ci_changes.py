@@ -60,6 +60,8 @@ JOBS: Dict[str, List[str]] = {
   "webapp": [
     "webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**",
     "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence*.py",
+    # its texts, that the screenshots look for (src/__tests__/screenshotTexts.test.js)
+    "docs-media/shots/**",
   ],
   # Builds every image (the backend's has qaboard/ and tests/, the frontend's the release notes), deploys them, tests
   # the backend, uploads end to end, a rolling deploy. The website's pages are built by website.yml.

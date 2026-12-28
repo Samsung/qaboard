@@ -10,7 +10,7 @@ import threading
 
 from flask import request, jsonify, Response
 
-from backend import app
+from backend.flask_app import app
 from .auth import login_required, reads_only
 from .files import readable_file
 from .image import image_cache_dir, MAX_REGION_PIXELS, _for_javascript

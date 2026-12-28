@@ -51,12 +51,12 @@ export const empty_batch = {
 
 
 // The project's reference branch, like the backend (backend/reference_branch.py) and `qa`: its qaboard.yaml's
-// project.reference_branch, else its repository's default branch, else main.
+// project.reference_branch, else its repository's default branch, else main (tests/fixtures/reference-branch.json).
 // `fallback`: when nothing says, e.g. null to tell
 export const reference_branch_of = (project_data, fallback = 'main') =>
   project_data?.data?.qatools_config?.project?.reference_branch
-    ?? project_data?.data?.git?.default_branch
-    ?? fallback;
+    || project_data?.data?.git?.default_branch
+    || fallback;
 
 // Whether the project's runs never sent a qaboard.yaml: created by qaboard.start_run() or `qa upload`
 export const without_qaboard_yaml = project_data => !project_data?.data?.qatools_config?.project?.name;

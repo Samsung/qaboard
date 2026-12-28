@@ -1635,7 +1635,7 @@ def prepare(key: str, value):
 
 def store(key: str, stored, by=None):
   """Stores what prepare() returned, in the current database session: the caller commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import Setting
   from .tokens import utcnow
   row = Setting.query.filter(Setting.key == key).one_or_none()

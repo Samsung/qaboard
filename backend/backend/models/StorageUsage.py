@@ -10,7 +10,7 @@ from backend import clock
 from sqlalchemy import BigInteger, Integer, String, Text, DateTime, ForeignKey, Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 
 
 class StorageUsage(Base):

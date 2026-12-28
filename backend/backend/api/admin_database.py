@@ -4,7 +4,8 @@ the clean_history job (backend/jobs/clean_history.py) deletes. Its size and tabl
 """
 from flask import jsonify
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import database_size
 from ..models import Job, JobSchedule
 from ..jobs import queue

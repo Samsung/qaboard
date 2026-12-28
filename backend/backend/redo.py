@@ -20,7 +20,7 @@ import uuid
 from backend import clock
 import subprocess
 
-from backend import db_session
+from backend.database import db_session
 from qaboard.conventions import Reason
 from .shell_utils import quote, is_shell_safe, safe_user_name, lsf_bridge_command
 from .storage import check_storage_path

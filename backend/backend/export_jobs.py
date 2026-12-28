@@ -204,7 +204,7 @@ def as_requester(export: Export):
   database session
   """
   from flask import g
-  from backend import app
+  from backend.flask_app import app
   from .actor import Actor
   user = requester(export)
   if user is None:
@@ -297,7 +297,7 @@ def run(export_id: int, report) -> Optional[str]:
   export's fault, after failing it: the job is failed too.
   """
   from flask import has_app_context
-  from backend import app
+  from backend.flask_app import app
   # the request context of as_requester ends the database session with its app context, if it pushed one
   with nullcontext() if has_app_context() else app.app_context():
     return _run(export_id, report)

@@ -15,7 +15,7 @@ from backend import clock
 from sqlalchemy import Integer, String, DateTime, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.models import Base
+from backend.database import Base
 
 
 class DeletedBatch(Base):

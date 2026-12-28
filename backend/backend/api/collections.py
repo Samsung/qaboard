@@ -23,7 +23,8 @@ from typing import Optional
 from flask import request, jsonify, Response, g, has_request_context
 from sqlalchemy.exc import IntegrityError
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import input_catalog as catalog
 from ..input_collections import (
   CollectionError, clean_project, normalize_name, clean_text, clean_input_ids, clean_version, clean_group_id, parse_ref,

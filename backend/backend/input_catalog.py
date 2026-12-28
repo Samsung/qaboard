@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 def execute(sql: str, params: dict):
   from sqlalchemy import text
-  from backend import db_session
+  from backend.database import db_session
   return db_session.execute(text(sql), params)
 
 
@@ -265,7 +265,7 @@ def ensure_hidden(projects: Sequence[str]):
 
 def refresh_hidden_of(todo: Dict[str, bool], generation: tuple):
   """Refreshes the projects (project => in full), those no other process did for this generation, and commits"""
-  from backend import db_session
+  from backend.database import db_session
   claimed = []
   try:
     for project_id, full in todo.items():

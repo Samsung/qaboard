@@ -157,7 +157,7 @@ def save(project: str, body: dict, user) -> "Tuple[AgentDispatch, bool]":
   that the workflow is there. Without `token`, the saved one is kept when the host and repository are the same.
   (row, created). Raises DispatchError. The caller audits and commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import AgentDispatch
   text = lambda key: body[key].strip() if isinstance(body.get(key), str) else ''
   repo, workflow, ref, token = text('repo'), text('workflow'), text('ref'), text('token')
@@ -266,7 +266,7 @@ def dispatch(request) -> Optional[str]:
 
 
 def delete(project: str) -> bool:
-  from backend import db_session
+  from backend.database import db_session
   from .models import AgentDispatch
   row = AgentDispatch.query.filter(AgentDispatch.project == project).one_or_none()
   if row is None:

@@ -36,7 +36,8 @@ def shared(monkeypatch):
 @pytest.fixture
 def victim(app, uploads_root):
   """A project's artifacts, sent to the server"""
-  from backend import uploads, db_session
+  from backend.database import db_session
+  from backend import uploads
   from backend.models import Project
   db_session.add(Project(id='acme/secret', data={}))
   db_session.commit()

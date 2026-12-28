@@ -52,7 +52,7 @@ def test_only_reads_what_we_wrote(monkeypatch):
     assert cache_values.loads('key', saved) == (False, None)
   # another key's value, another server's
   assert cache_values.loads('key 2', written) == (False, None)
-  monkeypatch.setattr('backend.app', SimpleNamespace(secret_key='another'))
+  monkeypatch.setattr('backend.flask_app.app', SimpleNamespace(secret_key='another'))
   assert cache_values.loads('key', written) == (False, None)
   assert not ran
 

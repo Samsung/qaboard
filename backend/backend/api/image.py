@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from flask import request, jsonify, Response
 
-from backend import app
+from backend.flask_app import app
 from .image_diff import METHODS, difference_map, find_regions
 from .. import decode_slots
 from ..images import is_big, read_image, ImageType
@@ -476,7 +476,7 @@ def image_access():
   it gives what the caller can read already, for less time and to fewer places.
   """
   from flask import g
-  from backend import db_session
+  from backend.database import db_session
   from .. import tokens as tokens_lib
   from ..files import path_from_url
   data = request.get_json(silent=True) or {}

@@ -150,7 +150,7 @@ def update(user, values: dict, source: str) -> bool:
 
 def save_picture(user, data: Optional[bytes], source: str, source_url: Optional[str] = None) -> bool:
   """Saves the user's picture, if it's an image we serve. Doesn't commit. Returns whether it's saved."""
-  from backend import db_session
+  from backend.database import db_session
   from ..models import UserPicture
   if not data:
     return False
@@ -191,7 +191,7 @@ def refresh_picture(user, source: str, value=None, url: Optional[str] = None, ac
     url = value_url or url
     if data is None and url:
       from ..models import UserPicture
-      from backend import db_session
+      from backend.database import db_session
       row = db_session.get(UserPicture, user.id) if user.id is not None else None
       if row is not None and row.source == source and row.source_url == url and utcnow() - row.updated_at < REFRESH_AFTER:
         return False

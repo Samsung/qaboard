@@ -147,7 +147,7 @@ def save(scope: str, body: Dict[str, Any], user) -> Tuple[Any, bool, Dict[str, A
   Creates or changes the secret `body['name']` of a project or folder: {name, value?, hosts, note?}. Without `value`,
   an existing secret keeps its own. Returns (row, created, what changed for the audit log). The caller commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import ProjectSecret
   name = clean_name(body.get('name'))
   hosts = clean_hosts(body.get('hosts'))
@@ -191,7 +191,7 @@ def save(scope: str, body: Dict[str, Any], user) -> Tuple[Any, bool, Dict[str, A
 
 def delete(scope: str, name: str):
   """The secret removed, None if there was none. The caller commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import ProjectSecret
   row = ProjectSecret.query.filter(ProjectSecret.scope == scope, ProjectSecret.name == name).one_or_none()
   if row is not None:

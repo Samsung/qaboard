@@ -25,10 +25,9 @@ import qaboard
 from qaboard.config import storage_roots
 from qaboard.conventions import is_upload_storage, storage_setting
 
-# "from X import Y" can cause circular import errors..
-from backend.models import Base, CiCommit  
-# import backend.models as models
-from backend import repos
+from backend.database import Base
+from .CiCommit import CiCommit
+from backend.git_clones import repos
 from .. import uploads
 from ..git_utils import git_pull, named_after
 from ..storage import shared_folders
