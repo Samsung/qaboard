@@ -109,6 +109,7 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 - **Simulation of a run** (`?selected_views=simulation&simulation=<run>&simulated=<run>`, the **Tweak** button of cards):
   `simulation/`. `chain.js` reads the blocks and streams the project describes, `request.js` runs one run again as a
   batch of the commit (`sim-<input>-<run>`), whose runs are the history.
+  The page's header is then about that run (`RunHeader.jsx`, not `ComparisonHeader.jsx`).
   Its look (`--sim-*` in `simulation.css`) also covers the sidebar and header while it's open: `chrome.css`.
 - **Run tests / tuning**: `components/tuning/forms.jsx`. The values to try have one model (`model.js`: rows
   `{key, mode, values}`, to and from the text and the server's `tuning_search`, run counts); `values.js` reads what

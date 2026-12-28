@@ -19,6 +19,7 @@ import { Suspense, lazy, useRef, useState } from "react";
 import { useRouter } from "./router";
 import { format_local_date, parse_local_date, path_segment } from "./selection";
 import { ComparisonHeader } from "./components/ComparisonHeader";
+import { RunHeader } from "./simulation/RunHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
 import { useBranches, useCommitsList, useComparison, useUrlText, updateSelected } from "./hooks";
 
@@ -189,8 +190,11 @@ const StyledNavbar = styled(Navbar)`
    }
 `
 
-// When comparing commits: a row for each side (components/ComparisonHeader.jsx)
-const CommitsNavbars = () => <ComparisonHeader/>;
+// When comparing commits: a row for each side (components/ComparisonHeader.jsx). The simulation is about one run.
+const CommitsNavbars = () => {
+  const { selected_views } = useComparison();
+  return selected_views.includes('simulation') ? <RunHeader/> : <ComparisonHeader/>;
+};
 
 
 // Lists of commits: pick the dates, filter, go to a branch or a commit

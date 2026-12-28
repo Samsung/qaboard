@@ -63,7 +63,7 @@ import { formatDateTime, toRelative } from '../utils/dates';
 import { is_placeholder_commit, placeholder_hint } from "../utils";
 
 
-const Ledger = styled(Navbar)`
+export const Ledger = styled(Navbar)`
   --qa-ledger-bg: #ffffff;
   .bp6-dark & {
     --qa-ledger-bg: #2f343c;

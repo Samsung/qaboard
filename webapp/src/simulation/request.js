@@ -9,6 +9,16 @@ export const url_defaults = { simulation: undefined, simulated: undefined };
 /** Opens the simulation of a run: its card's Tweak button */
 export const open_simulation = output => updateSelected({ selected_views: 'simulation', simulation: String(run_ref(output)), simulated: undefined });
 
+/** Back to the runs it was opened from */
+export const close_simulation = () => updateSelected({ selected_views: 'visualizations', ...url_defaults });
+
+/** The run of a commit that `?simulation=` names, and its batch: {run, batch}, or null */
+export const find_run = (commit, ref) => {
+  for (const batch of Object.values(commit?.batches ?? {}))
+    for (const run of Object.values(batch.outputs ?? {})) if ([run_ref(run), run.id].map(String).includes(String(ref ?? ''))) return { run, batch };
+  return null;
+};
+
 // What the batch is called in the file we send, and what people see it as
 const batch_name = 'simulation';
 

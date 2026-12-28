@@ -7,9 +7,11 @@ import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { history } from '../../router';
+import { RunHeader } from '../RunHeader';
 import { SimulationView } from '../SimulationView';
 import { metric_fields } from '../RunMetrics';
 import { simulation_label, simulation_request, simulations_of } from '../request';
+import { ComparisonContext } from '../../hooks';
 import { renderWithProviders } from '../../test-utils';
 import { run_ref } from '../../utils';
 import { usePrefsStore } from '../../stores/prefs';
@@ -166,6 +168,17 @@ describe('SimulationView', () => {
     expect(screen.getByRole('button', { name: 'Night' })).toHaveAttribute('aria-pressed', 'true');
     unmount();
     expect(document.documentElement).not.toHaveAttribute('data-sim-palette');
+  });
+
+  it('has a header about the run, not about its group of runs', () => {
+    const commit = { ...commit_with(), message: 'Less noise\n\nmore about it' };
+    renderWithProviders(<HistoryRouter history={history}><ComparisonContext.Provider value={{ new_commit: commit, selected: {} }}><RunHeader/></ComparisonContext.Provider></HistoryRouter>);
+    const header = within(screen.getByRole('region', { name: 'The run simulated' }));
+    expect(header.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Less noiseabcdef1', 'default', 'night/street.txtbase.yamldenoise.radius=3']);
+    fireEvent.click(header.getByRole('button', { name: 'Runs' }));
+    const query = new URLSearchParams(window.location.search);
+    expect([query.get('selected_views'), query.get('simulation')]).not.toContain('simulation');
+    expect(query.has('simulation')).toBe(false);
   });
 
   it('says when the run is not on the commit', () => {

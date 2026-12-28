@@ -19,7 +19,7 @@ import { useProjectParams } from "../components/tuning/ProjectParams";
 import { check_value } from "../components/tuning/values";
 import { no_catalog } from "../components/tuning/params";
 import { chain_from, input_streams } from "./chain";
-import { same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
+import { close_simulation, find_run, same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { PalettePicker, usePalette } from "./Palette";
@@ -36,16 +36,10 @@ const no_parameters = {};
 
 const show_simulation = output => updateSelected({ simulated: output ? String(run_ref(output)) : undefined }, { replace: true, defaults: url_defaults });
 
-const find_run = (commit, ref) => {
-  for (const batch of Object.values(commit?.batches ?? {}))
-    for (const output of Object.values(batch.outputs ?? {})) if (String(run_ref(output)) === ref || String(output.id) === ref) return output;
-  return null;
-};
-
 /** `height`: the room under the page's headers, for the panels to scroll on their own */
 export const SimulationView = ({ project, commit, config, metrics, controls, onControlsChange, header_height }) => {
   const { query } = useSelected();
-  const run = find_run(commit, String(query.simulation ?? ''));
+  const run = find_run(commit, query.simulation)?.run;
   if (!run) return commit?.is_loaded ? <NonIdealState
     icon="search"
     title={query.simulation ? 'This run is not on this commit' : 'Choose a run'}
@@ -158,10 +152,13 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
     <div className="qa-sim" data-full-screen={full_screen || undefined} style={{ '--qa-sim-height': `calc(100vh - ${around}px)` }} data-testid="simulation">
       <div className="qa-sim-bar">
+        {/* the page's header says which run it is (RunHeader.jsx), but full screen hides it */}
         <div className="qa-sim-run">
-          <Button size="small" variant="minimal" icon="arrow-left" text="Runs" onClick={() => updateSelected({ selected_views: 'visualizations', ...url_defaults })}/>
-          <h2>{run.test_input_path}</h2>
-          <span className={Classes.TEXT_MUTED}>{catalog.configurations[0]?.label}</span>
+          {full_screen ? <>
+            <Button size="small" variant="minimal" icon="arrow-left" text="Runs" onClick={close_simulation}/>
+            <h2>{run.test_input_path}</h2>
+            <span className={Classes.TEXT_MUTED}>{catalog.configurations[0]?.label}</span>
+          </> : <h2>Simulation</h2>}
         </div>
         <PalettePicker palette={palette}/>
         <Button
