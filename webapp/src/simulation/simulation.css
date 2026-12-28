@@ -28,6 +28,7 @@ html[data-sim-palette] {
   --sim-round-window: 12px;
   --sim-round-caption: 9px;   /* captions and bars, a little inside their window */
   --sim-caption-gap: 2px;
+  --sim-gap: 8px;             /* between the windows, and around the page */
   --sim-round: 7px;           /* buttons and fields */
   --sim-round-mark: 5px;      /* what's small: marks, checkboxes, handles */
   --sim-raised: inset 1px 1px var(--sim-light), inset -1px -1px var(--sim-shade);
