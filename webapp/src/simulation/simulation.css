@@ -161,12 +161,12 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 /* The block selected: outputs are full, inputs framed, in the palette's color, or white on its row. "from": where its
    input comes from, "to": where the output under the pointer goes */
 .qa-sim-blocks .qa-sim-stream[data-link="from"] { color: var(--sim-select-text); background: var(--sim-select); }
-.qa-sim-blocks .qa-sim-stream[data-link="to"] { color: var(--sim-select); border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
-.qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="to"] { color: var(--sim-select); background: var(--sim-select-text); box-shadow: none; }
+.qa-sim-blocks .qa-sim-stream[data-link="to"] { color: var(--sim-select); border-color: currentColor; }
+.qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="to"] { color: var(--sim-select); background: var(--sim-select-text); }
 .qa-sim-blocks .qa-sim-stream[data-link="input"] { border-color: currentColor; }
 /* a stream of another block */
-.qa-sim-blocks .qa-sim-stream[data-link="hover"] { outline: 2px dashed var(--sim-select); outline-offset: -1px; }
-.qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="hover"] { outline-color: currentColor; }
+.qa-sim-blocks .qa-sim-stream[data-link="hover"] { border: 1px dashed var(--sim-select); }
+.qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="hover"] { border-color: currentColor; }
 .qa-sim-stream[data-link="missing"] { color: var(--sim-error); background: var(--sim-error-field); }
 
 /* the parameters of a block. Sections are titles between two lines */
