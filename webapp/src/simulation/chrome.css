@@ -51,20 +51,9 @@ html[data-sim-palette]:not(.bp6-dark) #qa-sider { top: var(--sim-gap); left: var
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:focus { outline: none !important; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.overlay) { width: calc(var(--qa-sider-width) - var(--sim-gap)); }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider > :first-child { height: auto; min-height: 42px; margin: var(--sim-caption-gap); padding-left: 10px; border: 0; border-radius: var(--sim-round-caption); }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { margin: 0 var(--sim-caption-gap) var(--sim-caption-gap); padding: 4px; background: var(--sim-caption-fill); border: 0; border-radius: var(--sim-round-caption); box-shadow: none; }
-/* the menu fills the room between them: the same space (auto) around each of its sections, the first and last too */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) { flex: 1 0 auto; padding-top: 0; padding-bottom: 0; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4), html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) > div { display: flex; flex-direction: column; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) > div { flex: 1 0 auto; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list { padding: 5px 0 12px; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:first-child { padding-top: 12px; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:first-child, html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) [id^="qa-sider-"] { margin-top: auto; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-nav-list:last-child { margin-bottom: auto; }
-html[data-sim-palette]:not(.bp6-dark) #qa-sider > :nth-child(4) .qa-sider-item { min-height: 29px; }
-/* titles: only their letters are pressed in, darker on the side of the shadow and lit on the other */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"] { display: flex; align-items: center; gap: 8px; margin: auto 0 0; padding: 2px 4px; font-size: 13px; line-height: 18px; color: #6e6e6b; text-shadow: 1px 1px #ffffff, -0.5px -0.5px #3a3a38; }
-/* between dashes, like in the text files of old programs: —— Results —— */
-html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"]::before, html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"]::after { content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, #6e6e6b 80%, transparent 0) 0 0 / 10px 1px round no-repeat, linear-gradient(90deg, #ffffff 80%, transparent 0) 0 1px / 10px 1px round no-repeat; }
+html[data-sim-palette]:not(.bp6-dark) #qa-sider > :last-child { margin: auto var(--sim-caption-gap) var(--sim-caption-gap); padding: 4px; background: var(--sim-caption-fill); border: 0; border-radius: var(--sim-round-caption); box-shadow: none; }
+/* titles: their letters are pressed in, darker on the side of the shadow and lit on the other */
+html[data-sim-palette]:not(.bp6-dark) #qa-sider:not(.collapsed) [id^="qa-sider-"] { font-size: 13px; color: #6e6e6b; text-shadow: 1px 1px #ffffff, -0.5px -0.5px #3a3a38; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :first-child { padding: 6px 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider.collapsed > :nth-child(n + 2) { padding-left: 0; padding-right: 0; }
 html[data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark.qa-compact { width: 32px; min-width: 0; padding: 0 7px; justify-content: flex-start; }

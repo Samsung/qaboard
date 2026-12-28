@@ -1,9 +1,13 @@
-// The sidebar's icons while the simulation is open, by day: objects of old computers, in pixels, black and grey.
+// The sidebar's icons while the simulation is open, by day: objects of old computers, in pixels, black with a little
+// of the palette's color.
 // They take the place of the Blueprint icons of the same name (hidden). One character per pixel: `ink`.
 const size = 24;
 
 // d: outlines, s: dark, m: shade, c: the object, o: light, w: white, g: grey
-export const ink = { d: '#1a1a1a', s: '#5a5a58', m: '#a2a29f', c: '#dcdcd9', o: '#efefed', w: '#ffffff', g: '#c6c6c3' };
+export const ink = {
+  blue: { d: '#1a1a1a', s: '#3881d3', m: '#6da9e4', c: '#c0e8ff', o: '#e6f6ff', w: '#ffffff', g: '#cfcfcc' },
+  pink: { d: '#1a1a1a', s: '#d1498e', m: '#e483b4', c: '#ffdbec', o: '#fff1f7', w: '#ffffff', g: '#cfcfcc' },
+};
 
 export const pixel_icons = {
   // back: a key of a keyboard
@@ -397,14 +401,14 @@ export const icon_svg = (rows, colors) => {
 };
 
 const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';
-const image = rows => `background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, ink))}")`;
+const image = (rows, colors) => `background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, colors))}")`;
 const rules = (icon, look) => `${icon} { ${look} }\n${icon} > svg { visibility: hidden; }`;
-const css = [
+const css = colors => [
   // 24px in the room of Blueprint's 16px
   ...Object.entries(pixel_icons).map(([name, rows]) =>
-    rules(`${menu} .qa-sider-item > .bp6-menu-item-icon > .bp6-icon-${name}`, `width: ${size}px; height: ${size}px; margin: -4px; ${image(rows)};`)),
+    rules(`${menu} .qa-sider-item > .bp6-menu-item-icon > .bp6-icon-${name}`, `width: ${size}px; height: ${size}px; margin: -4px; ${image(rows, colors)};`)),
   ...Object.entries(arrows).map(([name, rows]) =>
-    rules(`${menu} .bp6-icon-${name}`, `${image(rows)}; background-repeat: no-repeat; background-position: center; background-size: ${2 * rows[0].length}px ${2 * rows.length}px;`)),
+    rules(`${menu} .bp6-icon-${name}`, `${image(rows, colors)}; background-repeat: no-repeat; background-position: center; background-size: ${2 * rows[0].length}px ${2 * rows.length}px;`)),
 ].join('\n');
 
-export const PixelIcons = () => <style>{css}</style>;
+export const PixelIcons = ({ palette }) => <style>{css(ink[palette])}</style>;
