@@ -143,6 +143,7 @@ class TestJobqueueClusters(TempDirTestCase):
       "memory": "4GB",
       "log_directory": str(self.root),
       "job_directives_skip": ["#SBATCH -t 00:30:00"], # dask-jobqueue's default walltime
+      "worker_extra_args": ["--no-nanny"],
     })
     kwargs = jobqueue_kwargs(DaskOptions(cluster={"type": "htcondor", "job_extra_directives": {"+Project": '"algo"'}}), 'htcondor', 'abcdefgh_dask', self.root)
     self.assertEqual(kwargs['job_extra_directives'], {"+Project": '"algo"', "batch_name": "abcdefgh_dask"})
@@ -245,7 +246,7 @@ class TestLocalCluster(TempDirTestCase):
     self.assertEqual((logs_dir / 'driver.pid').read_text().strip(), str(info['pid']))
     # The batch directory may be served without authentication: no secrets there
     self.assertNotIn('secret-token', (logs_dir / 'tasks.json').read_text())
-    self.assertNotIn('env', json.loads((logs_dir / 'tasks.json').read_text()))
+    self.assertEqual(json.loads((logs_dir / 'tasks.json').read_text())['paths']['PATH'], os.environ['PATH'])
     deadline = time.time() + 60
     while time.time() < deadline and '3 runs done' not in (logs_dir / 'driver.log').read_text():
       time.sleep(0.2)
@@ -303,7 +304,7 @@ class TestDriver(TempDirTestCase):
       # type: submit command, its output, the job id we parse, lines of the script
       'pbs': ('qsub', '12.pbs-server', '12', ['#PBS -N qaabcdefgh_drv', '#PBS -V']),
       'sge': ('qsub', 'Your job 13 ("qaabcdefgh_drv") has been submitted', '13', ['#$ -N qaabcdefgh_drv', '#$ -V']),
-      'htcondor': ('condor_submit', '1 job(s) submitted to cluster 14.', '14.0', ['batch_name = qaabcdefgh_drv', 'getenv = True']),
+      'htcondor': ('condor_submit', '1 job(s) submitted to cluster 14.', '14.0', ['batch_name = qaabcdefgh_drv', 'getenv = True', 'universe = local']),
       'oar': ('oarsub', 'OAR_JOB_ID=15', '15', ['qaboard.runners.dask_runner']),
       'moab': ('msub', '16', '16', ['#PBS -N qaabcdefgh_drv', '#PBS -V']),
     }
@@ -362,7 +363,7 @@ class TestDriver(TempDirTestCase):
     self.assertEqual(name, 'qa-abcdefgh-dask-driver')
     self.assertEqual(log_file, logs_dir / 'driver.k8s.log')
     self.assertEqual(job_options, {"type": "kubernetes", "namespace": "algo", "image": "qa:1", "resources": {"cpu": 1}, "command_id": "abcdefgh-1234"})
-    self.assertIn(f'python3 -m qaboard.runners.dask_runner "{logs_dir}/tasks.json"', script)
+    self.assertIn(f'python3 -W ignore::RuntimeWarning:runpy -m qaboard.runners.dask_runner "{logs_dir}/tasks.json"', script)
     self.assertIn(f'cd "{self.root}"', script)
 
     # Without the kubernetes runner we say what to install, before writing anything
@@ -393,7 +394,7 @@ class TestDriver(TempDirTestCase):
       with mock.patch.dict(runners, {'kubernetes': FakeKubernetesRunner}):
         DaskRunner.start_jobs(jobs, jobs[0].run_context.job_options, blocking=False)
       script, log_file = submitted[0]
-      self.assertIn(f'cd "{link}" && python3 -m qaboard.runners.dask_runner "{link}/batch/dask/abcdefgh/tasks.json"', script)
+      self.assertIn(f'cd "{link}" && python3 -W ignore::RuntimeWarning:runpy -m qaboard.runners.dask_runner "{link}/batch/dask/abcdefgh/tasks.json"', script)
       self.assertEqual(log_file, link / 'batch' / 'dask' / 'abcdefgh' / 'driver.k8s.log')
       # elsewhere, as before
       jobs = make_jobs(['echo run'], link, cluster={"type": "slurm"})
