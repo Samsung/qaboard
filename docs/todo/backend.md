@@ -11,9 +11,6 @@ change with it.
 ### Server
 - `GET /commit/<sha>/compare` without `metrics` sends every number of each test in `reference_only`: 10 runs against 10,000 with 30 metrics is 10 MB
   (it was 0.1). Leave out their `metrics` unless asked, or cap the list and send a count: `qa gate` uses their names for rules on patterns. [S, behaviour]
-- **The app of `qa mcp` can't open images with `%`, `#` or `?` in their name** (from reading the code, not tried): `image_access`
-  (`api/image.py`) joins `output_dir_url`, which is encoded, with the file's path, which isn't, before `path_from_url` decodes
-  both: the token is for another file. Encode the path first. [S]
 - **Read the branches of commits only from `commit_refs`** (`backend/git_refs.py`): the release after the one with migration
   a4c6e8b0d2f5, once every server's worker has filled the history (`refs_saved` is null for no commit). Drop the fallback to
   `ci_commits.branch` in `on_branch`, `branches_query` and `outside_protected_branches`. Keep the column: it's the branch
