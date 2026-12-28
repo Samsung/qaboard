@@ -50,36 +50,64 @@ def test_the_document_describes_this_server(client):
   assert spec['components']['securitySchemes']['bearerAuth']['scheme'] == 'bearer'
 
 
-def test_documented_shapes_match_the_answers(client, storage):
-  """The documented fields of a commit, its batches and runs, a run's files and a comparison are in the API's answers"""
+def differences(schema, answer):
+  """What an answer has that its schema doesn't allow: types, nulls, required fields"""
+  from openapi_schema_validator import OAS31Validator
   from backend.api.openapi import load_spec
+  spec = load_spec()
+  assert schema in spec['components']['schemas'], schema
+  validator = OAS31Validator({"$ref": f"#/components/schemas/{schema}", "components": spec['components']})
+  return [f"{schema}.{'.'.join(map(str, e.absolute_path))}: {e.message[:200]}" for e in validator.iter_errors(answer)]
+
+
+def test_answers_are_what_is_documented(client, storage):
+  """
+  The answers the web app is made of have the types of their schemas, and their `required` fields. The web app's own types
+  are generated from them (scripts/api_types.py)
+  """
   from .test_jobs import World
-  schemas = load_spec()['components']['schemas']
+  from backend.models import Output
+  metrics = {"available_metrics": {"psnr": {"label": "PSNR", "smaller_is_better": False, "target": 30, "suffix": " dB"}}, "main_metrics": ["psnr"]}
   world = World(storage)
+  world.project('group/repo', data={"qatools_config": {"project": {"name": "group/repo", "reference_branch": "main"}}, "qatools_metrics": metrics,
+                                    "git": {"path_with_namespace": "group/repo", "default_branch": "main"}})
   reference = world.batch('group/repo', hexsha='b' * 40, branch='main')
-  world.run(reference, deleted=False, files=True, size=10)
+  saved = world.run(reference, deleted=False, files=True, size=10)
   new = world.batch('group/repo', hexsha='a' * 40, branch='feature')
-  run = world.run(new, deleted=False, files=True, size=10)
+  # what runs have at their ends, and in the middle
+  runs = [world.run(new, deleted=False, files=True, size=10), world.run(new, deleted=False, pending=True), world.run(new)]
+  done = world.db.get(Output, runs[0].id)
+  done.metrics = {"psnr": 28.5, "is_failed": False, "note": "dark"}
+  done.missed = [{"metric": "psnr", "value": 28.5, "target": 30, "smaller_is_better": False}]
+  done.configurations = ["base", {"isp": {"gain": 4}}]
+  # what clients may not know
+  unknown = world.batch('group/repo', hexsha='c' * 40, label='@alice| tuning', branch='')
+  world.run(unknown, deleted=False)
+  commit = unknown.ci_commit
+  commit.message = commit.committer_name = commit.branch = commit.authored_datetime = None
+  unknown.data = {"type": "local"}
   world.commit()
 
-  def documented(schema):
-    return set(schemas[schema]['properties'])
-
-  commits = client.get('/api/v1/commits?project=group/repo&with_outputs=true&limit=10')
-  assert commits.headers['X-Has-More'] == 'false'
-  commit = next(c for c in commits.get_json() if c['id'] == 'a' * 40)
-  assert documented('Commit') <= set(commit)
-  batch = commit['batches']['default']
-  assert documented('Batch') <= set(batch)
-  assert documented('Run') <= set(batch['outputs'][str(run.id)])
-
-  commit = client.get(f'/api/v1/commit/{"a" * 8}?project=group/repo').get_json()
-  assert documented('Commit') <= set(commit) and 'artifacts' in commit
-  assert documented('Run') <= set(client.get(f'/api/v1/output/{run.id}').get_json())
-  assert client.get(f'/api/v1/output/{run.id}/manifest').get_json() == {"image.png": {"st_size": 10}}
-
-  comparison = client.get(f'/api/v1/commit/{"a" * 8}/compare?project=group/repo&reference=main').get_json()
-  assert documented('Comparison') <= set(comparison)
-  assert documented('ComparedCommit') <= set(comparison['commit'])
+  def get(url):
+    response = client.get(f'/api/v1{url}')
+    assert response.status_code == 200, (url, response.get_data(as_text=True)[:300])
+    return response.get_json()
+  commits = get('/commits?project=group/repo&with_outputs=true&limit=10&from=2000-01-01T00:00:00.000Z')
+  commit = next(c for c in commits if c['id'] == 'a' * 40)
+  assert len(commits) >= 2, commits
+  assert set(commit['batches']['default']['outputs']) == {str(run.id) for run in runs}
+  comparison = get(f'/commit/{"a" * 8}/compare?project=group/repo&reference=main')
   assert comparison['reference']['id'] == 'b' * 40 and comparison['reference']['type'] == 'branch'
-  assert comparison['status'] == 'complete', comparison['messages']
+  answers = [
+    *(('Commit', c) for c in commits), *(('Commit', c) for c in get('/commits?project=group/repo&limit=10')),
+    *(('CommitWithRuns', get(f'/commit/{id * 8}?project=group/repo')) for id in 'abc'),
+    ('Run', get(f'/output/{runs[0].id}')),
+    ('Comparison', comparison), ('ComparedCommit', comparison['commit']), ('ComparedCommit', comparison['reference']),
+    *(('BatchWithCommit', b) for b in get('/batches?project=group/repo&limit=10')),
+    *(('ProjectSummary', p) for p in get('/projects?summary=true').values()),
+    ('ProjectData', get('/project?project=group/repo')),
+    ('Me', get('/user/me/')),
+  ]
+  found = [difference for schema, answer in answers for difference in differences(schema, answer)]
+  assert not found, "\n".join(sorted(set(found)))
+  assert get(f'/output/{saved.id}/manifest') == {"image.png": {"st_size": 10}}
