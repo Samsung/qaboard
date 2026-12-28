@@ -15,7 +15,7 @@ from typing import Any
 from .gate_config import ACCEPT, BIT_ACCURACY, CHANGE_KINDS, EPSILON, FLOOR_KINDS, GATE_KEYS, PER_TEST_KINDS, RULE_SCOPES, GateConfig, GateConfigError, Rule, \
   batches_text, is_pattern, matches, names_of_label, parse_config, parse_percentile, \
   runs_text, section_label
-from .gate_report import format_percent, format_value, plural, rule_label, rule_limit, rule_settings, runs_that, scope_text
+from .gate_report import format_percent, format_value, names_text, plural, rule_label, rule_limit, rule_settings, runs_that, scope_text
 from .matching import settings_key
 from .metric_directions import guessed_direction
 from .targets import describe
@@ -357,7 +357,7 @@ def diverged_tests(rule: Rule, tests: list[dict[str, Any]]) -> list[dict[str, An
 
 
 def ended_not_finite(rule: Rule, diverged: list[dict[str, Any]]) -> str:
-  return f"{rule.metric} ended NaN or infinite in {plural(len(diverged), 'run')}: {names_text(diverged)}"
+  return f"{rule.metric} ended NaN or infinite in {plural(len(diverged), 'run')}: {first_names(diverged)}"
 
 
 def lost_tests(rule: Rule, tests: list[dict[str, Any]], data: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
@@ -411,10 +411,9 @@ def counted_list(tests: list[dict[str, Any]], **values: Any) -> dict[str, Any]:
   return {'count': len(tests), 'tests': named(tests, **values)}
 
 
-def names_text(names: list[Any], shown: int = 3) -> str:
-  """`a, b, c and 4 more`, for names or tests"""
-  first = [name['name'] if isinstance(name, dict) else name for name in names[:shown]]
-  return ', '.join(first) + (f" and {len(names) - shown} more" if len(names) > shown else '')
+def first_names(tests: list[dict[str, Any]]) -> str:
+  """`a, b, c and 4 more`"""
+  return names_text([t['name'] for t in tests[:3]], len(tests))
 
 
 def tests_not_run(rule: Rule, data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -430,7 +429,7 @@ def no_values(rule: Rule, where: str, tests: list[dict[str, Any]], counted: list
   if diverged := diverged_tests(rule, tests):
     return f"{text}: {ended_not_finite(rule, diverged)}"
   if lost := [t for t in tests if metric in (t.get('lost_metrics') or {})]:
-    return f"{text}. The reference has some, e.g. on {names_text(lost)}"
+    return f"{text}. The reference has some, e.g. on {first_names(lost)}"
   if tests_not_run(rule, data):
     return f"{text}: only tests that didn't run return it"
   if metric in reference_metrics(data):
@@ -480,7 +479,7 @@ def runs_counts_differ(rule: Rule, data: dict[str, Any], info: dict[str, Any], n
     counts += [(info['new']['count'], info['ref']['count']), (run_total(data, 'commit'), run_total(data, 'reference'))]
   for new, ref in counts:
     if ref and new != ref:
-      return f"sum over {new} run{'s' if new > 1 else ''}, {ref} in the reference"
+      return f"sum over {plural(new, 'run')}, {ref} in the reference"
   return ''
 
 
@@ -518,7 +517,8 @@ def over_limit_note(rule: Rule, over: dict[str, Any], check: dict[str, Any]) -> 
   count, tests = over['over_limit'], over['over_limit_tests'][:3]
   runs = '; '.join(f"{test['test']}, {format_value(test['value'], check)}" for test in tests)
   more = f"; and {count - len(tests)} more" if count > len(tests) else ''
-  return (f"{rule.metric}: the median passes, but {count} run{'s are' if count > 1 else ' is'} {'over' if rule.kind == 'max' else 'under'} the limit: "
+  over_or_under = 'over' if rule.kind == 'max' else 'under'
+  return (f"{rule.metric}: the median passes, but {runs_that(count, 'is', 'are')} {over_or_under} the limit: "
           f"{runs}{more}. Use `per_test_{rule.kind}: {rule.limit:g}` to check each run.")
 
 
@@ -581,7 +581,7 @@ def check_rules(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any],
   # without runs in its scope, check_rule says so
   if not expanded and tests:
     returned = commit_metrics(data)
-    message = f"no metric matches `{rule.metric}`" + (f": the new runs return {names_text(returned, shown=5)}" if returned else '')
+    message = f"no metric matches `{rule.metric}`" + (f": the new runs return {names_text(returned[:5], len(returned))}" if returned else '')
     checks = [{**new_check(rule, data), 'status': 'fail', 'message': message}]
   else:
     checks = [check_rule(r, data, tests, local_metrics, from_project) for r in expanded or [rule]]
@@ -641,7 +641,7 @@ def check_rule(rule: Rule, data: dict[str, Any], tests: list[dict[str, Any]], lo
     if moved := moved_tests(rule, tests, data):
       check['moved_tests'] = counted_list(moved)
       moved_text = runs_that(len(moved), "isn't checked anymore, its reference run is", "aren't checked anymore, their reference runs are")
-      add_note(check, f"{moved_text} {runs_text(rule)}: {names_text(moved)}")
+      add_note(check, f"{moved_text} {runs_text(rule)}: {first_names(moved)}")
     if not tests:
       return {**check, 'status': 'unknown', 'message': f"no runs {runs_text(rule)} yet"}
   if rule.needs_reference and only_reference_missing(data):
@@ -656,7 +656,7 @@ def check_rule(rule: Rule, data: dict[str, Any], tests: list[dict[str, Any]], lo
   lost, maybe_lost = lost_tests(rule, tests, data)
   if rule.missing_values == 'ignore':
     if lost and rule.needs_reference:
-      add_note(check, f"{runs_that(len(lost), 'lost its value', 'lost their value')}, ignored by the rule: {names_text(lost)}")
+      add_note(check, f"{runs_that(len(lost), 'lost its value', 'lost their value')}, ignored by the rule: {first_names(lost)}")
     lost, maybe_lost = [], 0
   if not rule.needs_reference:
     return check_values(rule, check, counted, tests, lost, data)
@@ -779,7 +779,7 @@ def nothing_to_compare(rule: Rule, check: dict[str, Any], tests: list[dict[str, 
   if has_values:
     # for all the runs, the report lists the tests that didn't run
     names = with_names(not_run, [*tests, *not_run]) if rule.only_some_runs else []
-    didnt_run = f" {runs_text(rule)}. Its tests there didn't run: {names_text(names)}" if names else ''
+    didnt_run = f" {runs_text(rule)}. Its tests there didn't run: {first_names(names)}" if names else ''
     return {**check, 'status': 'unknown', 'message': f"no test in common with the reference{didnt_run}"}
   why = f"the reference's runs that return {metric} failed" if only_failed else \
     f"the reference has no values of {metric}{f' in the runs {runs_text(rule)}' if rule.only_some_runs else ''}"
@@ -985,10 +985,11 @@ def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, A
   not_returned = lambda t: [metric for metric in t.get('targets_not_returned') or [] if not is_new_test(t, metric)]
   if gone := [t for t in valid if not_returned(t)]:
     # they can't miss it: a result that got too bad to be measured, or that a commit hides
-    metrics = names_text(list(dict.fromkeys(metric for t in gone for metric in not_returned(t))))
+    names = list(dict.fromkeys(metric for t in gone for metric in not_returned(t)))
+    metrics = names_text(names[:3], len(names))
     cant_miss = runs_that(len(gone), f"can't miss the target of {metrics}: its reference run returns it, it doesn't",
                           f"can't miss the target of {metrics}: their reference runs return it, they don't")
-    add_note(check, f"{cant_miss} ({names_text(gone)})")
+    add_note(check, f"{cant_miss} ({first_names(gone)})")
   if from_project:
     # `missed` counts the runs with misses of their own
     by_reference = sum(1 for t in valid if not t.get('missed') and missed_by_reference_only(t))
@@ -1052,7 +1053,7 @@ def check_bit_accuracy(data: dict[str, Any], required: bool | str, source: str |
 
   def examples(only: list[dict[str, Any]], key: str) -> str:
     # the server gives 20 files at most, and one is enough to know what it's about
-    names = [f"{t['name']}: {names_text(t[key], shown=1)}" for t in only[:MAX_WORST]]
+    names = [f"{t['name']}: {names_text(t[key][:1], len(t[key]))}" for t in only[:MAX_WORST]]
     return f"{', '.join(names)}{f', and {len(only) - MAX_WORST} more runs' if len(only) > MAX_WORST else ''}"
   if not strict and (unseen := [t for t in missing if t not in differ]):
     lacks = runs_that(len(unseen), "doesn't write files that its reference run has", "don't write files that their reference run has")

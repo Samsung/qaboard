@@ -26,8 +26,9 @@ def clean(text: Any) -> str:
 
 def runs_to_open(check: dict[str, Any], run_url: Callable[[dict[str, Any]], str | None]) -> list[str]:
   """The runs a check names, with their links"""
-  named = [*(check.get('worst_tests') or []), *(check.get('over_limit_tests') or []), *(check.get('failed_tests') or []), *(check.get('missed_tests') or []), *(check.get('differing_tests') or []),
-           *(test for key in ('lost_values', 'diverged') for test in (check.get(key) or {}).get('tests') or [])]
+  lists = [check.get(key) for key in ('worst_tests', 'over_limit_tests', 'failed_tests', 'missed_tests', 'differing_tests')]
+  lists += [(check.get(key) or {}).get('tests') for key in ('lost_values', 'diverged')]
+  named = [test for tests in lists for test in tests or []]
   links = {test['test']: url for test in named if (url := run_url(test))}
   return [f"{test}: {url}" for test, url in links.items()]
 
@@ -54,7 +55,10 @@ def junit_report(result: dict[str, Any], qaboard_url: str = '') -> bytes:
     def run_url(test: dict[str, Any]) -> str | None:
       from .results import run_filter
       which = run_filter(test.get('id'), test.get('public_id'))
-      return f"{qaboard_url}/{quote(str(result.get('project')), safe='/')}/commit/{commit}?{urlencode({'batch': batch['batch'], 'filter': which})}" if which else None
+      if not which:
+        return None
+      query = urlencode({'batch': batch['batch'], 'filter': which})
+      return f"{qaboard_url}/{quote(str(result.get('project')), safe='/')}/commit/{commit}?{query}"
 
     suite = ET.SubElement(suites, 'testsuite', name=clean(f"qa gate, {label}"))
     counts = dict.fromkeys(totals, 0)
@@ -67,7 +71,9 @@ def junit_report(result: dict[str, Any], qaboard_url: str = '') -> bytes:
     for name, check in zip(case_names(checks), checks):
       element = case(name)
       message = describe_check(check)
-      more = [*details_lines({'checks': [check]}), *runs_to_open(check, run_url), *([f"Metrics diff: {batch['url']}"] if batch.get('url') else [])]
+      more = [*details_lines({'checks': [check]}), *runs_to_open(check, run_url)]
+      if batch.get('url'):
+        more.append(f"Metrics diff: {batch['url']}")
       if check['status'] == 'fail' and batch['verdict'] == 'undecidable':
         # Some runs are still to come: a red report next to a verdict that isn't `fail` would be read as one
         counts['skipped'] += 1
@@ -81,7 +87,8 @@ def junit_report(result: dict[str, Any], qaboard_url: str = '') -> bytes:
       elif check['status'] == 'warn':
         ET.SubElement(element, 'system-out').text = clean('\n'.join([f"Warning: {message}", *more]))
       elif check['status'] == 'accepted':
-        ET.SubElement(element, 'system-out').text = clean('\n'.join([f"{message}, {accepted_text(check)}", *([check['accepted']['url']] if check['accepted']['url'] else []), *more]))
+        accepted = [f"{message}, {accepted_text(check)}", *([check['accepted']['url']] if check['accepted']['url'] else [])]
+        ET.SubElement(element, 'system-out').text = clean('\n'.join([*accepted, *more]))
     # e.g. no results: a report without tests would look like nothing was checked
     if batch['verdict'] == 'undecidable' and not any(check['status'] == 'unknown' for check in checks):
       counts['skipped'] += 1

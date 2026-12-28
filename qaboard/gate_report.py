@@ -21,25 +21,31 @@ def runs_that(count: int, one: str, several: str) -> str:
   return f"{plural(count, 'run')} {one if count == 1 else several}"
 
 
+def names_text(names: list[str], count: int | None = None) -> str:
+  """`a, b, c and 4 more`: the first names, of `count`"""
+  more = (count or 0) - len(names)
+  return ', '.join(names) + (f" and {more} more" if more > 0 else '')
+
+
+def with_more(lines: list[str], count: int) -> list[str]:
+  """...on lines: `and 4 more` is the last"""
+  return [*lines, f"and {count - len(lines)} more"] if count > len(lines) else lines
+
+
 def describe_reruns(reruns: dict[str, Any] | None) -> list[str]:
   """Sentences about the runs that were done again: a headline, then a line per run"""
   if not reruns:
     return []
-  runs = reruns['runs']
-  parts = []
-  if reruns.get('after_failure'):
-    parts.append(f"{reruns['after_failure']} passed after a failed attempt")
-  if reruns.get('after_unfinished'):
-    parts.append(f"{reruns['after_unfinished']} passed after an attempt that didn't finish")
-  lines = [f"{runs} run{'s were' if runs > 1 else ' was'} done again" + (f": {', '.join(parts)}" if parts else '') + '.']
+  earlier = {'after_failure': 'a failed attempt', 'after_unfinished': "an attempt that didn't finish"}
+  parts = [f"{reruns[key]} passed after {what}" for key, what in earlier.items() if reruns.get(key)]
+  headline = runs_that(reruns['runs'], 'was done again', 'were done again') + (f": {', '.join(parts)}" if parts else '') + '.'
   status_text = {'failed': 'failed', 'unfinished': "didn't finish", 'success': 'succeeded'}
+  lines = []
   for test in reruns.get('tests') or []:
     previous = ', '.join(status_text.get(status, status) for status in test.get('previous') or [])
     attempt = f"attempt {test['attempt']}" if test.get('attempt', 1) > 1 else 'done again in place'
-    lines.append(f"{test['test']}: {attempt}{' (failed)' if test.get('is_failed') else ''}" + (f", earlier: {previous}" if previous else ''))
-  if runs > len(reruns.get('tests') or []):
-    lines.append(f"and {runs - len(reruns.get('tests') or [])} more")
-  return lines
+    lines.append(f"{test['test']}: {attempt}{' (failed)' if test.get('is_failed') else ''}{f', earlier: {previous}' if previous else ''}")
+  return [headline, *with_more(lines, reruns['runs'])]
 
 
 def scope_text(rule: Rule) -> str:
@@ -71,7 +77,7 @@ def rule_label(rule: Rule, with_scope: bool = True) -> str:
     label = f"{rule.metric}, {rule.aggregate or 'median'}, {rule.kind.replace('_', ' ')}"
   if not with_scope:
     return label
-  return label + scope_marker(rule.to_dict(), *([f"label {' or '.join(rule.label)}"] if rule.label else []))
+  return label + scope_marker(rule.to_dict(), f"label {' or '.join(rule.label)}" if rule.label else '')
 
 
 def rule_limit(rule: Rule) -> str:
@@ -95,9 +101,9 @@ def rule_settings(rule: Rule) -> str:
 def describe_rules_changes(changes: list[dict[str, Any]]) -> list[str]:
   if not changes:
     return []
-  looser = any(change['looser'] for change in changes)
-  headline = "This commit loosens the gate's rules, compared with the reference's:" if looser else "This commit changes the gate's rules, compared with the reference's:"
-  return [headline, *[f"{change['text']}{' (looser)' if change['looser'] else ''}" for change in changes]]
+  verb = 'loosens' if any(change['looser'] for change in changes) else 'changes'
+  return [f"This commit {verb} the gate's rules, compared with the reference's:",
+          *[f"{change['text']}{' (looser)' if change['looser'] else ''}" for change in changes]]
 
 
 def undecidable_reasons(batch: dict[str, Any]) -> list[str]:
@@ -124,7 +130,7 @@ def status_description(result: dict[str, Any]) -> str:
   # what green alone would hide
   more = [text for text in (accepted_count(result), *(own_branch_note(b) for b in result['batches'])) if text]
   more += ["the commit loosens its rules"] if any(change['looser'] for change in result.get('rules_changes') or []) else []
-  more += [f"{missing} test{'s' if missing > 1 else ''} of the reference didn't run"] if missing else []
+  more += [f"{plural(missing, 'test')} of the reference didn't run"] if missing else []
   more += [f"warning: {describe_check(c)}" for b in result['batches'] for c in b['checks'] if c['status'] == 'warn'][:1]
   return ', '.join([f"pass: {checks} checks vs {result['reference'] or 'the reference'}", *more])[:140]
 
@@ -146,7 +152,7 @@ def own_branch_note(compared: Mapping[str, Any]) -> str:
 def format_value(value: float | None, check: dict[str, Any]) -> str:
   if value is None:
     return ''
-  if check.get('kind') in ('max_failed_runs', 'max_missed_runs', 'max_missing_tests', 'require_bit_accuracy'):
+  if check.get('kind') in COUNT_KINDS:
     return str(value)
   scaled = value * (check.get('scale') or 1)
   text = f"{scaled:,.0f}" if abs(scaled) >= 10_000 else f"{scaled:.4g}"
@@ -204,55 +210,58 @@ def format_percent(fraction: float) -> str:
   return f"{fraction * 100:.6g}%"
 
 
+# What the checks that aren't about a metric are about
+CHECK_NAMES = {
+  'max_failed_runs': 'failed runs',
+  'max_missed_runs': 'runs that miss their targets',
+  'max_missing_tests': "tests of the reference that didn't run",
+  'require_bit_accuracy': 'bit accuracy',
+  'rules': "the gate's rules",
+  'expect_batches': 'batches with runs',
+}
+COUNT_KINDS = ('max_failed_runs', 'max_missed_runs', 'max_missing_tests')
+
+
+def check_name(check: dict[str, Any]) -> str:
+  if check['kind'] in CHECK_NAMES:
+    return CHECK_NAMES[check['kind']]
+  return f"{check['metric']}, {'each test' if check['kind'] in PER_TEST_KINDS else check.get('aggregate') or 'median'}"
+
+
 def check_label(check: dict[str, Any]) -> str:
   """What a check is about. Those the project's owners set in the web app say so: no commit can change them."""
-  kind = check['kind']
-  if kind == 'max_failed_runs':
-    label = 'failed runs'
-  elif kind == 'max_missed_runs':
-    label = 'runs that miss their targets'
-  elif kind == 'max_missing_tests':
-    label = "tests of the reference that didn't run"
-  elif kind == 'require_bit_accuracy':
-    label = 'bit accuracy'
-  elif kind == 'rules':
-    label = "the gate's rules"
-  elif kind == 'expect_batches':
-    label = 'batches with runs'
-  elif kind in PER_TEST_KINDS:
-    worst = check.get('worst')
-    label = f"{check['metric']}, each test" + (f" ({'moved most' if kind in CHANGE_KINDS or check.get('direction_unknown') else 'worst'}: {worst['test']})" if worst else '')
-  else:
-    label = f"{check['metric']}, {check.get('aggregate') or 'median'}"
+  worst = ''
+  if check['kind'] in PER_TEST_KINDS and check.get('worst'):
+    either_way = check['kind'] in CHANGE_KINDS or check.get('direction_unknown')
+    worst = f" ({'moved most' if either_way else 'worst'}: {check['worst']['test']})"
   # Rules for some labels only are in those labels' tables: they don't need saying
-  return label + scope_marker(check, 'project rule' if check.get('source') == 'project' else '')
+  return check_name(check) + worst + scope_marker(check, 'project rule' if check.get('source') == 'project' else '')
 
 
 def check_limit(check: dict[str, Any]) -> str:
   allowed = check.get('allowed_count')
-  if allowed is not None:
-    return f"{limit_text(check)}, {allowed} test{'s' if allowed != 1 else ''} may be over"
-  return limit_text(check)
+  return limit_text(check) if allowed is None else f"{limit_text(check)}, {plural(allowed, 'test')} may be over"
 
 
 def limit_text(check: dict[str, Any]) -> str:
   kind = check['kind']
-  if kind in ('max_regression', 'per_test_max_regression'):
-    guess = f" ({'lower' if check.get('smaller_is_better') else 'higher'} is better: a guess from its name)" if check.get('direction_guessed') else ''
-    return f"{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])} worse{guess}"
-  if kind in CHANGE_KINDS:
-    return f"±{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])}"
+  if kind in COUNT_KINDS:
+    return f"at most {check['limit']}"
   if kind in FLOOR_KINDS:
     return f"at least {format_value(check['limit'], check)}"
   if kind in ABSOLUTE_KINDS:
     return f"at most {format_value(check['limit'], check)}"
-  if kind in ('max_failed_runs', 'max_missed_runs', 'max_missing_tests'):
-    return f"at most {check['limit']}"
   if kind == 'rules':
     return "not looser than the reference's"
   if kind == 'expect_batches':
     return f"runs from {', '.join(check['limit'])}"
-  return 'identical outputs, none missing' if check.get('strict') else 'identical outputs'
+  if kind == 'require_bit_accuracy':
+    return 'identical outputs, none missing' if check.get('strict') else 'identical outputs'
+  change = format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])
+  if kind in CHANGE_KINDS:
+    return f"±{change}"
+  better = 'lower' if check.get('smaller_is_better') else 'higher'
+  return f"{change} worse{f' ({better} is better: a guess from its name)' if check.get('direction_guessed') else ''}"
 
 
 def check_new(check: dict[str, Any]) -> str:
@@ -270,7 +279,7 @@ def check_new(check: dict[str, Any]) -> str:
   # which run broke the rule. Not when it passes: any run may have the value, like the 0 of a 0/1 metric
   if not run or check['status'] not in ('fail', 'accepted'):
     return value
-  others = f" and {run['others']} other{'s' if run['others'] > 1 else ''}" if run.get('others') else ''
+  others = f" and {plural(run['others'], 'other')}" if run.get('others') else ''
   return f"{value} ({run['test']}{others})"
 
 
@@ -286,13 +295,14 @@ def describe_check(check: dict[str, Any]) -> str:
     return f"{check['message']}, and {lost}" if lost else check['message']
   if lost and not limit_exceeded(check):
     return f"{check_label(check)}: {lost}"
-  change = check_change(check)
-  details = f"{check_new(check)}" + (f" vs {format_value(check.get('ref'), check)}" if check.get('ref') is not None and check['kind'] not in ('max_failed_runs', 'max_missed_runs') else '')
-  if change and check.get('new_run'):
-    change = f"{change}, {check_new(check)}"
+  new, ref = check_new(check), check.get('ref')
+  has_ref = ref is not None and check['kind'] not in ('max_failed_runs', 'max_missed_runs')
+  what = check_change(check) or f"{new}{f' vs {format_value(ref, check)}' if has_ref else ''}"
+  if check_change(check) and check.get('new_run'):
+    what += f", {new}"
   others = (check.get('over_limit') or 0) - 1 if check['kind'] in PER_TEST_KINDS else 0
-  more = f", {others} other test{'s' if others > 1 else ''} over" if others > 0 else ''
-  return f"{check_label(check)}: {change or details}{more}{f', and {lost}' if lost else ''} (limit: {check_limit(check)})"
+  more = f", {plural(others, 'other test')} over" if others > 0 else ''
+  return f"{check_label(check)}: {what}{more}{f', and {lost}' if lost else ''} (limit: {check_limit(check)})"
 
 
 def lost_text(check: dict[str, Any]) -> str:
@@ -301,8 +311,8 @@ def lost_text(check: dict[str, Any]) -> str:
   if not lost or check['kind'] in ABSOLUTE_KINDS:
     return ''
   if lost.get('diverged') == lost['count']:
-    return f"{lost['count']} run{'s' if lost['count'] > 1 else ''} ended NaN or infinite"
-  return f"{lost['count']} run{'s' if lost['count'] > 1 else ''} lost {'their' if lost['count'] > 1 else 'its'} value"
+    return f"{plural(lost['count'], 'run')} ended NaN or infinite"
+  return runs_that(lost['count'], 'lost its value', 'lost their value')
 
 
 # What to read first
@@ -319,21 +329,25 @@ def check_reasons(check: dict[str, Any]) -> list[str]:
   reasons = [check['message']] if check.get('message') else []
   if check['kind'] in PER_TEST_KINDS and (check.get('over_limit') or 0) > 1:
     reasons.append(f"{check['over_limit']} of {check['tests_compared']} tests are over")
-  return [*reasons, *[text for text in [lost_text(check)] if text]]
+  if lost := lost_text(check):
+    reasons.append(lost)
+  return reasons
 
 
 def check_reference(check: dict[str, Any]) -> str:
   return '' if check['kind'] in (*ABSOLUTE_KINDS, 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
 
 
+# Each status in the text's table. What people accepted says who
+RESULTS = {'pass': 'pass', 'fail': 'FAIL', 'warn': 'warning', 'skip': 'skipped', 'unknown': 'unknown'}
+
+
 def table_rows(batch: dict[str, Any]) -> list[list[str]]:
   rows = []
   for check in by_status(batch['checks']):
-    result = {'pass': 'pass', 'fail': 'FAIL', 'warn': 'warning', 'skip': 'skipped', 'unknown': 'unknown', 'accepted': 'accepted'}[check['status']]
-    if check['status'] == 'accepted':
-      result = accepted_text(check)
-    if reasons := check_reasons(check):
-      result = f"{', '.join(reasons)}. {result[0].upper()}{result[1:]}" if check['status'] == 'accepted' else f"{result}: {', '.join(reasons)}"
+    result, reasons = accepted_text(check) if check['status'] == 'accepted' else RESULTS[check['status']], ', '.join(check_reasons(check))
+    if reasons:
+      result = f"{reasons}. {result[0].upper()}{result[1:]}" if check['status'] == 'accepted' else f"{result}: {reasons}"
     rows.append([check_label(check), check_new(check), check_reference(check), check_change(check), check_limit(check), result])
   return rows
 
@@ -342,7 +356,8 @@ def test_change(check: dict[str, Any], test: dict[str, Any]) -> str:
   """What we say of a test we list: `20.0% worse, 25 dB → 20 dB`, or its value"""
   if 'value' in test:
     return format_value(test['value'], check)
-  values = f", {format_value(test['ref'], check)} → {format_value(test['new'], check)}" if test.get('new') is not None and test.get('ref') is not None else ''
+  has_both = test.get('new') is not None and test.get('ref') is not None
+  values = f", {format_value(test['ref'], check)} → {format_value(test['new'], check)}" if has_both else ''
   return f"{check_change(check, test)}{values}"
 
 
@@ -361,9 +376,7 @@ def over_limit_lines(check: dict[str, Any]) -> list[str]:
   tests = check.get('over_limit_tests') or []
   if len(tests) == 1 and 'value' in tests[0]:
     return []
-  lines = [f"{name} on {test['test']}: {test_change(check, test)}" for test in tests]
-  more = (check.get('over_limit') or 0) - len(tests)
-  return [*lines, *([f"and {more} more"] if tests and more > 0 else [])]
+  return with_more([f"{name} on {test['test']}: {test_change(check, test)}" for test in tests], check.get('over_limit') or 0)
 
 
 def lost_values_lines(checks: list[dict[str, Any]]) -> list[str]:
@@ -375,15 +388,12 @@ def lost_values_lines(checks: list[dict[str, Any]]) -> list[str]:
     if not lost:
       continue
     runs = [f"{test['test']} (was {format_value(test['ref'], check)})" if test.get('ref') is not None else test['test'] for test in lost['tests']]
-    more = f" and {lost['count'] - len(runs)} more" if lost['count'] > len(runs) else ''
     diverged = lost.get('diverged') == lost['count']
-    what = f"{check['metric']}{scope_marker(check)}: {'ended' if diverged else 'missing,'} NaN or infinite on {', '.join(runs)}{more}"
-    if diverged:
-      # not something to ignore
-      lines.setdefault(what, what)
-      continue
-    then = "Limits on values don't check them" if check['kind'] in ABSOLUTE_KINDS else 'If some runs may not return it, write `missing_values: ignore` in the rule'
-    lines.setdefault(what, f"{what}. {then}")
+    what = f"{check['metric']}{scope_marker(check)}: {'ended' if diverged else 'missing,'} NaN or infinite on {names_text(runs, lost['count'])}"
+    # one that diverged isn't something to ignore
+    then = '' if diverged else ". Limits on values don't check them" if check['kind'] in ABSOLUTE_KINDS else \
+      '. If some runs may not return it, write `missing_values: ignore` in the rule'
+    lines.setdefault(what, what + then)
   return list(lines.values())
 
 
@@ -397,9 +407,7 @@ def note_lines(checks: list[dict[str, Any]]) -> list[str]:
     check = about[0]
     if len(about) > 1 or note.startswith(f"{check['metric']}:"):
       return note
-    if check['metric'] is None:
-      return f"{check_label(check)}: {note}"
-    return f"{check['metric']}, {'each test' if check['kind'] in PER_TEST_KINDS else check.get('aggregate') or 'median'}{scope_marker(check)}: {note}"
+    return f"{check_label(check) if check['metric'] is None else check_name(check) + scope_marker(check)}: {note}"
   lines = [line(note, about) for note, about in notes.items()]
   # rules on the same runs compare about the same ones, those that have the metric: said once, for the most runs
   widest: dict[str, dict[str, Any]] = {}
@@ -413,17 +421,17 @@ def note_lines(checks: list[dict[str, Any]]) -> list[str]:
 def tests_lines(batch: dict[str, Any]) -> list[str]:
   """The tests that only one side has: limits on changes can't see them"""
   def names(tests: dict[str, Any]) -> str:
-    more = tests['count'] - len(tests['tests'])
-    return ', '.join(test['test'] for test in tests['tests']) + (f" and {more} more" if more > 0 else '')
+    return names_text([test['test'] for test in tests['tests']], tests['count'])
   lines = []
   if missing := (batch.get('missing_tests') or {}).get('count'):
-    lines.append(f"{missing} test{'s' if missing > 1 else ''} of the reference didn't run: {names(batch['missing_tests'])}")
+    lines.append(f"{plural(missing, 'test')} of the reference didn't run: {names(batch['missing_tests'])}")
   if new := (batch.get('new_tests') or {}).get('count'):
     if new == ((batch.get('commit') or {}).get('runs') or {}).get('total'):
-      lines.append("No test in common with the reference. If inputs or configurations were renamed, nothing says whether results changed: compare them yourself")
+      lines.append("No test in common with the reference. If inputs or configurations were renamed, nothing says whether results changed: "
+                   "compare them yourself")
     else:
       which = f" ({names(batch['new_tests'])})" if new <= 3 else ''
-      lines.append(f"{new} test{'s are' if new > 1 else ' is'} new{which}: limits on changes don't check {'them' if new > 1 else 'it'}")
+      lines.append(f"{plural(new, 'test')} {'is' if new == 1 else 'are'} new{which}: limits on changes don't check {'it' if new == 1 else 'them'}")
   return lines
 
 
@@ -440,16 +448,14 @@ def details_lines(batch: dict[str, Any]) -> list[str]:
     lines += [f"{test['test']}: {', '.join(test['files'] or [])}" for test in check.get('differing_tests') or []]
     lines += missed_tests_lines(check)
     if failed := check.get('failed_tests'):
-      more = f" and {check['new'] - len(failed)} more" if check['new'] > len(failed) else ''
-      lines.append(f"failed: {', '.join(test['test'] for test in failed)}{more}")
+      lines.append(f"failed: {names_text([test['test'] for test in failed], check['new'])}")
   return [*lines, *note_lines(checks)]
 
 
 def missed_tests_lines(check: dict[str, Any]) -> list[str]:
   """Which runs miss their targets, and why"""
-  tests = check.get('missed_tests') or []
-  more = (check.get('new') or 0) - len(tests)
-  return [*[f"{test['test']}: {test['reason']}" for test in tests], *([f"and {more} more"] if tests and more > 0 else [])]
+  tests = check.get('missed_tests')
+  return with_more([f"{test['test']}: {test['reason']}" for test in tests], check['new']) if tests else []
 
 
 # ---------------------------------------------------------------------------- what people accepted (gate_accept.py)
@@ -630,9 +636,11 @@ def markdown_summary(batch: dict[str, Any]) -> list[str]:
   failed = [check for check in batch['checks'] if check['status'] == 'fail']
   if not failed:
     return []
-  names = [f"**{markdown_text(check['metric'] or check_label(check))}** {markdown_text(check_change(check) or ', '.join(check_reasons(check)) or check_new(check))}".strip() for check in failed[:3]]
-  more = f" and {len(failed) - 3} more" if len(failed) > 3 else ''
-  return [f"{len(failed)} of {plural(len(batch['checks']), 'check')} failed: {', '.join(names)}{more}", '']
+  def said(check: dict[str, Any]) -> str:
+    result = check_change(check) or ', '.join(check_reasons(check)) or check_new(check)
+    return f"**{markdown_text(check['metric'] or check_label(check))}** {markdown_text(result)}".strip()
+  names = names_text([said(check) for check in failed[:3]], len(failed))
+  return [f"{len(failed)} of {plural(len(batch['checks']), 'check')} failed: {names}", '']
 
 
 def markdown_table(checks: list[dict[str, Any]]) -> list[str]:
@@ -642,11 +650,13 @@ def markdown_table(checks: list[dict[str, Any]]) -> list[str]:
     metric, label = check['metric'] or '', check_label(check)
     about = label.removeprefix(metric).removeprefix(', ') if metric else ''
     new, ref, change = check_new(check), check_reference(check), check_change(check)
-    result = [change or new, f"{ref} → {new}" if change and ref else '', *check_reasons(check), accepted_text(check) if check['status'] == 'accepted' else '']
+    result = [change or new, f"{ref} → {new}" if change and ref else '', *check_reasons(check),
+              accepted_text(check) if check['status'] == 'accepted' else '']
     result = [markdown_text(text) for text in result if text]
     if check['status'] in ('fail', 'warn') and result:
       result[0] = f"**{result[0]}**"
-    cells = [ICONS[check['status']], '<br>'.join([f"**{markdown_text(metric or label)}**", *([markdown_text(about)] if about else [])]), '<br>'.join(result), markdown_text(check_limit(check))]
+    name = f"**{markdown_text(metric or label)}**{f'<br>{markdown_text(about)}' if about else ''}"
+    cells = [ICONS[check['status']], name, '<br>'.join(result), markdown_text(check_limit(check))]
     lines.append(f"| {' | '.join(cells)} |")
   return [*lines, '']
 
