@@ -32,8 +32,11 @@ const StreamImage = ({ title, streams, name, max_height, card_props }) => {
   </section>;
 };
 
-/** `output`: the run shown, `original`: the run it was simulated from (null when it's the one shown) */
-export const StreamImages = ({ project, commit, config, output, original, label, block, inputs, top, controls, onControlsChange }) => {
+/**
+ * `output`: the run shown, `original`: the run it was simulated from (null when it's the one shown).
+ * `around`: how much of the window's height the panel doesn't have
+ */
+export const StreamImages = ({ project, commit, config, output, original, label, block, inputs, around, controls, onControlsChange }) => {
   const window_height = useWindowHeight();
   const labels = useMemo(() => ({ new: label, reference: 'original', colors: { new: side_color(0), reference: side_color(1) } }), [label]);
   const card_props = {
@@ -43,7 +46,7 @@ export const StreamImages = ({ project, commit, config, output, original, label,
   const outputs = block?.outputs ?? alone;
   // the input and the output share the panel, without scrolling: each also has its title and the viewer's toolbar
   const n_shown = [inputs, outputs].filter(streams => streams.some(stream => stream.file)).length;
-  const max_height = Math.max(140, Math.round((window_height - top - 180) / Math.max(1, n_shown)) - 110);
+  const max_height = Math.max(140, Math.round((window_height - around - 40) / Math.max(1, n_shown)) - 110);
   const has_files = [...inputs, ...outputs].some(stream => stream.file);
   // the page's references aren't what this screen compares: viewers only get the runs above
   const page = useComparison();

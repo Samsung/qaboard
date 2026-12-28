@@ -96,6 +96,34 @@ describe('SimulationView', () => {
     expect(new URLSearchParams(history.location.search).get('simulated')).toBe(String(run_ref(simulated(21, {}))));
   });
 
+  it('takes the whole screen, until people leave it', async () => {
+    const page = document.documentElement;
+    let shown = null;
+    const change = element => { shown = element; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => shown });
+    page.requestFullscreen = vi.fn(() => change(page));
+    document.exitFullscreen = vi.fn(() => change(null));
+    try {
+      show(commit_with());
+      const simulation = screen.getByTestId('simulation');
+      fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+      expect(simulation).toHaveAttribute('data-full-screen');
+      // an image goes full screen, and comes back
+      act(() => { change(simulation); change(page); });
+      fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
+      expect(simulation).not.toHaveAttribute('data-full-screen');
+      expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
+      // with Esc
+      fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+      act(() => { change(null); });
+      expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+    } finally {
+      delete document.fullscreenElement;
+      delete document.exitFullscreen;
+      delete page.requestFullscreen;
+    }
+  });
+
   it('says when the run is not on the commit', () => {
     history.replace('/p/commit/abcdef12?selected_views=simulation&simulation=nope');
     show(commit_with());

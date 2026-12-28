@@ -42,6 +42,9 @@
 }
 .qa-sim { display: flex; flex-direction: column; font: 12px/1.35 var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); padding: 2px; }
 .qa-sim .bp6-text-muted { color: var(--sim-muted); }
+/* over the whole page, under its menus and messages */
+.qa-sim[data-full-screen] { position: fixed; inset: 0; z-index: 19; overflow: auto; }
+.qa-sim[data-full-screen] .qa-sim-panels { flex: 1 0 auto; }
 
 /* captions: the window's and the panels' */
 .qa-sim-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 5px 8px; }
@@ -52,7 +55,7 @@
     conic-gradient(var(--sim-dither) 25%, transparent 0 50%, var(--sim-dither) 0 75%, transparent 0) right / 4px 4px,
     var(--sim-caption-end);
 }
-.qa-sim-bar:first-child { padding: 2px 8px 2px 4px; }
+.qa-sim-bar:first-child { padding: 2px 4px; }
 .qa-sim-bar .bp6-control { margin: 0; font-size: 12px; }
 .qa-sim-bar .bp6-control .bp6-control-indicator { width: 13px; height: 13px; margin-top: 1px; font-size: 13px; border-radius: 0; color: var(--sim-text); background: var(--sim-field) !important; border: 1px solid var(--sim-edge); box-shadow: inset 1px 1px var(--sim-shade) !important; }
 .qa-sim-bar .bp6-control input:checked ~ .bp6-control-indicator::before { background: var(--sim-text); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11' shape-rendering='crispEdges'%3E%3Cpath d='M2 4h1v1h1v1h1V5h1V4h1V3h1V2h1v3H8v1H7v1H6v1H5v1H4V8H3V7H2z'/%3E%3C/svg%3E") center / 11px no-repeat; width: 11px; height: 11px; }
@@ -70,6 +73,8 @@
 .qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary { font-weight: 700; outline: 1px solid var(--sim-edge); }
 .qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: #1c8a2c; }
 .qa-sim .bp6-button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
+/* the window's button, at the end of its caption */
+.qa-sim .qa-sim-bar .bp6-button.qa-sim-full-screen { min-width: 24px; margin-left: auto; padding: 1px 3px; }
 
 .qa-sim-panels { display: grid; grid-template-columns: minmax(300px, 1.15fr) minmax(280px, 1fr) minmax(340px, 1.5fr); gap: 3px; height: var(--qa-sim-height, 700px); min-height: 420px; }
 .qa-sim-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--sim-shade); }

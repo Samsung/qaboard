@@ -24,6 +24,7 @@ import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { RunHistory } from "./RunHistory";
 import { StreamImages } from "./StreamImages";
+import { useFullScreen } from "./useFullScreen";
 import "./simulation.css";
 
 const no_edits = {};
@@ -55,6 +56,9 @@ export const SimulationView = ({ project, commit, config, metrics, controls, onC
 const Simulation = ({ run, project, commit, config, metrics, controls, onControlsChange, header_height, opened_ref }) => {
   const user = useUser();
   const refresh = useRefreshCommit();
+  const [full_screen, toggleFullScreen] = useFullScreen();
+  // what is above and below the panels: the page's header and the simulation's own bars
+  const around = full_screen ? 100 : header_height + 140;
   const situation = useBatchSituation(project, { commit });
   const simulations = useMemo(() => simulations_of(commit, run), [commit, run]);
   const opened = simulations.find(({ output }) => String(run_ref(output)) === opened_ref) ?? null;
@@ -148,13 +152,22 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
 
   return <>
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
-    <div className="qa-sim" style={{ '--qa-sim-height': `calc(100vh - ${header_height + 140}px)` }} data-testid="simulation">
+    <div className="qa-sim" data-full-screen={full_screen || undefined} style={{ '--qa-sim-height': `calc(100vh - ${around}px)` }} data-testid="simulation">
       <div className="qa-sim-bar">
         <div className="qa-sim-run">
           <Button size="small" variant="minimal" icon="arrow-left" text="Runs" onClick={() => updateSelected({ selected_views: 'visualizations', ...url_defaults })}/>
           <h2>{run.test_input_path}</h2>
           <span className={Classes.TEXT_MUTED}>{catalog.configurations[0]?.label}</span>
         </div>
+        <Button
+          className="qa-sim-full-screen"
+          size="small"
+          variant="minimal"
+          icon={full_screen ? 'minimize' : 'maximize'}
+          aria-label={full_screen ? 'Exit full screen' : 'Full screen'}
+          title={full_screen ? 'Exit full screen (Esc)' : 'Full screen'}
+          onClick={toggleFullScreen}
+        />
       </div>
       <div className="qa-sim-bar">
         {flags.map(flag => <Checkbox
@@ -210,7 +223,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
               label={name}
               block={block}
               inputs={input_streams(blocks, selected)}
-              top={header_height}
+              around={around}
               controls={controls}
               onControlsChange={onControlsChange}
             /> : <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>{name} {is_running(shown) ? 'is running' : 'waits to start'}…</div>}
