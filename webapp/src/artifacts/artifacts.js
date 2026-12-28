@@ -1,6 +1,5 @@
 // A commit's artifacts, as `qa save-artifacts` saved them (artifactsQuery: GET /api/v1/commit/<id>/artifacts/groups):
-// which groups they belong to, and how they compare with the reference's. Shared by the Artifacts view
-// (ArtifactsView.jsx) and the line of Run tests / tuning (ArtifactsLine.jsx), so that they give the same numbers.
+// which groups they belong to, and how they compare with the reference's, for the Artifacts view (ArtifactsView.jsx).
 import { compare_data } from "../utils";
 
 // What they are, the same words everywhere (docs: website/docs/storage/artifacts.mdx)

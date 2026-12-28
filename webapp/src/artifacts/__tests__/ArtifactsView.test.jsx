@@ -1,16 +1,14 @@
 /**
- * Tests for the Artifacts view, and the line about them in Run tests / tuning.
+ * Tests for the Artifacts view.
  * Run with: cd webapp && npx vitest run src/artifacts
  */
 import { screen, fireEvent, act, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ArtifactsView } from '../ArtifactsView';
-import { ArtifactsLine } from '../ArtifactsLine';
 import { artifact_groups, compare_files, comparison_text, select_files } from '../artifacts';
 import { history } from '../../router';
 import { code, renderWithProviders } from '../../test-utils';
-import { ComparisonContext } from '../../hooks';
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }));
 vi.mock('../../viewers/OutputViewer', () => ({
@@ -141,40 +139,6 @@ describe('ArtifactsView', () => {
     show();
     expect(await screen.findByText('Could not load the artifacts')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-  });
-});
-
-describe('ArtifactsLine', () => {
-  const line = ref_commit => <HistoryRouter history={history}>
-    <ComparisonContext.Provider value={{ ref_commit, ref_project: 'p' }}><ArtifactsLine project="p" commit={{ id: 'new' }}/></ComparisonContext.Provider>
-  </HistoryRouter>;
-
-  it('says what the runs use, how it differs from the reference, and opens the view', async () => {
-    history.replace('/p/commit/new?selected_views=tuning');
-    serve({ new: saved, ref: saved_reference });
-    renderWithProviders(line({ id: 'ref' }));
-    expect(await screen.findByText(/1 differs from the reference/)).toHaveTextContent("Uses this commit's artifacts: 4 files, 5.0 kB, 1 differs from the reference");
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'See them' })));
-    expect(history.location.search).toBe('?selected_views=artifacts');
-  });
-
-  it('compares with nothing when the reference has none', async () => {
-    serve({ new: saved });
-    renderWithProviders(line({ id: 'ref' }));
-    expect(await screen.findByText(/Uses this commit's artifacts/)).toHaveTextContent(/5\.0 kB$/);
-  });
-
-  it('says when there are none, and nothing when the server fails', async () => {
-    serve({});
-    const { unmount } = renderWithProviders(line());
-    expect(await screen.findByText(/This commit has no saved artifacts/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'How to save them' })).toBeInTheDocument();
-    unmount();
-    vi.useFakeTimers();
-    serve({ new: [{}, 500] });
-    renderWithProviders(line());
-    await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(screen.queryByTestId('artifacts-line')).not.toBeInTheDocument();
   });
 });
 
