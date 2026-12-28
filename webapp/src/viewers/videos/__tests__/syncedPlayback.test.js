@@ -78,6 +78,16 @@ describe('SyncedPlayback', () => {
     expect(playback.getSnapshot().presented).toBe(null);
   });
 
+  test("doesn't say which frame shows when the browser's timestamp is after the time asked for", () => {
+    const { leader, follower, playback } = setup({ fps: 25 });
+    playback.setFrameTimes(leader, Array.from({ length: 250 }, (_, i) => i / 25));
+    playback.seek(1);
+    leader.frameTime = () => 1.08;
+    leader.finishSeek();
+    follower.finishSeek();
+    expect(playback.getSnapshot()).toMatchObject({ frame: 25, presented: null });
+  });
+
   test('without the file\'s timestamps, the presented frame is estimated', () => {
     const { leader, follower, playback } = setup({ fps: 25 });
     playback.setFps(25);

@@ -10,6 +10,18 @@ export const test = base.extend({
     await provide(context);
   },
 
+  // What WebKit calls errors, and other browsers don't: requests that the next page stopped ("... due to access control
+  // checks", for our own server)
+  page: async ({ page, browserName }, provide) => {
+    if (browserName === 'webkit') {
+      const on = page.on.bind(page);
+      const stopped = text => text.endsWith(' due to access control checks.');
+      page.on = (event, listener) => on(event, event === 'pageerror' ? error => stopped(error.message) || listener(error)
+        : event === 'console' ? message => stopped(message.text()) || listener(message) : listener);
+    }
+    await provide(page);
+  },
+
   // The key of the editor's shortcuts. Playwright's WebKit says it's Safari on a Mac, whatever it runs on
   mod: async ({ browserName }, provide) => provide(browserName === 'webkit' ? 'Meta' : 'ControlOrMeta'),
 });

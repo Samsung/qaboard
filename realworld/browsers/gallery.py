@@ -162,8 +162,17 @@ project:
   description: A run per kind of file, to try the viewers in each browser (realworld/browsers).
   reference_branch: main
 outputs:
+  metrics: metrics.yaml
   visualizations:
 """ + ''.join(f'  - path: {file}\n' for file in sorted({file for files in GALLERY.values() for file in files}))
+
+
+METRICS_YAML = """
+default_metric: score
+main_metrics: [score]
+available_metrics:
+  score: {label: Score, smaller_is_better: false, target: 0.5}
+"""
 
 
 def send(side: str, only: str):
@@ -195,6 +204,7 @@ def main():
   shutil.rmtree(repo, ignore_errors=True)
   repo.mkdir(parents=True)
   (repo / 'qaboard.yaml').write_text(QABOARD_YAML)
+  (repo / 'metrics.yaml').write_text(METRICS_YAML)
   (repo / '.gitignore').write_text('output/\n')
 
   # the same author and dates, so the same commits, each time

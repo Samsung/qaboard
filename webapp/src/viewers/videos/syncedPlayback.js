@@ -173,6 +173,9 @@ export class SyncedPlayback {
     const times = this.frameTimes.get(element);
     if (times?.length) {
       const index = presented.asked ? frameAtTimes(presented.mediaTime, times) : frameOfTimestamp(presented.mediaTime, times);
+      // WebKit on Linux (GStreamer) adds B-frames' delay: 2 frames later than what it shows. Paused, no browser shows a frame
+      // that comes after the time we're at (except the first, when the video starts later): then we don't know
+      if (index > 0 && element.paused && times[index] > element.currentTime + 1e-3) return null;
       if (index !== null) return { index, exact: true, mediaTime: presented.asked ? times[index] : presented.mediaTime };
     }
     const duration = this.configuredFrameDuration ?? this.measuredFrameDuration;
