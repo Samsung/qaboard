@@ -2,7 +2,7 @@
  * The blocks, streams and parameters of the simulation of a run.
  * Run with: cd webapp && npm test -- simulation
  */
-import { chain_from, connections, input_streams, param_label, rows_from, source_of } from '../chain';
+import { chain_from, connections, end_key, input_streams, param_label, rows_from, source_of, stream_ends } from '../chain';
 
 const described = [
   { path: ['sensor'], outputs: [{ name: 'raw', file: 'streams/raw.png' }] },
@@ -40,11 +40,21 @@ describe('the streams', () => {
     // sharpen is off: color reads denoise's
     expect(source_of(blocks, 3, 'main')).toBe(1);
     expect(source_of(blocks, 0, 'raw')).toBe(-1);
-    const { feeds, missing, used } = connections(blocks, 3);
+    const { feeds, missing } = connections(blocks, 3);
     expect([...feeds].map(([index, names]) => [index, [...names]])).toEqual([[1, ['main']]]);
     expect([...missing]).toEqual(['lut']);
-    expect(used.size).toBe(0);
-    expect([...connections(blocks, 1).used]).toEqual(['main']);
+  });
+
+  it('link an input to the output it comes from, an output to the inputs that read it', () => {
+    const ends = (index, side, name) => [...stream_ends(blocks, { index, side, name })];
+    const [denoise_out, color_in] = [end_key({ index: 1, side: 'out', name: 'main' }), end_key({ index: 3, side: 'in', name: 'main' })];
+    expect(ends(1, 'out', 'main')).toEqual([denoise_out, end_key({ index: 2, side: 'in', name: 'main' }), color_in]);
+    expect(ends(3, 'in', 'main')).toEqual([color_in, denoise_out]);
+    // nothing reads or writes these
+    expect(ends(3, 'in', 'lut')).toEqual([]);
+    expect(ends(1, 'out', 'noise')).toEqual([]);
+    // sharpen is off
+    expect(ends(2, 'out', 'main')).toEqual([]);
   });
 
   it('are shown from where their source saved them', () => {

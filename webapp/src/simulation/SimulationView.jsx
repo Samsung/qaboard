@@ -229,6 +229,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
               block={block}
               inputs={input_streams(blocks, selected)}
               around={around}
+              palette={palette}
               controls={controls}
               onControlsChange={onControlsChange}
             /> : <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>{name} {is_running(shown) ? 'is running' : 'waits to start'}…</div>}

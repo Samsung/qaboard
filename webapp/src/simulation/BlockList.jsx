@@ -1,16 +1,44 @@
-// The pipeline's blocks in the order they run, one per row: name, streams read, streams written. Selecting one lights up
-// the outputs that feed it, so people follow the data without a graph.
-import { useEffect, useMemo, useRef } from "react";
+// The pipeline's blocks in the order they run, one per row: name, streams read, streams written. People follow the data
+// without a graph, from three marks (simulation.css):
+// - "from": the outputs that feed the block selected, always shown
+// - "to": the inputs that read an output of the block selected, while the pointer is on that output
+// - "hover": both ends of a stream of another block, while the pointer is on it
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { connections, rows_from } from "./chain";
+import { connections, end_key, rows_from, stream_ends } from "./chain";
 
-const Stream = ({ stream, link }) => <span className="qa-sim-stream" data-link={link} title={link === 'missing' ? 'No block before this one writes it' : undefined}>
+// (a button, over the one that covers the row: it takes the pointer, and a click selects the block too)
+const Stream = ({ stream, link, onHover, onSelect }) => <button
+  type="button"
+  tabIndex={-1}
+  className="qa-sim-stream"
+  data-link={link}
+  title={link === 'missing' ? 'No block before this one writes it' : undefined}
+  onClick={onSelect}
+  onPointerEnter={() => onHover(true)}
+  onPointerLeave={() => onHover(false)}
+>
   {stream.name}{stream.type && ` (${stream.type})`}
-</span>;
+</button>;
 
 export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks }) => {
   const rows = useMemo(() => rows_from(blocks), [blocks]);
-  const { feeds, missing, used } = useMemo(() => connections(blocks, selected), [blocks, selected]);
+  const { feeds, missing } = useMemo(() => connections(blocks, selected), [blocks, selected]);
+  // the stream under the pointer: {index, side, name}
+  const [hovered, setHovered] = useState(null);
+  const ends = useMemo(() => hovered ? stream_ends(blocks, hovered) : null, [blocks, hovered]);
+  const link_of = end => {
+    if (ends?.has(end_key(end))) {
+      if (hovered.index !== selected) return 'hover';
+      if (hovered.side === 'out') return 'to';
+    }
+    if (end.side === 'out') return feeds.get(end.index)?.has(end.name) ? 'from' : undefined;
+    return end.index === selected ? (missing.has(end.name) ? 'missing' : 'input') : undefined;
+  };
+  const streams_of = (index, side, streams) => (streams ?? []).map(stream => {
+    const end = { index, side, name: stream.name };
+    return <Stream key={stream.name} stream={stream} link={link_of(end)} onHover={on => setHovered(on ? end : null)} onSelect={() => onSelect(index)}/>;
+  });
   const body = useRef(null);
   useEffect(() => {
     const button = body.current?.querySelector('button[aria-pressed="true"]');
@@ -38,11 +66,9 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
         if (row.group) return <tr key={row.id} data-group><td colSpan={has_streams ? 4 : 2} style={{ paddingLeft: 34 + 14 * row.depth }}>{row.group}</td></tr>;
         const { block, index } = row;
         const is_selected = index === selected;
-        const given = feeds.get(index);
         return <tr
           key={block.id}
           data-block={block.id}
-          data-feeds={given ? true : undefined}
           data-off={block.enabled ? undefined : true}
           data-selected={is_selected || undefined}
         >
@@ -53,8 +79,8 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
             {edited_blocks.has(block.id) && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"/>}
           </td>
           {has_streams && <>
-            <td>{(block.inputs ?? []).map(stream => <Stream key={stream.name} stream={stream} link={is_selected ? (missing.has(stream.name) ? 'missing' : 'input') : undefined}/>)}</td>
-            <td>{(block.outputs ?? []).map(stream => <Stream key={stream.name} stream={stream} link={given?.has(stream.name) ? 'feeds' : is_selected && used.has(stream.name) ? 'used' : undefined}/>)}</td>
+            <td>{streams_of(index, 'in', block.inputs)}</td>
+            <td>{streams_of(index, 'out', block.outputs)}</td>
           </>}
         </tr>;
       })}

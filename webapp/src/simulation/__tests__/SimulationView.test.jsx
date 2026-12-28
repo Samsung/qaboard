@@ -95,6 +95,26 @@ describe('SimulationView', () => {
     expect(started[0].tuning_search.parameter_search).toEqual({ 'denoise.radius': [3], 'denoise.strength': [0.5], 'run.hw': [false] });
   });
 
+  it('marks where streams come from and go', async () => {
+    show(commit_with());
+    fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
+    const [written, read] = screen.getAllByRole('button', { name: 'raw' });
+    const links = () => [written.dataset.link, read.dataset.link];
+    // the block selected: its input, and the output it comes from
+    expect(links()).toEqual(['from', 'input']);
+    // another block's, under the pointer
+    fireEvent.pointerEnter(written);
+    expect(links()).toEqual(['hover', 'hover']);
+    fireEvent.pointerLeave(written);
+    expect(links()).toEqual(['from', 'input']);
+    // a click on a stream selects its block: then, where its output goes
+    fireEvent.click(written);
+    expect(screen.getByRole('button', { name: 'sensor' })).toHaveAttribute('aria-pressed', 'true');
+    expect(links()).toEqual([undefined, undefined]);
+    fireEvent.pointerEnter(written);
+    expect(links()).toEqual(['to', 'to']);
+  });
+
   it('opens its simulations from the history, compared with the original', async () => {
     show(commit_with(simulated(21, { 'denoise.radius': 5 }), simulated(22, { 'denoise.radius': 3, 'denoise.strength': 1 })));
     fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));

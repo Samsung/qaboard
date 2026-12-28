@@ -3,8 +3,22 @@
 html[data-sim-palette] {
   --qa-ledger-bg: var(--sim-face);
   --qa-background: var(--sim-desk);
+  /* the app's accents, in the palette's color: buttons in use, links, what we compare */
+  --qa-intent-primary: var(--sim-select);
+  --qa-link: var(--sim-select);
+  --qa-hover: color-mix(in srgb, var(--sim-select) 10%, transparent);
+  --qa-side-0: var(--sim-select);
+  --qa-text-muted: var(--sim-muted);
 }
+html[data-sim-palette] :is(:focus, :focus-visible) { outline-color: var(--sim-select) !important; }
+html[data-sim-palette] :is(.qa-comparison-header .bp6-icon:not([class*="bp6-intent-"]), .qa-sim-param .bp6-icon) { color: var(--sim-muted); }
 html[data-sim-palette] body { background: var(--sim-desk); }
+
+/* pictures of people and projects made of their initials: tinted */
+html[data-sim-palette] :is(#qa-sider, .qa-comparison-header) img { filter: grayscale(1); }
+html[data-sim-palette] :is(.qa-comparison-header, .qa-sim) :is(.bp6-tag, .bp6-icon):is(.bp6-intent-success, .bp6-intent-warning, .bp6-intent-primary) { color: var(--sim-select); }
+html[data-sim-palette] :is(.qa-comparison-header, .qa-sim) .bp6-tag:is(.bp6-intent-success, .bp6-intent-warning, .bp6-intent-primary, .bp6-minimal) { color: var(--sim-text); background: var(--sim-caption-end); border-radius: 0; }
+.qa-sim .qiv.qaboard-image-viewer { --qiv-pressed: color-mix(in srgb, var(--sim-select) 16%, transparent); }
 
 /* the sidebar */
 html[data-sim-palette] #qa-sider { font-family: var(--sim-font); font-size: var(--sim-size); color: var(--sim-text); background: var(--sim-face); border-right: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); scrollbar-color: var(--sim-shade) transparent; }

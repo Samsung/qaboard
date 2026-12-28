@@ -10,6 +10,12 @@ import { useIsDark } from "../theme";
 
 export const palettes = [['blue', 'Blue'], ['pink', 'Pink']];
 
+// On images, the simulation's label and the original's: the palette's color, and a dark one of the same hue
+export const image_colors = {
+  blue: { new: { hex: '#0a5fc4', hex_dark: '#0a5fc4', text: '#ffffff', css: '#0a5fc4' }, reference: { hex: '#1b3350', hex_dark: '#1b3350', text: '#ffffff', css: '#1b3350' } },
+  pink: { new: { hex: '#c2186f', hex_dark: '#c2186f', text: '#ffffff', css: '#c2186f' }, reference: { hex: '#4d1f38', hex_dark: '#4d1f38', text: '#ffffff', css: '#4d1f38' } },
+};
+
 export const usePalette = () => {
   const saved = usePrefsStore(state => state.simulationPalette);
   const palette = palettes.some(([id]) => id === saved) ? saved : 'blue';

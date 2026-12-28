@@ -75,24 +75,35 @@ export const source_of = (blocks, index, stream) => {
 };
 
 /**
- * What the block selected is connected to:
- * {feeds: Map(index => Set of stream names it gives to the block), missing: Set (inputs nothing makes), used: Set (its
- * outputs that later blocks read)}
+ * Where the block selected gets what it reads:
+ * {feeds: Map(index => Set of stream names it gives to the block), missing: Set (inputs nothing makes)}
  */
 export const connections = (blocks, selected) => {
   const feeds = new Map();
   const missing = new Set();
-  const used = new Set();
   for (const { name } of blocks[selected]?.inputs ?? []) {
     const source = source_of(blocks, selected, name);
     if (source < 0) missing.add(name);
     else feeds.set(source, new Set([...(feeds.get(source) ?? []), name]));
   }
-  if (blocks[selected]?.enabled) blocks.forEach((block, index) => {
-    if (index <= selected) return;
-    for (const { name } of block.inputs ?? []) if (source_of(blocks, index, name) === selected) used.add(name);
+  return { feeds, missing };
+};
+
+export const end_key = ({ index, side, name }) => `${index} ${side} ${name}`;
+/**
+ * The ends of a stream, from one of them: {index, side: 'in' | 'out', name}. An input's are itself and the output it
+ * comes from, an output's are itself and the inputs that read it. A Set of end_key(), empty when nothing is at the other end
+ */
+export const stream_ends = (blocks, end) => {
+  const { index, side, name } = end;
+  const others = [];
+  if (side === 'in') {
+    const source = source_of(blocks, index, name);
+    if (source >= 0) others.push({ index: source, side: 'out', name });
+  } else if (blocks[index]?.enabled) blocks.forEach((block, i) => {
+    if (i > index && block.inputs?.some(input => input.name === name) && source_of(blocks, i, name) === index) others.push({ index: i, side: 'in', name });
   });
-  return { feeds, missing, used };
+  return new Set(others.length ? [end, ...others].map(end_key) : []);
 };
 
 /** Where the run saved what the block reads: its own `file` for the input, else its source's for that output */

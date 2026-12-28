@@ -3,8 +3,8 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { ComparisonContext, SidesContext, TogetherContext, useComparison } from "../hooks";
-import { side_color } from "../sideColors";
 import { OutputCard } from "../viewers/OutputCard";
+import { image_colors } from "./Palette";
 
 const alone = [];
 
@@ -36,9 +36,9 @@ const StreamImage = ({ title, streams, name, max_height, card_props }) => {
  * `output`: the run shown, `original`: the run it was simulated from (null when it's the one shown).
  * `around`: how much of the window's height the panel doesn't have
  */
-export const StreamImages = ({ project, commit, config, output, original, label, block, inputs, around, controls, onControlsChange }) => {
+export const StreamImages = ({ project, commit, config, output, original, label, block, inputs, around, palette, controls, onControlsChange }) => {
   const window_height = useWindowHeight();
-  const labels = useMemo(() => ({ new: label, reference: 'original', colors: { new: side_color(0), reference: side_color(1) } }), [label]);
+  const labels = useMemo(() => ({ new: label, reference: 'original', colors: image_colors[palette] }), [label, palette]);
   const card_props = {
     project, commit, controls, onControlsChange, labels,
     output_new: output, output_ref: original ?? undefined, no_header: true, compact: true, viewable: true, keep_files: true,
