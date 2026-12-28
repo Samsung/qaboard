@@ -4,7 +4,8 @@ access requests. Managing needs the project.access permission (owners, admins), 
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from ..access import authorize, can, denied, effective_visibility, owners, role_of, hides_projects
 from ..access.grants import AccessError, clean_path, set_grant, grants_on, serialize as serialize_grant, set_visibility, check_keeps_an_owner, changed

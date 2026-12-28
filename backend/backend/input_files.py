@@ -191,7 +191,7 @@ def check(inputs: Sequence[dict], resolve: Callable[[dict], Optional[str]], reac
 
 def execute(sql: str, params: dict):
   from sqlalchemy import text
-  from backend import db_session
+  from backend.database import db_session
   return db_session.execute(text(sql), params)
 
 
@@ -318,7 +318,7 @@ def _read_unreachable() -> List[dict]:
   try:
     rows = execute("SELECT folder, since, checked_at FROM unreachable_folders ORDER BY folder", {}).fetchall()
   except Exception:  # before the migration
-    from backend import db_session
+    from backend.database import db_session
     db_session.rollback()
     return []
   return [dict(row._mapping) for row in rows]
@@ -369,7 +369,7 @@ def forget_those_back_now(folders: Sequence[str]) -> List[str]:
   with ThreadPoolExecutor(max_workers=min(RECHECK_THREADS, len(folders))) as pool:
     back = [folder for folder, is_there in zip(folders, pool.map(is_back, folders)) if is_there]
   if back:
-    from backend import db_session
+    from backend.database import db_session
     forget(back)
     db_session.commit()
     # read again by the next request, not what one read before the commit
@@ -424,8 +424,7 @@ def resolve_readable(configured: List[str]) -> List[str]:
 
 def resolve_readable_again():
   """In the background: the folders and what decides who reads them come from the database, then no transaction is open"""
-  from backend import db_session
-  from .database import end_transaction
+  from .database import db_session, end_transaction
   configured = configured_folders()
   end_transaction(db_session)
   resolve_readable(configured)

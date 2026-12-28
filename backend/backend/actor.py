@@ -271,7 +271,7 @@ def resolve_token(token_str: str):
 
 def touch(token):
   """Saves when and from where tokens were used, at most every few minutes per token"""
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit, client_ip
   from .maintenance import read_only
   if read_only():
@@ -317,7 +317,7 @@ def session_user():
   if user is None:
     return None
   from flask_login import logout_user
-  from backend import db_session
+  from backend.database import db_session
   # the browser forgets the old cookies either way
   logout_user()
   if not sessions.upgrades_old_cookie(user):
@@ -400,7 +400,7 @@ def resolve_actor():
     if user is not None:
       if user.status == 'disabled':
         from .sign_in import sessions
-        from backend import db_session
+        from backend.database import db_session
         sessions.end()
         db_session.commit()
         g.auth_error = USER_ERRORS[user.status]

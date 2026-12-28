@@ -73,7 +73,7 @@ def grant_of(user):
 
 def create(actor, name, project_id: Optional[str], role: Optional[str], description: Optional[str] = None):
   """Creates the account and its role (added to the session: the caller commits). Returns the user."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import User
   from .audit import audit
   from .search import escape_like
@@ -114,7 +114,7 @@ def set_role(actor, user, role: Optional[str], created: bool = False):
   The account's role on its project, or on all projects. None removes it (instance accounts only).
   Raises AccessError when it would remove the project's last owner. `created`: with the account, whose event says the role.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit
   from .access.grants import set_grant
   resource_type, resource_id = resource_of(user)
@@ -142,7 +142,7 @@ def set_role(actor, user, role: Optional[str], created: bool = False):
 
 def delete(actor, user):
   """Disables the account, revokes its tokens, removes its grants, group memberships and CI trust. The caller commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import RoleGrant, GroupMember
   from .audit import audit
   from . import tokens as tokens_lib

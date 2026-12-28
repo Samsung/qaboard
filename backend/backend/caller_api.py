@@ -37,7 +37,7 @@ class CallerApi(evidence.Api):
     self.headers = {name: request.headers[name] for name in ('Cookie', 'Authorization') if name in request.headers}
 
   def get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
-    from backend import app
+    from backend.flask_app import app
     query = urlencode({k: v for k, v in (params or {}).items() if v is not None})
     response = app.test_client(use_cookies=False).get(f"/api/v1/{path.lstrip('/')}?{query}", headers=self.headers, base_url=self.base_url)
     data = response.get_json(silent=True)

@@ -10,7 +10,8 @@ import datetime
 from flask import request, jsonify, g, Response
 from sqlalchemy import or_
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import AuditEvent
 from ..audit import serialize as serialize_event, with_public_refs, target_id_of
 from ..public_ids import parse_ref, id_of, ref_of, MISSING

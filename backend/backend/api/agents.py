@@ -11,7 +11,8 @@ GET, PUT, DELETE /api/v1/agents/dispatch?project=   the CI workflow that runs a 
 """
 from flask import request, jsonify, g, make_response
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import agents, agent_dispatch, export_agents
 from ..access import authorize, denied
 from ..access.grants import AccessError, clean_path

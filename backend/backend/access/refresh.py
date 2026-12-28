@@ -122,7 +122,7 @@ def refresh(user, every: datetime.timedelta = REFUSED_EVERY, trigger: str = 'ref
   None if there is nothing to read them from: local accounts, SAML (it sends them only at sign-in), OIDC providers
   that don't refresh groups.
   """
-  from backend import db_session
+  from backend.database import db_session
   from ..api import auth
   from ..sign_in import oidc
   from ..jobs.groups import apply_ldap, refresh_identity
@@ -208,7 +208,7 @@ def after_refusal(actor) -> Optional[Refreshed]:
     result = refresh(user, REFUSED_EVERY, 'refused')
   except Exception as e:
     logger.warning("Could not refresh the groups of %s: %s: %s", user.user_name, type(e).__name__, e)
-    from backend import db_session
+    from backend.database import db_session
     db_session.rollback()
     result = None
   if has_request_context():

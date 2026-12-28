@@ -7,7 +7,7 @@ import os
 
 from flask import jsonify
 
-from backend import app
+from backend.flask_app import app
 from .auth import admin_required
 
 

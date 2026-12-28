@@ -24,7 +24,8 @@ MAX_LISTED = 20
 
 class RunFolder(NamedTuple):
   id: int
-  public_id: str
+  # null for runs from before public ids
+  public_id: str | None
   folder: str
 
 
@@ -65,4 +66,5 @@ def other_runs_in(folder, but: Collection[int] = ()) -> List[RunFolder]:
   )
   # not `NOT IN (...)`: a batch can have 100k runs
   but = set(but)
-  return [RunFolder(*row) for row in query.limit(MAX_LISTED + len(but)) if row[0] not in but][:MAX_LISTED]
+  rows = query.limit(MAX_LISTED + len(but))
+  return [RunFolder(id, public_id, folder) for id, public_id, folder in rows if id not in but and folder][:MAX_LISTED]

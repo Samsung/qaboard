@@ -14,7 +14,8 @@ from sqlalchemy.orm import selectinload
 
 from qaboard.filters import searched_text_of
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import CiCommit, Output, Batch
 from ..mine import identity_of, parse_origins, BATCH_SCOPES
 from ..date_args import date_arg

@@ -30,7 +30,8 @@ from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_in
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..commit_ids import id_filter
 from ..models import CiCommit, Project, Batch
 from ..config import qaboard_data_shared_dir

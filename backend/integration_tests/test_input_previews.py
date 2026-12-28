@@ -39,7 +39,7 @@ def token(logged_in):
 
 
 def put(headers, input_id, data, project=PROJECT):
-  from backend import app
+  from backend.flask_app import app
   return app.test_client().put(f'/api/v1/inputs/{input_id}/preview', query_string={"project": project}, data=data, content_type='image/png', headers=headers or {})
 
 
@@ -55,7 +55,7 @@ def test_runs_send_a_preview_of_inputs_the_server_does_not_read(client, logged_i
   alice = logged_in('alice')
   assert thumbnail(alice, input_id).get_json()['reason'] == 'not_a_file'
   # smart search skipped it for lack of an image (jobs/index_inputs.py)
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy import text
   db_session.execute(text("INSERT INTO input_embeddings (test_input_id, model, error, computed_at) VALUES (:id, 'clip', 'not_on_server', now())"), {"id": input_id})
   db_session.commit()
@@ -122,7 +122,7 @@ def test_previews_are_a_projects_own(client, logged_in, token):
 
 def test_folders_say_what_they_are(client, logged_in, token, tmp_path, monkeypatch):
   import json
-  from backend import app
+  from backend.flask_app import app
   input_id = start(client, database='tests/data', rel_input_path='drive')['input_preview']['input_id']
   about = {"kind": "sequence", "count": 240, "truncated": False, "each": 0, "format": ".png"}
   sent = app.test_client().put(f'/api/v1/inputs/{input_id}/preview', query_string={"project": PROJECT}, data=image(), content_type='image/png',

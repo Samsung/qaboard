@@ -10,7 +10,8 @@ from typing import Any
 
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import Job, JobError, Project
 from ..audit import audit
 from .. import storage_usage as usage

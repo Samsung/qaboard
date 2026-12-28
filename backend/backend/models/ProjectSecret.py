@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend import clock
-from backend.models import Base
+from backend.database import Base
 
 
 class ProjectSecret(Base):

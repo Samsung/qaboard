@@ -123,7 +123,7 @@ def database_providers() -> List[Provider]:
   try:
     rows = AuthProvider.query.order_by(AuthProvider.position, AuthProvider.id).all()
   except Exception as e:
-    from backend import db_session
+    from backend.database import db_session
     db_session.rollback()
     logger.warning("Could not read the sign-in providers: %s", type(e).__name__)
     return []

@@ -176,7 +176,7 @@ def _files_host() -> dict:
 
 
 def _https() -> dict:
-  from backend import app
+  from backend.flask_app import app
   url = os.environ.get('QABOARD_URL', '').strip() or None
   return {"current": url, "ok": bool(app.config.get('SESSION_COOKIE_SECURE'))}
 

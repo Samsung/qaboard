@@ -9,7 +9,8 @@ Who decides:
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from .. import buckets, quotas
 from ..access import authorize, can, denied

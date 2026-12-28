@@ -33,7 +33,8 @@ from flask import request, jsonify, send_file, make_response, g
 
 from qaboard.api import dir_to_url
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import input_catalog as catalog
 from ..input_collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size,

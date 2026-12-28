@@ -39,8 +39,10 @@ def ci_commit_model(monkeypatch):
   monkeypatch.setitem(sys.modules, 'sqlalchemy.exc', sa_exc)
 
   models = sys.modules['backend.models']
-  monkeypatch.setattr(models, 'Base', object, raising=False)
+  monkeypatch.setattr(sys.modules['backend.database'], 'Base', object, raising=False)
   monkeypatch.setattr(models, 'Project', MagicMock())
+  for name in ('Batch', 'Output'):
+    monkeypatch.setitem(sys.modules, f'backend.models.{name}', models)
   monkeypatch.setattr(models, 'no_stats', {}, raising=False)
 
   path = Path(__file__).parent.parent / "backend" / "models" / "CiCommit.py"
