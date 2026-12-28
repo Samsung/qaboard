@@ -4,12 +4,13 @@ import { Classes, Colors, Tooltip } from "@blueprintjs/core";
 
 import { better_when, metric_formatter, delta_text, tolerance_text } from "../metrics";
 import { default_sort_order, order_labels } from "../../selectors/sorting";
-import { is_number, reads_as_percent } from "../../utils/compare";
+import { reads_as_percent } from "../../utils/compare";
 import { direction_glyph, format_fixed } from "./stats";
 import CouldBeChance from "../CouldBeChance";
+import { is_number } from "../../utils/types";
+import { plural } from "../../utils/plural";
 
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 export const is_direction_unknown = metric => metric.smaller_is_better === null;
 export const has_target = metric => metric.target !== undefined && metric.target !== null;
 

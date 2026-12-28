@@ -15,9 +15,10 @@ import { updateSelected, useLabels, useSelected } from "../../hooks";
 import { format } from "../../utils";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { short_value } from "./analysis";
-import { distinct_label, distinct_labels, plural, value_text } from "./report";
+import { distinct_label, distinct_labels, value_text } from "./report";
 import { Callout } from "../headings";
 import { key_metrics } from "../../keyMetrics";
+import { plural } from "../../utils/plural";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
 const values_text = (values, parameters) => parameters.map(p => `${p.name}: ${choice_text(values[p.name], p)}`).join(', ');

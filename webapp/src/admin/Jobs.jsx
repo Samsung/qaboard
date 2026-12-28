@@ -1,7 +1,7 @@
 // Admin → Jobs: the server's background jobs, whatever they do (clean the storage, update users' groups, export files,
 // index inputs...), their schedules, and the workers that run them (`qaboard-admin jobs worker`, next to the backend).
 // A job's page (JobDetail.jsx) shows its progress and errors. Storage starts its own jobs, and links here.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router";
 import { Alert, Button, ButtonGroup, Card, Classes, Collapse, HTMLSelect, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
@@ -17,6 +17,7 @@ import { JobStatus, kind_labels, progressSummary, nbErrors, number, formatDurati
 import { JobDialog, ScheduleDialog, kind_icons } from "./JobForm";
 import { ref } from '../publicIds';
 import { Callout, Heading } from "../components/headings";
+import { useDebounced } from "../utils/useDebounced";
 
 
 // Jobs only run if a worker does: admins must know when none does
@@ -74,15 +75,6 @@ export const JobsTable = ({ jobs }) => <div style={{ overflowX: 'auto' }}>
 </div>;
 
 
-// What people type, once they pause
-const useDebounced = (value, delay = 300) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-};
 
 const status_options = [
   { value: '', label: 'Any status' },
@@ -100,7 +92,7 @@ const status_options = [
 // in the URL: Storage's Jobs tab links here
 const JobsList = ({ filters, setFilters }) => {
   const { kind: filter, status, q } = filters;
-  const searched = useDebounced(q.trim());
+  const searched = useDebounced(q.trim(), 300);
   const { data, isPending, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetching } = useInfiniteQuery(jobsQuery({ kind: kindsOf(filter), status, q: searched }));
   const jobs = data?.pages.flatMap(page => page.jobs) ?? [];
   const workers = data?.pages[0]?.workers;

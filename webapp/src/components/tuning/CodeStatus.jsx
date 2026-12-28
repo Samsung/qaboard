@@ -2,9 +2,9 @@
 import { Button, Classes, Icon, Intent } from "@blueprintjs/core";
 
 import { compact_json } from "./values";
+import { plural } from "../../utils/plural";
 
 const MAX_SHOWN_SETS = 20;
-const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
 /**
  * `model`: from model_from_text, `parameters`: model_to_parameters(model), `combinations`: count_combinations(model).

@@ -30,14 +30,11 @@ from backend.locations import local_path
 from backend.run_folders import SharedFolderError, other_runs_in
 from backend.missed import save_missed
 from backend.public_ids import new_public_id
+from backend.clock import iso
 
 logger = logging.getLogger(__name__)
 
 
-
-
-def iso_utc(date):
-  return f"{date.isoformat()}Z" if date else None
 
 
 def run_output_folder(platform, configurations, extra_parameters, input_path):
@@ -99,9 +96,9 @@ def serialize_output(columns, test_input, batch_dir):
   return {
     **{c: columns[c] for c in SERIALIZED_COLUMNS},
     'created_date': columns['created_date'].isoformat(),
-    'queued_at': iso_utc(columns['queued_at']),
-    'started_at': iso_utc(columns['started_at']),
-    'finished_at': iso_utc(columns['finished_at']),
+    'queued_at': iso(columns['queued_at']),
+    'started_at': iso(columns['started_at']),
+    'finished_at': iso(columns['finished_at']),
     'output_dir_url': output_dir_url,
     'test_input_database': test_input_database,
     'test_input_path': test_input_path,

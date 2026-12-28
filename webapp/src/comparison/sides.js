@@ -4,9 +4,10 @@
 // Computed once per page (shown_sides, in useComparison().sides); the header, the image viewers, the run cards' strip
 // and matrices and the Metrics table all read it, and each side's run from side_runs(): nothing else decides who is
 // shown, which is the baseline, or which run of a reference a new run is compared with.
-import { change_direction, diff_cell, is_number } from "../utils/compare";
+import { change_direction, diff_cell } from "../utils/compare";
 import { format_value, is_hidden } from "../configurations/tokens";
 import { started_from_code } from "../viewers/runView";
+import { is_number } from "../utils/types";
 
 
 // new_side, reference: { label, color } of the new results and of the reference compared (useComparison().compared),

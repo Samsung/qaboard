@@ -7,6 +7,7 @@ import { Button, Classes, Icon, InputGroup, Intent, PopoverNext, SegmentedContro
 import { model_from_text, model_to_text, set_combinations, filled_rows, row as make_row } from "./model";
 import { parse_value, format_value, split_values, range_values, is_number_text } from "./values";
 import { model_from_registers } from "./registers";
+import { plural } from "../../utils/plural";
 
 
 const Table = styled.div`
@@ -26,7 +27,6 @@ const Table = styled.div`
   @media (max-width: 700px) { .qa-params-name { width: 100%; } }
 `;
 
-const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const unique = values => values.filter((value, index) => values.findIndex(other => same(other, value)) === index);
 

@@ -20,10 +20,7 @@ import { box_stats, linear_ticks, jittered_points, spaced_ticks } from "./boxPlo
 import { RunBadge, badge_text } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info } from "../utils";
-import {
-  summary_outputs, metric_values, summary_stats, summary_aggregation, pass_rate, metric_changes, is_number, is_same_value,
-  diff_cell, change_direction, reads_as_percent, is_absolute, misses_target, compared_values, aggregation_name, AGGREGATIONS,
-} from "../utils/compare";
+import { summary_outputs, metric_values, summary_stats, summary_aggregation, pass_rate, metric_changes, is_same_value, diff_cell, change_direction, reads_as_percent, is_absolute, misses_target, compared_values, aggregation_name, AGGREGATIONS,  } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words, several_shown } from "../comparison/sides";
@@ -32,6 +29,7 @@ import { SideLabel } from "./SideLabel";
 import { NonIdealState } from "./states";
 import { ChosenMetrics, CountedRuns, FailedRuns, MetricName, MixedParameters, parameter_sets } from "./SummaryNotes";
 import { chosen_metrics, key_metrics, shown_metric_keys } from "../keyMetrics";
+import { is_number } from "../utils/types";
 
 
 

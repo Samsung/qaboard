@@ -17,6 +17,7 @@ don't account for them, and they can be big, so we track them (models/Export.py)
 import logging
 import re
 from backend import clock
+from backend.clock import iso
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse, parse_qs, unquote
@@ -193,10 +194,6 @@ def found(path: str, session=db_session, owner: Optional[str] = None, bytes=None
     logger.warning("Could not measure the export %s: %s", path, e)
   session.flush()
   return export
-
-
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
 
 
 def serialize(export: Export) -> dict:

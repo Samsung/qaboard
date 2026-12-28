@@ -3,10 +3,10 @@
 // both are tested against tests/fixtures/metrics-compare.json. Change one, change the other.
 import { median } from "../utils";
 import { has_tolerance, within_tolerance } from "./tolerance";
+import { is_number } from "./types";
 
 
 // Metric values that are numbers: not strings like badges, nor missing values, nor booleans like is_failed
-export const is_number = x => typeof x === 'number' && Number.isFinite(x);
 
 // Whether two runs have the same value: also for rich metrics, objects like {text: "ok", icon: "tick"}
 export const is_same_value = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);

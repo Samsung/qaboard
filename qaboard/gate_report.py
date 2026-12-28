@@ -10,10 +10,7 @@ from collections.abc import Mapping
 
 from .gate_config import ABSOLUTE_KINDS, CHANGE_KINDS, EXPERIMENTAL_NOTICE, FLOOR_KINDS, PER_TEST_KINDS, Rule, batches_text, section_label
 from .targets import count_text
-
-
-def plural(count: int, noun: str) -> str:
-  return f"{count} {noun}{'' if count == 1 else 's'}"
+from .words import plural
 
 
 def runs_that(count: int, one: str, several: str) -> str:

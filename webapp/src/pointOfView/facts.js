@@ -5,11 +5,12 @@
 // change the other. Here so that it follows filters: with everything in the page already, nothing to ask the server.
 // It's computed each time the runs shown change, for thousands of runs: loop over them once per metric, no more.
 import { key_metrics, automatic_metrics } from "../keyMetrics";
-import { compared_values, is_number, misses_target, summary_outputs, summary_stats } from "../utils/compare";
+import { compared_values, misses_target, summary_outputs, summary_stats } from "../utils/compare";
 import { has_tolerance, within_tolerance } from "../utils/tolerance";
 import { previousAttempts } from "../utils/attempts";
 import { metric_info, run_ref } from "../utils";
 import { small_change } from "../selectors/attention";
+import { is_object, is_number } from "../utils/types";
 
 // Times measured once move by themselves: small up to this, when the project gives no tolerance
 const small_time_change = 0.10;
@@ -119,7 +120,6 @@ const without_badges = settings => {
   const { badges: _badges, ...others } = settings;
   return others;
 };
-const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 // One entry per setting, by name, like the tags of the runs' cards: {"isp": {"gain": 4}} => {"isp.gain": 4}. A list of values is one
 // setting, a list of objects has theirs: "layers[0].type"
 const add_leaves = (value, path, leaves) => {

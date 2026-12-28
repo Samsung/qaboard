@@ -28,7 +28,7 @@ from backend.metrics_aggregation import metric_names
 from backend.storage import UnsafePathError
 from backend.run_folders import SharedFolderError
 from backend.public_ids import public_id_column
-from backend.attempts import iso_utc
+from backend.clock import iso
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +224,7 @@ class Batch(Base):
         # Read again too: someone may have started runs in the batch since. Locked on its own, never with its runs
         session.refresh(self, with_for_update=True)
         data = self.data or {}
-        now = iso_utc(clock.utcnow())
+        now = iso(clock.utcnow())
         self.data = {**data, 'stopped_commands': {**(data.get('stopped_commands') or {}), **dict.fromkeys(stopped_commands, now)}}
         session.add(self)
         session.commit()

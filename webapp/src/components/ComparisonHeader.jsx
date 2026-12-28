@@ -63,7 +63,7 @@ import { toaster } from "../toaster";
 import { changeWithUndo } from "../selectionUndo";
 import { reference_branch_of } from "../defaults";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
-import { formatDateTime, toRelative } from '../utils/dates';
+import { formatDateTime, time_ago } from '../utils/dates';
 import { is_placeholder_commit, placeholder_hint } from "../utils";
 
 
@@ -694,13 +694,12 @@ const Ledger = styled(Navbar)`
 `;
 
 // short ("5 hr. ago"): the commits' messages need the room
-const ago = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' }), { style: 'short' }) : null;
 const Sep = () => <span className="qa-sep">·</span>;
 // after a commit's message
 // "Noa, 5 hr. ago", the date in full in the tooltip
 const WhoWhen = ({ commit }) => {
   const name = commit?.committer_name;
-  const when = ago(commit?.authored_datetime);
+  const when = time_ago(commit?.authored_datetime, 'short');
   if (!name && !when) return null;
   const date = when && formatDateTime(DateTime.fromISO(commit.authored_datetime, { zone: 'utc' }).toLocal());
   return <span className="qa-who" title={[name, date].filter(Boolean).join(', ')}>
@@ -751,7 +750,7 @@ const MilestoneContext = ({ milestone, commit, fields }) => {
 // ...and who saved it, when
 const MilestoneSaved = ({ milestone, fields }) => {
   const owner = fields?.owner ? owner_name(milestone) : null;
-  const saved = ago(milestone.created_at);
+  const saved = time_ago(milestone.created_at, 'short');
   return owner || saved ? <span className="qa-hide-narrow">saved {owner ? `by ${owner} ` : ''}{saved}</span> : null;
 };
 

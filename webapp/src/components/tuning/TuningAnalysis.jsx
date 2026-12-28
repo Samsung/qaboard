@@ -11,12 +11,12 @@ import { usePrefsStore } from "../../stores/prefs";
 import { metric_info } from "../../utils";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
 import { analyze, is_tuning, tuning_kind } from "./analysis";
-import { plural } from "./report";
 import Learn from "./learn";
 import OptimizationReport from "./OptimizationReport";
 import TuningReport from "./TuningReport";
 import { ViewLoading } from "../states";
 import { Callout } from "../headings";
+import { plural } from "../../utils/plural";
 
 const Steps = styled.div`
   display: grid;

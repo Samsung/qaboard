@@ -20,7 +20,7 @@ import { batch_name, commit_branch, commit_message, format, is_placeholder_commi
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { aggregateTarget, headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
-import { toRelative, formatDateTime } from './utils/dates';
+import { toRelative, formatDateTime, time_ago } from './utils/dates';
 import { missed_text, nb_missed } from "./missed";
 import { MissedCount } from "./components/MissedTags";
 import { headline_metric_key } from "./keyMetrics";
@@ -80,7 +80,6 @@ export const batch_own_name = batch => {
   return name === 'default' ? null : name;
 };
 
-const relative = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
 
 // Its progress, while runs wait or run
 const BatchProgress = ({ batch }) => {
@@ -140,7 +139,7 @@ export const BatchStatus = ({ batch }) => {
 // A batch that had runs and was deleted: how many, by whom, when
 const deleted_title = ({ deleted }) => [
   `Deleted${deleted.by ? ` by ${deleted.by}` : ' by the cleanup of old results'}`,
-  deleted.at ? relative(deleted.at) : null,
+  deleted.at ? time_ago(deleted.at) : null,
   deleted.runs ? `it had ${deleted.runs} run${deleted.runs === 1 ? '' : 's'}` : null,
 ].filter(Boolean).join(', ');
 
@@ -201,7 +200,7 @@ const BatchRow = ({ project, batch, qatools_metrics, checked, onCheck, show_user
       <div className={`qa-batch-meta ${Classes.TEXT_MUTED}`}>
         {!placeholder && <span><code>{shortId(project, commit.id)}</code>{branch && <> · <Icon icon="git-branch" size={12}/> {branch}</>}</span>}
         {batch.latest_output_datetime && <span title={formatDateTime(DateTime.fromISO(batch.latest_output_datetime, { zone: 'utc' }).toLocal(), DateTime.DATETIME_MED)}>
-          {relative(batch.latest_output_datetime)}
+          {time_ago(batch.latest_output_datetime)}
         </span>}
         {commit.committer_name && <span>by {commit.committer_name}</span>}
       </div>

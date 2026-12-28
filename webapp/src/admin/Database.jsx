@@ -18,6 +18,7 @@ import { databaseQuery, estimateQuery, isActiveJob, startJob } from "./api";
 import { CompactSwitch, JobDialog, ScheduleDialog } from "./JobForm";
 import { JobStatus, formatBytes, jobUrl, number, progressSummary } from "./jobs";
 import { Meter, NumberCell, Tile, Tiles } from "./tiles";
+import { plural_number } from "../utils/plural";
 
 
 const areas = {
@@ -29,7 +30,6 @@ const areas = {
   usage: 'Usage and audit',
   other: 'Everything else',
 };
-const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
 // what the quick cleanup and the suggested schedule do. "Options…" changes it
 const quick = { delete_scans: true, keep_scans: 1, delete_jobs: true, jobs_older_than: '3months' };
 const weekly = { name: 'Old scans and jobs', kind: 'clean_history', cron: '40 4 * * 0', params: { ...quick, dry_run: false } };
@@ -52,7 +52,7 @@ const CleanHistory = ({ schedule, last_job }) => {
   const running = isActiveJob(last_job);
   const nothing = estimate && !estimate.timeout && !estimate.scans && !estimate.jobs;
   const what = estimate && !estimate.timeout
-    ? <><strong>{plural(estimate.scans, 'old scan')}</strong>{estimate.scan_bytes > 0 && ` (about ${formatBytes(estimate.scan_bytes)}, ${plural(estimate.scan_rows, 'row')})`} and <strong>{plural(estimate.jobs, 'job')}</strong> that ended over 3 months ago</>
+    ? <><strong>{plural_number(estimate.scans, 'old scan')}</strong>{estimate.scan_bytes > 0 && ` (about ${formatBytes(estimate.scan_bytes)}, ${plural_number(estimate.scan_rows, 'row')})`} and <strong>{plural_number(estimate.jobs, 'job')}</strong> that ended over 3 months ago</>
     : <>all the scans but the latest, and the jobs that ended over 3 months ago</>;
   const start = () => {
     setBusy(true);

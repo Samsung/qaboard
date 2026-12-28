@@ -1,7 +1,8 @@
 // The numbers of the metrics tables' column summaries, and how their cells format values.
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
-import { is_number, is_same_value, diff_cell, is_absolute } from "../../utils/compare";
+import { is_same_value, diff_cell, is_absolute } from "../../utils/compare";
 import { with_thousands } from "../../utils";
+import { is_number } from "../../utils/types";
 
 
 // The numbers among values, sorted. Typed arrays sort numbers natively: much faster than with a comparator.

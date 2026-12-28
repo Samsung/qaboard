@@ -38,6 +38,7 @@ from .metrics import declared_metrics, merge_definitions, normalize
 from .series import Point
 # how we talk to the server, shared with qaboard/upload.py, commit_artifacts.py, run_files.py...
 from .http_client import ResultsError, request_json, request as http_request  # noqa: F401 (ResultsError: imported from here)
+from .payloads import plain
 
 
 # Runs of `qa optimize`'s iterations: the web app doesn't show them with the batch's runs
@@ -210,15 +211,6 @@ def _exact_route(segments: list[str]) -> bool:
 
 # Run's fields given as read-only mappings
 _MAPPINGS = ('extra_parameters', 'params', 'metrics', 'input_metadata', 'data')
-
-
-def _plain(value: Any) -> Any:
-  """A copy of `value` with plain dicts and lists, for JSON"""
-  if isinstance(value, Mapping):
-    return {k: _plain(v) for k, v in value.items()}
-  if isinstance(value, (list, tuple)):
-    return [_plain(v) for v in value]
-  return value
 
 
 def run_filter(id: Any, public_id: str | None = None) -> str | None:
@@ -492,7 +484,7 @@ class Run:
 
   def to_dict(self) -> dict[str, Any]:
     """The run as JSON-friendly data: what `qa runs --json` prints"""
-    d = {f.name: _plain(getattr(self, f.name)) for f in fields(self)}
+    d = {f.name: plain(getattr(self, f.name)) for f in fields(self)}
     d['output_dir'] = str(self.output_dir) if self.output_dir else None
     d['state'] = self.state
     d['status'] = self.status

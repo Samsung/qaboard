@@ -22,16 +22,10 @@ from backend.milestones import summarize_runs, normalize_group, clean_fields, fr
 from backend.audit import audit, capped, diff
 from backend.commit_ids import id_filter
 from backend.milestone_numbers import find, next_number, link_ref
-from .auth import get_current_user, require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
+from .auth import require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
+from .inputs import current_user_info
 
 logger = logging.getLogger(__name__)
-
-
-def current_user_info():
-  """The user's info, and their id if they are logged in"""
-  user_info = get_current_user(to_jsonify=False)
-  user_id = user_info.get('user_id') if user_info.get('is_authenticated') else None
-  return user_info, user_id
 
 
 def answer(milestone, user_info, favorites=None):

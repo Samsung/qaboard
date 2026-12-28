@@ -49,6 +49,7 @@ import { ViewError, NonIdealState } from "../components/states";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Brand } from "../components/Brand";
 import { toRelative, formatDateTime } from '../utils/dates';
+import { plural } from "../utils/plural";
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -70,7 +71,6 @@ export const QuietTag = () => <Tooltip content={quiet_tooltip} placement="top">
   <Tag minimal round icon="moon" style={{ cursor: 'help' }} tabIndex={0} aria-label={`Quiet: ${quiet_tooltip}`}>quiet</Tag>
 </Tooltip>;
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // As tall as their skeletons. They wrap at phone width.
 const card_style = { margin: '0 0 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 12px', minHeight: 84, padding: '12px 16px' };

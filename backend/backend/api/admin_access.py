@@ -12,10 +12,7 @@ from ..sign_in.profiles import avatar_url
 from .auth import admin_required
 from ..public_ids import resolves, find
 from ..models import Group, RoleGrant, User
-
-
-def access_error(e: AccessError):
-  return jsonify({"error": e.message}), e.status
+from .access import access_error
 
 
 def serialize_group(group, members=None, rules=None) -> dict:

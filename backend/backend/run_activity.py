@@ -19,21 +19,19 @@ import logging
 import datetime
 from collections import Counter
 from backend import clock
+from backend.clock import iso
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import text
 
 from .database import db_session
+from .search import escape_like
 
 logger = logging.getLogger(__name__)
 
 
 def utcnow():
   return clock.utcnow()
-
-
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
 
 
 hour = datetime.timedelta(hours=1)
@@ -135,10 +133,6 @@ def no_jit():
   db_session.execute(text("SET LOCAL jit = off"))
 
 
-def like_escape(value: str) -> str:
-  return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-
-
 def row_id_of(group: str, value, name: str) -> int:
   """
   The integer id of a batch named by its public id or integer id, of a commit by its `public_ids.commit_key()`
@@ -236,8 +230,8 @@ class Filters:
     if self.search:
       conditions.append("(c.project_id ILIKE :search ESCAPE '\\' OR c.branch ILIKE :search ESCAPE '\\' OR b.label ILIKE :search ESCAPE '\\' "
                         "OR c.hexsha LIKE :search_sha ESCAPE '\\' OR o.data->>'user' ILIKE :search ESCAPE '\\')")
-      params['search'] = f"%{like_escape(self.search)}%"
-      params['search_sha'] = f"{like_escape(self.search.lower())}%"
+      params['search'] = f"%{escape_like(self.search)}%"
+      params['search_sha'] = f"{escape_like(self.search.lower())}%"
     if self.group is not None and self.key is not None:
       conditions.append(f"{GROUPS[self.group][0]} = :key")
       params['key'] = self.key
@@ -403,7 +397,7 @@ def items(filters: Filters, group='batch', sort='active', limit=50, offset=0) ->
   total = rows[0]['total'] if rows else (db_session.execute(text(f"SELECT count(*) FROM ({query}) g"), params).scalar() if offset else 0)
   answer = []
   for row in rows:
-    item = {k: iso(v) if isinstance(v, datetime.datetime) else v for k, v in row.items() if k != 'total'}
+    item: Dict[str, Any] = {k: iso(v) if isinstance(v, datetime.datetime) else v for k, v in row.items() if k != 'total'}
     for k in ('run_seconds', 'wait_seconds'):
       item[k] = round(float(item[k])) if item[k] is not None else None
     item['key'] = group_key(group, item)
@@ -522,8 +516,8 @@ def starting_soon(filters: Filters, limit=100) -> list:
   if filters.search:
     conditions.append("(c.project_id ILIKE :search ESCAPE '\\' OR c.branch ILIKE :search ESCAPE '\\' OR b.label ILIKE :search ESCAPE '\\' "
                       "OR c.hexsha LIKE :search_sha ESCAPE '\\' OR s.value->>'user' ILIKE :search ESCAPE '\\')")
-    params['search'] = f"%{like_escape(filters.search)}%"
-    params['search_sha'] = f"{like_escape(filters.search.lower())}%"
+    params['search'] = f"%{escape_like(filters.search)}%"
+    params['search_sha'] = f"{escape_like(filters.search.lower())}%"
   rows = db_session.execute(text(f"""
     SELECT b.id AS batch_id, b.public_id AS batch_public_id, b.label AS batch_label, c.id AS ci_commit_id, c.hexsha, c.branch, c.project_id, s.value AS submission
     FROM batches b

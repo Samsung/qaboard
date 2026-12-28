@@ -11,6 +11,7 @@ import { position, as_json, as_yaml } from "./optimization";
 import { prefill_form } from './prefill';
 import { model_from_values } from './model';
 import { distinct_texts, hover_lines } from './labels';
+import { plural } from "../../utils/plural";
 
 export const plot_config = { displayModeBar: 'hover', displaylogo: false, showSendToCloud: false, responsive: true };
 
@@ -57,7 +58,6 @@ export const ParamValue = ({ value, dimension }) => {
   const label = distinct_label(value, dimension);
   return label === text ? text : <span title={text}>{label}</span>;
 };
-export const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 export const Code = ({ children }) => <code className={Classes.MONOSPACE_TEXT}>{children}</code>;
 
 // a metric's display: label, value with its scale and suffix

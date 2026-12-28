@@ -236,7 +236,7 @@ def _usage_rows(connection, where: str, params: dict, batch_id: Optional[int] = 
 
 
 def _where(subject: str, scope: str, user_name: str) -> Tuple[str, dict]:
-  from .storage_usage import like_escape
+  from .search import escape_like
   if subject == 'user':
     return "user_name = :user", {"user": user_name}
   if subject == 'member':
@@ -245,7 +245,7 @@ def _where(subject: str, scope: str, user_name: str) -> Tuple[str, dict]:
     return "project_id = :project", {"project": scope}
   if scope == EVERYTHING:
     return "TRUE", {}
-  return "project_id LIKE :prefix ESCAPE '\\'", {"prefix": like_escape(scope) + '%'}
+  return "project_id LIKE :prefix ESCAPE '\\'", {"prefix": escape_like(scope) + '%'}
 
 
 def measure(connection, subject: str, scope: str = '', user_name: str = '', batch_id: Optional[int] = None, quick: bool = False) -> Usage:

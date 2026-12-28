@@ -589,7 +589,7 @@ def _readable_image(url):
   return image, image_path, (sensor_info(meta) or {}).get('bit_depth'), None
 
 
-def _file_key(path):
+def file_key(path):
   stat = path.stat()
   return [str(path), stat.st_size, stat.st_mtime_ns]
 
@@ -627,7 +627,7 @@ def get_levels_tile():
   try:
     level = None
     if scale >= value_tiles.CACHED_SCALE:
-      level = cached_array(['levels', VALUE_TILES_VERSION, _file_key(image_path)], lambda: value_tiles.mean_level(image))
+      level = cached_array(['levels', VALUE_TILES_VERSION, file_key(image_path)], lambda: value_tiles.mean_level(image))
     body = value_tiles.png(value_tiles.levels_tile(image, scale, tx, ty, tone, level, bits))
   except ValueError as e:
     return jsonify({"error": str(e)}), 400
@@ -673,7 +673,7 @@ def get_diff_tile():
     level = None
     if scale >= value_tiles.CACHED_SCALE:
       # max: the key it always had, so that the levels already cached are still used
-      key = ['diff', VALUE_TILES_VERSION, _file_key(path_a), _file_key(path_b)] + ([] if aggregation == 'max' else [aggregation])
+      key = ['diff', VALUE_TILES_VERSION, file_key(path_a), file_key(path_b)] + ([] if aggregation == 'max' else [aggregation])
       level = cached_array(key, lambda: value_tiles.diff_level(a, b, scales, aggregation))
     codes = value_tiles.diff_tile(a, b, scale, tx, ty, level, scales, aggregation)
   except ValueError as e:

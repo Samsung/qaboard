@@ -241,10 +241,6 @@ def ref_of(name: str, collection_project: str, project_id: Optional[str] = None,
 
 # Searches and pages
 
-def like_escape(value: str) -> str:
-  return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-
-
 def search_tokens(q) -> List[str]:
   """Words a path must all contain, case-insensitively"""
   if not isinstance(q, str):

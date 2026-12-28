@@ -15,11 +15,12 @@ import { Loading, QueryError, NonIdealState } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
 import { useSharedPaths } from "../hooks";
 import { exportsQuery, deleteExports, measureExport } from "./api";
-import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";
+import { formatBytes, formatNumber, SizeBar, Path } from "./format";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
 import { ExportStateTag, ExportCallout, is_active, is_on_agent } from "../export/ExportLater";
 import { DownloadButton, MachinePath, long_date } from "../export/destinations";
+import { plural_number } from "../utils/plural";
 
 
 // Exports are hard links by default: the files are the runs' files, under another name
@@ -138,7 +139,7 @@ export const ExportsView = ({ filters, me }) => {
       .finally(() => setBusy(false));
   };
   const measure = item => measureExport(queryClient, ref(item))
-    .then(measured => toaster.show({ message: `${formatBytes(measured.bytes)} in ${plural(measured.files, 'file')}`, timeout: 3000 }))
+    .then(measured => toaster.show({ message: `${formatBytes(measured.bytes)} in ${plural_number(measured.files, 'file')}`, timeout: 3000 }))
     .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER }));
 
   return <>
@@ -151,7 +152,7 @@ export const ExportsView = ({ filters, me }) => {
       QA-Board delete there), but only forgets one on a team machine: its files stay there. Delete the exports you don't need anymore here.
     </Callout>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
-      <span><strong>{plural(data.totals.count, 'export')}</strong>, {formatBytes(data.totals.bytes)}{data.totals.linked_bytes > 0 && <span className={Classes.TEXT_MUTED}> ({formatBytes(data.totals.linked_bytes)} linked to runs)</span>}</span>
+      <span><strong>{plural_number(data.totals.count, 'export')}</strong>, {formatBytes(data.totals.bytes)}{data.totals.linked_bytes > 0 && <span className={Classes.TEXT_MUTED}> ({formatBytes(data.totals.linked_bytes)} linked to runs)</span>}</span>
       <span style={{ marginLeft: 'auto' }}/>
       <HTMLSelect aria-label="Sort exports" options={sort_options} value={sort} onChange={e => setSort(e.target.value)}/>
     </div>
@@ -170,7 +171,7 @@ export const ExportsView = ({ filters, me }) => {
               </td>
               <td>
                 {is_on_agent(item) ? <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>On {item.agent?.name}</span> : <SizeBar bytes={item.bytes ?? 0} max={max}/>}
-                <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{plural(item.files ?? 0, 'file')}</div>
+                <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{plural_number(item.files ?? 0, 'file')}</div>
               </td>
               <td style={{ minWidth: 220 }}>
                 {item.name && <div style={{ fontWeight: 600 }}>{item.name}</div>}
@@ -179,7 +180,7 @@ export const ExportsView = ({ filters, me }) => {
                 {item.expires_at && item.state === 'done' && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Kept until {long_date(item.expires_at)}</div>}
                 <div style={{ marginTop: 2, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                   <ExportStateTag item={item}/>
-                  {is_active(item) && item.progress?.files > 0 && <Tag minimal>{item.progress.done ?? 0}/{plural(item.progress.files, 'file')}</Tag>}
+                  {is_active(item) && item.progress?.files > 0 && <Tag minimal>{item.progress.done ?? 0}/{plural_number(item.progress.files, 'file')}</Tag>}
                   <LinkedTag item={item}/>
                   {item.exports > 1 && <Tag minimal>{item.exports} exports in this folder</Tag>}
                   {item.source === 'scan' && <Tooltip content="Found on disk by a storage scan" hoverOpenDelay={200}><Tag minimal>Found by a scan</Tag></Tooltip>}
@@ -208,7 +209,7 @@ export const ExportsView = ({ filters, me }) => {
       </div>}
 
     {picked.length > 0 && <section aria-label="Selected exports" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} style={{ position: 'sticky', bottom: 12, zIndex: 10, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginTop: 16, padding: '10px 16px' }}>
-      <span><strong>{plural(picked.length, 'export')}</strong> selected · <strong>{formatBytes(picked_bytes)}</strong></span>
+      <span><strong>{plural_number(picked.length, 'export')}</strong> selected · <strong>{formatBytes(picked_bytes)}</strong></span>
       <Button variant="minimal" text="Clear" onClick={() => setSelected(new Map())}/>
       <span style={{ marginLeft: 'auto' }}/>
       <Button intent={Intent.DANGER} icon="trash" text="Delete…" onClick={() => setConfirm(true)}/>
@@ -217,19 +218,19 @@ export const ExportsView = ({ filters, me }) => {
       isOpen={confirm}
       intent={Intent.DANGER}
       icon="trash"
-      confirmButtonText={picked_active.length === picked.length ? `Stop and delete ${plural(picked.length, 'export')}` : `Delete ${plural(picked.length, 'export')}`}
+      confirmButtonText={picked_active.length === picked.length ? `Stop and delete ${plural_number(picked.length, 'export')}` : `Delete ${plural_number(picked.length, 'export')}`}
       cancelButtonText="Cancel"
       loading={busy}
       onConfirm={remove}
       onCancel={() => setConfirm(false)}
     >
-      <p>Delete {plural(picked.length, 'export')} ({formatBytes(picked_bytes)})?{picked_shared.length > 0 && ' People you shared them with lose them.'} The runs are not deleted.</p>
-      {picked_active.length > 0 && <p data-testid="active">{picked_active.length === picked.length ? (picked.length > 1 ? 'They are' : 'It is') : `${plural(picked_active.length, 'export')} ${picked_active.length > 1 ? 'are' : 'is'}`} still being made: QA-Board stops {picked_active.length > 1 ? 'them' : 'it'}.</p>}
-      {picked_kept.length > 0 && <p data-testid="kept-in-bucket">The files of {plural(picked_kept.length, 'export')} stay in the bucket: its owners don't let QA-Board delete there.</p>}
+      <p>Delete {plural_number(picked.length, 'export')} ({formatBytes(picked_bytes)})?{picked_shared.length > 0 && ' People you shared them with lose them.'} The runs are not deleted.</p>
+      {picked_active.length > 0 && <p data-testid="active">{picked_active.length === picked.length ? (picked.length > 1 ? 'They are' : 'It is') : `${plural_number(picked_active.length, 'export')} ${picked_active.length > 1 ? 'are' : 'is'}`} still being made: QA-Board stops {picked_active.length > 1 ? 'them' : 'it'}.</p>}
+      {picked_kept.length > 0 && <p data-testid="kept-in-bucket">The files of {plural_number(picked_kept.length, 'export')} stay in the bucket: its owners don't let QA-Board delete there.</p>}
       {picked_linked > 0 && <p className={Classes.TEXT_MUTED}>{formatBytes(picked_linked)} are links to runs' files: that space is freed only once the runs are deleted too.</p>}
       {picked_others.length > 0 && <p data-testid="others-exported"><strong>Others exported into {picked.length > 1 ? 'these folders' : 'this folder'} too: {picked_others.join(', ')}.</strong> Their exports are deleted as well: check with them first.</p>}
-      {picked_on_agents.length > 0 && <p data-testid="on-agents">{plural(picked_on_agents.length, 'export')} {picked_on_agents.length > 1 ? 'are' : 'is'} on team machines: QA-Board forgets {picked_on_agents.length > 1 ? 'them' : 'it'}, and {picked_on_agents.length > 1 ? 'their' : 'its'} files stay there. Those still being written are stopped: their machine removes what it wrote.</p>}
-      {picked_chosen.length > 0 && <p><strong>{plural(picked_chosen.length, 'export')} {picked_chosen.length > 1 ? 'are' : 'is'} in a folder someone chose:</strong> everything in {picked_chosen.length > 1 ? 'these folders' : 'it'} is deleted, not only what was exported.</p>}
+      {picked_on_agents.length > 0 && <p data-testid="on-agents">{plural_number(picked_on_agents.length, 'export')} {picked_on_agents.length > 1 ? 'are' : 'is'} on team machines: QA-Board forgets {picked_on_agents.length > 1 ? 'them' : 'it'}, and {picked_on_agents.length > 1 ? 'their' : 'its'} files stay there. Those still being written are stopped: their machine removes what it wrote.</p>}
+      {picked_chosen.length > 0 && <p><strong>{plural_number(picked_chosen.length, 'export')} {picked_chosen.length > 1 ? 'are' : 'is'} in a folder someone chose:</strong> everything in {picked_chosen.length > 1 ? 'these folders' : 'it'} is deleted, not only what was exported.</p>}
     </Alert>
   </>;
 };

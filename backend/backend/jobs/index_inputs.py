@@ -22,6 +22,10 @@ from ..database import db_session, rows_changed
 from .. import embeddings
 from . import params as p
 from .report import Reporter, utcnow
+from ..clock import iso
+
+
+from qaboard.words import plural_number
 
 
 PARAMS = ('minutes', 'per_minute', 'batch', 'retry_after_days')
@@ -213,21 +217,17 @@ def counts(model: str, retry_before: datetime.datetime) -> Dict[str, int]:
   return {key: int(value or 0) for key, value in row._mapping.items()}
 
 
-def n(value: int, word: str, many: Optional[str] = None) -> str:
-  return f"{value:,} {word if value == 1 else (many or word + 's')}"
-
-
 def summary(progress: dict) -> str:
   """What a run did, in a sentence: from its counters"""
   indexed = progress.get('inputs_indexed', 0)
-  parts = [f"Indexed {n(indexed, 'input')}"]
+  parts = [f"Indexed {plural_number(indexed, 'input')}"]
   sources = [f"{progress[key]:,} {label}" for key, label in (('indexed_from_files', 'from their files'), ('indexed_from_previews', 'from previews runs sent')) if progress.get(key)]
   if indexed and sources:
     parts[0] += f" ({', '.join(sources)})"
   skipped = progress.get('inputs_without_image', 0)
   if skipped:
     reasons = [f"{progress[f'skipped_{code}']:,} {label.lower()}" for code, label in REASONS.items() if progress.get(f'skipped_{code}')]
-    parts.append(f"{n(skipped, 'input')} without an image ({', '.join(reasons)})" if reasons else f"{n(skipped, 'input')} without an image")
+    parts.append(f"{plural_number(skipped, 'input')} without an image ({', '.join(reasons)})" if reasons else f"{plural_number(skipped, 'input')} without an image")
   return ', '.join(parts)
 
 
@@ -248,9 +248,9 @@ def run(params: dict, report: Reporter):
   before = counts(model, retry_before)
   if not before['new'] and not before['retry']:
     report.set(inputs_left=0, inputs_indexed_total=before['indexed'], inputs_skipped_total=before['skipped'])
-    report.log(f"Nothing to do: {n(before['indexed'], 'input')} indexed with {model}, {n(before['skipped'], 'input')} without an image.", level='success')
+    report.log(f"Nothing to do: {plural_number(before['indexed'], 'input')} indexed with {model}, {plural_number(before['skipped'], 'input')} without an image.", level='success')
     return
-  report.log(f"{n(before['new'] + before['retry'], 'input')} to index with {model}: {before['new']:,} new, {before['retry']:,} to try again"
+  report.log(f"{plural_number(before['new'] + before['retry'], 'input')} to index with {model}: {before['new']:,} new, {before['retry']:,} to try again"
              f" ({before['indexed']:,} indexed so far).")
   # this run's counters, for its summary: the reporter may hold those of a previous attempt too
   progress: Dict[str, int] = {}
@@ -261,7 +261,7 @@ def run(params: dict, report: Reporter):
   db_session.commit()
   if stopped:
     report.log(stopped, level=level)
-  report.log(f"{summary(progress)}. {n(left, 'input')} left{'' if left else ': every input was tried'};"
+  report.log(f"{summary(progress)}. {plural_number(left, 'input')} left{'' if left else ': every input was tried'};"
              f" {after['indexed']:,} indexed with {model} in all, {after['skipped']:,} without an image.",
              level='success' if not left else 'info')
 
@@ -280,7 +280,7 @@ def index(model: str, params: dict, retry_before: datetime.datetime, report: Rep
 
   while not report.should_stop():
     if time.monotonic() >= deadline:
-      return f"Stopped after {n(params['minutes'], 'minute')}, as set: the next run goes on.", 'info'
+      return f"Stopped after {plural_number(params['minutes'], 'minute')}, as set: the next run goes on.", 'info'
     todo = to_do(model, retry_before, params['batch'])
     if not todo:
       return None, None
@@ -442,6 +442,3 @@ def retry_skipped(model: str, reasons: Optional[List[str]] = None) -> int:
   """), values)
   return rows_changed(result) or 0
 
-
-def iso(value) -> Optional[str]:
-  return value.isoformat() + 'Z' if value is not None else None

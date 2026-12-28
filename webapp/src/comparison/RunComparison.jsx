@@ -11,12 +11,12 @@ import { Button, Classes, Icon, Tag } from "@blueprintjs/core";
 import { SideLabel } from "../components/SideLabel";
 import { RunBadge } from "../components/tags";
 import { BaselineDelta, card_metric_keys, format_metric } from "../components/metrics";
-import { is_number } from "../utils/compare";
 import { metric_info } from "../utils";
 import { usePrefsStore } from "../stores/prefs";
 import { useReferencePicker } from "../matching/pickerStore";
 import { matrix_rows, metric_cells, settings_matrix, side_runs, side_warning } from "./sides";
 import { useHeadingLevel } from "../components/headings";
+import { is_number } from "../utils/types";
 
 
 const Wrap = styled.div`

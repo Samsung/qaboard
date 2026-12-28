@@ -20,10 +20,11 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
 from .server_timing import timed, recorded
 from . import input_dates
-from .input_collections import like_escape, MAX_RUNS
+from .input_collections import MAX_RUNS
 from .public_ids import new_public_id
 # numeric_sql: a value as a number, text that reads as one too; METADATA_TYPES: input_metadata.type
 from .metadata_sync import numeric_sql, METADATA_TYPES, MAX_VALUE_LENGTH
+from .search import escape_like
 
 
 logger = logging.getLogger(__name__)
@@ -106,7 +107,7 @@ def scope_projects(project_id: str) -> List[str]:
   """The project and its subprojects, by path segments (a: a/b, not ab)"""
   rows = rows_of(
     "SELECT id FROM projects WHERE id = :project OR id LIKE :project_like ESCAPE '\\' ORDER BY id",
-    {"project": project_id, "project_like": like_escape(project_id) + '/%'},
+    {"project": project_id, "project_like": escape_like(project_id) + '/%'},
   )
   ids = [row['id'] for row in rows]
   return ids if project_id in ids else [project_id, *ids]
@@ -500,9 +501,9 @@ class InputFilters:
     return cls(**json.loads(key))
 
   def params(self) -> dict:
-    params: dict = {f"token_{i}": f"%{like_escape(token)}%" for i, token in enumerate(self.tokens)}
+    params: dict = {f"token_{i}": f"%{escape_like(token)}%" for i, token in enumerate(self.tokens)}
     if self.folder:
-      params['folder_like'] = like_escape(self.folder) + '/%'
+      params['folder_like'] = escape_like(self.folder) + '/%'
     if self.database:
       params['database'] = self.database
     for i, key in enumerate(self.meta_keys):
@@ -524,7 +525,7 @@ class InputFilters:
       if kind == 'recorded':
         params[f'{self.prefix}_tz'] = self.tz
     for name in ('readable', 'unreachable', 'own'):
-      params[f'{self.prefix}_reach_{name}'] = [like_escape(folder.rstrip('/')) + '/%' for folder in getattr(self, name) or []]
+      params[f'{self.prefix}_reach_{name}'] = [escape_like(folder.rstrip('/')) + '/%' for folder in getattr(self, name) or []]
     return {**params, **self.match_params}
 
   def search(self, live: bool = True) -> List[str]:
@@ -1212,7 +1213,7 @@ def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[s
   others = filters.but(prefix=f'other_{name}', metadata={k: v for k, v in filters.metadata.items() if k != key})
   params: dict = {**others.params(), f"facet_key_{name}": key}
   if search:
-    params["facet_like"] = f"%{like_escape(search)}%"
+    params["facet_like"] = f"%{escape_like(search)}%"
   return metadata_values_sql(others, key=True, search=bool(search), key_param=f"facet_key_{name}"), params
 
 
@@ -1640,7 +1641,7 @@ def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = ()
   """
   tokens = list(tokens)
   params = {"version_id": version_id, "projects": list(projects), "limit": limit, "offset": offset,
-            **{f"token_{i}": f"%{like_escape(token)}%" for i, token in enumerate(tokens)}}
+            **{f"token_{i}": f"%{escape_like(token)}%" for i, token in enumerate(tokens)}}
   search = "".join(f" AND {full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(tokens)))
   # the page first, then its runs: the total counts members, not their runs (versions have up to MAX_MEMBERS)
   rows = rows_of(f"""

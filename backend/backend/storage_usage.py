@@ -23,6 +23,7 @@ from sqlalchemy import text
 
 from .database import db_session
 from .public_ids import parse_ref, id_of, commit_id_of, commit_key
+from .search import escape_like
 
 logger = logging.getLogger(__name__)
 
@@ -194,10 +195,6 @@ def updated_at() -> Optional[datetime.datetime]:
 
 # --- queries ---
 
-def like_escape(value: str) -> str:
-  return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-
-
 def normalize_folder(folder: Optional[str]) -> Optional[str]:
   """"/algo/x/ " => "/algo/x". Only absolute paths."""
   if not folder:
@@ -220,7 +217,7 @@ def is_pattern(project: str) -> bool:
 
 def glob_like(pattern: str) -> str:
   """A project pattern as a LIKE pattern, with ESCAPE '\\'"""
-  return like_escape(pattern).replace('*', '%').replace('?', '_')
+  return escape_like(pattern).replace('*', '%').replace('?', '_')
 
 
 def projects_condition(column: str, projects: List[str], name: str = 'projects'):
@@ -271,7 +268,7 @@ class Filters:
       else:
         conditions.append(f"({alias}.folder = :folder OR {alias}.folder LIKE :folder_like ESCAPE '\\' OR :folder LIKE ({alias}.folder || '/%'))")
         params['folder'] = self.folder
-        params['folder_like'] = like_escape(self.folder) + '/%'
+        params['folder_like'] = escape_like(self.folder) + '/%'
     if self.branch:
       conditions.append(f"({alias}.branch = :branch OR {alias}.branch = 'origin/' || :branch)")
       params['branch'] = self.branch
@@ -280,8 +277,8 @@ class Filters:
       params['older_than'] = utcnow() - datetime.timedelta(days=self.older_than_days)
     if self.search:
       conditions.append(f"({alias}.project_id ILIKE :search ESCAPE '\\' OR {alias}.branch ILIKE :search ESCAPE '\\' OR {alias}.batch_label ILIKE :search ESCAPE '\\' OR {alias}.hexsha LIKE :search_sha ESCAPE '\\')")
-      params['search'] = f"%{like_escape(self.search)}%"
-      params['search_sha'] = f"{like_escape(self.search.lower())}%"
+      params['search'] = f"%{escape_like(self.search)}%"
+      params['search_sha'] = f"{escape_like(self.search.lower())}%"
     return " AND ".join(conditions), params
 
   def partial_sql(self, alias='u'):
@@ -445,7 +442,7 @@ def folders(filters: Filters, path: Optional[str], limit=200) -> dict:
   where, params = inner.where()
   start = 2 if path == '/' else len(path) + 2
   inside = "u.folder LIKE '/%'" if path == '/' else "u.folder LIKE :like ESCAPE '\\'"
-  params = {**params, "path": path, "like": like_escape(path) + '/%', "start": start, "limit": limit}
+  params = {**params, "path": path, "like": escape_like(path) + '/%', "start": start, "limit": limit}
   children = db_session.execute(text(f"""
     SELECT split_part(substr(u.folder, :start), '/', 1) AS name, sum(u.bytes), sum(u.nb_runs), count(DISTINCT u.batch_id),
            min(u.folder || '/'), max(u.folder || '/')

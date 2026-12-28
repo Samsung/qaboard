@@ -6,9 +6,9 @@
 // change_direction in compare.js decides it for every view.
 // The server and `qa` have the same rule, qaboard/tolerance.py, tested on tests/fixtures/tolerance.json.
 // Design: "Tolerance, not noise" in docs/rfcs/metrics.md
+import { is_number } from './types';
 
 const rounding = 1e-9;
-const is_number = x => typeof x === 'number' && Number.isFinite(x);
 // Percentages change by points
 const points = ['pts', 'pt', 'points', 'point'];
 

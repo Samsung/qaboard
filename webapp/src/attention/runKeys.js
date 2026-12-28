@@ -2,14 +2,13 @@
 // - run cards: goes to the card (viewers/runCards.js)
 // - tables, and layouts that open the run pane: opens that run once the pane is open, else moves the focus, for Enter
 import { useEffect, useEffectEvent } from "react";
-import { Classes } from "@blueprintjs/core";
 
 import { focusCursor, goToRun, moveCursor, run_element, stepRun, useCurrentRunStore } from "../currentRun";
 import { is_typing } from "../components/HelpSheet";
 import { focused_section, stepCard } from "../viewers/runCards";
+import { modal_open } from "../utils/keyboard";
 
 const steps = { j: 1, k: -1 };
-const modal_open = () => !!document.fullscreenElement || !!document.querySelector(`.${Classes.DIALOG}, .${Classes.DRAWER}, [aria-modal="true"]`);
 
 // Not while people type, nor in dialogs. Viewers that use the key (k plays a video) prevent the browser's default
 export const run_step = event => {

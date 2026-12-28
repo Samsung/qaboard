@@ -125,10 +125,10 @@ class AgentFolder(Destination):
 
   @staticmethod
   def email(export, serialized):
-    from ..notifications.batch_email import plural
+    from qaboard.words import plural_number
     data = export.data or {}
     path = data.get('agent_path') or where(data.get('agent'), data.get('root'), data.get('folder'))
-    return f"is on {data.get('agent')}: {path}", f"{plural(export.files or 0, 'file')} in {path}, on {data.get('agent')}."
+    return f"is on {data.get('agent')}: {path}", f"{plural_number(export.files or 0, 'file')} in {path}, on {data.get('agent')}."
 
   @staticmethod
   def discard(export):

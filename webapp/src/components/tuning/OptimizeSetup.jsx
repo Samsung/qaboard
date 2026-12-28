@@ -18,6 +18,7 @@ import {
   recommended_evaluations, suggest_log, metrics_to_choose, check, from_batch, known_parameters, suggested_parameters, continuation,
 } from "./optimize_config";
 import { Callout } from "../headings";
+import { plural } from "../../utils/plural";
 
 // One column: what's done shows on each step's letter, and the form's bar counts the runs, so nothing floats beside it
 const Layout = styled.div`
@@ -41,7 +42,6 @@ const Layout = styled.div`
 `;
 
 const Code = ({ children }) => <code className={Classes.MONOSPACE_TEXT}>{children}</code>;
-const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
 // A number input that lets users type ("0.", "1e-") and only writes valid numbers to the YAML
 const NumberField = ({ value, onChange, integer = false, placeholder, width = 90, ...props }) => {

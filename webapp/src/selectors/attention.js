@@ -1,10 +1,11 @@
 // What changed in each run vs its reference run, and so which runs need a look first: the page's default order, its
 // sections, the marks of its rail, the edges of its tiles. The one place that decides it; design: docs/design/exploring-runs.md
 // Pure functions. Numbers come from diff_cell, like the Metrics diff's.
-import { change_direction, diff_cell, is_number } from "../utils/compare";
+import { change_direction, diff_cell } from "../utils/compare";
 import { automatic_metrics } from "../keyMetrics";
 import { missed_of } from "../missed";
 import { metric_info } from "../utils";
+import { is_number } from "../utils/types";
 
 // From what needs a look to what can be skipped. `folded`: starts folded on the page. `run_label`: for one run.
 export const attention_kinds = {

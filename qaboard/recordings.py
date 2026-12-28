@@ -35,8 +35,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import left_out
-from .events import Event, is_events, parse_events
+from .events import Event, is_events, parse_events, format_time
 from .metrics import Metric
+from .words import plural_number
 
 INSTALL = 'pip install "qaboard[recordings]"'
 DOCS = 'https://samsung.github.io/qaboard/docs/robot-recordings'
@@ -49,7 +50,7 @@ LARGE_FILE = 200e6
 # Events in a file: the metrics count all of them
 MAX_EVENTS = 1000
 MAX_TEXT = 500
-# A recording longer than this has a clock that jumped, e.g. a robot that started in 1970
+# A recording longer than this has a format_time that jumped, e.g. a robot that started in 1970
 MAX_DAYS = 30
 SEVERITIES = ('error', 'warning', 'info')
 # The name of the events that aren't the robot's: what the file doesn't have
@@ -66,14 +67,6 @@ class NotInstalled(RecordingError):
 
 def is_recording(path: str | Path) -> bool:
   return str(path).lower().endswith(EXTENSIONS)
-
-
-def clock(seconds: float) -> str:
-  """00:12.4, 1:02:12.4: like the web app's list of events"""
-  tenths = math.floor(abs(seconds) * 10 + 0.5)
-  minutes, rest = divmod(tenths, 600)
-  hours, minutes = divmod(minutes, 60)
-  return ('-' if seconds < 0 and tenths else '') + (f"{hours}:" if hours else '') + f"{minutes:02}:{rest // 10:02}.{rest % 10}"
 
 
 # ---------------------------------------------------------------------------- events
@@ -413,7 +406,7 @@ class Recording:
     self.events: list[Event] = []
     self.duration = 0.0
     self.is_cut = False
-    # what the user should know: a topic that isn't there, a clock that jumps...
+    # what the user should know: a topic that isn't there, a format_time that jumps...
     self.warnings: list[str] = []
     # those about a topic without values, {its name: why}: a run's other recordings may have it
     self._missing: dict[str, str] = {}
@@ -437,7 +430,7 @@ class Recording:
     return recordings_metrics([self], self.names)
 
   def __repr__(self) -> str:
-    return f"<Recording {self.path.name}, {clock(self.duration)}, {len(self.events)} events>"
+    return f"<Recording {self.path.name}, {format_time(self.duration)}, {len(self.events)} events>"
 
 
 def recordings_metrics(recordings: Sequence[Recording], names: Sequence[str], events: Sequence[Event] | None = None) -> dict[str, Metric]:
@@ -620,12 +613,12 @@ def read_recording(path: str | Path, topics: Mapping[str, Any] | None = None, ev
 def _say_what_is_missing(recording: Recording, reader: _Reader) -> None:
   say = recording.warnings.append
   if recording.is_cut:
-    say(f"{recording.path.name} is damaged or cut short: read until {clock(recording.duration)}")
+    say(f"{recording.path.name} is damaged or cut short: read until {format_time(recording.duration)}")
     if recording.sources:
       # not the robot's error: the metrics don't count it
       recording.events.append({'time': round(recording.duration, 3), 'name': NOTE, 'severity': 'info', 'text': 'The file is damaged or cut short: nothing was read after this'})
   if recording.duration > MAX_DAYS * 86400:
-    say(f"{recording.path.name} lasts {recording.duration / 86400:,.0f} days: its clock was set while it recorded, times are off by that much")
+    say(f"{recording.path.name} lasts {recording.duration / 86400:,.0f} days: its format_time was set while it recorded, times are off by that much")
   for topic, why in reader.failed.items():
     say(f"{topic} in {recording.path.name}: {why}")
   for name, asked in recording.topics.items():
@@ -684,7 +677,7 @@ def convert_recording(path: str | Path, destination: str | Path) -> list[str]:
   if not left_out:
     return []
   more = f" and {len(left_out) - 3} more" if len(left_out) > 3 else ''
-  return [f"{path.name} doesn't say what the messages of {_plural(len(left_out), 'topic')} are, left out: {', '.join(left_out[:3])}{more}. "
+  return [f"{path.name} doesn't say what the messages of {plural_number(len(left_out), 'topic')} are, left out: {', '.join(left_out[:3])}{more}. "
           "To keep them, convert it where their types are installed, with `ros2 bag convert`"]
 
 
@@ -697,15 +690,11 @@ class Read(NamedTuple):
   said: list[str]                     # what we told the user, for the run's log
 
 
-def _plural(n: int, name: str) -> str:
-  return f"{n:,} {name}{'' if n == 1 else 's'}"
-
-
 def _count_text(events: Sequence[Event]) -> str:
   """2 errors, 1 warning, 3 other events"""
   severities = [event['severity'] for event in events if event['name'] != NOTE]
   others = severities.count('info')
-  return ', '.join([_plural(severities.count('error'), 'error'), _plural(severities.count('warning'), 'warning'), *([_plural(others, 'other event')] if others else [])])
+  return ', '.join([plural_number(severities.count('error'), 'error'), plural_number(severities.count('warning'), 'warning'), *([plural_number(others, 'other event')] if others else [])])
 
 
 # `qa` shows this many kinds of errors
@@ -715,9 +704,9 @@ SHOWN_KINDS = 3
 def describe(recording: Recording, name: str) -> list[str]:
   """What `qa` says of a recording: how much went wrong, and first what"""
   if not recording.sources:
-    return [f"{name}: {clock(recording.duration)} long, without a log or diagnostics to count errors from",
+    return [f"{name}: {format_time(recording.duration)} long, without a log or diagnostics to count errors from",
             *([] if recording.topics else [f"  for plots and metrics of its topics: {DOCS}#topics"])]
-  lines = [f"{name}: {_count_text(recording.events)} in {clock(recording.duration)} ({', '.join(recording.sources[:3])}{', …' if len(recording.sources) > 3 else ''})"]
+  lines = [f"{name}: {_count_text(recording.events)} in {format_time(recording.duration)} ({', '.join(recording.sources[:3])}{', …' if len(recording.sources) > 3 else ''})"]
   severity = next((severity for severity in ('error', 'warning') if any(event['severity'] == severity for event in recording.events)), None)
   # the first of each kind: one that repeats doesn't hide the others
   kinds: dict[tuple[str, str], list[Event]] = {}
@@ -726,9 +715,9 @@ def describe(recording: Recording, name: str) -> list[str]:
       kinds.setdefault((event['name'], NUMBERS.sub('#', event.get('text', ''))), []).append(event)
   for same in list(kinds.values())[:SHOWN_KINDS]:
     text = ' '.join(same[0].get('text', '').split())
-    lines.append(f"  {clock(same[0]['time'])}  {same[0]['name']}{': ' if text else ''}{text[:100]}{'…' if len(text) > 100 else ''}{f' (×{len(same)})' if len(same) > 1 else ''}")
+    lines.append(f"  {format_time(same[0]['time'])}  {same[0]['name']}{': ' if text else ''}{text[:100]}{'…' if len(text) > 100 else ''}{f' (×{len(same)})' if len(same) > 1 else ''}")
   if len(kinds) > SHOWN_KINDS:
-    lines.append(f"  … and {_plural(len(kinds) - SHOWN_KINDS, 'other kind')} of {severity}s")
+    lines.append(f"  … and {plural_number(len(kinds) - SHOWN_KINDS, 'other kind')} of {severity}s")
   return lines
 
 

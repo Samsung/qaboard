@@ -25,6 +25,7 @@ import { EMPTY, read_table } from "./csv/parse";
 import { MAX_POINTS, ROWS, axis_choices, axis_column, curve_columns, curves_figure, opens_on, plan_plots } from "./csv/curves";
 import { SAME, STATUS_NAMES, compare_tables, key_columns } from "./csv/compare";
 import styles from "./csv-viewer.module.css";
+import { plural_number } from "../utils/plural";
 
 // Apart: people who look at a table don't download Plotly (4 MB), nor AG Grid for curves
 const PlotComparison = loadable(() => import('./plotly/PlotComparison'), { fallback: () => <ViewerLoading height={300}/> });
@@ -77,7 +78,6 @@ export const tableQuery = (url, path, { is_running = false } = {}) => queryOptio
 
 const no_others = [];
 const tables_of = queries => queries.map(query => ({ table: query.data?.table, is_loading: query.isLoading }));
-const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 const list = names => names.length > 6 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
 const names_of = value => value === undefined || value === null ? undefined : [].concat(value).map(String);
 
@@ -113,10 +113,10 @@ export const Curves = ({ sides, missing, x, x_axis, columns, plan, log = true, s
       group={together ? `csv:${path}:${axis >= 0 ? table.columns[axis].name : ''}` : `csv-card:${sides[0].url}`} together={together} is_dark={is_dark} frames={frames}
     />
     {names.length > nb_shown && <Button size="small" variant="minimal" icon="chevron-down" onClick={() => setShowAll(true)}>
-      Show the {plural(names.length - nb_shown, 'other column')}
+      Show the {plural_number(names.length - nb_shown, 'other column')}
     </Button>}
     {nb_points > MAX_POINTS && <p className={styles.note}>
-      {plural(nb_points, 'row')}, drawn with {MAX_POINTS.toLocaleString('en-US')} points per curve: the lowest and highest values of each step, so a spike still shows.
+      {plural_number(nb_points, 'row')}, drawn with {MAX_POINTS.toLocaleString('en-US')} points per curve: the lowest and highest values of each step, so a spike still shows.
     </p>}
   </>;
 };
@@ -171,10 +171,10 @@ const ComparedTable = ({ table, ref_table, reference, columns, row_key, toleranc
     <div className={styles.toolbar}>
       {comparison && nb_differences > 0 && table.length > 1 && <SegmentedControl
         size="small" aria-label="Rows shown" value={shown} onValueChange={setChosenRows}
-        options={[{ value: 'all', label: `All ${plural(comparison.length, 'row')}` }, { value: 'differences', label: `Differences (${nb_differences.toLocaleString('en-US')})` }]}
+        options={[{ value: 'all', label: `All ${plural_number(comparison.length, 'row')}` }, { value: 'differences', label: `Differences (${nb_differences.toLocaleString('en-US')})` }]}
       />}
       <span className={styles.summary}>
-        {!comparison ? plural(table.length, 'row')
+        {!comparison ? plural_number(table.length, 'row')
           : nb_differences === 0 ? <Tag minimal icon="tick">{tolerance ? `Same as ${reference}, within the tolerance` : `Same values as ${reference}`}</Tag>
           : <>{counts.join(', ')}, compared with {reference}</>}
       </span>
@@ -273,7 +273,7 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
       {is_running(output_new) && <Tag minimal intent="primary" icon="pulse">Live</Tag>}
     </div>
     {partial && view !== 'text' && <Callout compact intent="warning" icon="warning-sign" className={styles.partial}>
-      Only the first {humanFileSize(MAX_BYTES, false)}{total_size ? ` of ${humanFileSize(total_size, false)}` : ''} are read: {plural(table.length, 'row')}. <a href={url_new} target="_blank" rel="noopener noreferrer">Open the whole file</a>
+      Only the first {humanFileSize(MAX_BYTES, false)}{total_size ? ` of ${humanFileSize(total_size, false)}` : ''} are read: {plural_number(table.length, 'row')}. <a href={url_new} target="_blank" rel="noopener noreferrer">Open the whole file</a>
     </Callout>}
     {view === 'text' ? as_text
       : view === 'curves' ? <Curves
@@ -283,8 +283,8 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
         />
       : <ComparedTable table={table} ref_table={ref_table} reference={labels.reference} columns={columns} row_key={row_key} tolerance={tolerance} height={420} path={path}/>}
     {view !== 'text' && (table.before > 0 || table.uneven > 0) && <p className={`${styles.note} ${Classes.TEXT_MUTED}`}>
-      {table.before > 0 && <>{table.before === 1 ? "The line before the table isn't" : `The ${plural(table.before, 'line')} before the table aren't`} shown. </>}
-      {table.uneven > 0 && <>{plural(table.uneven, "line doesn't", "lines don't")} have {table.columns.length} cells. </>}
+      {table.before > 0 && <>{table.before === 1 ? "The line before the table isn't" : `The ${plural_number(table.before, 'line')} before the table aren't`} shown. </>}
+      {table.uneven > 0 && <>{plural_number(table.uneven, "line doesn't", "lines don't")} have {table.columns.length} cells. </>}
       See the text.
     </p>}
   </div>;

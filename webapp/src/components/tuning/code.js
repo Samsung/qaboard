@@ -95,6 +95,7 @@ const call = (compiled, offset) => {
 
 const message_of = error => error?.message ? `${error.name && error.name !== 'Error' ? `${error.name}: ` : ''}${error.message}` : String(error);
 
+// this file runs alone in a worker: it imports nothing
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // What the code must return: {key: value or [values]}, or a list of those

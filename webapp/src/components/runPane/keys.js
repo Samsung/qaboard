@@ -6,13 +6,13 @@ import { Classes } from "@blueprintjs/core";
 import { closeRun, stepRun } from "../../currentRun";
 import { is_typing } from "../HelpSheet";
 import { shrink_to_tile } from "./transition";
+import { modal_open } from "../../utils/keyboard";
 
 const steps = { ArrowUp: -1, ArrowDown: 1 };
 const uses_arrows = [
   'input[type="range"]', 'input[type="radio"]', 'video', 'audio',
   ...['slider', 'menu', 'listbox', 'combobox', 'tree', 'treegrid', 'grid', 'tablist', 'radiogroup'].map(role => `[role="${role}"]`),
 ].join(', ');
-const modal_open = () => !!document.fullscreenElement || !!document.querySelector(`.${Classes.DIALOG}, .${Classes.DRAWER}, [aria-modal="true"]`);
 
 // An element of the pane that scrolls by itself, between the one with the focus and the pane's body
 const scrolls_itself = (target, body) => {

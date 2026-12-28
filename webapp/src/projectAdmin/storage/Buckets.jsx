@@ -18,6 +18,7 @@ import { Loading, QueryError } from "../../components/states";
 import { projectStorageQuery, previewBucket, saveBucket, changeBucket, disconnectBucket, binary_size, scope_text, is_project_scope } from "./api";
 import { Callout } from "../../components/headings";
 import { useExportDestinations } from "../../hooks";
+import { showSuccess } from "../../utils/toasts";
 
 
 export const providers = [
@@ -27,7 +28,6 @@ export const providers = [
 ];
 const provider_label = provider => providers.find(p => p.value === provider)?.label ?? provider;
 
-const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
 const showError = message => toaster.show({ message, intent: Intent.DANGER, icon: 'error', timeout: 8000 });
 
 // The server's sentences quote commands with backticks: "like `qa` does"

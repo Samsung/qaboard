@@ -10,7 +10,6 @@ import { Link } from "../router";
 import { path_segment, useSelected } from "../selection";
 import { useSiteConfig, useUser } from "../hooks";
 import { errorMessage } from "../api/http";
-import { toaster } from "../toaster";
 import { Time, formatDate } from "../settings/format";
 import { formatBytes, number } from "../admin/jobs";
 import { docsUrl } from "../admin/settings/SettingRow";
@@ -20,6 +19,8 @@ import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { project_audit_page, projectSettingsQuery, retentionPreviewQuery, saveRetention, saveRetentionOverride } from "./api";
 import { FOREVER, WITH_RESULTS, days, duration_options, duration_text, form_from, kept_text, retention_from } from "./retention";
+import { plural_number } from "../utils/plural";
+import { showSuccess } from "../utils/toasts";
 
 
 const DOCS = '/docs/storage/deleting-old-data';
@@ -49,9 +50,7 @@ const Page = styled.div`
 `;
 
 const retention_page = project => `/${path_segment(project)}/admin/retention`;
-const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
 
 // Who decides, overrides aside
 const Source = ({ applies, project }) => {
@@ -102,8 +101,8 @@ export const Preview = ({ project, retention, edited }) => {
     {!deletes ? <p style={{ margin: 0 }}>Nothing is deleted: {data.error ?? 'the project has no results'}.</p> : <p style={{ margin: 0 }}>
       {edited ? 'With these settings, the' : 'The'} next cleanup {nothing ? <strong>deletes nothing</strong> : <>deletes{' '}
         <strong>{[
-          deletes.runs > 0 && `the files of ${plural(deletes.runs, 'run')}`,
-          deletes.artifacts > 0 && `the artifacts of ${plural(deletes.artifacts, 'commit')}`,
+          deletes.runs > 0 && `the files of ${plural_number(deletes.runs, 'run')}`,
+          deletes.artifacts > 0 && `the artifacts of ${plural_number(deletes.artifacts, 'commit')}`,
         ].filter(Boolean).join(' and ')}</strong>
         {deletes.bytes > 0 && <>, {formatBytes(deletes.bytes)} of runs{deletes.runs_unmeasured > 0 && ` (${number(deletes.runs_unmeasured)} of unknown size)`}</>}
         {deletes.newest && <>, up to those last used on {formatDate(deletes.newest)}</>}</>}.

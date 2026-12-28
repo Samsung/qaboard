@@ -6,12 +6,12 @@
 import { compositionKeys } from "./metricGroups";
 import { guessed_direction } from "./metricDirections";
 import { metric_info } from "./utils";
+import { is_number } from "./utils/types";
 
 // Every run has them: they say nothing about its results
 export const automatic_metrics = new Set(['is_failed', 'compute_time']);
 
 const names = list => (Array.isArray(list) ? list : []).filter(key => typeof key === 'string' && !key.startsWith('.'));
-const is_number = value => typeof value === 'number' && Number.isFinite(value);
 
 // What the project lists: its default metric first, then its main metrics, else those of its summary
 const listed_metrics = metrics => [metrics?.main_metrics, metrics?.summary_metrics].map(names).find(list => list.length > 0) ?? [];

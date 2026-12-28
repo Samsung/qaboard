@@ -4,7 +4,8 @@ import { relative_text } from "../attention/text";
 import { metric_change, misses_target } from "../selectors/attention";
 import { shown_metric_keys } from "../keyMetrics";
 import { metric_info } from "../utils";
-import { change_direction, is_absolute, is_number } from "../utils/compare";
+import { change_direction, is_absolute } from "../utils/compare";
+import { is_number } from "../utils/types";
 
 // The metrics worth a column: those the project chose, else the first few, that these runs have
 const max_metrics = 6;

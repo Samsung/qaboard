@@ -49,6 +49,7 @@ import { BatchesForThisRunDialog, BatchesForThisRunCallout, changed_batches, exp
 import { LegacyTuningForm } from './LegacyTuningForm'
 import { useTuningFormVersion, NewFormActions, PreviousFormBanner } from './FormVersion'
 import { Callout } from "../headings";
+import { useDebounced } from '../../utils/useDebounced';
 
 
 const MAX_RUNS = 5000;
@@ -197,15 +198,6 @@ const useGroupInfo = ({ project, selection, commit_id, available_tests_files, is
 };
 
 
-// Waits for users to stop typing
-const useDebounced = (value, delay) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timeout = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timeout);
-  }, [value, delay]);
-  return debounced;
-};
 
 // Asks the server what would go wrong if we started now (unknown batch, missing artifacts...)
 const no_check = { errors: [], warnings: [] };

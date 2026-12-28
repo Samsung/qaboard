@@ -430,9 +430,9 @@ def projects_in_namespace(namespace: str) -> int:
   from sqlalchemy import func
   from backend.database import db_session
   from .models import Project
-  from .input_collections import like_escape
+  from .search import escape_like
   return db_session.query(func.count(Project.id)).filter(
-    (Project.id == namespace) | Project.id.like(like_escape(namespace) + '/%', escape='\\')
+    (Project.id == namespace) | Project.id.like(escape_like(namespace) + '/%', escape='\\')
   ).scalar() or 0
 
 

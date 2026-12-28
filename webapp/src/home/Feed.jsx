@@ -8,9 +8,8 @@ import { Link } from "../router";
 import { batch_name, batch_url, BatchRecap, DefaultMetric } from "../BatchList";
 import { usePrefsStore } from "../stores/prefs";
 import { useUser } from "../hooks";
-import { metrics_fill_defaults } from "../utils";
 import { runningQuery, failedQuery, recentQuery, othersQuery, recent_size, attention_days } from "./api";
-import { is_running, needs_attention } from "./logic";
+import { is_running, needs_attention, default_metric_of } from "./logic";
 import { BatchRow, Empty, LoadError, Rows, Section, SkeletonRows } from "./parts";
 import { BatchEndIcon } from "../components/MissedTags";
 
@@ -71,12 +70,6 @@ export const NeedsAttention = ({ query }) => {
   </Section>;
 };
 
-
-// The server says how to show each batch's default metric: we don't fetch every project
-const default_metric_of = batch => ({
-  default_metric: batch.default_metric,
-  available_metrics: batch.default_metric_info ? metrics_fill_defaults({ [batch.default_metric]: batch.default_metric_info }) : {},
-});
 
 export const Recent = ({ query }) => {
   const finished = (query.data ?? []).filter(b => !is_running(b)).slice(0, recent_size);

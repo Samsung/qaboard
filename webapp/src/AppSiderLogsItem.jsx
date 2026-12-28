@@ -2,9 +2,9 @@ import { Intent, Tag } from "@blueprintjs/core";
 import { NavLink } from "./components/SiderNav";
 
 import { batchSubmissions, isStarting } from "./components/logs/submissions";
+import { plural } from "./utils/plural";
 
 
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /**
  * What the sidebar's "Logs" entry says about the batch: failures first, then runs in progress.

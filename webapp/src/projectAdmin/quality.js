@@ -9,6 +9,7 @@ import {
   allowed_tests_text, allows_tests, default_aggregate, has_aggregate, has_option, is_change_kind, is_pattern, limit_change, limit_text, matches_names,
   names_of, only_warns, options_texts, rule_kinds, rule_rows, scope_text, scopes, typed_names,
 } from "./rules";
+import { is_number } from "../utils/types";
 
 
 // What owners edit. key: the metrics shown first, in order, null when they leave it to the code.
@@ -123,7 +124,6 @@ const is_under_tolerance = (rule, allowed, info) => {
 // The names or patterns of a row of rule_rows
 const metrics_of = rule => rule.metrics ?? names_of(rule.metric) ?? [];
 
-const has_number = value => typeof value === 'number' && Number.isFinite(value);
 
 const problems_of = ({ measured, complete, starred_by, rank, code, direction, is_set, tolerance, info, rules }) => {
   const problems = [];
@@ -147,7 +147,7 @@ const problems_of = ({ measured, complete, starred_by, rank, code, direction, is
     if (is_under_usual(allowed, measured?.usual_change))
       problems.push(`It usually moves by ${usual_change_text(measured.usual_change, info)} between commits, more than its tolerance.`);
   }
-  if (has_number(info.target)) {
+  if (is_number(info.target)) {
     const looser = rules.find(({ kind, limit }) => (kind === 'min' && direction === false && Number(limit) < info.target) || (kind === 'max' && direction === true && Number(limit) > info.target));
     if (looser) problems.push('Its limit is looser than its target.');
   }

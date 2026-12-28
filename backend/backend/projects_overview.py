@@ -6,10 +6,13 @@ Everything comes from tables kept up to date elsewhere, never from the runs them
 from `storage_usage` (a few minutes late, backend/storage_usage.py), the inputs from `input_projects`
 (backend/input_catalog.py). Deleted runs are those still in the database: hard deletes remove them, from the count too.
 """
+from typing import Any, Dict, List
+
 from sqlalchemy import text
 
 from .database import db_session
 from .input_catalog import HIDDEN
+from backend.clock import iso
 
 
 PROJECTS_SQL = f"""
@@ -42,17 +45,13 @@ COLUMNS = ('project_id', 'runs', 'deleted_runs', 'deleted_percent', 'bytes', 'de
            'commits', 'inputs', 'inputs_all_deleted', 'people', 'last_run_at', 'created_at', 'archived_at')
 
 
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
-
-
 def percent(part: int, total: int):
   """None when there's nothing to compare: 0% would say that nothing was deleted"""
   return round(100 * part / total, 1) if total else None
 
 
 def overview() -> dict:
-  projects = []
+  projects: List[Dict[str, Any]] = []
   for row in db_session.execute(text(PROJECTS_SQL)).mappings():
     projects.append({
       **{key: iso(value) if key in DATES else value for key, value in row.items()},

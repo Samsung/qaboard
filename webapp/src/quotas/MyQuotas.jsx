@@ -9,10 +9,11 @@ import { Loading, QueryError, NonIdealState } from "../components/states";
 import { Time } from "../settings/format";
 import { formatBytes } from "../storage/format";
 import { decideRequest, myQuotasQuery } from "./api";
-import { AskDialog, showError, showSuccess } from "./dialogs";
+import { AskDialog, showError } from "./dialogs";
 import { QuotaMeter, percent, place_names } from "./Meter";
 import { RunsThisMonth } from "./RunsThisMonth";
 import { Callout, Heading } from "../components/headings";
+import { showSuccess } from "../utils/toasts";
 
 
 const limited = meter => meter && meter.limit !== null && meter.limit !== undefined;

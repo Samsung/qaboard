@@ -18,6 +18,9 @@ from .cron import next_run, Cron, CronError, timezone
 from .params import ParamsError
 from .report import DatabaseReporter, utcnow
 
+
+from backend.clock import iso
+
 logger = logging.getLogger(__name__)
 
 
@@ -327,10 +330,6 @@ def purge_old_errors(now=None) -> int:
 
 
 # --- what we answer ---
-
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
-
 
 def serialize_job(job: Job, with_log=False) -> dict:
   params = job.params or {}

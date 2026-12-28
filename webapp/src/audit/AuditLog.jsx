@@ -1,6 +1,5 @@
 // A filterable audit log: Admin → Audit and a project's history. The filters are in the URL (audit/filters.js),
 // the list loads more on demand, and exports download every matching event with the same filters.
-import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button, Classes, HTMLSelect, InputGroup, Menu, MenuItem, PopoverNext } from "@blueprintjs/core";
 import { useLocation } from "react-router";
@@ -10,25 +9,8 @@ import { actionLabel } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { AuditEvents, useAuditRegistry } from "../settings/AuditEvents";
 import { readFilters, filtersSearch, filterParams, formatTarget, is_filtered } from "./filters";
+import { useDebouncedText } from "../utils/useDebounced";
 
-
-// Text filters apply a moment after users stop typing. When the URL changes (e.g. "Clear the filters"), so does the text.
-const useDebouncedInput = (value, onChange) => {
-  const [text, setText] = useState(value);
-  const [previous_value, setPreviousValue] = useState(value);
-  if (value !== previous_value) {
-    setPreviousValue(value);
-    setText(value);
-  }
-  const latest = useRef(onChange);
-  useEffect(() => { latest.current = onChange; });
-  useEffect(() => {
-    if (text === value) return;
-    const timer = setTimeout(() => latest.current(text), 300);
-    return () => clearTimeout(timer);
-  }, [text, value]);
-  return [text, setText];
-};
 
 const DateFilter = ({ label, ...props }) => <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
   <span className={Classes.TEXT_MUTED}>{label}</span>
@@ -58,8 +40,8 @@ export const AuditLog = ({ label, what = 'the events', query, exportUrl, actions
   const location = useLocation();
   const filters = readFilters(location.search);
   const setFilter = changes => history.replace(`${location.pathname}${filtersSearch(location.search, { ...filters, ...changes })}`);
-  const [actor, setActor] = useDebouncedInput(filters.actor, actor => setFilter({ actor }));
-  const [target, setTarget] = useDebouncedInput(filters.target, target => setFilter({ target }));
+  const [actor, setActor] = useDebouncedText(filters.actor, actor => setFilter({ actor }), 300);
+  const [target, setTarget] = useDebouncedText(filters.target, target => setFilter({ target }), 300);
   const registry = useAuditRegistry();
 
   const params = filterParams(filters);
