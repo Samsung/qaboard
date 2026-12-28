@@ -592,6 +592,9 @@ CODE_SPAN = re.compile(r'`[^`]+`')
 # Outside code spans, what could render as something else than text: HTML (comments that hide what follows, tags),
 # entities, emphasis, links and images, the cells' separator, the backslash that would escape ours
 MARKDOWN_SPECIAL = re.compile(r'[\\`*~|&<>]|\]\(|\]\[|!\[|(?<![0-9A-Za-z])_|_(?![0-9A-Za-z])')
+# What GitHub and GitLab make links, emojis or changes of, and that a backslash doesn't stop on both: @name #12 !12 $12 %12 %v1.0 GH-12
+# GL-12 [issue:12] [[page]] :smile: {+added+} {-removed-}. A mention notifies people, a link to an issue also writes in it
+REFERENCES = re.compile(r'@|[#!$](?=\d)|%(?=[\w"])|\bG[HL]-(?=\d)|\[(?=\[|\w+:)|:(?=(?:100|1234|[\w+-]*[A-Za-z+-][\w+-]*):)|\{(?=[+-])')
 HTML_ENTITIES = {'&': '&amp;', '<': '&lt;', '>': '&gt;'}
 
 
@@ -602,9 +605,8 @@ def escape_markdown(text: str) -> str:
       return HTML_ENTITIES[special]
     # `](`: escaping the second character is enough to keep it from being a link
     return f"{special[0]}\\{special[1]}" if len(special) == 2 else f"\\{special}"
-  # `@name` would notify them: a zero-width space after `@` keeps it from being a mention (an entity for `@`
-  # wouldn't, mentions are found in the rendered text)
-  return MARKDOWN_SPECIAL.sub(escape, text).replace('@', '@&#8203;')
+  # a zero-width space inside: entities wouldn't do, the forges look in the rendered text
+  return MARKDOWN_SPECIAL.sub(escape, REFERENCES.sub('\\g<0>\u200b', text)).replace('\u200b', '&#8203;')
 
 
 def markdown_text(text: Any) -> str:
