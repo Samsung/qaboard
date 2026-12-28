@@ -11,7 +11,8 @@
 //   shows the frame of that time (checked on the pixels, December 2026), and says exact timestamps while playing.
 // - Which frame each video presents, from requestVideoFrameCallback: users see whether they compare the same frames.
 // Media events are never trusted to come from us: the browser's context menu, media keys or picture-in-picture
-// can play or pause one video, the other follows.
+// can play or pause one video, the other follows. But they come after the fact: a "pause" can arrive once we play again
+// (e.g. videos that loop, on a busy page), so we check that the video is still in the state the event tells about.
 
 const HAVE_METADATA = 1;
 const HAVE_FUTURE_DATA = 3;
@@ -273,7 +274,7 @@ export class SyncedPlayback {
     on('seeked', () => this.onSeeked(element));
     on('waiting', () => this.onWaiting(element));
     for (const type of ['canplay', 'canplaythrough', 'playing']) on(type, () => this.onCanPlay());
-    on('play', () => this.onPlayEvent());
+    on('play', () => this.onPlayEvent(element));
     on('pause', () => this.onPauseEvent(element));
     on('ended', () => this.onEnded(element));
     on('error', () => this.onError(element));
@@ -612,11 +613,15 @@ export class SyncedPlayback {
   }
 
   // played by something else than us: the browser's menu, media keys, picture-in-picture...
-  onPlayEvent() {
+  onPlayEvent(element) {
+    // paused since
+    if (element.paused) return;
     if (!this.playing && !this.learning) this.play();
   }
 
   onPauseEvent(element) {
+    // plays again since: pausing now would stop the videos for no reason
+    if (!element.paused) return;
     // we pause videos that wait for the other, or that ended before the other
     if (!this.playing || this.buffering || element.ended) return;
     if (element === this.follower && !this.followerCovers(this.time)) return;

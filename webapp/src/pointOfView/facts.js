@@ -119,21 +119,41 @@ const without_badges = settings => {
   const { badges: _badges, ...others } = settings;
   return others;
 };
-const configurations_of = configurations => (configurations ?? []).map(without_badges).map(setting_text).filter(text => text !== '{}');
+const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+// One entry per setting, by name, like the tags of the runs' cards: {"isp": {"gain": 4}} => {"isp.gain": 4}. A list of values is one
+// setting, a list of objects has theirs: "layers[0].type"
+const add_leaves = (value, path, leaves) => {
+  if (is_object(value) && (Object.keys(value).length > 0 || !path)) {
+    for (const [key, v] of Object.entries(value)) if (v !== undefined) add_leaves(v, path ? `${path}.${key}` : key, leaves);
+  } else if (Array.isArray(value) && value.some(v => is_object(v) && Object.keys(v).length > 0)) {
+    value.forEach((v, i) => add_leaves(v, `${path}[${i}]`, leaves));
+  } else leaves.set(path, value);
+};
+const leaf_settings = (...objects) => {
+  const leaves = new Map();
+  for (const settings of objects) add_leaves(without_badges(settings), '', leaves);
+  return new Map([...leaves].sort(([a], [b]) => compare_text(a, b)));
+};
+// ["low-light", "isp.gain: 4", "strength=2"]
+const settings_texts = output => [
+  ...(output.configurations ?? []).flatMap(c => is_object(c) ? [...leaf_settings(c)].map(([key, value]) => `${key}: ${setting_text(value)}`) : [setting_text(c)]),
+  ...[...leaf_settings(output.extra_parameters ?? {})].map(([key, value]) => `${key}=${setting_text(value)}`),
+];
 
 const input_of = output => output.test_input_metadata?.label || output.test_input_path;
 
-// Its input, with its named configurations when they're enough to tell it from the other runs of this input, else all its settings
+// Its input, with its named configurations when they're enough to tell it from the other runs of this input, else the settings they
+// don't all have
 const run_name = (output, by_input) => {
   const input = input_of(output) || `run ${run_ref(output)}`;
   const same = by_input.get(input_of(output)) ?? [];
   if (same.length <= 1) return input;
   const names = named_configurations(output).join(', ');
   if (same.filter(o => named_configurations(o).join(', ') === names).length === 1) return `${input} (${names || 'no configuration'})`;
-  const params = without_badges(output.extra_parameters ?? {});
+  const others = same.map(o => new Set(settings_texts(o)));
   const details = [
     ...(output.platform && same.some(o => o.platform !== output.platform) ? [output.platform] : []),
-    ...configurations_of(output.configurations), ...(Object.keys(params).length > 0 ? [json_text(params)] : []),
+    ...settings_texts(output).filter(text => !others.every(settings => settings.has(text))),
   ];
   return details.length > 0 ? `${input} (${details.join(', ')})` : input;
 };
@@ -144,18 +164,22 @@ const settings_change = kept(output => {
   if (!other || output.reference_id === undefined) return found;
   const is_other = key => other[key] !== null && other[key] !== undefined;
   if (is_other('platform')) found.set('the platform', `${short_setting(output.platform)} instead of ${short_setting(other.platform)}`);
+  // settings with a name, by their name: not the JSON of the configuration they're in
+  const named = [];
   if (is_other('configurations')) {
-    const [now, before] = [output.configurations, other.configurations].map(configurations_of);
+    const both = [output.configurations ?? [], other.configurations];
+    const [now, before] = both.map(configurations => configurations.filter(c => !is_object(c)).map(setting_text));
     const added = now.filter(c => !before.includes(c)).map(short_setting), gone = before.filter(c => !now.includes(c)).map(short_setting);
     if (added.length > 0 && gone.length > 0) found.set('the configurations', `${added.join(', ')} instead of ${gone.join(', ')}`);
     else if (added.length + gone.length > 0) found.set('the configurations', `${added.length > 0 ? 'with' : 'without'} ${[...added, ...gone].join(', ')}`);
+    named.push(both.map(configurations => leaf_settings(...configurations.filter(is_object))));
   }
-  if (is_other('extra_parameters')) {
-    const now = without_badges(output.extra_parameters ?? {}), before = without_badges(other.extra_parameters);
-    for (const key of [...new Set([...Object.keys(now), ...Object.keys(before)])].sort(compare_text)) {
-      if (!(key in before)) found.set(key, `${key} ${short_setting(now[key])}`);
-      else if (!(key in now)) found.set(key, `without ${key}`);
-      else if (json_text(now[key]) !== json_text(before[key])) found.set(key, `${key} ${short_setting(now[key])} instead of ${short_setting(before[key])}`);
+  if (is_other('extra_parameters')) named.push([output.extra_parameters ?? {}, other.extra_parameters].map(params => leaf_settings(params)));
+  for (const [now, before] of named) {
+    for (const key of [...new Set([...now.keys(), ...before.keys()])].sort(compare_text)) {
+      if (!before.has(key)) found.set(key, `${key} ${short_setting(now.get(key))}`);
+      else if (!now.has(key)) found.set(key, `without ${key}`);
+      else if (json_text(now.get(key)) !== json_text(before.get(key))) found.set(key, `${key} ${short_setting(now.get(key))} instead of ${short_setting(before.get(key))}`);
     }
   }
   return found;

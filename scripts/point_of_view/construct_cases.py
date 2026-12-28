@@ -87,6 +87,12 @@ def main():
   write('fewer-runs-on-purpose', [run(100 + i, p, {'psnr': base[p][0] + 1.5, 'noise': base[p][1] * .8}, params={'strength': 2}) for i, p in enumerate(some)],
         [{**o, 'extra_parameters': {'strength': 1}} for o in ref], CAMERA, 'denoise: stronger', ['psnr', 'noise'], label='smoke')
 
+  # settings in objects, as people write them in qaboard.yaml: said by name, not as JSON. Two runs of each photo, that only those tell apart
+  tuned = lambda iso, gain: ('base', {'isp': {'awb': 'auto', 'nr': {'gain': gain}}, 'sensor': {'iso': iso}})  # noqa: E731
+  isos = [(p, iso) for p in some for iso in (100, 800)]
+  write('settings-in-objects', [run(100 + i, p, {'psnr': base[p][0] + (-3 if (i, iso) == (3, 800) else 1), 'noise': base[p][1] * .8}, tuned(iso, 4)) for i, (p, iso) in enumerate(isos)],
+        [run(i, p, {'psnr': base[p][0], 'noise': base[p][1]}, tuned(iso, 3)) for i, (p, iso) in enumerate(isos, 1)], CAMERA, 'denoise: more gain', ['psnr', 'noise'])
+
   # an answer right or wrong per question: a few change at each training
   questions = [f'questions/{i:03}' for i in range(200)]
   right = {q: int(rng.random() < .9) for q in questions}

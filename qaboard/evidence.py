@@ -157,6 +157,37 @@ def without_badges(settings: Any) -> Any:
   return {k: v for k, v in settings.items() if k != 'badges'} if isinstance(settings, dict) else settings
 
 
+def leaf_settings(settings: Any, path: str = '') -> Dict[str, Any]:
+  """
+  One entry per setting, sorted, like the tags of the web app: {"isp": {"gain": 4}} => {"isp.gain": 4}. A list of values is one
+  setting, a list of objects has theirs: "layers[0].type". Without the links of the run's card.
+  """
+  if not path:
+    settings = without_badges(settings)
+  leaves: Dict[str, Any] = {}
+  if isinstance(settings, dict) and (settings or not path):
+    for key, value in settings.items():
+      leaves.update(leaf_settings(value, f"{path}.{key}" if path else str(key)))
+  elif isinstance(settings, list) and any(isinstance(v, dict) and v for v in settings):
+    for i, value in enumerate(settings):
+      leaves.update(leaf_settings(value, f"{path}[{i}]"))
+  else:
+    leaves[path] = settings
+  return dict(sorted(leaves.items()))
+
+
+def setting_text(value: Any) -> str:
+  return value if isinstance(value, str) else json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def settings_texts(test: Dict[str, Any]) -> List[str]:
+  """A run's settings, as people read them: ["low-light", "isp.gain: 4", "strength=2"], its tuning parameters last"""
+  texts = []
+  for c in test.get('configurations') or []:
+    texts += [f"{key}: {setting_text(value)}" for key, value in leaf_settings(c).items()] if isinstance(c, dict) else [setting_text(c)]
+  return texts + [f"{key}={setting_text(value)}" for key, value in leaf_settings(test.get('extra_parameters') or {}).items()]
+
+
 def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   """
   A test's name: its input (or label), with its configurations when other tests have the same input.
@@ -165,9 +196,7 @@ def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   name = test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"
   same = tests.get(test_key(test), []) if isinstance(tests, dict) else [t for t in tests if test_key(t) == test_key(test)]
   if len(same) > 1:
-    configs = [c if isinstance(c, str) else json.dumps(c, sort_keys=True) for c in map(without_badges, test.get('configurations') or []) if c != {}]
-    params = without_badges(test.get('extra_parameters') or {})
-    details = [*configs, *([json.dumps(params, sort_keys=True)] if params else [])]
+    details = settings_texts(test)
     if test.get('platform') and any(t.get('platform') != test.get('platform') for t in same):
       details.insert(0, str(test.get('platform')))
     if details:

@@ -236,6 +236,20 @@
   ],
   "start": null
  },
+ "settings-in-objects": {
+  "tone": "mixed",
+  "text": "Noise (-20%) and PSNR (+0.333 dB) improved. Not on every run: PSNR got worse on 1 of 6 runs (-3 dB). The settings changed too: isp.nr.gain 4 instead of 3.",
+  "failures": "",
+  "details": [
+   "PSNR got worse on 1 of 6 runs (-3 dB), better on 5",
+   "Noise in flat patches improved on all 6 runs: 2.052 DN → 1.641 DN (-20%)",
+   "PSNR improved on 5 of 6 runs: 37 dB → 37.33 dB (+0.333 dB)"
+  ],
+  "start": {
+   "name": "photos/street_00.png (sensor.iso: 800)",
+   "what": "PSNR 38.02 dB -> 35.02 dB (-3 dB)"
+  }
+ },
  "slam-false-loop-closures": {
   "tone": "look",
   "text": "RPE translation got worse only on \"figure8\" runs (2 of 2, up to +40.5 pts). So did ATE RMSE and Time per frame.",

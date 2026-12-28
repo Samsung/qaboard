@@ -273,6 +273,16 @@ const SiderMenu = styled.div`
     && .qa-nav-row > .qa-sider-item {
         margin: 0;
     }
+    /* the caret of an entry that's a button as a whole (Integrations, Milestones): in a column with the others' */
+    && .qa-sider-item > .qa-nav-caret {
+        flex: none;
+        width: 24px;
+        margin: 0 -${spacing.sm} 0 0;
+    }
+    && .qa-sider-item > .qa-nav-caret > svg {
+        display: block;
+        margin: 0 auto;
+    }
     /* the caret next to an entry that shows its pages */
     && .qa-nav-toggle {
         color: ${colors.textSecondary};

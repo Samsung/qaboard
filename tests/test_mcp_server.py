@@ -101,7 +101,9 @@ class TestHelpers(unittest.TestCase):
 
   def test_test_names_say_the_configurations_when_needed(self):
     tests = [{'test_input_path': 'a', 'configurations': ['x']}, {'test_input_path': 'a', 'configurations': ['y', {'k': 1}]}, {'test_input_path': 'b'}]
-    self.assertEqual(evidence.test_name(tests[1], tests), 'a (y, {"k": 1})')
+    self.assertEqual(evidence.test_name(tests[1], tests), 'a (y, k: 1)')
+    nested = {'test_input_path': 'a', 'configurations': [{'isp': {'nr': {'gain': 4}, 'awb': 'auto'}, 'layers': [{'type': 'conv'}], 'empty': {}, 'badges': []}], 'extra_parameters': {'lr': [1, 2]}}
+    self.assertEqual(evidence.test_name(nested, [nested, *tests]), 'a (empty: {}, isp.awb: auto, isp.nr.gain: 4, layers[0].type: conv, lr=[1, 2])')
     self.assertEqual(evidence.test_name(tests[2], tests), 'b')
 
   def test_reference_regions_get_context(self):

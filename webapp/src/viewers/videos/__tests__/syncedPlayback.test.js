@@ -287,6 +287,26 @@ describe('SyncedPlayback', () => {
     expect(playback.getSnapshot().playing).toBe(true);
   });
 
+  // browsers queue these events: they can arrive once the video is in another state
+  test('ignores a "pause" that arrives once the video plays again, e.g. when both loop', () => {
+    const { leader, follower, playback } = setup();
+    playback.play();
+    follower.emit('pause');
+    leader.emit('pause');
+    expect(playback.playing).toBe(true);
+    expect([leader.paused, follower.paused]).toEqual([false, false]);
+  });
+
+  test('ignores a "play" that arrives once the video is paused', () => {
+    const { leader, follower, playback } = setup();
+    playback.play();
+    playback.pause();
+    leader.emit('play');
+    follower.emit('play');
+    expect(playback.playing).toBe(false);
+    expect([leader.paused, follower.paused]).toEqual([true, true]);
+  });
+
   test('loops both videos', () => {
     const { leader, follower, playback } = setup({ duration: 1 });
     playback.play();
