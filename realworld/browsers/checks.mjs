@@ -67,16 +67,17 @@ const video = must_play => async page => {
     for (let x = 0; x < 640; x++) if (Math.min(data[4 * x], data[4 * x + 1], data[4 * x + 2]) > 230) { sum += x; count++; }
     return count ? Math.round(((sum / count + 0.5) / 640 - 0.2) / 0.6 * 74) : null;
   }));
-  const frame = page.getByLabel('Frame', { exact: true }), badge = page.getByLabel('Frames shown');
+  const frame = page.getByLabel('Frame', { exact: true });
   await page.locator('.video-stage').hover();
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
   await until('both videos show frame 10', async () => /^frame 10 \/ 75/.test(await frame.textContent()) && JSON.stringify(await disk()) === '[10,10]');
-  const says_which = await badge.textContent();
+  // frameStatus's kind (viewers/videos/panels.jsx)
+  const known = await frame.getAttribute('data-frames');
   await page.keyboard.press(' ');
   await until('it plays', async () => await videos.first().evaluate(element => element.currentTime > 1));
   await page.keyboard.press(' ');
   await until('paused, both show the same frame', async () => { const [a, b] = await disk(); return a !== null && a === b; });
-  return /Frame 10.*both/.test(says_which) ? 'plays, exact frames' : `plays, right frame but says "${says_which.trim()}"`;
+  return known === 'exact' ? 'plays, exact frames' : `plays, right frame but says it is ${known}`;
 };
 // Firefox plays nothing on a machine without a sound device, in any page (Playwright's image has none: run.sh --sound)
 const has_sound = async page => {

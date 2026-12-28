@@ -249,6 +249,11 @@ What each section means: [README.md](README.md).
   for the run to have the file. [M, behaviour]
 - **The image server refuses names with a `%`**: Cantaloupe's web server answers 400 to any `%25` ("Ambiguous URI path
   encoding"). Browsers then show the file itself, when they can: not a TIFF or a raw.
+- **What the video viewer can't warn about** (`viewers/videos/`, `backend/backend/videos.py`): a damaged file decodes to wrong frames
+  that FFmpeg mostly doesn't flag (2 of 13 in our test), and QA-Board shows them like the others. HEVC and AV1 files don't say
+  cheaply whether they're lossless: *may be lossy*. For H.264 and VP9, `is_lossless` reads frames at 3 places, not all.
+- **Loops on videos with few keyframes** start again slowly (over 1 s with one every 300 frames, Full HD, software decoding): browsers
+  decode from the keyframe before the loop. The docs say to write one a second. Keeping the loop's frames in memory would fix it. [M, feature]
 - **The video viewer has no target** (`webapp/src/viewers/videos/`): it plays and compares two videos, so `target` on a
   visualization of videos does nothing, and the "vs" menu puts the file picked in the reference's place. It needs a third
   video in sync and a second difference. A run can't say what its videos open with either (`view.images` is for images, `view.videos`

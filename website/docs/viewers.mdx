@@ -120,8 +120,15 @@ To compare exact values, write lossless videos: lossy codecs change the values y
 colors at half resolution. Browsers play lossless VP9:
 
 ```bash
-ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p output.webm
+ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p -g 30 output.webm
 ```
+
+:::tip[Quick loops and jumps]
+<Anchor id="quick-loops" />
+To jump to a frame, or [loop on a difference](/docs/user-guide/video-viewer#loops), browsers decode from the keyframe before it. Write
+one about every second, e.g. `-g 30` at 30 fps. In a Full HD test, a loop started again in under 0.1 s, and in more than
+1 s with a keyframe every 300 frames. More keyframes make lossy files larger, or worse at the same bit rate.
+:::
 
 Without the server's timestamps, QA-Board finds a video's frame rate when it plays, or when you step through its
 frames. If it guesses wrong, set it. You can also give an image to show before the video loads:
