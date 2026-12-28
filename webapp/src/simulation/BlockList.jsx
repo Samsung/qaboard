@@ -1,7 +1,7 @@
 // The pipeline's blocks in the order they run, one per row: name, streams read, streams written. People follow the data
 // without a graph, from three marks (simulation.css):
 // - "from": the outputs that feed the block selected, always shown
-// - "to": the inputs that read an output of the block selected, while the pointer is on that output
+// - "to": an output of the block selected and the inputs that read it, while the pointer is on one of them
 // - "hover": both ends of a stream of another block, while the pointer is on it
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -28,12 +28,11 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
   const [hovered, setHovered] = useState(null);
   const ends = useMemo(() => hovered ? stream_ends(blocks, hovered) : null, [blocks, hovered]);
   const link_of = end => {
-    if (ends?.has(end_key(end))) {
-      if (hovered.index !== selected) return 'hover';
-      if (hovered.side === 'out') return 'to';
-    }
-    if (end.side === 'out') return feeds.get(end.index)?.has(end.name) ? 'from' : undefined;
-    return end.index === selected ? (missing.has(end.name) ? 'missing' : 'input') : undefined;
+    const pointed = ends?.has(end_key(end));
+    if (pointed && ends.has(end_key({ index: selected, side: 'out', name: end.name }))) return 'to';
+    if (end.side === 'out' && feeds.get(end.index)?.has(end.name)) return 'from';
+    if (end.side === 'in' && end.index === selected) return missing.has(end.name) ? 'missing' : 'input';
+    return pointed ? 'hover' : undefined;
   };
   const streams_of = (index, side, streams) => (streams ?? []).map(stream => {
     const end = { index, side, name: stream.name };

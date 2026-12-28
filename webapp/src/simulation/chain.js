@@ -92,7 +92,7 @@ export const connections = (blocks, selected) => {
 export const end_key = ({ index, side, name }) => `${index} ${side} ${name}`;
 /**
  * The ends of a stream, from one of them: {index, side: 'in' | 'out', name}. An input's are itself and the output it
- * comes from, an output's are itself and the inputs that read it. A Set of end_key(), empty when nothing is at the other end
+ * comes from, an output's are itself and the inputs that read it. A Set of end_key(), empty for an input nothing writes
  */
 export const stream_ends = (blocks, end) => {
   const { index, side, name } = end;
@@ -103,7 +103,7 @@ export const stream_ends = (blocks, end) => {
   } else if (blocks[index]?.enabled) blocks.forEach((block, i) => {
     if (i > index && block.inputs?.some(input => input.name === name) && source_of(blocks, i, name) === index) others.push({ index: i, side: 'in', name });
   });
-  return new Set(others.length ? [end, ...others].map(end_key) : []);
+  return new Set(others.length || side === 'out' ? [end, ...others].map(end_key) : []);
 };
 
 /** Where the run saved what the block reads: its own `file` for the input, else its source's for that output */

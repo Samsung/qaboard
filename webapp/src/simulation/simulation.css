@@ -1,22 +1,20 @@
 /* The simulation of a run. It looks like the desktop simulators people come from: light grey windows with captions,
    raised buttons, sunken fields and lists, a grid of short rows whose columns line up, and dithered corners. The image
    viewer inside keeps the app's look. */
-/* Blue is made from Pantone 15-3919 (Serenity, #93a9d1), pink from 17-2031 (Fuchsia Rose, #c74375): captions are the base
-   or its tints. White isn't readable on Serenity, so what's selected in blue is a deeper tone of the same hue. */
 html[data-sim-palette] {
-  --sim-desk: #d9dce3;        /* the page behind the windows */
-  --sim-face: #ececea;        /* windows */
+  --sim-desk: #e2eaef;        /* the page behind the windows */
+  --sim-face: #f4f4f3;        /* windows */
   --sim-field: #ffffff;       /* fields and lists */
   --sim-text: #1a1a1a;
   --sim-muted: #5a5a5a;
-  --sim-line: #d9d9d6;        /* the list's grid */
+  --sim-line: #e4e4e2;        /* the list's grid */
   --sim-light: #ffffff;       /* the lit and shaded edges of what's raised */
-  --sim-shade: #a3a3a0;
-  --sim-edge: #6f6f6d;
-  --sim-caption: #93a9d1;
-  --sim-caption-end: #d4dded;
-  --sim-dither: #aebedc;
-  --sim-select: #4467a7;
+  --sim-shade: #bdbdba;
+  --sim-edge: #8b8b89;
+  --sim-caption: #c0e8ff;
+  --sim-caption-end: #e6f6ff;
+  --sim-dither: #d0eeff;
+  --sim-select: #0a5fc4;
   --sim-select-text: #ffffff;
   --sim-error: #c40000;
   --sim-error-field: #ffd9d6;
@@ -33,14 +31,15 @@ html[data-sim-palette] {
   --sim-sunken: inset 1px 1px var(--sim-shade), inset -1px -1px var(--sim-light);
 }
 html[data-sim-palette="pink"] {
-  --sim-desk: #e3dade;
-  --sim-face: #efeced;
-  --sim-line: #e0d8db;
-  --sim-shade: #aaa0a4;
-  --sim-caption: #eab8cb;
-  --sim-caption-end: #f6e1e9;
-  --sim-dither: #e29db7;
-  --sim-select: #c74375;
+  --sim-desk: #efe7eb;
+  --sim-face: #f6f4f5;
+  --sim-line: #e9e3e5;
+  --sim-shade: #c3bbbe;
+  --sim-edge: #8f898b;
+  --sim-caption: #ffdbec;
+  --sim-caption-end: #fff1f7;
+  --sim-dither: #ffe4f1;
+  --sim-select: #c2186f;
 }
 /* At night: an old terminal. One glowing color on black, thin lines, a pixel font, and what's selected inverted.
    `--night`: the text, `--night-strong`: lines and filled areas, `--night-dim`: the quiet lines */
@@ -130,8 +129,8 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-palette { display: flex; gap: 3px; margin-left: auto; }
 .qa-sim-palette button { color: var(--sim-text); width: 22px; height: 22px; padding: 0; background: var(--sim-face) content-box; border: 1px solid var(--sim-edge); border-radius: 0; box-shadow: var(--sim-raised); cursor: pointer; }
 .qa-sim-palette button[data-color]::before { content: ""; display: block; width: 12px; height: 12px; margin: auto; border: 1px solid var(--sim-edge); }
-.qa-sim-palette button[data-color="blue"]::before { background: #93a9d1; }
-.qa-sim-palette button[data-color="pink"]::before { background: #c74375; }
+.qa-sim-palette button[data-color="blue"]::before { background: #8fd0f7; }
+.qa-sim-palette button[data-color="pink"]::before { background: #f08cb9; }
 .qa-sim-palette button[aria-pressed="true"] { background: var(--sim-field); box-shadow: var(--sim-sunken); }
 .qa-sim-palette button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: 1px; }
 

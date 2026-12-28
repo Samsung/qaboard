@@ -104,16 +104,24 @@ describe('SimulationView', () => {
     const links = () => [written.dataset.link, read.dataset.link];
     // the block selected: its input, and the output it comes from
     expect(links()).toEqual(['from', 'input']);
-    // another block's, under the pointer
+    // they stay under the pointer
     fireEvent.pointerEnter(written);
-    expect(links()).toEqual(['hover', 'hover']);
-    fireEvent.pointerLeave(written);
     expect(links()).toEqual(['from', 'input']);
+    fireEvent.pointerLeave(written);
+    // an output nothing reads
+    const main = screen.getAllByRole('button', { name: 'main' })[0];
+    fireEvent.pointerEnter(main);
+    expect(main).toHaveAttribute('data-link', 'to');
+    fireEvent.pointerLeave(main);
     // a click on a stream selects its block: then, where its output goes
     fireEvent.click(written);
     expect(screen.getByRole('button', { name: 'sensor' })).toHaveAttribute('aria-pressed', 'true');
     expect(links()).toEqual([undefined, undefined]);
     fireEvent.pointerEnter(written);
+    expect(links()).toEqual(['to', 'to']);
+    // from its other end too
+    fireEvent.pointerLeave(written);
+    fireEvent.pointerEnter(read);
     expect(links()).toEqual(['to', 'to']);
   });
 

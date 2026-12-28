@@ -50,11 +50,11 @@ describe('the streams', () => {
     const [denoise_out, color_in] = [end_key({ index: 1, side: 'out', name: 'main' }), end_key({ index: 3, side: 'in', name: 'main' })];
     expect(ends(1, 'out', 'main')).toEqual([denoise_out, end_key({ index: 2, side: 'in', name: 'main' }), color_in]);
     expect(ends(3, 'in', 'main')).toEqual([color_in, denoise_out]);
-    // nothing reads or writes these
+    // nothing writes it
     expect(ends(3, 'in', 'lut')).toEqual([]);
-    expect(ends(1, 'out', 'noise')).toEqual([]);
-    // sharpen is off
-    expect(ends(2, 'out', 'main')).toEqual([]);
+    // nothing reads these: noise, and what sharpen would write, but it's off
+    expect(ends(1, 'out', 'noise')).toEqual([end_key({ index: 1, side: 'out', name: 'noise' })]);
+    expect(ends(2, 'out', 'main')).toEqual([end_key({ index: 2, side: 'out', name: 'main' })]);
   });
 
   it('are shown from where their source saved them', () => {
