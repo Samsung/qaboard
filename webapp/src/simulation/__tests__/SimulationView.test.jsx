@@ -8,6 +8,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { history } from '../../router';
 import { SimulationView } from '../SimulationView';
+import { metric_fields } from '../RunMetrics';
 import { simulation_label, simulation_request, simulations_of } from '../request';
 import { renderWithProviders } from '../../test-utils';
 import { run_ref } from '../../utils';
@@ -44,6 +45,15 @@ describe('simulations of a run', () => {
     const commit = commit_with(simulated(22, { 'denoise.radius': 3, 'denoise.strength': 1 }), simulated(21, { 'denoise.radius': 5 }), simulated(23, {}, { deleted: true }));
     expect(simulations_of(commit, run).map(s => [s.number, s.output.id, s.changes])).toEqual([[1, 21, { 'denoise.radius': 5 }], [2, 22, { 'denoise.strength': 1 }]]);
   });
+});
+
+it('metrics say how they changed from the original, better or worse', () => {
+  const metrics = { noise: { label: 'Noise', smaller_is_better: true, scale: 1, suffix: '' }, sharp: { label: 'Sharpness', short_label: 'Sharp.', smaller_is_better: false, scale: 1, suffix: '' } };
+  const fields = metric_fields(['noise', 'sharp', 'zero', 'mode', 'gone', 'is_failed'], metrics, { noise: 0.5, sharp: 3, zero: 1, mode: 'fast', is_failed: false }, { noise: 1, sharp: 4, zero: 0, mode: 'slow' });
+  expect(fields.map(f => [f.label, f.delta, f.intent])).toEqual([['Noise', '-50%', 'success'], ['Sharp.', '-25%', 'danger'], ['zero', null, 'none'], ['mode', null, 'none']]);
+  expect(fields[3].value).toBe('fast');
+  // the original run itself
+  expect(metric_fields(['noise'], metrics, { noise: 1 }, {})[0].delta).toBeNull();
 });
 
 describe('SimulationView', () => {
@@ -122,6 +132,16 @@ describe('SimulationView', () => {
       delete document.exitFullscreen;
       delete page.requestFullscreen;
     }
+  });
+
+  it('takes the colors people pick, and gives the page its own back', () => {
+    const { unmount } = show(commit_with());
+    expect(document.documentElement).toHaveAttribute('data-sim-palette', 'blue');
+    fireEvent.click(screen.getByRole('button', { name: 'Pink' }));
+    expect(document.documentElement).toHaveAttribute('data-sim-palette', 'pink');
+    expect(screen.getByRole('button', { name: 'Pink' })).toHaveAttribute('aria-pressed', 'true');
+    unmount();
+    expect(document.documentElement).not.toHaveAttribute('data-sim-palette');
   });
 
   it('says when the run is not on the commit', () => {

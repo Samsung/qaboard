@@ -711,6 +711,8 @@ export {
   MetricsTags,
   card_metric_keys,
   AnchorDelta,
+  delta_intent,
+  format_delta,
   MetricHeader,
   metric_formatter,
   format_metric,

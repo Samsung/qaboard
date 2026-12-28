@@ -27,6 +27,8 @@ export const usePrefsStore = create()(persist(
     tuningForm: 'new',
     // "system" (follows the OS), "light" or "dark", see src/theme.js
     theme: 'system',
+    // the colors of a run's simulation: 'blue' or 'pink' (src/simulation/Palette.jsx)
+    simulationPalette: 'blue',
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
     // a branch's commit list shows its Trends (numbers and chart above the commits): closed until users open it
@@ -115,6 +117,7 @@ export const usePrefsStore = create()(persist(
       return { exploreGroups: !!expanded === default_expanded ? others : { ...others, [path]: !!expanded } };
     }),
     setTheme: theme => set({ theme }),
+    setSimulationPalette: palette => set({ simulationPalette: palette }),
     setFeedbackButton: shown => set({ feedbackButton: !!shown }),
     setSiderCollapsed: collapsed => set({ siderCollapsed: !!collapsed }),
     setImagePixelValues: values => set({ imagePixelValues: values }),

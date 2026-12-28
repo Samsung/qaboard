@@ -11,7 +11,7 @@ import { track } from "../analytics";
 import { toaster } from "../toaster";
 import { run_ref } from "../utils";
 import { is_running, run_status } from "../runStatus";
-import { MetricsTags, card_metric_keys } from "../components/metrics";
+import { card_metric_keys } from "../components/metrics";
 import { BatchesUnavailable } from "../components/BatchesUnavailable";
 import { NonIdealState } from "../components/states";
 import { batchSubmissions } from "../components/logs/submissions";
@@ -22,10 +22,13 @@ import { chain_from, input_streams } from "./chain";
 import { same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
+import { PalettePicker, usePalette } from "./Palette";
 import { RunHistory } from "./RunHistory";
+import { RunMetrics } from "./RunMetrics";
 import { StreamImages } from "./StreamImages";
 import { useFullScreen } from "./useFullScreen";
 import "./simulation.css";
+import "./chrome.css";
 
 const no_edits = {};
 const no_files = {};
@@ -56,6 +59,7 @@ export const SimulationView = ({ project, commit, config, metrics, controls, onC
 const Simulation = ({ run, project, commit, config, metrics, controls, onControlsChange, header_height, opened_ref }) => {
   const user = useUser();
   const refresh = useRefreshCommit();
+  const palette = usePalette();
   const [full_screen, toggleFullScreen] = useFullScreen();
   // what is above and below the panels: the page's header and the simulation's own bars
   const around = full_screen ? 100 : header_height + 140;
@@ -159,6 +163,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           <h2>{run.test_input_path}</h2>
           <span className={Classes.TEXT_MUTED}>{catalog.configurations[0]?.label}</span>
         </div>
+        <PalettePicker palette={palette}/>
         <Button
           className="qa-sim-full-screen"
           size="small"
@@ -235,12 +240,12 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {run_status(shown) === 'failed' && <Tag intent={Intent.DANGER} minimal>Failed</Tag>}
         {failed_to_start && <Tag intent={Intent.DANGER} minimal>It failed to start</Tag>}
         {(run_status(shown) === 'failed' || failed_to_start) && <Button size="small" variant="minimal" icon="console" text="Logs" onClick={() => updateSelected({ selected_views: 'logs', selected_batch_new: opened ? simulation_label(run) : undefined })}/>}
-        {ready && metric_keys.length > 0 && <span><MetricsTags
-          selected_metrics={metric_keys}
+        {ready && metric_keys.length > 0 && <RunMetrics
+          keys={metric_keys}
           available_metrics={metrics.available_metrics}
-          metrics_new={shown.metrics ?? {}}
-          metrics_ref={opened ? run.metrics ?? {} : {}}
-        /></span>}
+          metrics={shown.metrics ?? {}}
+          original={opened ? run.metrics ?? {} : {}}
+        />}
         {loading && blocks.length > 0 && <span><Spinner size={12} style={{ display: 'inline-flex' }}/> Reading the parameters…</span>}
         {error && blocks.length > 0 && <span style={{ color: 'var(--qa-text-danger)' }}>Could not read the parameters: {error}</span>}
       </div>
