@@ -1,0 +1,3 @@
+scenes:
+  inputs:
+    - '**/*.png'

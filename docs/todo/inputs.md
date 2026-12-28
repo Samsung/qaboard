@@ -4,8 +4,8 @@ What each section means: [README.md](README.md).
 
 - **Inputs and collections** (`backend/input_catalog.py`, `qa inputs add`). Design: `docs/design/inputs-and-collections.md`.
 - **Inputs in buckets** (`backend/bucket_inputs.py`, `qaboard/bucket_inputs.py`). Design: `docs/design/bucket-inputs.md`.
-  Checked end to end against moto (integration tests, and a `qa batch` on the dev server); never against a real cloud
-  bucket, nginx or Cantaloupe.
+  Checked end to end on moto (integration tests) and on seven S3 servers, through nginx (`realworld/s3`); never on Amazon S3
+  or R2.
 
 ## To fix
 

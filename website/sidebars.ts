@@ -267,7 +267,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Storage & Artifacts',
       link: {type: 'doc', id: 'storage/where-is-the-data'},
-      items: ['storage/uploads', 'storage/buckets', 'storage/artifacts', 'storage/deleting-old-data'],
+      items: ['storage/uploads', 'storage/buckets', 'storage/s3-servers', 'storage/artifacts', 'storage/deleting-old-data'],
     },
     {
       // Results read from scripts, CI jobs and agents: Python and qa, then any language, then MCP clients

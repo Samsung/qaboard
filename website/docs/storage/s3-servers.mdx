@@ -1,0 +1,136 @@
+---
+id: s3-servers
+sidebar_label: S3 servers that work
+title: Which S3 servers work with QA-Board, and how to set them up
+description: "Garage, SeaweedFS, Ceph, Silo and MinIO, RustFS, VersityGW: what we ran QA-Board on, in December 2026, the few commands that make a bucket and its credentials, and what to know about each."
+---
+
+You want to keep a project's files, or its inputs, on an S3 server of your own. This page says which ones work with
+QA-Board, and gives the commands that make a bucket and credentials for it. Then
+[connect the bucket](/docs/storage/buckets#connect).
+
+We ran QA-Board on real servers, in December 2026: runs sent by `qa` and `start_run()`, big files in parts, files read
+in the web app, exports, deletes, and requests that try to write something else than what QA-Board allowed.
+
+| | Version we ran | Works | Credentials limited to a folder | To know |
+|---|---|:-:|:-:|---|
+| [Silo](#minio), the maintained fork of MinIO | 2026-12-26 | ✓ | ✓ | |
+| [MinIO](#minio) | 2025-10-15, its last | ✓ | ✓ | Archived: no more fixes, images or binaries |
+| [Garage](#garage) | 2.6.0 | ✓ | A bucket at least | Set the region to `garage` |
+| [SeaweedFS](#seaweedfs) | 4.59 | ✓ | A bucket at least, by default | A mistyped bucket gets created |
+| [Ceph](#ceph) (RADOS Gateway) | 20.2.6 | ✓ | ✓ with accounts | |
+| [RustFS](#rustfs) | 1.1.0 | ✓ | ✓ | |
+| [VersityGW](#versitygw) | 1.12.0 | ✓ | A bucket at least, by default | Files are plain files on your disk |
+
+Not checked this way: Amazon S3 and Cloudflare R2, which need an account. Another server? [Run the checks on it](#run-the-checks).
+
+## Set one up {/* #setup */}
+Each block starts a server for a test, with a bucket and an account for QA-Board. We run these commands as they are here.
+Before you use one for real: choose other passwords, read the server's own docs for its disks, copies and backups, and put
+it [behind HTTPS](#proxy).
+
+In QA-Board's form, choose **S3-compatible**, the server's address, the bucket `team-results`, the folder `qaboard`, and the
+account's key and secret. Leave the rest as it is, unless said otherwise. The server's administrators must have
+[listed the address](/docs/backend-admin/uploads#buckets) in `QABOARD_BUCKET_ENDPOINTS`.
+
+### Silo and MinIO {/* #minio */}
+<RepoFile path="website/snippets/s3/minio.sh" title="A server, a bucket, and an account limited to the form's policy" />
+
+MinIO's project is archived. In December 2026, `minio/minio` is gone from Docker Hub, `quay.io/minio/minio` answers *401
+Unauthorized*, and the downloads of `dl.min.io` answer *410 Gone*. A server you already run works with QA-Board: we ran its last
+version, from an image the community builds. For a new one, [Silo](https://silo.pgsty.com/) is a fork that keeps getting
+fixes, with the same commands and settings.
+
+- The space of deleted files comes back within 5 minutes (`delete_cleanup_interval`).
+- Both forget the list of the uploads in progress when they restart. The parts of a big file that a run didn't finish
+  sending may then stay after you delete the run: the server removes them itself after 24 hours.
+
+### Garage {/* #garage */}
+<RepoFile path="website/snippets/s3/garage.toml" title="garage.toml" />
+
+<RepoFile path="website/snippets/s3/garage.sh" title="A server, a bucket, and a key for it" />
+
+In the form, set the **region** to `garage` (`s3_region` in *garage.toml*): the test fails with
+*AuthorizationHeaderMalformed* otherwise.
+
+- Garage has no policies: skip the one the form shows. A key reads and writes whole buckets, so give QA-Board a bucket of
+  its own.
+- Space comes back about 10 minutes after files are deleted.
+- `[::]` in *garage.toml*, as in Garage's docs, needs IPv6: on a machine without it, Garage stops with *Address family not
+  supported by protocol*. Hence the `0.0.0.0` above.
+
+### SeaweedFS {/* #seaweedfs */}
+<RepoFile path="website/snippets/s3/seaweedfs.sh" title="A server, a bucket, and a user for it" />
+
+- Check the bucket's name twice: a user that may write to all buckets creates the one you mistyped, and the test passes.
+- For an account limited to the form's policy, start the server with `-s3.iam.readOnly=false` and use the AWS CLI:
+  `aws iam create-user`, `put-user-policy`, `create-access-key`.
+- Deleted files leave the disk when SeaweedFS compacts its volumes, not at once. `volume.vacuum` in `weed shell` does it now.
+- A `\` in a file's name becomes a folder.
+
+### Ceph {/* #ceph */}
+<RepoFile path="website/snippets/s3/ceph.sh" title="On a cluster that has a RADOS Gateway" />
+
+- With an account (`radosgw-admin account create`, and a user made with `--account-root`), `aws iam` makes users limited to
+  the form's policy.
+- Ceph gives the space of deleted files back after a while: 2 hours by default (`rgw_gc_obj_min_wait`).
+- Ceph answers *AccessDenied*, and nothing more, to a wrong key, a wrong secret and a missing permission alike.
+
+### RustFS {/* #rustfs */}
+<RepoFile path="website/snippets/s3/rustfs.sh" title="A server, a bucket, and an account limited to the form's policy" />
+
+### VersityGW {/* #versitygw */}
+VersityGW serves a folder of your disk, or of a storage you mounted: a bucket is a folder, and a run's files are plain files
+in it. The disk must support extended attributes.
+
+<RepoFile path="website/snippets/s3/versitygw.sh" title="A gateway, an account, and a bucket that belongs to it" />
+
+For accounts limited to the form's policy, run its IAM service (`versitygw iam`) and use `aws iam`.
+
+## Behind a proxy {/* #proxy */}
+Put nginx or another proxy in front of the server for HTTPS. QA-Board and `qa` sign their requests for the address you
+give in the form, so the proxy must pass that address on, and take big files:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:9000;
+  proxy_set_header Host $http_host;  # with its port: $host drops it
+  client_max_body_size 0;            # 1 MB by default
+  proxy_request_buffering off;
+  proxy_buffering off;
+}
+```
+
+| You see | The proxy |
+|---|---|
+| *SignatureDoesNotMatch*, *Invalid signature* or *AccessDenied*, with the right key and secret | changes the `Host` header |
+| *HTTP 413: a proxy in front of the bucket doesn't take files this big* | limits the size of requests. The connection test passes, because its file is small |
+| *didn't confirm that it saved the file: ... without an ETag* | removes the `ETag` header |
+
+**Path or virtual-host addresses?** QA-Board uses paths (`https://s3.kitefin.example/team-results/...`), and every server
+above takes them. With **virtual** addressing, under *Advanced* (`https://team-results.s3.kitefin.example/...`), all of
+them work too, once their domain is set and a wildcard DNS record exists.
+
+## What we checked {/* #checks */}
+On every server of the table:
+
+- **An address QA-Board signs does one thing.** Another size, other bytes, a changed or missing checksum, another file,
+  another method, or an address that expired: refused, and nothing is kept. The same goes for each part of a big file.
+- **Big files**: 130 MB in parts, part number 10,000, a part missing or wrong, completing twice.
+- **Names** with accents, spaces, `%`, `#`, `?`, `+` and `&` are written, listed, read through QA-Board and deleted.
+- **A whole project**: `qa batch` with inputs from a bucket, `start_run()`, logs moved to the bucket when runs end, tiles
+  of a TIFF from the image server, thumbnails of inputs, artifacts, exports, and downloads straight from the bucket.
+- **Deleting runs** leaves nothing in the bucket, not even half-sent files, and doesn't touch the rest.
+
+What we didn't check: clusters of several machines, versioned or locked buckets, encryption with your own keys, and
+long-running servers.
+
+### Run the checks {/* #run-the-checks */}
+They are in the repository, with every server's detailed results in
+[*realworld/s3*](https://github.com/Samsung/qaboard/tree/master/realworld/s3). They need Docker, `uv` and Linux:
+
+```bash
+realworld/s3/run.sh garage   # about 3 minutes; without a name: all of them, about 10
+```
+
+To try another server, add it to *providers.py*: its image, how it starts, and its key.
