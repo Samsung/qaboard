@@ -67,10 +67,11 @@ def test_the_page_shows_the_rules_of_qaboard_yaml(team, client):
             "gate": {"rules": [{"metric": "loss", "max_regression": "10%", "per_test_max_regression": "25%"}], "max_failed_runs": 2}}
   assert ingest(team['bob'], commit_sha="d" * 40, commit_branch="main", qaboard_config=config).status_code == 200
   reference = settings(team['carol'])["reference"]
+  defaults = {"configuration": None, "platform": None, "allowed_tests": None, "missing_values": "fail", "reference": None, "on_fail": "fail"}
   assert (reference["branch"], reference["has_gate"], reference["max_failed_runs"], reference["error"]) == ("main", True, 2, None)
   assert reference["rules"] == [
-    {"metric": "loss", "kind": "max_regression", "limit": 0.1, "unit": "%", "aggregate": "median", "batch": None, "label": None, "input": None},
-    {"metric": "loss", "kind": "per_test_max_regression", "limit": 0.25, "unit": "%", "aggregate": None, "batch": None, "label": None, "input": None},
+    {"metric": "loss", "kind": "max_regression", "limit": 0.1, "unit": "%", "aggregate": "median", "batch": None, "label": None, "input": None, **defaults},
+    {"metric": "loss", "kind": "per_test_max_regression", "limit": 0.25, "unit": "%", "aggregate": None, "batch": None, "label": None, "input": None, **defaults},
   ]
 
 
@@ -89,6 +90,30 @@ def test_rules_for_some_batches(team):
   assert compare["project_gate"] == gate
   batches = {t["test_input_path"]: t["batch"] for t in compare["tests"]}
   assert batches == {"inputs/a.txt": None, "inputs/b.txt": "perf"}
+
+
+def test_rules_compare_like_with_like(team):
+  """docs/rfcs/gate-like-with-like.md: the tests that must run, and rules on several metrics, that allow some tests or only warn"""
+  gate = {"rules": [{"metric": ["loss", "latency_*"], "per_test_max_regression": "5%", "allowed_tests": "5%", "configuration": "base", "platform": ["linux"]},
+                    {"metric": "loss", "max_regression": "10%", "reference": "last-release", "on_fail": "warn", "missing_values": "ignore"}],
+          "max_failed_runs": None, "max_missing_tests": 0, "require_bit_accuracy": False, "on_looser_rules": "warn"}
+  response = save(team['alice'], gate)
+  assert response.status_code == 200, response.get_json()
+  assert response.get_json()["gate"] == gate
+  assert team['bob'].get(f'/api/v1/commit/{SHA}/compare?project={PROJECT}').get_json()["project_gate"] == gate
+  # the reference branch's own
+  config = {"project": {"name": PROJECT}, "gate": {"reference": "main", "max_missing_tests": 2, "rules": gate["rules"]}}
+  assert ingest(team['bob'], commit_sha="d" * 40, commit_branch="main", qaboard_config=config).status_code == 200
+  reference = settings(team['carol'])["reference"]
+  assert (reference["error"], reference["max_missing_tests"]) == (None, 2)
+  assert [(r["metric"], r["allowed_tests"], r["configuration"], r["platform"], r["reference"], r["on_fail"], r["missing_values"]) for r in reference["rules"]] == [
+    ("loss", "5%", ["base"], ["linux"], None, "fail", "fail"), ("latency_*", "5%", ["base"], ["linux"], None, "fail", "fail"),
+    ("loss", None, None, None, "last-release", "warn", "ignore"),
+  ]
+  assert save(team['alice'], {**gate, "max_missing_tests": -1}).status_code == 400
+  # as before: only when it's set
+  without = {key: value for key, value in gate.items() if key != "max_missing_tests"}
+  assert save(team['alice'], {**gate, "max_missing_tests": None}).get_json()["gate"] == without
 
 
 def test_changes_are_audited(team):

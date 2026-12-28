@@ -72,7 +72,12 @@ const onWasmError = callback => {
   const listener = event => { if ((event.error ?? event.reason) instanceof WebAssembly.RuntimeError) callback(); };
   window.addEventListener('error', listener);
   window.addEventListener('unhandledrejection', listener);
+  let listening = true;
   return () => {
+    // Called when it stops, and when it's done opening. vitest counts who listens to errors: a second call, once another recording
+    // listens, would have it count that one's error as nobody's
+    if (!listening) return;
+    listening = false;
     window.removeEventListener('error', listener);
     window.removeEventListener('unhandledrejection', listener);
   };

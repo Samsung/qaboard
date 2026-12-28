@@ -30,7 +30,7 @@ export const finished_runs = batch => (batch?.filtered?.outputs ?? [])
 // Runs that failed are left out, on both sides, unless count_failed: their metrics are what they sent before. failed_new,
 // failed_ref: those runs, each once, counted or not.
 // People can count all the reference's runs instead: `counts_all` in src/comparison/summary.js.
-// The quality gate's medians are over all the reference's runs on the same inputs: `median` in backend/backend/compare.py.
+// The quality gate compares the same pairs, by default with medians: aggregates over matched runs, qaboard/gate_checks.py.
 export const summary_outputs = (new_batch, ref_batch, { count_failed = false } = {}) => {
   const finished = finished_runs(new_batch);
   const reference_of = o => {

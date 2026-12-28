@@ -1,0 +1,91 @@
+{
+  "_comment": [
+    "Which reference run each run is compared with, when several could do: the same path in two databases is two inputs.",
+    "Shared by the web app's tests (webapp/src/__tests__/matchingOutput.test.js), the server's (backend/tests/test_compare.py, test_export_to_folder.py) and those of",
+    "`qa check-bit-accuracy --reference-match closest` (tests/test_check_bit_accuracy.py), which only knows inputs by their path: not the cases with `metadata`.",
+    "Runs are on `path`, else night/street.png, with the configurations [\"base\"] on the platform linux, unless they say otherwise. `differs`: the keys of the mismatch that aren't null."
+  ],
+  "cases": [
+    {
+      "name": "the run's own database first, in any order",
+      "run": {"database": "/b"},
+      "references": [
+        {"id": 1, "database": "/a"},
+        {"id": 2, "database": "/b"}
+      ],
+      "reference_id": 2,
+      "differs": []
+    },
+    {
+      "name": "...even with other settings, on another platform, when the other database's is the same test",
+      "run": {"database": "/b"},
+      "references": [
+        {"id": 1, "database": "/a"},
+        {"id": 2, "database": "/b", "configurations": ["base", {"gain": 8}], "platform": "hw-model"}
+      ],
+      "reference_id": 2,
+      "differs": ["configurations", "platform"]
+    },
+    {
+      "name": "in the own database, the closest settings",
+      "run": {"database": "/b", "configurations": ["base", {"gain": 3}]},
+      "references": [
+        {"id": 1, "database": "/a", "configurations": ["base", {"gain": 3}]},
+        {"id": 2, "database": "/b", "configurations": ["base", {"gain": 100}]},
+        {"id": 3, "database": "/b", "configurations": ["base", {"gain": 4}]}
+      ],
+      "reference_id": 3,
+      "differs": ["configurations"]
+    },
+    {
+      "name": "the reference doesn't have it in that database: another's, the closest settings",
+      "run": {"database": "/c", "configurations": ["base", {"gain": 3}]},
+      "references": [
+        {"id": 1, "database": "/a", "configurations": ["base", {"gain": 100}]},
+        {"id": 2, "database": "/b", "configurations": ["base", {"gain": 4}]}
+      ],
+      "reference_id": 2,
+      "differs": ["test_input_path", "configurations"]
+    },
+    {
+      "name": "the own database's is still running: another's",
+      "run": {"database": "/b"},
+      "references": [
+        {"id": 1, "database": "/a"},
+        {"id": 2, "database": "/b", "is_pending": true}
+      ],
+      "reference_id": 1,
+      "differs": ["test_input_path"]
+    },
+    {
+      "name": "the own database has other inputs only",
+      "run": {"database": "/b"},
+      "references": [
+        {"id": 1, "database": "/a"},
+        {"id": 2, "database": "/b", "path": "night/park.png"}
+      ],
+      "reference_id": 1,
+      "differs": ["test_input_path"]
+    },
+    {
+      "name": "the same path in another database, before the same metadata.id in the own one",
+      "run": {"database": "/b", "metadata": {"id": "scene-7"}},
+      "references": [
+        {"id": 1, "database": "/b", "path": "old/street.png", "metadata": {"id": "scene-7"}},
+        {"id": 2, "database": "/a"}
+      ],
+      "reference_id": 2,
+      "differs": ["test_input_path"]
+    },
+    {
+      "name": "for the same metadata.id, the closest settings whatever the database",
+      "run": {"database": "/b", "configurations": ["base", {"gain": 3}], "metadata": {"id": "scene-7"}},
+      "references": [
+        {"id": 1, "database": "/b", "path": "old/a.png", "metadata": {"id": "scene-7"}, "configurations": ["base", {"gain": 100}]},
+        {"id": 2, "database": "/a", "path": "old/b.png", "metadata": {"id": "scene-7"}, "configurations": ["base", {"gain": 3}]}
+      ],
+      "reference_id": 2,
+      "differs": ["test_input_path"]
+    }
+  ]
+}

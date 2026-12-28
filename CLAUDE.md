@@ -17,6 +17,7 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), embeddings (the model of smart search)... | nginx: `services/nginx/CLAUDE.md` |
 | `tests/` | Python tests of `qaboard/`, `scripts/`, nginx's config; `tests/fixtures/` are shared with the web app's tests | |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`). The ones for this repository: `.claude/skills/` | |
+| `realworld/` | QA-Board on real servers (S3...), a command per case: what unit tests' fakes can't prove. Run by hand, not in CI | `README.md` in each |
 | `examples/`, `docs-media/` | Demo projects whose history feeds the demo server; the pipeline that captures the docs' screenshots | `README.md` in each |
 | `docs/` | Design docs, RFCs, to-do lists (see below) | |
 | `qatools/` | Backward-compatibility alias (`import qatools`) | |
@@ -85,7 +86,9 @@ change one side, run `uv run green tests.test_same_names tests.test_same_answers
   | Metrics shown first; what owners choose wins (`with_key_metrics`) | `qaboard/key_metrics.py` | `keyMetrics.js` | `key-metrics.json` |
   | Which way is better, guessed from names, always with `direction_guessed` | `qaboard/metric_directions.py` | `metricDirections.js` | `metric-directions.json` |
   | Changes too small to matter | `qaboard/tolerance.py` | `utils/tolerance.js` | `tolerance.json` |
-  | Comparisons; how runs make one number (the gate's default is the median: `aggregate`, `qaboard/gate.py`) | `backend/backend/compare.py`, `aggregation_of` in `qaboard/metrics.py` | `utils/compare.js`, `trends/model.js` | `metrics-compare.json` |
+  | Comparisons; how runs make one number (the gate's default is the median: `aggregate_of`, `qaboard/gate_checks.py`) | `backend/backend/compare.py`, `aggregation_of` in `qaboard/metrics.py` | `utils/compare.js`, `trends/model.js` | `metrics-compare.json` |
+  | Which reference run a run is compared with; also `api/export_to_folder.py`, `qaboard/bit_accuracy.py` | `matching_output` in `backend/backend/compare.py` | `matching/match.js` | `matching.json` |
+  | What a gate rule says, its keys. A new key also goes in `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx`, `skills/`. Design: `docs/rfcs/gate-like-with-like.md` | `qaboard/gate_config.py`, `gate_sentences.py` | `projectAdmin/rules.js` | `gate-sentences.json` |
   | Which runs a filter keeps | `qaboard/filters.py` | `filter_batch` | `filters.json` |
   | The reference branch | `reference_branch()` in `qaboard/config.py`, `backend/backend/reference_branch.py` | `reference_branch_of` in `defaults.js` | `reference-branch.json` |
   | The Runs page's address | `_runs_page` in `qaboard/results.py` | `runs/state.js` | `runs-page.json` |

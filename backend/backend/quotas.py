@@ -44,6 +44,9 @@ ROWS_TTL = 30
 USAGE_TTL = 60
 # what a process admitted is written at most this often (seconds): other processes see it then
 FLUSH_EVERY = 2
+# a process that admitted this share of the room it saw reads usage again before USAGE_TTL: the others fill it too.
+# With 4 processes and 16 runs sending at once, 345 MiB went through a limit of 100 MiB without it (realworld/s3)
+SHARE_OF_ROOM = 1 / 16
 MAX_LIMIT = 10 ** 18
 
 
@@ -107,7 +110,8 @@ def human(size) -> str:
 # The rows
 _lock = threading.Lock()
 _rows: dict = {"expires": 0.0, "rows": ()}
-_usage: Dict[tuple, Tuple[float, Usage]] = {}
+# (when to read it again, usage as we see it, usage as we read it)
+_usage: Dict[tuple, Tuple[float, Usage, Usage]] = {}
 # output id => [project, user, server bytes, bucket bytes] admitted here and not written yet
 _pending: Dict[int, list] = {}
 _flushed_at = 0.0
@@ -267,8 +271,20 @@ def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False
   with _lock:
     if len(_usage) > 20_000:
       _usage.clear()
-    _usage[key] = (now + USAGE_TTL, usage)
+    _usage[key] = (now + USAGE_TTL, usage, usage)
   return usage
+
+
+def _filled_its_share(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, size: int) -> bool:
+  """Whether this process would admit, since it read a subject's usage, more than its share of the room there was"""
+  if scope == 'group' or row.limit is None:
+    return False  # no index serves the sum of a group: only every USAGE_TTL
+  key = {'member': ('member', project_id, user_name or ''), 'user': ('user', '', user_name or ''), 'project': ('project', project_id, '')}[scope]
+  cached = _usage.get(key)
+  if cached is None:
+    return False
+  seen, read = cached[1].of(place), cached[2].of(place)
+  return seen > read and seen + size - read > max(0, row.limit - read) * SHARE_OF_ROOM
 
 
 def _count(project_id: str, user_name: str, size: int, place: str, output_id: Optional[int]):
@@ -280,7 +296,7 @@ def _count(project_id: str, user_name: str, size: int, place: str, output_id: Op
     for key in keys:
       cached = _usage.get(key)
       if cached is not None:
-        _usage[key] = (cached[0], cached[1]._replace(**{place: cached[1].of(place) + size}))
+        _usage[key] = (cached[0], cached[1]._replace(**{place: cached[1].of(place) + size}), cached[2])
     if output_id is not None:
       entry = _pending.setdefault(output_id, [project_id, user_name, 0, 0])
       entry[2 if place == 'server' else 3] += size
@@ -470,7 +486,8 @@ def admit(project_id: str, user_name: Optional[str], size: int, where: str, buck
   None if `size` more bytes can be stored for a run of the project sent by `user_name`, else why not.
   `where` is "server", or "bucket" with the `bucket` the bytes go to: only a bucket the project connected itself is
   its own place, the buckets admins provide count as the server's storage.
-  Called for every file: it reads the database at most every USAGE_TTL per subject, and writes at most every FLUSH_EVERY.
+  Called for every file: it reads the database every USAGE_TTL per subject, more often as its limit fills (SHARE_OF_ROOM),
+  and writes at most every FLUSH_EVERY, or when it reads.
   """
   rows = quotas()
   if not rows:
@@ -481,7 +498,7 @@ def admit(project_id: str, user_name: Optional[str], size: int, where: str, buck
     for scope, subject_id, row in checks(project_id, user_name, place, rows):
       if row.limit is None:  # checks() has none
         continue
-      usage = usage_of(scope, project_id, user_name, row, quick=True).of(place)
+      usage = usage_of(scope, project_id, user_name, row, quick=True, fresh=_filled_its_share(scope, project_id, user_name, row, place, size)).of(place)
       if usage + size > row.limit:
         # before refusing, look again: runs may have been deleted since, or done again
         usage = usage_of(scope, project_id, user_name, row, fresh=True).of(place)

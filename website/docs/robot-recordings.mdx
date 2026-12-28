@@ -87,11 +87,11 @@ Errors in a log don't fail anything until you say so, in the [quality gate](/doc
 ```yaml title="qaboard.yaml"
 gate:
   rules:
-    - {metric: events/collision, max: 0, aggregate: max}
+    - {metric: events/collision, per_test_max: 0}
     - {metric: cross-track error/max, max_regression: 10%}
 ```
-Keep `aggregate: max` in the first rule. By default, the gate checks the median of the runs, and one run with a collision among three
-would pass.
+
+`per_test_max` checks each run. `max` checks the median of the runs, and would let one collision among three runs pass.
 
 ## Write your own events {/* #write-events */}
 A simulator or a test can write events itself, from any language: a JSON object per line, in *events.jsonl*, or in *drive.events.jsonl*

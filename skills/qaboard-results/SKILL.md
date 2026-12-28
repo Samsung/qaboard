@@ -90,12 +90,15 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    pushed commit) with the reference (`gate:` in `qaboard.yaml`, else `project.reference_branch`). Exit `0` pass, `1`
    fail, `2` can't decide (reference missing, runs still running or a batch missing: the messages say which,
    https://samsung.github.io/qaboard/docs/quality-gate#undecidable). Read `batches[].checks[]` (`batches[]` has one entry per label)
-   for each rule's `status` (pass/fail/skip/unknown), new and reference values, which runs broke it (`worst`, `new_run`,
+   for each rule's `status` (pass/fail/warn/skip/unknown; `warn`: a broken rule that doesn't fail the gate, report it), new and reference values, which runs broke it (`worst`, `new_run`,
    `over_limit_tests`), any `note` (runs over a limit that the median respects: a pass, but say it),
+   `batches[].missing_tests` (tests of the reference that didn't run) and a check's `lost_values` (tests that stopped returning the
+   metric): a pass without them isn't a pass on the same tests, so say it and find out why,
    `batches[].commit.runs.missed` for the runs that miss their targets (they worked: report them apart from failures.
    `missed_tests` says why when `max_missed_runs` fails),
    `batches[].reruns` for the runs that only passed after being done again, and `rules_changes` when the commit
-   changed the gate's rules: report both, and never loosen a rule to make the gate pass without saying so.
+   changed the gate's rules: report both. **Never loosen a rule, drop a test, change the reference or ignore missing values to make
+   the gate pass**: fix the regression, or explain it and let a person decide. Nor post `/qa accept` on the pull request: it's how people accept one. To choose limits for new rules, `qa gate --backtest 20`.
    Checks with `"source": "project"` are the project owners' rules, set in the web app: nothing in the repository
    changes them, so fix the regression or ask an owner. A check with `batch` only looked at the runs of those
    `qa batch` names, one with `input` at those on some inputs; `unknown` with "no runs from `qa batch perf` yet" means the results aren't complete: wait or run
@@ -107,9 +110,10 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    ```
    `batch` is the label as saved (`@<user>| <topic>` for local runs, `default` for CI's); `reference_batch` is the
    reference's, by default the same.
-   `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`, input by input: over the new runs that have a reference run, `compared` of them, each against its own) and `median` (`qa gate`'s, over all the reference's runs on the same inputs); `delta` and `delta_relative` are the medians'; failed runs aren't in these numbers, unless the answer's `count_failed_runs` is true (`?count_failed_runs=true` asks for it); share of runs meeting the target.
+   `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`, input by input: over the new runs that have a reference run, `compared` of them, each against its own) (`median`, `delta` and `delta_relative` are over all the reference's runs on the same inputs, for older versions of `qa`: don't use them); failed runs aren't in these numbers, unless the answer's `count_failed_runs` is true (`?count_failed_runs=true` asks for it); share of runs meeting the target.
    `tests[]`: each run, its reference run and the change per metric, and its `batch` (the `qa batch` name);
-   `reference_mismatch` when the pairing isn't exact.
+   `reference_mismatch` when the pairing isn't exact, `lost_metrics` when the reference run has values it doesn't.
+   `reference_only[]`: the reference's tests that didn't run.
    `status` must be `complete`; `running`/`missing` say why.
 4. Report per test: which inputs improved, which regressed, which failed; the metric's direction
    (`smaller_is_better`); and the link to the Metrics diff

@@ -168,9 +168,9 @@ def check_read_access(path: str, missing=None):
 _scope_projects: dict = {"expires": 0.0, "ids": ()}
 
 
-def project_ids() -> tuple:
+def project_ids(fresh: bool = False) -> tuple:
   now = time.monotonic()
-  if now >= _scope_projects["expires"]:
+  if fresh or now >= _scope_projects["expires"]:
     _scope_projects.update(expires=now + PROJECT_DIRS_TTL, ids=tuple(sorted(id_ for (id_,) in Project.query.with_entities(Project.id).all())))
   return _scope_projects["ids"]
 
@@ -190,15 +190,18 @@ def reads_scope(scope: str) -> bool:
 def _reads_scope(scope: str) -> bool:
   if scope == '*':
     return bool(get_current_user(to_jsonify=False).get('is_authenticated'))
-  actor = current_actor()
-  for project_id in project_ids():
-    if not buckets.covers(scope, project_id):
-      continue
-    if (actor is None or actor.token is None) and effective_visibility(project_id)['effective'] == 'public':
-      return True
-    decision = authorize(actor, 'project.read', project_id)
-    if decision.allowed or regained(actor, decision):
-      return True
+  actor, seen = current_actor(), set()
+  # not readable from the projects we know: from those made since we read them? People connect buckets to new projects
+  for fresh in (False, True):
+    for project_id in project_ids(fresh):
+      if project_id in seen or not buckets.covers(scope, project_id):
+        continue
+      seen.add(project_id)
+      if (actor is None or actor.token is None) and effective_visibility(project_id)['effective'] == 'public':
+        return True
+      decision = authorize(actor, 'project.read', project_id)
+      if decision.allowed or regained(actor, decision):
+        return True
   return False
 
 

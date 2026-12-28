@@ -40,8 +40,9 @@ tokens and cost. QA-Board shows it in the run's card, next to the reference's.
 <Shot id="commit/agent-report" />
 
 ### Gate the whole eval set
-A run's metrics are 0 or 1 for `passed`, so the gate's rules aggregate them over the batch's tasks: `aggregate: max`
-(no task may have an unsafe action) and `aggregate: mean` (the pass rate).
+No task may have an unsafe action: `per_test_max: 0` checks each one. `passed` is 0 or 1, so its rule is on the mean over
+the tasks, the pass rate. For scores that only some tasks have, see
+[values that some tests don't have](/docs/quality-gate#missing-values).
 
 <RepoFile path="examples/agent-evals/qaboard.yaml" title="qaboard.yaml" section="gate" />
 
@@ -105,7 +106,7 @@ the prompt sweep.
 
 ## Where next
 <Cards>
-  <Card title="The quality gate" to="/docs/quality-gate" eyebrow="Project integration">Rules, and aggregate for pass/fail metrics. Experimental.</Card>
+  <Card title="The quality gate" to="/docs/quality-gate" eyebrow="Project integration">Rules for pass/fail and safety metrics, and costs. Experimental.</Card>
   <Card title="Text diffs and HTML reports" to="/docs/user-guide/other-viewers#text" eyebrow="User guide">How to read transcripts and reports against the reference.</Card>
   <Card title="Coding agents" to="/docs/agents" eyebrow="Project integration">Agents that run the same tests and read the same results as people.</Card>
 </Cards>

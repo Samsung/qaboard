@@ -374,6 +374,25 @@ def test_what_is_left_counts_what_other_processes_received_and_each_run_once(tea
   assert project_quotas(team['alice'])["limits"]["server"]["used"] == 90 * KB == finish(team['bob'], token, 90 * KB)["used"]
 
 
+def test_other_processes_fill_the_same_quota(team, s3):
+  """A process counts what it admits, and looks again at what the others did before it fills its share of the room"""
+  from backend import quotas
+  from backend.database import db_session
+  from sqlalchemy import text
+  assert set_quota(team['root'], 'project', 100 * KB).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"], 'a.bin', b'x' * 5 * KB).status_code == 200
+  quotas.flush(force=True)
+  # another process admits the rest of the room, and wrote it
+  db_session.execute(text("UPDATE storage_admissions SET server_bytes = server_bytes + 94000"))
+  db_session.commit()
+  # this one still sees 5 KB of 100 KB used, read less than a minute ago
+  assert quotas.used('project', PROJECT).server == 5 * KB
+  assert send(team['bob'], token, run["id"], 'b.bin', b'x' * 5 * KB).status_code == 507
+  assert send(team['bob'], token, run["id"], 'c.bin', b'x' * 500).status_code == 200
+
+
 def count_batches():
   """What the jobs worker does every few minutes. What this process admitted is written at most every 2 s: it runs later"""
   from backend import quotas, storage_usage

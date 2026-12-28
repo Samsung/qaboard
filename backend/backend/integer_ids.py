@@ -64,7 +64,7 @@ FOREIGN_KEYS = {
 DROPPED_KEYS = frozenset({'ci_commit_id'})
 # What clients sent, kept as they sent it: a run's `metrics` may well have a `user_id`
 OPAQUE_KEYS = frozenset({
-  'metrics', 'params', 'configurations', 'configuration', 'extra_parameters', 'qaboard_config', 'qaboard_metrics',
+  'metrics', 'lost_metrics', 'not_finite', 'reference_not_finite', 'params', 'configurations', 'configuration', 'extra_parameters', 'qaboard_config', 'qaboard_metrics',
   'test_input_metadata', 'metadata', 'tuning_search', 'local_changes',
 })
 

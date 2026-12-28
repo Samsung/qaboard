@@ -185,19 +185,27 @@ Add a job that installs `qaboard`, builds, and runs `qa batch ci` with `QABOARD_
 CI; `QABOARD_TOKEN` with the `ingest` scope marks them verified). Run it on the reference branch too, or there is
 nothing to compare with. Templates: https://samsung.github.io/qaboard/docs/ci-integration
 
-Then `qa gate` after `qa batch`, with rules in `qaboard.yaml` (experimental):
+Then `qa gate` after `qa batch`, with rules in `qaboard.yaml` (experimental). Don't invent limits: get them from results.
+1. `qa gate --init >> qaboard.yaml` writes rules for the key metrics, with limits above what they usually move by (it needs
+   results of the reference branch, and refuses if there's a `gate:` section). Keep those worth stopping a change for.
+2. `qa gate --explain` (or `--explain --json`) says what each rule does and what's wrong with it. Exit 1: fix the errors.
+3. `qa gate --backtest 20` says which of the reference branch's last commits they'd have failed. Show the user: are they the
+   ones they'd have wanted to stop? Where they aren't sure, `on_fail: warn` in the rule says it without failing.
+
 ```yaml
 gate:
   reference: main
-  labels: [default]            # the results to check (`qa --label`); the CI's label is "default"
   expect_batches: [ci]         # undecidable until `qa batch ci` has runs
   rules:
-    - {metric: map, min: 0.15}
-    - {metric: ap_small, max_regression: 10%}
-    - {metric: map, per_test_max_regression: 25%}
+    - {metric: ap_small, max_regression: 10%}                      # the median over the tests
+    - {metric: map, min: 0.15, per_test_max_regression: 25%}       # and no test much worse than in the reference
+    - {metric: unsafe_actions, per_test_max: 0}                    # not once: `max: 0` would check the median
+    - {metric: latency_p99, per_test_max_regression: 10%, allowed_tests: 2, on_fail: warn}   # noisy, and new
   max_failed_runs: 0
+  max_missing_tests: 0         # when CI always runs every test. Without it, dropped tests are only said
   max_missed_runs: 0           # runs that worked and miss their targets. Not checked without it
 ```
+Rules by need (noisy numbers, pass/fail metrics, simulations, platforms, evals): https://samsung.github.io/qaboard/docs/quality-gate#recipes
 Once CI saves the artifacts (`qa save-artifacts`), anyone can run a batch on a pushed commit as the web app does:
 `qa --label <name> batch --commit <sha> <batch>`, without a checkout of that commit.
 https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#from-the-command-line
@@ -205,7 +213,8 @@ https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#from-the-command-l
 Rules about regressions need the metric's `smaller_is_better`; `max_change` and `per_test_max_change` don't, for
 results that shouldn't move either way. A rule with `batch: perf` checks only the runs of
 `qa batch perf`, one with `input: metals/*` only the runs on those inputs: the gate can't decide until those exist. `qa gate --post-status github --post-comment github`
-reports on the pull request. From a laptop, `qa --label X batch ci` saves `@<user>| X`: `qa gate --label X
+reports on the pull request; whether it blocks the merge is the user's choice, a required check:
+https://samsung.github.io/qaboard/docs/quality-gate-pull-requests#block-the-merge. From a laptop, `qa --label X batch ci` saves `@<user>| X`: `qa gate --label X
 --reference-label default` compares it with the reference branch's CI results. Without `gate.rules` on metrics, PASS
 only means no run failed. https://samsung.github.io/qaboard/docs/quality-gate#local
 
@@ -222,7 +231,7 @@ change is "better" only after comparing its runs with the reference's in the Met
       they exist. Names are stable snake_case keys; labels are for people.
 - [ ] `qa batch ci` shows the runs in the web app with their visualizations (ask the user to look, or use the
       `qaboard-results` skill to read them back).
-- [ ] CI job added; the reference branch runs it; `qa gate` has rules for the metrics that matter.
+- [ ] CI job added; the reference branch runs it; `qa gate` has rules for the metrics that matter, `--explain` has no error, and the user saw `--backtest`.
 - [ ] `qaboard.yaml` has no secrets, no absolute user paths; `output/` is in `.gitignore`.
 - [ ] Nothing in the repository deletes or rewrites files under `storage`: runs' folders are shared.
 

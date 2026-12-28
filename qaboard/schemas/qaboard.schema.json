@@ -398,27 +398,40 @@
           "items": {
             "type": "object",
             "properties": {
-              "metric": {"type": "string"},
+              "metric": {"$ref": "#/$defs/gate_names", "description": "A metric, a list, or patterns like latency_*. A pattern that matches no metric fails the gate."},
               "max_regression": {"type": ["string", "number"], "description": "e.g. 5%, or 1 dB in the metric's unit, for the median (or `aggregate`) over the runs."},
               "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, or 1 dB, for each run vs its reference."},
               "max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, or 0.5 dB, up or down, for the median (or `aggregate`) over the runs: for results that shouldn't move, whichever way is better."},
               "per_test_max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, or 0.5 dB, up or down, for each run vs its reference."},
-              "min": {"type": "number"},
-              "max": {"type": "number"},
+              "min": {"type": "number", "description": "The lowest value for the median (or `aggregate`) over the runs."},
+              "max": {"type": "number", "description": "The highest value for the median (or `aggregate`) over the runs."},
+              "per_test_min": {"type": "number", "description": "The lowest value for each run."},
+              "per_test_max": {"type": "number", "description": "The highest value for each run, e.g. 0 for collisions."},
+              "allowed_tests": {
+                "anyOf": [{"type": "integer", "minimum": 0}, {"type": "string", "pattern": "^\\s*[0-9.]+\\s*%\\s*$"}, {"type": "null"}],
+                "description": "How many tests may be over the per-test limit: 2, or 5% of them, rounded down. Those over are still listed. Default: none."
+              },
+              "missing_values": {"enum": ["fail", "ignore", null], "description": "When a run doesn't return the metric (or returns NaN, or infinity) that its reference run has: fail (default), or ignore. Limits on values (min, max...) only fail for runs whose series ended NaN or infinite."},
+              "reference": {"type": ["string", "integer"], "description": "Another reference for this rule: a branch, a shared milestone or a commit. Default: the gate's. For limits on changes."},
+              "on_fail": {"enum": ["fail", "warn", null], "description": "fail (default), or warn: the rule shows as a warning and doesn't fail the gate, e.g. to try it."},
               "aggregate": {
                 "type": "string",
                 "description": "How min, max and max_regression aggregate the runs: median (default), mean, geomean (the geometric mean, for values above 0), sum, min, max, or a percentile like p99. Use max or mean for pass/fail (0/1) metrics. Not with per-test limits."
               },
               "batch": {"$ref": "#/$defs/gate_names", "description": "Only the runs of these batches (`qa batch <name>`): a name, a list, or patterns like perf-*."},
               "label": {"$ref": "#/$defs/gate_names", "description": "Only when checking these labels (`qa --label`): a name, a list, or patterns."},
-              "input": {"$ref": "#/$defs/gate_names", "description": "Only the runs on these inputs: a path in the database, an input's label, a list, or patterns like metals/*."}
+              "input": {"$ref": "#/$defs/gate_names", "description": "Only the runs on these inputs: a path in the database, an input's label, a list, or patterns like metals/*."},
+              "configuration": {"$ref": "#/$defs/gate_names", "description": "Only the runs with one of these configurations: a name, key=value for a setting in an object, a list, or patterns."},
+              "platform": {"$ref": "#/$defs/gate_names", "description": "Only the runs on these platforms: a name, a list, or patterns like jetson-*."}
             },
             "additionalProperties": false
           }
         },
         "max_failed_runs": {"type": ["integer", "null"], "description": "How many runs may fail. Default: 0. null: not checked."},
         "max_missed_runs": {"type": ["integer", "null"], "description": "How many runs may miss their targets (metrics with target_passfail, or `missed`). Default: not checked."},
-        "require_bit_accuracy": {"type": "boolean"}
+        "max_missing_tests": {"type": ["integer", "null"], "minimum": 0, "description": "How many tests of the reference may not run in the new commit. Default: not checked, but always listed."},
+        "require_bit_accuracy": {"enum": [true, false, "strict"], "description": "true: fail when a run's output files differ from its reference run's. strict: also when some of the reference's files are missing."},
+        "accept": {"enum": ["write", "others", "never", null], "description": "Who may accept a regression with `/qa accept` in a comment on the pull request: write (the default), anyone who can write to the repository. others: those of them who didn't open the pull request. never: nobody. The stricter of this and the project's settings wins."}
       },
       "additionalProperties": false
     },
