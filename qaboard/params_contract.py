@@ -9,7 +9,8 @@ configuration with the context of its first test, and prints what the hook answe
    "configurations": [{"configs": [...], "tests": 40, "params": [{"key", "type", "value", ...}], "error"?: "..."}],
    "warnings": [...]}
 
-The answer is a menu for the web app's form only: runs never read it, and `qa batch` runs as before.
+Projects without the hook see no difference. With it, the answer is a menu for the web app's form, and `qa batch` with a
+tuning search also asks it which tests have which parameters (TunedParameters). `run()` never gets the answer.
 Structural changes the person made (e.g. another version of a block) reach the hook in `context.params`, like tuning
 values reach `run()`. The web app reads the same answer: webapp/src/components/tuning/params.js.
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import itertools
 import json
 import logging
 import math
@@ -24,6 +26,7 @@ import re
 from typing import Any, Callable, Iterable
 
 from qaboard import ui
+from qaboard.json_output import stdout_to_stderr
 
 logger = logging.getLogger(__name__)
 
@@ -134,8 +137,10 @@ def has_params_hook(source: str | None) -> bool:
       continue  # what's inside isn't the module's
     if isinstance(node, (ast.Import, ast.ImportFrom)) and any((alias.asname or alias.name) == 'params' for alias in node.names):
       return True
-    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'params' for target in node.targets):
-      return True
+    if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+      targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+      if any(isinstance(name, ast.Name) and name.id == 'params' and isinstance(name.ctx, ast.Store) for target in targets for name in ast.walk(target)):
+        return True
     statements.extend(ast.iter_child_nodes(node))  # if, try, with...
   return False
 
@@ -194,6 +199,27 @@ def group_by_configuration(contexts: Iterable[Any]) -> list[tuple[Any, int]]:
   return [(context, count) for context, count in groups.values()]
 
 
+def ask(context: Any, hook: Callable, changes: dict | None = None) -> tuple[dict, list[str], set[str]]:
+  """
+  What the hook says of one configuration, from a test's context: ({"configs", "params", "error"?}, what is wrong with
+  its answer, every key it lists, also those left out). The hook gets a copy: what it changes doesn't reach the runs.
+  """
+  context = copy.copy(context)
+  context.configurations = copy.deepcopy(context.configurations)
+  context.extra_parameters = {**copy.deepcopy(context.extra_parameters or {}), **(changes or {})}
+  described: dict[str, Any] = {"configs": copy.deepcopy(context.configurations), "params": []}
+  try:
+    answer = hook(context)
+  except (Exception, SystemExit) as e:
+    logger.debug("params() raised for %s", described["configs"], exc_info=True)
+    return {**described, "error": f"params() raised {type(e).__name__}: {e}"}, [], set()
+  params, problems = check_answer(answer)
+  if not isinstance(answer, dict) or not isinstance(answer.get('params'), list):
+    return {**described, "error": problems[-1]}, problems[:-1], set()
+  keys = {p['key'] for p in answer['params'] if isinstance(p, dict) and isinstance(p.get('key'), str)}
+  return {**described, "params": params}, problems, keys
+
+
 def describe(contexts: Iterable[Any], hook: Callable | None, changes: dict | None = None) -> dict:
   """
   What `qa batch --params` prints, from the tests' run contexts and the entrypoint's `params` (None without one).
@@ -203,20 +229,9 @@ def describe(contexts: Iterable[Any], hook: Callable | None, changes: dict | Non
     return {"version": VERSION, "available": False, "configurations": [], "warnings": []}
   configurations, warnings = [], []
   for context, tests in group_by_configuration(contexts):
-    context = copy.copy(context)
-    context.extra_parameters = {**(context.extra_parameters or {}), **(changes or {})}
-    described: dict[str, Any] = {"configs": context.configurations, "tests": tests}
-    try:
-      answer = hook(context)
-    except Exception as e:
-      logger.debug("params() raised for %s", context.configurations, exc_info=True)
-      described.update(params=[], error=f"params() raised {type(e).__name__}: {e}")
-      configurations.append(described)
-      continue
-    params, problems = check_answer(answer)
-    described["params"] = params
+    described, problems, _ = ask(context, hook, changes)
     warnings.extend(p for p in problems if p not in warnings)
-    configurations.append(described)
+    configurations.append({**described, "tests": tests})
   return {"version": VERSION, "available": True, "configurations": configurations, "warnings": warnings}
 
 
@@ -238,45 +253,68 @@ class TunedParameters:
   Tuning parameters go only to the tests that have them: a parameter the project describes for some configurations
   of the batch is left out of the runs of the others, which run without it. Parameters the project
   describes nowhere go to every test, since its code may still read them. Where params() fails, tests get them all.
-  `params()` is called once per configuration, and again with a combination's structural values (e.g. a block's
-  version), which can add or remove parameters.
+  `params()` is called once per configuration, and again with each combination of the structural values (e.g. a block's
+  version) of `searches`, [{parameter: [values]}], since they add or remove parameters. All of them before the first
+  run: what a test gets can't depend on the tests before it.
   """
-  def __init__(self, contexts: Iterable[Any], hook: Callable):
+  def __init__(self, contexts: Iterable[Any], hook: Callable, searches: Iterable[dict[str, list]] = ()):
     self.hook = hook
+    # {configuration and structural values: (the keys described, those that are structural), None if params() failed}
     self.answers: dict[str, tuple[set, set] | None] = {}
     self.known: set = set()
+    self.told: set = set()
     # the hook gets each configuration's first test, as it was: `qa batch` puts each combination in its tests' contexts
     self.contexts = {self._key(context): copy.copy(context) for context, _ in group_by_configuration(contexts)}
+    searches = list(searches) or [{}]
     for context in self.contexts.values():
-      self.described(context, {})
+      for search in searches:
+        self._learn(context, search, {})
 
   @staticmethod
   def _key(context: Any) -> str:
     return json.dumps(context.configurations, sort_keys=True, default=str)
 
-  def described(self, context: Any, changes: dict) -> tuple[set, set] | None:
-    """(the keys params() describes for this context's configuration, those that are structural), or None if it failed"""
+  def _learn(self, context: Any, search: dict[str, list], changes: dict) -> None:
+    answer = self._answer(context, changes)
+    # (a structural value may add structural parameters)
+    found = sorted(key for key in answer[1] if key in search and key not in changes) if answer else []
+    if found:
+      for values in itertools.product(*(search[key] for key in found)):
+        self._learn(context, search, {**changes, **dict(zip(found, values))})
+
+  def _answer(self, context: Any, changes: dict) -> tuple[set, set] | None:
     cache_key = json.dumps([context.configurations, changes], sort_keys=True, default=str)
     if cache_key not in self.answers:
-      configuration = describe([self.contexts.get(self._key(context), context)], self.hook, changes)["configurations"][0]
-      if configuration.get("error"):
-        ui.warning(f"Tuning parameters go to every test of {context.configurations}: {configuration['error']}")
+      with stdout_to_stderr():  # `qa batch --list` prints JSON
+        described, problems, keys = ask(self.contexts.get(self._key(context), context), self.hook, changes)
+      for problem in problems:
+        self._tell(problem)
+      if described.get("error"):
+        self._tell(f"Tuning parameters go to every test of {context.configurations}: {described['error']}")
         self.answers[cache_key] = None
       else:
-        params = configuration["params"]
-        keys = {p["key"] for p in params}
         self.known |= keys
-        self.answers[cache_key] = (keys, {p["key"] for p in params if p.get("structural")})
+        self.answers[cache_key] = (keys, {p["key"] for p in described["params"] if p.get("structural")})
     return self.answers[cache_key]
+
+  def _tell(self, warning: str) -> None:
+    if warning not in self.told:
+      self.told.add(warning)
+      ui.warning(warning)
 
   def kept(self, context: Any, params: dict) -> dict:
     """The parameters of a combination that this test's run gets"""
-    described = self.described(context, {})
-    if described is None:
-      return params
-    changes = {key: params[key] for key in sorted(described[1]) if key in params}
-    if changes:
-      described = self.described(context, changes)
-      if described is None:
+    changes: dict = {}
+    while True:
+      answer = self._answer(context, changes)
+      if answer is None:
         return params
-    return {key: value for key, value in params.items() if key in described[0] or key not in self.known}
+      found = {key: params[key] for key in answer[1] if key in params and key not in changes}
+      if not found:
+        break
+      changes = {**changes, **found}
+    left_out = [key for key in params if key in self.known and key not in answer[0]]
+    if left_out:
+      self._tell(f"{', '.join(left_out)}: not given to the tests of {context.configurations}{f' with {changes}' if changes else ''}, "
+                 "whose params() doesn't describe them.")
+    return {key: value for key, value in params.items() if key not in left_out}

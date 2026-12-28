@@ -271,8 +271,8 @@ qa --label int8-nms --tuning '{"score_threshold": 0.3, "nms_iou": 0.5}' batch qu
 ## Describe your parameters {/* #describe-your-parameters */}
 By default people type parameter names in the form as free text. If your entrypoint defines an optional
 `params(context)` function, the form suggests your parameters as people type, shows each one's type, range and current
-value, and refuses values outside the range before the batch starts. How runs work doesn't change: runs never read
-this description.
+value, and refuses values outside the range before the batch starts. `run()` never gets this description. `qa batch`
+reads it when you tune, to give each test [the parameters it has](#parameters-of-some-tests).
 
 When someone picks a batch, QA-Board has `qa batch <batch> --params` run for the commit. `qa` groups the
 batch's tests by configuration and calls `params(context)` once per configuration, with the context of its first
@@ -309,24 +309,34 @@ def params(context):
 Leave out the optional fields you have no value for, or send them as `null`: the form treats both the same. Sending
 every key with `null` for the rest keeps entries uniform when your parameters come from a schema.
 
-When configurations set different values, the form shows each, with its number of tests. A parameter only some
-configurations have is marked as such, and goes only to their tests: `qa batch` gives each test the tuned parameters
-its `params(context)` describes, and runs the others once without them. With `denoise.chroma_sigma: [10, 30]` on 6 night
-and 6 day tests, the night tests run twice and the day tests once: 18 runs, not 24. Parameters the hook describes for
-no test go to every test, since your code may still read them. `examples/tuning-params` is a complete project
-that describes its parameters. Check what your hook returns with `qa batch <batch> --params` (add
+When configurations set different values, the form shows each, with its number of tests. `examples/tuning-params` is a
+complete project that describes its parameters. Check what your hook returns with `qa batch <batch> --params` (add
 `--params-changes '{"block.__Version__": "1.2.0"}'` to try a structural change).
 
+### Parameters only some tests have {/* #parameters-of-some-tests */}
+A parameter only some configurations have is marked as such in the form, and goes only to their tests: `qa batch` gives
+each test the tuned parameters its `params(context)` describes, and runs the others once without them. With
+`denoise.chroma_sigma: [10, 30]` on 6 night and 6 day tests, the night tests run twice and the day tests once: 18 runs,
+not 24. `qa batch` says which parameters it left out, and of which tests.
+
+- Parameters the hook describes for no test go to every test, since your code may still read them. So do all of them where the hook fails.
+- `qa batch --tuning-search` calls the hook before the first run: once per configuration, and again for each combination of the
+  structural values you try. Keep it fast.
+- It's for `--tuning-search` and the form's **Choose the values**. `qa --tuning` and [automated tunings](/docs/auto-optimization)
+  give their values to every test.
+
+### When it's called {/* #when-params-is-called */}
 **Who calls the hook** is who would run the batch:
 - the server, in the commit's artifacts, if it runs projects' code itself (`QABOARD_TUNING_RUNNER` is `local` or `celery`);
 - an [agent](#agents), in its copy of the commit, built with `agent.setup` first if you have one. The form says it waits
   for the agent, and fills in the parameters when they arrive. Agents need the latest `qa`; a CI job started for a batch
   (`--once`) doesn't answer.
 
-You can start the batch without waiting. The answer is kept for a week, for everyone, and the form says how long ago the
-parameters were described. They are described again when what they depend on changes: another commit, batch files,
-structural values, *qaboard.yaml*, collections or artifacts. If the hook fails, the form shows its error, and asking again
-half a minute later calls it again.
+You can start the batch without waiting. The answer is kept for a week, and the form says how long ago the parameters were
+described. They are described again when what QA-Board knows they depend on changes: another commit, batch files,
+structural values, *qaboard.yaml*, collections or artifacts. It doesn't know about new inputs that match a batch's
+patterns, or files your hook reads outside of the commit's artifacts: describe your parameters from the commit's files. If
+the hook fails, the form shows its error, and asking again half a minute later calls it again.
 
 ## Settings in *qaboard.yaml* {/* #settings */}
 ```yaml title="qaboard.yaml"

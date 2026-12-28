@@ -28,7 +28,7 @@ from .run import RunContext
 
 from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
-from .utils import PathType, entrypoint_module, load_tuning_search
+from .utils import FailingEntrypoint, PathType, entrypoint_module, load_tuning_search
 from . import input_previews
 from . import bucket_inputs
 from .utils import save_outputs_manifest, total_storage
@@ -1379,7 +1379,11 @@ def describe_params(ctx, kwargs, params_changes):
   batches = [*names, *(kwargs.get('batches') or ())]
   if not batches:
     ui.fail("Give the batch whose parameters to describe.", hint="qa batch BATCH --params")
-  hook = getattr(entrypoint_module(config), 'params', None)
+  entrypoint = entrypoint_module(config)
+  if isinstance(entrypoint, FailingEntrypoint):
+    # not "there is no hook", which QA-Board would remember
+    ui.fail("Could not import the project's entrypoint, to read its params().")
+  hook = getattr(entrypoint, 'params', None)
   if not callable(hook):
     return describe([], None)
   batches_files = with_extra_batches_files(kwargs.get('batches_files') or ())
@@ -1964,11 +1968,16 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   if runs is None and tuning_search and tuning_search.get('parameter_search'):
     hook = getattr(entrypoint_module(config), 'params', None)
     if callable(hook):
+      from .iterators import parameter_values
       from .params_contract import TunedParameters
       inputs_iter = list(inputs_iter)
-      tuned_parameters = TunedParameters(inputs_iter, hook)
+      parameter_search = tuning_search['parameter_search']
+      searches = parameter_search if isinstance(parameter_search, list) else [parameter_search]
+      tuned_parameters = TunedParameters(inputs_iter, hook, [
+        {**{key: [value] for key, value in ctx.obj['extra_parameters'].items()}, **dict(zip(*parameter_values(search or {})))} for search in searches])
   # with them, tests without a parameter would run once per value: they run once
   started_runs: set = set()
+
   to_notify: list = []
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
@@ -1978,10 +1987,12 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       # Each run from --runs-file has its own tuning parameters and forwarded arguments
       extra_parameters = {**ctx.obj['extra_parameters'], **run_context.extra_parameters}
       input_forwarded_args = [*forwarded_args, *extra_parameters.pop('forwarded_args', [])]
+    # (some runners change the platform, below)
+    test_key = [str(run_context.input_path), str(run_context.database), str(run_context.platform), run_context.configurations]
     for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
       if tuned_parameters is not None:
         kept = tuned_parameters.kept(run_context, tuning_params)
-        run_key = json.dumps([str(run_context.input_path), str(run_context.platform), run_context.configurations, kept], sort_keys=True, default=str)
+        run_key = json.dumps([*test_key, kept], sort_keys=True, default=str)
         if run_key in started_runs:
           continue
         started_runs.add(run_key)
