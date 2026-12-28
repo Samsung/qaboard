@@ -36,6 +36,14 @@ def nginx_asks(client, token, original_uri):
   return client.get('/api/v1/files/authorize', headers=bearer(token), environ_base={"QABOARD_ORIGINAL_URI": original_uri})
 
 
+@pytest.mark.parametrize('name', ['100%.png', 'a#1.png', 'why?.png', 'crème %20.png'])
+def test_images_whose_name_means_something_in_urls(logged_in, make_client, run_dir, name):
+  (run_dir / name).write_bytes(b'x')
+  response = access(logged_in('alice'), run_dir, name)
+  assert response.status_code == 200, response.get_json()
+  assert nginx_asks(make_client(), response.get_json()['token'], iiif(run_dir / name)).status_code == 204
+
+
 def test_reads_its_images_from_the_image_server_and_nothing_else(logged_in, make_client, run_dir):
   alice = logged_in('alice')
   response = access(alice, run_dir, 'out.png')

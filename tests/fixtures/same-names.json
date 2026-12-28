@@ -146,17 +146,30 @@
   },
   "mcp_app_views": {
     "value": [
+      "batch",
+      "commits",
       "compare",
-      "history",
+      "failures",
       "files",
-      "table",
-      "images",
+      "history",
+      "home",
+      "identical",
       "image_files",
-      "text"
+      "images",
+      "inputs",
+      "link",
+      "my_work",
+      "project",
+      "projects",
+      "run",
+      "runs",
+      "table",
+      "text",
+      "tuning"
     ],
     "where": [
-      "qaboard/evidence/answers.py, files.py, work.py: data.view",
-      "webapp/src/mcp-app/: what has its own display. The app shows other views as text"
+      "qaboard/evidence/*.py: data.view",
+      "webapp/src/mcp-app/: what has its own display, and the page an answer opens (routeOf in webapp/src/mcp-app/nav.js). The app shows other views as text"
     ]
   }
 }

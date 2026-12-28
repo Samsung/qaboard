@@ -79,7 +79,7 @@ def runs_text(batch: Dict[str, Any]) -> str:
   failed, unfinished = batch.get('failed_outputs') or 0, batch.get('pending_outputs') or 0
   runs = (batch.get('valid_outputs') or 0) + failed + unfinished
   missed = batch.get('missed_outputs') or 0
-  return f"{runs} runs" + (f", {failed} failed" if failed else '') + (f", {count_text(missed)}" if missed else '') + (f", {unfinished} unfinished" if unfinished else '')
+  return f"{runs} run{'' if runs == 1 else 's'}" + (f", {failed} failed" if failed else '') + (f", {count_text(missed)}" if missed else '') + (f", {unfinished} unfinished" if unfinished else '')
 
 
 def default_metric_text(batch: Dict[str, Any]) -> str:

@@ -100,12 +100,14 @@ const fileBrowser = () => {
 const mcpApp = () => ({
   name: 'qaboard-mcp-app',
   configureServer: server => {
-    server.middlewares.use('/mcp-app.html', (req, res, next) => {
-      const built = fileURLToPath(new URL('./build/mcp-app.html', import.meta.url))
-      if (!existsSync(built)) return next()
-      res.setHeader('Content-Type', 'text/html')
-      res.end(readFileSync(built))
-    })
+    for (const [file, type] of [['mcp-app.html', 'text/html'], ['mcp-app-plotly.js', 'text/javascript']]) {
+      server.middlewares.use(`/${file}`, (req, res, next) => {
+        const built = fileURLToPath(new URL(`./build/${file}`, import.meta.url))
+        if (!existsSync(built)) return next()
+        res.setHeader('Content-Type', type)
+        res.end(readFileSync(built))
+      })
+    }
   },
 })
 
