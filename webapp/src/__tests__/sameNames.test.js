@@ -76,5 +76,7 @@ it("tiles from the images' values", () => {
 it('views of the app of qa mcp', () => {
   const folder = path.join(import.meta.dirname, '../mcp-app');
   const source = fs.readdirSync(folder).filter(name => name.endsWith('.jsx')).map(name => fs.readFileSync(path.join(folder, name), 'utf8')).join('\n');
-  expect(differs([...source.matchAll(/\.view === "(\w+)"/g)].map(match => match[1]), 'mcp_app_views')).toBe('');
+  const routes = /routeOf[^]*?^}/m.exec(fs.readFileSync(path.join(folder, 'nav.js'), 'utf8'))[0];
+  const views = [...source.matchAll(/\.view === "(\w+)"/g), ...routes.matchAll(/case "(\w+)"/g)].map(match => match[1]);
+  expect(differs([...new Set([...views, 'text'])], 'mcp_app_views')).toBe('');
 });
