@@ -1,0 +1,10 @@
+runners:
+  default: dask
+  dask:
+    concurrency: 8         # at most 8 runs at the same time
+    cluster:
+      type: slurm
+      queue: short         # the partition
+      cores: 2             # runs per worker job
+      memory: 1GB          # per worker job: for its 2 runs
+      walltime: "00:30:00"

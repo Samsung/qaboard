@@ -37,8 +37,8 @@ Modes:
   Worker jobs that end before the batch (their time limit, a node that died...) are replaced: worker_jobs.py.
 - With --no-wait, the same logic runs in a "driver" job, named "{command_id[:8]}_dask_driver" on LSF,
   "qa{command_id[:8]}_drv" on Slurm, PBS... (Torque keeps 15 characters), "qa-{command_id[:8]}-dask-driver" on Kubernetes.
-  The driver gets qa's environment from the scheduler (sbatch --export=ALL, qsub -V, HTCondor getenv; OAR can't:
-  the login environment), and its paths (driver_paths) from logs_dir/tasks.json, with the runs and job options.
+  The driver gets qa's environment with the job on LSF and Slurm, else from a file in the home folder that only its
+  user can read (write_driver_env), and its paths and the runs from logs_dir/tasks.json.
   It's sent with:
   - lsf, kubernetes: the matching runner's submit_detached(). `driver` are options of that runner for this job
     (e.g. a CPU queue). Default: `runners.lsf` / `runners.kubernetes`. On Kubernetes the driver pod creates the
@@ -139,7 +139,7 @@ from .base import BaseRunner
 from .job import Job
 from .env import is_secret
 from .labels import label_value
-from .worker_jobs import WorkerJobs
+from .worker_jobs import WorkerJobs, lost_together
 from ..system_metrics import SHARED_JOB, job_cgroup
 from ..run import RunContext
 from ..checks import Check, OK, WARNING, ERROR, SKIPPED
@@ -361,6 +361,9 @@ def path_for_directives(directory: Path) -> Path:
     return directory
   link = Path.home() / '.qaboard' / 'dask-logs' / f"to-{directory.name}"
   link.parent.mkdir(parents=True, exist_ok=True)
+  for old in link.parent.glob('to-*'):
+    if old != link and time.time() - old.lstat().st_mtime > 30 * 24 * 3600:
+      old.unlink(missing_ok=True)
   if not link.is_symlink():
     link.symlink_to(directory, target_is_directory=True)
   return link
@@ -426,10 +429,6 @@ def jobqueue_kwargs(options: DaskOptions, cluster_type: str, job_name: str, log_
       "log_directory": str(path_for_directives(log_directory)),
       **user_kwargs,
     }
-  if cluster_type != 'lsf' and kwargs.get('processes') == 1 and not kwargs.get('worker_extra_args'):
-    # Dask's nanny starts the worker again when it dies: when the scheduler ends the job with a SIGTERM to all its
-    # processes, the runs would start again in a job about to be killed, and use up Dask's 4 tries. (LSF: not tried)
-    kwargs['worker_extra_args'] = ['--no-nanny']
   if shlex.quote(sys.executable) != sys.executable:
     # e.g. a virtual environment in a folder with a space: dask-jobqueue writes it as it is in the job's script
     kwargs.setdefault('python', shlex.quote(sys.executable))
@@ -496,6 +495,7 @@ def make_jobqueue_cluster(options: DaskOptions, cluster_type: str, command_id: s
   if 'QA_BATCH_VERBOSE' in os.environ:
     ui.echo(cluster.job_script(), dim=True)
   ui.echo(f"Starting {nb_worker_jobs} dask worker(s) on {display_names[cluster_type]} ({runs_per_job} runs each). Logs: {log_directory if kwargs['log_directory'] == str(path_for_directives(log_directory)) else kwargs['log_directory']}")
+  cluster.scheduler.add_plugin(lost_together(), name='qaboard-lost-together')
   cluster.scale(jobs=nb_worker_jobs)
   cluster.qaboard_worker_jobs = WorkerJobs(cluster, cluster_type, nb_worker_jobs, runs_per_job, Path(kwargs['log_directory']))
   return cluster
@@ -890,12 +890,42 @@ def can_start_driver(options: DaskOptions) -> bool:
   return bool(shutil.which(submit_commands[cluster_type]))
 
 
-# The driver's job gets our environment from the scheduler (see driver_env_directives), so tasks.json has no secrets (e.g.
-# QABOARD_TOKEN) and can be in the batch directory. But where jobs start in a login shell (PBS, Grid Engine, OAR),
-# /etc/profile sets PATH again: the driver takes these from tasks.json.
+# tasks.json is in the batch directory, that may be served without authentication: no secrets there (e.g. QABOARD_TOKEN).
 def driver_paths() -> dict[str, str]:
+  """What the driver can't do without, even if it can't read driver_env_file: a login shell sets PATH again in its job"""
   names = ('PATH', 'LD_LIBRARY_PATH', 'PYTHONPATH', 'VIRTUAL_ENV', 'CONDA_PREFIX')
   return {k: v for k, v in os.environ.items() if not is_secret(k, v) and (k in names or k.startswith(('QABOARD_', 'QA_')))}
+
+
+def write_driver_env(command_id: str, env: dict[str, str]) -> Path:
+  """
+  Our environment, for the driver's job, that reads it once and deletes it (read_driver_env). In the home folder, where
+  `qa auth login` keeps tokens, and only we can read it: on PBS, Grid Engine and HTCondor, every user of the cluster can read
+  the environment that is sent with a job (`qstat -f`, `qstat -j`, `condor_q -l`). OAR has no option to send it.
+  """
+  directory = Path.home() / '.qaboard' / 'dask-drivers'
+  directory.mkdir(parents=True, exist_ok=True)
+  directory.chmod(0o700)
+  # those of drivers that never started
+  for old in directory.glob('*.json'):
+    if time.time() - old.stat().st_mtime > 30 * 24 * 3600:
+      old.unlink(missing_ok=True)
+  path = directory / f'{command_id}.json'
+  with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
+    json.dump(env, f)
+  return path
+
+
+def driver_env(data: dict[str, Any]) -> dict[str, str]:
+  """In the driver: what tasks.json says of its environment"""
+  env = dict(data.get('paths') or {})
+  if env_file := data.get('env_file'):
+    try:
+      env = {**env, **json.loads(Path(env_file).read_text())}
+      Path(env_file).unlink()
+    except FileNotFoundError:
+      pass # we read it already, or the home folder isn't the same here
+  return env
 
 
 def write_tasks(path: Path, data: dict[str, Any]):
@@ -937,9 +967,9 @@ _cluster_only_kwargs = {
 }
 # The workers' resources and time limit, that the driver doesn't get unless set in `driver`
 _driver_ignored_kwargs = {'cores', 'processes', 'memory', 'disk', 'walltime', 'resource_spec', 'job_cpu', 'job_mem', 'job_extra_directives'}
-# So that the driver job gets our environment, like with bsub. OAR can't: the driver gets the login environment.
+# Slurm gives the driver job our environment, like bsub. The others: write_driver_env.
 # HTCondor's execution machines usually can't submit jobs: its driver runs where we submit it (the local universe).
-driver_env_directives: dict[str, Any] = {'slurm': ['--export=ALL'], 'pbs': ['-V'], 'moab': ['-V'], 'sge': ['-V'], 'htcondor': {'getenv': 'True', 'universe': 'local'}}
+driver_directives: dict[str, Any] = {'slurm': ['--export=ALL'], 'htcondor': {'universe': 'local'}}
 
 
 def jobqueue_driver_kwargs(options: DaskOptions, cluster_type: str, name: str, log_directory: Path) -> dict[str, Any]:
@@ -950,7 +980,7 @@ def jobqueue_driver_kwargs(options: DaskOptions, cluster_type: str, name: str, l
     **options.driver,
   }
   kwargs = jobqueue_kwargs(options, cluster_type, name, log_directory, user_kwargs=user_kwargs)
-  directives = driver_env_directives.get(cluster_type)
+  directives = driver_directives.get(cluster_type)
   if isinstance(directives, dict):
     kwargs['job_extra_directives'] = {**directives, **(kwargs.get('job_extra_directives') or {})}
   elif directives:
@@ -1019,8 +1049,12 @@ def start_driver(tasks: list[dict[str, Any]], job_options: dict[str, Any]) -> di
       raise Exception(f"Can't send the dask driver: the {cluster_type} runner is not available. Try `pip install \"{runner_extras[cluster_type]}\"`.")
   directory = logs_dir(options, command_id)
   tasks_path = directory / 'tasks.json'
-  # (on Kubernetes, the image's paths are the right ones)
-  write_tasks(tasks_path, {"tasks": tasks, "job_options": job_options, "paths": driver_paths() if cluster_type != 'kubernetes' else {}})
+  data: dict[str, Any] = {"tasks": tasks, "job_options": job_options}
+  if cluster_type in jobqueue_classes and cluster_type not in ('lsf', 'slurm'): # they send it with the job
+    data['env_file'] = str(write_driver_env(command_id, forwarded_env(cluster_type)))
+  if cluster_type != 'kubernetes': # pods use the image's paths
+    data['paths'] = driver_paths()
+  write_tasks(tasks_path, data)
   # The paths the driver sees
   cwd, pod_directory = os.getcwd(), str(directory)
   if cluster_type == 'kubernetes':
@@ -1048,7 +1082,12 @@ def start_driver(tasks: list[dict[str, Any]], job_options: dict[str, Any]) -> di
   else:
     name = job_names(cluster_type, command_id)[1]
     # `exec`: the driver gets the scheduler's SIGTERM, not the shell that would wait for it, and stops its runs and workers
-    info = submit_jobqueue_driver(options, cluster_type, f'cd "{cwd}" && exec {command}', name, directory)
+    try:
+      info = submit_jobqueue_driver(options, cluster_type, f'cd "{cwd}" && exec {command}', name, directory)
+    except Exception:
+      if 'env_file' in data:
+        Path(data['env_file']).unlink(missing_ok=True)
+      raise
   ui.echo(f"Sent the dask driver to {display_names[cluster_type]} ({name}). Logs: {directory}")
   return info
 
@@ -1469,8 +1508,11 @@ class DaskRunner(BaseRunner):
 if __name__ == '__main__':
   # The --no-wait driver.
   # We import from the module: functions defined in __main__ would be pickled by value, with their own copy of the globals.
-  from qaboard.runners.dask_runner import run_tasks as _run_tasks, report_failed as _report_failed  # ty: ignore[missing-module-member]: ty doesn't see a module import itself
+  from qaboard.runners.dask_runner import run_tasks as _run_tasks, report_failed as _report_failed, driver_env as _driver_env  # ty: ignore[missing-module-member]: ty doesn't see a module import itself
   with open(sys.argv[1]) as f:
     data = json.load(f)
-  os.environ.update(data['paths'])
+  env = {**os.environ, **_driver_env(data)}
+  if env != dict(os.environ):
+    # qaboard is imported already, with e.g. another QABOARD_URL: we start again with it
+    os.execve(sys.executable, [sys.executable, *sys.orig_argv[1:]], env)
   _run_tasks(data['tasks'], data['job_options'], on_failed=lambda tasks: _report_failed(tasks, data.get('failed_report') or {}))

@@ -19,11 +19,14 @@ import subprocess
 import time
 from collections.abc import Collection
 from pathlib import Path
+from typing import Any
 
 from .. import ui
 
 # How long a worker may be away, in seconds: Dask's nanny restarts its worker when it uses too much memory
 LOST_AFTER = 20.0
+# Jobs that end within so many seconds of each other end for the same reason
+LOST_TOGETHER = 5.0
 # How often we ask the scheduler for the jobs whose worker didn't connect yet
 LIST_EVERY = 30.0
 # Jobs that end before their worker connects, in a row, before we give up: the same would happen to the next ones
@@ -46,6 +49,9 @@ LIST_COMMANDS = {
 SCHEDULER_SAYS = re.compile(r'^\s*(slurmstepd.*\*\*\* .*|slurmstepd.*oom.?kill.*|=>> PBS: .*|.*## OAR .*KILLED.*)$|Job was held\.\n\s*(.*)$',
                             re.IGNORECASE | re.MULTILINE)
 
+# Those that only write why some seconds after the job ended, and how long we wait for it: PBS copies the job's logs (once
+# dask-jobqueue cancels it, 15 s later, when some of its processes are left), Grid Engine writes its accounting (flush_time: 15 s)
+LATE_WORDS = {'pbs': 30.0, 'sge': 30.0}
 # What isn't why: run_command's lines and Dask's
 OUR_LINES = re.compile(r'\[qaboard\] .*|logs: .*|.* - distributed\..*')
 
@@ -77,6 +83,16 @@ def grid_engine_says(job_id: str) -> str | None:
   return f"{failed.group(1)} (its maxvmem: {memory.group(1)})" if failed and memory else failed.group(1) if failed else None
 
 
+def oar_says(job_id: str) -> str | None:
+  """OAR's job logs only say `Job 1 KILLED`: its events say when it's the time limit"""
+  try:
+    events = subprocess.run(['oarstat', '-fj', job_id], capture_output=True, text=True, timeout=30).stdout
+  except (OSError, subprocess.TimeoutExpired):
+    return None
+  walltime = re.search(r'> WALLTIME: (.+?)(?: \(|$)', events, re.MULTILINE)
+  return walltime.group(1) if walltime else None
+
+
 def end_of_log(log_directory: Path, job_id: str, lines: int = 3) -> str | None:
   """Why the scheduler killed the job, if it says so in the job's logs, else the last lines they have, but Dask's and ours"""
   last = []
@@ -97,6 +113,30 @@ def end_of_log(log_directory: Path, job_id: str, lines: int = 3) -> str | None:
   return '\n'.join(last[-lines:]) or None
 
 
+def lost_together():
+  """
+  A plugin of Dask's scheduler. Jobs that started together reach their time limit together: Dask gives the runs of the
+  first one to the next, that ends a moment later, and so on. Each time is one of the run's 4 tries: a run could fail
+  without having had the time to run once more. Here, tries lost within LOST_TOGETHER seconds are one.
+  """
+  from distributed.diagnostics.plugin import SchedulerPlugin
+
+  class LostTogether(SchedulerPlugin):
+    def __init__(self):
+      self.lost: dict[Any, tuple[int, float]] = {}  # task: how many tries it lost, and when the last one
+
+    def remove_worker(self, scheduler, worker, **kwargs):
+      now = time.time()
+      for key, task in scheduler.tasks.items():
+        tries, last = self.lost.get(key, (0, -math.inf))
+        if task.suspicious <= tries:
+          continue
+        if now - last < LOST_TOGETHER:
+          task.suspicious = tries
+        self.lost[key] = (task.suspicious, now)
+  return LostTogether()
+
+
 class WorkerJobs:
   """`cluster`: dask-jobqueue's, scaled to `wanted` jobs that do `runs_per_job` runs at the same time"""
   def __init__(self, cluster, cluster_type: str, wanted: int, runs_per_job: int, log_directory: Path):
@@ -112,6 +152,7 @@ class WorkerJobs:
     self._away_since: dict[str, float] = {}
     self._not_queued: set[str] = set()
     self._listed_at = time.time()
+    self._wait_until: dict[str, float] = {}
     self._failed_starts = 0
     self._lost = 0
     # why the last job that ended before the batch did, when we know
@@ -126,11 +167,20 @@ class WorkerJobs:
 
   def why_ended(self, name: str) -> str | None:
     job_id = self.ids.get(self._job_of(name))
-    # some schedulers (PBS) only write the job's logs a few seconds later: then, why the previous one ended
-    return (self._why(job_id) if job_id else None) or self.last_why
+    if not job_id:
+      return self.last_why
+    why = self._why(job_id)
+    if self.cluster_type in LATE_WORDS and not why and not self.last_why:
+      # once per job: several runs may have died with it
+      until = self._wait_until.setdefault(job_id, time.time() + LATE_WORDS[self.cluster_type])
+      while not why and time.time() < until:
+        time.sleep(1)
+        why = self._why(job_id)
+    return why or self.last_why
 
   def _why(self, job_id: str) -> str | None:
-    return (grid_engine_says(job_id) if self.cluster_type == 'sge' else None) or end_of_log(self.log_directory, job_id)
+    ask = {'sge': grid_engine_says, 'oar': oar_says}.get(self.cluster_type)
+    return (ask(job_id) if ask else None) or end_of_log(self.log_directory, job_id)
 
   def _job_of(self, worker_name: str) -> str:
     """Jobs with several `processes` have a worker for each, named after the job: `SLURMCluster-0-1`"""

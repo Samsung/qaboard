@@ -17,7 +17,7 @@ from unittest import mock
 
 from qaboard import stopped
 from qaboard.runners import worker_jobs
-from qaboard.runners.worker_jobs import WorkerJobs, end_of_log, grid_engine_says, queued_jobs
+from qaboard.runners.worker_jobs import WorkerJobs, end_of_log, grid_engine_says, oar_says, queued_jobs
 
 try:
   import dask_jobqueue # noqa: F401
@@ -96,6 +96,24 @@ class TestWorkerJobs(unittest.TestCase):
     self.check(jobs, 10, after=5)
     self.assertEqual(jobs.jobs, {'SLURMCluster-0': '3', 'SLURMCluster-1': '2'})
     self.assertEqual(jobs.why_ended('SLURMCluster-0'), jobs.last_why)
+
+  def test_words_that_come_later(self):
+    """PBS copies the job's logs once it ended"""
+    jobs = self.start(cluster_type='pbs')
+    self.cluster.connect('SLURMCluster-0')
+    self.check(jobs, 1)
+    def sleep(seconds):
+      self.now += seconds
+      if self.now >= 1005:
+        (self.logs / '1.controller.ER').write_text("=>> PBS: job killed: mem 3291544kb exceeded limit 976896kb\n")
+    with mock.patch.object(worker_jobs.time, 'sleep', sleep):
+      self.assertEqual(jobs.why_ended('SLURMCluster-0'), "=>> PBS: job killed: mem 3291544kb exceeded limit 976896kb")
+      self.assertEqual(self.now, 1005)
+      # never more than once for a job
+      self.assertIsNone(jobs.why_ended('SLURMCluster-1'))
+      waited = self.now
+      self.assertIsNone(jobs.why_ended('SLURMCluster-1'))
+      self.assertEqual(self.now, waited)
 
   def test_not_more_than_the_runs_left_need(self):
     jobs = self.start()
@@ -203,6 +221,13 @@ class TestSchedulersWords(unittest.TestCase):
         self.assertIsNone(grid_engine_says('4'))
     with mock.patch.dict(os.environ, {'PATH': '/nowhere'}):
       self.assertIsNone(grid_engine_says('4'))
+
+  def test_oar(self):
+    events = "    state = Error\n    events = \n2026-12-28 07:31:12> FRAG_JOB_REQUEST: User root requested to frag the job 1\n"
+    with self.on_path(oarstat=events + "2026-12-28 07:31:12> WALLTIME: Job [1] reached its walltime (start: 1798443002 + walltime:60 > current time: 1798443072)"):
+      self.assertEqual(oar_says('1'), "Job [1] reached its walltime")
+    with self.on_path(oarstat=events):
+      self.assertIsNone(oar_says('1'))
 
   def test_queued_jobs(self):
     with self.on_path(squeue="38\n39", qselect="20.controller\n21.controller", condor_q="7",
@@ -316,6 +341,22 @@ import_jobqueue()
 signal.raise_signal(signal.SIGINT)
 """
     self.assertEqual(subprocess.run([sys.executable, '-c', code], cwd=Path(__file__).parent.parent).returncode, 7)
+
+  def test_jobs_lost_together(self):
+    """It's one of the 4 tries of a run, however many jobs end at that moment"""
+    now = 1000.0
+    task = SimpleNamespace(suspicious=0)
+    scheduler = SimpleNamespace(tasks={'run': task, 'other': SimpleNamespace(suspicious=0)})
+    with mock.patch.object(worker_jobs.time, 'time', lambda: now):
+      plugin = worker_jobs.lost_together()
+      for wave in (1, 2, 3):
+        for _ in range(6):
+          task.suspicious += 1
+          self.assertLessEqual(task.suspicious, wave + 1)
+          plugin.remove_worker(scheduler, 'tcp://worker')
+          now += 0.1
+        self.assertEqual(task.suspicious, wave)
+        now += 60
 
   def test_folder_with_a_space(self):
     from qaboard.runners.dask_runner import DaskOptions, jobqueue_kwargs, path_for_directives

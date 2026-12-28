@@ -1,0 +1,7 @@
+available_metrics:
+  psnr:
+    label: PSNR
+    suffix: ' dB'
+    smaller_is_better: false
+main_metrics: [psnr]
+summary_metrics: [psnr]
