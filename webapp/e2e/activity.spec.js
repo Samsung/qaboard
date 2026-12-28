@@ -1,6 +1,6 @@
 // Runs activity: what waits and runs now, against a mocked API.
 // SCREENSHOTS_DIR=/some/folder saves how it looks, in light and dark.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const now = new Date();
 const ago = minutes => new Date(now.getTime() - minutes * 60 * 1000).toISOString().replace(/\.\d+Z$/, 'Z');

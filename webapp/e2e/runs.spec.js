@@ -1,6 +1,6 @@
 // The Runs page: a project's runs across commits, by experiment, their curves on the same plots, driven by the
 // table, and a run opened in place. Against a mocked API (fixtures/runs.js).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import { make_runs, mockRunsApi, project } from './fixtures/runs.js';
 
 const errors = [];
@@ -296,6 +296,7 @@ test('an experiment opens on all its runs, a project on its latest', async ({ pa
   await page.goto(`/${project}/runs`);
   const rows = page.getByRole('table', { name: 'Runs' }).locator('tbody tr.qa-run');
   await expect(rows).toHaveCount(runs.length - old.slice(2).length);
+  await page.waitForLoadState('networkidle');
   await page.goto(`/${project}/runs/detector/lr-sweep`);
   await expect(rows).toHaveCount(11);
   await expect(page.getByRole('combobox', { name: 'Time window' })).toHaveValue('3650');

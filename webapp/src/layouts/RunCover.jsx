@@ -63,12 +63,12 @@ const Reference = ({ peeked, output, output_ref, path, manifest, label, color, s
   </>;
 };
 
-const LoadedCover = ({ output, output_ref, config, controls, facts, onRegisterOutputOptions, labels, side, ratio, hovered, peeked, fallback }) => {
+const LoadedCover = ({ output, output_ref, config, controls, views_order, facts, onRegisterOutputOptions, labels, side, ratio, hovered, peeked, fallback }) => {
   const { data: manifest, isError } = useQuery(manifestQuery(output));
   const image_servers = useSiteConfig()?.image_servers;
   const { covers, views, options, should_register } = useMemo(
-    () => manifest ? covers_of({ output, manifest, config, controls }) : nothing,
-    [output, manifest, config, controls],
+    () => manifest ? covers_of({ output, manifest, config, controls, views_order }) : nothing,
+    [output, manifest, config, controls, views_order],
   );
   // the page's View options list the visualizations and the options (frames...) of the runs it knows, like with cards
   const register = useEffectEvent(() => onRegisterOutputOptions?.(output.id, options, manifest, views.filter(view => view.automatic).map(view => view.name)));
@@ -97,7 +97,7 @@ const LoadedCover = ({ output, output_ref, config, controls, facts, onRegisterOu
 
 /**
  * side: how large the image is on the screen, in px. ratio: of its frame. hovered: offers the reference's image. peeked: shows it.
- * facts: useCoverFacts(). fallback: what shows for a run without images. The rest: the page's (config, controls,
+ * facts: useCoverFacts(). fallback: what shows for a run without images. The rest: the page's (config, controls, views_order,
  * onRegisterOutputOptions, labels).
  */
 export const RunCover = ({ output, className, ...props }) => {

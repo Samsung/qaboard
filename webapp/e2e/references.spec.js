@@ -1,5 +1,5 @@
 // Several references: the new commit is compared with one at a time, users switch between them in the header's rows
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 // this year's dates: names say the others' year

@@ -143,7 +143,13 @@ def time_limit(lab: Lab):
   expect(code == 0 and '8 runs passed' in out, "the batch failed", out)
   expect(re.search(r'Worker job \d+ ended before the batch did', out) and 'worker job(s) instead' in out, "no job was replaced", out)
   ended = [line for line in (project / 'output/ended.txt').read_text().splitlines() if '-time/' in line]
-  expect(len(ended) == len(set(ended)) == 8, "runs that had ended were done again", '\n'.join(sorted(ended)))
+  expect(len(set(ended)) == 8, "not all the runs ended", '\n'.join(sorted(ended)))
+  # A job can be killed after a run's code ended, while `qa run` still sends its results: that run hadn't ended, and must start
+  # again. The worker jobs' logs say it: two starts, one end. Without the first start (a log is missing) we can't tell: it fails
+  logs = '\n'.join(path.read_text(errors='replace') for path in (project / 'output').glob('*-time/dask/*/*') if path.is_file())
+  for run in {run for run in ended if ended.count(run) > 1}:
+    starts, ends = (len(re.findall(pattern + re.escape(f'{run}/log.dask.txt'), logs)) for pattern in (r'\[qaboard\] start: .*\n\s*logs: ', r'\[qaboard\] end \(return code 0\): '))
+    expect(starts == ended.count(run) and ends == 1, f"a run that had ended was done again ({starts} starts, {ends} ends in the worker jobs' logs)", f"{run}\n{logs}")
   return re.search(r'ended before the batch did: (.*)', out).group(1)
 
 

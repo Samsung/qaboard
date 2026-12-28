@@ -44,7 +44,7 @@ export const stepSection = (by, top = 0) => {
   if (!section) return;
   window.scrollBy({ top: section.getBoundingClientRect().top - top, behavior: 'instant' });
   // Enter unfolds it, j goes to its first run
-  section.querySelector('.qa-runs-section-toggle')?.focus({ preventScroll: true });
+  section.querySelector('.qa-runs-section-toggle')?.focus({ preventScroll: true, focusVisible: true });
 };
 
 // cards: whether the view shows run cards. enabled: whether it shows runs. top: where the page's fixed headers end

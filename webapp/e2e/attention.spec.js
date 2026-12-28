@@ -1,5 +1,5 @@
 // What needs a look first: the runs' sections on the commit page, how people fold them, sort and group the runs.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const run = (id, input, metrics, rest) => ({

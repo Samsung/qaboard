@@ -1,6 +1,6 @@
 // Several references are shown together: the image viewer shows the new image and every reference stacked, each in
 // its tile in the order of the header's rows, compared with the reference selected (the baseline). Against a mocked API and IIIF image server.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 import { info, tile } from './fixtures/iiif';
 

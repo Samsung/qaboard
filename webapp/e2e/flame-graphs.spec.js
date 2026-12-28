@@ -1,7 +1,7 @@
 // The flame graph viewer on the commit page, against a mocked API: a profile where decode takes longer than the
 // reference's, blend less, sharpen is new and legacy_filter was removed. Gzipped: the browser decompresses it.
 import { gzipSync } from 'node:zlib';
-import { expect } from '@playwright/test';
+import { expect } from './fixtures/test';
 import { test, openCommit, loading } from './fixtures/viewer';
 
 const path = 'cpu.folded.gz';

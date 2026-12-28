@@ -4,11 +4,13 @@
 // 1. those the project marks with `cover: true` in qaboard.yaml
 // 2. results before masks, inputs, ground truths, debug images and plots, by their names (coverNames.js). An image that
 //    is the reference's in every run, while others change, is something given whatever its name
-// 3. images before videos; what most runs have; what's named like a result; then the project's order
+// 3. images before videos; what most runs have; what's named like a result; then the order of the
+//    visualizations: people's (viewers/viewOrder.js), else the project's
 // Only what the runs' cards show: hiding a visualization in the View options goes to the next one.
 import { config_visualizations } from "../viewers/controls";
 import { MEDIA_INDEX } from "../viewers/media/media";
 import { is_visualization_shown, run_shown, started_from_code, with_run_files } from "../viewers/runView";
+import { order_views } from "../viewers/viewOrder";
 import { is_image, run_image_urls } from "../viewers/images/utils";
 import { compute_options, parseVisualizationOptions, resolveOptionValue } from "../utils/dynamicOptions";
 import { matchPath } from "../router";
@@ -87,10 +89,10 @@ const logged_images = (manifest, media_step) => {
  * The images and videos that can stand for a run, in the project's order, and what the page's View options need:
  * { covers, views, options, should_register }
  * covers: [{ id, path, kind: 'image' | 'video', marked, role, place }]. id: the same for all the runs. path: as its
- * visualization names it. marked: `cover: true`. place: of its visualization in the project's order.
+ * visualization names it. marked: `cover: true`. place: of its visualization in `views_order` (people's), else in the project's.
  */
-export const covers_of = ({ output, manifest, config, controls = {} }) => {
-  const views = with_run_files(config_visualizations(config?.outputs), manifest, output);
+export const covers_of = ({ output, manifest, config, controls = {}, views_order }) => {
+  const views = order_views(with_run_files(config_visualizations(config?.outputs), manifest, output), views_order);
   const { options, should_register } = compute_options(views, manifest);
   const asked = run_shown(output, views);
   const shown = view => view.automatic ? controls.show?.[view.name] !== false : is_visualization_shown(view, controls, asked);

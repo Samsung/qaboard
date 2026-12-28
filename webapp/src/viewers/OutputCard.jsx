@@ -21,6 +21,7 @@ import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
 import { useEventFiles } from "./useEventFiles";
 import { view_options_of } from "./viewOptions";
+import { order_views } from "./viewOrder";
 import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags, card_metric_keys } from "../components/metrics";
 import { is_test_report } from "./fileTypes";
@@ -29,7 +30,7 @@ import { StatusTag } from '../components/StatusTag'
 import { RunName } from '../components/runNames'
 import { runName } from '../utils/runName'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { useCardsFullWidth } from '../stores/prefs'
+import { useCardsFullWidth, useVisualizationsOrder } from '../stores/prefs'
 import { useContactSheet } from '../layouts/layout'
 
 import { updateSelected, useReferencesTogether, useSides } from "../hooks";
@@ -258,6 +259,7 @@ const OutputCard = memo(function OutputCard(props) {
   const contact_sheet = useContactSheet();
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
   const cards_full_width = useCardsFullWidth(project);
+  const views_order = useVisualizationsOrder(project);
   // the run pane has its own width, and shows the run's name above the card
   const full_width = cards_full_width || in_pane;
   const run = run_ref(output_new);
@@ -443,9 +445,12 @@ const OutputCard = memo(function OutputCard(props) {
   const shows_nothing = type !== 'bit_accuracy' && !is_opening && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
+  // in people's order. Views are keyed by their place in the default one: moved, their viewers keep their zoom, their moment...
+  const ordered_views = order_views(views, views_order);
   // we display the input for each option before the first visualization that uses it
   const already_shown_options = new Set();
-  const render_view = (view, idx) => {
+  const render_view = view => {
+    const idx = views.indexOf(view);
     if (!is_shown(view))
       return null;
 
@@ -596,7 +601,7 @@ const OutputCard = memo(function OutputCard(props) {
             metrics_ref={output_ref?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
           />}
       {/* one visualization under the other, with room between them */}
-      <div className="output-card-views">{views.map(render_view)}</div>
+      <div className="output-card-views">{ordered_views.map(render_view)}</div>
       {/* the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card */}
       {query_new.isSuccess && !is_opening && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
         views={views}

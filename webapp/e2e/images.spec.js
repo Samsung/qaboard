@@ -1,5 +1,5 @@
 // The image viewer on the commit page, against a mocked API and IIIF image server.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 import { info, tile } from './fixtures/iiif';
 
@@ -566,7 +566,9 @@ test('keeps the zoom when the file shown changes', async ({ page }) => {
   await page.getByRole('button', { name: 'Show the view options' }).click();
   await page.waitForTimeout(500);
   const box = await page.locator('.qiv-stage').boundingBox();
-  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
+  // in the middle of an image's pixel, not at its edge: browsers place the image to a fraction of the screen's
+  const [x, y] = [box.x + box.width / 4 + 2, box.y + box.height / 2 + 2];
+  await page.mouse.move(x, y);
   for (let i = 0; i < 5; i++) await page.keyboard.press('+');
   const before = await settledZoom(page);
   expect(before).toBeGreaterThan(400);
@@ -575,8 +577,8 @@ test('keeps the zoom when the file shown changes', async ({ page }) => {
   // (the run's card has this option too)
   await page.getByRole('region', { name: 'Files to show' }).getByLabel('Stage', { exact: true }).selectOption('sharpen');
   // the same pixel is under the pointer, of the other stage
-  await page.mouse.move(box.x + box.width / 4 + 1, box.y + box.height / 2);
-  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
+  await page.mouse.move(x + 1, y);
+  await page.mouse.move(x, y);
   await expect(page.locator('.qiv-readout')).toContainText('x 256 y 192 new image 512 384 512');
   expect(await settledZoom(page)).toBe(before);
 });

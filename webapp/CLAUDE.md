@@ -10,6 +10,7 @@ npx vitest run src/viewers/series  # the tests of a folder or a file
 npm test -- --run                  # all of them: ~3 min on 4 idle cores
 npm run lint && npm run typecheck  # oxlint, tsc
 npm run build && npm run e2e       # Playwright smoke tests (e2e/) on the production build, mocked API
+E2E_BROWSERS=firefox,webkit npm run e2e  # in other browsers. With docker: ../realworld/browsers/run.sh --e2e
 npm run bench                      # performance measurements (e2e/perf/); `-- startup`: over a network, ~1 min
 ```
 While iterating, name the tests' folder: `vitest related` and `--changed` also run every test that renders the app, a
@@ -44,6 +45,8 @@ what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js
   `await act(() => vi.advanceTimersByTimeAsync(1000))`. With `findBy*`/`waitFor`: `{ shouldAdvanceTime: true }`.
 - **When you reword or move something in the UI, grep `e2e/` and `docs-media/shots/` for its text**: they find elements by
   text and role, and unit tests don't catch it.
+- **e2e specs import `test` from `e2e/fixtures/test.js`**, not from Playwright: it's what lets them run in Firefox and WebKit. What differs between browsers,
+  and how we know: `realworld/browsers/FACTS.md`.
 - e2e serves `build/`: build first. A server already on its port is reused, e.g. another checkout's with another build: set
   `E2E_PORT` when you work in several.
 
@@ -94,6 +97,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   each kind, for the tests and `/plotly-viewer.html`: add one with a new kind.
 - **Runs' local changes** (`components/LocalChanges/`): which files matter, the lines shown and what differs between two patches
   come from `patch.js`; whether runs ran the same code, from `state_key` and `compare_code` in `localChanges.js`.
+- **The order of the visualizations** on the cards (people's, else the project's): `viewers/viewOrder.js`.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
   elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`.
