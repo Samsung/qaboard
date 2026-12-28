@@ -143,11 +143,11 @@ What each section means: [README.md](README.md).
 
 ### The end-to-end tests in Firefox and WebKit
 - **When CI runs them in Firefox and WebKit** (`E2E_BROWSERS`, `docs/ci.md`): today never, CI only has Chromium. Measured in December 2026, 206 tests, 2 workers, on 4
-  shared cores: Chromium 6.7 min, Firefox 8.0, WebKit 10.9. GitHub's runners take 5 to 8.5 min for Chromium (median of 5 runs of master: 5.7), so expect
-  about 7 and 9.5 min, and 2 min each to install and build: about 20 runner-minutes for both, 12 min of waiting in parallel.
+  shared cores: Chromium 6.7 min, Firefox 7 to 8, WebKit 11 to 13. GitHub's runners take 5 to 8.5 min for Chromium (median of 5 runs of master: 5.7), so expect
+  about 7 and 11 min, and 2 min each to install and build: about 22 runner-minutes for both, 13 min of waiting in parallel.
   Proposal: a job of its own per browser, not needed by `ci-ok`, once a week on master, for releases, and on pull requests with a label (`run-browsers`) or that change
   what differed between browsers: `earlyLoad.js`, `viewers/videos/`, `viewers/rerun/`, `playwright.config.js`, Playwright's version. Not on every pull request:
-  what it found took a year to matter, and a slow engine on a busy machine fails now and then. `realworld/browsers/run.sh` (10 min) stays by hand,
+  it's twice the time of today's job, and WebKit, the slowest, timed out in 3 tests out of 206 on a busy machine (they pass alone): it would need CI's retry. `realworld/browsers/run.sh` (10 min) stays by hand,
   before a release: it has the codecs. Firefox needs a display for WebGL: `xvfb-run`. [S, no change]
 
 ## To check

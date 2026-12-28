@@ -28,7 +28,9 @@ version in `webapp/package-lock.json`). What isn't a plain "ok":
 - WebKit shows the right frame of H.264 and HEVC in *.mp4* and *.mov*, and the page can't tell which one it is ("Frame 10?").
 - TIFF needs the image server, that this server doesn't have. Copied links are read back in Chromium and Firefox only.
 
-The end-to-end tests (`--e2e`, 206 per engine, 2 at a time): RESULTS_E2E
+The end-to-end tests (`--e2e`, 206 per engine, 2 at a time), while other programs used the same 4 cores: Chromium 206 passed in 6.7 minutes, Firefox 206 in
+7.2, WebKit 203 in 12.9. The 3 others timed out together, when the machine was at its busiest, and passed 3 times out of 3 alone. Slow machine, WebKit: run the
+failures again (`--only "usage videos"`) before you believe them. It was never all green in one run.
 
 | | |
 |---|---|
