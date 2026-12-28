@@ -7,6 +7,7 @@ the real ones (backend/backend/api/), for one project with a commit compared wit
 import contextlib
 import datetime
 import json
+import re
 import struct
 import sys
 import threading
@@ -34,7 +35,7 @@ def png(width: int, height: int, value: int = 128) -> bytes:
 
 def public_id(id):
   """A run's public id (backend/public_ids.py): 16 characters of base32"""
-  return ('run' + chr(ord('a') + id)).ljust(16, 'q')
+  return ('run' + 'z' * (id // 26) + chr(ord('a') + id % 26)).ljust(16, 'q')
 
 
 def output(id, input, metrics, is_failed=False, commit=NEW, configurations=('base',), data=None):
@@ -65,7 +66,15 @@ REF_OUTPUTS = {
   16: output(16, 'crash/02', {}, is_failed=True, commit=REF),
   17: output(17, 'oom/01', {'psnr': 20.0}, commit=REF),
 }
+# A tuning of the new commit (my_batches), on two inputs: the best threshold is the largest tried. One run failed, so its input is left out
+TUNING = 'tuning/threshold'
+TUNING_OUTPUTS = {
+  21 + i: {**output(21 + i, input, {'psnr': psnr + 10 * threshold - 0.1 * (kernel - 3), 'latency_ms': 8.0 + kernel}, is_failed=i == 11, data={'failed_reason': 'Stopped reporting at 10:12 UTC'} if i == 11 else None),
+           'extra_parameters': {'threshold': threshold, 'kernel': kernel}, 'started_at': '2026-11-10T10:00:00', 'finished_at': f"2026-11-10T10:00:{10 + i}"}
+  for i, (input, psnr, threshold, kernel) in enumerate((input, psnr, threshold, kernel) for input, psnr in (('night/01', 28.0), ('night/02', 24.0)) for threshold in (0.1, 0.2, 0.3) for kernel in (3, 5))
+}
 LOGS = {
+  32: "loading model\nstep 1/20\n",
   5: "loading model\nTraceback (most recent call last):\n  File \"/src/run.py\", line 12, in run\nValueError: bad shape (3, 480, 640)\n[ERROR] Failed run! More info at: /mnt/x/log.txt\n",
   6: "loading model\nTraceback (most recent call last):\n  File \"/src/run.py\", line 12, in run\nValueError: bad shape (3, 720, 1280)\n",
   7: "\x1b[31mloading model\x1b[0m\nKilled: out of memory\n",
@@ -195,10 +204,11 @@ def runs_that_miss_their_targets():
     yield
 
 
-def compare_answer(reference=None):
-  pairs = {1: 11, 2: 12, 3: 13, 4: 14, 5: 15, 6: 16, 7: 17}
+def compare_answer(reference=None, batch='default'):
+  outputs = TUNING_OUTPUTS if batch == TUNING else NEW_OUTPUTS
+  pairs = {id: next(i for i, r in REF_OUTPUTS.items() if r['test_input_path'] == o['test_input_path']) for id, o in outputs.items()}
   tests = []
-  for id, o in NEW_OUTPUTS.items():
+  for id, o in outputs.items():
     ref = REF_OUTPUTS[pairs[id]]
     cells = {k: c for k in ('psnr', 'latency_ms') if (c := cell(o['metrics'].get(k), ref['metrics'].get(k)))}
     # like the server: only when the new run lost some
@@ -227,12 +237,32 @@ def compare_answer(reference=None):
   }
 
 
-def commit_answer(sha, outputs):
+def commit_answer(sha, outputs, label='default'):
   failed = sum(1 for o in outputs.values() if o['is_failed'])
   return {'id': sha, 'branch': 'feature' if sha == NEW else 'main', 'message': 'msg', 'committer_name': 'someone', 'authored_datetime': '2026-11-10T10:00:00',
-          'batches': {'default': {'id': 1, 'label': 'default', 'origin': 'ci', 'user_name': 'ci', 'valid_outputs': len(outputs) - failed,
+          'batches': {label: {'id': 1, 'label': label, 'origin': 'ci', 'user_name': 'ci', 'valid_outputs': len(outputs) - failed,
                                   'failed_outputs': failed, 'missed_outputs': missed_count(outputs), 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
                                   'outputs': {str(k): v for k, v in outputs.items()}}}}
+
+
+def runs_answer(query):
+  """/api/v1/runs: runs across commits, each with its batch and commit"""
+  found = [{**o, 'batch': {'id': 1, 'label': label, 'experiment': label, 'origin': 'ci' if label == 'default' else 'webapp', 'user_name': 'ci' if label == 'default' else 'alice'},
+            'commit': {'id': sha, 'branch': branch, 'message': 'Faster denoiser' if sha == NEW else 'Base', 'committer_name': 'someone', 'authored_datetime': '2026-11-10T10:00:00'}}
+           for outputs, label, sha, branch in ((NEW_OUTPUTS, 'default', NEW, 'feature'), (TUNING_OUTPUTS, TUNING, NEW, 'feature'), (REF_OUTPUTS, 'default', REF, 'main')) for o in outputs.values()]
+  if query.get('q'):
+    found = [r for r in found if all(re.search(word, r['test_input_path']) for word in query['q'].split())]
+  if query.get('experiment'):
+    found = [r for r in found if r['batch']['experiment'] == query['experiment']]
+  if query.get('status') == 'failed':
+    found = [r for r in found if r['is_failed']]
+  sort = query.get('sort', '')
+  if 'metrics.' in sort:
+    name = sort.split('metrics.')[1]
+    # those without the metric last, whichever way
+    found.sort(key=lambda r: (name not in r['metrics'], r['metrics'].get(name, 0) * (-1 if sort.startswith('-') else 1)))
+  offset, limit = int(query.get('offset', 0)), int(query.get('limit', 100))
+  return found[offset:offset + limit]
 
 
 def history_answer():
@@ -404,7 +434,8 @@ class Handler(BaseHTTPRequestHandler):
     if path == '/api/v1/project':
       return self.answer(200, PROJECT_DATA)
     if path == '/api/v1/projects':
-      return self.answer(200, {PROJECT: {'latest_output_datetime': '2026-11-12T10:00:00'}, 'other/old': {'latest_output_datetime': '2025-01-01T00:00:00'}})
+      return self.answer(200, {PROJECT: {'latest_output_datetime': '2026-11-12T10:00:00', 'total_commits': 3, 'activity': [0] * 27 + [2, 0, 7], 'my_latest_activity': '2026-11-12T10:00:00',
+                                         'data': {'qatools_config': {'project': {'description': 'Denoises photos'}}}}, 'other/old': {'latest_output_datetime': '2025-01-01T00:00:00'}})
     if path in ('/api/v1/user/me', '/api/v1/user/me/'):
       return self.answer(200, {'is_authenticated': True, 'user_name': 'alice', 'full_name': 'Alice'} if Handler.signed_in else {'is_authenticated': False})
     if path == '/api/v1/batches':
@@ -414,6 +445,18 @@ class Handler(BaseHTTPRequestHandler):
         found = [{**b, 'user_name': who} for b in my_batches() if who in ('alice', 'bob')]
         return self.answer(200, [b for b in found if query.get('project') in (None, b['project'])])
       return self.answer(401, {'error': 'Sign in to see your batches', 'reason': 'sign_in_required'})
+    if path == '/api/v1/project/branches':
+      return self.answer(200, ['feature', 'main'])
+    if path == '/api/v1/experiments':
+      return self.answer(200, [{'experiment': 'default', 'runs': 14}, {'experiment': TUNING, 'runs': 12}])
+    if path == '/api/v1/runs':
+      return self.answer(200, runs_answer(query))
+    if path == '/api/v1/inputs':
+      found = [{'id': i, 'public_id': None, 'path': name, 'name': name, 'folder': name.split('/')[0], 'database': '/data', 'runs': 3, 'last_run_at': '2026-11-10T10:00:00', 'file_missing_since': None,
+                'data': {'metadata': {'scene': name.split('/')[0], 'roi': [{'x': 1}]}}}
+               for i, name in enumerate(o['test_input_path'] for o in NEW_OUTPUTS.values()) if query.get('search', '') in name]
+      offset, limit = int(query.get('offset', 0)), int(query.get('limit', 50))
+      return self.answer(200, {'inputs': found[offset:offset + limit], 'total': len(found)})
     if path == '/api/v1/milestones':
       recently = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)).strftime('%Y-%m-%dT%H:%M:%SZ')
       return self.answer(200, {'milestones': [{'id': 1, 'label': 'v1.0', 'shared': True, 'is_mine': False, 'updated_at': recently},
@@ -428,12 +471,16 @@ class Handler(BaseHTTPRequestHandler):
       return self.answer(200, [commit_answer(NEW, NEW_OUTPUTS)])
     if path == f"/api/v1/commit/{NEW}/compare":
       # like the server: the reference's runs have the same label, unless asked otherwise. main only has CI runs
+      if query.get('batch') == TUNING and query.get('reference_batch') == 'default':
+        return self.answer(200, compare_answer(query.get('reference'), TUNING))
       if (query.get('reference_batch') or query.get('batch', 'default')) not in ('default', 'ci'):
         return self.answer(200, {**compare_answer(query.get('reference')), 'status': 'missing', 'tests': [],
                                  'messages': [f"No reference: no milestone or commit \"main\", and no commit on the branch \"main\" has runs in the batch \"{query.get('reference_batch') or query['batch']}\"."],
                                  'reference': {'requested': 'main', 'type': 'branch', 'milestone': None, 'id': None, 'batch': query['batch'], 'runs': {}, 'gate': None}})
       return self.answer(200, compare_answer(query.get('reference')))
     if path in ('/api/v1/commit', '/api/v1/commit/feature') or path == f"/api/v1/commit/{NEW}":
+      if query.get('batch') == TUNING:
+        return self.answer(200, commit_answer(NEW, TUNING_OUTPUTS, TUNING))
       return self.answer(200, commit_answer(NEW, NEW_OUTPUTS))
     if path == f"/api/v1/commit/{REF}":
       return self.answer(200, commit_answer(REF, REF_OUTPUTS))
@@ -441,20 +488,20 @@ class Handler(BaseHTTPRequestHandler):
       rest = path[len('/api/v1/output/'):].strip('/')
       ref, _, what = rest.partition('/')
       # the integer or the public id, like the server
-      run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if ref in (str(o['id']), o['public_id'], public_id(o['id']))), None)
+      run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values(), *TUNING_OUTPUTS.values()] if ref in (str(o['id']), o['public_id'], public_id(o['id']))), None)
       if not run:
         return self.answer(404, {'error': f"There is no run {ref}, or you can't see it.", 'reason': 'not_found'})
       run_id = run['id']
       if what == 'manifest':
         # the same files in every run, with different contents except same.txt
         return self.answer(200, {name: {**meta, 'md5': meta['md5'] if name == 'same.txt' else f"{meta['md5']}{run_id}"} for name, meta in FILES.items()})
-      sha = NEW if run_id in NEW_OUTPUTS else REF
-      return self.answer(200, {**run, 'project': PROJECT, 'commit_id': sha, 'batch_label': 'default', 'batch_id': 1})
+      sha = REF if run_id in REF_OUTPUTS else NEW
+      return self.answer(200, {**run, 'project': PROJECT, 'commit_id': sha, 'batch_label': TUNING if run_id in TUNING_OUTPUTS else 'default', 'batch_id': 1})
     if path.startswith('/s/') and path[2:] in SHARED:
       content = SHARED[path[2:]]
       return self.answer(200, content if isinstance(content, bytes) else content.encode(), 'application/octet-stream')
     if path.startswith('/s/'):
-      run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if path.startswith(o['output_dir_url'] + '/')), None)
+      run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values(), *TUNING_OUTPUTS.values()] if path.startswith(o['output_dir_url'] + '/')), None)
       if run is None:
         return self.answer(404, b'', 'text/plain')
       name = path[len(run['output_dir_url']) + 1:]
