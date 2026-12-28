@@ -71,9 +71,11 @@ A change is better when its runs beat the *same* runs on the reference, not when
 When the `qaboard` MCP server is connected (`qa mcp`, https://samsung.github.io/qaboard/docs/mcp), its tools do the
 steps below for you: `compare` (step 3-4, with the tests that moved most and a sign test), `failures` (failed runs
 grouped by error, new or not, then those that only miss their targets), `look_at_output` (a run's image next to the reference's, crops of where they differ, or
-a text diff), `compare_files` (the same for any two files, by path or URL: no run needed), `metric_history`, `check_gate` (step 2), `my_work` (what the person, or with `person` a colleague, ran lately, not the CI's).
+a text diff), `look_at_run` (all of one run: metrics, parameters, log, files), `tuning_results` (which values were best, what each
+parameter does), `find_runs` (runs across commits, by input, parameter or metric), `compare_files` (the same for any two files, by path or URL: no run needed), `metric_history`, `check_gate` (step 2), `my_work` (what the person, or with `person` a colleague, ran lately, not the CI's).
 Still run the batch (step 1) and report with the links they give. When the person should start a tuning
-themselves, `prepare_tuning` gives a link to the web app's form filled in.
+themselves, `prepare_tuning` gives a link to the web app's form filled in. When they'd rather look by themselves, `open_qaboard`
+(offered by apps that show views) opens QA-Board's pages in the conversation.
 
 1. Run the batch the project uses in CI, shared under a label:
    `qa --label <topic> batch ci --json`: once it's done, stdout has `ok`, `url` (the results' page) and the `runs`

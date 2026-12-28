@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_qaboard as fake  # noqa: E402
 
-from qaboard import evidence, evidence_outputs, evidence_work  # noqa: E402
+from qaboard import evidence, evidence_browse, evidence_outputs, evidence_runs, evidence_work  # noqa: E402
 
 try:
   import mcp  # noqa: F401
@@ -347,6 +347,149 @@ class TestFailures(FakeServer):
     self.assertEqual([m['reason'] for m in answer.data['misses']], ['a face is missing'])
 
 
+  def test_runs_killed_without_an_error_are_grouped_by_what_qaboard_knows(self):
+    killed = {k: {**v, 'is_failed': True, 'data': {'failed_reason': f"Stopped reporting at 10:1{k} UTC"}} for k, v in fake.NEW_OUTPUTS.items() if k < 4}
+    # and by "no error" when nobody knows: the last line of a log only says how far each went
+    silent = {**fake.NEW_OUTPUTS[4], 'is_failed': True}
+    with mock.patch.dict(fake.NEW_OUTPUTS, {**killed, 4: silent}):
+      groups = evidence.failures(self.api, self.selection()).data['groups']
+    self.assertEqual([(g['signature'], len(g['runs'])) for g in groups][0], ('Stopped reporting at 10:11 UTC', 3))
+    self.assertIn(('No error in the log, which ends with: ok', 1), [(g['signature'], len(g['runs'])) for g in groups])
+
+
+class TestRuns(FakeServer):
+  def test_look_at_run(self):
+    answer = evidence_runs.look_at_run(self.api, 2, 12)
+    self.assertIn('It **worked**', answer.text)
+    self.assertIn('| `psnr` | higher | 28 dB | 25 dB | -10.71% worse | - |', answer.text.replace('.00', ''))
+    data = answer.data
+    self.assertEqual((data['view'], data['test'], data['reference_run_id']), ('run', 'night/02', 12))
+    changes = {f['path']: f['change'] for f in data['files']}
+    self.assertEqual((changes['same.txt'], changes['output.png'], data['files'][0]['change']), ('identical', 'changed', 'changed'))
+    self.assertEqual({f['path']: f['type'] for f in data['files']}['timings.txt'], 'benchmarks')
+
+  def test_why_a_run_failed(self):
+    answer = evidence_runs.look_at_run(self.api, 5)
+    self.assertIn('It **failed**, after 2 attempts', answer.text)
+    self.assertIn('ValueError: bad shape (3, 480, 640)', answer.text)
+    self.assertEqual(answer.data['error'], 'ValueError: bad shape (3, 480, 640)')
+    with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):
+      evidence_runs.look_at_run(self.api, 999)
+
+  def test_a_run_that_misses_its_targets_worked(self):
+    with fake.runs_that_miss_their_targets():
+      answer = evidence_runs.look_at_run(self.api, 2, 12)
+    self.assertIn('It **worked, and misses its targets**', answer.text)
+    self.assertIn('Why: `psnr 25 dB (target ≥ 30 dB)`', answer.text)
+
+  def test_find_runs(self):
+    answer = evidence_runs.find_runs(self.api, fake.PROJECT, input='night/01', sort_by='psnr', limit=3)
+    self.assertEqual([r['metrics']['psnr'] for r in answer.data['runs']], [31.0, 30.8, 30.0])
+    self.assertIn('best `psnr` first', answer.text)
+    asked = next(r[2] for r in fake.Handler.requests_seen if r[1] == '/api/v1/runs')
+    # higher is better; the path is taken as it is, the server's filters are regular expressions
+    self.assertEqual((asked['sort'], asked['q'], asked['since_days']), ('-metrics.psnr', 'night/01', '30'))
+    with self.assertRaisesRegex(evidence.EvidenceError, 'No run has a number for nope'):
+      evidence_runs.find_runs(self.api, fake.PROJECT, sort_by='nope')
+    with self.assertRaisesRegex(evidence.EvidenceError, '`status`'):
+      evidence_runs.find_runs(self.api, fake.PROJECT, status='crashed')
+
+  def test_tuning_results(self):
+    answer = evidence_runs.tuning_results(self.api, self.selection(label=fake.TUNING))
+    data = answer.data
+    self.assertEqual((data['params'], data['ranked_by'], data['count']), (['kernel', 'threshold'], 'psnr', 6))
+    # one combination's run failed on night/02: that test is left out for all, else it would win for having skipped the hard one
+    self.assertEqual((data['tests'], data['tests_left_out'], data['failed']), (1, 1, 1))
+    best = data['combinations'][0]
+    self.assertEqual((best['params'], best['rank'], best['metrics']['psnr']), ({'threshold': 0.3, 'kernel': 3}, 1, 31.0))
+    self.assertEqual(best['vs_reference'], {'better': 1, 'worse': 0, 'same': 0})
+    self.assertEqual([e['name'] for e in data['effects']], ['threshold', 'kernel'])
+    self.assertEqual(data['edges'], ['threshold'])
+    self.assertIn('1 test(s) are left out', answer.text)
+    self.assertIn('better ones may be outside of what was tried', answer.text)
+
+  def test_the_references_numbers_are_over_the_tests_it_ran(self):
+    # it ran one of two: its number is next to the best combination's on that one
+    outputs = {k: {**v, 'is_failed': False, 'data': {}} for k, v in fake.TUNING_OUTPUTS.items()}
+    comparison = fake.compare_answer(batch=fake.TUNING)
+    comparison['tests'] = [t for t in comparison['tests'] if t['test_input_path'] == 'night/01']
+    with mock.patch.dict(fake.TUNING_OUTPUTS, outputs), mock.patch.object(fake, 'compare_answer', return_value=comparison):
+      answer = evidence_runs.tuning_results(self.api, self.selection(label=fake.TUNING))
+    self.assertEqual((answer.data['tests'], answer.data['reference']['tests'], answer.data['reference']['metrics']['psnr']), (2, 1, 29.0))
+    self.assertEqual(answer.data['combinations'][0]['metrics_in_reference']['psnr'], 31.0)
+    self.assertIn('on the 1 of these tests it ran', answer.text)
+
+  def test_nothing_was_tuned(self):
+    with self.assertRaisesRegex(evidence.EvidenceError, 'nothing was tuned'):
+      evidence_runs.tuning_results(self.api, self.selection())
+
+
+class TestBrowse(FakeServer):
+  """The pages of the app"""
+  def browse(self, page, **kwargs):
+    answer = evidence_browse.browse(self.api, page, **kwargs)
+    # everything is JSON: no NaN, no objects
+    json.dumps(answer.data, allow_nan=False)
+    return answer.data
+
+  def test_home(self):
+    data = self.browse('home')
+    self.assertEqual((data['user']['user_name'], [p['project'] for p in data['projects']]), ('alice', [fake.PROJECT, 'other/old']))
+    self.assertEqual((data['projects'][0]['description'], len(data['projects'][0]['activity']), len(data['batches'])), ('Denoises photos', 30, 2))
+    # people who aren't signed in see the projects, not an error
+    with mock.patch.object(fake.Handler, 'signed_in', False):
+      data = self.browse('home')
+    self.assertEqual((data['user'], data['batches'], len(data['projects'])), (None, [], 2))
+
+  def test_project(self):
+    data = self.browse('project', project=fake.PROJECT)
+    self.assertEqual((data['reference_branch'], data['branches'], data['more']), ('main', ['feature', 'main'], False))
+    self.assertEqual([m['name'] for m in data['milestones']], ['v1.0', '#7', 'bobs'])
+    self.assertEqual(data['commits'][0]['batches'][0]['runs'], 7)
+
+  def test_batch(self):
+    data = self.browse('batch', project=fake.PROJECT, commit=fake.NEW)
+    self.assertEqual((data['count'], [m['metric'] for m in data['metrics']]), (7, ['psnr', 'latency_ms']))
+    run = next(r for r in data['runs'] if r['input'] == 'night/02')
+    self.assertEqual((run['new'], run['ref'], run['reference_run_id'], run['status']), ([25.0, 11.0], [28.0, 10.5], self.REF_RUN, 'finished'))
+    self.assertEqual({r['status'] for r in data['runs']}, {'finished', 'failed'})
+
+  def test_batch_has_the_runs_that_the_comparison_leaves_out(self):
+    # pending runs aren't compared yet
+    comparison = fake.compare_answer()
+    comparison['tests'] = comparison['tests'][:2]
+    with mock.patch.object(fake, 'compare_answer', return_value=comparison):
+      data = self.browse('batch', project=fake.PROJECT, commit=fake.NEW)
+    self.assertEqual((len(data['runs']), sum('reference_run_id' in r for r in data['runs'])), (7, 2))
+
+  def test_tuning_batch_says_what_varies(self):
+    data = self.browse('batch', project=fake.PROJECT, commit=fake.NEW, label=fake.TUNING)
+    self.assertEqual((sorted(data['params']), data['runs'][0]['params']), (['kernel', 'threshold'], {'kernel': 3, 'threshold': 0.1}))
+    self.assertEqual(data['reference']['batch'], 'default')
+
+  def test_lists_say_when_there_is_more(self):
+    data = self.browse('runs', project=fake.PROJECT, limit=5)
+    self.assertEqual((len(data['runs']), data['more'], data['labels']), (5, True, ['default', fake.TUNING]))
+    data = self.browse('runs', project=fake.PROJECT, limit=5, offset=25)
+    self.assertEqual((len(data['runs']), data['more']), (1, False))
+    data = self.browse('inputs', project=fake.PROJECT, search='night')
+    self.assertEqual((data['count'], data['inputs'][0]['metadata'], data['more']), (2, {'scene': 'night'}, False))
+
+  def test_opens_the_page_of_a_url(self):
+    for path, page, project in (('', 'home', None), (f"/{fake.PROJECT}", 'project', fake.PROJECT), (f"/{fake.PROJECT}/history/main?batch=x", 'project', fake.PROJECT),
+                                (f"/{fake.PROJECT}/runs", 'runs', fake.PROJECT), (f"/{fake.PROJECT}/inputs", 'inputs', fake.PROJECT), (f"/{fake.PROJECT}/commit/{fake.NEW}?batch=default", 'batch', fake.PROJECT)):
+      self.assertEqual(evidence_browse.place_of(self.api, self.url + path), (page, project))
+    self.assertEqual(self.browse('open', url=f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=default")['view'], 'batch')
+    # never another server, even one whose address starts the same
+    for url in ('https://elsewhere.example.com/group/repo', self.url + '1/group/repo'):
+      with self.assertRaisesRegex(evidence.EvidenceError, "isn't a page of"):
+        self.browse('open', url=url)
+
+  def test_pages_of_newer_apps_are_refused_in_words(self):
+    with self.assertRaisesRegex(evidence.EvidenceError, 'upgrade it'):
+      self.browse('dashboards')
+
+
 class TestOutputs(FakeServer):
   def test_files(self):
     answer = evidence.look_at_output(self.api, 2)
@@ -376,8 +519,8 @@ class TestOutputs(FakeServer):
     self.assertEqual(post[2]['output_dir_url_ref'], fake.REF_OUTPUTS[12]['output_dir_url'])
     crops = [r[1] for r in fake.Handler.requests_seen if r[1].startswith('/iiif/') and not r[1].endswith('info.json')]
     # never more pixels than there are: image servers refuse to upscale
-    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/0,0,96,96/!96,96/0/default.png', crops)
-    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/full/!640,640/0/default.png', crops)
+    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/0,0,96,96/96,/0/default.png', crops)
+    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/full/640,/0/default.png', crops)
     self.assertIn('640x480 pixels', answer.text)
 
   def test_a_region(self):
@@ -804,7 +947,7 @@ class TestHistoryAndLists(FakeServer):
       self.assertIn(f"{fake.public_id(5)},crash/01,,failed,", text)
       # the filter box's words
       selection = evidence.select(self.api, f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=default&filter=status:missed")
-      self.assertEqual(evidence.runs_table(self.api, selection).data['rows'], 2)
+      self.assertEqual(evidence.runs_table(self.api, selection).data['count'], 2)
 
   def test_history_of_unknown_metrics(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'No values of psnrr.*not a metric the project declares'):
@@ -961,6 +1104,11 @@ class TestToken(FakeServer):
     self.assertEqual({r[3] for r in fake.Handler.requests_seen if r[1].startswith('/api/')}, {'Bearer secret'})
 
 
+FOR_MODELS = {'compare', 'failures', 'look_at_output', 'look_at_run', 'metric_history', 'find_results', 'find_runs', 'my_work', 'prepare_tuning', 'runs_table', 'tuning_results',
+              'check_gate', 'compare_files'}
+FOR_THE_APP = {'read_output', 'image_access', 'read_files', 'browse', 'thumbnails'}
+
+
 @unittest.skipUnless(has_mcp, "needs the mcp extra")
 class TestMcp(FakeServer):
   def run_client(self, use):
@@ -974,12 +1122,13 @@ class TestMcp(FakeServer):
   def test_tools(self):
     tools = self.run_client(lambda c: c.list_tools()).tools
     names = {t.name: t for t in tools}
-    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'compare_files', 'read_output', 'image_access', 'read_files'})
+    self.assertEqual(set(names), {*FOR_MODELS, 'open_qaboard', *FOR_THE_APP})
     self.assertTrue(all(t.annotations.read_only_hint for t in tools))
     with_app = {t.name for t in tools if (t.meta or {}).get('ui', {}).get('resourceUri') == 'ui://qaboard/results.html'}
-    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history', 'compare_files', 'read_output', 'image_access', 'read_files'})
+    # check_gate's answer is a report, for the model
+    self.assertEqual(with_app, set(names) - {'check_gate'})
     # whole files and the images' streams are for the app's viewers: hosts don't offer these tools to models
-    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output', 'image_access', 'read_files'})
+    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, FOR_THE_APP)
 
   def test_app(self):
     # the app is the web app's: asked from the server, without a token (a static file)
@@ -998,11 +1147,13 @@ class TestMcp(FakeServer):
     with self.assertLogs('qaboard.mcp_server', 'INFO') as logs:
       tools = self.run_client(lambda c: c.list_tools()).tools
     self.assertIn("isn't QA-Board's app for MCP clients", logs.output[0])
-    self.assertEqual({t.name for t in tools}, {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'compare_files'})
+    self.assertEqual({t.name for t in tools}, FOR_MODELS)
     self.assertFalse([t.name for t in tools if (t.meta or {}).get('ui')])
     self.assertEqual(self.run_client(lambda c: c.list_resources()).resources, [])
     result = self.run_client(lambda c: c.call_tool('compare', {'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}"}))
     self.assertIn('| `psnr` | higher |', result.content[0].text)
+    # hosts like Claude Code give models the structured content of tools without a view instead of the text: there's none
+    self.assertIsNone(result.structured_content)
 
   def test_the_remote_server_asks_for_the_app_when_hosts_read_it(self):
     # ... not when it starts: the web app may start after it. Kept once it's there
@@ -1023,6 +1174,32 @@ class TestMcp(FakeServer):
     self.assertFalse(result.is_error)
     self.assertIn('| `psnr` | higher |', result.content[0].text)
     self.assertEqual(result.structured_content['view'], 'compare')
+
+  def test_runs_without_a_commit_have_no_comparison(self):
+    selection = evidence.Selection(fake.PROJECT, '<local:alice>')
+    with self.assertRaisesRegex(evidence.EvidenceError, "no commit .<local:alice>.: their code wasn't in a git repository"):
+      evidence.fetch_comparison(evidence.Api(self.url), selection)
+
+  def test_the_app_knows_what_this_qa_can_do(self):
+    result = self.run_client(lambda c: c.call_tool('failures', {'project': fake.PROJECT, 'commit': fake.NEW}))
+    self.assertIn('browse', result.structured_content['can'])
+    # and where QA-Board is, for the library of its plots: what its Content-Security-Policy lets in
+    self.assertEqual(result.structured_content['origin'], self.url)
+
+  def test_open_qaboard(self):
+    for arguments, view, said in (({}, 'home', 'their projects and recent work'), ({'project': fake.PROJECT}, 'project', "group/repo's commits"),
+                                  ({'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=default"}, 'batch', 'the runs of a commit of group/repo'), ({'run_id': 2}, 'run', 'a run of group/repo')):
+      result = self.run_client(lambda c, arguments=arguments: c.call_tool('open_qaboard', arguments))
+      self.assertFalse(result.is_error, result.content[0].text)
+      self.assertEqual(result.structured_content['view'], view)
+      self.assertIn(said, result.content[0].text)
+
+  def test_thumbnails(self):
+    result = self.run_client(lambda c: c.call_tool('thumbnails', {'run_ids': [1, 2, 999], 'path': 'output.png'}))
+    images = result.structured_content['images']
+    self.assertTrue(images[0]['image'].startswith('data:image/png;base64,'))
+    self.assertIn('No run 999', images[2]['error'])
+    self.assertEqual(len(result.content), 1)
 
   def test_images(self):
     result = self.run_client(lambda c: c.call_tool('look_at_output', {'run_id': 2, 'path': 'output.png', 'where': 'whole'}))
@@ -1115,6 +1292,15 @@ class TestOutputsHidingIds(HidesIntegerIds, TestOutputs):
 
 
 class TestOutputContentHidingIds(HidesIntegerIds, TestOutputContent):
+  pass
+
+
+class TestRunsHidingIds(HidesIntegerIds, TestRuns):
+  def test_look_at_run(self):
+    self.assertEqual(evidence_runs.look_at_run(self.api, 2, 12).data['reference_run_id'], 12)
+
+
+class TestBrowseHidingIds(HidesIntegerIds, TestBrowse):
   pass
 
 

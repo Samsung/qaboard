@@ -81,6 +81,7 @@ MCP_TOKEN_ENDPOINTS = {
   'get_current_user', 'get_site_config', 'get_projects', 'get_project', 'list_milestones',
   'get_commits', 'api_ci_commit', 'compare_commit', 'get_batches', 'list_batches',
   'get_output', 'get_output_manifest', 'get_rois', 'image_access',
+  'get_runs', 'get_experiments', 'get_branches', 'list_inputs',
   'authorize_files', 'object_location',
 }
 
