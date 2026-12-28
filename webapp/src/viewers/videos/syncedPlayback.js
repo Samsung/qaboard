@@ -7,7 +7,8 @@
 // - Paused, both show the same frame: we seek them to the middle of the leader's frame.
 // - Frames: from the timestamps of every frame when the server read them from the file (exact, also with variable
 //   frame rates), else qaboard.yaml's `fps`, else measured on the frames the browser presents:
-//   requestVideoFrameCallback gives their exact timestamps.
+//   requestVideoFrameCallback gives their exact timestamps. After a seek, Firefox gives the time we asked for instead: it
+//   shows the frame of that time (checked on the pixels, December 2026), and says exact timestamps while playing.
 // - Which frame each video presents, from requestVideoFrameCallback: users see whether they compare the same frames.
 // Media events are never trusted to come from us: the browser's context menu, media keys or picture-in-picture
 // can play or pause one video, the other follows.
@@ -17,6 +18,8 @@ const HAVE_FUTURE_DATA = 3;
 // stay that far from the end, else the video is "ended"
 const EPSILON = 1e-3;
 const DEFAULT_FRAME_DURATION = 1 / 30;
+// a frame's timestamp that is the time we asked for: see the top
+const is_time_asked = (mediaTime, asked) => Math.abs(mediaTime - asked) < 1e-5;
 
 // 23.976, 29.97, 59.94... are 24000/1001, 30000/1001, 60000/1001
 export const COMMON_FPS = [24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60, 90, 100, 120000 / 1001, 120, 144, 240];
@@ -169,8 +172,8 @@ export class SyncedPlayback {
     if (!presented) return null;
     const times = this.frameTimes.get(element);
     if (times?.length) {
-      const index = frameOfTimestamp(presented.mediaTime, times);
-      if (index !== null) return { index, exact: true, mediaTime: presented.mediaTime };
+      const index = presented.asked ? frameAtTimes(presented.mediaTime, times) : frameOfTimestamp(presented.mediaTime, times);
+      if (index !== null) return { index, exact: true, mediaTime: presented.asked ? times[index] : presented.mediaTime };
     }
     const duration = this.configuredFrameDuration ?? this.measuredFrameDuration;
     if (!duration) return null;
@@ -295,6 +298,7 @@ export class SyncedPlayback {
     const previous = this.presented.get(element);
     const frame = {
       mediaTime: metadata?.mediaTime ?? element.currentTime,
+      asked: !!metadata && element.paused && is_time_asked(metadata.mediaTime, element.currentTime),
       presentedFrames: metadata?.presentedFrames,
       seeks: this.seeks,
     };
@@ -507,8 +511,30 @@ export class SyncedPlayback {
     }
     const previous = await showing(shown - EPSILON);
     if (previous === null || !(previous < shown) || this.leader !== leader) return null;
-    this.measure(shown - previous);
+    if (is_time_asked(previous, shown - EPSILON)) await this.learnByPlaying(showing);
+    else this.measure(shown - previous);
     return this.frameDuration;
+  }
+
+  // The browser only gives the frames' timestamps while playing: we play the first ones, without sound
+  async learnByPlaying(showing) {
+    const { leader } = this;
+    const { muted } = leader;
+    await showing(0);
+    leader.muted = true;
+    this.safePlay(leader);
+    let last = null;
+    for (let i = 0, measured = 0; i < 12 && measured < 4 && this.leader === leader; i++) {
+      if (await this.nextFrame() === null || this.leader !== leader) break;
+      const frame = this.presented.get(leader);
+      if (last && frame.presentedFrames - last.presentedFrames === 1) {
+        this.measure(frame.mediaTime - last.mediaTime);
+        measured++;
+      }
+      last = frame;
+    }
+    leader.pause();
+    leader.muted = muted;
   }
 
   // the timestamp of the next frame the leader presents, null after a while

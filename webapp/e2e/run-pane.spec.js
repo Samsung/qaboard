@@ -1,5 +1,5 @@
 // The run pane: a run's outputs next to the metrics tables, stepping through the rows (src/components/runPane/)
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = {
@@ -62,9 +62,11 @@ test.beforeEach(async ({ page }, testInfo) => {
   });
 });
 
+// Monaco's, when a file is replaced while it compares it: stepping through the runs faster than it compares
+const diff_replaced = /no diff result available/;
 // oxlint-disable-next-line no-empty-pattern
 test.afterEach(async ({}, testInfo) => {
-  expect(testInfo.errors_seen.filter(e => !e.includes('404')), 'errors in the browser console').toEqual([]);
+  expect(testInfo.errors_seen.filter(e => !e.includes('404') && !diff_replaced.test(e)), 'errors in the browser console').toEqual([]);
 });
 
 const diff = `/${project}/commit/aaaa?reference=bbbb&selected_views=metrics-diff`;

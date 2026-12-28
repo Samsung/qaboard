@@ -1,6 +1,6 @@
 // Plotly figures in the run cards zoom and pan together: the new run's with the reference's, and the same file's in
 // the other cards. The zoom survives redraws. Against a mocked API and storage.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const file = 'latency.plotly.json';
@@ -97,6 +97,8 @@ const xrange = plot => plot.evaluate(gd => gd._fullLayout.xaxis.autorange ? 'aut
 
 // Drags a zoom box over the middle of the plot, horizontally: x zooms on about 25% to 50% of its range
 const zoom = async (page, plot) => {
+  // it may be out of the screen: browsers scroll to the card below more or less far
+  await plot.locator('.nsewdrag').first().scrollIntoViewIfNeeded();
   const box = await plot.locator('.nsewdrag').first().boundingBox();
   await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.5);
   await page.mouse.down();
@@ -118,8 +120,8 @@ test("zooming a figure zooms its reference's, and the same file's in the other c
   for (const plot of plots) await expect.poll(() => xrange(plot)).toBe('auto');
 
   await zoom(page, plots[0]);
+  await expect.poll(() => xrange(plots[0])).not.toBe('auto');
   const zoomed = await xrange(plots[0]);
-  expect(zoomed).not.toBe('auto');
   for (const plot of plots.slice(1)) await expect.poll(() => xrange(plot)).toEqual(zoomed);
 
   // from the reference's figure of the other card

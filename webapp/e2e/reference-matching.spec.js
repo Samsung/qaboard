@@ -1,6 +1,6 @@
 // How runs find their reference run: pairing inputs by name (a register sweep without metadata ids), picking another
 // reference run for a run, and two reference shots with the same metadata.id.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 import { info, tile } from './fixtures/iiif';
 

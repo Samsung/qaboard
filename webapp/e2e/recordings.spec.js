@@ -2,11 +2,11 @@
 // The recordings are tests/fixtures/recordings/ (make.py): the new run's path drifts from the reference's.
 // The Rerun viewer draws with WebGL 2: headless Chromium has it with SwiftShader.
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
-test.use({ launchOptions: {
-  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
-  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
+test.use({ launchOptions: async ({ launchOptions, browserName }, provide) => {
+  const args = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
+  await provide(browserName === 'chromium' ? { ...launchOptions, args } : launchOptions);
 } });
 // the viewer's WebAssembly is 75 MB: compiling it takes a while on CI's machines
 test.setTimeout(120_000);

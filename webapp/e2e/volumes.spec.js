@@ -1,7 +1,7 @@
 // The volume viewer on the commit page, against a mocked API: NIfTI volumes made here (the new run's, the
 // reference's, their label maps and a ground truth), and files it can't read.
 import { gzipSync } from 'node:zlib';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const visualization = { name: 'Scan', path: 'volume.nii.gz', path_labels: 'labels.nii.gz', path_groundtruth: 'labels.truth.nii', label_names: { 1: 'Lesion' } };

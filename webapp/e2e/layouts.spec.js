@@ -1,5 +1,5 @@
 // How the runs show in Visualizations: Cards, Sheet, Tiles and Rows (src/layouts/), and how Tiles and Rows open them.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const run = (id, input, metrics, rest) => ({

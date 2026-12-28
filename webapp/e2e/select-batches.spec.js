@@ -1,6 +1,6 @@
 // The batch selector keeps its scroll position while the store updates (mocked API, like smoke.spec.js).
 // npm run build && npm run e2e
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const labels = ['default', ...Array.from({length: 40}, (_, i) => `batch-${String(i).padStart(2, '0')}`)];
