@@ -1,12 +1,13 @@
 // A <video> for the tests: seeks complete when we say so (or right away with `autoSeek`),
-// and it presents frames of a video at `fps` when asked.
+// and it presents frames of a video at `fps` when asked. `echo`: like Firefox, after a seek it says the time asked for.
 export class FakeVideo extends EventTarget {
-  constructor({ duration = 10, fps = 25, readyState = 4, autoSeek = false, rvfc = true } = {}) {
+  constructor({ duration = 10, fps = 25, readyState = 4, autoSeek = false, rvfc = true, echo = false } = {}) {
     super();
     this.duration = duration;
     this.fps = fps;
     this.readyState = readyState;
     this.autoSeek = autoSeek;
+    this.echo = echo;
     this._time = 0;
     this.paused = true;
     this.seeking = false;
@@ -85,7 +86,7 @@ export class FakeVideo extends EventTarget {
     this.presentedFrames += 1;
     const callbacks = [...this.callbacks.values()];
     this.callbacks.clear();
-    callbacks.forEach(callback => callback(0, { mediaTime: this.frameTime(), presentedFrames: this.presentedFrames }));
+    callbacks.forEach(callback => callback(0, { mediaTime: this.echo && this.paused ? this._time : this.frameTime(), presentedFrames: this.presentedFrames }));
   }
 
   requestVideoFrameCallback(callback) {

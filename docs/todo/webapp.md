@@ -10,6 +10,8 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
+- **The home of a project that doesn't exist, or that people can't see, stays blank** (`/dev/nope`): its requests answer 403, and nothing says so.
+  Its other pages do ("You don't have access to dev/nope", `NoProjectAccess`): `src/runs/ProjectHome.jsx` should too. Seen in the three browsers. [S, behaviour]
 - **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit
   page's metrics, Trends and `qa mcp` still take the last finite value as the run's result. [M, behaviour]
 - **The commit page's header** (December 2026, reviews by four personas), left to do:
@@ -139,6 +141,15 @@ What each section means: [README.md](README.md).
 - **The colors of fields are each card's**: two runs next to each other don't have the same scale unless people type it, and stepping along
   time changes it, since it comes from the step shown. A page-wide or file-wide scale needs every file, or every step, read. [M, behaviour]
 
+### The end-to-end tests in Firefox and WebKit
+- **When CI runs them in Firefox and WebKit** (`E2E_BROWSERS`, `docs/ci.md`): today never, CI only has Chromium. Measured in December 2026, 206 tests, 2 workers, on 4
+  shared cores: Chromium 6.7 min, Firefox 7 to 8, WebKit 11 to 13. GitHub's runners take 5 to 8.5 min for Chromium (median of 5 runs of master: 5.7), so expect
+  about 7 and 11 min, and 2 min each to install and build: about 22 runner-minutes for both, 13 min of waiting in parallel.
+  Proposal: a job of its own per browser, not needed by `ci-ok`, once a week on master, for releases, and on pull requests with a label (`run-browsers`) or that change
+  what differed between browsers: `earlyLoad.js`, `viewers/videos/`, `viewers/rerun/`, `playwright.config.js`, Playwright's version. Not on every pull request:
+  it's twice the time of today's job, and WebKit, the slowest, timed out in 3 tests out of 206 on a busy machine (they pass alone): it would need CI's retry. `realworld/browsers/run.sh` (10 min) stays by hand,
+  before a release: it has the codecs. Firefox needs a display for WebGL: `xvfb-run`. [S, no change]
+
 ## To check
 
 ### Pages and viewers
@@ -154,10 +165,14 @@ What each section means: [README.md](README.md).
   Not reproduced. The URL is read as local days (`date_range_from_query`), and the picker now reads typed dates in
   the browser's locale (`parse_local_date`, it used `new Date(str)`, US order only). If it's seen again, note the
   browser's locale and time zone.
-- **Check the viewers on staging after the state migration**: images (OpenSeadragon/IIIF, auto-ROIs, crops), ToF point clouds, SLAM, flame graphs, bit-accuracy trees, the tuning forms. They now fetch files with TanStack Query and `fetch` instead of axios, and most were rewritten as function components. Unit tests cover their logic, not their rendering. The ToF viewer also draws on demand since October 2026, checked with synthetic point clouds in Chromium only: try orbiting (it keeps moving a little after a drag), zooming, changing frames, the mesh/points switch and reopening.
-- **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): checked in Chromium only. Check in Firefox and Safari that a tooltip created under the pointer closes when it leaves, and on a real touch screen that tapping a tag shows its tooltip.
-- **List of events** (`src/viewers/events/`): checked in Chromium, with made-up missions and the log of two simulated Nav2 runs. Try it on a real robot's log, with a screen reader, and in Firefox and Safari (its columns use `subgrid`).
-- **Recording viewer** (`src/viewers/rerun/`): its loading, sizes and first view were only tried in Chromium, with CPU rendering (SwiftShader). Try a real GPU, Firefox and Safari: the sizes in `files.js` (when it asks, what's too large) were measured in Chromium on Linux, with point clouds, raw images and JPEG images. In CI, `takeScreenshot` never answers (not reproduced elsewhere, cause unknown): after 5 s `aspectOf` (`sync.js`) estimates the view's shape. See if it happens in people's browsers. **S**
+- **Check the viewers on staging after the state migration**: images (OpenSeadragon/IIIF, auto-ROIs, crops), ToF point clouds, SLAM, flame graphs, bit-accuracy trees, the tuning forms. They now fetch files with TanStack Query and `fetch` instead of axios, and most were rewritten as function components. Unit tests cover their logic, not their rendering. The ToF viewer also draws on demand since October 2026, checked with synthetic point clouds: `e2e/tof.spec.js` changes frames and switches to points in the three engines. Try orbiting (it keeps moving a little after a drag), zooming and reopening.
+- **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): hover and an emulated tap work in Chromium, Firefox and WebKit (`realworld/browsers`). Never tried on a real touch screen: that tapping a tag shows its tooltip.
+- **List of events** (`src/viewers/events/`): checked with made-up missions and the log of two simulated Nav2 runs, its columns (`subgrid`) in the three engines too. Try it on a real robot's log, and with a screen reader.
+- **Recording viewer** (`src/viewers/rerun/`): loads, syncs and follows events in Chromium, Firefox and WebKit, with CPU rendering (`e2e/recordings.spec.js`, `E2E_BROWSERS`). Try a real GPU and Safari itself: the sizes in `files.js` (when it asks, what's too large) were measured in Chromium on Linux, with point clouds, raw images and JPEG images. In CI, `takeScreenshot` never answers (not reproduced elsewhere, cause unknown): after 5 s `aspectOf` (`sync.js`) estimates the view's shape. See if it happens in people's browsers. **S**
+- **Safari itself, on a Mac and an iPhone**: the web app only ran in WebKit on Linux (Playwright's, `realworld/browsers/FACTS.md`). What can differ there: which
+  codecs play and which frame `requestVideoFrameCallback` says (`viewers/videos/syncedPlayback.js`: if Safari's badge says "Frame 42?" for H.264, it adds B-frames'
+  delay like WebKit on Linux), sounds after a tap, WebGL's memory on phones, that commits are asked for once (`earlyLoad.js` skips the hints when `navigator.vendor` is
+  Apple's), copying links and images, the keyboard over text boxes, pinching images. [S, with the devices]
 
 ### Accessibility
 - Re-run: a seeded server (`docs-media/seed.py`, e.g. `--story docs-media/tests/fixture/story.yaml` and `--project software-quality`), then `@axe-core/playwright` over the app's routes (`src/route_paths.js`) and the commit page's views (`?selected_views=`). `e2e/accessibility.spec.js` checks the rules fixed (landmarks, names, lists, links in text, contrast, the sidebar's roles, tabs and their panels) on a few pages of the mocked API, light and dark: add a rule there once it's fixed everywhere. `AXE_ALL=1 npm run e2e -- accessibility` lists all of them on those pages.

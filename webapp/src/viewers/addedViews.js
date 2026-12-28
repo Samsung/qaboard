@@ -11,7 +11,7 @@ import { is_audio, is_benchmarks, is_csv, is_field, is_flame_graph, is_test_repo
 // what the viewers show well, by how much people want them: images first
 // (not .exr: the image viewer doesn't open it by its name, and Cantaloupe, our image server, doesn't read it)
 const KINDS = [
-  { kind: 'image', is: path => /\.(png|jpe?g|bmp|tiff?|pdf|dng)$/i.test(path) },
+  { kind: 'image', is: path => /\.(png|jpe?g|bmp|avif|tiff?|pdf|dng)$/i.test(path) },
   { kind: 'video', is: path => /\.(mp4|m4v|mov|webm|mkv|gif|webp)$/i.test(path) },
   { kind: 'plot', is: path => /plotly\.(json|html)$/i.test(path) || /\.(html?|svg)$/i.test(path) },
   { kind: 'report', is: path => is_test_report(path) || is_benchmarks(path) || is_flame_graph(path) || is_transcript(path) },

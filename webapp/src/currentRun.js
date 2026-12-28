@@ -88,9 +88,11 @@ export const run_after = (shown, run, by) => {
 
 // The element that shows a run, if it's on the page
 export const run_element = run => run === null || run === undefined ? null : document.querySelector(`[data-run="${CSS.escape(String(run))}"]`);
-const focus_run = run => {
+// by_keys: people went there with the arrows, j, k... They see where they are, also when they used the mouse before: Firefox
+// only knows when it's told
+const focus_run = (run, { by_keys } = {}) => {
   const element = run_element(run);
-  (element?.querySelector('[data-open-run]') ?? element)?.focus({ preventScroll: true });
+  (element?.querySelector('[data-open-run]') ?? element)?.focus({ preventScroll: true, ...by_keys && { focusVisible: true } });
 };
 
 // Opening and closing the pane changes the page's width: what's above the run wraps differently. People keep the run
@@ -134,13 +136,13 @@ export const stepRun = by => {
   if (next === null) return;
   const follows = !!document.activeElement?.closest('[data-run]');
   setRun(next);
-  if (follows) requestAnimationFrame(() => focus_run(next));
+  if (follows) requestAnimationFrame(() => focus_run(next, { by_keys: true }));
 };
 // The focus goes to where the keyboard is in the runs, from elsewhere on the page
 export const focusCursor = () => {
   const { cursor } = useCurrentRunStore.getState();
   run_element(cursor)?.scrollIntoView?.({ block: 'nearest' });
-  focus_run(cursor);
+  focus_run(cursor, { by_keys: true });
 };
 // The same without opening a run: the arrows on the rows, before the pane is open
 export const moveCursor = by => {
@@ -148,7 +150,7 @@ export const moveCursor = by => {
   const next = run_after(shown_runs(state), state.cursor, by);
   if (next === null) return;
   update({ cursor: next });
-  requestAnimationFrame(() => focus_run(next));
+  requestAnimationFrame(() => focus_run(next, { by_keys: true }));
 };
 
 

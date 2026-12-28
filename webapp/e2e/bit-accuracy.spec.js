@@ -1,5 +1,5 @@
 // The Output files view (viewers/bit_accuracy/): a run's files compared with the reference's, against a mocked API.
-import { expect } from '@playwright/test';
+import { expect } from './fixtures/test';
 import { test, openCommit, loading } from './fixtures/viewer';
 
 const reference = {

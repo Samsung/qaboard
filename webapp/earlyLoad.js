@@ -10,8 +10,8 @@ const PAGES = { project: 'src/runs/ProjectHome.jsx', commits: 'src/CiCommitList.
 // Runs in index.html, before the app: its source is written there, so it uses nothing from this module.
 // A hint must match the request it stands for, else browsers download twice: the URLs are exactly those the app
 // asks (siteConfigQuery, userQuery, projectQuery, anyBatchQuery and commitQuery in src/api/queries.js), and `crossOrigin` is how Vite and fetch() ask.
-// Checked by src/__tests__/earlyLoad.test.js, and in Chromium by e2e/early-load.spec.js
-export function load_early(files, { pathname, search } = window.location) {
+// Checked by src/__tests__/earlyLoad.test.js, and in browsers by e2e/early-load.spec.js
+export function load_early(files, { pathname, search } = window.location, { vendor } = window.navigator) {
   const hint = attributes => document.head.append(Object.assign(document.createElement('link'), attributes))
   const [, listed, listed_page, id] = /^\/(.+?)\/(commits?)(?:\/(.*))?$/.exec(pathname) ?? []
   // a project's home, /<project>: not the app's pages, people's, nor the projects' other pages (src/route_paths.js). Those
@@ -22,6 +22,8 @@ export function load_early(files, { pathname, search } = window.location) {
   if (!page) return
   for (const href of files[page] ?? [])
     hint(href.endsWith('.css') ? { rel: 'preload', as: 'style', crossOrigin: 'anonymous', href } : { rel: 'modulepreload', href })
+  // WebKit (Safari, and every browser on iPhones) never gives fetch() what was preloaded: it asks for the commits twice
+  if (vendor?.startsWith('Apple')) return
   const project_id = decodeURIComponent(project)
   const project_query = new URLSearchParams({ project: project_id })
   const ask = href => hint({ rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href })

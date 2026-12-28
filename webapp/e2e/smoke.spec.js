@@ -1,5 +1,5 @@
 // Loads the main pages against a mocked API, fails on any runtime error.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const commit = {
@@ -75,9 +75,9 @@ test('crashes are caught, and users get back', async ({ page }, testInfo) => {
   await expect(page).toHaveURL(/\/projects$/);
   await expect(page.getByRole('heading', { name: 'This page crashed' })).toHaveCount(0);
   await expect(page.getByPlaceholder('Filter projects...')).toBeVisible();
-  // React logs the errors that boundaries catch
+  // React logs the errors that boundaries catch (Firefox's message is the error itself: Playwright doesn't say its text)
   // (#520: React rendered again synchronously before the boundary caught it)
-  testInfo.errors_seen = testInfo.errors_seen.filter(message => !/reading 'match'|\.match is not a function|React error #520|able to recover/.test(message));
+  testInfo.errors_seen = testInfo.errors_seen.filter(message => !/reading 'match'|\.match is not a function|React error #520|able to recover|^JSHandle@object$/.test(message));
 });
 
 // Explore: groups, subprojects, quiet ones, and the sparklines, at phone width too
