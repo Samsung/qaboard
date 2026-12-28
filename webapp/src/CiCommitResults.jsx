@@ -634,7 +634,7 @@ const CiCommitResults = () => {
             </ViewSection>}
 
             {views.includes('tuning') && <ViewSection>
-              <ViewTitle title={VIEWS.tuning.label}/>
+              <ViewTitle title={VIEWS.tuning.heading}/>
               {/* an agent of the project runs batches from its own copy of the repository: no artifacts needed */}
               {/* One reason at a time, the most fundamental first: when nothing can run batches (no runner, no agent),
                   artifacts wouldn't help, and an agent doesn't need them. The callout says they're needed for runs

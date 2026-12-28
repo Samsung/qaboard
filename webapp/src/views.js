@@ -5,8 +5,9 @@
 
 // label: the view's name, in sentence case. short: its name where the context says the rest (the Metrics view's switch).
 // reference_bar: false when the view is about the new commit only (the header hides the references' rows).
+// heading: the title above the view, when its name in the sidebar doesn't say enough.
 // destination: people open it in its own tab, so the tab's title says it (pageTitle.js).
-// The sidebar lists them all but `artifacts`, rarely opened: it's in the Code menu, and Run tests / tuning links to it.
+// The sidebar lists them all but `artifacts`, rarely opened: it's in the Code menu.
 // results: a view of the runs' results: hidden while the commit has none, and the View options apply to it.
 export const VIEWS = {
   'summary': {
@@ -49,7 +50,7 @@ export const VIEWS = {
     hint: 'The lists of tests you can run with qa batch: see and edit their definitions.',
   },
   'tuning': {
-    label: 'Run tests / tuning', icon: 'play', reference_bar: false, destination: true,
+    label: 'Run tests / tuning', heading: 'Run tests on this commit', icon: 'play', reference_bar: false, destination: true,
     hint: 'Run this commit on more tests, or with other parameters, from the web app.',
   },
   'tuning-analysis': {
