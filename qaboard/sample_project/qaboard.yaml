@@ -57,9 +57,10 @@ inputs:
 
 
 outputs:
-  # Each metric should have a label, a quality threshold, a scale, unit...
-  # It is all defined in this file
-  metrics: qa/metrics.yaml
+  # Metrics are declared in your code, with their label, unit, target... See `Metric` in qa/main.py
+  # Optional: a file that lists those to show by default, when runs return many
+  # https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default
+  # metrics: qa/metrics.yaml
 
   # To learn more about how to describe how results should be visualized:
   # https://samsung.github.io/qaboard/docs/visualizations
@@ -81,6 +82,8 @@ outputs:
   #   #
   #   ## You can hide by default your debug/heavy outputs
   #   # default_hidden: false
+  #   ## The image that stands for each run when they show as tiles
+  #   # cover: true
   #
   #   ## If you add parameters, they will be passed down to the viewer
   #   ## For instance, you may want to adjust optional displays, styling, etc.
@@ -137,6 +140,8 @@ bit_accuracy: {}
   #   - '*.txt'
   # ignore:
   #  - XXXX
+  # we compare with the commit of the reference branch you started from. To compare with its latest commit instead:
+  # compare_with: latest
   # if the CI for commit you compare against failed, you can decide to compare against its first parent
   # on_reference_failed_ci: compare-first-parent
   # after that many "replacement commits", fail
@@ -156,6 +161,7 @@ bit_accuracy: {}
 #     - {metric: loss, per_test_max_regression: 20%}  # each run vs its reference run
 #     - {metric: loss, max: 0.5}                      # an absolute limit for the median (or min:)
 #   max_failed_runs: 0
+#   max_missed_runs: 0      # runs that worked and miss their targets. Default: not checked
 #   require_bit_accuracy: false
 
 
@@ -180,14 +186,10 @@ runners:
   #   # You can also set: project, resources, priority
 
 
-# Where results are saved, unless --offline
-storage:
-  linux: /mnt/qaboard
-  # windows: '//server/share/qaboard'
-
-
-## Optional policy to delete old results
+# Runs save their files in output/, and send them to the QA-Board server: there is nothing to set.
+# Optional: https://samsung.github.io/qaboard/docs/storage/where-is-the-data
 # storage:
-#   garbage:
-#     after: 1month
-  
+#   # Faster for big outputs: save them straight in a folder of a storage that the server and all the machines
+#   # running `qa` mount, at the same path. Nothing is sent then.
+#   linux: /mnt/qaboard
+#   windows: '//server/share/qaboard'

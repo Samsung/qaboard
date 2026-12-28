@@ -8,7 +8,7 @@ import path from 'node:path';
 
 import { detectFormat, parseBenchmarks, shortName, toNormalized } from '../benchmarks/parse';
 import {
-  changeDomain, classify, compareBenchmarks, contextDifferences, formatPercent, formatTime, formatAmount, groupRows,
+  changeDomain, classify, compareBenchmarks, contextDifferences, formatPercent, formatTime, formatAmount, groupRows, statusesOf,
   rowFilter, sortRows, spreadOf, summarize,
 } from '../benchmarks/model';
 
@@ -16,7 +16,7 @@ const FIXTURES = path.join(import.meta.dirname, '../../../../tests/fixtures/benc
 const read = name => fs.readFileSync(path.join(FIXTURES, name), 'utf-8');
 // the files the web app reads: a Criterion directory is only read by the Python package
 const FILES = fs.readdirSync(FIXTURES).filter(name => !name.includes('.expected.') && fs.statSync(path.join(FIXTURES, name)).isFile());
-const expected = name => JSON.parse(read(`${name.replace(/(\.benchmarks)?\.(json|jsonl|txt)$/, '')}.expected.benchmarks.json`));
+const expected = name => JSON.parse(read(`${name.replace(/(\.benchmarks)?\.(json|jsonl|txt|xml|csv)$/, '')}.expected.benchmarks.json`));
 
 // Where two values differ, with numbers equal within a relative 1e-12, as in the Python tests
 const differences = (actual, wanted, where = '', found = []) => {
@@ -37,7 +37,7 @@ const bench = (name, value, stats = {}, extra = {}) => ({ name, value, unit: 's'
 
 describe('parseBenchmarks', () => {
   it('reads every fixture like the Python package', () => {
-    expect(FILES).toHaveLength(8);
+    expect(FILES).toHaveLength(15);
     for (const name of FILES) {
       const parsed = parseBenchmarks(read(name));
       expect({ name, error: parsed.error }).toEqual({ name, error: null });
@@ -49,17 +49,48 @@ describe('parseBenchmarks', () => {
 
   it('detects the format', () => {
     expect(Object.fromEntries(FILES.map(name => [name, parseBenchmarks(read(name)).source]))).toEqual({
+      'benchmarkdotnet.json': 'benchmarkdotnet',
       'cargo-criterion.jsonl': 'criterion',
+      'catch2.xml': 'catch2',
       'go-bench.txt': 'go',
       'google-benchmark-repetitions.json': 'google-benchmark',
       'google-benchmark.json': 'google-benchmark',
       'hyperfine.json': 'hyperfine',
       'jmh.json': 'jmh',
+      'k6-handle-summary.json': 'k6',
+      'k6-machine-readable.json': 'k6',
+      'k6-summary-export.json': 'k6',
+      'locust_stats.csv': 'locust',
+      'vegeta.json': 'vegeta',
       'kitefin.benchmarks.json': 'kitefin-bench 2.3',
       'pytest-benchmark.json': 'pytest-benchmark',
     });
     expect(detectFormat({ a: 1 })).toBeNull();
     expect(detectFormat(undefined, 'hello')).toBeNull();
+  });
+
+  it("reads Catch2 v2's files, and no spread without analysis", () => {
+    const { benchmarks, error } = parseBenchmarks('<?xml version="1.0"?>\n<Catch name="b"><Group name="b"><TestCase name="T"><BenchmarkResults name="x" samples="10" iterations="2">'
+      + '<mean value="5" ci="0"/><standardDeviation value="0" ci="0"/></BenchmarkResults>'
+      + '<BenchmarkResults name="threw" samples="10" iterations="2"><failed message="no"/></BenchmarkResults></TestCase></Group></Catch>');
+    expect(error).toBeNull();
+    expect(benchmarks.map(b => [b.name, b.stats])).toEqual([['T/x', { mean: 5 * 1e-9, rounds: 10, iterations: 2 }]]);
+    expect(parseBenchmarks('<Catch2TestRun><TestCase>').error).toMatch(/not a catch2 file/);
+  });
+
+  it("reads Locust's request names with commas, and no percentiles for N/A", () => {
+    const header = read('locust_stats.csv').split('\n')[0];
+    const { benchmarks } = parseBenchmarks(`${header}\nGET,"/a?x=1,2",2,1,N/A,5,1,9,0,1.5,0,N/A${',7'.repeat(10)}\nGET,/never,0,0${',N/A'.repeat(18)}`);
+    expect(benchmarks.map(b => b.name)).toEqual(['p90', 'p95', 'p99', 'throughput', 'failed'].map(x => `GET /a?x=1,2/${x}`));
+  });
+
+  it('compares load tests: worse rather than slower, and failures apart from the overall change', () => {
+    const { benchmarks } = parseBenchmarks(read('vegeta.json'));
+    const ref = benchmarks.map(b => b.unit === '%' ? { ...b, value: b.value / 10 } : b);
+    const rows = compareBenchmarks(benchmarks, ref);
+    expect(statusesOf(rows).slower.label).toBe('worse');
+    expect(statusesOf(compareBenchmarks([bench('a', 1)], null)).slower.label).toBe('slower');
+    expect(summarize(rows)).toMatchObject({ counts: { slower: 1, same: 5 }, geomean: 0 });
   });
 
   it('says why a file cannot be read', () => {

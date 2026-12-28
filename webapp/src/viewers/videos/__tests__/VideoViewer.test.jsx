@@ -181,7 +181,8 @@ describe('VideoViewer', () => {
     expect(screen.getByLabelText('How to compute the difference')).toHaveValue('perceptual');
     expect(labels(container)).toEqual(['new@left', 'reference@left', 'difference@left']);
     fireEvent.click(screen.getByRole('radio', { name: 'Difference' }));
-    expect(screen.queryByText('difference')).toBeNull();
+    // alone, it says of what it is: nothing else on it does
+    expect(container.querySelector('.qiv-label-diff')).toHaveTextContent('difference new − reference');
     fireEvent.change(screen.getByLabelText('How to compute the difference'), { target: { value: 'absolute' } });
     expect(screen.getByLabelText('Amplification')).toBeInTheDocument();
   });
@@ -348,7 +349,7 @@ describe('VideoViewer', () => {
     expect(http.post).toHaveBeenCalledWith('/api/v1/output/video/diff', expect.objectContaining({
       path: 'video.mp4', output_dir_url_ref: '/s/data/clips', path_ref: 'aisle drive.mp4',
     }), expect.anything());
-    expect(http.get).toHaveBeenCalledWith('/api/v1/output/video/info', expect.objectContaining({ params: { video_url: '/s/data/clips/aisle drive.mp4' } }));
+    expect(http.get).toHaveBeenCalledWith('/api/v1/output/video/info', expect.objectContaining({ params: { video_url: '/s/data/clips/aisle%20drive.mp4' } }));
     // c goes back to the reference, then to the video picked last
     screen.getByRole('application').focus();
     fireEvent.keyDown(document.activeElement, { key: 'c' });
@@ -369,17 +370,20 @@ describe('VideoViewer', () => {
     expect(screen.queryByLabelText('Reference video')).toBeNull();
   });
 
-  it('says to log in to read and compare the decoded frames', async () => {
+  it('says to sign in, to those who ask, to read and compare the decoded frames', async () => {
     viewer({ output_ref: output('ref') }, { user: { is_logged: false, user_id: null, user_name: null, full_name: null, email: null } });
     // the server only reads the videos for signed-in users: we don't ask
     // (the site's configuration aside: whether the server reads the inputs' folders)
     expect(http.get.mock.calls.filter(([url]) => url !== '/api/v1/config')).toEqual([]);
-    expect(screen.getByText(/Sign in \(in the sidebar\) to read the decoded values/)).toBeInTheDocument();
+    // nothing until they ask, and nothing looks like it failed
+    expect(screen.queryByText(/Sign in/)).toBeNull();
     const differences = screen.getByRole('button', { name: 'Differences' });
     expect(differences).toBeDisabled();
     expect(differences).toHaveAttribute('title', expect.stringMatching(/^Sign in/));
+    expect(document.querySelector('.qiv-warning:not(.qiv-label)')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Pixel values' }));
     expect(screen.getByRole('radio', { name: /Decoded values/ })).toBeDisabled();
+    expect(screen.getByText(/Sign in \(in the sidebar\) to read the decoded values/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: "What's in the files" }));
     expect(screen.getByText(/Sign in \(in the sidebar\) to see what's in the files/)).toBeInTheDocument();
     expect(http.post).not.toHaveBeenCalled();

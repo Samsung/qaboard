@@ -1,5 +1,6 @@
 // The command palette: Ctrl+K (⌘K on macOS), or "/" when not typing, opens it from any page, to go to a project,
 // a branch, commit, collection or input of the current project, one of the user's recent batches, a page of the app, or do an action.
+// The page people are on adds what it can do: pageCommands.js.
 // Mounted once in App.jsx; buttons open it with useCommandPalette().open. Matching and ranking: logic.js.
 import { createContext, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
@@ -30,7 +31,9 @@ import {
   app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_collections, rank_commits,
   rank_inputs, rank_projects,
 } from "./logic";
+import { page_commands } from "./pageCommands";
 import { toRelative } from '../utils/dates';
+import { missed_text, nb_missed } from "../missed";
 
 
 const PaletteContext = createContext({ open: () => {}, isOpen: false });
@@ -192,7 +195,9 @@ const PaletteContent = ({ onClose, typing }) => {
   const signOut = useSignOut();
 
   const [query, setQuery] = useState(typing.take);
+  // the item people picked with the arrows or the mouse. The list also makes one active by itself, when its items change: not a pick
   const [active_key, setActiveKey] = useState(null);
+  const by_people = useRef(false);
   const input = useRef(null);
   // keys typed while the focus was elsewhere
   useEffect(() => {
@@ -226,15 +231,19 @@ const PaletteContent = ({ onClose, typing }) => {
   const project_data = useProjectData(project);
   const has_runs = has_runs_page(project_data);
   const pages = useMemo(() => app_items({ user, docs_root, is_dark, project, has_runs }), [user, docs_root, is_dark, project, has_runs]);
-  const sections = useMemo(() => group_sections([
-    ...rank_commits(project, commits.data, trimmed),
-    ...rank_projects(projects.data, trimmed, { favorites, now }),
-    ...rank_branches(project, branches.data, trimmed),
-    ...rank_collections(project, collections.list, trimmed),
-    ...rank_inputs(project, input_words ? inputs.data : [], trimmed),
-    ...rank_batches(user.is_logged ? batches.data : [], trimmed),
-    ...rank_app_items(pages, trimmed),
-  ], trimmed), [project, commits.data, projects.data, branches.data, collections.list, input_words, inputs.data, batches.data, pages, favorites, now, trimmed, user.is_logged]);
+  // the page's, as it was when the palette opened
+  const [commands] = useState(page_commands);
+  const sections_for = useCallback(text => group_sections([
+    ...rank_app_items(commands, text, { bonus: 5 }),
+    ...rank_commits(project, commits.data, text),
+    ...rank_projects(projects.data, text, { favorites, now }),
+    ...rank_branches(project, branches.data, text),
+    ...rank_collections(project, collections.list, text),
+    ...rank_inputs(project, input_words ? inputs.data : [], text),
+    ...rank_batches(user.is_logged ? batches.data : [], text),
+    ...rank_app_items(pages, text),
+  ], text), [commands, project, commits.data, projects.data, branches.data, collections.list, input_words, inputs.data, batches.data, pages, favorites, now, user.is_logged]);
+  const sections = useMemo(() => sections_for(trimmed), [sections_for, trimmed]);
   const items = useMemo(() => sections.flatMap(section => section.items), [sections]);
 
   // The first item is active until users pick another; it follows the best match while results arrive
@@ -244,6 +253,9 @@ const PaletteContent = ({ onClose, typing }) => {
     || (!!sha && commits.isFetching);
 
   const select = (item, event) => {
+    // Enter, pressed before the list follows what people typed: the best match of the text, not of its first letters.
+    // Unless they picked an item with the arrows
+    if (event?.type === 'keyup' && query !== deferred && active_key === null) item = sections_for(query.trim())[0]?.items[0];
     if (!item) return;
     const new_tab = event?.metaKey || event?.ctrlKey;
     track("command_palette_select", { section: item.section, has_query: !!trimmed });
@@ -253,6 +265,7 @@ const PaletteContent = ({ onClose, typing }) => {
       return void window.open(item.href, '_blank', 'noopener');
     }
     onClose();
+    if (item.run) return item.run();
     if (item.url) return navigate(item.url);
     if (item.action === 'whats-new') openReleaseNotes('command-palette');
     if (item.action === 'theme') setTheme(is_dark ? 'light' : 'dark');
@@ -262,7 +275,7 @@ const PaletteContent = ({ onClose, typing }) => {
     if (item.action === 'sign-in') requestLogin();
   };
 
-  const placeholder = project ? 'Search projects, branches, commits, collections, inputs, pages…' : 'Search projects, batches, pages…';
+  const placeholder = project ? 'Search projects, branches, commits, inputs, pages, actions…' : 'Search projects, batches, pages…';
   return <QueryList
     items={items}
     itemListPredicate={keep_all}
@@ -271,9 +284,9 @@ const PaletteContent = ({ onClose, typing }) => {
     onQueryChange={value => { setQuery(value); setActiveKey(null) }}
     resetOnQuery={false}
     activeItem={active}
-    onActiveItemChange={item => setActiveKey(item?.key ?? null)}
+    onActiveItemChange={item => { if (by_people.current) setActiveKey(item?.key ?? null) }}
     onItemSelect={select}
-    itemRenderer={(item, props) => <Row key={item.key} item={item} {...props}/>}
+    itemRenderer={(item, props) => <Row key={item.key} item={item} {...props} handleFocus={() => setActiveKey(item.key)}/>}
     renderer={({ handleKeyDown, handleKeyUp, handleQueryChange, itemList, listId, activeItemId }) => <div>
       <SearchBox>
         <InputGroup
@@ -283,7 +296,11 @@ const PaletteContent = ({ onClose, typing }) => {
           placeholder={placeholder}
           value={query}
           onChange={handleQueryChange}
-          onKeyDown={handleKeyDown}
+          onKeyDown={event => {
+            by_people.current = true;
+            handleKeyDown(event);
+            by_people.current = false;
+          }}
           onKeyUp={handleKeyUp}
           role="combobox"
           aria-label={placeholder}
@@ -326,7 +343,11 @@ const PaletteContent = ({ onClose, typing }) => {
             {section.title}
             {section.id === 'branches' && <span> in {project}</span>}
           </SectionTitle>
-          {section.items.map(item => renderItem(item, index++))}
+          {section.items.map(item => {
+            const item_index = index;
+            index += 1;
+            return renderItem(item, item_index);
+          })}
         </div>)}
       </List>{status}</>;
     }}
@@ -349,6 +370,8 @@ const BatchState = ({ batch }) => {
     return <span className="qa-palette-state" title={`${batch.running_outputs ?? 0} running`}><Icon icon="refresh" size={12}/>{total - batch.pending_outputs}/{total}</span>;
   if (batch.failed_outputs > 0)
     return <span className="qa-palette-state qa-danger"><Icon icon="error" size={12}/>{batch.failed_outputs} failed</span>;
+  if (nb_missed(batch) > 0)
+    return <span className="qa-palette-state qa-warning" title={missed_text(nb_missed(batch))}><Icon icon="warning-sign" size={12}/>{nb_missed(batch)} missed</span>;
   if (batch.valid_outputs > 0)
     return <span className="qa-palette-state qa-success"><Icon icon="tick-circle" size={12}/>{batch.valid_outputs}</span>;
   return null;
@@ -478,7 +501,7 @@ const Empty = ({ query, project, loading }) => <EmptyState aria-hidden="true">
       <Icon icon="search" size={20}/>
       <strong>No results for “{query}”</strong>
       <span>{project
-        ? 'Search projects by their path, the branches of this project by name, its commits by the start of their hash, and pages like Settings.'
+        ? 'Search projects by their path, the branches of this project by name, its commits by the start of their hash, pages like Settings, and what this page can do.'
         : 'Search projects by their path, your recent batches, and pages like Settings. On a project page, also its branches and commits.'}</span>
     </>}
 </EmptyState>;
@@ -658,6 +681,7 @@ const RowElement = styled.a`
   .qa-palette-state { display: inline-flex; align-items: center; gap: 4px; }
   .qa-success { color: #238551; }
   .qa-danger { color: #cd4246; }
+  .qa-warning { color: var(--qa-text-warning); }
   .${Classes.DARK} & .qa-success { color: #72ca9b; }
   .${Classes.DARK} & .qa-danger { color: #fa999c; }
   .qa-palette-enter {

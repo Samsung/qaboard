@@ -138,8 +138,7 @@ def test_what_people_are_told_when_the_ci_does_not_run_it(team, client, make_cli
   assert start(team['bob'], label='later').status_code == 200
   now = agents.utcnow()
   monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(minutes=20))
-  assert agents.expire_stale() == 1
-  db_session.commit()
+  assert len(agents.expire_stale()) == 1
   expired = BatchRequest.query.filter(BatchRequest.status == 'expired').one()
   assert "qaboard-agent.yml of acme/app" in expired.message and "your CI" in expired.message
 

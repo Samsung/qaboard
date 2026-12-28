@@ -10,8 +10,8 @@ PostgreSQL (the installed binaries, else docker), the Flask backend (reloads on 
 small proxy that does nginx's job, and the web app's Vite server (reloads too). Docker compose isn't needed.
 
 ```bash
-uv run scripts/dev.py up      # idempotent; cold: ~10 s (+1 min for npm install the first time)
-uv run scripts/dev.py seed    # ~20 s, once: prints the seeded pages' URLs
+uv run scripts/dev.py up      # idempotent; cold: ~20 s (+1 min for npm install the first time)
+uv run scripts/dev.py seed    # ~1 min, once: prints the seeded pages' URLs
 uv run scripts/dev.py status  # what runs, URLs, credentials (--json)
 uv run scripts/dev.py down    # stop everything when you're done; `reset` also deletes the data
 ```
@@ -28,15 +28,17 @@ Options: `up --no-web` (API only), `--no-worker`, `--port 5161 --web-port 3010` 
 another checkout's server), `--postgres docker`, `--mcp` (also the remote MCP server, `qa mcp --http`, at
 http://localhost:3000/mcp: its OAuth issuer is the web app's URL; `uv run scripts/dev_mcp_check.py` checks it end to
 end, like Open WebUI connects). The interactive view of `qa mcp` (the app) is served by the web app once it's built:
-`cd webapp && npm run build:mcp-app`; without it, clients get text).
+`cd webapp && npm run build:mcp-app`; without it, clients get text.
 Errors say what's missing and how to install it.
 
 ## The seeded data
-Made by the real `qa batch`, as CI jobs, from two tiny projects in `scripts/dev_seed/` (git repositories in
+Made by the real `qa batch`, as CI jobs, from three tiny projects in `scripts/dev_seed/` (git repositories in
 `.dev/seed/`; their code reads each commit's `build/flags.json`):
 - `dev/image-pipeline`: 3 commits on `main`, 2 on `feat/stronger-denoise`; batch `ci` (4 scenes x 2 configurations:
   PNG images, a Plotly profile, a text report, metrics `psnr`, `noise`, `halo`, `runtime`) and a `tune-strength`
   batch (`strength` x `sharpen`, 3 values each, on 2 scenes: Tuning Analysis, Visualizations "By parameters").
+- `dev/photo-suite`: a batch of 70 photos on `main`, then `feat/guided-denoise` with failures, regressions, improvements,
+  runs without a reference and ~50 unchanged runs: to work on long lists of runs.
 - `dev/test-suite`: 2 commits on `main`, 1 on `perf/table-varint`; JUnit reports (a failing and a flaky test) and
   benchmarks, with their metrics.
 
@@ -45,8 +47,9 @@ Made by the real `qa batch`, as CI jobs, from two tiny projects in `scripts/dev_
 
 ## Your own runs, psql, integration tests
 `eval "$(uv run scripts/dev.py env)"` exports `QABOARD_URL` and `QABOARD_TOKEN` (then `uv run qa batch ...` or
-`qaboard.start_run()` send results here), `PG*` for `psql`, and `BACKEND_TEST_MODE`/`QABOARD_TEST_DATABASE_URL` for
-`cd backend && uv run python -m pytest integration_tests/<file>` (they create their own database next to ours).
+`qaboard.start_run()` send results here), `PG*` for `psql`, and what the backend's integration tests need, for
+`cd backend && uv run python -m pytest integration_tests/<file>`: `BACKEND_TEST_MODE`, `QABOARD_TEST_DATABASE_URL` (they
+create their own database next to ours) and `REDIS_*` (each test waits tens of seconds without a Redis that answers).
 
 ## Screenshots
 ```bash
@@ -83,5 +86,5 @@ characters), give Cantaloupe `QABOARD_IMAGE_SERVER_BACKEND_URL=http://127.0.0.1:
 ## Limits
 - No IIIF image server (`/iiif/` 404s, which only matters for images too large for the browser), no access checks
   on `/s/` files.
-- Without network access to gravatar.com, avatars' requests fail with 500 (harmless; `docs/warts.md`).
+- Without network access to gravatar.com, avatars' requests fail with 500 (harmless).
 - `docker compose -f docker-compose.yml -f development.yml up -d` remains the full stack (nginx, cantaloupe...).

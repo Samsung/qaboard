@@ -26,7 +26,6 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
 """
 import base64
 import datetime
-import ipaddress
 import logging
 import mimetypes
 import os
@@ -38,6 +37,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import quote, unquote, urlsplit
+
+from qaboard.public_hosts import is_public_address
 
 from . import clock, encryption
 
@@ -77,12 +78,42 @@ def human_size(size: int) -> str:
   return f"{size} bytes"
 
 
-def too_large_message(path: str, size: int, limit: int) -> str:
-  """Why a file isn't kept, for whoever ran the run: most files this big are there by mistake"""
-  raise_it = (f" If it belongs with the results, a project owner can raise the limit in Admin → Storage (up to {human_size(MAX_OBJECT_SIZE)})."
-              if limit < MAX_OBJECT_SIZE else "")
-  return (f"{path} is {human_size(size)}: the project's bucket takes files up to {human_size(limit)}, so it wasn't kept. "
-          f"Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.{raise_it}")
+def docs_url() -> str:
+  """The docs on buckets, as this server gives them"""
+  from .quotas import public_url
+  try:
+    from .settings import setting
+    root = (setting('web.docs_root') or '/').rstrip('/')
+  except Exception:
+    root = ''
+  return f"{root if '://' in root else public_url() + root}/docs/storage/buckets"
+
+
+def by_mistake(artifact: bool = False) -> str:
+  """What to do about a file that is too large: most are there by mistake. `artifact`: one of a commit's artifacts"""
+  return ("If it's there by mistake, leave it out of `artifacts` in qaboard.yaml." if artifact else
+          "Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.")
+
+
+def too_large_message(path: str, size: int, limit: int, bucket: 'Bucket', artifact: bool = False) -> str:
+  """Why a file isn't kept in a bucket, for whoever sent it, and who can change that on this server"""
+  from .quotas import is_own_bucket
+  own, owners_connect = is_own_bucket(bucket), policy() == 'owners'
+  whose = "the project's bucket" if own else "the bucket this server gives the project"
+  up_to = f"(up to {human_size(MAX_OBJECT_SIZE)})"
+  if limit >= MAX_OBJECT_SIZE:
+    ways = []
+  elif own and owners_connect:
+    ways = [f"a project owner can raise the limit in Admin → Storage {up_to}"]
+  else:
+    # the buckets of groups and of all projects are the admins', like all of them with QABOARD_PROJECT_BUCKETS=admins
+    ways = [f"QA-Board's administrators can raise the bucket's limit {up_to}"]
+    if owners_connect:
+      ways.append(f"a project owner can connect the project's own bucket ({docs_url()})")
+  keep = f" If it belongs with the results, {', or '.join(ways)}." if ways else ""
+  return f"{path} is {human_size(size)}: {whose} takes files up to {human_size(limit)}, so it wasn't kept. {by_mistake(artifact)}{keep}"
+
+
 # How many files one request plans
 MAX_PLANNED_FILES = 1000
 # Files the server keeps while runs go on, at the root of a run's folder: what it reads to show runs, compare them and
@@ -159,31 +190,10 @@ def normalize_endpoint(endpoint: str) -> str:
 def is_public_host(host: str) -> bool:
   """Whether a host only resolves to public addresses: not the server's own network, its metadata service..."""
   try:
-    addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    addresses = {str(info[4][0]) for info in socket.getaddrinfo(host, None)}
   except (OSError, KeyError):
     return False
   return bool(addresses) and all(is_public_address(a) for a in addresses)
-
-
-# NAT64 prefixes: they reach IPv4 addresses, those of the server's own network too
-NAT64 = (ipaddress.ip_network('64:ff9b::/96'), ipaddress.ip_network('64:ff9b:1::/48'))
-
-
-def is_public_address(address: str) -> bool:
-  """A global address, also when it is IPv6 that carries an IPv4 one (mapped, 6to4, Teredo): then that one must be too"""
-  try:
-    ip = ipaddress.ip_address(address.split('%')[0])
-  except ValueError:
-    return False
-  if not ip.is_global:
-    return False
-  if isinstance(ip, ipaddress.IPv6Address):
-    if any(ip in network for network in NAT64):
-      return False
-    embedded = [ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())]
-    if any(v4 is not None and not v4.is_global for v4 in embedded):
-      return False
-  return True
 
 
 def check_endpoint(endpoint: str) -> str:
@@ -362,7 +372,7 @@ def max_file_size_of(options: dict) -> int:
   return min(MAX_OBJECT_SIZE, int(own)) if isinstance(own, int) and not isinstance(own, bool) and own > 0 else DEFAULT_MAX_FILE_SIZE
 
 
-_cache = {"expires": 0.0, "buckets": ()}
+_cache: dict = {"expires": 0.0, "buckets": ()}
 _clients: Dict[tuple, tuple] = {}
 _clients_lock = threading.Lock()
 
@@ -434,12 +444,12 @@ def for_project(project_id: str, purpose: str = 'runs') -> Optional[Bucket]:
   return max(scored, key=lambda s: s[:2])[2] if scored else None
 
 
-def of_url(storage_url: Optional[str], project_id: str) -> Optional[Bucket]:
+def of_url(storage_url: Optional[str], project_id: Optional[str]) -> Optional[Bucket]:
   """
   The bucket that reaches a run's storage_url. Only among those for the run's project: a bucket someone connects for
   another project never serves this one's files, whatever URL it claims.
   """
-  if not storage_url:
+  if not storage_url or project_id is None:
     return None
   found = [b for b in buckets() if storage_url.startswith(b.url) and covers(b.scope, project_id)]
   return max(found, key=lambda b: (len(b.url), b.enabled, covers(b.scope, project_id), b.id or 0), default=None)
@@ -1063,7 +1073,7 @@ def trust_policy(options: dict, principal: Optional[str]) -> dict:
   }]}
 
 
-_identity = {"expires": 0.0, "arn": None}
+_identity: dict = {"expires": 0.0, "arn": None}
 
 
 def server_identity() -> Optional[str]:
@@ -1314,7 +1324,7 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
     db_session.flush()
     action, changes = 'bucket.create', None
   else:
-    changes = {key: {"from": existing.get(key), "to": options.get(key)} for key in OPTION_KEYS if (existing or {}).get(key) != options.get(key)}
+    changes = {key: {"from": (existing or {}).get(key), "to": options.get(key)} for key in OPTION_KEYS if (existing or {}).get(key) != options.get(key)}
     if encrypted and secret != (encryption.decrypt(row.secret_encrypted) if row.secret_encrypted else None):
       changes["secret_access_key"] = {"from": "(hidden)", "to": "(changed)"}
     if not row.enabled:

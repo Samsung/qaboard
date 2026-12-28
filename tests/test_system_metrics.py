@@ -43,6 +43,21 @@ class TestSettings(unittest.TestCase):
     self.assertTrue(system_metrics.enabled({'outputs': {'system_metrics': False}}, environ={'QA_SYSTEM_METRICS': '1'}))
     self.assertFalse(system_metrics.enabled({}, environ={'QA_SYSTEM_METRICS': 'off'}))
 
+  def test_metrics_of_the_run(self):
+    asked = lambda value: system_metrics.metrics_asked({'outputs': {'system_metrics': value}})
+    self.assertEqual([asked(value) for value in (True, False, None, [])], [([], [])] * 4)
+    self.assertEqual(system_metrics.metrics_asked(None), ([], []))
+    self.assertEqual(asked(['peak_memory', 'cpu']), (['peak_memory'], ['cpu']))
+    # a list still measures everything
+    self.assertTrue(system_metrics.enabled({'outputs': {'system_metrics': ['peak_memory']}}, environ={}))
+    both = list(system_metrics.METRICS)
+    summary = {'memory': {'peak_mb': 100.0, 'max_process_mb': 120.5, 'cgroup_peak_mb': 900.0},
+               'gpus': [{'run_memory_peak_mb': 10.0, 'memory_peak_mb': 500.0}, {'memory_peak_mb': 300.0}, {}]}
+    self.assertEqual(system_metrics.run_metrics(summary, both), {'peak_memory': 120.5, 'peak_gpu_memory': 300.0})
+    self.assertEqual(system_metrics.run_metrics(summary, ['peak_memory']), {'peak_memory': 120.5})
+    self.assertEqual(system_metrics.run_metrics({'memory': {'cgroup_peak_mb': 900.0}}, both), {'peak_memory': 900.0})
+    self.assertEqual(system_metrics.run_metrics({}, both), {})
+
   def test_interval(self):
     self.assertEqual(system_metrics.interval({}), system_metrics.INTERVAL)
     self.assertEqual(system_metrics.interval({'QA_SYSTEM_METRICS_INTERVAL': '0.5'}), 0.5)
@@ -56,6 +71,38 @@ class TestSettings(unittest.TestCase):
     for value in (1, None, 3, 2):
       stat.add(value)
     self.assertEqual((stat.peak, stat.mean, stat.last, stat.count), (3, 2, 2, 3))
+
+
+class TestMetricsOfTheRun(unittest.TestCase):
+  """`outputs: {system_metrics: [peak_memory]}`, for `qa run` and start_run()"""
+  def results(self, command, system_metrics='[peak_memory, nope]', returned='{"loss": 1}', metrics_file=''):
+    with tempfile.TemporaryDirectory() as tmp:
+      project = Path(tmp)
+      (project / 'qaboard.yaml').write_text(f"project: {{name: kitefin/detector, entrypoint: main.py}}\nstorage: upload\ninputs: {{database: '{tmp}'}}\noutputs: {{metrics: metrics.yaml, system_metrics: {system_metrics}}}\n")
+      (project / 'metrics.yaml').write_text(f"available_metrics: {{{metrics_file}}}\n")
+      (project / 'main.py').write_text(f"def run(context):\n  return {returned}\n")
+      (project / 'train.py').write_text(f"import qaboard\nwith qaboard.start_run(input='a.txt', output_dir='out') as run:\n  run.log_metrics({returned})\n")
+      (project / 'a.txt').write_text('a')
+      env = {**{k: v for k, v in os.environ.items() if not k.startswith('QA')}, 'PYTHONPATH': str(Path(__file__).resolve().parent.parent), 'QA_OFFLINE': '1'}
+      done = subprocess.run([sys.executable, *command], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+      self.assertEqual(done.returncode, 0, done.stderr)
+      read = lambda name: json.loads((project / 'out' / name).read_text()) if (project / 'out' / name).exists() else {}
+      return read('metrics.json'), read('metrics_definitions.json'), done.stderr
+
+  def test_peak_memory(self):
+    for command in (['-m', 'qaboard', '--offline', 'run', '-i', 'a.txt', '-o', 'out'], ['train.py']):
+      with self.subTest(command=command):
+        metrics, definitions, stderr = self.results(command)
+        # a Python process: more than 5 MiB, less than 5 GiB
+        self.assertTrue(5 < metrics['peak_memory'] < 5000, metrics)
+        self.assertEqual(definitions['peak_memory'], {'label': 'Peak memory', 'suffix': ' MiB', 'smaller_is_better': True})
+        self.assertIn("nope can't be a metric. Use: peak_memory, peak_gpu_memory", stderr)
+        # off by default
+        metrics, definitions, _ = self.results(command, system_metrics='true')
+        self.assertNotIn('peak_memory', metrics)
+        # the project's own metric, and definition
+        metrics, definitions, _ = self.results(command, returned='{"peak_memory": 1}', metrics_file='peak_memory: {label: Memory}')
+        self.assertEqual((metrics['peak_memory'], definitions.get('peak_memory')), (1, None))
 
 
 class TestSampling(unittest.TestCase):
@@ -413,7 +460,7 @@ class TestQaRun(unittest.TestCase):
   def test_the_end_of_the_run_says_what_it_used(self):
     qa = self.qa
     sent = []
-    with mock.patch.object(qa, 'config', {}), \
+    with mock.patch('qaboard.config.config', {}), \
          mock.patch.object(system_metrics, 'gpu_reader', return_value=None), mock.patch.object(system_metrics, 'job_cgroup', return_value=None), \
          mock.patch.dict(os.environ, {'QA_SYSTEM_METRICS_INTERVAL': '0.05'}), \
          mock.patch.object(qa, 'notify_qa_database', lambda **kwargs: sent.append(kwargs) or {'id': 42}):
@@ -431,7 +478,7 @@ class TestQaRun(unittest.TestCase):
   def test_turned_off(self):
     qa = self.qa
     sent = []
-    with mock.patch.object(qa, 'config', {'outputs': {'system_metrics': False}}), mock.patch.dict(os.environ, {}), \
+    with mock.patch('qaboard.config.config', {'outputs': {'system_metrics': False}}), mock.patch.dict(os.environ, {}), \
          mock.patch.object(qa, 'notify_qa_database', lambda **kwargs: sent.append(kwargs) or {'id': 42}):
       os.environ.pop('QA_SYSTEM_METRICS', None)
       self.assertIsNone(qa.start_system_metrics(self.run_context()))

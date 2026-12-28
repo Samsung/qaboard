@@ -152,8 +152,8 @@ describe("a finished run's manifest", () => {
     return [manifest, fetch.mock.calls.map(([url, { method }]) => `${method} ${url}`)];
   };
 
-  test('is read from its folder', async () => {
-    expect(await fetchManifest(new Response(files))).toEqual([{ 'out.png': { st_size: 3 } }, ['GET /s/run/manifest.outputs.json']]);
+  test('is read from its folder, and listed too: it is written after the files are listed', async () => {
+    expect(await fetchManifest(new Response(files))).toEqual([{ 'out.png': { st_size: 3 }, 'manifest.outputs.json': {} }, ['GET /s/run/manifest.outputs.json']]);
   });
 
   test('when corrupt, or missing (runs that crashed), is listed by the server, which saves nothing', async () => {

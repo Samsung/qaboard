@@ -15,10 +15,14 @@ Per destination (`destination`: backend/export_destinations/, one module each), 
 - agent: "agent:<agent>:<root>/<user>/<project>/<date>-<name>-<id>", the folder an agent writes on its machine.
 Made later (archive, bucket, agent), their path is chosen when the row is created: unique. Failed, they expire too.
 """
+import datetime
+from typing import Any
+
 from backend import clock
 
-from sqlalchemy import Column, Integer, BigInteger, String, Text, DateTime, Index, text
+from sqlalchemy import Integer, BigInteger, String, Text, DateTime, Index, text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.models import Base
 from backend.public_ids import public_id_column
@@ -27,47 +31,47 @@ from backend.public_ids import public_id_column
 class Export(Base):
   __tablename__ = 'exports'
 
-  id = Column(Integer, primary_key=True)
+  id: Mapped[int] = mapped_column(Integer, primary_key=True)
   # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
-  public_id = public_id_column()
+  public_id: Mapped[str | None] = public_id_column()
   # where it is, per destination (see above). Folders: several exports can go to the same folder, one row per folder
-  path = Column(Text(), nullable=False, unique=True)
+  path: Mapped[str] = mapped_column(Text(), nullable=False, unique=True)
   # folder (today's rows, and scans'), archive, bucket, agent: see above, and export_destinations.DESTINATIONS
-  destination = Column(String(), nullable=False, default='folder', server_default='folder')
+  destination: Mapped[str] = mapped_column(String(), nullable=False, default='folder', server_default='folder')
   # exports made later: queued, running, done, failed. Null: done when the request answered (folders)
-  state = Column(String(), nullable=True)
+  state: Mapped[str | None] = mapped_column(String(), nullable=True)
   # what the export's request asked (the JSON api/export_files.py read_request reads): the job plans it again, as
   # who asked, when it runs. Null for folders
-  request = Column(JSONB(), nullable=True)
+  request: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), nullable=True)
   # why it failed, or what went wrong with some files, for people
-  message = Column(Text(), nullable=True)
+  message: Mapped[str | None] = mapped_column(Text(), nullable=True)
   # when its files are deleted (archives once ready, and failed exports: storage.export_link_days later). Null: kept until deleted
-  expires_at = Column(DateTime, nullable=True)
+  expires_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
   # the job that makes it (jobs.id), if the server makes it
-  job_id = Column(BigInteger, nullable=True)
-  project_id = Column(String(), nullable=True)
-  hexsha = Column(String(), nullable=True)
-  batch_label = Column(String(), nullable=True)
+  job_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+  project_id: Mapped[str | None] = mapped_column(String(), nullable=True)
+  hexsha: Mapped[str | None] = mapped_column(String(), nullable=True)
+  batch_label: Mapped[str | None] = mapped_column(String(), nullable=True)
   # who exported (QA-Board user), and who owns the files (quotas count owners). Found by scans: no creator.
-  created_by = Column(String(), nullable=True)
-  owner = Column(String(), nullable=True)
+  created_by: Mapped[str | None] = mapped_column(String(), nullable=True)
+  owner: Mapped[str | None] = mapped_column(String(), nullable=True)
   # web, scan
-  source = Column(String(), nullable=False, default='web', server_default='web')
-  created_at = Column(DateTime, nullable=False, default=clock.utcnow)
+  source: Mapped[str] = mapped_column(String(), nullable=False, default='web', server_default='web')
+  created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
   # the latest export into the folder
-  updated_at = Column(DateTime, nullable=False, default=clock.utcnow)
+  updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
   # measured on disk. Hard links share their space with the runs' files: deleting the export doesn't free them.
-  bytes = Column(BigInteger, nullable=True)
-  linked_bytes = Column(BigInteger, nullable=True)
-  files = Column(Integer, nullable=True)
-  measured_at = Column(DateTime, nullable=True)
-  deleted_at = Column(DateTime, nullable=True)
-  deleted_by = Column(String(), nullable=True)
+  bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+  linked_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+  files: Mapped[int | None] = mapped_column(Integer, nullable=True)
+  measured_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+  deleted_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+  deleted_by: Mapped[str | None] = mapped_column(String(), nullable=True)
   # e.g. {"exports": [{"at", "by", "filter", "type"}]}, the latest ones. Exports made later: {"name", "user_id", "key",
   # "exports": [{"at", "by", "filter", "destination"}], "nb_files", "nb_done", "nb_failed", "planned_bytes", "emailed"},
   # and their destination's (row_data, and what it saved when done): archive {"filename"}; bucket {"bucket"};
   # agent {"agent", "root", "folder", "claim": {id, token_id, agent, at, reported_at}, "agent_path", "agent_bytes"}
-  data = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+  data: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default='{}')
 
   __table_args__ = (
     Index('ix_exports_owner', 'owner'),

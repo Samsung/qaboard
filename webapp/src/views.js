@@ -6,6 +6,7 @@
 // label: the view's name, in sentence case. short: its name where the context says the rest (the Metrics view's switch).
 // reference_bar: false when the view is about the new commit only (the header hides the references' rows).
 // destination: people open it in its own tab, so the tab's title says it (pageTitle.js).
+// The sidebar lists them all but `artifacts`, rarely opened: it's in the Code menu, and Run tests / tuning links to it.
 // results: a view of the runs' results: hidden while the commit has none, and the View options apply to it.
 export const VIEWS = {
   'summary': {
@@ -32,12 +33,12 @@ export const VIEWS = {
     hint: 'All the files each run created, and which differ from the reference (bit-accuracy).',
   },
   'logs': {
-    label: 'Logs', icon: 'console', results: true, reference_bar: false, destination: true,
-    hint: "The logs of each run, and of the batch's submission: why runs failed.",
+    label: 'Logs', icon: 'console', results: true, destination: true,
+    hint: "The logs of each run, next to its reference's, and of the batch's submission: why runs failed.",
   },
   'artifacts': {
-    label: 'Artifacts & configs', icon: 'settings',
-    hint: "The commit's build artifacts and qaboard.yaml configuration, diffed with the reference.",
+    label: 'Artifacts', icon: 'box',
+    hint: "The files QA-Board needs to run this commit again (build, models, scripts), and what changed since the reference.",
   },
   'local-changes': {
     label: 'Local changes', icon: 'git-new-branch', destination: true,

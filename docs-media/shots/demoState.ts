@@ -69,7 +69,7 @@ export async function requestAccess(d: Demo, user: string, project: string, role
   }
 }
 
-/** Sets the project rules of the quality gate (Admin → Quality gate), or removes them with null */
+/** Sets the project rules of the quality gate (Admin → Quality), or removes them with null */
 export async function setProjectGate(manager: APIRequestContext, project: string, gate: Record<string, unknown> | null) {
   await json(await manager.post('/api/v1/project/settings/gate', { data: { project, gate } }), `set the gate rules of ${project}`);
 }

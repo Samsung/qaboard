@@ -98,14 +98,23 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
       - name: Install dependencies
-        # 3.14 also gets the optional dependencies (runners, mlflow, qa mcp), so their tests run; 3.11 checks qa works without them
-        run: uv sync --locked --extra dev ${{ matrix.python == '3.14' && '--extra celery --extra dask --extra kubernetes --extra dask-kubernetes --extra mlflow --extra mcp' || '' }}
+        # 3.14 also gets the optional dependencies (runners, mlflow, qa mcp, recordings), so their tests run; 3.11 checks qa works without them
+        run: uv sync --locked --extra dev ${{ matrix.python == '3.14' && '--extra celery --extra dask --extra kubernetes --extra dask-kubernetes --extra mlflow --extra mcp --extra recordings' || '' }}
       - name: Lint with ruff
         # syntax errors, undefined names, unused imports and variables ([tool.ruff] in pyproject.toml)
         run: uv run --no-sync ruff check backend qaboard --output-format=github
       - name: Type checks with ty
         # the qaboard package ([tool.ty] in pyproject.toml); 3.11 without the optional dependencies, 3.14 with them
         run: uv run --no-sync ty check --output-format=github
+      - name: Type checks of the backend with ty
+        # with the backend's own dependencies ([tool.ty] in backend/pyproject.toml), but those compiled from source, which
+        # need C headers: ty reads them as Any
+        if: matrix.python == '3.14'
+        run: |
+          uv sync --locked --directory backend --no-install-project --no-install-package qaboard --no-install-package uwsgi \
+            --no-install-package lxml --no-install-package xmlsec --no-install-package psycopg2 --no-install-package python-ldap \
+            --no-install-package python3-saml
+          uv run --no-sync ty check --project backend --output-format=github
       - name: Release notes
         # valid frontmatter and docs links, and notes being written short enough to read (see CLAUDE.md)
         if: matrix.python == '3.11'
@@ -114,7 +123,7 @@ jobs:
         # uv sync --locked above only checks uv.lock; a version bump can leave backend/uv.lock behind
         if: matrix.python == '3.11'
         run: uv lock --check --directory backend
-      - name: Merged migrations are never changed
+      - name: Merged migrations are never changed, new ones don't block a server in use
         # databases record the migrations they ran by id: a changed one doesn't run again where it already ran
         if: matrix.python == '3.11' && github.event_name != 'release'
         env:
@@ -299,7 +308,7 @@ jobs:
           backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
       - name: Backend tests on PostgreSQL 12
         # The server above runs docker-compose.yml's default PostgreSQL; SIRC and DSK still run 12, pinned by
-        # QABOARD_POSTGRES_VERSION until they upgrade (docs/known-issues.md): the queries and migrations must work there too.
+        # QABOARD_POSTGRES_VERSION until they upgrade (docs/todo/deployments.md): the queries and migrations must work there too.
         # Remove this step once they upgraded.
         run: |
           docker run -d --name pg12 --network qaboard_default -e POSTGRES_USER=qaboard -e POSTGRES_PASSWORD=password \
@@ -438,17 +447,29 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
-      - name: Lint and validate the chart
+      - name: Get kubeconform
+        id: kubeconform
         run: |
-          curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/kubeconform.tar.gz" \
+            https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz
+          echo "c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3  $RUNNER_TEMP/kubeconform.tar.gz" | sha256sum --check
+          tar xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C "$RUNNER_TEMP" kubeconform
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      # The schemas follow Kubernetes' master branch: downloaded again each week, and those a change of the chart adds
+      - name: Cache the schemas of the Kubernetes resources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kubeconform
+          key: kubeconform-${{ steps.kubeconform.outputs.week }}-${{ hashFiles('charts/qaboard/**', 'deployments/example/values.yaml') }}
+          restore-keys: kubeconform-${{ steps.kubeconform.outputs.week }}-
+      - name: Lint and validate the chart
+        # The last values: a site's, from its site directory (deployments/example/values.yaml)
+        run: |
           helm lint charts/qaboard -f charts/qaboard/ci/minimal.yaml
           helm lint charts/qaboard -f charts/qaboard/quickstart.yaml
-          # A site's values, from its site directory (deployments/example/values.yaml)
           helm lint charts/qaboard -f deployments/example/values.yaml
-          for values in charts/qaboard/ci/*.yaml charts/qaboard/quickstart.yaml deployments/example/values.yaml; do
-            echo "--- $values"
-            helm template qaboard charts/qaboard -f "$values" | ./kubeconform -strict -summary -ignore-missing-schemas
-          done
+          python3 .github/scripts/validate_chart.py --kubeconform "$RUNNER_TEMP/kubeconform" --cache ~/.cache/kubeconform \
+            charts/qaboard charts/qaboard/ci/*.yaml charts/qaboard/quickstart.yaml deployments/example/values.yaml
       - name: Validate the Prometheus alerts
         # the chart's PrometheusRule, also loaded as is by Prometheus on Compose (deployments/prometheus.example.yml)
         run: |

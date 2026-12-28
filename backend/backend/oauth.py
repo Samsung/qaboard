@@ -30,10 +30,13 @@ import hashlib
 import secrets
 import datetime
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 from urllib.parse import urlsplit, urlencode, unquote_plus
 
 from . import tokens as tokens_lib
+
+if TYPE_CHECKING:
+  from .models import OAuthClient
 
 
 CLIENT_ID_PREFIX = 'qab_app_'
@@ -241,7 +244,7 @@ def client_credentials(authorization: Optional[str], form) -> tuple:
   (client_id, secret, whether with HTTP Basic) from client_secret_basic or client_secret_post (RFC 6749 §2.3.1), or
   the client_id alone of a public client ("none")
   """
-  if not (authorization or '').lower().startswith('basic '):
+  if not authorization or not authorization.lower().startswith('basic '):
     return form.get('client_id'), form.get('client_secret'), False
   try:
     client_id, separator, secret = base64.b64decode(authorization[6:].strip(), validate=True).decode().partition(':')
@@ -283,7 +286,7 @@ def authenticate_client(authorization: Optional[str], form):
 
 @dataclass
 class AuthorizationRequest:
-  client: object
+  client: "OAuthClient"
   redirect_uri: str
   scopes: List[str]
   code_challenge: str

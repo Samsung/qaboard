@@ -578,7 +578,7 @@ def test_settings_list(admin):
     'auth.access_policy', 'auth.allowed_email_domains', 'auth.provider_order', 'auth.sso_auto_redirect',
     'auth.signup_verify_email', 'auth.password_reset', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
     'auth.signups_per_day', 'auth.signups_per_address_per_day', 'auth.blocked_email_domains',
-    'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role', 'projects.hide_from_outsiders', 'api.hide_integer_ids', 'users.directory',
+    'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role', 'projects.configuration_from', 'projects.hide_from_outsiders', 'api.hide_integer_ids', 'users.directory',
     'storage.exports_root', 'storage.export_destinations', 'storage.export_link_from_mb', 'storage.export_link_days', 'storage.others_visible_to', 'jobs.failure_emails', 'jobs.failure_email_to',
     'jenkins.anonymous_jobs', 'analytics.enabled', 'notifications.rules',
     'auth.login_hint', 'git.hosts', 'git.webhook_secret', 'git.clones', 'git.gitlab_web_logins', 'jenkins.servers', 'jenkins.build_token',
@@ -586,8 +586,8 @@ def test_settings_list(admin):
     'email.from', 'email.reply_to', 'email.domain', 'email.timezone', 'web.app_name', 'web.logo_url', 'web.footer', 'web.welcome_title', 'web.welcome_text', 'web.featured_projects', 'web.showcases', 'web.support_url', 'web.docs_root', 'web.avatar_url',
     'web.cli_requirements', 'web.webcde_installer', 'web.proxy_hosts', 'web.proxy_verify_tls', 'web.maintainers_contact', 'analytics.posthog_api_key', 'analytics.posthog_host',
     'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create', 'namespaces.reserved',
-    'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
-    'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'smart_search.enabled', 'smart_search.projects', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.webhooks_private_networks', 'actions.ssh_sessions',
+    'retention.default', 'retention.max', 'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
+    'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'smart_search.enabled', 'smart_search.projects', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.webhooks_private_networks', 'actions.ssh_sessions', 'agents.wait_minutes',
     'banner.text', 'banner.level', 'banner.starts_at', 'banner.ends_at', 'maintenance.read_only', 'maintenance.read_only_message',
   }
   groups = {g["id"] for g in admin.get('/api/v1/admin/settings').get_json()["groups"]}

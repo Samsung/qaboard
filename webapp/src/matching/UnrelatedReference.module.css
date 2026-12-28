@@ -1,0 +1,32 @@
+.box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--qa-surface);
+  border: 1px solid var(--qa-border);
+  border-radius: 4px;
+}
+
+.text {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.icon {
+  margin-right: 8px;
+  color: var(--qa-text-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.pair {
+  flex: 1 1 100%;
+}

@@ -1,4 +1,5 @@
 // A page with the image viewer alone, with generated images: npm start, then open /image-viewer.html
+// ?images=5 for more images than two: the tiles compared with an anchor
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 

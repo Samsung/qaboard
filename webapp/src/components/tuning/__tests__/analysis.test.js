@@ -2,7 +2,7 @@
  * What the web app understands of a batch whose runs differ by their parameters.
  * Run with: cd webapp && npm test -- analysis
  */
-import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
+import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, place_names, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
 import { filter_batch } from '../../../utils';
 
 let next_id = 1;
@@ -186,6 +186,34 @@ describe('insights', () => {
   });
 });
 
+describe('what to try next', () => {
+  const found = outputs => {
+    const analysis = analyze(outputs);
+    return insights(analysis, compare(analysis, 'loss', 'min')).find(i => i.kind === 'automate');
+  };
+
+  it('has values in between for numbers, only the combinations left for choices', () => {
+    expect(found(grid())).toMatchObject({ between: true });
+    // three prompts, all tried: nothing is left to search
+    const prompts = ['v2', 'v3', 'v4'].flatMap((prompt, i) => ['a', 'b'].map(input => run(input, { prompt }, { loss: 1 + i })));
+    expect(found(prompts)).toBeUndefined();
+    const choices = (prompt, model, loss) => ['a', 'b'].map(input => run(input, { prompt, model }, { loss }));
+    const all = [choices('v2', 's', 1), choices('v2', 'm', 2), choices('v3', 's', 3), choices('v3', 'm', 4)];
+    expect(found(all.flat())).toBeUndefined();
+    expect(found(all.slice(0, 3).flat())).toMatchObject({ between: false });
+  });
+
+  it("doesn't say that a parameter barely matters when the trade-offs' metric moves with it", () => {
+    // the batch size drives the CPU, the delay only the latency
+    const outputs = [1, 2, 3, 4].flatMap(batch => [0, 1, 2].flatMap(delay => ['a', 'b'].map(input => run(input, { batch, delay }, { loss: 10 / batch, latency: 3 + 4 * delay, other: 10 / batch }))));
+    const analysis = analyze(outputs);
+    const unimportant = second => insights(analysis, compare(analysis, 'loss', 'min'), second && compare(analysis, second, null)).find(i => i.kind === 'unimportant');
+    expect(unimportant()).toMatchObject({ names: ['delay'], metrics: ['loss'] });
+    expect(unimportant('latency')).toBeUndefined();
+    expect(unimportant('other')).toMatchObject({ names: ['delay'], metrics: ['loss', 'other'] });
+  });
+});
+
 describe('helpers', () => {
   it('lists the metrics that change between sets, the preferred first', () => {
     const outputs = [...grid()].map(o => ({ ...o, metrics: { ...o.metrics, constant: 1 } }));
@@ -223,5 +251,52 @@ describe('helpers', () => {
     const filter = set_filter(analysis.sets[0]);
     const batch = { outputs: Object.fromEntries(outputs.map(o => [o.id, { ...o, configurations_str: '["base"]' }])) };
     expect(filter_batch(batch, filter).outputs).toEqual([String(outputs[0].id)]);
+  });
+
+  it('finds the best set within a limit on another metric', () => {
+    const sets = [[1, 9000], [2, 4000], [2, 3000], [3, 100]].map(([error, nodes], i) => ({ id: i + 1, metrics: { error, nodes } }));
+    const best = (goal, limit) => best_within(sets, 'error', { metric: 'nodes', goal, limit })?.id;
+    expect(best('min', 10000)).toBe(1);
+    // as good on the error: the smaller one
+    expect(best('min', 5000)).toBe(3);
+    // the limit itself is within it
+    expect(best('min', 100)).toBe(4);
+    expect(best('min', 50)).toBeUndefined();
+    // at least, when higher is better
+    expect(best('max', 9000)).toBe(1);
+  });
+
+  it('looks at the Pareto front first, test by test', () => {
+    const ranked = Array.from({ length: 12 }, (_, i) => ({ id: i + 1 }));
+    const ids = (front, count) => to_look_at(ranked, new Set(front), count).map(s => s.id);
+    expect(ids([1, 5, 11])).toEqual([1, 5, 11, 2, 3, 4, 6, 7]);
+    // no other metric: the best
+    expect(ids([])).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    // a long front is shown whole
+    expect(ids([1, 3, 5, 7], 2)).toEqual([1, 3, 5, 7]);
+  });
+
+  it('reads values over orders of magnitude on a log scale', () => {
+    expect(log_by_default([153, 21940])).toBe(true);
+    expect(log_by_default([1, 50])).toBe(false);
+    // a log scale can't show them
+    expect(can_log([0, 21940])).toBe(false);
+    expect(log_by_default([-1, 0.001, 100])).toBe(false);
+    expect(log_by_default([])).toBe(false);
+  });
+});
+
+describe('the names of the dots', () => {
+  it('go where they cover neither each other nor another dot', () => {
+    // far apart, then three in a row, a few pixels from each other
+    expect(place_names([{ x: 0, y: 0, name: '#1' }, { x: 1, y: 1, name: '#2' }])).toEqual(['top center', 'top center']);
+    const row = [0.5, 0.52, 0.54].map((x, i) => ({ x, y: 0.5, name: `#${i + 3}` }));
+    const places = place_names([{ x: 0, y: 0, name: '#1' }, { x: 1, y: 1, name: '#2' }, ...row]);
+    expect(places.slice(2)).toEqual(['top center', 'bottom center', 'top center']);
+  });
+
+  it('are left out when there is no room', () => {
+    const same = Array.from({ length: 6 }, (_, i) => ({ x: 1, y: 1, name: `#${i}` }));
+    expect(place_names([...same, { x: 0, y: 0, name: 'far' }]).filter(Boolean)).toHaveLength(5);
   });
 });

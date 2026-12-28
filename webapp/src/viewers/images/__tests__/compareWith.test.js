@@ -55,7 +55,7 @@ describe("the run's input", () => {
     const urls = run_image_urls(input.dir_url, input.name);
     expect(urls.iiif).toBe('/iiif/2/mnt%2Fdata%2Fnight%2FIMG%200042.png');
     expect(urls.url).toBe('/s/mnt/data/night/IMG%200042.png');
-    expect(urls.file).toBe('/s/mnt/data/night/IMG 0042.png');
+    expect(urls.file).toBe('/s/mnt/data/night/IMG%200042.png');
   });
 
   it("is offered when it's an image the server can read", () => {

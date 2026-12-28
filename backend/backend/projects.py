@@ -15,9 +15,12 @@ which owners; archiving them.
 """
 import logging
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import TYPE_CHECKING, Optional, TypeGuard
 
 from backend import clock
+
+if TYPE_CHECKING:
+  from .models import User
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +37,7 @@ ARCHIVED = Reason.PROJECT_ARCHIVED
 @dataclass
 class CreateCheck:
   allowed: bool
-  project_id: str
+  project_id: Optional[str]
   # exists, invalid_project, sign_in_required, token_project, project_create_denied
   reason: Optional[str] = None
   error: Optional[str] = None
@@ -72,7 +75,7 @@ def find_namespace(path: str):
   return Namespace.query.filter(Namespace.path == path).one_or_none()
 
 
-def is_human(user) -> bool:
+def is_human(user) -> "TypeGuard[User]":
   return user is not None and getattr(user, 'kind', 'human') == 'human'
 
 
@@ -177,7 +180,7 @@ def _in_own_namespace(user, project_id: str) -> Optional[str]:
   return f"{own}/{rest}"
 
 
-def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCheck:
+def check_create(actor, project_id: Optional[str], root: Optional[str] = None) -> CreateCheck:
   """
   Whether the actor (None: anonymous) may create the project, else why not and what to do.
   `root`: the project.name of its qaboard.yaml, for sub-projects (group/repo for group/repo/sub): what hints suggest to change.
@@ -206,7 +209,7 @@ def hides_projects() -> bool:
   return bool(setting('projects.hide_from_outsiders'))
 
 
-def hidden_from(actor, project_id: str) -> bool:
+def hidden_from(actor, project_id: Optional[str]) -> bool:
   """Whether the project must look like it doesn't exist to the actor (projects.hide_from_outsiders)"""
   from .access import authorize
   return hides_projects() and not authorize(actor, 'project.read', project_id).allowed
@@ -227,7 +230,7 @@ def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, 
   check.namespace = ns_path
   check.new_namespace = namespace is None
   own = personal_namespace(user)
-  is_own = own is not None and ns_path == own and (namespace is None or (namespace.kind == 'user' and namespace.user_id == user.id))
+  is_own = own is not None and user is not None and ns_path == own and (namespace is None or (namespace.kind == 'user' and namespace.user_id == user.id))
   check.namespace_kind = namespace.kind if namespace is not None else ('user' if is_own else 'org')
   suggestion = _in_own_namespace(user, project_id)
   if suggestion == project_id:
@@ -462,7 +465,7 @@ def set_archived(actor, project, archived: bool) -> bool:
   return True
 
 
-def archived_refusal(project_id: str):
+def archived_refusal(project_id: Optional[str]):
   from .actor import error
   return error(403, ARCHIVED, f"{project_id} is archived: it doesn't take new results.",
                hint=f"Ask an owner of {project_id} to unarchive it (its Access page in QA-Board, or `qa project unarchive {project_id}`).",

@@ -344,7 +344,19 @@ def _add_run(user_id: int, now=None) -> int:
     INSERT INTO run_counters (subject, period, count) VALUES (:subject, :period, 1)
     ON CONFLICT (subject, period) DO UPDATE SET count = run_counters.count + 1
     RETURNING count
-  """), {"subject": _subject(user_id), "period": _month(now)}).scalar())
+  """), {"subject": _subject(user_id), "period": _month(now)}).scalar_one())
+
+
+def clean_up(now=None) -> int:
+  """
+  Deletes the counts of the months before the last one (the jobs worker calls it hourly): only the current month's are
+  read. Counters, not what people sent: not audited. Returns how many, the caller commits.
+  """
+  from sqlalchemy import text
+  from .database import db_session, rows_changed
+  now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+  last_month = now.replace(day=1) - datetime.timedelta(days=1)
+  return rows_changed(db_session.execute(text("DELETE FROM run_counters WHERE period < :last_month"), {"last_month": _month(last_month)}))
 
 
 def _support() -> str:

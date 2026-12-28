@@ -43,7 +43,7 @@ NOT_READABLE = "QA-Board only reads the files in its storage and in the data fol
 
 # The projects (and their storage settings) change rarely, we don't want a database query for each file
 PROJECT_DIRS_TTL = 300 # seconds
-_project_dirs = {"expires": 0.0, "dirs": {}}
+_project_dirs: dict = {"expires": 0.0, "dirs": {}}
 
 
 def invalidate_project_dirs():
@@ -118,7 +118,11 @@ def check_read_access(path: str, missing=None):
     return check_bucket_input_access(path, missing)
   # Through symlinks users could reach restricted files from public folders
   real_path = os.path.realpath(path)
-  applicable = [r for r in (file_restriction(path), file_restriction(real_path)) if r]
+  applicable = []
+  for restriction in (file_restriction(path), file_restriction(real_path)):
+    # nearly always the same: nginx asks for each file, and a folder can belong to hundreds of projects
+    if restriction and restriction not in applicable:
+      applicable.append(restriction)
   unix_root = longest_prefix(real_path, {root: root for root in files_unix_permissions_roots})
   if not applicable and not unix_root:
     # Without a storage shared with runs (storage.shared_folders), every file the server stored has its project:
@@ -161,7 +165,7 @@ def check_read_access(path: str, missing=None):
   return None
 
 
-_scope_projects = {"expires": 0.0, "ids": ()}
+_scope_projects: dict = {"expires": 0.0, "ids": ()}
 
 
 def project_ids() -> tuple:
@@ -220,14 +224,15 @@ def check_bucket_input_access(path: str, missing=None):
 def readable_file(url, *parts):
   """
   For the API endpoints that read files the client names, like the image and video viewers': (path, None) if the
-  current user can read the file `url` (/s/some/folder, then the `parts` under it), else (None, an error response).
+  current user can read the file `url` (/s/some/folder, then the `parts` under it: names, not encoded like URLs), else
+  (None, an error response).
   Like the file browser: only files in the storage ($QABOARD_STORAGE_ROOTS, the storage locations) or in the data
   folders admins added (files.is_readable), not the server's own, and with the
   access rules of QABOARD_LOGIN_RESTRICTED_YAML. Paths are normalized first: ".." can't leave the storage.
   """
   if not url or not isinstance(url, str) or not all(isinstance(part, str) and part for part in parts):
     return None, (jsonify({"error": "Which file? Its URL is missing"}), 400)
-  path = path_from_url("/".join([url.rstrip("/"), *parts]))
+  path = path_from_url("/".join([url.rstrip("/"), *map(quote, parts)]))
   if path is None:
     return None, (jsonify({"error": "File URLs start with /s/"}), 400)
   if not is_readable(path):
@@ -260,7 +265,8 @@ def missing_file(path: str):
   return jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
 
 
-# On our refusal, nginx answers like for a file that doesn't exist (@qaboard_files_refused, snippets/qaboard-files-server.conf)
+# On our refusal, nginx answers like for a file that doesn't exist (@qaboard_files_refused, and @qaboard_image_refused for
+# the image server's, in snippets/qaboard-files-server.conf)
 HIDDEN_HEADER = 'X-QABoard-Hidden'
 
 
@@ -271,7 +277,7 @@ def authorize_files():
   nginx asks before serving files (auth_request): for files under /s/, with the path it serves in QABOARD_ORIGINAL_PATH
   (its $uri: decoded, `..` resolved); for the image server, with the URL in QABOARD_ORIGINAL_URI.
   With projects.hide_from_outsiders, the files of projects the user can't see are refused with X-QABoard-Hidden: nginx
-  answers like for files that don't exist.
+  answers like for files that don't exist. Images that don't exist too: the image server isn't asked for them.
   Others can ask with ?path=/algo/some/file. With projects.hide_from_outsiders: 404 for paths that don't exist, the
   answer for those of projects the user can't see.
   """
@@ -287,7 +293,7 @@ def authorize_files():
   if original_path is not None or (original_uri and not is_image_server_url(original_uri)):
     # files under /s/ (snippets/qaboard-files-auth.conf). nginx configurations older than QABOARD_ORIGINAL_PATH send
     # the URL as the client sent it: read like nginx does
-    path = path_from_nginx(original_path) if original_path is not None else path_from_url(original_uri)
+    path = path_from_nginx(original_path) if original_path is not None else path_from_url(original_uri or '')
     if path is None:
       return jsonify({"error": "This URL isn't a file QA-Board serves.", "reason": "forbidden"}), 403
     hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
@@ -302,8 +308,15 @@ def authorize_files():
       return jsonify({"error": "This token only reads the images it was made for.", "reason": "images_token"}), 403
     if not path:
       return '', 204
-    denied = check_read_access(path)
-    return denied if denied else ('', 204)
+    hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
+    denied = check_read_access(path, missing=hidden)
+    if denied:
+      return denied
+    # An image that doesn't exist gets the hidden ones' answer, before the image server: its own aren't all 404s (a
+    # redirect to info.json, 400 for a bad region, 501 for a folder), they'd tell which images are hidden
+    if hides_projects() and (os.path.isdir(path) or not exists(path)):
+      return hidden
+    return '', 204
   path = request.args.get('path')
   if not path:
     return jsonify({"error": "Missing ?path="}), 400
@@ -530,7 +543,7 @@ def image_server_object():
   asked us, and only the image server can sign the request (&expires=&signature=, with its secret).
   """
   path = request.args.get('path')
-  if not image_server.verify(path or '', request.args.get('expires'), request.args.get('signature')):
+  if not path or not image_server.verify(path, request.args.get('expires'), request.args.get('signature')):
     return jsonify({"error": "Only the image server can ask this, signed with $QABOARD_IMAGE_SERVER_SECRET.", "reason": "forbidden"}), 403
   if not path.startswith('/'):
     return jsonify({"error": "Which file? ?path=/its/absolute/path is missing"}), 400
@@ -598,6 +611,7 @@ def describe_run(output) -> dict:
     "public_id": output.public_id,
     "folder": normalize(str(locations.local_path(output.output_dir_override))),
     "is_failed": bool(output.is_failed),
+    "missed": output.missed,
     "is_pending": bool(output.is_pending),
     "is_running": bool(output.is_running),
     "deleted": bool(output.deleted),

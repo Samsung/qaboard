@@ -2,7 +2,7 @@
 id: system-metrics
 title: Memory, CPU and GPUs
 sidebar_label: Memory, CPU and GPUs
-description: "See how much memory, CPU and GPU each run used: qa run and qaboard.start_run() measure it while the run goes on, QA-Board keeps the peaks, and run cards plot it from system.series.json."
+description: "See how much memory, CPU and GPU each run used: qa run and qaboard.start_run() measure it while the run goes on, QA-Board keeps the peaks, run cards plot it from system.series.json, and the quality gate can limit it."
 ---
 
 See how much memory, CPU and GPU each run used: its peak memory, to ask the cluster for the right amount; how busy
@@ -38,12 +38,34 @@ run's, smoothed, by step or by time. They update while the run goes on, also for
 server](/docs/storage/uploads). A run that `start_run(resume=True)` or `qa run --keep-previous` continues keeps its earlier samples. The file stays small, about 1000 points per series whatever the length of the
 run, and [bit-accuracy checks](/docs/bit-accuracy) ignore it.
 
+## Compare it, and fail when it grows {/* #metrics */}
+The peaks can also be metrics of your runs, like those your code returns: in tables, in the Metrics diff, in
+[Trends](/docs/user-guide/trends) and in the rules of the [quality gate](/docs/quality-gate). List the ones you want:
+
+```yaml title="qaboard.yaml"
+outputs:
+  system_metrics: [peak_memory, peak_gpu_memory]
+
+gate:
+  rules:
+    - {metric: peak_memory, max_regression: 5%}
+```
+
+- `peak_memory` (shown as *Peak memory*) is the number that **Logs** shows, in MiB. `peak_gpu_memory` is the run's peak on
+  the GPU where it used the most. A run without a GPU doesn't have it.
+- They're off by default: `system_metrics: true`, or nothing, measures without adding metrics.
+- **From the next runs on**: a rule needs runs that have the metric. Until the reference's runs have it, `max_regression`
+  is skipped and says so.
+- If your code returns a metric with the same name, or declares it in your metrics file, yours wins.
+- The memory includes Python and what your process loaded before the run: a few dozen MiB, the same in each run. Set limits
+  above the changes you see between two runs of the same code.
+
 ## Turn it off {/* #off */}
 ```yaml title="qaboard.yaml"
 outputs:
   system_metrics: false
 ```
-`QA_SYSTEM_METRICS=0` turns it off too, e.g. for one CI job, and `QA_SYSTEM_METRICS=1` back on.
+`QA_SYSTEM_METRICS=0` turns it off too (runs then don't have the [metrics](#metrics) either), e.g. for one CI job, and `QA_SYSTEM_METRICS=1` back on.
 `QA_SYSTEM_METRICS_INTERVAL=1` samples every second instead of every 5 (half a second at least).
 
 Check bit accuracy with this version of `qa` or a later one: older ones don't know they should ignore

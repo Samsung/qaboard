@@ -15,6 +15,7 @@ import { track } from '../../analytics';
 import { updateSelected, useComparison, useInputBuckets, useLabels, useSelected, useServerReadsFolders, useSiteConfig, useUser } from '../../hooks';
 import { resolved_selection, set_base } from '../../selection';
 import { usePrefsStore } from '../../stores/prefs';
+import { setRunsLayout, useContactSheet } from '../../layouts/layout';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
@@ -29,6 +30,8 @@ import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
 import { differenceProviders, RegionsTriage, usePagePairs } from './RegionsTriage';
+import { goToRun } from '../../currentRun';
+import { ref as run_ref } from '../../publicIds';
 import './image-viewer-theme.css';
 
 
@@ -448,7 +451,9 @@ const ImageViewerForRuns = ({
     for (const tab of tabs) {
       let side_image, meta;
       if (!tab.primary) {
-        ({ image: side_image, meta } = otherReferenceImage({ other: tab.other, path, image_servers, shown: shown_sides }));
+        const of_other = otherReferenceImage({ other: tab.other, path, image_servers, shown: shown_sides });
+        side_image = of_other.image;
+        meta = of_other.meta;
       } else if (reference_image) {
         meta = manifests?.reference?.[path_ref];
         const same = shown_sides.find(side => is_same_data(path, side.meta, meta));
@@ -475,8 +480,7 @@ const ImageViewerForRuns = ({
   };
   const show_details = usePrefsStore(state => state.imageDetails);
   const setShowDetails = usePrefsStore(state => state.setImageDetails);
-  const contact_sheet = usePrefsStore(state => state.imageContactSheet);
-  const setContactSheet = usePrefsStore(state => state.setImageContactSheet);
+  const contact_sheet = useContactSheet();
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
   const reads_folders = useServerReadsFolders();
@@ -564,13 +568,15 @@ const ImageViewerForRuns = ({
     onClick: () => {
       // the dialog shows over the page
       if (document.fullscreenElement) document.exitFullscreen?.();
-      setTriage(region_set?.startsWith?.('auto-') ? region_set : comparing.id);
+      const is_automatic = region_set?.startsWith?.('auto-');
+      setTriage(is_automatic ? region_set : comparing.id);
     },
   }] : [];
   const showRun = id => {
     setRegionSet(triage);
     setTriage(null);
-    document.querySelector(`.output-card[data-output-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const found = pairs.find(pair => pair.output_new.id === id);
+    if (found) goToRun(run_ref(found.output_new));
   };
 
   const reference_shown = instead ? (instead.output?.id !== output_new.id ? instead.output : null) : has_reference ? output_ref : null;
@@ -591,7 +597,7 @@ const ImageViewerForRuns = ({
     details={show_details}
     onDetailsChange={setShowDetails}
     compact={contact_sheet && !fullscreen}
-    onCompactChange={setContactSheet}
+    onCompactChange={on => setRunsLayout(on ? 'sheet' : 'cards')}
     // many viewers on a page: their tools show on hover
     quietToolbar
     compareWith={compare_with}
@@ -608,7 +614,7 @@ const ImageViewerForRuns = ({
     diff={diff_settings}
     onDiffChange={value => onControlsChange ? onControlsChange({ image_diff: value }) : setLocalDiff(value)}
     adjustments={adjustments}
-    onAdjustmentsChange={value => { use(value?.falseColor !== adjustments?.falseColor ? 'colormap' : 'adjustments'); setAdjustments(path, value); }}
+    onAdjustmentsChange={value => { const is_colormap = value?.falseColor !== adjustments?.falseColor; use(is_colormap ? 'colormap' : 'adjustments'); setAdjustments(path, value); }}
     pixelValues={pixel_values}
     onPixelValuesChange={setPixelValues}
     analysis={own_analysis ?? analysis}

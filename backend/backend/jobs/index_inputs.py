@@ -18,7 +18,7 @@ from typing import Dict, List, Optional
 
 from sqlalchemy import text
 
-from ..database import db_session
+from ..database import db_session, rows_changed
 from .. import embeddings
 from . import params as p
 from .report import Reporter, utcnow
@@ -34,7 +34,7 @@ BUSY_WAIT_S = 30.0
 # Why an input has no embedding (input_embeddings.error): the code, then what admins read
 REASONS = {
   'no_thumbnail': "Not an image",  # no decoder reads the file (text, tables, archives...)
-  'folder': "A folder without images",  # a folder input without an image in it (the Inputs page shows folders by their first)
+  'folder': "A folder without images",  # a folder input without an image in it
   'thumbnail_failed': "Unreadable",  # a decoder reads the format, but failed on the file (stored as thumbnail_failed: <why>)
   'not_on_server': "Not on the server",  # the server can't read the file, and no run sent a preview
   'missing_file': "Missing file",
@@ -146,9 +146,13 @@ def image_of(row: dict):
     except OSError:
       stat = None
     if stat is not None and stat_lib.S_ISDIR(stat.st_mode):
-      # a folder input (a sequence, a slice of a test set): its first image, like the Inputs page shows it
-      from ..input_files import folder_cover
-      cover = folder_cover(absolute)
+      # a folder input (a sequence, a slice of a test set): one picture that shows it (several side by side, like the
+      # Inputs page has for cameras, look like nothing the model knows)
+      from ..input_folders import Disk, cover_of
+      try:
+        cover = cover_of(Disk(absolute))
+      except DecodeFailed as e:
+        return None, None, None, f"thumbnail_failed: {e.decoder}: {e.error}"[:300]
       try:
         stat = os.stat(cover) if cover and is_readable(cover) else None
       except OSError:
@@ -157,7 +161,7 @@ def image_of(row: dict):
         preview = preview_of(row['id'])
         return (preview, 'preview', None, None) if preview else (None, None, None, 'folder')
       absolute = cover
-    if stat is not None:
+    if stat is not None and absolute is not None:
       try:
         data = thumbnail_of(absolute, stat.st_mtime_ns, SIZE)
       except DecodeFailed as e:
@@ -429,13 +433,14 @@ def schedule_params() -> dict:
 
 def retry_skipped(model: str, reasons: Optional[List[str]] = None) -> int:
   """Forgets why inputs were skipped (those of `reasons`, else all): the next run tries them again. The caller commits."""
-  where, values = "", {"model": model}
+  where = ""
+  values: dict = {"model": model}
   if reasons:
     where, values["reasons"] = f"AND {REASON_SQL} = ANY(:reasons)", list(reasons)
   result = db_session.execute(text(f"""
     DELETE FROM input_embeddings e WHERE e.model = :model AND e.embedding IS NULL {where}
   """), values)
-  return result.rowcount or 0
+  return rows_changed(result) or 0
 
 
 def iso(value) -> Optional[str]:

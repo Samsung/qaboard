@@ -48,14 +48,15 @@ a whole body. Fields go in the query string of GET and DELETE, else in a JSON bo
 | Groups and roles | `POST admin/groups`, `POST admin/groups/<id>/members`, `POST admin/groups/<id>/rules` (from sign-in attributes), `POST admin/grants` (a role on all projects) |
 | **A project** (owners) | `POST projects` (or `qa project create`); then its admin pages' tabs, below |
 | Project → Access | `GET project/access?project=<id>`, `POST project/access/visibility` (`public`, `internal`, `private`), `POST project/access/grants` (`{project, subject: {type: user\|group, id}, role: viewer\|developer\|owner}`), `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` |
-| Project → Quality gate | `GET project/settings?project=<id>`, `qa api project/settings/gate -f project=<id> -F 'gate={"rules": [...]}'` (`null` removes it) |
+| Project → Quality | `GET project/metrics?project=<id>` (its metrics, their latest values), `GET project/settings?project=<id>`, `qa api project/settings/metrics -f project=<id> -F 'metrics={"key": ["psnr", "runtime"], "definitions": {"psnr": {"smaller_is_better": false, "tolerance": "1%"}}}'` (key metrics in order, directions and tolerances that win over the code's), `qa api project/settings/gate -f project=<id> -F 'gate={"rules": [...]}'` (`null` removes it) |
+| Project → Retention (how long results and artifacts are kept) | `qa api project/settings/retention -f project=<id> -F 'retention={"results": "6months", "artifacts": "forever"}'` (`null` inherits the parent project's), `POST project/settings/retention/preview` says what it would delete. For the server: the settings `retention.default` and `retention.max` (none: no limit). Nothing is deleted without a `garbage_collect` schedule |
 | Project → Storage | `GET project/storage?scope=<id>`, `POST project/storage` with `scope: <id>` (a bucket, below), `GET storage/quotas/project?project=<id>`, `POST storage/quotas/requests` (ask admins for more) |
 | Project → Audit log | `GET project/audit?project=<id>` |
 | Project → milestones (saved references) | `POST milestones` (`{project, commit, batch, filter, label, shared}`), `POST milestones/<id>`, `DELETE milestones/<id>` |
 | Where runs are saved | `POST admin/storage-locations` (s3:// and other URLs runs use), `POST admin/data-folders` (read-only datasets) |
 | A bucket for a project, a group (`team/`) or everyone (`*`) | `qa api project/storage --input bucket.json -F dry_run=true` first: 422 says which step failed (write, read, list, delete). Then without `dry_run`. `POST project/storage/preview` gives the IAM policy and the role's trust policy to give the cloud admin |
 | Storage quotas | `POST storage/quotas`, `GET admin/storage/quotas` |
-| Clean-ups and schedules | `POST admin/jobs` with `dry_run: true` first, then `POST admin/jobs/<id>/retry` with `dry_run: false`; `POST admin/job-schedules` |
+| Clean-ups and schedules | `POST admin/jobs` with `dry_run: true` first, then `POST admin/jobs/<id>/retry` with `dry_run: false`; `POST admin/job-schedules`. Which projects to clean: `GET admin/projects` (runs, `deleted_percent`, bytes). What takes space in the database: `GET admin/database`, then the job `clean_history` |
 
 ## 4. Rules
 - **Secrets** (bucket keys, OIDC client secrets, SMTP passwords): never echo them, never put them on the command line

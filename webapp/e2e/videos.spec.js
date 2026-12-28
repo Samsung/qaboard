@@ -349,9 +349,36 @@ test('takes the whole screen, the videos centered and as large as they fit', asy
   await expect(page.locator('.video-stage')).toHaveClass(/video-stacked/);
   const { stage } = await boxes();
   expect(stage.width).toBeGreaterThan(1280 * 2 / 3);
+  // zoomed in, the videos fill the empty bands above and under them, and the pixel under the pointer stays there
+  await page.getByRole('radio', { name: 'Side by side' }).click();
+  const readout = page.locator('.qiv-readout');
+  const fitted = (await boxes()).stage;
+  expect(fitted.height).toBeLessThan(450);
+  await page.mouse.move(fitted.x + fitted.width * 0.2, fitted.y + fitted.height * 0.3);
+  await expect(readout).toContainText(/x \d+ y \d+/);
+  const position = async () => (await readout.textContent()).match(/x (\d+) y (\d+)/).slice(1).map(Number);
+  const [x, y] = await position();
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200);
+  await expect.poll(async () => {
+    const { stage, top, bottom } = await boxes();
+    return bottom - top - stage.height <= 4;
+  }).toBe(true);
+  const [zoomed_x, zoomed_y] = await position();
+  expect(Math.abs(zoomed_x - x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(zoomed_y - y)).toBeLessThanOrEqual(1);
+  await page.keyboard.press('0');
+  await expect.poll(async () => (await boxes()).stage.height).toBe(fitted.height);
+  await page.getByRole('radio', { name: 'Difference' }).click();
+  await expect(page.locator('.video-stage')).toHaveClass(/video-stacked/);
   // f leaves
   await page.locator('.video-stage').hover();
   await page.keyboard.press('f');
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
+  // a screen a bit less wide than the videos: side by side still means it. Browsers don't resize a window in full screen
+  await page.getByRole('radio', { name: 'Side by side' }).click();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(async () => (await boxes()).bottom).toBeGreaterThan(800);
   await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
 });

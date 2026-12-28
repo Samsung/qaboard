@@ -76,7 +76,7 @@ class Problem:
 def error_code(error: BaseException) -> str:
   if isinstance(error, DownloadError):
     return error.code
-  if isinstance(error, OSError) and error.errno in errno.errorcode:
+  if isinstance(error, OSError) and error.errno is not None and error.errno in errno.errorcode:
     return errno.errorcode[error.errno]
   return type(error).__name__
 
@@ -181,7 +181,7 @@ class Problems:
     # files not tried: the first ones all failed
     self.not_attempted = 0
 
-  def add(self, error: BaseException, *, step: str, actor: str, source, f: dict, side: str = None):
+  def add(self, error: BaseException, *, step: str, actor: str, source, f: dict, side: Optional[str] = None):
     problem_key = (step, actor, error_code(error), what_about(error, source))
     problem = self.groups.get(problem_key)
     if problem is None:

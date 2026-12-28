@@ -27,6 +27,7 @@ export const kind_labels = {
   fail_stuck_runs: 'Fail stuck runs',
   index_inputs: 'Index inputs for smart search',
   input_dates: 'Read the dates of inputs',
+  clean_history: 'Delete old scans and jobs',
 };
 
 // A job's page. Older links, /admin/storage/jobs/<id> (in emails...), open it too
@@ -37,7 +38,7 @@ export const jobUrl = job => `/admin/jobs/${typeof job === 'object' ? ref(job) :
 export const job_groups = {
   storage: {
     label: 'Storage',
-    kinds: ['hard_delete', 'garbage_collect', 'delete_artifacts', 'storage_usage', 'delete_runs', 'measure_deleted', 'scan_storage', 'delete_paths', 'delete_exports', 'import_runs'],
+    kinds: ['hard_delete', 'garbage_collect', 'delete_artifacts', 'storage_usage', 'delete_runs', 'measure_deleted', 'scan_storage', 'delete_paths', 'delete_exports', 'import_runs', 'clean_history'],
   },
 };
 // what /api/v1/admin/jobs's `kind` reads: kinds separated by commas
@@ -103,6 +104,9 @@ export const progressSummary = job => {
     parts.push(`${plural(progress.inputs_checked ?? 0, 'input')} checked`);
     if (progress.inputs_changed) parts.push(`${number(progress.inputs_changed)} with new dates`);
     if (progress.inputs_left) parts.push(`${number(progress.inputs_left)} left`);
+  } else if (job.kind === 'clean_history') {
+    parts.push(`${plural(progress.scans_deleted ?? 0, 'scan')} and ${plural(progress.jobs_deleted ?? 0, 'job')} ${job.dry_run ? 'to delete' : 'deleted'}`);
+    if (progress.database_bytes_freed) parts.push(`the database is ${formatBytes(progress.database_bytes_freed)} smaller`);
   } else if (job.kind === 'sync_groups' && progress.users !== undefined) {
     parts.push(`${plural(progress.users_changed ?? 0, 'user')} changed groups`);
   }
@@ -120,6 +124,7 @@ export const counters = {
     { key: 'runs_with_files', label: 'had files', hint: "What soft deletes left, e.g. their manifest." },
     { key: 'live_runs_without_files', label: "weren't deleted, but had no files", hint: "Their folders were deleted outside QA-Board, e.g. by a quota script." },
     { key: 'runs_protected', label: 'Runs kept in milestones', hint: "In batches saved as milestones, or commits that qaboard.yaml protects." },
+    { key: 'folders_kept', label: 'Folders kept for other runs', hint: "Other runs have files in the same folder, e.g. a milestone's: the job's log lists them." },
     { key: 'runs_failed', label: 'Runs kept because of errors', intent: Intent.DANGER, hint: "They'll be tried again by the next job: see the errors." },
     { key: 'batches_deleted', label: 'Empty batches deleted', dry: 'Batches checked', dry_key: 'batches_checked' },
     { key: 'batches_checked', label: 'Batches checked' },
@@ -132,6 +137,7 @@ export const counters = {
     { key: 'artifacts_files_kept', label: 'Files kept', hint: "Listed in `keep`, or used by other subprojects of the same commit." },
     { key: 'commits_protected', label: 'Commits kept for milestones', hint: "Their artifacts are needed to redo or compare milestones." },
     { key: 'commits_busy', label: 'Commits with runs in progress' },
+    { key: 'commits_with_runs', label: "Commits kept for their runs' files", hint: "The folder of their artifacts also has runs' files, and no manifest says which is which." },
     { key: 'commits_failed', label: 'Commits with errors', intent: Intent.DANGER, hint: "The next job tries them again: see the errors." },
     { key: 'commits_checked', label: 'Commits checked' },
   ],
@@ -186,7 +192,7 @@ export const counters = {
     { key: 'indexed_from_previews', label: 'from previews runs sent', hint: "Inputs the server doesn't read: their runs sent a preview." },
     { key: 'inputs_without_image', label: 'Without an image', hint: "Not sent to the model. Files that aren't images aren't tried again: Admin → Settings → Smart search." },
     { key: 'skipped_no_thumbnail', label: 'not images', hint: "No decoder reads their format (tables, text, archives...)." },
-    { key: 'skipped_folder', label: 'folders without images', hint: "Folder inputs are indexed by their first image, like the Inputs page shows them: these have none." },
+    { key: 'skipped_folder', label: 'folders without images', hint: "Folder inputs are indexed by one image, the one that shows them best: these have none." },
     { key: 'skipped_thumbnail_failed', label: 'unreadable', hint: "A decoder reads their format, but failed on the file." },
     { key: 'skipped_not_on_server', label: 'not on the server', hint: "The server can't read their file, and no run sent a preview: tried again later." },
     { key: 'skipped_missing_file', label: 'missing files' },
@@ -194,15 +200,24 @@ export const counters = {
     { key: 'inputs_indexed_total', label: 'Indexed in all', main: true },
   ],
   input_dates: [
-    { key: 'inputs_checked', label: 'Inputs checked', main: true, hint: "When they were recorded (metadata, EXIF) and when their file was modified: people find inputs by date." },
+    { key: 'inputs_checked', label: 'Inputs checked', main: true, hint: "When they were recorded (metadata, EXIF) and when their file was modified: people find inputs by date. Also who owns it, to sort by." },
     { key: 'inputs_changed', label: 'With new dates', main: true },
     { key: 'inputs_not_read', label: 'Not read', hint: "The server doesn't see their file: without a date in their metadata, they have their first run's." },
     { key: 'inputs_left', label: 'Left to check', main: true, hint: "When the run ended: the next runs go on." },
+  ],
+  clean_history: [
+    { key: 'database_bytes_freed', measured: true, label: "Smaller database", main: true, format: 'bytes', hint: "What its files on disk lost. Without \"Give the space back to the disk\", they rarely shrink: new rows reuse the space of the deleted ones." },
+    { key: 'bytes_after', measured: true, label: 'Scans and jobs, now', format: 'bytes' },
+    { key: 'scans_deleted', label: 'Scans deleted', dry: 'Scans to delete', main: true },
+    { key: 'scan_rows', label: 'Rows of those scans', hint: "The folders and files they found, one row each in the database." },
+    { key: 'jobs_deleted', label: 'Jobs deleted, with their logs', dry: 'Jobs to delete, with their logs', main: true },
+    { key: 'job_errors', label: 'Errors of those jobs' },
   ],
   garbage_collect: [
     { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free, at most', main: true, format: 'bytes', hint: "The runs' sizes, as recorded when they ended, less what soft deletes keep (manifests...), and the artifacts' files measured before deleting them." },
     { key: 'outputs_unmeasured', label: 'Runs of unknown size', hint: "Their size was never recorded: what deleting them freed isn't counted above." },
     { key: 'outputs', label: 'Runs cleaned', dry: 'Runs to clean', main: true, hint: "Their files are deleted, their metadata stays: a hard delete removes it later." },
+    { key: 'folders_kept', label: "Runs kept for others' files", hint: "Other runs have files in the same folder, e.g. a milestone's: the job's log lists them." },
     { key: 'commits', label: 'Commits' },
     { key: 'artifacts', label: 'Commits without artifacts', dry: 'Commits whose artifacts would be deleted' },
     { key: 'artifacts_files', label: 'Artifact files deleted', dry: 'Artifact files to delete' },
@@ -215,7 +230,7 @@ export const error_kinds = {
   unsafe_path: { label: 'Outside the storage', hint: "The folder is outside $QABOARD_STORAGE_ROOTS: QA-Board never deletes there. Add the storage, or delete it yourself." },
   storage: { label: 'Storage not mounted?', hint: "A folder is missing right under a storage root, or outside the storage: the storage may not be mounted, so QA-Board kept the runs. Check the mounts of the backend's container." },
   git: { label: 'Git', hint: "The project's git repository can't be read: the server can't know which commits qaboard.yaml protects, so the project was skipped." },
-  config: { label: 'qaboard.yaml', hint: "The project's storage settings are invalid." },
+  config: { label: 'Retention', hint: "QA-Board can't tell how long the project keeps its results, so it was skipped: its owners choose in its Admin → Retention page." },
   database: { label: 'Database' },
   other: { label: 'Other' },
 };

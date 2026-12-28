@@ -31,8 +31,10 @@ import { useMilestones } from '../milestones/hooks'
 import { CopyFolderMenuItems } from './logs/DirectoryActions'
 import { copyWithToast } from '../utils/clipboard'
 import { toaster } from "../toaster";
-import { headlineAggregate } from "../metricGroups";
+import { aggregateTarget, headlineAggregate } from "../metricGroups";
 import { toRelative, formatDateTime } from '../utils/dates';
+import { missed_text, nb_missed } from "../missed";
+import { headline_metric_key } from "../keyMetrics";
 
 // The results go under the message when they don't fit next to it (phones)
 const CommitDetails = styled.div`
@@ -171,11 +173,14 @@ const OtherBatches = ({ project, commit, labels }) => <div>
       {batch.failed_outputs > 0 && <span title={`${batch.failed_outputs} failed`} style={{marginLeft: '8px'}}>
         {batch.failed_outputs}<Icon icon="error" size={12} intent={Intent.DANGER} style={status_icon_style}/>
       </span>}
+      {nb_missed(batch) > 0 && <span title={missed_text(nb_missed(batch))} style={{marginLeft: '8px'}}>
+        {nb_missed(batch)}<Icon icon="warning-sign" size={12} intent={Intent.WARNING} style={status_icon_style}/>
+      </span>}
     </LinkButton>
   })}
 </div>
 
-// We compare the batch with the same batch in the reference commit
+// We compare the batch with the same batch in the reference commit, else with the CI's (available_batch)
 export const commit_page = (project, commit, label) => {
   const search = label && label !== 'default' ? `?${new URLSearchParams({ batch: label, batch_ref: label })}` : ''
   return `/${project}/commit/${commit.id}${search}`
@@ -224,15 +229,23 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         </div>
       );
 
-    const formatter = v => format(v, {precision: 3})
     let tuning_batches_labels = Object.keys(commit.batches).filter(label => label !== ci_batch_label);
 
-    const { available_metrics={}, default_metric } = project_data.data?.qatools_metrics || {};
-    const default_metric_info = default_metric ? metric_info(available_metrics, default_metric) : {};
+    const { available_metrics={} } = project_data.data?.qatools_metrics || {};
+    const headline_metric = headline_metric_key(project_data.data?.qatools_metrics, ci_batch.aggregated_metrics);
+    const default_metric_info = headline_metric ? metric_info(available_metrics, headline_metric) : {};
+    const formatter = v => format(v, { precision: default_metric_info.precision ?? 3 });
     // metrics that add up (e.g. test counts) show the batch's total, not a median and an average per run
     const headline = headlineAggregate(default_metric_info, ci_batch.aggregated_metrics);
     const sum_headline = headline?.sum ? headline : null;
-    const aggregate_tooltip = aggregate => `${default_metric_info.label ?? default_metric_info.key}: ${aggregate} over the ${ci_batch.valid_outputs} runs of ${pretty_label(ci_batch)}`
+    // the median and the average, or the one the metric's definition asks for
+    const only = ['median', 'average'].includes(default_metric_info.aggregation) ? default_metric_info.aggregation : null;
+    const targets = {
+      median: aggregateTarget(default_metric_info, ci_batch.aggregated_metrics[`${default_metric_info.key}_median`]),
+      average: aggregateTarget(default_metric_info, ci_batch.aggregated_metrics[`${default_metric_info.key}_average`]),
+    };
+    const aggregate_intent = aggregate => targets[aggregate]?.misses ? Intent.DANGER : undefined;
+    const aggregate_tooltip = aggregate => `${default_metric_info.label ?? default_metric_info.key}: ${aggregate} over the ${ci_batch.valid_outputs} runs of ${pretty_label(ci_batch)}${targets[aggregate] ? `, ${targets[aggregate].text}` : ''}`
     // const default_metric_info = available_metrics['WB_Err_HSV'] || {};
     
     let status_messages = (
@@ -266,6 +279,17 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
             </LinkTag>
           </LazyTooltip>
         )}
+        {nb_missed(ci_batch) > 0 && (
+          <LazyTooltip content="They ran, and their results aren't good enough: the commit's page says why">
+            <LinkTag
+              to={commit_page(project, commit, ci_batch_label)}
+              intent={Intent.WARNING}
+              style={{ marginRight: "4px" }}
+            >
+              {missed_text(nb_missed(ci_batch))}
+            </LinkTag>
+          </LazyTooltip>
+        )}
         {tuning_batches_labels.length > 0 && (
           <LazyTooltip inheritDarkTheme={false} hoverCloseDelay={2000} content={<OtherBatches project={project} commit={commit} labels={tuning_batches_labels}/>}>
             <Tag
@@ -289,7 +313,7 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         </Tag></LazyTooltip>}
         {ci_batch.valid_outputs > 0 && !sum_headline &&
             <Fragment>
-              {ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== ci_batch.aggregated_metrics[`${default_metric_info.key}_average`] && <LazyTooltip content={aggregate_tooltip('median')}><Tag minimal style={{ marginRight: "4px" }}>
+              {only !== 'average' && (only === 'median' ? headline : ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== ci_batch.aggregated_metrics[`${default_metric_info.key}_average`]) && <LazyTooltip content={aggregate_tooltip('median')}><Tag minimal intent={aggregate_intent('median')} style={{ marginRight: "4px" }}>
                 <strong>
                   {formatter(
                     default_metric_info.scale *
@@ -299,9 +323,9 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
                   )}
                   {default_metric_info.suffix}
                 </strong>{" "}
-                median{" "}
+                median{" "}{only && default_metric_info.short_label}
               </Tag></LazyTooltip>}
-              {ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== undefined && <LazyTooltip content={aggregate_tooltip('average')}><Tag style={{ marginRight: "4px" }} minimal>
+              {only !== 'median' && ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== undefined && <LazyTooltip content={aggregate_tooltip('average')}><Tag style={{ marginRight: "4px" }} minimal intent={aggregate_intent('average')}>
                 <strong>
                   {formatter(
                     default_metric_info.scale *
@@ -313,13 +337,13 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
                 </strong>{" "}
                 avg {default_metric_info.short_label}
               </Tag></LazyTooltip>}
-              {/* more than the main metric's median, average and sum */}
-              {Object.keys(ci_batch.aggregated_metrics).length > 3 && <LazyTooltip content={<>
+              {/* more than the main metric's median, average, sum and geometric mean */}
+              {Object.keys(ci_batch.aggregated_metrics).length > 4 && <LazyTooltip content={<>
                 <strong>All aggregated metrics</strong>
                 <ul className={Classes.LIST}>
                   {Object.entries(ci_batch.aggregated_metrics || {}).map(([k, v]) => (
                     <li key={k}>
-                      <strong>{k}:</strong> {formatter(v)}
+                      <strong>{k}:</strong> {format(v, { precision: 3 })}
                     </li>
                   ))}
                 </ul>
@@ -727,9 +751,11 @@ export const commit_status = (commit, default_batch) => {
   const { valid_outputs = 0, pending_outputs = 0, running_outputs = 0, failed_outputs = 0 } = batch ?? {};
   const waiting_outputs = pending_outputs - running_outputs;
   if (failed_outputs > 0)
-    return { icon: 'error', intent: Intent.DANGER, label: `${failed_outputs} failed${valid_outputs > 0 ? `, ${valid_outputs} finished` : ''}` };
+    return { icon: 'error', intent: Intent.DANGER, label: `${failed_outputs} failed${nb_missed(batch) > 0 ? `, ${missed_text(nb_missed(batch))}` : ''}${valid_outputs > 0 ? `, ${valid_outputs} finished` : ''}` };
   if (pending_outputs > 0)
     return { icon: 'time', intent: Intent.PRIMARY, label: [running_outputs > 0 && `${running_outputs} running`, waiting_outputs > 0 && `${waiting_outputs} waiting for a runner`, valid_outputs > 0 && `${valid_outputs} finished`].filter(Boolean).join(', ') };
+  if (nb_missed(batch) > 0)
+    return { icon: 'warning-sign', intent: Intent.WARNING, label: `${missed_text(nb_missed(batch))}, ${valid_outputs} finished` };
   if (valid_outputs > 0)
     return { icon: 'tick-circle', intent: Intent.SUCCESS, label: `${runs(valid_outputs)} finished` };
   if (commit.is_recent)
@@ -768,29 +794,33 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
           <LinkButton to={page} className={Classes.TEXT_MUTED} variant="minimal" size="small" text="No results"/>
         </LazyTooltip>;
 
-  const formatter = v => format(v, {precision: 3})
   const waiting_outputs = ci_batch.pending_outputs - ci_batch.running_outputs;
   const other_batches = Object.keys(commit.batches).filter(label => label !== ci_batch_label);
-  const { available_metrics={}, default_metric } = project_data.data?.qatools_metrics || {};
-  const metric = default_metric ? metric_info(available_metrics, default_metric) : {};
+  const { available_metrics={} } = project_data.data?.qatools_metrics || {};
+  const headline_metric = headline_metric_key(project_data.data?.qatools_metrics, ci_batch.aggregated_metrics);
+  const metric = headline_metric ? metric_info(available_metrics, headline_metric) : {};
+  const formatter = v => format(v, { precision: metric.precision ?? 3 });
   const aggregated_metrics = ci_batch.aggregated_metrics ?? {};
   const median = aggregated_metrics[`${metric.key}_median`];
   const average = aggregated_metrics[`${metric.key}_average`];
   const headline = headlineAggregate(metric, aggregated_metrics);
   const value = v => <>{formatter(metric.scale * v)}{metric.suffix}</>;
+  const median_target = aggregateTarget(metric, median);
+  const average_target = aggregateTarget(metric, average);
+  const headline_target = aggregateTarget(metric, headline?.value);
   const nb_aggregated_metrics = Object.keys(aggregated_metrics).length;
   const metrics_tooltip = <>
     {median !== undefined && <>
       <strong>{metric.label ?? metric.key}</strong> over the {runs(ci_batch.valid_outputs)} of {pretty_label(ci_batch)}
       <ul className={Classes.LIST}>
-        <li>median: {value(median)}</li>
-        <li>average: {value(average)}</li>
+        <li>median: {value(median)}{median_target && `, ${median_target.text}`}</li>
+        <li>average: {value(average)}{average_target && `, ${average_target.text}`}</li>
       </ul>
     </>}
-    {nb_aggregated_metrics > 2 && <>
+    {nb_aggregated_metrics > 4 && <>
       <strong>All aggregated metrics</strong>
       <ul className={Classes.LIST}>
-        {Object.entries(aggregated_metrics).map(([k, v]) => <li key={k}><strong>{k}:</strong> {formatter(v)}</li>)}
+        {Object.entries(aggregated_metrics).map(([k, v]) => <li key={k}><strong>{k}:</strong> {format(v, { precision: 3 })}</li>)}
       </ul>
     </>}
   </>;
@@ -805,14 +835,17 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
     {ci_batch.failed_outputs > 0 && <LazyTooltip content="Failed: open the logs to see why">
       <LinkTag to={page} intent={Intent.DANGER}>{ci_batch.failed_outputs} failed</LinkTag>
     </LazyTooltip>}
+    {nb_missed(ci_batch) > 0 && <LazyTooltip content={`${missed_text(nb_missed(ci_batch))}: the commit's page says why`}>
+      <LinkTag to={page} intent={Intent.WARNING}>{nb_missed(ci_batch)} missed</LinkTag>
+    </LazyTooltip>}
     {other_batches.length > 0 && <LazyTooltip inheritDarkTheme={false} hoverCloseDelay={2000} content={<OtherBatches project={project} commit={commit} labels={other_batches}/>}>
       <Tag minimal intent={Intent.SUCCESS}>+{other_batches.length} batch{other_batches.length > 1 ? "es" : ""}</Tag>
     </LazyTooltip>}
     {ci_batch.valid_outputs > 0 && headline?.sum && <LazyTooltip content={`${metric.label ?? metric.key}: total over the ${runs(ci_batch.valid_outputs)} of ${pretty_label(ci_batch)}`} className="compact-metric">
       <Tag minimal><strong>{value(headline.value)}</strong><span className="compact-metric-name"> {metric.short_label}</span></Tag>
     </LazyTooltip>}
-    {ci_batch.valid_outputs > 0 && !headline?.sum && median !== undefined && <LazyTooltip content={metrics_tooltip} className="compact-metric">
-      <Tag minimal><strong>{value(average)}</strong><span className="compact-metric-name"> avg {metric.short_label}</span></Tag>
+    {ci_batch.valid_outputs > 0 && headline && !headline.sum && <LazyTooltip content={metrics_tooltip} className="compact-metric">
+      <Tag minimal intent={headline_target?.misses ? Intent.DANGER : undefined}><strong>{value(headline.value)}</strong><span className="compact-metric-name"> {headline.prefix}{metric.short_label}</span></Tag>
     </LazyTooltip>}
     {ci_batch.valid_outputs > 0 && median === undefined && nb_aggregated_metrics > 2 && <LazyTooltip content={metrics_tooltip} className="compact-metric">
       <Tag minimal round aria-label="All aggregated metrics">…</Tag>

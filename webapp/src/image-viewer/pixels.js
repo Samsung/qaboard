@@ -8,7 +8,7 @@ export const formatNumber = (value, base = 10) => {
   return value.toPrecision(4).replace(/\.?0+$/, '');
 };
 
-export const formatSigned = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`;
+export const formatSigned = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatNumber(Math.abs(value))}`;
 
 // Black or white, whichever is readable on this color
 export const textColorOn = (r, g, b) => (0.299 * r + 0.587 * g + 0.114 * b) > 140 ? '#000' : '#fff';

@@ -12,6 +12,7 @@ import styled from "styled-components";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { history, Link, useRouter } from "../router";
 import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
+import { TabPanels } from "../components/TabPanels";
 import { WhoseRuns } from "../components/WhoseRuns";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
@@ -538,6 +539,7 @@ export const StorageUsage = ({ me, view, filters }) => {
   const selected_bytes = selection.all ? selection.totals?.bytes ?? 0 : selected_items.reduce((sum, item) => sum + item.bytes, 0);
   const selected_count = selection.all ? selection.total : selected_items.length;
   const group = selected_view.group;
+  const shown_views = views.filter(v => (v.id !== 'users' || can_see_others !== 'none' || view === 'users') && (v.id !== 'folders' || shared_paths || view === 'folders'));
   const single_project = singleProject(filters);
   const projects_label = projectsLabel(filters);
   const group_words = { batch: ['batch', 'batches'], commit: ['commit', 'commits'], branch: ['branch', 'branches'] }[group] ?? ['item', 'items'];
@@ -630,27 +632,29 @@ export const StorageUsage = ({ me, view, filters }) => {
 
     <ScrollingTabs>
       <Tabs id="storage-views" selectedTabId={selected_view.id} onChange={id => go(id, { page: '' })} size="large">
-        {views.filter(v => (v.id !== 'users' || can_see_others !== 'none' || view === 'users') && (v.id !== 'folders' || shared_paths || view === 'folders')).map(v => <Tab key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
+        {shown_views.map(v => <Tab disabled={false} key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
       </Tabs>
     </ScrollingTabs>
-    <div style={{ marginTop: 16 }}>
-      {group && <Toolbar>
-        <InputGroup leftIcon="search" placeholder="Search projects, branches, batches, commits…" aria-label="Search" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 280 }}/>
-        <InputGroup leftIcon="git-branch" placeholder="Branch" aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)} style={{ width: 160 }}/>
-        <HTMLSelect aria-label="Age" options={older_options} value={filters.older} onChange={e => setFilters({ older: e.target.value, page: '' })}/>
-        <HTMLSelect aria-label="Sort" options={sort_options} value={filters.sort || 'size'} onChange={e => setFilters({ sort: e.target.value, page: '' })}/>
-        {projects_label && <Button variant="minimal" icon="trash" intent={Intent.DANGER} text={`Delete all ${scope === 'me' ? 'your ' : ''}runs that match…`}
-          onClick={() => setDeleting({ group: group ?? 'batch', keys: null, filters, label: `Everything that matches the filters in ${projects_label}` })}/>}
-      </Toolbar>}
-      <ActiveFilters filters={filters} setFilters={setFilters} view={selected_view.id}/>
-      {selected_view.id === 'projects' && overview && <ProjectsView overview={overview} filters={filters} go={go} setFilters={setFilters} onDelete={setDeleting}/>}
-      {selected_view.id === 'users' && <UsersView me={me} filters={filters} storageUrl={storageUrl} openUser={user => go('batches', { scope: 'user', user: user.user_name, page: '' })}/>}
-      {group && <ItemsView group={group} filters={filters} setFilters={setFilters} selection={selection} setSelection={setSelection}/>}
-      {selected_view.id === 'folders' && <FoldersView filters={filters} setFilters={setFilters} go={go} overview={overview} onDelete={setDeleting}/>}
-      {selected_view.id === 'exports' && <ExportsView filters={filters} me={me}/>}
-      {selected_view.id === 'untracked' && <UntrackedView me={me} filters={filters}/>}
-      {selected_view.id === 'quotas' && <MyQuotas project={single_project} storageUrl={storageUrl}/>}
-    </div>
+    <TabPanels parentId="storage-views" tabs={shown_views} selected={selected_view.id}>
+      <div style={{ marginTop: 16 }}>
+        {group && <Toolbar>
+          <InputGroup leftIcon="search" placeholder="Search projects, branches, batches, commits…" aria-label="Search" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 280 }}/>
+          <InputGroup leftIcon="git-branch" placeholder="Branch" aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)} style={{ width: 160 }}/>
+          <HTMLSelect aria-label="Age" options={older_options} value={filters.older} onChange={e => setFilters({ older: e.target.value, page: '' })}/>
+          <HTMLSelect aria-label="Sort" options={sort_options} value={filters.sort || 'size'} onChange={e => setFilters({ sort: e.target.value, page: '' })}/>
+          {projects_label && <Button variant="minimal" icon="trash" intent={Intent.DANGER} text={`Delete all ${scope === 'me' ? 'your ' : ''}runs that match…`}
+            onClick={() => setDeleting({ group: group ?? 'batch', keys: null, filters, label: `Everything that matches the filters in ${projects_label}` })}/>}
+        </Toolbar>}
+        <ActiveFilters filters={filters} setFilters={setFilters} view={selected_view.id}/>
+        {selected_view.id === 'projects' && overview && <ProjectsView overview={overview} filters={filters} go={go} setFilters={setFilters} onDelete={setDeleting}/>}
+        {selected_view.id === 'users' && <UsersView me={me} filters={filters} storageUrl={storageUrl} openUser={user => go('batches', { scope: 'user', user: user.user_name, page: '' })}/>}
+        {group && <ItemsView group={group} filters={filters} setFilters={setFilters} selection={selection} setSelection={setSelection}/>}
+        {selected_view.id === 'folders' && <FoldersView filters={filters} setFilters={setFilters} go={go} overview={overview} onDelete={setDeleting}/>}
+        {selected_view.id === 'exports' && <ExportsView filters={filters} me={me}/>}
+        {selected_view.id === 'untracked' && <UntrackedView me={me} filters={filters}/>}
+        {selected_view.id === 'quotas' && <MyQuotas project={single_project} storageUrl={storageUrl}/>}
+      </div>
+    </TabPanels>
 
     {group && (selection.all || selection.keys.size > 0) && <SelectionBar as="section" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} aria-label="Selection">
       <Icon icon="tick-circle" intent={Intent.PRIMARY}/>

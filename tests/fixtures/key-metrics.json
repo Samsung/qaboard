@@ -1,0 +1,96 @@
+{
+  "about": "Which metrics are shown first: qaboard/key_metrics.py and webapp/src/keyMetrics.js. `used`: the metrics of the runs, null when they aren't known. `settings`: what the project's owners set.",
+  "cases": [
+    {
+      "name": "the project's lists, its default metric first",
+      "metrics": {"default_metric": "ssim", "main_metrics": ["psnr", "ssim", ".anchor", "runtime"], "summary_metrics": ["halo"], "available_metrics": {"halo": {"target": 1, "target_passfail": true}}},
+      "used": null, "expected": ["ssim", "psnr", "runtime"]
+    },
+    {
+      "name": "without main metrics, the summary's",
+      "metrics": {"main_metrics": [], "summary_metrics": ["halo", "psnr"], "available_metrics": {"ssim": {}}},
+      "used": null, "expected": ["halo", "psnr"]
+    },
+    {
+      "name": "those the runs have, even when the project lists them",
+      "metrics": {"main_metrics": ["psnr", "missing"]},
+      "used": ["psnr", "ssim"], "expected": ["psnr"]
+    },
+    {
+      "name": "lists about other metrics than the runs' say nothing",
+      "metrics": {"main_metrics": ["missing"], "available_metrics": {"psnr": {"smaller_is_better": false}}},
+      "used": ["ssim", "psnr"], "expected": ["psnr", "ssim"]
+    },
+    {
+      "name": "a default metric alone comes first, the others follow",
+      "metrics": {"default_metric": "size", "available_metrics": {"size": {"smaller_is_better": null}, "psnr": {"smaller_is_better": false}}},
+      "used": null, "expected": ["size", "psnr"]
+    },
+    {
+      "name": "pass/fail targets, goals, a direction, declared, undeclared",
+      "metrics": {"available_metrics": {
+        "a_note": {"smaller_is_better": null},
+        "b_loss": {},
+        "c_goal": {"target": 30, "smaller_is_better": false},
+        "d_errors": {"target": 0, "target_passfail": true},
+        "e_neutral_target": {"target": 3, "smaller_is_better": null},
+        "compute_time": {}, "is_failed": {}
+      }},
+      "used": ["Z", "a_note", "b_loss", "c_goal", "d_errors", "e_neutral_target", "compute_time", "is_failed", ".hidden"],
+      "expected": ["d_errors", "c_goal", "b_loss", "a_note", "e_neutral_target", "Z"]
+    },
+    {
+      "name": "what trainings log",
+      "metrics": {},
+      "used": ["lr", "system/gpu", "train/loss", "val/mAP", "val/loss", "other", "epoch"],
+      "expected": ["val/loss", "val/mAP", "train/loss", "other", "epoch", "lr", "system/gpu"]
+    },
+    {
+      "name": "totals and their parts, not each benchmark",
+      "metrics": {"available_metrics": {
+        "bench/a": {"group": "bench"}, "bench/b": {"group": "bench"},
+        "tests": {"group": "tests", "smaller_is_better": null, "aggregation": "sum"},
+        "failed": {"group": "tests", "part_of": "tests", "aggregation": "sum", "target": 0, "target_passfail": true},
+        "tests_time": {"group": "tests", "aggregation": "sum"}
+      }},
+      "used": null, "expected": ["failed", "tests_time", "tests"]
+    },
+    {
+      "name": "benchmarks come last when the runs have them",
+      "metrics": {"available_metrics": {"bench/a": {"group": "bench"}, "psnr": {"smaller_is_better": null}}},
+      "used": ["bench/a", "psnr", "undeclared"], "expected": ["psnr", "undeclared", "bench/a"]
+    },
+    {"name": "nothing known", "metrics": null, "used": null, "expected": []},
+    {"name": "lists that aren't lists", "metrics": {"main_metrics": "psnr", "default_metric": 3, "available_metrics": {"psnr": null}}, "used": null, "expected": ["psnr"]},
+    {
+      "name": "those the code marks replace the metrics file's lists, in the automatic order",
+      "metrics": {"default_metric": "size", "main_metrics": ["size"], "summary_metrics": ["halo"], "available_metrics": {
+        "size": {}, "halo": {"target": 1}, "note": {"smaller_is_better": null, "key": true}, "psnr": {"key": true, "target": 30}, "runtime": {"key": false}
+      }},
+      "used": null, "expected": ["psnr", "note"]
+    },
+    {
+      "name": "those the project's owners choose, before those the code marks, in their order",
+      "metrics": {"main_metrics": ["size"], "available_metrics": {"psnr": {"key": true}, "runtime": {}}},
+      "settings": {"key": ["runtime", "undeclared", "size"], "definitions": {}},
+      "used": null, "expected": ["runtime", "undeclared", "size"]
+    },
+    {
+      "name": "owners who only set directions leave the choice to the code, and a direction makes a metric matter more",
+      "metrics": {"available_metrics": {"a": {"smaller_is_better": null}, "b": {"smaller_is_better": null}}},
+      "settings": {"key": [], "definitions": {"b": {"smaller_is_better": false}, "c": {"smaller_is_better": true}}},
+      "used": null, "expected": ["b", "c", "a"]
+    },
+    {
+      "name": "what the owners chose and the runs don't have says nothing",
+      "metrics": {"available_metrics": {"psnr": {"smaller_is_better": false}}},
+      "settings": {"key": ["gone"]},
+      "used": ["ssim", "psnr"], "expected": ["psnr", "ssim"]
+    },
+    {
+      "name": "among metrics nobody declares, those whose name says which way is better",
+      "metrics": {"available_metrics": {"size": {"smaller_is_better": null}}},
+      "used": ["max", "mean", "min", "rmse", "sse", "size"], "expected": ["size", "rmse", "max", "mean", "min", "sse"]
+    }
+  ]
+}

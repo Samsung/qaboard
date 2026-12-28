@@ -575,7 +575,7 @@ def admin_create_user():
                          ('password', None if generated else first_admin.password_problem(password))]:
     if problem:
       return jsonify({"error": problem, "field": field}), 400
-  user = first_admin.new_local_user(user_name, password, full_name=full_name, email=email, is_admin=make_admin)
+  user = first_admin.new_local_user(str(user_name), str(password), full_name=full_name, email=email, is_admin=make_admin)
   audit('user.create', 'user', user.id, user.user_name, meta={"login_type": "LOCAL", "is_admin": make_admin, "generated_password": generated})
   db_session.commit()
   return jsonify({"user": serialize_user(user, 0), **({"password": password} if generated else {})}), 201
@@ -605,7 +605,7 @@ def admin_reset_password(user_id):
   if not generated and (problem := first_admin.password_problem(password)):
     return jsonify({"error": problem, "field": "password"}), 400
   from .auth import generate_password_hash
-  user.password = generate_password_hash(password)
+  user.password = generate_password_hash(str(password))
   signed_out = revoke_all(user.id)
   audit('user.password_reset', 'user', user.id, user.user_name, meta={"generated_password": generated, "sessions_revoked": signed_out})
   db_session.commit()

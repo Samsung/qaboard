@@ -4,6 +4,7 @@ from .TestInput import *
 from .Output import *
 from .Batch import *
 from .CiCommit import *
+from .GitRef import GitRef, CommitRef
 from .Project import *
 from .Namespace import *
 from .User import *

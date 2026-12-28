@@ -98,6 +98,7 @@ import backend.api.api
 import backend.api.commit
 import backend.api.commit_artifacts
 import backend.api.compare
+import backend.api.point_of_view
 import backend.api.batch
 import backend.api.runs
 import backend.api.outputs
@@ -138,6 +139,8 @@ import backend.api.admin_data_folders
 import backend.api.admin_jobs
 import backend.api.storage
 import backend.api.admin_storage
+import backend.api.admin_database
+import backend.api.admin_projects
 import backend.api.admin_services
 import backend.api.admin_smart_search
 import backend.api.activity
@@ -187,7 +190,8 @@ register_integer_ids(app)
 # cors = CORS(app, resources={r"/api/*": {"origins": "*"}})
 CORS(app)
 
-Base.metadata.create_all(engine)
+from .migration_locks import create_missing_tables
+create_missing_tables(engine, Base.metadata)
 
 
 def warm_cache():

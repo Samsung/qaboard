@@ -29,7 +29,7 @@ def filters_from(source: dict, user, **overrides) -> activity.Filters:
   if isinstance(projects, str):
     projects = [p.strip() for p in projects.split(',') if p.strip()]
   try:
-    return activity.Filters(**{
+    values: dict = {
       "user": user,
       "projects": projects or [],
       "allowed_projects": allowed_projects(),
@@ -40,7 +40,8 @@ def filters_from(source: dict, user, **overrides) -> activity.Filters:
       # only the runs of a queue, a batch...: `queue=gpu`, `batch=<id>`, `option_value` with `option`
       "match": {name: source.get('option_value' if name == 'option' else name) or None for name in activity.MATCHES},
       **overrides,
-    })
+    }
+    return activity.Filters(**values)
   except ValueError as e:
     raise ParamsError(str(e))
 

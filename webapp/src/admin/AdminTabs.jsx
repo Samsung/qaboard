@@ -7,6 +7,7 @@ import { useLocation } from "react-router";
 
 import { history } from "../router";
 import { ScrollingTabs } from "../components/PageShell";
+import { TabPanels } from "../components/TabPanels";
 
 
 // tabs: [{id, title, icon?, count?, intent?, to?}]. The first one is the default. `to`: a tab that opens another page
@@ -29,27 +30,33 @@ const keptSearch = (search, keep) => {
   return query ? `?${query}` : '';
 };
 
-// `count`: next to the title, e.g. what's left to review; nothing while it's unknown
-export const AdminTabs = ({ section, tabs, selected, keep = [], label }) => {
+// `count`: next to the title, e.g. what's left to review; nothing while it's unknown. `children`: what the selected
+// tab shows
+export const AdminTabs = ({ section, tabs, selected, keep = [], label, children }) => {
   const location = useLocation();
   useEffect(() => {
     if (selected.to) history.replace(selected.to);
   }, [selected.to]);
-  return <ScrollingTabs style={{ marginBottom: 20 }}>
-    <Tabs
-      id={`admin-${section}-tabs`}
-      aria-label={label}
-      selectedTabId={selected.id}
-      onChange={id => history.push(adminTabUrl(section, tabs, id, keptSearch(location.search, keep)))}
-    >
-      {tabs.map(tab => <Tab
-        key={tab.id}
-        id={tab.id}
-        title={tab.title}
-        icon={tab.icon}
-        tagContent={typeof tab.count === 'number' ? tab.count : undefined}
-        tagProps={tab.intent ? { intent: tab.intent } : undefined}
-      />)}
-    </Tabs>
-  </ScrollingTabs>;
+  const id = `admin-${section}-tabs`;
+  return <>
+    <ScrollingTabs style={{ marginBottom: 20 }}>
+      <Tabs
+        id={id}
+        aria-label={label}
+        selectedTabId={selected.id}
+        onChange={tab => history.push(adminTabUrl(section, tabs, tab, keptSearch(location.search, keep)))}
+      >
+        {tabs.map(tab => <Tab
+          disabled={false}
+          key={tab.id}
+          id={tab.id}
+          title={tab.title}
+          icon={tab.icon}
+          tagContent={typeof tab.count === 'number' ? tab.count : undefined}
+          tagProps={tab.intent ? { intent: tab.intent } : undefined}
+        />)}
+      </Tabs>
+    </ScrollingTabs>
+    <TabPanels parentId={id} tabs={tabs} selected={selected.id}>{children}</TabPanels>
+  </>;
 };

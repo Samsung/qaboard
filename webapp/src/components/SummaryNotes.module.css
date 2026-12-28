@@ -1,0 +1,16 @@
+.hint { max-width: 340px; padding: 10px 12px; }
+
+.metrics { display: flex; align-items: center; gap: 4px; }
+.metrics > :first-child { flex: 1; min-width: 0; }
+
+.name { display: inline-flex; max-width: 100%; align-items: center; gap: 2px; }
+.name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* small enough not to make the table's rows higher */
+.glyph:global(.bp6-button) { min-width: 18px; min-height: 18px; padding: 0 3px; }
+.muted:global(.bp6-button.bp6-minimal):not(:hover), .muted:not(:hover) :global(.bp6-icon) { color: var(--qa-text-muted); }
+
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; color: var(--qa-text-muted); }
+.counted { color: var(--qa-text-muted); }
+.switch:global(.bp6-control) { margin: 0 10px 0 0; }
+.warning { color: var(--qa-text-warning); }

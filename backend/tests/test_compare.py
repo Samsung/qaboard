@@ -9,12 +9,13 @@ import json
 import datetime
 import importlib.util
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from backend.compare import compare_outputs, js_stringify, compare_manifests, run_counts, metrics_info
+from backend.compare import compare_outputs, js_stringify, compare_manifests, run_counts, metrics_info, matching_output, prepare_output, ReferenceRuns
 
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'metrics-compare.json').read_text())
@@ -32,9 +33,11 @@ def fixture_outputs(side):
 
 def check_summary(metrics, expected):
   for key, numbers in expected.items():
+    assert metrics[key]['compared'] == numbers['compared'], key
     for side in ('new', 'ref'):
       assert metrics[key][side]['count'] == numbers[side]['count'], (key, side)
       assert metrics[key][side]['median'] == approx(numbers[side]['median']), (key, side)
+      assert metrics[key][side]['value'] == approx(numbers[side]['value']), (key, side)
       if numbers[side]['pass_rate'] is None:
         assert metrics[key][side]['pass_rate'] is None, (key, side)
       else:
@@ -103,6 +106,34 @@ def test_metrics_definitions():
   assert metrics_info({'m': {'smaller_is_better': None}}, ['m'])['m']['smaller_is_better'] is None
 
 
+def test_failed_runs_count_only_when_asked():
+  definitions = FIXTURE['available_metrics']
+  comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), definitions, count_failed=True)
+  check_summary(comparison['metrics'], FIXTURE['expected']['summary_with_failed'])
+  # they are in the tests either way
+  check_diff(comparison['tests'], FIXTURE['expected']['diff'])
+  assert [t['id'] for t in comparison['tests'] if t['is_failed']] == [104]
+  assert {t['reference_is_failed'] for t in comparison['tests'] if t['reference_id'] is None} == {None}
+
+
+def test_failed_reference_runs_are_left_out():
+  ref = [{**o, 'is_failed': o['id'] == 201} for o in fixture_outputs('ref')]
+  comparison = compare_outputs(fixture_outputs('new'), ref, FIXTURE['available_metrics'])
+  psnr = comparison['metrics']['psnr']
+  # 29, 33, 32, 30 against 29.5, 33, 32.5, 29: neither 101 nor its failed reference count in the averages
+  assert (psnr['compared'], psnr['new']['value'], psnr['ref']['value']) == (4, approx(31), approx(31))
+  # the gate's medians: over all the new runs that worked, and the reference's that did
+  assert (psnr['new']['count'], psnr['ref']['count']) == (5, 4)
+  test = next(t for t in comparison['tests'] if t['id'] == 101)
+  assert (test['is_failed'], test['reference_is_failed'], test['metrics']['psnr']['delta']) == (False, True, approx(1))
+
+
+def test_when_every_run_failed_there_are_no_numbers():
+  new = [{**o, 'is_failed': True} for o in fixture_outputs('new')]
+  psnr = compare_outputs(new, fixture_outputs('ref'), FIXTURE['available_metrics'])['metrics']['psnr']
+  assert (psnr['compared'], psnr['new']['value'], psnr['new']['median'], psnr['new']['count'], psnr['new']['pass_rate']) == (0, None, None, 0, None)
+
+
 def test_undeclared_metrics_are_compared():
   # all the metrics with numbers, declared or not; without a direction there is no pass rate
   comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), {'psnr': {'smaller_is_better': None, 'target': 30}})
@@ -111,7 +142,59 @@ def test_undeclared_metrics_are_compared():
   assert (latency['declared'], latency['smaller_is_better']) == (False, None)
   assert latency['delta'] == approx(FIXTURE['expected']['summary']['latency_p99']['delta'])
   psnr = comparison['metrics']['psnr']
-  assert (psnr['declared'], psnr['smaller_is_better'], psnr['new']['pass_rate']) == (True, None, None)
+  assert (psnr['declared'], psnr['smaller_is_better'], psnr['new']['pass_rate'], psnr['direction_guessed']) == (True, None, None, False)
+
+
+def test_directions_guessed_from_names():
+  info = metrics_info({'rmse': {'smaller_is_better': None}, 'mae': {'label': 'MAE'}}, ['rmse', 'mae', 'mse', 'psnr', 'mean'])
+  assert {key: (m['smaller_is_better'], m['declared'], m['direction_guessed']) for key, m in info.items()} == {
+    'rmse': (None, True, False), 'mae': (True, True, False), 'mse': (True, False, True), 'psnr': (False, False, True), 'mean': (None, False, False),
+  }
+
+
+def test_changes_within_the_tolerance():
+  definitions = {**FIXTURE['available_metrics'], 'psnr': {**FIXTURE['available_metrics']['psnr'], 'tolerance': '5%'}}
+  comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), definitions)
+  psnr = comparison['metrics']['psnr']
+  assert (psnr['tolerance'], psnr['within_tolerance']) == ('5%', True)
+  cells = [t['metrics']['psnr'] for t in comparison['tests'] if 'psnr' in t['metrics']]
+  assert {c['within_tolerance'] for c in cells} == {True, False}
+  assert all(c['within_tolerance'] == (c['ref'] is not None and abs(c['new'] - c['ref']) <= 0.05 * abs(c['ref'])) for c in cells)
+  # without a tolerance, cells don't say
+  assert (comparison['metrics']['runtime']['tolerance'], comparison['metrics']['runtime']['within_tolerance']) == (None, False)
+  assert all('within_tolerance' not in t['metrics'].get('runtime', {}) for t in comparison['tests'])
+
+
+@pytest.mark.parametrize('case', FIXTURE['expected']['aggregations'])
+def test_the_summary_aggregates_metrics_as_their_definition_says(case):
+  outputs = lambda values: [{'id': i, 'test_input_path': str(i), 'metrics': {'m': value}} for i, value in enumerate(values)]
+  definition = {'aggregation': case['aggregation']} if case['aggregation'] else {}
+  metric = compare_outputs(outputs(case['new']), outputs(case['ref']), {'m': definition}, metrics=['m'])['metrics']['m']
+  assert metric['aggregation'] == case['used']
+  for side in ('new', 'ref'):
+    value = case[f'{side}_value']
+    assert metric[side]['value'] == (None if value is None else approx(value)), side
+
+
+@pytest.mark.parametrize('aggregation', ['average', 'median', 'geomean', 'sum'])
+def test_the_summary_compares_a_sweep_input_by_input(aggregation):
+  sweep = FIXTURE['expected']['sweep']
+  outputs = lambda side: [{'id': i, 'test_input_path': path, 'metrics': {'m': value}} for i, (path, value) in enumerate(zip(sweep[f'inputs_{side}'], sweep[side]))]
+  metric = compare_outputs(outputs('new'), outputs('ref'), {'m': {'aggregation': aggregation}})['metrics']['m']
+  assert {side: metric[side]['value'] for side in ('new', 'ref')} == approx(sweep['values'][aggregation])
+  assert metric['compared'] == 4
+  # nobody has a reference: the numbers are over all the new runs
+  assert compare_outputs(outputs('new'), [], {'m': {}})['metrics']['m']['new']['value'] == 46
+
+
+def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():
+  run = lambda id, config, value: {'id': id, 'test_input_path': 'a', 'configurations': [config], 'metrics': {'m': value}}
+  # int8 only, against a reference that ran fp32 too
+  metric = compare_outputs([run(1, 'int8', 10)], [run(2, 'int8', 8), run(3, 'fp32', 100)], {'m': {'target': 50}})['metrics']['m']
+  assert metric['ref'] == {'value': 8, 'pass_rate': 1.0, 'median': 54, 'count': 2}
+  # a sweep: the reference's only run counts once
+  metric = compare_outputs([run(1, 'x1', 1), run(2, 'x2', 2)], [run(3, 'x1', 5)], {'m': {'aggregation': 'sum'}})['metrics']['m']
+  assert (metric['new']['value'], metric['ref']['value']) == (3, 5)
 
 
 def test_relative_change_uses_the_magnitude_of_the_reference():
@@ -126,6 +209,20 @@ def test_relative_change_uses_the_magnitude_of_the_reference():
   assert compare_outputs(ref, ref)['metrics']['gain']['delta_relative'] == 0
 
 
+@pytest.mark.parametrize('new, ref, expected', [
+  (2e-6, 1e-6, 1.0),        # a bit error rate that doubles
+  (2.5e-12, 5e-12, -0.5),   # a solver's residual
+  (-1.0, -2.0, 0.5),
+  (2.0, 0.0, None),
+  (0.0, 0.0, 0.0),
+])
+def test_relative_change_of_each_test(new, ref, expected):
+  # the same definition as the medians': tiny metrics' changes aren't hidden
+  comparison = compare_outputs([{'id': 1, 'test_input_path': 'a', 'metrics': {'m': new}}], [{'id': 2, 'test_input_path': 'a', 'metrics': {'m': ref}}])
+  for cell in (comparison['tests'][0]['metrics']['m'], comparison['metrics']['m']):
+    assert cell['delta_relative'] == (None if expected is None else approx(expected))
+
+
 def test_js_stringify():
   assert js_stringify(["base", {"b": 1, "a": [1.5, None, True]}]) == '["base",{"b":1,"a":[1.5,null,true]}]'
   # integer-like keys come first in JavaScript objects
@@ -134,8 +231,16 @@ def test_js_stringify():
 
 
 def test_run_counts():
-  outputs = fixture_outputs('new')
-  assert run_counts(outputs) == {'total': 9, 'valid': 7, 'failed': 1, 'pending': 1, 'running': 1}
+  outputs = [dict(o) for o in fixture_outputs('new')]
+  assert run_counts(outputs) == {'total': 9, 'valid': 7, 'failed': 1, 'missed': 0, 'pending': 1, 'running': 1}
+  # like the batches' missed_outputs: among the runs that worked
+  for output in outputs:
+    if output['is_failed'] or output['is_pending']:
+      output['missed'] = [{'reason': 'no output'}]
+  assert run_counts(outputs)['missed'] == 0
+  worked = [o for o in outputs if not o['is_failed'] and not o['is_pending']]
+  worked[0]['missed'] = worked[1]['missed'] = [{'reason': 'too dark'}]
+  assert (run_counts(outputs)['missed'], run_counts(outputs)['valid']) == (2, 7)
 
 
 def test_compare_manifests():
@@ -160,6 +265,28 @@ def test_files_without_hashes_are_never_the_same():
   assert compare_manifests({'out.png': {'st_size': 1}}, {'out.png': {'st_size': 2, 'md5': 'a'}}) == (['out.png'], [])
 
 
+def test_only_the_runs_that_can_match_are_looked_at():
+  """ReferenceRuns finds the same reference run as looking at all of them, ties included"""
+  random = Random(0)
+  ids = [None, 'a', 'b', 1, True, '', ['odd', 'id'], {'odd': 'id'}]
+  def runs(n):
+    return [prepare_output({
+      'id': id, 'is_pending': random.random() < 0.2, 'platform': random.choice(['linux', 'windows']),
+      'test_input_database': random.choice(['/db', '/db2']), 'test_input_path': random.choice(['x', 'y', 'z', None]),
+      'test_input_metadata': random.choice([None, {'id': random.choice(ids)}]),
+      'configurations': random.choice([[], ['base'], ['base', {'gain': 2}]]), 'extra_parameters': random.choice([{}, {'k': 1}]),
+    }) for id in range(n)]
+  for _ in range(20):
+    references = runs(30)
+    index = ReferenceRuns(references)
+    for run in runs(30):
+      assert matching_output(run, index.candidates(run)) == matching_output(run, references)
+  # and few of them
+  references = [prepare_output({'id': id, 'test_input_path': f'{id}.raw'}) for id in range(1000)]
+  run = prepare_output({'id': 1, 'test_input_path': '7.raw'})
+  assert [o['id'] for o in ReferenceRuns(references).candidates(run)] == [7]
+
+
 # ==========================================
 # The endpoint
 # ==========================================
@@ -173,7 +300,7 @@ def make_commit(hexsha, batches, branch='main', data=None, project=None, id=1):
     id=id, hexsha=hexsha, branch=branch, message='message', committer_name='adaeze',
     authored_datetime=datetime.datetime(2026, 10, 1, 12, 0, tzinfo=datetime.timezone.utc),
     data=data or {}, project=project or SimpleNamespace(id='kitefin/camera-isp', data={}), project_id='kitefin/camera-isp',
-    batches=[SimpleNamespace(label=label, data={}, outputs=[make_output(o) for o in outputs]) for label, outputs in batches.items()],
+    batches=[SimpleNamespace(id=(hexsha, label), label=label, data={}, outputs=[make_output(o) for o in outputs]) for label, outputs in batches.items()],
   )
   return commit
 
@@ -188,6 +315,7 @@ def compare_api(monkeypatch):
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
   module.milestones_of = lambda project_id, milestone_id=None: []
+  module.runs_of = lambda batches: {b.id: [o.to_dict() for o in b.outputs] for b in batches}
   # the rules the project's owners set in the web app: none
   module.gate_settings = lambda session, project_id: None
   return module
@@ -222,11 +350,51 @@ def test_compare_endpoint_metrics_declared_in_code(compare_api, dummy_app):
   new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={}, project=project)
   metrics = call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main', branch_commit=ref).get_json()['metrics']
   assert (metrics['runtime']['declared'], metrics['runtime']['smaller_is_better']) == (True, None)
-  assert (metrics['psnr']['declared'], metrics['psnr']['smaller_is_better']) == (False, None)
+  assert (metrics['psnr']['declared'], metrics['psnr']['smaller_is_better'], metrics['psnr']['direction_guessed']) == (False, False, True)
   # like the web app (`??`), a commit's empty metrics file counts: the project's definitions don't apply
   new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={'qatools_metrics': {}}, project=project)
   metrics = call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main', branch_commit=ref).get_json()['metrics']
   assert metrics['runtime']['declared'] is False
+
+
+def test_compare_says_which_way_was_better_at_the_reference(compare_api, dummy_app):
+  """For `qa gate`: a commit that says worse is better doesn't change how the project's rules are checked"""
+  new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={'metrics_definitions': {'psnr': {'smaller_is_better': True}}})
+  ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data={'metrics_definitions': {'psnr': {'smaller_is_better': False}}})
+  query = 'project=kitefin/camera-isp&reference=main'
+  metrics = call(compare_api, dummy_app, {HEXSHA: new}, query, branch_commit=ref).get_json()['metrics']
+  assert (metrics['psnr']['smaller_is_better'], metrics['psnr']['reference_smaller_is_better']) == (True, False)
+  # not declared at the reference, a guess doesn't count; or no reference
+  undeclared = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2)
+  metrics = call(compare_api, dummy_app, {HEXSHA: new}, query, branch_commit=undeclared).get_json()['metrics']
+  assert metrics['psnr']['reference_smaller_is_better'] is None
+  assert metrics['runtime']['reference_smaller_is_better'] is None
+  metrics = call(compare_api, dummy_app, {HEXSHA: new}, query).get_json()['metrics']
+  assert metrics['psnr']['reference_smaller_is_better'] is None
+
+
+def test_compare_says_what_misses_the_references_targets(compare_api, dummy_app):
+  """For `qa gate`: `missed` was saved with the commit's own targets, that it can lower"""
+  target = lambda value, **kwargs: {'metrics_definitions': {'psnr': {'label': 'PSNR', 'smaller_is_better': False, 'target': value, 'target_passfail': True, **kwargs}}}
+  outputs = fixture_outputs('new')
+  def compared(commit_data, ref_data, **query):
+    new = make_commit(HEXSHA, {'default': outputs}, branch='feature', data=commit_data)
+    ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data=ref_data)
+    # the metrics asked for don't matter
+    return call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main&metrics=runtime', branch_commit=ref).get_json()
+  data = compared(target(1), target(1000))
+  assert data['target_changes'] == [{'metric': 'psnr', 'label': 'PSNR', 'suffix': '', 'scale': 1.0,
+                                     'reference': {'target': 1000, 'smaller_is_better': False}, 'commit': {'target': 1, 'smaller_is_better': False}}]
+  values = {o['id']: o['metrics'].get('psnr') for o in outputs}
+  found = {t['id']: t['missed_by_reference'] for t in data['tests']}
+  assert any(found.values())
+  assert found == {id: [{'metric': 'psnr', 'value': values[id], 'target': 1000, 'smaller_is_better': False}] if isinstance(values[id], (int, float)) else None for id in found}
+  # a goal isn't a target that runs miss; nor are the same targets a change
+  assert compared(target(1000, target_passfail=False), target(1000))['target_changes'][0]['commit'] is None
+  assert compared({}, target(1000))['target_changes'][0]['commit'] is None
+  assert compared(target(1000), target(1000))['target_changes'] == []
+  data = compared(target(1), {})
+  assert data['target_changes'] == [] and not any(t['missed_by_reference'] for t in data['tests'])
 
 
 def test_pass_rate_needs_a_numeric_target():
@@ -249,10 +417,26 @@ def test_compare_endpoint(compare_api, dummy_app):
   assert data['reference']['id'] == REF_HEXSHA
   assert (data['reference']['type'], data['reference']['requested'], data['reference']['branch']) == ('branch', 'main', 'main')
   # the tuning iteration is not a run of the batch
-  assert data['commit']['runs'] == {'total': 8, 'valid': 6, 'failed': 1, 'pending': 1, 'running': 1}
+  assert data['commit']['runs'] == {'total': 8, 'valid': 6, 'failed': 1, 'missed': 0, 'pending': 1, 'running': 1}
   # run 106 is still running
   assert data['status'] == 'running'
   compare_api.find_branch_commit.assert_called_once_with('kitefin/camera-isp', 'main', 'default', new)
+
+
+def test_compare_says_which_runs_miss_their_targets(compare_api, dummy_app):
+  psnr = [{'metric': 'psnr', 'value': 28.1, 'target': 30, 'smaller_is_better': False}]
+  outputs, ref_outputs = [dict(o) for o in fixture_outputs('new')], [dict(o) for o in fixture_outputs('ref')]
+  matched = {int(id): diff['reference_id'] for id, diff in FIXTURE['expected']['diff'].items() if diff['reference_id']}
+  id, reference_id = next((id, ref) for id, ref in matched.items() if not next(o for o in outputs if o['id'] == id)['is_failed'])
+  next(o for o in outputs if o['id'] == id)['missed'] = psnr
+  next(o for o in ref_outputs if o['id'] == reference_id)['missed'] = [{'reason': 'too dark'}]
+  new, ref = make_commit(HEXSHA, {'default': outputs}), make_commit(REF_HEXSHA, {'default': ref_outputs}, id=2)
+  data = call(compare_api, dummy_app, {HEXSHA: new, REF_HEXSHA: ref}, f'project=p&reference={REF_HEXSHA[:8]}&metrics=psnr').get_json()
+  assert (data['commit']['runs']['missed'], data['reference']['runs']['missed']) == (1, 1)
+  tests = {t['id']: t for t in data['tests']}
+  assert (tests[id]['missed'], tests[id]['reference_missed']) == (psnr, [{'reason': 'too dark'}])
+  # `qa gate` tells servers that say it from older ones: the others have the key too
+  assert all('missed' in t for t in tests.values()) and [t for t in tests if tests[t]['missed']] == [id]
 
 
 def test_compare_finished_batches(compare_api, dummy_app):
@@ -311,7 +495,7 @@ def test_ci_names_the_ci_batch(compare_api, dummy_app):
   ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2)
   data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&batch=ci', branch_commit=ref).get_json()
   assert data['commit']['batch'] == 'default' and data['reference']['batch'] == 'default'
-  assert data['metrics']['psnr']['new']['count'] == 6
+  assert data['metrics']['psnr']['new']['count'] == 5
 
 
 def test_missing_reference(compare_api, dummy_app):
@@ -321,7 +505,7 @@ def test_missing_reference(compare_api, dummy_app):
   assert data['reference']['id'] is None
   assert 'no commit on the branch "main" has runs in the batch "default"' in data['messages'][0]
   # what can be computed without a reference still is
-  assert data['metrics']['psnr']['new']['median'] == 30.5 and data['metrics']['psnr']['ref']['median'] is None
+  assert data['metrics']['psnr']['new']['median'] == 31 and data['metrics']['psnr']['ref']['median'] is None
 
 
 def test_reference_without_runs(compare_api, dummy_app):
@@ -417,3 +601,15 @@ def test_bit_accuracy(compare_api, dummy_app, tmp_path, monkeypatch):
   assert data['bit_accuracy'] == {'checked': 4, 'mismatched': 1, 'unavailable': 2}
   tests = {t['id']: t for t in data['tests']}
   assert (tests[103]['bit_accurate'], tests[103]['bit_accuracy_unknown']) == (None, ['out.png'])
+
+  # the reference's manifest lists no file: nothing says the run is the same
+  (tmp_path / '103' / 'manifest.outputs.json').write_text(json.dumps({'out.png': {'md5': 'same'}}))
+  (tmp_path / str(tests[103]['reference_id']) / 'manifest.outputs.json').write_text('{}')
+  data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()
+  tests = {t['id']: t for t in data['tests']}
+  assert (tests[103]['bit_accurate'], tests[103]['bit_accuracy_unknown']) == (None, ['out.png'])
+  assert data['bit_accuracy']['unavailable'] >= 2
+  # neither made files: the same
+  (tmp_path / '103' / 'manifest.outputs.json').write_text('{}')
+  data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()
+  assert {t['id']: t for t in data['tests']}[103]['bit_accurate'] is True

@@ -38,7 +38,8 @@ const runOutputs = (hexsha, batch_id, metadata, runs) => Object.fromEntries(runs
 // the commit of a run's folder (hexsha-run)
 const hexshaOf = folder => folder.split('-')[0];
 const commit = (hexsha, batch_id, message, metadata, qatools_config, runs = [null]) => ({
-  id: hexsha, hexsha, project_id: project, branch: 'master', committer_name: 'Alice', message,
+  // without a branch: the reference is called by its id, "ref"
+  id: hexsha, hexsha, project_id: project, branch: '', committer_name: 'Alice', message,
   authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
   latest_output_datetime: '2026-09-01T10:00:00Z', parents: [], deleted: false,
   data: { qatools_config },
@@ -59,7 +60,8 @@ const rawValue = (image, x, y) => {
 };
 const RAW_SENSOR = { cfa: { pattern: 'GBRG', block: 1 }, bit_depth: 10, white_level: 1023, black_level: 64, fields: { pattern: 'GBRG', imageType: 'UI10', pedestal: 64 } };
 
-const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null } = {}) => {
+// slow: ms before some paths are answered, by the end of the path
+const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, slow = {} } = {}) => {
   const api = {
     '/api/v1/config': annotations ? { annotation_sources: [{ id: 'iqe', label: 'IQE', group_noun: 'workspace' }] } : {},
     ...(annotations ? { '/api/v1/output/image/annotations/iqe': annotations } : {}),
@@ -73,8 +75,13 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
   const pixel_requests = [];
   const diff_requests = [];
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
+  const wait = async ({ pathname }) => {
+    const slow_path = Object.keys(slow).find(end => pathname.endsWith(end));
+    if (slow_path) await new Promise(resolve => setTimeout(resolve, slow[slow_path]));
+  };
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
+    await wait(url);
     // The image's "raw" values: 10-bit
     // Where they differ: a square, as much as `differences` says
     if (url.pathname === '/api/v1/output/image/diff') {
@@ -120,15 +127,17 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => url.pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
   });
-  await page.route('**/s/**', route => {
+  await page.route('**/s/**', async route => {
     const { pathname } = new URL(route.request().url());
+    await wait({ pathname });
     const hexsha = hexshaOf(pathname.split('/')[4]);
     if (pathname.endsWith('/manifest.outputs.json'))
       return route.fulfill({ json: manifests?.[hexsha] ?? { 'image.png': { st_size: 1000, md5: hexsha } } });
     return route.fulfill({ status: 404 });
   });
-  await page.route('**/iiif/2/**', route => {
+  await page.route('**/iiif/2/**', async route => {
     const { pathname } = new URL(route.request().url());
+    await wait({ pathname });
     const [identifier, ...request] = pathname.replace(/^\/iiif\/2\//, '').split('/');
     const path = decodeURIComponent(identifier);
     const [, , folder, , ...file] = path.split('/');
@@ -170,6 +179,10 @@ const settledZoom = async page => {
   return last;
 };
 
+// The panel comes into view when it opens, smoothly: on a busy machine, it starts late, and its box looks settled before.
+// Wait for it before anything else: Playwright's clicks scroll too, which stops it halfway (people's clicks don't)
+const inView = panel => expect(panel).toBeInViewport({ ratio: 0.99 });
+
 // The box of an element once it stopped moving (e.g. the page scrolling)
 const settledBox = async locator => {
   let last = null;
@@ -196,6 +209,25 @@ const countPixels = (canvas, [x0, y0, x1, y1], dark) => canvas.evaluate((canvas,
   return count;
 }, [x0, y0, x1, y1, dark]);
 const darkPixels = (canvas, region) => countPixels(canvas, region, true);
+
+test("the page doesn't jump while the commit, its reference and the images load", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.shifts = [];
+    new PerformanceObserver(list => {
+      for (const { value, hadRecentInput, startTime, sources } of list.getEntries())
+        if (!hadRecentInput) window.shifts.push({ value, at: Math.round(startTime), moved: sources.map(({ node }) => (node?.outerHTML ?? node?.textContent ?? '').slice(0, 80)) });
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  await setup(page, {
+    runs: ['A', 'B', 'C'],
+    slow: { '/api/v1/config': 300, '/api/v1/project': 350, '/commit/new': 200, '/commit/ref': 450, 'manifest.outputs.json': 200, 'info.json': 200 },
+  });
+  await expect(loadedLabel(page, 'ref').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  // under 0.1 is "good" for browsers. It was 0.19 here before the page kept room for what loads
+  const shifts = await page.evaluate(() => window.shifts);
+  expect(shifts.reduce((sum, { value }) => sum + value, 0), JSON.stringify(shifts, null, 1)).toBeLessThan(0.1);
+});
 
 test('compares images side by side, with a wipe, toggling, and as their difference', async ({ page }) => {
   await setup(page);
@@ -327,6 +359,7 @@ test('shows the difference between the images, or alone', async ({ page }) => {
   await expect(loadedLabel(page, 'new')).toBeHidden();
   expect((await page.locator('.qiv-diff-pane').boundingBox()).width).toBeGreaterThan(1.5 * diff.width);
   await expect(page).toHaveURL(/alone/);
+  await expect(page.locator('.qiv-label-diff')).toHaveText(/^\s*difference\s*new − ref\s*$/);
   // and back
   await page.keyboard.press('4');
   await expect(diff_pane).toBeVisible();
@@ -370,12 +403,13 @@ test('analyzes the view: histogram, row and column profiles, statistics, and rem
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.press('a');
   await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  // opening the panel scrolls the page to it
+  await inView(page.locator('.qiv-analysis-wrap'));
 
   // the values along the row and column under the pointer: blue is 128, away from the square
   await page.getByRole('radio', { name: 'Row / column' }).click();
   await expect(page.locator('.qiv-profile')).toHaveCount(2);
   await page.getByLabel('Profiles of').selectOption('pointer');
-  // opening the panel scrolled the page to it
   const here = await settledBox(page.locator('.qiv-pane').first());
   await page.mouse.move(here.x + here.width * 300 / 512, here.y + here.height * 300 / 384);
   await expect(page.locator('.qiv-profile-title').first()).toContainText(/Row (29\d|30[0-4])(?!\d)/);
@@ -403,6 +437,7 @@ test('fits each curve on its own, counts the pixels at a value, and makes the hi
   await expect(loadedLabel(page, 'new')).toBeVisible();
   await page.getByRole('button', { name: /analysis of the view/ }).click();
   await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  await inView(page.locator('.qiv-analysis-wrap'));
   const plot = page.locator('.qiv-histogram-plot');
   const drawn = () => plot.locator('canvas').evaluate(canvas => canvas.toDataURL());
   await expect.poll(async () => (await drawn()).length).toBeGreaterThan(2000);
@@ -479,6 +514,8 @@ test('analyzes raw images by channel of their CFA, from their metadata or guesse
   await expect(page.getByRole('radio', { name: 'Image values' })).toBeChecked();
   await expect(card.locator('.qiv-sensor-title')).toContainText('GBRG · Bayer');
   await expect(card.locator('.qiv-sensor-title .qiv-source')).toHaveText('yours');
+  // the panel opened small, while it read the images' values: it's in view with what it shows now
+  await inView(page.locator('.qiv-analysis-wrap'));
   await expect(card.locator('.qiv-sensor-facts')).toContainText('black 60');
 });
 
@@ -693,11 +730,15 @@ test('finds where the images differ in all the runs, and ranks them', async ({ p
   expect(diff_requests).toHaveLength(requests);
 });
 
-test('logged out: says to sign in for the images\' own values and to find where they differ', async ({ page }) => {
+test('logged out: says to sign in to those who ask for the images\' own values or for where they differ', async ({ page }) => {
   const { pixel_requests, diff_requests } = await setup(page, { runs: ['A', 'B'], differences: { A: 0.3 }, signed_in: false });
   const first = page.locator('.output-card[data-output-id="100"]');
   await expect(loadedLabel(first, 'new')).toBeVisible();
-  await expect(first.locator('.qiv-readout')).toContainText("Sign in (in the sidebar) to read the images' own values");
+  // nothing until they ask
+  await expect(first).not.toContainText('Sign in');
+  await first.getByRole('button', { name: 'Pixel values' }).click();
+  await expect(page.locator('.qiv-values-panel')).toContainText("Sign in (in the sidebar) to read the images' own values");
+  await page.keyboard.press('Escape');
   await first.getByRole('button', { name: 'Regions of interest' }).click();
   // no search over all the runs
   await expect(page.getByRole('menuitem', { name: /in all 2 runs/ })).toHaveCount(0);
@@ -728,7 +769,7 @@ test('says which runs it compares, and which wait for their turn', async ({ page
 
 // The labels of a card's images, from left to right
 const labelsOf = async card => {
-  const labels = await card.locator('.qiv-stage .qiv-label:not(.qiv-label-diff)').evaluateAll(elements => elements
+  const labels = await card.locator('.qiv-label:not(.qiv-label-diff)').evaluateAll(elements => elements
     .filter(e => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden')
     .map(e => [e.getBoundingClientRect().x, e.textContent.replace(/\d+×\d+$/, '').trim()]));
   return labels.sort((a, b) => a[0] - b[0]).map(([, text]) => text);

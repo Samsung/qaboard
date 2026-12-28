@@ -25,7 +25,7 @@ from . import Destination
 KIND = 'agent'
 
 
-def agent_info(project_id: str, name: str, root: str, folder: Optional[str] = None, agents_of: Optional[dict] = None) -> dict:
+def agent_info(project_id: str, name: Optional[str], root: Optional[str], folder: Optional[str] = None, agents_of: Optional[dict] = None) -> dict:
   """The export's agent, as people see it: {name, root, folder, online, busy, state} (see the module's docstring)"""
   from .. import agents
   if agents_of is None or project_id not in agents_of:
@@ -42,7 +42,7 @@ def agent_info(project_id: str, name: str, root: str, folder: Optional[str] = No
           "roots": (agent or {}).get('export_roots') or []}
 
 
-def where(agent: str, root: str, folder: str) -> str:
+def where(agent: Optional[str], root: Optional[str], folder: Optional[str]) -> str:
   """Where people find it: <root>/<folder> on <agent>"""
   return f"{root}/{folder} on {agent}"
 

@@ -21,7 +21,7 @@ const batch = (id, label, extra = {}) => ({
 });
 const running = batch(1, 'sweep', { pending_outputs: 6, running_outputs: 2 });
 const failed = batch(2, 'denoise-2', { failed_outputs: 3 });
-const recent = batch(3, 'denoise-1', { default_metric: 'psnr', default_metric_info: { label: 'PSNR', suffix: 'dB' }, aggregated_metrics: { psnr_average: 31.25 } });
+const recent = batch(3, 'denoise-1', { default_metric: 'psnr', default_metric_info: { label: 'PSNR', suffix: 'dB', smaller_is_better: false, target: 32 }, aggregated_metrics: { psnr_average: 31.25 } });
 const bobs = batch(4, 'tonemap-gamma', { project: 'hdr/tonemap', user_name: 'bob', origin: 'local' });
 const project = extra => ({ data: { qatools_config: { project: { name: 'x' } } }, latest_commit_datetime: hours_ago(5), total_commits: 3, activity: [0, 1, 2], ...extra });
 const projects = {
@@ -85,19 +85,24 @@ describe('the home page', () => {
     expect(requests('/api/v1/batches').find(url => url.searchParams.get('status') === 'pending').searchParams.get('scope')).toBe('mine');
 
     const failed_list = screen.getByRole('list', { name: 'Your batches with failed runs' });
-    expect(within(failed_list).getByText('3 failed')).toBeInTheDocument();
+    expect(within(failed_list).getByText('3 failed').parentElement).toHaveTextContent('3 failed of 7 runs');
     expect(requests('/api/v1/batches').find(url => url.searchParams.get('status') === 'failed').searchParams.get('since_days')).toBe('7');
 
     // finished only, with the default metric
     const recent_list = screen.getByRole('list', { name: 'Your recent batches' });
     expect(within(recent_list).queryByText('sweep')).not.toBeInTheDocument();
     expect(within(recent_list).getByText('denoise-1')).toBeInTheDocument();
+    // plain text: the only colors of a row are its icon, and its metric when it misses its target
+    expect(within(recent_list).getByText('4 runs')).toBeInTheDocument();
+    expect(recent_list.querySelector('.bp6-tag.bp6-intent-success, .bp6-tag.bp6-intent-warning, .bp6-tag.bp6-intent-danger')).toBeNull();
     // the commit's message leads the row and opens the batch, its name next to it
     expect(within(recent_list).getAllByRole('link', { name: 'Faster denoising' }).map(link => link.getAttribute('href')))
       .toContain(`/kitefin/k3/commit/${'b'.repeat(40)}?batch=denoise-1&batch_ref=denoise-1`);
     expect(within(recent_list).getAllByRole('link', { name: 'kitefin/k3' })[0]).toHaveAttribute('href', '/kitefin/k3');
     // formatted like the project's pages
     expect(within(recent_list).getByText(/31\.3/)).toHaveTextContent('31.3dB');
+    expect(within(recent_list).getByText(/31\.3/)).toHaveClass('qa-misses-target');
+    expect(within(recent_list).getByTitle('PSNR: average over the 4 finished runs, misses the target, ≥ 32dB')).toBeInTheDocument();
     // without fetching each project
     expect(requests('/api/v1/project')).toHaveLength(0);
   });

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 
 import {
@@ -18,13 +18,15 @@ import { MetricsSummary, MetricSelect } from "./components/metrics";
 import { CommitWarningMessages, BatchStatusMessages } from "./components/messages";
 
 import { TableCompare, TableKpi } from "./components/tables";
-import { CommitParameters } from "./components/Parameters";
+import { ArtifactsView } from "./artifacts/ArtifactsView";
 import { OutputCardsList } from "./viewers/OutputCardsList";
-import { useComparison, useRefreshCommit, useSelected, useSiteConfig, useUser, updateSelected } from "./hooks";
+import { preloadViewers } from "./viewers/OutputViewer";
+import { useComparison, useHasSiteConfig, useRefreshCommit, useSelected, useSiteConfig, useUser, updateSelected } from "./hooks";
 import { useDynamicOptions } from "./useDynamicOptions";
 
 
-import TuningBanner from "./components/tuning/TuningBanner";
+import TuningBanner, { open_tuning_analysis, tuning_result } from "./components/tuning/TuningBanner";
+import { UnrelatedReference } from "./matching/UnrelatedReference";
 import { explorable } from "./components/tuning/explore";
 import { usePrefillLink } from "./components/tuning/LinkPrefill";
 import { useViewerControls, controls_changes, controls_defaults, config_visualizations } from "./viewers/controls";
@@ -47,24 +49,34 @@ import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
 import PrivateContent from "./components/authentication/PrivateContent"
 import ViewOptionsPanel from "./components/ViewOptionsPanel";
 import { CardWidthButton } from "./components/CardWidthButton";
-import { ImageLayoutSwitch } from "./components/ImageLayoutSwitch";
 import { is_image } from "./viewers/images/utils";
-import { useSidePanelExpanded } from "./components/SidePanel";
+import { RunPane } from "./components/runPane/RunPane";
+import { useRunPane } from "./components/runPane/useRunPane";
+import { OpensRunsContext, goToRun, openRun, useCurrentRunStore } from "./currentRun";
+import { usePageCommands } from "./palette/pageCommands";
+import { commit_commands } from "./palette/commitCommands";
+import { RunsLayoutContext, is_dense, offered_layouts, resolve_layout, useLayoutWanted } from "./layouts/layout";
+import { LayoutSwitch, changeRunsLayout } from "./layouts/LayoutSwitch";
+import { useRunKeys } from "./attention/runKeys";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
 import { shared_configuration, reference_pairs, changes_in_all_runs } from "./configurations/tokens";
 import { useCommitTab } from "./pageTitle";
 import { RunOriginsContext, useRunOriginsValue } from "./components/runNames";
-import { LocalChangesSharedContext, group_local_changes, local_changes_view } from "./components/LocalChanges/localChanges";
+import { LocalChangesLettersContext, LocalChangesSharedContext, code_letters, group_local_changes, local_changes_view } from "./components/LocalChanges/localChanges";
 import { NoMetricsGuide, SetupGuideCallout } from "./components/SetupGuide";
 import { batch_facts, has_result_metrics } from "./defaultViews";
 import { VIEWS, is_metrics_view, metrics_views, results_views } from "./views";
 import { default_sort_order } from "./selectors/sorting";
+import { LastReferences } from "./comparison/LastReferences";
 import { several_shown } from "./comparison/sides";
+import { RunsToolbar } from "./attention/RunsToolbar";
+import { usePointOfView } from "./pointOfView/PointOfView";
 import { usePrefsStore } from "./stores/prefs";
 import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
 import { HeadingLevel } from "./components/headings";
-import { project_url } from "./selection";
+import { path_segment, url_for_selection } from "./selection";
+import { chosen_metrics } from "./keyMetrics";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
 const SeriesComparison = lazy(() => import("./viewers/SeriesComparison"));
@@ -135,6 +147,31 @@ const Messages = styled.div`
 // Below the commit's header
 const header_gap = 16;
 
+// When the page opens, its reference and the project's configuration are asked with the commit (earlyLoad.js) and most
+// often come just after it. Showing the runs without them first would say they have no reference, then sort them again,
+// add messages above them, rename metrics...: the page waits for them, not longer than this. Also for the server's
+// configuration, on someone's first visit: it says which buttons there are.
+const OPENING_WAIT_MS = 1000;
+const useIsOpening = (new_commit, ref_commit, project_data) => {
+  // once the page shows results, it doesn't hide them while other results load (components/KeepHeight.jsx)
+  const [opened, setOpened] = useState(false);
+  const has_site_config = useHasSiteConfig();
+  const has_batches = Object.keys(new_commit?.batches ?? {}).length > 0;
+  // before it's loaded: what lists of commits know of it already shows
+  const has_all = has_site_config && !!project_data.has_config && (!ref_commit || !!ref_commit.is_loaded);
+  const waits = !opened && has_batches && !!new_commit.is_loaded && !has_all;
+  if (!opened && has_batches && !waits) setOpened(true);
+  useEffect(() => {
+    if (!waits) return undefined;
+    const timer = setTimeout(() => setOpened(true), OPENING_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waits]);
+  return waits;
+};
+
+// While the commit loads: as high as the window, so that the footer isn't pushed away by the results
+const CommitLoading = () => <div style={{ minHeight: '100vh' }}><ViewLoading label="Loading the commit's results"/></div>;
+
 // The metrics views, switched from the title of the Metrics view
 const metrics_view_options = metrics_views.map(view => ({ value: view, label: VIEWS[view].short ?? VIEWS[view].label, title: VIEWS[view].title }));
 
@@ -171,13 +208,22 @@ const CiCommitResults = () => {
     reset_key: `${new_commit?.id}|${selected_batch_new}|${visualizations_key}`,
     files_key: filter_batch_new,
   });
-  // The view options, docked on the right: open or collapsed
-  const [view_options_expanded, setViewOptionsExpanded] = useSidePanelExpanded();
+  // How Visualizations shows the runs: cards, a contact sheet, tiles or rows
+  const { query } = useSelected();
+  const runs_layouts = { has_images: config_visualizations(views_config.outputs).some(is_image), by_parameters: query.by_parameters === '1' };
+  const runs_layout = resolve_layout(useLayoutWanted(query.layout), runs_layouts);
+  // Docked on the right: the view options, open or collapsed, and the run opened from a table, a tile or a row
+  const { opens: opens_runs, run: open_run, layout: run_pane_layout, options: view_options } = useRunPane({ comparison, runs_layout });
+  const setViewOptionsExpanded = view_options.setExpanded;
+  // j and k: the next and previous run
+  const expanded_references = useLedgerStore(state => state.expanded);
+  const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
+  const shows_cards = selected_views.some(view => view === 'visualizations' || view === 'output-files');
+  useRunKeys({ enabled: shows_cards || opens_runs !== null, cards: shows_cards && opens_runs === null, top: header_height });
   // a section of the view options to open and bring into view: { id }, a new object each time
   const [reveal_section, setRevealSection] = useState(null);
 
   // The output files' options, in the URL like their filter (see OutputCardsList)
-  const { query } = useSelected();
   const file_options = Object.fromEntries(file_options_list.map(({ name }) => [name, query[name] === 'true']));
   const has_file_options = Object.values(file_options).some(Boolean);
   const saveFileOptions = changes => updateSelected(changes, { replace: true, defaults: bit_accuracy_url_defaults });
@@ -213,21 +259,15 @@ const CiCommitResults = () => {
     setControls({ ...controls, dynamic_options_sync: { ...controls.dynamic_options_sync, [name]: sync ? undefined : false } });
   };
 
-  const update = attribute => e => {
-    const value = (e?.target && e.target.value !== undefined) ? e.target.value : e;
-    // sorting by something else starts in its own default order, e.g. names A to Z but metrics highest first
-    const changes = attribute === 'sort_by' ? { sort_by: value, sort_order: undefined } : { [attribute]: value };
-    updateSelected(changes, { replace: attribute.startsWith('filter') || attribute.startsWith('sort') })
-  }
-
   // The metrics shown in tables
   const metricTableSelect = <MetricSelect
     available_metrics={available_metrics}
     used_metrics={new_batch.used_metrics}
     selected={selected_metrics_keys}
-    onChange={keys => updateSelected({ selected_metrics: keys }, { defaults: { selected_metrics: metrics.main_metrics } })}
+    onChange={keys => updateSelected({ selected_metrics: keys }, { defaults: { selected_metrics: chosen_metrics(metrics) } })}
   />;
 
+  const point_of_view = usePointOfView(comparison);
   const warning_messages = <CommitWarningMessages project={new_project} commit={new_commit} />;
   const config_outputs = views_config.outputs || {};
   const controls_extra = config_outputs.controls || []
@@ -235,9 +275,12 @@ const CiCommitResults = () => {
   // Runs started from code (qaboard.start_run()) show the series they logged without any visualization in qaboard.yaml
   const has_logged_runs = new_batch.filtered.outputs.some(id => started_from_code(new_batch.outputs[id]));
   const has_cards = visualizations.length > 0 || has_logged_runs;
-  const tuned_params = new_batch.sorted_extra_parameters.filter(p => new_batch.extra_parameters[p].size > 1)
-  const has_tuning = tuned_params.length > 0
   const show_ref_navbar = shows_reference_bar(selected_views)
+  const is_opening = useIsOpening(new_commit, show_ref_navbar ? ref_commit : undefined, project_data);
+  const shows_visualizations = selected_views.includes('visualizations');
+  useEffect(() => {
+    if (shows_visualizations) preloadViewers(JSON.parse(visualizations_key));
+  }, [shows_visualizations, visualizations_key]);
   // TODO: migrate the availble-tests-files to DB
   const available_tests_files = { gr: SHARED_BATCHES_FILE, usr: user.user_name ?? null };
   // the batch files of the commit, on the git server
@@ -286,13 +329,15 @@ const CiCommitResults = () => {
     onToggleDynamicOptionSync: toggleDynamicOptionSync,
     // what viewers call the new and reference results, e.g. their milestones' names
     labels: comparison.labels,
+    sections: comparison.grouping?.sections,
+    attention: comparison.attention,
   };
   // the tables' columns: [new, reference]
   const { new: label_new, reference: label_ref } = comparison.labels;
   const table_labels = useMemo(() => [label_new, label_ref], [label_new, label_ref]);
-  // With several references shown, the Table has them all: the Summary and the Diff say they compare two
+  // With several references shown, the Summary and the Table have them all: the Diff says it compares two
   const shown_metrics_views = useMemo(() => several_shown(comparison.sides)
-    ? metrics_view_options.map(option => option.value === 'summary' ? { ...option, label: `Summary (${label_new} vs ${label_ref})` }
+    ? metrics_view_options.map(option => option.value === 'summary' ? { ...option, title: 'Each metric over all the runs, for every result shown' }
       : option.value === 'metrics-diff' ? { ...option, label: `Diff (${label_new} − ${label_ref})` }
       : { ...option, title: "Each run's metrics, for every result shown" })
     : metrics_view_options, [comparison.sides, label_new, label_ref]);
@@ -309,8 +354,9 @@ const CiCommitResults = () => {
   const run_origins = useRunOriginsValue(shown_outputs);
   // the local changes all the runs shown share, if any: the batch's callout says it, the runs' tags don't repeat it
   const local_changes = group_local_changes(shown_outputs);
+  const code_versions = code_letters(local_changes);
   // ...only when the callout shows (BatchStatusMessages below): otherwise nothing would say it
-  const shows_batch_messages = !!new_commit && !selected_views.includes('test-lists') && new_batch?.batch_dir_url !== undefined;
+  const shows_batch_messages = !!new_commit && !selected_views.includes('test-lists') && !selected_views.includes(local_changes_view) && new_batch?.batch_dir_url !== undefined;
   const docs_link = <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/visualizations`}>Read the docs</a>;
 
   // Until the commit loads, if it doesn't exist, or if it has no results yet, views of its results would look empty
@@ -318,7 +364,10 @@ const CiCommitResults = () => {
   let commit_state = null;
   let hidden_views = [];
   const ci_docs_link = <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/ci-integration`} style={{ whiteSpace: 'nowrap' }}>Set up your CI</a>;
-  if (!!new_commit && !has_batches) {
+  if (is_opening) {
+    hidden_views = [...results_views, 'artifacts'];
+    commit_state = <CommitLoading/>;
+  } else if (!!new_commit && !has_batches) {
     // Without a commit id, we show the latest commit with results on the reference branch: there may be none yet
     const no_commit_with_results = !new_commit_id && !!new_commit.error?.startsWith('404');
     const reference_branch = reference_branch_of(project_data, null);
@@ -342,11 +391,11 @@ const CiCommitResults = () => {
         name={(new_commit.id ?? new_commit_id) ? String(new_commit.id ?? new_commit_id).slice(0, 8) : undefined}
         hint="Check the commit id, or whether its runs belong to another project."
         ask="the project's owners"
-        list={{ to: project_url(new_project), text: 'All commits' }}
+        list={{ to: `/${path_segment(new_project)}/commits`, text: 'All commits' }}
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'artifacts'];
-      commit_state = <ViewLoading label="Loading the commit's results"/>;
+      commit_state = <CommitLoading/>;
     } else {
       hidden_views = results_views;
       // it had runs: people deleted its batches, often to run tests on it again
@@ -407,7 +456,7 @@ const CiCommitResults = () => {
   // The tables sort runs like the other views, and keep their header under the page's fixed headers
   const sort_runs = ({ by, order }) => updateSelected({
     sort_by: by === comparison.sorting?.default_by ? undefined : by,
-    sort_order: order === default_sort_order(by) ? undefined : order,
+    sort_order: order === default_sort_order(by, available_metrics) ? undefined : order,
   }, { replace: true });
   // a tuning batch's runs: one card per run, or one per test with sliders for the parameters
   const by_parameters_switch = explorable(new_batch) && <SegmentedControl
@@ -417,9 +466,31 @@ const CiCommitResults = () => {
     options={[{ value: 'runs', label: 'Each run' }, { value: 'parameters', label: 'By parameters' }]}
     data-testid="by-parameters-switch"
   />;
-  // the commits' fixed headers
-  const expanded_references = useLedgerStore(state => state.expanded);
-  const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
+  // Ctrl+K: what this page can do
+  const shows_options = !!new_commit && has_batches && views.some(view => results_views.includes(view));
+  const default_views = { selected_views: comparison.default_views };
+  usePageCommands(() => commit_commands({
+    selected_views, new_batch, attention: comparison.attention, sections: comparison.grouping?.sections,
+    has_results: has_batches,
+    has_local_changes: local_changes.groups.length > 0,
+    current_run: useCurrentRunStore.getState().run,
+    filter: filter_batch_new,
+    layouts: views.includes('visualizations') && has_cards ? offered_layouts(runs_layouts) : [],
+    layout: runs_layout,
+    view_url: view => {
+      const { pathname, search } = url_for_selection({ selected_views: view }, window.location, default_views);
+      return search ? `${pathname}?${search}` : pathname;
+    },
+    goToView: view => {
+      if (is_metrics_view(view)) setMetricsView(view);
+      updateSelected({ selected_views: view }, { defaults: default_views });
+    },
+    // By parameters has a card per test, not per run
+    goToRun: opens_runs ? openRun : shows_cards && !(views.includes('visualizations') && query.by_parameters === '1') ? goToRun : null,
+    setFilter: value => updateSelected({ filter_batch_new: value }),
+    setLayout: value => changeRunsLayout(value, header_height),
+    toggleOptions: shows_options ? () => setViewOptionsExpanded(!view_options.expanded) : undefined,
+  }));
   const table_props = { sorting: comparison.sorting, onSort: sort_runs, stickyTop: header_height };
   // the results compared: when they change, the page keeps its height until they're loaded (components/KeepHeight.jsx)
   const results_shown = JSON.stringify([new_project, new_commit_id, selected_batch_new, ref_project, ref_commit_id, selected_batch_ref]);
@@ -429,6 +500,9 @@ const CiCommitResults = () => {
     <SharedConfigurationContext value={shared}>
     <RunOriginsContext value={run_origins}>
     <LocalChangesSharedContext value={shows_batch_messages ? local_changes.shared : null}>
+    <LocalChangesLettersContext value={code_versions}>
+    <OpensRunsContext value={opens_runs}>
+    <RunsLayoutContext value={runs_layout}>
     {/* --qa-sticky-top: what stays at the top of run cards (e.g. the logged media's timeline) stays under the header */}
     <Container style={{ marginTop: 0, paddingTop: header_height + header_gap, '--qa-sticky-top': `${header_height}px` }}>
       {/* the page's h1, for screen readers: the header above shows the commit in rows of pickers */}
@@ -442,14 +516,16 @@ const CiCommitResults = () => {
       <KeepHeight id={results_shown} settled={results_loaded} anchors="[data-output-id]" top={header_height}>
       {(!!new_commit) && (
           <>
-            <Messages key="filters">
+            {!is_opening && <Messages key="filters">
+              {show_ref_navbar && <LastReferences/>}
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
-              {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} />}
+              {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} shows_code={!selected_views.includes(local_changes_view)} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
+              {(shows_runs || metrics_view) && <UnrelatedReference/>}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
-              {/* a batch that tried several parameters: the analysis compares them */}
-              {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} on_cards={views.includes('visualizations')}/>}
-            </Messages>
+              {/* a batch that tried several parameters: the best, and the analysis compares them */}
+              {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} metrics={selected_metrics_keys} available_metrics={available_metrics}/>}
+            </Messages>}
 
             {shows_state && <ViewSection level={2}>{commit_state}</ViewSection>}
 
@@ -467,6 +543,7 @@ const CiCommitResults = () => {
                   options={shown_metrics_views}
                   aria-label="Metrics view"
                 />
+                {metrics_view !== 'summary' && <RunsToolbar/>}
               </ViewTitle>
               {!has_result_metrics_ && facts.ready && <Card style={{ marginBottom: 16 }}>
                 <NoMetricsGuide runs={runs_selection} has_visualizations={has_cards} has_compute_time={new_batch.used_metrics?.has('compute_time')}/>
@@ -480,6 +557,16 @@ const CiCommitResults = () => {
                   new_batch={new_batch}
                   ref_batch={ref_batch}
                   labels={comparison.labels}
+                  sides={comparison.sides}
+                  counts_all={controls.summary_runs === 'all'}
+                  onCountsAll={all => updateControls({ summary_runs: all ? 'all' : undefined })}
+                  count_failed={controls.summary_failed}
+                  onCountFailed={count => updateControls({ summary_failed: count === (metrics?.count_failed_runs === true) ? undefined : count })}
+                  aggregation={controls.summary_aggregation}
+                  onAggregation={aggregation => updateControls({ summary_aggregation: aggregation })}
+                  unrelated_reference={comparison.unrelated_reference}
+                  // (the message above the results has the same button)
+                  onCompareSets={tuning_result(new_batch, selected_metrics_keys, available_metrics) ? undefined : open_tuning_analysis}
                 />
               </Card>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}
@@ -494,6 +581,7 @@ const CiCommitResults = () => {
                   available_metrics={available_metrics}
                   input={metricTableSelect}
                   labels={table_labels}
+                  hide_reference={!!controls.hide_reference}
                   {...table_props}
                 />
               </Card>}
@@ -513,8 +601,9 @@ const CiCommitResults = () => {
             {views.includes('artifacts') && <ViewSection>
               <ViewTitle title={VIEWS.artifacts.label}/>
               <Card>
-                <CommitParameters
+                <ArtifactsView
                   project={new_project}
+                  ref_project={ref_project}
                   config={config}
                   new_commit={new_commit}
                   ref_commit={ref_commit}
@@ -583,7 +672,7 @@ const CiCommitResults = () => {
 
             {/* as wide as the page, not as its widest log line or run configuration */}
             {views.includes('logs') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
-                <ViewTitle title={VIEWS.logs.label}/>
+                <ViewTitle title={VIEWS.logs.label}><RunsToolbar/></ViewTitle>
                   <BatchLogs
                     project={new_project}
                     commit={new_commit}
@@ -596,7 +685,9 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{visualizations.some(is_image) && <ImageLayoutSwitch top={header_height}/>}{runs_actions}{configured_width && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}/>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}<LayoutSwitch layouts={offered_layouts(runs_layouts)} layout={runs_layout} top={header_height}/>{runs_actions}{configured_width && !is_dense(runs_layout) && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}>
+                {has_cards && <RunsToolbar groups={query.by_parameters !== '1'}/>}
+              </ViewTitle>
               {!has_cards
                 ? <NonIdealState
                     icon="heatmap"
@@ -612,15 +703,16 @@ const CiCommitResults = () => {
                       <Button icon="th" text="Metrics" onClick={() => updateSelected({ selected_views: 'metrics-table' })}/>
                     </ButtonGroup>}
                   />
-                : <OutputCardsList {...output_cards_props}/>}
+                : <OutputCardsList {...output_cards_props} top={header_height}/>}
             </ViewSection>}
 
             {views.includes('output-files') && <ViewSection>
                 <ViewTitle title={VIEWS['output-files'].label} actions={runs_actions}>
                   <p className={Classes.TEXT_MUTED}>Storage used by the {nb_runs} run{nb_runs === 1 ? '' : 's'} shown: {humanFileSize(storage, true)}</p>
+                  <RunsToolbar groups/>
                 </ViewTitle>
                 {!facts.has_visualizations && !has_result_metrics_ && facts.ready && <div style={{ marginBottom: 16 }}><SetupGuideCallout project={new_project}/></div>}
-                <OutputCardsList type='bit_accuracy' {...output_cards_props} onShowFileOptions={showFileOptions}/>
+                <OutputCardsList type='bit_accuracy' {...output_cards_props} top={header_height} onShowFileOptions={showFileOptions}/>
              </ViewSection>}
 
             {views.includes('tuning-analysis') && <ViewSection>
@@ -642,27 +734,30 @@ const CiCommitResults = () => {
         )}
       </KeepHeight>
 
+      {open_run && <RunPane
+        run={open_run}
+        layout={run_pane_layout}
+        top={header_height}
+        reference={label_ref}
+        selected_views={selected_views}
+        {...output_cards_props}
+      />}
+
       {/* Only the views of the runs' results have view options: elsewhere (editing batches, the tuning form...) they would
           only take room. Without results, there is nothing to change either. */}
-      {(!!new_commit) && has_batches && views.some(view => results_views.includes(view)) && (
+      {shows_options && (
         <ViewOptionsPanel
           project={new_project}
           top={header_height}
           controls={controls}
           visualizations={visualizations}
           controls_extra={controls_extra}
-          selected_views={selected_views}
+          // the run opened from a table shows its visualizations
+          selected_views={open_run ? [...selected_views, 'visualizations'] : selected_views}
           new_batch={new_batch}
-          available_metrics={available_metrics}
-          sort_by={selected.sort_by}
-          default_sort_by={comparison.sorting?.default_by ?? metrics.default_metric}
-          sort_order={selected.sort_order}
           onToggle={toggle}
           onUpdateControls={updateControls}
           onToggleShow={toggle_show}
-          onUpdate={update}
-          has_tuning={has_tuning}
-          tuned_params={tuned_params}
           dynamic_options={dynamic.dynamic_options}
           onUpdateDynamicOption={updateDynamicOption}
           onResetDynamicOption={resetDynamicOption}
@@ -672,14 +767,16 @@ const CiCommitResults = () => {
           onToggleDynamicOptionSync={toggleDynamicOptionSync}
           visualizations_with_files={dynamic.visualizations_with_files}
           automatic_views={dynamic.automatic_views}
-          expanded={view_options_expanded}
-          setExpanded={setViewOptionsExpanded}
+          {...view_options}
           revealSection={reveal_section}
           file_options={file_options}
           onToggleFileOption={toggleFileOption}
         />
       )}
     </Container>
+    </RunsLayoutContext>
+    </OpensRunsContext>
+    </LocalChangesLettersContext>
     </LocalChangesSharedContext>
     </RunOriginsContext>
     </SharedConfigurationContext>

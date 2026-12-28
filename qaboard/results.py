@@ -11,7 +11,7 @@ The URL is the one in the browser: `runs()` reads the project, commit, batch and
 
 `run.log_metrics({...})` adds metrics to a run: the server merges them and remembers who added them, with which
 script. `run.log_artifact(name, file)` adds a file to the run's folder, without overwriting anything.
-`run.series(key)` reads what it logged while it ran. Runs created without `qa` as the entrypoint (training loops,
+`run.series(key)` and `run.media(key)` read what it logged while it ran. Runs created without `qa` as the entrypoint (training loops,
 evals: `qaboard.start_run()`, qaboard/active_run.py) give the same `Run`. Its attributes are named like the
 `context` your `run()` function gets (qaboard/run.py): `configs`, `params`, `output_dir`, `input_path`...
 
@@ -34,7 +34,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from .compat import url_to_dir
 from .credentials import resolve_token, default_server, same_server, read_hosts, find_login, ENV_TOKENS
 from .filters import filter_runs, run_params
-from .metrics import split_metrics, declared_metrics
+from .metrics import declared_metrics, merge_definitions, normalize
 from .series import Point
 # how we talk to the server, shared with qaboard/upload.py, commit_artifacts.py, run_files.py...
 from .http_client import ResultsError, request_json, request as http_request  # noqa: F401 (ResultsError: imported from here)
@@ -154,6 +154,9 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
     return None
   query = parse_qs(parts.query, keep_blank_values=True)
   days = _text(query, 'days')
+  experiment = '/'.join(segments[index + 1:]) or None
+  include_ci = _text(query, 'ci') == '1'
+  start, end = _day(_text(query, 'from')), _day(_text(query, 'to'))
   statuses = [s for s in (_text(query, 'status') or '').split(',') if s in STATUSES]
   # the runs' public ids, or integer ids in links from before them
   selected = [i.strip() for i in (_text(query, 'selected') or '').split(',') if RUN_REF.fullmatch(i.strip())]
@@ -162,22 +165,40 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
   return {
     'server': (server or f"{parts.scheme}://{parts.netloc}").rstrip('/'),
     'project': '/'.join(segments[:index]),
-    'experiment': '/'.join(segments[index + 1:]) or None,
+    'experiment': experiment,
     # like the web app (webapp/src/runs/state.js): what it doesn't know is the default
     'scope': 'mine' if _text(query, 'scope') == 'mine' else 'all',
-    'since': int(days) if days and days.isdigit() and int(days) > 0 else 30,
+    'since': start or (min(int(days), MAX_DAYS) if days and days.isdigit() and int(days) > 0
+                       # a project's latest runs, all those of an experiment
+                       else 30 if not experiment else MAX_DAYS_WITH_CI if include_ci else MAX_DAYS),
+    'until': end,
     'status': statuses or None,
     'filter': _text(query, 'q'),
     'user': _text(query, 'user'),
-    'include_ci': _text(query, 'ci') == '1',
+    'include_ci': include_ci,
     'selected': [opened] if opened and RUN_REF.fullmatch(opened) else selected,
+    # how many rows were selected, when their ids were too many for the address
+    'nb_selected': _text(query, 'nb_selected'),
   }
 
 
+# How many runs the server takes by their ids, and the longest time window (backend/backend/api/runs.py)
+MAX_IDS = 200
+MAX_DAYS = 3650
+# With the CI's runs
+MAX_DAYS_WITH_CI = 90
 # The web app's project routes matched before the Runs page (webapp/src/route_paths.js)
 FIRST_ROUTES = ('committer', 'commits', 'commit', 'dashboard', 'trends', 'history', 'milestone')
 # a run in the Runs page's address: its public id, or its integer id
 RUN_REF = re.compile(r'[a-z2-7]{16}|\d+')
+
+
+def _day(text: str | None) -> datetime.date | None:
+  """A day of a page's address, 2026-12-05. Like the web app, what isn't one is ignored"""
+  try:
+    return datetime.date.fromisoformat(text) if text and len(text) == 10 else None
+  except ValueError:
+    return None
 
 
 def _exact_route(segments: list[str]) -> bool:
@@ -235,6 +256,7 @@ class Run:
   is_pending: bool = True
   is_running: bool = False
   is_failed: bool = False
+  missed: list[dict[str, Any]] = field(default_factory=list)  # the targets it misses: {metric, value, target...}, or {reason}. Empty too from servers that don't say
   deleted: bool = False                        # its files were deleted
   input_metadata: Mapping[str, Any] = field(default_factory=dict)
   data: Mapping[str, Any] = field(default_factory=dict)    # what else the server knows: who ran it, where...
@@ -278,6 +300,7 @@ class Run:
       is_pending=bool(output.get('is_pending')),
       is_running=bool(output.get('is_running')),
       is_failed=bool(output.get('is_failed')),
+      missed=[dict(m) for m in output.get('missed') or [] if isinstance(m, Mapping)],
       deleted=bool(output.get('deleted')),
       input_metadata=dict(output.get('test_input_metadata') or {}),
       data=dict(data),
@@ -295,10 +318,20 @@ class Run:
 
   @property
   def state(self) -> str:
-    """`pending` (not started), `running`, or `finished` (see `is_failed`)"""
+    """`pending` (not started), `running`, or `finished`, however it went: `status` says it"""
     if self.is_running:
       return 'running'
     return 'pending' if self.is_pending else 'finished'
+
+  @property
+  def status(self) -> str:
+    """
+    How the run goes, or went, in one word, as `runs(status=...)` takes them: `pending`, `running`, `failed`, `missed`
+    (it worked and misses its targets: `missed` says which, or why), else `finished`.
+    """
+    if self.state != 'finished':
+      return self.state
+    return 'failed' if self.is_failed else 'missed' if self.missed else 'finished'
 
   @property
   def input_path(self) -> Path | None:
@@ -328,8 +361,8 @@ class Run:
     Adds metrics to the run, e.g. computed by your script from its files: `run.log_metrics({"sharpness": 0.4})`.
 
     The server merges them into the run's metrics (the run's own metrics.json isn't changed) and remembers in the run's
-    `data["added_metrics"]` who added each one (the token's user), when and with which script. Values are finite
-    numbers, booleans, short texts or None; wrap them in `Metric(...)` to declare them (unit, which way is better...).
+    `data["added_metrics"]` who added each one (the token's user), when and with which script. Values are numbers,
+    booleans, short texts or None (NaN is None), nested mappings are flattened; wrap them in `Metric(...)` to declare them (unit, which way is better...).
     Metrics the run itself returned are refused unless `overwrite=True`: the run's value is then kept as `replaced`.
     If the run is run again and its code returns a metric of the same name, the run's value wins. Returns what was
     added, with its provenance.
@@ -339,20 +372,14 @@ class Run:
     """
     if not isinstance(metrics, Mapping) or not metrics:
       raise ValueError("run.log_metrics() takes a mapping of metrics, e.g. run.log_metrics({'sharpness': 0.4})")
-    values, definitions = split_metrics({k: _plain_value(v) for k, v in metrics.items()})
-    declared = declared_metrics()
-    definitions = {**{k: declared[k] for k in values if k in declared}, **definitions}
-    for key, value in values.items():
+    for key in metrics:
       if not isinstance(key, str) or not key:
         raise ValueError(f"metrics' names are non-empty strings, not {key!r}")
-      if isinstance(value, float) and not math.isfinite(value):
-        from .ui import warning
-        warning(f"Not logging {key}: NaN and infinity can't be saved.")
-      elif value is not None and not isinstance(value, (bool, int, float, str)):
+    values, definitions = normalize(metrics)
+    definitions = merge_definitions(values, declared_metrics(), definitions)
+    for key, value in values.items():
+      if value is not None and not isinstance(value, (bool, int, float, str)):
         raise ValueError(f"{key}: metrics added to runs are numbers, booleans, texts or None, not {type(value).__name__}")
-    values = {k: v for k, v in values.items() if not (isinstance(v, float) and not math.isfinite(v))}
-    if not values:
-      return {}
     if self._dry_run if dry_run is None else dry_run:
       source = _script_source(note)
       print(f"[dry run] would add to {self!r}: {values} (by {source.get('user')}, {source.get('script')})", file=sys.stderr)
@@ -434,24 +461,52 @@ class Run:
   def series(self, key: str) -> 'list[Point]':
     """
     What the run logged for `key` while it ran, with `run.log({key: value}, step=...)`: `(step, value, time)` rows,
-    read from the series.jsonl of its folder (qaboard/series.py). Empty when it logged no such series.
+    from its series.jsonl (qaboard/series.py). Empty when it logged no such series.
+
+    Read in the run's folder when it is on this machine, else downloaded like `local_path()` does.
     """
-    if not self.output_dir:
+    from .series import HISTORY, read_series
+    if self.output_dir and self.output_dir.is_dir():
+      return read_series(self.output_dir, key)
+    try:
+      return read_series(self.local_path(HISTORY).parent, key)
+    except FileNotFoundError:
       return []
-    from .series import read_series
-    return read_series(self.output_dir, key)
+
+  def media(self, key: str | None = None) -> list[dict[str, Any]]:
+    """
+    What the run logged as media (of `key`) while it ran, with `run.log_image()` and the like: the lines of its
+    media.jsonl (qaboard/media.py), by key, step and index: `{"_step": 10, "key": "val/samples", "kind": "image",
+    "path": "media/val/samples/10_0.png", "caption": ...}`. Empty when it logged none.
+
+    Read in the run's folder when it is on this machine, else downloaded like `local_path()` does, which also gives
+    the files: `run.local_path(item["path"])` (histograms have none, their values are in the item).
+    """
+    from .media import INDEX, read_media
+    if self.output_dir and self.output_dir.is_dir():
+      return read_media(self.output_dir, key)
+    try:
+      return read_media(self.local_path(INDEX).parent, key)
+    except FileNotFoundError:
+      return []
 
   def to_dict(self) -> dict[str, Any]:
     """The run as JSON-friendly data: what `qa runs --json` prints"""
     d = {f.name: _plain(getattr(self, f.name)) for f in fields(self)}
     d['output_dir'] = str(self.output_dir) if self.output_dir else None
     d['state'] = self.state
+    d['status'] = self.status
     d['url'] = self.url
     return d
 
   def __repr__(self) -> str:
     where = f" id={self.id}" if self.id is not None else ''
-    return f"<Run{where} {self.input} {list(self.configs)} {self.state}{' failed' if self.is_failed else ''}>".replace('  ', ' ')
+    return f"<Run{where} {self.input} {list(self.configs)} {self.state}{outcome_text(self)}>".replace('  ', ' ')
+
+
+def outcome_text(run: Run) -> str:
+  """After a run's state, for people: " failed", ", misses its targets", or nothing"""
+  return ' failed' if run.is_failed else ', misses its targets' if run.status == 'missed' else ''
 
 
 class Runs(list):
@@ -465,16 +520,6 @@ class Runs(list):
   def __repr__(self) -> str:
     side = f" of {self.side.project}@{(self.commit or self.side.commit or self.side.branch or '')[:8]} batch={self.side.batch!r}" if self.side else ''
     return f"<Runs {len(self)}{side}>"
-
-
-def _plain_value(value: Any) -> Any:
-  """numpy scalars and 0-d arrays as Python numbers, like the CLI does for the metrics run() returns"""
-  if not isinstance(value, (str, bytes, bool, int, float)) and hasattr(value, 'item'):
-    try:
-      return value.item()
-    except Exception:
-      return value
-  return value
 
 
 def _script_source(note: str | None = None) -> dict[str, Any]:
@@ -516,15 +561,16 @@ def _token_for(server: str, token: str | None) -> str | None:
 
 def _request(server: str, path: str, params: dict[str, Any] | None = None, token: str | None = None,
              method: str = 'GET', json: dict[str, Any] | None = None, timeout: tuple[float, float] | None = None,
-             data: Any = None, headers: dict[str, str] | None = None, retries: Sequence[float] = (), outlast_maintenance: bool = False) -> dict[str, Any]:
+             data: Any = None, headers: dict[str, str] | None = None, retries: Sequence[float] = (), outlast_maintenance: bool = False,
+             kept: bool = False) -> dict[str, Any]:
   """
   The API's JSON answer to `path` (under /api/v1/), else raises ResultsError: qaboard/http_client.py `request()`.
   `data`: a request body that isn't JSON, e.g. a file's content (qaboard/upload.py), with its `headers`.
   `retries`: the delays before trying again when the request may work later, none by default.
-  `outlast_maintenance`: also while the server is in maintenance, for a while (http_client.maintenance_wait).
+  `outlast_maintenance`: also while the server is in maintenance, for a while (http_client.maintenance_wait). `kept`: http_client.retried.
   """
   return request_json(server, path, params=params, token=token, method=method, json=json, timeout=timeout, data=data, headers=headers, retries=retries,
-                      outlast_maintenance=outlast_maintenance)
+                      outlast_maintenance=outlast_maintenance, kept=kept)
 
 
 def _side_runs(server: str, side: _Side, *, token: str | None, include_deleted: bool, include_hidden: bool, dry_run: bool = False) -> Runs:
@@ -559,7 +605,7 @@ def _side_runs(server: str, side: _Side, *, token: str | None, include_deleted: 
 # The Runs page's pages: GET /api/v1/runs answers at most that many runs at a time
 RUNS_PAGE = 500
 SCOPES = ('all', 'mine', 'others')
-STATUSES = ('running', 'pending', 'failed', 'finished')
+STATUSES = ('running', 'pending', 'failed', 'finished', 'missed')
 
 
 def _since_days(since: int | datetime.timedelta | datetime.datetime | datetime.date | None) -> int | None:
@@ -581,10 +627,17 @@ def _since_days(since: int | datetime.timedelta | datetime.datetime | datetime.d
   return max(1, math.ceil(days))
 
 
-def _project_runs(project: str, *, experiment: str | None, since: Any, scope: str | None, user: str | None,
+def _moment(date: datetime.datetime | datetime.date, end: bool = False) -> str:
+  """A date for the server, in this machine's time zone unless it says: the start of a day, or its end"""
+  if not isinstance(date, datetime.datetime):
+    date = datetime.datetime.combine(date + datetime.timedelta(days=1) if end else date, datetime.time())
+  return date.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _project_runs(project: str, *, experiment: str | None, since: Any, until: datetime.datetime | datetime.date | None = None, scope: str | None, user: str | None,
                   status: str | Sequence[str] | None, include_ci: bool | None, filter: str | None,
                   limit: int | None, server: str | None, token: str | None, include_deleted: bool,
-                  include_hidden: bool, dry_run: bool) -> Runs:
+                  include_hidden: bool, dry_run: bool, ids: Sequence[str] = ()) -> Runs:
   """A project's runs across commits, from GET /api/v1/runs: what the Runs page lists"""
   if scope is not None and scope not in SCOPES:
     raise ValueError(f"scope={scope!r}: expected one of {', '.join(map(repr, SCOPES))}")
@@ -597,10 +650,17 @@ def _project_runs(project: str, *, experiment: str | None, since: Any, scope: st
   server_url = (server or default_server()[0]).rstrip('/')
   params: dict[str, Any] = {'project': project}
   if experiment:
-    params['experiment'] = experiment.strip('/')
+    params['experiment'] = '/'.join(part for part in experiment.split('/') if part)
   days = _since_days(since)
   if days:
     params['since_days'] = days
+  if isinstance(since, datetime.date):
+    # the exact date. Older servers only know the days
+    params['from'] = _moment(since)
+  if until is not None:
+    if not isinstance(until, datetime.date):
+      raise TypeError(f"until={until!r}: a date, or a date and time")
+    params['to'] = _moment(until, end=True)
   if scope:
     params['scope'] = scope
   if user:
@@ -612,6 +672,9 @@ def _project_runs(project: str, *, experiment: str | None, since: Any, scope: st
   # like the Runs page: the CI's runs are left out unless asked
   if not include_ci:
     params['origin'] = 'webapp,local'
+  if ids:
+    # those of a link, also when they are older than its time window. Older servers ignore it, and answer the page
+    params['ids'] = ','.join(ids)
   rows: list[dict[str, Any]] = []
   seen: set = set()
   offset = 0
@@ -652,7 +715,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
          batch: str | None = None, filter: str | None = None, side: str = 'new', server: str | None = None,
          token: str | None = None, include_deleted: bool = False, include_hidden: bool = False, dry_run: bool = False,
          experiment: str | None = None, since: int | datetime.timedelta | datetime.datetime | datetime.date | None = None,
-         scope: str | None = None, user: str | None = None, status: str | Sequence[str] | None = None,
+         until: datetime.datetime | datetime.date | None = None, scope: str | None = None, user: str | None = None, status: str | Sequence[str] | None = None,
          include_ci: bool | None = None, limit: int | None = None) -> Runs:
   """
   The runs a web app page shows, as `Run` objects.
@@ -665,8 +728,8 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
   Runs across commits, like the web app's Runs page (whose address works too): give the project and `experiment=`, `since=`, `scope=`, `user=` or
   `status=`, without a commit or a URL. `runs(project='group/repo', experiment='backbone/lr-sweep', since=7)`: the runs
   of that experiment and of those under it, whoever ran them, on any commit, the running first, then the latest.
-  `since`: days, a timedelta or a date (default: 30 days). `scope`: "mine", "others" or "all". `status`: "running",
-  "pending", "failed", "finished", or several. `include_ci=True`: the CI's runs too, left out by default like on
+  `since`: days, a timedelta or a date (default: 30 days). `until`: a date, included: the runs that started before its end. `scope`: "mine", "others" or "all". `status`: "running",
+  "pending", "failed", "finished", "missed" (finished, and it misses its targets), or several. `include_ci=True`: the CI's runs too, left out by default like on
   the page. `filter` is the web app's filter: it looks at the 5000 latest runs of the selection, and warns when there were
   more. `limit`: at most this many runs (default: all of them), before runs whose files were deleted are left out.
 
@@ -681,10 +744,17 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
     # the Runs page's address: what it lists, unless arguments say otherwise
     if side != 'new' or commit is not None or branch is not None or batch is not None:
       raise ValueError(f"{url} is a Runs page: it lists runs across commits, without commit=, branch=, batch= or side=")
+    if page['nb_selected'] and not page['selected']:
+      raise ValueError(f"{page['nb_selected']} runs were selected in the page, too many for its address, which doesn't name them. "
+                       "Filter the runs in the page instead, or remove nb_selected from the address to read every run it lists.")
+    narrowed = any(value is not None for value in (experiment, since, until, scope, user, status, include_ci, filter, limit))
     found = _project_runs(
       project or page['project'],
+      ids=() if narrowed or len(page['selected']) > MAX_IDS else page['selected'],
       experiment=experiment if experiment is not None else page['experiment'],
       since=since if since is not None else page['since'],
+      # other dates replace the page's
+      until=until if until is not None or since is not None else page['until'],
       scope=scope if scope is not None else page['scope'],
       user=user if user is not None else page['user'],
       status=status if status is not None else page['status'],
@@ -696,7 +766,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
       # the run open in the page, else the runs selected in the table: the page plots those
       found = Runs([r for r in found if r.public_id in page['selected'] or str(r.id) in page['selected']], server=found.server)
     return found
-  across = {'experiment': experiment, 'since': since, 'scope': scope, 'user': user, 'status': status, 'include_ci': include_ci, 'limit': limit}
+  across = {'experiment': experiment, 'since': since, 'until': until, 'scope': scope, 'user': user, 'status': status, 'include_ci': include_ci, 'limit': limit}
   if any(value is not None for value in across.values()):
     given = [name for name, value in (('url', url), ('commit', commit), ('branch', branch), ('batch', batch)) if value is not None]
     if given or side != 'new':
@@ -704,7 +774,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
                        "For the runs of one commit, use runs(project=, commit=, batch=), or a web app URL.")
     if not project:
       raise ValueError("Which project? runs(project='group/repo', experiment='backbone/lr-sweep')")
-    return _project_runs(project, experiment=experiment, since=since, scope=scope, user=user, status=status,
+    return _project_runs(project, experiment=experiment, since=since, until=until, scope=scope, user=user, status=status,
                          include_ci=include_ci, filter=filter, limit=limit, server=server, token=token,
                          include_deleted=include_deleted, include_hidden=include_hidden, dry_run=dry_run)
   if side not in SIDES:

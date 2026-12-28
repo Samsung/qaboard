@@ -2,7 +2,7 @@
 GET /api/v1/commit/<sha>/compare?project=&reference=&batch=
 
 A commit's runs against a reference, with the numbers of the commit page's Summary and Metrics diff views:
-the median of each metric and its change, each run next to its reference run, and how many runs failed.
+the average of each metric (or its `aggregation`) and its change, each run next to its reference run, and how many runs failed.
 `qa gate` uses it, and so can scripts and agents. See backend/backend/compare.py for the numbers.
 
 Query parameters:
@@ -19,17 +19,20 @@ import json
 from typing import Optional
 
 from flask import request, jsonify
+from qaboard.targets import missed_targets
 
 from backend import app, db_session
 from .auth import is_authorized_user, forbidden_project
-from ..models import CiCommit, Batch, Milestone
+from ..commit_ids import id_filter
+from ..git_refs import on_branch, is_on_branch
+from ..models import CiCommit, Batch, Milestone, Output, outputs_of_batches
 from ..reference_branch import reference_branch_of
-from ..compare import compare_outputs, run_counts, compare_manifests
-from ..metrics_definitions import available_metrics
+from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests, target_changes
+from ..missed import definitions_of
 from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
 from ..attempts import reruns_of, rerun_counts
-from ..project_settings import gate_settings
+from ..project_settings import gate_settings, metrics_settings
 
 
 def is_ci_alias(label: str) -> bool:
@@ -51,14 +54,24 @@ def find_commit(project_id: str, hexsha: str):
   """The commit with this sha (or the start of its sha) in the project, or None"""
   return (db_session
           .query(CiCommit)
-          .filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(hexsha))
+          .filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, hexsha))
           .order_by(CiCommit.authored_datetime.desc())
           .first())
 
 
 def has_results(batch) -> bool:
   """Runs that finished without failing, or still running"""
-  return any(o.is_pending or not o.is_failed for o in batch.outputs)
+  from sqlalchemy import or_
+  return db_session.query(
+    db_session.query(Output.id)
+    .filter(Output.batch_id == batch.id, or_(Output.is_pending.is_(True), Output.is_failed.isnot(True)))
+    .exists()
+  ).scalar()
+
+
+def runs_of(batches) -> dict:
+  """{batch.id: its runs, as the API sends them}, read together"""
+  return {batch_id: list(outputs.values()) for batch_id, outputs in outputs_of_batches(db_session, batches).items()}
 
 
 def find_branch_commit(project_id: str, branch: str, label: str, commit):
@@ -66,19 +79,17 @@ def find_branch_commit(project_id: str, branch: str, label: str, commit):
   The latest commit on the branch with runs in the batch, other than `commit`.
   When `commit` is itself on that branch, the latest one before it.
   """
-  from sqlalchemy import or_
-  branches = [branch, f'origin/{branch}']
   labels = [label, 'default'] if is_ci_alias(label) else [label]
   query = (db_session
            .query(CiCommit)
            .join(Batch, Batch.ci_commit_id == CiCommit.id)
            .filter(
              CiCommit.project_id == project_id,
-             or_(*[CiCommit.branch == b for b in branches]),
+             on_branch(db_session, branch, project_id),
              Batch.label.in_(labels),
              CiCommit.id != commit.id,
            ))
-  if commit.branch in branches and commit.authored_datetime:
+  if commit.authored_datetime and is_on_branch(db_session, commit, branch):
     query = query.filter(CiCommit.authored_datetime <= commit.authored_datetime)
   for candidate in query.order_by(CiCommit.authored_datetime.desc()).limit(50):
     batch = find_batch(candidate, label)
@@ -181,8 +192,9 @@ def compare_bit_accuracy(tests, new_outputs, ref_outputs, config) -> dict:
   for test in tests:
     if test['reference_id'] is None:
       continue
-    manifest_new = read_manifest(by_id[test['id']])
-    manifest_ref = read_manifest(by_id[test['reference_id']])
+    # (.get: a run can be deleted while we compare)
+    manifest_new = read_manifest(by_id.get(test['id']))
+    manifest_ref = read_manifest(by_id.get(test['reference_id']))
     if manifest_new is None or manifest_ref is None:
       counts['unavailable'] += 1
       continue
@@ -221,10 +233,6 @@ def compare_commit(commit_id):
 
   messages = []
   batch = find_batch(commit, label)
-  new_outputs = [o for o in batch.outputs] if batch else []
-  if not new_outputs:
-    messages.append(f'No runs in the batch "{label}" of this commit.')
-
   ref_commit, ref_info = resolve_reference(commit, reference, ref_label)
   # warnings that don't make the comparison incomplete
   notes = []
@@ -234,19 +242,21 @@ def compare_commit(commit_id):
     if ref_info['milestone_filter']:
       notes.append(f'The filter of the milestone "{reference}" ({ref_info["milestone_filter"]}) is not applied: all the runs of its batch are compared.')
   ref_batch = find_batch(ref_commit, ref_label) if ref_commit else None
-  ref_outputs = [o for o in ref_batch.outputs] if ref_batch else []
+  runs = runs_of([b for b in (batch, ref_batch) if b])
+  new_dicts = runs[batch.id] if batch else []
+  ref_dicts = runs[ref_batch.id] if ref_batch else []
+  if not new_dicts:
+    messages.append(f'No runs in the batch "{label}" of this commit.')
   if not ref_commit:
     if ref_info['type'] == 'milestone':
       messages.append(f'The commit of the milestone "{reference}" has no results.')
     else:
       messages.append(f'No reference: "{reference}" is no milestone or commit, and no commit on the branch "{reference}" has runs in the batch "{ref_label}".')
-  elif not ref_outputs:
+  elif not ref_dicts:
     messages.append(f'No runs in the batch "{ref_label}" of the reference.')
-  elif not has_results(ref_batch):
+  elif not any(o['is_pending'] or not o['is_failed'] for o in ref_dicts):
     messages.append(f'All the runs failed in the batch "{ref_label}" of the reference.')
 
-  new_dicts = [o.to_dict() for o in new_outputs]
-  ref_dicts = [o.to_dict() for o in ref_outputs]
   # Tuning iterations aren't runs of the batch, in the reference neither: one still running made the comparison,
   # and `qa gate`, wait for it
   new_counts = run_counts([o for o in new_dicts if o.get('output_type') != 'optim_iteration'])
@@ -260,22 +270,25 @@ def compare_commit(commit_id):
     status = 'complete'
   messages += notes
 
-  # The metrics' definitions, like the web app (compute_config in webapp/src/selectors/batches.js): the batch's
-  # metrics file, else the commit's, else the project's, with the metrics declared in code
-  # An empty metrics file ({}, the CLI's when projects have none) counts, like `??` in JavaScript.
-  batch_metrics = (batch.data or {}).get('qatools_metrics') if batch else None
-  commit_data = commit.data or {}
-  if batch_metrics is not None or commit_data.get('qatools_metrics') is not None or commit_data.get('metrics_definitions'):
-    qatools_metrics = batch_metrics if batch_metrics is not None else commit_data.get('qatools_metrics')
-    definitions = available_metrics(qatools_metrics, commit_data.get('metrics_definitions'))
-  else:
-    project_data = commit.project.data or {}
-    definitions = available_metrics(project_data.get('qatools_metrics'), project_data.get('metrics_definitions'))
-  comparison = compare_outputs(new_dicts, ref_dicts, definitions, metrics)
+  definitions = definitions_of(batch, commit)
+  ref_definitions = definitions_of(ref_batch, ref_commit) if ref_commit else {}
+  # Failed runs are left out of the numbers, unless the project's owners count them, or the request says
+  asked = request.args.get('count_failed_runs', '').lower()
+  count_failed_runs = asked in ('1', 'true', 'yes') if asked else (metrics_settings(db_session, project_id) or {}).get('count_failed_runs') is True
+  comparison = compare_outputs(new_dicts, ref_dicts, definitions, metrics, count_failed_runs)
+  # Which way was better at the reference: a commit that says otherwise doesn't change how `qa gate` checks the
+  # project's rules. null when the reference doesn't declare the metric: a guess wouldn't win over what the commit declares.
+  ref_info_of = metrics_info(ref_definitions, comparison['metrics'])
+  for key, metric in comparison['metrics'].items():
+    metric['reference_smaller_is_better'] = None if ref_info_of[key]['direction_guessed'] else ref_info_of[key]['smaller_is_better']
+  # ...and which of its targets the runs miss: `missed` was saved with the commit's own, which it can lower
+  metrics_by_id = {o['id']: o.get('metrics') or {} for o in new_dicts}
+  for test in comparison['tests']:
+    test['missed_by_reference'] = missed_targets(metrics_by_id[test['id']], ref_definitions) or None
 
   bit_accuracy = None
   if request.args.get('bit_accuracy', '').lower() in ('1', 'true', 'yes'):
-    bit_accuracy = compare_bit_accuracy(comparison['tests'], new_outputs, ref_outputs, commit_config(commit))
+    bit_accuracy = compare_bit_accuracy(comparison['tests'], batch.outputs if batch else [], ref_batch.outputs if ref_batch else [], commit_config(commit))
 
   # Runs that were done again: reviewers want to know when a result took several attempts (backend/attempts.py)
   compared_dicts = [o for o in new_dicts if o.get('output_type') != 'optim_iteration']
@@ -299,6 +312,9 @@ def compare_commit(commit_id):
       'gate': own_gate_config(ref_commit),
     },
     'metrics': comparison['metrics'],
+    # `qa gate` and `qa mcp` compute other numbers from `tests`: they count the same runs
+    'count_failed_runs': count_failed_runs,
+    'target_changes': target_changes([o for o in new_dicts if o.get('output_type') != 'optim_iteration'], definitions, ref_definitions),
     'tests': comparison['tests'],
     'bit_accuracy': bit_accuracy,
     # The rules the project's owners set in the web app (docs/rfcs/project-admin.md): `qa gate` checks them on top of

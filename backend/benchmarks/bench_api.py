@@ -2,16 +2,20 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#   "flask==3.1.3",
+#   # the backend's (backend/pyproject.toml), without python-ldap and python3-saml
+#   "flask",
 #   "flask-cors",
-#   "flask-login==0.6.3",
-#   "sqlalchemy==2.0.48",
-#   "sqlalchemy-utils==0.42.1",
+#   "flask-login",
+#   "flask-swagger-ui",
+#   "sqlalchemy>=2.1",
+#   "sqlalchemy-utils>=0.43",
+#   "alembic",
 #   "psycopg2-binary",
 #   "greenlet",
 #   "ujson",
 #   "numpy",
 #   "pytz",
+#   "tzdata",
 #   "pyyaml",
 #   "requests",
 #   "simplejson",
@@ -21,17 +25,23 @@
 #   "rich",
 #   "joblib",
 #   "psutil",
-#   "sentry-sdk",
+#   "sentry-sdk[flask]",
+#   "prometheus-client",
 #   "celery",
 #   "scipy",
 #   "scikit-image",
 #   "pillow",
+#   "av",
+#   "boto3",
+#   "joserfc",
+#   "google-re2",
 # ]
 # ///
 """
-Times the API endpoints behind the projects list, the lists of commits and the branch filter,
-through Flask's test client, on a Postgres database filled with realistic data:
-many projects, and one big project from a monorepo with thousands of commits, batches and outputs.
+Times the most used API endpoints: those behind the projects list, the home page, the lists of commits and a commit's
+page, what nginx asks for each file, and what `qa` sends for each run. As a signed-in user (a token), through Flask's
+test client, on a Postgres database filled with realistic data: many projects, and one big project from a monorepo with
+thousands of commits, batches and outputs.
 
   # A throwaway Postgres (any version >= 12), e.g. on port 5433:
   initdb -D /tmp/qaboard-bench -U qaboard --auth=trust
@@ -42,6 +52,9 @@ many projects, and one big project from a monorepo with thousands of commits, ba
   # Compare with another version of the code, e.g. before your changes:
   git worktree add /tmp/qaboard-base master
   uv run backend/benchmarks/bench_api.py --backend /tmp/qaboard-base/backend
+
+The metrics' aggregates are cached (Batch.batches_stats) and each case runs once before we time it: a batch whose runs
+changed costs more, once.
 
 Before timing, the database's indexes are made to match the models of the backend under test
 (--keep-indexes to skip), so that the same data can be used to compare versions.
@@ -100,7 +113,13 @@ def setup_environment(args):
   sys.modules['onelogin.saml2.auth'].OneLogin_Saml2_Auth = None
   sys.modules['onelogin.saml2.utils'].OneLogin_Saml2_Utils = None
   # The backend imports qaboard (the CLI package) from the repository
-  sys.path[:0] = [str(args.backend), str(args.backend.parent)]
+  folder = args.backend.resolve()
+  sys.path[:0] = [str(folder), str(folder.parent)]
+  # else Python would find this checkout's, installed in the venv, and we'd time the wrong code
+  import importlib.util
+  found = importlib.util.find_spec('backend')
+  if found is None or Path(found.origin).resolve().parent.parent != folder:
+    sys.exit(f"There is no backend in {folder}: --backend is the backend/ folder of a checkout")
 
 
 def reset_database(args):
@@ -224,7 +243,7 @@ def seed(args):
   def add_batch(ci_commit_id, label, created, nb_outputs):
     nonlocal batch_id, output_id
     batch_id += 1
-    batches.append((batch_id, created.isoformat(), '{}', ci_commit_id, label))
+    batches.append((batch_id, created.isoformat(), '{}', ci_commit_id, label, 'ci' if label == 'default' else 'local', created.isoformat()))
     for _ in range(nb_outputs):
       output_id += 1
       failed = rng.random() < 0.03
@@ -241,8 +260,8 @@ def seed(args):
 
   def flush(final=False):
     if final or len(outputs) > 200_000:
-      copy_rows(cursor, 'ci_commits', ['id', 'hexsha', 'project_id', 'data', 'authored_datetime', 'committer_name', 'message', 'branch', 'parents', 'commit_type', 'latest_output_datetime', 'deleted', 'commit_dir_override'], commits)
-      copy_rows(cursor, 'batches', ['id', 'created_date', 'data', 'ci_commit_id', 'label'], batches)
+      copy_rows(cursor, 'ci_commits', ['id', 'hexsha', 'project_id', 'data', 'authored_datetime', 'committer_name', 'message', 'branch', 'parents', 'commit_type', 'latest_output_datetime', 'artifacts_deleted', 'commit_dir_override'], commits)
+      copy_rows(cursor, 'batches', ['id', 'created_date', 'data', 'ci_commit_id', 'label', 'origin', 'latest_output_datetime'], batches)
       copy_rows(cursor, 'outputs', ['id', 'batch_id', 'test_input_id', 'created_date', 'deleted', 'output_type', 'platform', 'configurations', 'extra_parameters', 'is_pending', 'is_running', 'is_failed', 'metrics', 'data', 'output_dir_override'], outputs)
       commits.clear(); batches.clear(); outputs.clear()
 
@@ -308,7 +327,7 @@ def sync_indexes(engine, metadata):
 # ---------------------------------------------------------------------------
 # Timing
 # ---------------------------------------------------------------------------
-def cases():
+def cases(latest_sha):
   now = datetime.datetime.now(datetime.timezone.utc)
   iso = lambda d: d.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + '000Z'
   # what the webapp sends: the last 3 days, and the main metrics
@@ -319,6 +338,9 @@ def cases():
   return [
     ('projects', '/api/v1/projects', {}),
     ('projects?summary', '/api/v1/projects', {'summary': 'true'}),
+    # what's kept for a minute was forgotten
+    ('projects, after a minute', '/api/v1/projects', {}, 'cold'),
+    ('projects?summary, after a minute', '/api/v1/projects', {'summary': 'true'}, 'cold'),
     ('commits: last 3 days', '/api/v1/commits', {**project, **default_range}),
     ('commits: last 3 days + metrics', '/api/v1/commits', {**project, **default_range, 'metrics': metrics}),
     ('commits: page 1 (50)', '/api/v1/commits', {**project, **default_range, 'metrics': metrics, 'limit': 50}),
@@ -331,9 +353,106 @@ def cases():
     ('commit: latest on master', '/api/v1/commit/', {**project, 'branch': 'master'}),
     # the commit page refreshes while runs wait: with the ETag it got, when nothing changed (304 without a body)
     ('commit: refresh, unchanged', '/api/v1/commit/', {**project, 'branch': 'master'}, 'revalidate'),
+    ('commit: compare', f'/api/v1/commit/{latest_sha}/compare', {**project, 'reference': 'master'}),
+    ('commit-counts', '/api/v1/commit-counts', project),
+    ('commit-counts: branch master', '/api/v1/commit-counts', {**project, 'branch': 'master'}),
+    ('batches: project, metrics', '/api/v1/batches', {**project, 'metrics': 'default', 'limit': 20}),
+    ('batches: mine', '/api/v1/batches', {'scope': 'mine', 'metrics': 'default', 'limit': 20}),
+    ('project', '/api/v1/project', project),
+    ('config', '/api/v1/config', {}),
+    ('user/me', '/api/v1/user/me/', {}),
+    # nginx asks it for each file and image of a page
+    ('files/authorize', '/api/v1/files/authorize', {'path': f'/mnt/qaboard/{BIG_PROJECT}/aa/bbbbbb/output/default/1/image.png'}),
     ('branches', '/api/v1/project/branches', project),
+    ('branches: the pickers open', '/api/v1/project/branches', {**project, 'q': '', 'limit': 50}),
     ('branches?q&limit', '/api/v1/project/branches', {**project, 'q': 'speed', 'limit': 50}),
   ]
+
+
+BENCH_USER, BENCH_BATCH = 'bench', 'bench-ingest'
+
+
+def bench_user_token():
+  """The token of a user with a role on the projects, as most requests come from people or CI jobs with one"""
+  from backend.database import db_session
+  from backend.models import User, RoleGrant, Token
+  from backend.tokens import mint
+  user = User.query.filter(User.user_name == BENCH_USER).one_or_none()
+  if user is None:
+    user = User(user_name=BENCH_USER, full_name='Bench', email='bench@example.com', login_type='LOCAL', data={})
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(RoleGrant(subject_type='user', subject_id=user.id, resource_type='instance', role='developer'))
+  _, secret = mint(user, 'bench', ['read', 'ingest', 'act'])
+  db_session.commit()
+  db_session.remove()
+  return secret
+
+
+def latest_commit():
+  """The big project's latest commit with runs: (its sha, its date)"""
+  from backend.database import db_session
+  from backend.models import CiCommit, Batch
+  row = (db_session.query(CiCommit.hexsha, CiCommit.authored_datetime)
+         .filter(CiCommit.project_id == BIG_PROJECT, CiCommit.batches.any(Batch.label == 'default'))
+         .order_by(CiCommit.authored_datetime.desc()).first())
+  db_session.remove()
+  return row
+
+
+def ingest_steps(sha, authored, i):
+  """What `qa batch` and `qa run` send for a run: it's created (pending), it starts, says it's alive, and ends"""
+  rng = random.Random(0)
+  payload = {
+    'project': BIG_PROJECT, 'commit_sha': sha, 'commit_branch': 'feature/bench', 'commit_authored_datetime': authored.isoformat(),
+    'commit_message': 'bench', 'commit_committer_name': 'Alice', 'commit_parents': [], 'project_default_branch': 'master',
+    'qaboard_config': qaboard_config(BIG_PROJECT, rng), 'qaboard_metrics': qaboard_metrics(rng),
+    'batch_label': BENCH_BATCH, 'job_type': 'local', 'platform': 'linux', 'user': BENCH_USER,
+    'configurations': ['base'], 'extra_parameters': {'i': i}, 'database': '/data/raw', 'rel_input_path': 'scenes/scene_0001.raw',
+    'input_type': 'slam/6dof', 'input_metadata': {'lux': 12},
+    'data': {'root_command_id': 'bench', 'job_options': {'command_id': 'bench', 'type': 'local'}},
+  }
+  metrics = {m: rng.gauss(10, 3) for m in METRICS}
+  return [
+    ('ingest: new run (pending)', lambda ref: ('POST', '/api/v1/output/', {**payload, 'is_pending': True})),
+    ('ingest: run starts', lambda ref: ('POST', '/api/v1/output/', {**payload, 'is_pending': True, 'is_running': True})),
+    ('ingest: heartbeat', lambda ref: ('PATCH', f'/api/v1/output/{ref}/progress/', {'resources': {'cpu': 12.5, 'memory': 1e9}})),
+    ('ingest: run ends', lambda ref: ('POST', '/api/v1/output/', {**payload, 'is_pending': False, 'metrics': metrics})),
+  ]
+
+
+def forget_usage():
+  from backend.api import api
+  if hasattr(api, 'forget_usage'):
+    api.forget_usage()
+  else:  # older versions
+    api._usage_cache.update(at=None, value=None)
+
+
+def fill_refs():
+  """The branches each commit was seen on, as the worker does: without them, the backend reads them more slowly from the commits"""
+  try:
+    from backend import git_refs
+  except ImportError:  # older versions
+    return
+  from backend.database import db_session
+  from sqlalchemy import text
+  while git_refs.fill(db_session):
+    pass
+  db_session.execute(text("ANALYZE git_refs, commit_refs, ci_commits"))
+  db_session.commit()
+  db_session.remove()
+
+
+def delete_ingested():
+  """The runs the benchmark sent: the database is as it was"""
+  from sqlalchemy import text
+  from backend.database import db_session
+  batches = "(SELECT id FROM batches WHERE label = :label)"
+  for sql in (f"DELETE FROM outputs WHERE batch_id IN {batches}", f"DELETE FROM batches WHERE id IN {batches}"):
+    db_session.execute(text(sql), {'label': BENCH_BATCH})
+  db_session.commit()
+  db_session.remove()
 
 
 def run(args):
@@ -351,9 +470,24 @@ def run(args):
   event.listen(engine, "before_cursor_execute", count)
 
   client = app.test_client()
+  client.environ_base['HTTP_AUTHORIZATION'] = f'Bearer {bench_user_token()}'
+  latest_sha, latest_date = latest_commit()
   results = []
+
+  def record(name, url, timings, response=None):
+    body = response.get_json() if response is not None and response.status_code == 200 else ''
+    size = len(response.data) if response is not None else 0
+    result = {
+      'case': name, 'url': url,
+      'median_ms': round(1000 * statistics.median(timings), 1), 'min_ms': round(1000 * min(timings), 1),
+      'queries': nb_queries, 'items': len(body), 'bytes': size,
+      'has_more': response.headers.get('X-Has-More') if response is not None else None,
+    }
+    results.append(result)
+    print(f"{name:<34} {result['median_ms']:>7.1f}ms {result['min_ms']:>7.1f}ms {nb_queries:>8} {len(body):>6} {size / 1e6:>7.2f}MB  {result['has_more'] or ''}", file=sys.stderr)
+
   print(f"{'case':<34} {'median':>9} {'min':>9} {'queries':>8} {'items':>6} {'size':>9}  has-more", file=sys.stderr)
-  for name, url, params, *options in cases():
+  for name, url, params, *options in cases(latest_sha):
     if args.only and args.only not in name:
       continue
     full_url = f"{url}?{urlencode(params)}" if params else url
@@ -364,23 +498,41 @@ def run(args):
       headers = {'If-None-Match': etag} if etag else {}
     timings = []
     for i in range(args.repeat + 1): # the first run warms caches
+      if 'cold' in options:
+        forget_usage()
       nb_queries = 0
       start = time.perf_counter()
       response = client.get(full_url, headers=headers)
       elapsed = time.perf_counter() - start
-      if response.status_code not in ((200, 304) if headers else (200,)):
+      if response.status_code not in ((200, 304) if headers else (200, 204)):
         raise RuntimeError(f"{name}: {response.status_code} {response.data[:500]}")
       if i:
         timings.append(elapsed)
-    body = response.get_json() if response.status_code == 200 else ''
-    result = {
-      'case': name, 'url': full_url,
-      'median_ms': round(1000 * statistics.median(timings), 1), 'min_ms': round(1000 * min(timings), 1),
-      'queries': nb_queries, 'items': len(body), 'bytes': len(response.data),
-      'has_more': response.headers.get('X-Has-More'),
-    }
-    results.append(result)
-    print(f"{name:<34} {result['median_ms']:>7.1f}ms {result['min_ms']:>7.1f}ms {nb_queries:>8} {len(body):>6} {len(response.data) / 1e6:>7.2f}MB  {result['has_more'] or ''}", file=sys.stderr)
+    record(name, full_url, timings, response)
+
+  if not args.only or 'ingest' in args.only:
+    # many runs, as each is fast: the times vary with the disk
+    timings, queries = {}, {}
+    try:
+      for i in range(10 * args.repeat + 1):
+        ref = None
+        for name, request in ingest_steps(latest_sha, latest_date, i):
+          method, url, payload = request(ref)
+          nb_queries = 0
+          start = time.perf_counter()
+          response = client.open(url, method=method, json=payload)
+          elapsed = time.perf_counter() - start
+          if response.status_code != 200:
+            raise RuntimeError(f"{name}: {response.status_code} {response.data[:500]}")
+          ref = response.get_json()['id']
+          queries[name] = nb_queries
+          if i:
+            timings.setdefault(name, []).append(elapsed)
+      for name, times in timings.items():
+        nb_queries = queries[name]
+        record(name, 'ingest', times)
+    finally:
+      delete_ingested()
   if args.json:
     args.json.write_text(json.dumps(results, indent=2))
 
@@ -392,4 +544,5 @@ if __name__ == '__main__':
     reset_database(args)
     import backend # creates the tables
     seed(args)
+    fill_refs()
   run(args)

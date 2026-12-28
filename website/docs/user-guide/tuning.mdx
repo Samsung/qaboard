@@ -63,22 +63,24 @@ Whichever you choose:
   faster than all of them. Keep the others for step 5.
 
 ## 3. Read the results {/* #read */}
-Pick the new batch in the batch selector at the top of the commit page. A message above the results says how many
-parameter sets it tried: click **See which is best**, or open **Tuning analysis** in the sidebar.
+Pick the new batch in the batch selector at the top of the commit page. Once its runs are done, a message above the results says
+which parameter set is best for the project's first metric, and whether the next one prefers others. Click **Compare them**, or
+open **Tuning analysis** in the sidebar: it's there while the batch runs, and when QA-Board doesn't know which way is better.
 
 A **parameter set** is the runs that share the same values of the parameters that change. The page combines each set's
 metric over its tests, with their average or their median. Read it from the top:
 
 1. **Which metric decides.** Choose it under **Compare parameter sets by**. If the project doesn't say whether
-   higher or lower is better, the page asks.
+   higher or lower is better, the page asks, or shows its guess for names like `rmse`: click the other one to change it.
 2. **The best**, how much it gains over your defaults, or over the worst set, and on how many tests it wins. A small gain
-   means these parameters don't matter much for this metric.
+   means these parameters don't matter much for this metric. **Could be chance** says that too few tests agree to rule out luck, when at least 6 changed
+   ([how it's computed](/docs/user-guide/metrics#metrics-diff)).
 3. **What this tells you**: what to check and what to do next, in plain words.
 4. **Impact**: which parameters change the metric, and which you can stop tuning.
 5. **Every parameter set at a glance**: one line per set across its metrics and parameters. Follow the best-colored lines
    to see which values they share, and drag along an axis to keep a range.
 6. **Trade-offs with another metric**: what the best costs. When two metrics pull apart, the highlighted sets are
-   the only ones worth choosing from.
+   the only ones worth choosing from. The table lists them first, then the sets they beat, in gray.
 7. **Test by test**: where the best set loses. A best on average can be the worst on the test you care most about.
    Click a cell to look at its images, with [a slider per parameter](#by-parameters).
 8. **All parameter sets**, each with **Outputs**, to look at its runs, and **Run…**, to run it on other tests.
@@ -112,6 +114,7 @@ For the inference gateway, a sweep tried the batching settings of the sharded ca
 
 | Part | What it shows |
 |---|---|
+| **What this tells you** | A parameter "barely matters" when it explains under 5% of the metric, and of the one in **Trade-offs with another metric**. |
 | Parameter sets | The runs are grouped by the values of the parameters that change in the batch, from their configurations and tuning parameters. Runs that set none of them are **the defaults**. A test is an input with its other settings. |
 | **Compare parameter sets by** | Any metric that changes between the sets, the tables' metrics first. **Average** or **Median** combines each set's tests. |
 | Sets that miss tests | A set with results on fewer tests than the others isn't ranked: its average wouldn't be comparable. The table marks it. |
@@ -119,18 +122,18 @@ For the inference gateway, a sweep tried the batching settings of the sharded ca
 | **Every parameter set at a glance** | Parallel coordinates: an axis per metric and per parameter, a line per set, colored by the metric compared. Lines that share a value are spread around it, so you can follow them. Drag along an axis to filter, click a category to keep it; the table follows. From an axis's menu: color by it, flip it, use a log scale, hide it. Drag a title to reorder. |
 | **How each parameter affects** | A dot per set, and the average at each value. The star is the best set. |
 | Long values | Command lines, paths or JSON show what tells them apart (`…/scene_0001/…`), the same everywhere on the page and in **By parameters**. Hover one to read it in full. |
-| **Trade-offs with another metric** | The metric compared against another one. The highlighted sets are the best trade-offs, the Pareto front: nothing else is better on both. |
+| **Trade-offs with another metric** | The metric compared against another one. The highlighted sets are the best trade-offs, the Pareto front: nothing else is better on both. Up to 20 dots are named, by their value when a single parameter changes, else by their set's number. **Log scale** switches each axis: it's on by default when a metric's values are all above 0 and span more than a factor of 50, like sizes from 153 to 21,940. **Limit on** the other metric answers questions like "the best error under 5,000 nodes": it draws the limit, and the star goes to the best set within it. |
 
-- In **Test by test**, you see the 8 best sets. A cell is darker the further it is from that test's best, and the tests
+- In **Test by test**, you see the best trade-offs with the other metric first, then the best of the other sets, 8 or more in all. A cell is darker the further it is from that test's best, and the tests
   where the best set loses the most come first.
 - The view uses the runs that match the filter, and leaves out failed and pending runs.
-- The metric, the aggregation and which way is better are in the link: share it, and others see the same page.
+- The metrics, the aggregation, which way is better and the trade-offs' scales and limit are in the link: share it, and others see the same page.
 
 </details>
 
 ### See what a parameter does to the outputs {/* #by-parameters */}
-Metrics don't show everything. To look at the images themselves, click **See each test with sliders**, in the message
-above the results or at the top of Tuning analysis. Or open **Visualizations** on the tuning batch, and switch its
+Metrics don't show everything. To look at the images themselves, click **See each test with sliders**, at the
+top of Tuning analysis. Or open **Visualizations** on the tuning batch, and switch its
 title's **Each run** to **By parameters**. The page then shows one card per test instead of one per run, with a slider for
 each parameter that changes, or a picker for a choice between words.
 
@@ -163,7 +166,7 @@ each parameter that changes, or a picker for a choice between words.
   - settings other than numbers whose values are each used by a single test, like a command line written for each image
     with its crop.
 
-  If nothing else changes, there are no sliders, no blue message, and Tuning analysis says the runs differ only by what
+  If nothing else changes, there are no sliders, no message above the results, and Tuning analysis says the runs differ only by what
   they run on.
 - Long values, like command lines or paths, show what tells them apart (`…--crop 0,0,640,480 …`, `…/scene_0001/…`),
   in full in their tooltip. Tuning analysis shows them the same way, in its tables, plots and parallel coordinates.
@@ -179,6 +182,7 @@ each parameter that changes, or a picker for a choice between words.
 | A parameter barely matters | Leave it at one value next time. Fewer parameters, fewer runs. |
 | These parameters barely change the metric | Try wider ranges or other parameters, or compare with another metric. |
 | The best on average is the best on few tests | Look at **Test by test**: accept a compromise, or tune kinds of tests separately. |
+| Not tried on some tests of your CI | **Run on the CI's tests…** fills the form with the best parameters and your CI's batches: [check them there](#check) before you adopt them. |
 | Runs failed, or sets are missing tests | Read the logs. Start the batch again with **Overwrite** off to run only what's missing. |
 | Next: let QA-Board search around the best | **Search automatically…** sets up a search over the ranges you tried, for the metric you compared. |
 | Still improving (a search) | **Continue the search…**: it goes on from where it stopped. |

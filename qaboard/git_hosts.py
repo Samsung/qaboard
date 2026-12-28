@@ -1,7 +1,7 @@
 """
 Talks to the project's git host (GitLab, GitHub...) from the CI:
 - `qa batch` sets a commit status with a link to the results,
-- `qa check-bit-accuracy` can wait for the CI of the reference commit (see `lastest_successful_ci_commit`).
+- `qa check-bit-accuracy` asks it for the merge base in shallow clones (see `merge_base_of_host`), and can wait for the CI of the reference commit (see `lastest_successful_ci_commit`).
 
 We find the host from the CI's environment (GitHub Actions, GitLab CI), else from qaboard.yaml's project.url,
 using QABOARD_GIT_HOSTS like the server does: a JSON list of {type, url, token or token_env, api_url, hostnames},
@@ -21,7 +21,6 @@ from urllib.parse import quote, urlparse
 from . import ui
 from .http_client import credentials_stay_on_host
 from .site_config import site_config
-from .config import config, root_qatools_config, subproject, commit_branch, commit_id
 
 
 class GitHostClient:
@@ -54,6 +53,10 @@ class GitHostClient:
     """The CI jobs of a commit, as [{name, status, allow_failure}] with GitLab's statuses: success, failed, canceled, running..."""
     raise NotImplementedError
 
+  def merge_base(self, commit_id: str, reference: str) -> str | None:
+    """The latest commit that both commits have in their history"""
+    raise NotImplementedError
+
 
 class GitLab(GitHostClient):
   type = 'gitlab'
@@ -78,6 +81,10 @@ class GitLab(GitHostClient):
     # https://docs.gitlab.com/ee/api/commits.html#list-the-statuses-of-a-commit
     params = {"per_page": 100, **({"ref": ref} if ref else {})}
     return self.request('GET', f"/projects/{self.project_id}/repository/commits/{commit_id}/statuses", params=params).json()
+
+  def merge_base(self, commit_id, reference):
+    # https://docs.gitlab.com/ee/api/repositories.html#merge-base
+    return self.request('GET', f"/projects/{self.project_id}/repository/merge_base", params={"refs[]": [commit_id, reference]}).json().get('id')
 
 
 class GitHub(GitHostClient):
@@ -113,6 +120,11 @@ class GitHub(GitHostClient):
     for run in check_runs.get('check_runs', []):
       statuses.append({"name": run['name'], "status": check_run_status(run)})
     return statuses
+
+  def merge_base(self, commit_id, reference):
+    # https://docs.github.com/en/rest/commits/commits#compare-two-commits
+    comparison = self.request('GET', f"/repos/{self.repo}/compare/{reference}...{commit_id}", params={"per_page": 1}).json()
+    return (comparison.get('merge_base_commit') or {}).get('sha')
 
 
 def check_run_status(run):
@@ -181,6 +193,7 @@ def default_api_url(type, url):
 
 def detect_git_host(env=None) -> GitHostClient | None:
   """The git host of the project, from the CI's environment or from qaboard.yaml's project.url"""
+  from .config import root_qatools_config
   env = os.environ if env is None else env
   project = root_qatools_config.get('project', {})
   project_url = project.get('url')
@@ -252,8 +265,11 @@ def check_token(host: GitHostClient | None):
   return host and host.token
 
 
-def update_ci_status(state, name, target_url, description, commit_id=commit_id):
+def update_ci_status(state, name, target_url, description, commit_id: str | None = None):
   """Sets a commit status, e.g. state='success' or 'failed' (GitLab's names), with a link to the results."""
+  if commit_id is None:
+    from .config import current
+    commit_id = current().commit_id
   host = git_host()
   if not host or not check_token(host):
     return
@@ -268,17 +284,36 @@ def update_ci_status(state, name, target_url, description, commit_id=commit_id):
         ui.warning(f"Could not set the commit status on {host}: {e}")
 
 
-def lastest_successful_ci_commit(commit_id: str, max_parents_depth=config.get('bit_accuracy', {}).get('max_parents_depth', 5)):
+def merge_base_of_host(commit_id: str, reference: str, branch: str | None = None, env=None) -> str | None:
+  """The merge base of a commit and the latest of a branch, from the git host: for shallow clones. None if it can't say"""
+  env = os.environ if env is None else env
+  # GitLab tells jobs of merge requests: no need for a token
+  if env.get('CI_MERGE_REQUEST_DIFF_BASE_SHA') and branch and env.get('CI_MERGE_REQUEST_TARGET_BRANCH_NAME') == branch:
+    return env['CI_MERGE_REQUEST_DIFF_BASE_SHA']
+  host = git_host()
+  if not host or not host.token:
+    return None
+  try:
+    return host.merge_base(commit_id, reference) or None
+  except Exception as e:
+    ui.warning(f"Could not ask {host} where {commit_id[:8]} left the reference branch: {e}")
+    return None
+
+
+def lastest_successful_ci_commit(commit_id: str, max_parents_depth: int | None = None):
   """
   If the CI of the commit failed, or is not over, we wait or return its first parent.
   bit_accuracy.failed_ci_job_name in qaboard.yaml: only look at this job.
   bit_accuracy.on_reference_failed_ci: compare-first-parent
   """
+  from .config import config, subproject, commit_branch
   host = git_host()
   if not host or not host.token:
     return commit_id
 
   from .git import git_parents
+  if max_parents_depth is None:
+    max_parents_depth = config.get('bit_accuracy', {}).get('max_parents_depth', 5)
   if max_parents_depth < 0:
     ui.fail("Could not find a commit that passed CI.")
 

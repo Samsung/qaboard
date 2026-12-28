@@ -29,6 +29,10 @@ matching the two series' steps once they are downsampled. The declarations are k
 
     {..., "axes": {"val/*": "epoch"},
      "series": {"val/loss": {..., "axis": "epoch", "x": [1, 2, ...]}}}
+
+Values that are about a moment rather than a step, a robot's speed, have the axis "time" (`SeriesWriter(by_time_since=...)`):
+`x` is then the same as `time`.
+
 The web app reads both files into the same model (webapp/src/viewers/series/series.js): both are tested on
 tests/fixtures/series/. Change one, change the other.
 
@@ -373,11 +377,12 @@ class SeriesWriter:
   writes (slow on some network file systems): `append()` doesn't wait for the files.
   """
   def __init__(self, output_dir: str | Path, resume: bool = False, max_points: int = MAX_POINTS,
-               name: str = '', history: bool = True, axes: Mapping[str, str] | None = None):
+               name: str = '', history: bool = True, axes: Mapping[str, str] | None = None, by_time_since: float | None = None):
     """
     - name: the files are <name>.series.jsonl and <name>.series.json, e.g. system.series.json (qaboard/system_metrics.py)
     - history: whether to write the .jsonl with every point, or only the .json, whose size is bounded
     - axes: the horizontal axis of series, see set_axis. With `resume`, those of the files are kept, under these.
+    - by_time_since: plots the series by time instead of by step, in seconds since this one: a recording's start
     """
     self.output_dir = Path(output_dir)
     self.max_points = max_points
@@ -386,9 +391,11 @@ class SeriesWriter:
     self.history = history
     self.series: dict[str, Downsampled] = {}
     self.last: dict[str, float] = {}       # the last finite value of each series
+    self.not_finite: dict[str, int] = {}   # the series that are NaN or infinite now, and since which step
     self.stats: dict[str, list[float]] = {}  # of its finite values: [min, max, sum, how many]
     self.last_step = -1
-    self.started_at: float | None = None
+    self.started_at: float | None = by_time_since
+    self.by_time = by_time_since is not None
     self.rows = 0
     self._dirty = False
     self._file: IO[str] | None = None
@@ -447,6 +454,8 @@ class SeriesWriter:
 
   def axis_of(self, key: str) -> str | None:
     """The series that is the axis of `key`, None for its steps"""
+    if self.by_time:
+      return 'time'
     axis = self.axes.get(key)
     if axis is None:
       axis = next((how for pattern, how in self.axes.items() if pattern != '*' and fnmatchcase(key, pattern)), None)
@@ -463,15 +472,20 @@ class SeriesWriter:
       series = self.series.get(key)
       if series is None:
         series = self.series[key] = Downsampled(self.max_points)
-        series.axis = self.axis_of(key) if self.axes else None
+        series.axis = self.axis_of(key) if self.axes or self.by_time else None
       x = None
-      if series.axis is not None:
+      if self.by_time:
+        x = _round_time(time - self.started_at)
+      elif series.axis is not None:
         # logged with it, else the last value before, like wandb's step_sync
         x = values.get(series.axis)
         if x is None or not math.isfinite(x):
           x = self.last.get(series.axis)
       series.add(step, value, time, x)
-      if math.isfinite(value):
+      if not math.isfinite(value):
+        self.not_finite.setdefault(key, step)
+      else:
+        self.not_finite.pop(key, None)
         self.last[key] = value
         stats = self.stats.get(key)
         if stats is None:

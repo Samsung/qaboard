@@ -38,6 +38,9 @@ server that requires a token, either:
    `<broker-host>` is the broker's hostname, e.g. your QA-Board server's. Run workers as services, so that they
    restart after failures and reboots: see [Celery's daemonization guide](https://docs.celeryq.dev/en/stable/userguide/daemonizing.html).
 
+   To run several workers on one machine, give each its own name, e.g. `--hostname gpu@%h` and `--hostname cpu@%h`
+   (`%h` is the machine's name). With RabbitMQ, a Celery 5.7 worker doesn't start when another one has its name.
+
 3. **Make `qa batch` use Celery**, in *qaboard.yaml*:
 
    ```yaml title="qaboard.yaml"

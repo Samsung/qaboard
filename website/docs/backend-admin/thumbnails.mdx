@@ -5,8 +5,8 @@ title: Thumbnails of inputs
 description: "Show thumbnails of inputs in formats only your site reads, like raw sensor files, with a thumbnail decoder: a small Python function."
 ---
 The [Inputs page](/docs/user-guide/inputs-and-collections) shows thumbnails of the inputs. Out of the box, QA-Board
-makes them for the image formats Pillow reads, for videos' first frames, and for folder inputs from their first image
-(by name: PNG, JPEG, TIFF...). For other formats, like raw sensor files,
+makes them for the image formats Pillow reads, for videos, and for [folder inputs](/docs/user-guide/inputs-and-collections#folders)
+from a few of their images. For other formats, like raw sensor files,
 install a **thumbnail decoder**: a Python function, in a package installed with the backend, that reads your format.
 
 ## Write a decoder
@@ -49,9 +49,10 @@ reader's pixel values, raw sensor data included, into the image to return.
   tried again alone, then shows *Preview failed* with the error, and is tried again 15 minutes later. The backend's
   logs have the error. Only admins see these above the grid.
 - Make it fast: the Inputs page asks for dozens at once. Read a downscaled version of the file if your format allows.
-- Each backend process decodes 4 thumbnails at a time (`QABOARD_THUMBNAIL_DECODES`);
-  the others wait. Files of 64 MB or more (`QABOARD_THUMBNAIL_BIG_FILE_MB`), like 200-megapixel raw images, are
-  decoded one at a time per process: a few at once can take gigabytes of memory.
+- Each backend replica decodes 4 thumbnails at a time (`QABOARD_THUMBNAIL_DECODES`), whatever its number of
+  processes. The others wait, and the web app asks again for those that waited over 5 seconds. Files of 64 MB or more
+  (`QABOARD_THUMBNAIL_BIG_FILE_MB`), like 200-megapixel raw images, are decoded one at a time per process: a few at
+  once can take gigabytes of memory.
 - Without a writable folder (or with `QABOARD_THUMBNAILS_DIR=off`), thumbnails up to 256 pixels are cached in Redis for a day instead: give Redis a `maxmemory` with `maxmemory-policy allkeys-lru`. Bigger ones are made each time.
 - Raising is fine: the next decoder tries, the error is logged, and if no decoder makes the thumbnail the web app
   says it failed, not that the format has no preview. Return `None` for files that aren't your format.

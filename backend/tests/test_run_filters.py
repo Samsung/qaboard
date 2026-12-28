@@ -12,10 +12,11 @@ from backend.run_filters import FilterError, MAX_WORDS, match_query
 FIXTURE = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'filters.json').read_text())
 
 
-@pytest.mark.parametrize('case', FIXTURE['cases'], ids=lambda case: str(case['filter']))
-def test_same_runs_as_the_web_app(case):
+@pytest.mark.parametrize('outputs, case', [(fixture['outputs'], case) for fixture in (FIXTURE, FIXTURE['on_numbers']) for case in fixture['cases']],
+                         ids=lambda value: str(value.get('filter')) if 'matches' in value else '')
+def test_same_runs_as_the_web_app(outputs, case):
   matches = match_query(case['filter'])
-  assert [str(o['id']) for o in FIXTURE['outputs'].values() if matches(searched_text_of(o))] == case['matches']
+  assert [str(o['id']) for o in outputs.values() if matches(searched_text_of(o))] == case['matches']
 
 
 @pytest.mark.parametrize('expression', ['(a+)+$', '^(a|a)*$', '(a|aa)+$', '(.*a){25}$', '.*.*.*.*.*=x', '^(([a-z])+.)+[A-Z]([a-z])+$'])

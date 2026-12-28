@@ -92,7 +92,13 @@ def command_name(command: str | None, argv=None) -> str | None:
 
 
 def project_id() -> str | None:
-  """The project as the server knows it: what `qa` sends as the batches' project (config.project, as a posix path)"""
+  """
+  The project as the server knows it: what `qa` sends as the batches' project (config.project, as a posix path).
+  None for the commands that didn't need it: we don't read qaboard.yaml only for this
+  """
+  from .config import _current
+  if _current is None:
+    return None
   from .api import project_name
   return project_name()
 

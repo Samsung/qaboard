@@ -45,6 +45,26 @@ def run(context):
     }
 ```
 
+### In a CI job, without code {/* #callgrind */}
+Count with Callgrind, write the count as a [benchmark file](/docs/benchmarks#benchmarks-format), and upload it:
+
+```bash
+sudo apt-get install -y valgrind
+valgrind --tool=callgrind --callgrind-out-file=callgrind.out build/codec --encode sample.raw
+
+count=$(awk '/^totals:/ {print $2}' callgrind.out)
+echo '{"qaboard_benchmarks": 1, "benchmarks": [{"name": "encode", "value": '$count', "unit": "instructions"}]}' > callgrind.benchmarks.json
+qa upload --input codec callgrind.benchmarks.json callgrind.out
+```
+
+Each commit then shows the count against the reference's, and **Trends** its history. Good to know:
+
+- **Leave the setup out:** `--toggle-collect='encode*'` only counts what runs inside the functions with that name
+  ([Callgrind's options](https://valgrind.org/docs/manual/cl-manual.html#cl-manual.options)).
+- **Build with `-O2 -g`**, the optimizations you ship, so that `callgrind_annotate callgrind.out` names the functions and lines.
+- **Some of the count isn't your code's:** the compiler, the C library and the CPU's features (glibc picks AVX2 or AVX-512
+  functions) change it. Keep the same runner image, and fix random seeds.
+
 ## Measure wall time on a stable machine {/* #wall-time */}
 When you measure time, most of the noise comes from the machine, not the harness:
 

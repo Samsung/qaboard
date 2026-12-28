@@ -179,7 +179,7 @@ def objective_metrics(config_objective: Any) -> list[str]:
 GOALS = {'max': 'max', 'maximize': 'max', 'min': 'min', 'minimize': 'min'}
 # The `loss` of one run and how runs' losses `reduce`, see make_loss and make_reduce in qaboard/optimize.py
 LOSSES = r'(square_)?(relu_)?(identity|shift|relative)'
-REDUCES = r'sum|relu|l\d'
+REDUCES = r'sum|max|relu|l\d'
 
 
 def _is_number(value: Any) -> bool:
@@ -208,7 +208,7 @@ def parse_objective_metric(metric: str, options: Any) -> dict[str, Any]:
     raise ValueError(f"`objective.{metric}.loss` is `{loss}`, expected identity, shift or relative, optionally as relu_X, square_X or square_relu_X.")
   reduce = options.get('reduce', 'sum')
   if not re.fullmatch(REDUCES, str(reduce)):
-    raise ValueError(f"`objective.{metric}.reduce` is `{reduce}`, expected sum, relu, l1 or l2.")
+    raise ValueError(f"`objective.{metric}.reduce` is `{reduce}`, expected sum, max, relu, l1 or l2.")
   margin = options.get('margin', 0.0)
   if not _is_number(margin):
     raise ValueError(f"`objective.{metric}.margin` must be a number, not `{margin}`.")

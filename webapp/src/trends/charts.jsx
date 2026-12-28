@@ -3,6 +3,8 @@
 // Charts of a section share the hovered commit: `hover` and `onHover`.
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import { full_date, dayLabels } from './dates';
+
 export function useWidth() {
   const ref = useRef(null);
   const [width, setWidth] = useState(0);
@@ -29,26 +31,12 @@ export function niceTicks(min, max, count = 3) {
   return ticks;
 }
 
-const short_date = date => {
-  const d = new Date(date);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
-};
-
-// The labels under x: a commit's day, or its short hash when the label before it says the same day (commits on the
-// same day would read "Dec 8, Dec 8, Dec 8"). `indices`: the commits labeled, oldest first.
-export function xLabels(points, indices) {
-  let previous_day = null;
-  return indices.map(i => {
-    const day = short_date(points[i].date);
-    const text = day && day !== previous_day ? day : (points[i].id ?? points[i].label ?? '').slice(0, 7);
-    previous_day = day;
-    return text;
-  });
-}
+// The labels under x (dates.js). `indices`: the commits labeled, oldest first.
+export const xLabels = (points, indices) => dayLabels(indices.map(i => ({ id: points[i].id ?? points[i].label, date: points[i].date })));
 
 export const PointTitle = ({ point }) => <div className="qa-trends-tip-title">
   <code>{point.label}</code>
-  {point.date && <span className="qa-trends-muted">{short_date(point.date)}</span>}
+  {point.date && <span className="qa-trends-muted">{full_date(point.date)}</span>}
   {point.message && <div className="qa-trends-tip-message">{point.message}</div>}
 </div>;
 

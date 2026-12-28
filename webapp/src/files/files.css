@@ -368,6 +368,45 @@ td.fb-col-owner {
 td.fb-col-size {
   text-align: right;
 }
+/* A column's left edge, to resize it. Over the end of the previous header too: easier to grab */
+.fb-table thead th {
+  overflow: visible;
+}
+.fb-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.fb-resize::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 50%;
+  width: 1px;
+  background: var(--fb-border);
+}
+.fb-resize:hover::after,
+.fb-resize:focus-visible::after,
+.fb-resize[data-active]::after {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--fb-primary);
+}
+.fb-resize:focus-visible {
+  outline: none;
+}
+@media (pointer: coarse) {
+  .fb-resize {
+    left: -14px;
+    width: 28px;
+  }
+}
 .fb-visually-hidden {
   position: absolute;
   width: 1px;
@@ -385,6 +424,7 @@ td.fb-col-size {
   font-weight: 600;
   color: var(--fb-muted);
   cursor: pointer;
+  overflow: hidden;
 }
 .fb-sort:hover,
 .fb-sort:focus-visible {
@@ -497,9 +537,13 @@ td.fb-col-size {
 
 @media (max-width: 720px) {
   col.fb-col-mtime { width: 92px; }
-  col.fb-col-owner { width: 0; }
+  /* !important: over the width people chose in wider windows */
+  col.fb-col-owner { width: 0 !important; }
   .fb-table .fb-col-owner {
     padding: 0;
+  }
+  .fb-col-owner .fb-resize {
+    display: none;
   }
   .fb-actions {
     opacity: 1;
@@ -514,6 +558,24 @@ td.fb-col-size {
   }
   .fb-summary,
   .fb-hidden-count .bp6-button-text {
+    display: none;
+  }
+}
+/* Phones: more of the names */
+@media (max-width: 480px) {
+  .fb-table {
+    width: calc(100% - 16px);
+    margin: 0 8px;
+  }
+  .fb-table th,
+  .fb-table td {
+    padding: 0 6px;
+  }
+  col.fb-col-size { width: 68px; }
+  col.fb-col-mtime { width: 84px; }
+  col.fb-col-actions { width: 62px; }
+  /* no Windows paths to open there */
+  .fb-action-text {
     display: none;
   }
 }

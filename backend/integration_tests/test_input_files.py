@@ -3,6 +3,7 @@ Inputs whose files were deleted (backend/input_files.py): "Check files" marks th
 they come back when their file does (a thumbnail, a check) or when a run records them. Unmounted folders aren't marked.
 """
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -115,8 +116,10 @@ def test_inputs_out_of_the_servers_reach_are_hidden(inputs, data, logged_in, mon
   Folders the server doesn't see (an empty mount point here, users' homes on an automounter) are remembered: the web
   app hides their inputs (`unreachable=hide`), scripts see them (the default). The viewer's own home stays shown.
   """
-  from backend import input_files
-  monkeypatch.setattr(input_files, 'RECHECK_S', -1)
+  from backend import hybrid_cache, input_files
+  # each process checks the folders itself: parallel tests share Redis
+  monkeypatch.setattr(hybrid_cache, 'redis_available', lambda: False)
+  input_files.reset_caches()
   alice = logged_in('alice')
   hidden = dict(unreachable='hide')
   assert listed(alice, **hidden)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw', 'usb/1.raw']
@@ -137,11 +140,17 @@ def test_inputs_out_of_the_servers_reach_are_hidden(inputs, data, logged_in, mon
   monkeypatch.setattr(api, 'HOME_FOLDERS', [str(data / '{user}')])
   assert listed(alice, **hidden)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw']
 
-  # mounted again: shown again, before anything checks, and forgotten by the next check
+  # mounted again: a request has it checked in the background, without waiting for the disk, and the next ones show it
   (data / 'usb' / '1.raw').write_bytes(b'raw')
+  monkeypatch.setattr(input_files, 'RECHECK_S', -1)
+  assert listed(alice, **hidden)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw']
   assert listed(alice, **hidden)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw', 'usb/1.raw']
-  answer = check(alice)
-  assert answer['folders_back'] == 1 and input_files.known_unreachable() == []
+  assert input_files.known_unreachable() == []
+  # ..."Check files" doesn't wait for that
+  monkeypatch.setattr(input_files, 'RECHECK_S', 3600)
+  input_files.remember_unreachable([str(data / 'usb')])
+  input_files._rechecked["at"] = time.monotonic()
+  assert check(alice)['folders_back'] == 1 and input_files.known_unreachable() == []
 
 
 def test_inputs_outside_the_servers_folders_are_out_of_reach(inputs, data, logged_in, monkeypatch):

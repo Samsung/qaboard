@@ -3,12 +3,10 @@
 // else the files the runs created. When every run failed, their logs.
 import { config_visualizations } from "./viewers/controls";
 import { started_from_code } from "./viewers/runView";
+import { automatic_metrics } from "./keyMetrics";
 import { normalize_views } from "./views";
 
 export { metrics_views, is_metrics_view } from "./views";
-
-// Every run has them: they say nothing about its results
-export const automatic_metrics = new Set(['is_failed', 'compute_time']);
 
 // Whether runs have metrics about their results, not only those every run has
 export const has_result_metrics = used_metrics => [...(used_metrics ?? [])]

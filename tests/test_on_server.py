@@ -155,11 +155,9 @@ class TestCli(unittest.TestCase):
     reset_process_state()
     self.addCleanup(reset_process_state)
     with mock.patch('requests.post', side_effect=post), mock.patch.dict(os.environ, environ, clear=True):
-      # they read the server and the project when imported
-      for module in ('qaboard.api', 'qaboard.config', 'qaboard.qa'):
-        reload(import_module(module))
+      # it reads the server when imported
+      reload(import_module('qaboard.api'))
       import qaboard
-      qaboard = reload(qaboard)
       result = CliRunner().invoke(qaboard.qa, list(argv), obj=obj or {}, auto_envvar_prefix='QA', color=False)
     result.unstyled_output = click.unstyle(result.output)
     return result

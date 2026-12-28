@@ -72,9 +72,8 @@ export const ImageValues = ({ label, pixel, display, image, base, intent }) => {
 
 // The pixel under the pointer, in the order the images show (order: ['a', 'b'] or ['b', 'a']), named by `names`, e.g.
 // A and B during a blind test (neutral: no colors that tell new from reference).
-// unavailable: why the image's own values aren't shown, if the app says so
 // labeled: the tiles' labels already say the images' sizes, the line doesn't repeat them
-export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, unavailable, pinHint = 'click a pixel to pin it', hint }) => {
+export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, pinHint = 'click a pixel to pin it', hint }) => {
   // It reads the viewers (what's under the pointer, the colors drawn) as it renders: nothing to memoize
   'use no memo';
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -104,12 +103,11 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const intent = name => neutral ? 'neutral' : name === 'a' ? 'primary' : 'warning';
 
   if (!point) {
-    // Until a pixel is hovered: the sizes when they tell something (one image, or sizes that differ), and what can't
-    // be shown. The gestures are in the tooltips and the shortcuts, but on touch screens, which have no tooltips.
+    // Until a pixel is hovered: the sizes when they tell something (one image, or sizes that differ). The gestures are in the tooltips and the shortcuts, but on touch screens, which have no tooltips.
     const show_sizes = !labeled && (!comparing || sizesDiffer(sizes.a, sizes.b));
     return <div className="qiv-readout qiv-muted">
       {show_sizes && <span>{shown.map(name => comparing ? `${names[name]} ${formatSize(sizes[name]) ?? '…'}` : formatSize(sizes[name]) ?? '…').join(' · ')}</span>}
-      {(hint || unavailable) && <span className="qiv-readout-hint">{hint}{hint && unavailable && ' · '}{unavailable && <span className="qiv-warning-text">{unavailable}</span>}</span>}
+      {hint && <span className="qiv-readout-hint">{hint}</span>}
     </div>;
   }
   const { method } = normalizeDiff(diff);
@@ -620,6 +618,9 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
 
 // --- Difference ---
 
+// The values offered, with the one shown: a link or a run's view can ask for another (gain: 3), the menu says it
+const settingValues = (method, shown) => method.values.includes(shown) ? method.values : [...method.values, shown].sort((a, b) => a - b);
+
 // aggregations: the app computes the differences of the images' own values (getDiffTile), and can keep the largest of
 // the pixels under a point, their RMS or their mean: offered where the method shows them ("Absolute")
 export const DiffSettings = ({ diff, onChange, aggregations = false }) => {
@@ -641,7 +642,7 @@ export const DiffSettings = ({ diff, onChange, aggregations = false }) => {
       label={method.setting === 'gain' ? 'Amplification' : 'Difference shown in the last color'}
       title={method.setting === 'gain' ? 'Amplify the difference' : 'Saturate the colors at this difference'}
       value={normalized[method.setting]}
-      options={method.values.map(value => ({ value, label: method.format(value) }))}
+      options={settingValues(method, normalized[method.setting]).map(value => ({ value, label: method.format(value) }))}
       onChange={value => onChange({ ...normalized, [method.setting]: Number(value) })}
     />}
     {method.setting && <Button
@@ -717,15 +718,15 @@ export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, c
       className="qiv-warning-text qiv-legend-warning"
       title={`The difference compares the displayed values, in 8 bits. ${what} ${deeper.length > 1 ? 'have' : 'has'} more: changes smaller than a displayed step (1/256 of the range) don't show, not even in "Any change". Hover a pixel for the difference of the image values.${failed}`}
     ><Icon icon="warning-sign" size={12} /> 8-bit display</span>}
-    <span>{DIFF_METHODS[method].label}{legend.log ? ', log' : ''}{method === 'absolute' && status === 'shown' && aggregation !== DEFAULT_AGGREGATION && !versus ? `, ${AGGREGATIONS[aggregation].label}` : ''}</span>
+    <span className="qiv-legend-name">{DIFF_METHODS[method].label}{legend.log ? ', log' : ''}{method === 'absolute' && status === 'shown' && aggregation !== DEFAULT_AGGREGATION && !versus ? `, ${AGGREGATIONS[aggregation].label}` : ''}</span>
     {legend.colormap && <>
       <span>{legend.from}</span>
       <span className="qiv-legend-bar" style={{ background: cssGradient(legend.colormap, { reverse: legend.reverse, skip: legend.skip }) }} />
       <span>{legend.to}</span>
     </>}
-    {versus && <span className="qiv-muted" title={`Red: ${names[0]} is further from ${versus} than ${names[1]} is. Blue: it is closer.`}>red: {names[0]} further · blue: closer</span>}
-    {!versus && method === 'absolute' && <span>black: identical · {legend.to}: full color</span>}
-    {!versus && method === 'signed' && <span className="qiv-muted">red: {names[0]} brighter · blue: darker</span>}
+    {versus && <span className="qiv-muted qiv-legend-note" title={`Red: ${names[0]} is further from ${versus} than ${names[1]} is. Blue: it is closer.`}>red: {names[0]} further · blue: closer</span>}
+    {!versus && method === 'absolute' && <span className="qiv-legend-note">black: identical · {legend.to}: full color</span>}
+    {!versus && method === 'signed' && <span className="qiv-muted qiv-legend-note">red: {names[0]} brighter · blue: darker</span>}
     {!versus && method === 'exact' && <span><span className="qiv-swatch" style={{ background: 'rgb(230,30,30)' }} /> differs</span>}
   </div>;
 };
@@ -889,7 +890,9 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
     <div className="qiv-regions-list" ref={strip}>
       {regions.map((region, i) => {
         const clipped = size?.width ? clipRegion(region, size) : region;
-        const thumbnail = clipped && thumbnailUrl(image, clipped, 40);
+        // Without the size, we can't tell which regions are outside: the image server refuses those
+        const url = clipped && thumbnailUrl(image, clipped, 40);
+        const thumbnail = size?.width ? url : null;
         return <button
           key={i}
           type="button"
@@ -899,6 +902,7 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
           onClick={() => onSelect(i)}
         >
           {thumbnail && <img src={thumbnail} alt="" height={40} loading="lazy" />}
+          {url && !thumbnail && <span className="qiv-region-pending" />}
           <span>
             {region.color && <span className="qiv-swatch" style={{ background: region.color }} />}
             {region.label ?? i + 1}

@@ -1,0 +1,49 @@
+/* What the page says of the results at a glance. --tone: a color of the page's sections (App.css --qa-kind-*) */
+.view {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--qa-border);
+  border-left: 3px solid var(--tone);
+  border-radius: 3px;
+  background: var(--qa-surface);
+}
+.icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--tone);
+}
+.body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* as large as the box's own text, and not in its red: that's for what failed */
+.with_failures {
+  color: var(--qa-text);
+  overflow-wrap: anywhere;
+}
+.with_failures p {
+  max-width: 110ch;
+  margin: 2px 0 6px;
+}
+.body p {
+  max-width: 90ch;
+  margin: 0 0 6px;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.about {
+  color: var(--qa-text-muted);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.details {
+  max-width: 100ch;
+  margin: 6px 0;
+  padding-left: 18px;
+}

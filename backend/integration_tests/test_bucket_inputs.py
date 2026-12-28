@@ -4,6 +4,7 @@ are in, for "inputs"; QA-Board lists them, signs URLs for `qa` to download them,
 them to the viewers under /s/, for who reads the project. S3 is moto's.
 """
 import io
+import json
 
 import boto3
 import pytest
@@ -173,7 +174,7 @@ def test_the_server_reads_inputs_in_buckets_for_the_viewers(team, s3, client):
   file = team['carol'].get(f'/api/v1/inputs/{input_id}/file', query_string={"project": PROJECT})
   assert file.status_code == 302 and file.headers['Location'] == f"/s{ROOT}/{DATA}/sets/night/0001.png"
 
-  # a folder input: its files, and its first image as thumbnail
+  # a folder input: its files, what it is, and a picture of it
   folder_id = None
   assert run('seq/a').status_code == 200
   listed = team['carol'].get('/api/v1/inputs', query_string={"project": PROJECT, "q": "seq"}).get_json()
@@ -181,7 +182,13 @@ def test_the_server_reads_inputs_in_buckets_for_the_viewers(team, s3, client):
   folder = team['carol'].get(f'/api/v1/inputs/{folder_id}', query_string={"project": PROJECT}).get_json()
   assert folder["is_folder"] is True and [f["name"] for f in folder["files"]] == ['f1.png', 'f2.png', 'notes.txt']
   assert folder["files"][0]["url"] == f"/s{ROOT}/{DATA}/sets/seq/a/f1.png"
-  assert thumbnail(team['carol'], folder_id).status_code == 200
+  assert folder["folder"]["kind"] == 'images' and folder["folder"]["count"] == 2 and folder["folder"]["cover"] in ('f1.png', 'f2.png')
+  shown = thumbnail(team['carol'], folder_id)
+  assert shown.status_code == 200 and json.loads(shown.headers['X-QABoard-Folder'])["frames"] == ['f1.png', 'f2.png']
+  # its frames by their place in it, for who reads the project
+  frame = lambda who, n: who.get(f'/api/v1/inputs/{folder_id}/thumbnail', query_string={"project": PROJECT, "frame": n})
+  assert frame(team['carol'], 1).status_code == 200 and frame(team['carol'], 2).status_code == 404
+  assert frame(team['dave'], 1).status_code in (401, 403, 404) and frame(team['dave'], 1).mimetype != 'image/jpeg'
 
   # "Check files": asked where they are, none is downloaded for it
   assert run('night/gone.png').status_code == 200

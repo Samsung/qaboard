@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 
 import { TableCompare, TableKpi } from '../tables';
 import { distribution, changes, column_decimals, format_fixed, to_tsv, unshown_changes } from '../metricsTable/stats';
+import { ChangesSummary } from '../metricsTable/columns';
 import { sides_tsv } from '../metricsTable/tsv';
 import { renderWithProviders } from '../../test-utils';
 import { copyWithToast } from '../../utils/clipboard';
@@ -59,6 +60,8 @@ describe('column statistics', () => {
     expect(changes(values, values_ref, metric('loss'))).toMatchObject({ better: 1, worse: 2, changed: 3, unchanged: 1, missing: 1, median_change: expect.closeTo(0.5, 4) });
     // we don't know which way is better: only changes
     expect(changes(values, values_ref, metric('loss', { smaller_is_better: null }))).toMatchObject({ better: null, worse: null, changed: 3, unchanged: 1 });
+    // 1 to 1.5 is within 50%, 2 to 1 isn't... the change is still one
+    expect(changes([1.5, 1, 3], [1, 2, 3], metric('loss', { tolerance: 0.5 }))).toMatchObject({ better: 1, worse: 0, tolerated: 1, changed: 2, unchanged: 1 });
     expect(changes(['ok', 'ok'], ['ok', 'failed'], metric('status'))).toMatchObject({ changed: 1, unchanged: 1 });
   });
 
@@ -92,6 +95,8 @@ describe('column statistics', () => {
     expect(format_fixed(-0.001, 2, fallback)).toBe('~-0.001');
     expect(format_fixed(-0.004, 1, fallback)).toBe('~-0.004');
     expect(format_fixed(-0, 2, fallback)).toBe('0.00');
+    expect(format_fixed(-1201000, 0, fallback)).toBe('-1,201,000');
+    expect(format_fixed(1234.5678, 4, fallback)).toBe('1,234.5678');
   });
 
   it('writes tab-separated values that paste into spreadsheets', () => {
@@ -109,10 +114,43 @@ describe('column statistics', () => {
       ['a.png', '', '32', '31', '', '500', '', ''],
     ]);
   });
+
+  it('says which runs miss their targets, when some do', () => {
+    const run = (path, status) => ({ output: { test_input_path: path, configurations: [], metrics: {}, ...status }, runs: [] });
+    const missed = [{ reason: 'too dark' }];
+    const tsv = sides_tsv({ rows: [run('a.png', { missed }), run('b.png', { missed, is_failed: true }), run('c.png')], metrics: [], sides: [], name: o => o.test_input_path });
+    expect(tsv.split('\n')).toEqual(['Run\tFailed\tMisses its targets', 'a.png\t\tyes', 'b.png\tyes\t', 'c.png\t\t']);
+  });
+});
+
+
+describe('ChangesSummary', () => {
+  const summary = counts => {
+    const { container, unmount } = renderWithProviders(<table><tbody><tr><ChangesSummary changes={{ missing: 0, tolerated: 0, median_change: 0, median_delta: null, ...counts }} metric={metric('passed')}/></tr></tbody></table>);
+    const text = container.textContent;
+    unmount();
+    return text;
+  };
+
+  it("says when a split could be chance, not when nothing changed or when we don't know which way is better", () => {
+    expect(summary({ better: 4, worse: 3, changed: 7, unchanged: 9 })).toBe('4 better · 3 worsecould be chance');
+    expect(summary({ better: 9, worse: 1, changed: 10, unchanged: 0 })).toBe('9 better · 1 worse');
+    // those within the tolerance don't count
+    expect(summary({ better: 9, worse: 0, tolerated: 6, changed: 15, unchanged: 0 })).toBe('9 better · 6 within tolerance');
+    expect(summary({ better: 0, worse: 0, changed: 0, unchanged: 16 })).toBe('all the same');
+    expect(summary({ better: null, worse: null, changed: 7, unchanged: 0 })).toBe('7 changed');
+  });
 });
 
 
 describe('TableKpi', () => {
+  it('hides the reference: a column per metric, in copies too', () => {
+    const { container } = renderWithProviders(<TableKpi hide_reference new_batch={new_batch} ref_batch={ref_batch} metrics={['loss', 'time']} available_metrics={available_metrics}/>);
+    expect(body_rows(container).map(row => row.querySelectorAll('td').length)).toEqual([2, 2, 2]);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(copyWithToast.mock.lastCall[0].split('\n')[0].split('\t').filter(h => /loss|time/.test(h))).toHaveLength(2);
+  });
+
   it('summarizes each column: its median, and how many runs meet the target', () => {
     const { container } = renderWithProviders(<TableKpi new_batch={new_batch} ref_batch={ref_batch} metrics={['loss', 'time']} available_metrics={available_metrics}/>);
     const summary = container.querySelector('tr.summary-row');

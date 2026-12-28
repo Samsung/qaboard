@@ -15,7 +15,7 @@ import datetime
 import logging
 import math
 import re
-from typing import Dict, Iterable, List, Optional, Sequence, Union
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 
 from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
 from .server_timing import timed, recorded
@@ -42,6 +42,11 @@ def rows_of(sql: str, params: dict) -> List[dict]:
 def one_of(sql: str, params: dict) -> Optional[dict]:
   rows = rows_of(sql, params)
   return rows[0] if rows else None
+
+
+def inserted(sql: str, params: dict) -> dict:
+  """The row an INSERT ... RETURNING made"""
+  return rows_of(sql, params)[0]
 
 
 def utcnow() -> datetime.datetime:
@@ -136,7 +141,7 @@ HIDDEN = "coalesce(hidden_runs = runs AND runs > 0, false)"
 # before keeping the scope's: the cost grew with the whole server's inputs, not the project's (~100 ms for 220k).
 SCOPE_INPUTS = """s CROSS JOIN LATERAL (
   SELECT t.id, t.public_id, t.database, t.path, t.data, t.meta, t.full_path, t.file_missing_since,
-         t.recorded_at, t.file_created_at, t.file_modified_at, coalesce(t.file_created_at, s.first_run_at) AS seen_at
+         t.recorded_at, t.file_created_at, t.file_modified_at, t.file_owner, coalesce(t.file_created_at, s.first_run_at) AS seen_at
   FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
 ) ti"""
 
@@ -245,7 +250,8 @@ def ensure_hidden(projects: Sequence[str]):
   # marked first: the requests that come meanwhile don't ask again
   before = {project_id: _refreshed.get(project_id) for project_id in todo}
   for project_id, full in todo.items():
-    _refreshed[project_id] = (generation, now, now if full or before[project_id] is None else before[project_id][2])
+    last = before[project_id]
+    _refreshed[project_id] = (generation, now, now if full or last is None else last[2])
   def refresh():
     try:
       refresh_hidden_of(todo, generation)
@@ -494,7 +500,7 @@ class InputFilters:
     return cls(**json.loads(key))
 
   def params(self) -> dict:
-    params = {f"token_{i}": f"%{like_escape(token)}%" for i, token in enumerate(self.tokens)}
+    params: dict = {f"token_{i}": f"%{like_escape(token)}%" for i, token in enumerate(self.tokens)}
     if self.folder:
       params['folder_like'] = like_escape(self.folder) + '/%'
     if self.database:
@@ -502,7 +508,7 @@ class InputFilters:
     for i, key in enumerate(self.meta_keys):
       p = self.prefix
       params[f'{p}_key_{i}'] = key
-      wanted = self.metadata[key]
+      wanted: Any = self.metadata[key]
       if isinstance(wanted, dict) and 'not' in wanted:
         params[f'{p}_values_{i}'] = list(wanted['not'])
       elif isinstance(wanted, dict):
@@ -656,7 +662,7 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
   return '' if re.match(r'^[a-z][a-z0-9+.-]*:/*$', folder) else folder
 
 
-INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, s.first_run_at, s.last_run_at, s.runs"
+INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, ti.file_owner, s.first_run_at, s.last_run_at, s.runs"
 # Ties are broken by s.test_input_id, the same as ti.id: by ti.id, the latest batch's inputs (who share their last run's
 # time) were all looked up in test_inputs and sorted before the page; by input_projects' own column, its index
 # (project_id, last_run_at DESC, test_input_id DESC) gives the page's order, and the query stops after the page.
@@ -671,6 +677,8 @@ ORDERS = {
   # the latest first, then those without a date
   'recorded': "coalesce(ti.recorded_at, ti.seen_at) DESC NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
   'modified': "ti.file_modified_at DESC NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
+  # by name, each owner's latest used first, then those without a known owner ('' or not read yet)
+  'owner': "nullif(ti.file_owner, '') NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
 }
 # `meta:<key>` and `meta_desc:<key>`: by a key of the metadata
 META_SORTS = {'meta': 'ASC', 'meta_desc': 'DESC'}
@@ -934,7 +942,7 @@ CURRENT_STORE = object()
 
 
 def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True,
-              version: Optional[tuple] = None, memory: bool = True, store=CURRENT_STORE) -> dict:
+              version: Optional[tuple] = None, memory: bool = True, store: Any = CURRENT_STORE) -> dict:
   """
   The facets in one query: the matches of the search and live filters are read once (the live filter costs one lookup
   per input in scope), then counted for the total, the folders, the metadata and each filtered key. The metadata
@@ -952,6 +960,7 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     filters.m_passes = True
   reads_meta = bool(filters.matches) or (bool(filters.meta_keys) and not filters.m_passes)
   narrow = filters.narrow('m')
+  offline = filters.offline_sql('m')
   # bytewise: the common prefix of the smallest and largest paths is that of every path (not with a language's collation)
   columns = [
     f"(SELECT count(*) FROM m {where(narrow)}) AS total",
@@ -960,8 +969,8 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     # the inputs the filters would show but for their missing file, or their folder out of the server's reach: the
     # page says how many it hides
     f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + filters.in_files('m', missing=False) + ['m.file_missing_since IS NOT NULL'])}) AS missing",
-    (f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + filters.in_files('m', reach=False) + [filters.offline_sql('m')])}) AS offline"
-     if filters.offline_sql('m') else "0 AS offline"),
+    (f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + filters.in_files('m', reach=False) + [offline])}) AS offline"
+     if offline else "0 AS offline"),
     "(SELECT location FROM loc) AS location",
   ]
   if with_folders:
@@ -1315,7 +1324,7 @@ ADD_TEST_INPUTS = """
 """
 # metadata given when adding is merged into data.metadata, where runs write theirs (qaboard.yaml inputs.metadata; a
 # run that sends its own replaces it, api/outputs.py). Inputs are shared by the projects of their scope
-# (input_scopes.py): every project of the server by default, see docs/warts.md.
+# (input_scopes.py): every project of the server by default, see docs/todo/inputs.md.
 MERGE_METADATA = """
   UPDATE test_inputs ti SET data = (
     coalesce(ti.data::jsonb, '{}'::jsonb)
@@ -1373,7 +1382,7 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
 
 
 def input_by_id(input_id: int) -> Optional[dict]:
-  return one_of("SELECT id, public_id, database, path, data, file_missing_since, recorded_at, file_created_at, file_modified_at FROM test_inputs WHERE id = :id", {"id": input_id})
+  return one_of("SELECT id, public_id, database, path, data, file_missing_since, recorded_at, file_created_at, file_modified_at, file_owner FROM test_inputs WHERE id = :id", {"id": input_id})
 
 
 def input_in_scope(input_id: int, projects: Sequence[str]) -> Optional[dict]:
@@ -1409,13 +1418,13 @@ def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) ->
   return rows_of("""
     SELECT r.id, r.public_id, r.batch, r.commit, r.branch, r.project,
            r.data->>'user' AS "user", coalesce(r.data->>'origin', r.batch_origin) AS origin, r.created_date,
-           r.deleted, r.is_failed, r.is_pending, r.is_running, r.platform, r.configurations, r.output_dir_override,
+           r.deleted, r.is_failed, r.is_pending, r.is_running, r.missed, r.platform, r.configurations, r.output_dir_override,
            r.data->>'input_git' AS input_git
     FROM (
       SELECT o.id, o.public_id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project, o.data,
              b.origin AS batch_origin, o.created_date, coalesce(o.deleted, false) AS deleted,
              coalesce(o.is_failed, false) AS is_failed, coalesce(o.is_pending, false) AS is_pending,
-             coalesce(o.is_running, false) AS is_running, o.platform, o.configurations, o.output_dir_override
+             coalesce(o.is_running, false) AS is_running, o.missed, o.platform, o.configurations, o.output_dir_override
       FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
       WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
       ORDER BY o.created_date DESC NULLS LAST, o.id DESC
@@ -1547,7 +1556,7 @@ INSERT_MEMBERS = """
 
 
 def insert_version(collection_id: int, version: int, input_ids: Sequence[int], notes: str, user_id: Optional[int], now: datetime.datetime) -> int:
-  row = one_of("""
+  row = inserted("""
     INSERT INTO collection_versions (collection_id, version, created_by, created_at, notes, size)
     VALUES (:collection_id, :version, :user_id, :now, :notes, :size) RETURNING id
   """, {"collection_id": collection_id, "version": version, "user_id": user_id, "now": now, "notes": notes, "size": len(input_ids)})
@@ -1560,7 +1569,7 @@ def create_collection(project_id: str, name: str, description: str, input_ids: S
                       user_id: Optional[int], now: Optional[datetime.datetime] = None, shared: bool = True) -> int:
   """A new collection, with its version 1, shared with the project or personal (its creator's). Its id."""
   now = now or utcnow()
-  row = one_of("""
+  row = inserted("""
     INSERT INTO collections (project_id, name, description, created_by, created_at, updated_at, latest_version, shared, public_id)
     VALUES (:project, :name, :description, :user_id, :now, :now, 1, :shared, :public_id) RETURNING id
   """, {"public_id": new_public_id(), "project": project_id, "name": name, "description": description, "user_id": user_id, "now": now, "shared": bool(shared)})
@@ -1635,9 +1644,9 @@ def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = ()
   search = "".join(f" AND {full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(tokens)))
   # the page first, then its runs: the total counts members, not their runs (versions have up to MAX_MEMBERS)
   rows = rows_of(f"""
-    SELECT p.position, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, p.recorded_at, p.file_created_at, p.file_modified_at, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
+    SELECT p.position, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, p.recorded_at, p.file_created_at, p.file_modified_at, p.file_owner, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
     FROM (
-      SELECT m.position, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, count(*) OVER () AS total
+      SELECT m.position, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, ti.file_owner, count(*) OVER () AS total
       FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
       WHERE m.version_id = :version_id{search}
       ORDER BY m.position

@@ -124,6 +124,7 @@ ACTIONS = {
   'batch.redo': Action("Re-ran runs", 'runs', project=True),
   'batch.stop': Action("Stopped a batch", 'runs', project=True),
   'batch.claim': Action("An agent took a batch to run", 'runs', project=True),
+  'batch.expire': Action("A batch expired: no agent took it", 'runs', project=True),
   'batch.dispatch': Action("Started the CI workflow that runs a batch", 'runs', project=True),
   'agent_dispatch.set': Action("Set the CI workflow that runs batches", 'runs', project=True),
   'agent_dispatch.delete': Action("Removed the CI workflow that runs batches", 'runs', project=True),
@@ -171,7 +172,8 @@ ACTIONS = {
   'storage.start_export': Action("Started an export", 'storage', project=True),
   # an agent took an export to write into a folder of its machine (backend/export_agents.py)
   'storage.claim_export': Action("An agent took an export to write", 'storage', project=True),
-  'storage.delete_paths': Action("Deleted untracked files", 'storage'),
+  # when it's asked, on the job; then what was deleted of each project (jobs/storage_actions.py)
+  'storage.delete_paths': Action("Deleted untracked files", 'storage', project=True),
   'storage.delete_scan': Action("Deleted a storage scan", 'storage'),
   'storage.import_runs': Action("Imported runs from a scan", 'storage'),
   'quota.set': Action("Set a storage quota", 'storage', project=True),
@@ -181,6 +183,8 @@ ACTIONS = {
   'quota_request.denied': Action("Denied a storage quota request", 'storage', project=True),
   'quota_request.cancelled': Action("Cancelled a storage quota request", 'storage', project=True),
   'storage.garbage_collect': Action("Deleted old results", 'storage', project=True),
+  'storage.hard_delete': Action("Deleted runs for good", 'storage', project=True),
+  'storage.delete_artifacts': Action("Deleted old artifacts", 'storage', project=True),
   'storage_location.create': Action("Added a storage location", 'storage'),
   'storage_location.update': Action("Changed a storage location", 'storage'),
   'storage_location.delete': Action("Removed a storage location", 'storage'),
@@ -195,6 +199,7 @@ ACTIONS = {
   # a Celery worker waits for an SSH connection (WebCDE remote sessions, api/tasks.py)
   'celery.ssh_session': Action("Reserved a worker for a remote session", 'jobs'),
   'job.cancel': Action("Cancelled a job", 'jobs'),
+  'job.delete': Action("Deleted a job, with its log and errors", 'jobs'),
   'job_schedule.create': Action("Scheduled a job", 'jobs'),
   'job_schedule.update': Action("Changed a job schedule", 'jobs'),
   'job_schedule.delete': Action("Removed a job schedule", 'jobs'),

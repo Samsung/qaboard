@@ -148,6 +148,36 @@ describe('CommitRow, compact', () => {
     expect(screen.getByText(/avg PSNR/).closest('.bp6-tag')).toHaveTextContent('37.4 dB avg PSNR');
   });
 
+  it.each(['compact', 'comfortable'])('colors the main metric only when it misses its target (%s)', density => {
+    const psnr = { key: 'psnr', label: 'PSNR', short_label: 'PSNR', scale: 1, suffix: ' dB', smaller_is_better: false };
+    const batches = { default: { ...commit.batches.nightly, label: 'default', aggregated_metrics: { psnr_median: 37.6, psnr_average: 37.4 } } };
+    const tag = metric => {
+      const data = { ...project_data.data, qatools_metrics: { available_metrics: { psnr: metric }, default_metric: 'psnr' } };
+      const { unmount } = renderCompact({ density, commit: { ...commit, batches }, project_data: { data } });
+      const is_red = screen.getByText(/avg PSNR/).closest('.bp6-tag').classList.contains('bp6-intent-danger');
+      unmount();
+      return is_red;
+    };
+    expect(tag({ ...psnr, target: 37.5 })).toBe(true);
+    expect(tag({ ...psnr, target: 37 })).toBe(false);
+    expect(tag(psnr)).toBe(false);
+  });
+
+  it.each(['compact', 'comfortable'])("shows and colors the aggregation the metric's definition asks for (%s)", density => {
+    // the median (37.6) meets the target, the average (37.4) misses it
+    const psnr = { key: 'psnr', label: 'PSNR', short_label: 'PSNR', scale: 1, suffix: ' dB', smaller_is_better: false, target: 37.5 };
+    const batches = { default: { ...commit.batches.nightly, label: 'default', aggregated_metrics: { psnr_median: 37.6, psnr_average: 37.4 } } };
+    for (const [aggregation, text, other, is_red] of [['median', '37.6 dB median PSNR', '37.4 dB', false], ['average', '37.4 dB avg PSNR', '37.6 dB', true]]) {
+      const data = { ...project_data.data, qatools_metrics: { available_metrics: { psnr: { ...psnr, aggregation } }, default_metric: 'psnr' } };
+      const { unmount } = renderCompact({ density, commit: { ...commit, batches }, project_data: { data } });
+      const tag = screen.getByText(/PSNR/).closest('.bp6-tag');
+      expect(tag).toHaveTextContent(text);
+      expect(tag.classList.contains('bp6-intent-danger')).toBe(is_red);
+      expect(screen.queryByText(other)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it("says when there are no results yet", () => {
     renderCompact({ commit: { ...commit, is_recent: true, batches: {} } });
     expect(screen.getAllByText('Waiting for results').length).toBeGreaterThan(0);
@@ -171,6 +201,10 @@ describe('commit_status', () => {
   it("says how the commit's batch went", () => {
     expect(commit_status(batch({ valid_outputs: 1 })).label).toBe('1 run finished');
     expect(commit_status(batch({ valid_outputs: 2, failed_outputs: 1 })).icon).toBe('error');
+    // not a ✓, nor red; failures and what still runs come first
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 3 }))).toMatchObject({ icon: 'warning-sign', intent: 'warning', label: '3 miss their targets, 4 finished' });
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 1, failed_outputs: 1 }))).toMatchObject({ icon: 'error', label: '1 failed, 1 misses its targets, 4 finished' });
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 3, pending_outputs: 1 })).icon).toBe('time');
     expect(commit_status(batch({ valid_outputs: 2, pending_outputs: 3, running_outputs: 1 })).label).toBe('1 running, 2 waiting for a runner, 2 finished');
     expect(commit_status({ batches: {}, is_recent: true }).label).toBe('Waiting for results');
     expect(commit_status({ batches: {} }).label).toBe('No results');

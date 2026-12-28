@@ -21,18 +21,21 @@ for run in qb.runs(url):
     run.params           # the mappings of configs merged, plus what the run reported: like context.params
     run.metrics          # {'map': 0.31, 'latency_ms': 21.3, 'is_failed': False, ...}
     run.output_dir       # Path to its files (shared storage); None if deleted
-    run.state            # 'pending' | 'running' | 'finished'; run.is_failed
+    run.status           # 'pending' | 'running' | 'failed' | 'missed' (worked, misses its targets) | 'finished'
+    run.missed           # why it misses its targets: [{'reason': 'no face found'}, {'metric': 'psnr', 'value': 28.1, 'target': 30, ...}], [] if it doesn't
     run.id (the public id on servers that hide integer ids), run.public_id (what links use, random; None on older servers. `qa` and `start_run()` choose it for the runs they create, a run done again keeps its own), run.commit, run.batch, run.project, run.url, run.input_metadata, run.data, run.created_at
 ```
 
 - The filter in the URL is applied like the web app does, so you see exactly the runs the person saw. Add
-  `status:success` to the filter to skip failed and unfinished runs (they may have no files).
+  `status:success` to the filter to skip failed and unfinished runs (they may have no files), or `status:missed` for the runs that worked and miss their targets.
 - Without a URL: `qb.runs(project="group/repo", commit="main", batch="ci", filter="night")`. `commit` can be a branch
   or tag; `branch=` gives the latest commit with results on it. `side="reference"` gives the reference bar's runs.
 - Runs across commits, like the web app's **Runs** page (trainings, `start_run(experiment=...)`):
   `qb.runs(project="group/repo", experiment="backbone/lr-sweep", since=7)` (that experiment and those under it,
-  any commit, running first; `scope="mine"`, `status="failed"`, `include_ci=True`), or the Runs page's address.
+  any commit, running first; `scope="mine"`, `status="failed"` or `"missed"`, `include_ci=True`), or the Runs page's address.
   `run.experiment` names it, `run.series("val/loss")` reads what it logged: `(step, value, time)` rows.
+  `run.media("val/samples")` lists the images, tables, audio... it logged (`_step`, `kind`, `caption`, `path`):
+  `run.local_path(item["path"])` gives the file. Histograms have no `path`.
   https://samsung.github.io/qaboard/docs/user-guide/runs
 - Deleted runs and `qa optimize` iterations are left out unless `include_deleted=True` / `include_hidden=True`.
 - Shell: `qa runs "<url>"` prints one output folder per line; `--json` prints everything above. Works outside a project.
@@ -47,6 +50,9 @@ for run in qb.runs(url + "%20status:success", dry_run=True):   # finished runs o
     run.local_path("checkpoints/last.pt")                        # a file of the run as a local path: its folder if mounted here, else downloaded once
     run.log_artifact("sharpness/map.png", png_bytes_or_path)     # a file in the run's folder, shown in the web app
 ```
+What a commit's CI saved with `qa save-artifacts` (models, binaries), the same way:
+`qb.artifacts("group/repo", commit="main").local_path("models/net.onnx")`. `commit`: an id, a branch or a milestone.
+
 `log_metrics`: the server merges the metrics into the run's and records who (the token's user), when and which
 script (`run.data["added_metrics"]`, a pencil mark in the web app). Needs `qa auth login` (a token with the `ingest`
 scope, developer role). Values: finite numbers, booleans, short texts, None. A metric the run itself returned is
@@ -64,8 +70,8 @@ A change is better when its runs beat the *same* runs on the reference, not when
 
 When the `qaboard` MCP server is connected (`qa mcp`, https://samsung.github.io/qaboard/docs/mcp), its tools do the
 steps below for you: `compare` (step 3-4, with the tests that moved most and a sign test), `failures` (failed runs
-grouped by error, new or not), `look_at_output` (a run's image next to the reference's, crops of where they differ, or
-a text diff), `metric_history`, `check_gate` (step 2), `my_work` (what the person, or with `person` a colleague, ran lately, not the CI's).
+grouped by error, new or not, then those that only miss their targets), `look_at_output` (a run's image next to the reference's, crops of where they differ, or
+a text diff), `compare_files` (the same for any two files, by path or URL: no run needed), `metric_history`, `check_gate` (step 2), `my_work` (what the person, or with `person` a colleague, ran lately, not the CI's).
 Still run the batch (step 1) and report with the links they give. When the person should start a tuning
 themselves, `prepare_tuning` gives a link to the web app's form filled in.
 
@@ -84,12 +90,15 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    pushed commit) with the reference (`gate:` in `qaboard.yaml`, else `project.reference_branch`). Exit `0` pass, `1`
    fail, `2` can't decide (reference missing, runs still running or a batch missing: the messages say which,
    https://samsung.github.io/qaboard/docs/quality-gate#undecidable). Read `batches[].checks[]` (`batches[]` has one entry per label)
-   for each rule's `status` (pass/fail/skip/unknown), new and reference values,
+   for each rule's `status` (pass/fail/skip/unknown), new and reference values, which runs broke it (`worst`, `new_run`,
+   `over_limit_tests`), any `note` (runs over a limit that the median respects: a pass, but say it),
+   `batches[].commit.runs.missed` for the runs that miss their targets (they worked: report them apart from failures.
+   `missed_tests` says why when `max_missed_runs` fails),
    `batches[].reruns` for the runs that only passed after being done again, and `rules_changes` when the commit
    changed the gate's rules: report both, and never loosen a rule to make the gate pass without saying so.
    Checks with `"source": "project"` are the project owners' rules, set in the web app: nothing in the repository
    changes them, so fix the regression or ask an owner. A check with `batch` only looked at the runs of those
-   `qa batch` names; `unknown` with "no runs from `qa batch perf` yet" means the results aren't complete: wait or run
+   `qa batch` names, one with `input` at those on some inputs; `unknown` with "no runs from `qa batch perf` yet" means the results aren't complete: wait or run
    that batch, don't conclude. `qa gate --label nightly` checks other results (`gate.labels`).
 3. For other labels, or another reference, use the compare API the gate uses:
    ```bash
@@ -98,7 +107,7 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    ```
    `batch` is the label as saved (`@<user>| <topic>` for local runs, `default` for CI's); `reference_batch` is the
    reference's, by default the same.
-   `metrics[<name>]`: new and reference medians, `delta`, `delta_relative`, share of runs meeting the target.
+   `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`, input by input: over the new runs that have a reference run, `compared` of them, each against its own) and `median` (`qa gate`'s, over all the reference's runs on the same inputs); `delta` and `delta_relative` are the medians'; failed runs aren't in these numbers, unless the answer's `count_failed_runs` is true (`?count_failed_runs=true` asks for it); share of runs meeting the target.
    `tests[]`: each run, its reference run and the change per metric, and its `batch` (the `qa batch` name);
    `reference_mismatch` when the pairing isn't exact.
    `status` must be `complete`; `running`/`missing` say why.

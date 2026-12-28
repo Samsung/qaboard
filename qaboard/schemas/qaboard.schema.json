@@ -54,7 +54,6 @@
         "remote_type": {"type": "string", "description": "Unused: the git host's type is found from `url`."},
         "entrypoint": {"type": "string", "description": "The Python file with your `run` (and `postprocess`, `metadata`, `iter_inputs`...) functions, relative to the root qaboard.yaml."},
         "reference_branch": {"type": "string", "description": "The branch whose latest commit is the default reference. Default: master."},
-        "home": {"enum": ["commits", "runs"], "description": "The page the project opens on in the web app: its commits (default), or its runs across commits, for projects that train."},
         "milestones": {"type": "array", "items": {"type": "string"}, "description": "Branches, tags or commits shown as milestones to compare with. Their results are never deleted."},
         "avatar_url": {"type": "string", "description": "Default: the git host's avatar."},
         "description": {"type": "string", "description": "Default: the git host's description."}
@@ -165,9 +164,57 @@
           "enum": ["new-directory", "in-place"],
           "description": "Where results saved in the storage (CI, --share) go when a run is done again. new-directory (default): in <run>_attempt2, _attempt3..., and <run>/latest_attempt.txt has the latest attempt's number. in-place: in the same directory. $QA_RERUNS overrides it."
         },
+        "recordings": {
+          "description": "What to read from robots' recordings (.mcap, .bag, .db3) among the runs' files: the errors and warnings of their logs, plots and metrics of their topics. `qa upload` reads the events without it; `qa run` only reads recordings when it's there. `true`: only the events. Docs: https://samsung.github.io/qaboard/docs/robot-recordings",
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "type": "object",
+              "properties": {
+                "events": {"type": "array", "items": {"type": "string"}, "description": "Names of events to always count in a metric, events/<name>, 0 included: [collision, disengagement]"},
+                "topics": {
+                  "type": "object",
+                  "description": "{name: the topic and its field}, e.g. `speed: /odom.twist.twist.linear.x`. Each gives a plot.",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {"type": "string"},
+                      {
+                        "type": "object",
+                        "properties": {
+                          "topic": {"type": "string", "description": "The topic and its field: /odom.twist.twist.linear.x, /imu.covariance[0]"},
+                          "metrics": {
+                            "type": "array",
+                            "description": "Metrics of its values, named <name>/max, <name>/p95...",
+                            "items": {
+                              "anyOf": [
+                                {"type": "string", "description": "min, max, mean, rms, last, or a percentile: p95"},
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "time_over": {"type": "number", "description": "How many seconds its value is over this one"},
+                                    "time_under": {"type": "number", "description": "How many seconds its value is under this one"}
+                                  },
+                                  "minProperties": 1,
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "abs": {"type": "boolean", "description": "Metrics of the absolute values, for errors with a sign. Default: false."}
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
         "system_metrics": {
-          "type": "boolean",
-          "description": "Measure what runs use of their machine (memory, CPU, GPUs): a summary sent to QA-Board, and system.series.json in their output directory. Default: true. $QA_SYSTEM_METRICS overrides it."
+          "anyOf": [{"type": "boolean"}, {"type": "array", "items": {"enum": ["peak_memory", "peak_gpu_memory"]}}],
+          "description": "Measure what runs use of their machine (memory, CPU, GPUs): a summary sent to QA-Board, and system.series.json in their output directory. Default: true. A list also makes those measures metrics of the runs, in MiB, for tables, Trends and the quality gate: [peak_memory, peak_gpu_memory]. $QA_SYSTEM_METRICS=0 turns it off."
         },
         "local_changes": {
           "description": "What local runs record of how their code differs from their commit (not in CI). patch (default): the changed files and the patch, saved with the run. summary: the changed files' paths and counts, no code. off: nothing. The server's administrators can allow less. $QA_LOCAL_CHANGES overrides it.",
@@ -205,11 +252,15 @@
           "type": {
             "type": "string",
             "description": "The viewer. Default: guessed from the extension.",
-            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text/plain", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "files/bit-accuracy"]
+            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "events", "csv", "field", "files/bit-accuracy"]
           },
           "default_hidden": {"type": "boolean"},
+          "cover": {"type": "boolean", "description": "The image or video that stands for each run in the Tiles and Rows layouts, instead of the one picked from the names. It can have `default_hidden: true`."},
           "display": {"enum": ["single", "all", "viewer"]},
-          "style": {"type": "object", "description": "CSS for this visualization's container."}
+          "style": {"type": "object", "description": "CSS for this visualization's container."},
+          "path_groundtruth": {"type": "string", "description": "Texts, plots, point clouds, volumes and trajectories: a file of the new run's folder, the ground truth."},
+          "label_names": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Volumes: the names of the label map's labels, by number.", "examples": [{"1": "Lesion", "2": "Liver"}]},
+          "unit": {"type": "string", "description": "Volumes: the unit of the voxels' sizes, when the file can't say it. Fields of numbers: the unit of the values. Flame graphs: the unit of the samples.", "examples": ["Å", "nm", "µm"]}
         },
         "additionalProperties": true
       }
@@ -256,7 +307,8 @@
             },
             "garbage": {
               "type": "object",
-              "description": "Deleting old results. Docs: https://samsung.github.io/qaboard/docs/storage/deleting-old-data",
+              "description": "Deprecated: how long results are kept is set in the web app, in the project's Admin > Retention page. Servers copy these settings there once, then ignore them. Docs: https://samsung.github.io/qaboard/docs/storage/deleting-old-data",
+              "deprecated": true,
               "properties": {
                 "after": {"type": "string", "description": "e.g. 1month, 2weeks."},
                 "can_delete_reference_branch": {"type": "boolean"},
@@ -312,6 +364,7 @@
         "ignore": {"$ref": "batches.schema.json#/$defs/globs", "description": "Output files not compared."},
         "plaintext": {"type": "array", "items": {"type": "string"}, "description": "Text files, compared with normalized end of lines. The others are binary. Don't set both plaintext and binary."},
         "binary": {"type": "array", "items": {"type": "string"}, "description": "Binary files. The others are text."},
+        "compare_with": {"enum": ["merge-base", "latest"], "description": "When the reference is a branch, `qa check-bit-accuracy` compares with the commit of it you started from (merge-base, the default), or with its latest commit."},
         "on_reference_failed_ci": {"enum": ["compare-first-parent"]},
         "max_parents_depth": {"type": "integer", "description": "With on_reference_failed_ci, how many parents we try. Default: 5."},
         "failed_ci_job_name": {"type": "string", "description": "The CI job whose failure means the CI failed. Default: the commit's status."},
@@ -346,21 +399,25 @@
             "type": "object",
             "properties": {
               "metric": {"type": "string"},
-              "max_regression": {"type": ["string", "number"], "description": "e.g. 5% or 0.05, for the median (or `aggregate`) over the runs."},
-              "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, for each run vs its reference."},
+              "max_regression": {"type": ["string", "number"], "description": "e.g. 5%, or 1 dB in the metric's unit, for the median (or `aggregate`) over the runs."},
+              "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, or 1 dB, for each run vs its reference."},
+              "max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, or 0.5 dB, up or down, for the median (or `aggregate`) over the runs: for results that shouldn't move, whichever way is better."},
+              "per_test_max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, or 0.5 dB, up or down, for each run vs its reference."},
               "min": {"type": "number"},
               "max": {"type": "number"},
               "aggregate": {
-                "enum": ["median", "mean", "min", "max"],
-                "description": "How min, max and max_regression aggregate the runs. Default: median. Use max or mean for pass/fail (0/1) metrics. Not with per_test_max_regression."
+                "type": "string",
+                "description": "How min, max and max_regression aggregate the runs: median (default), mean, geomean (the geometric mean, for values above 0), sum, min, max, or a percentile like p99. Use max or mean for pass/fail (0/1) metrics. Not with per-test limits."
               },
               "batch": {"$ref": "#/$defs/gate_names", "description": "Only the runs of these batches (`qa batch <name>`): a name, a list, or patterns like perf-*."},
-              "label": {"$ref": "#/$defs/gate_names", "description": "Only when checking these labels (`qa --label`): a name, a list, or patterns."}
+              "label": {"$ref": "#/$defs/gate_names", "description": "Only when checking these labels (`qa --label`): a name, a list, or patterns."},
+              "input": {"$ref": "#/$defs/gate_names", "description": "Only the runs on these inputs: a path in the database, an input's label, a list, or patterns like metals/*."}
             },
             "additionalProperties": false
           }
         },
-        "max_failed_runs": {"type": ["integer", "null"]},
+        "max_failed_runs": {"type": ["integer", "null"], "description": "How many runs may fail. Default: 0. null: not checked."},
+        "max_missed_runs": {"type": ["integer", "null"], "description": "How many runs may miss their targets (metrics with target_passfail, or `missed`). Default: not checked."},
         "require_bit_accuracy": {"type": "boolean"}
       },
       "additionalProperties": false

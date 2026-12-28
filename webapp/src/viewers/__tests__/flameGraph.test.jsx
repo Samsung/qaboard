@@ -2,6 +2,9 @@
  * The flame graph viewer compares the new profile with the reference's.
  * Run with: cd webapp && npm test -- flameGraph
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { cwd } from 'node:process';
 import { fireEvent, screen, within } from '@testing-library/react';
 
 import FlameGraphViewer from '../flame-graph';
@@ -92,12 +95,24 @@ describe('FlameGraphViewer', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1 of 2 frames');
   });
 
+  it('names its help button', async () => {
+    render();
+    expect(await screen.findByRole('button', { name: 'About flame graphs' })).toBeInTheDocument();
+  });
+
   it('changes the layout and the order', async () => {
     render({ path: 'cpu.folded' });
     fireEvent.click(await screen.findByRole('radio', { name: /Flame/ }));
     expect(charts.at(-1).options.inverted).toBe(false);
     fireEvent.click(screen.getByRole('radio', { name: 'Heaviest first' }));
     expect(typeof charts.at(-1).options.sort).toBe('function');
+  });
+
+  it("reads pprof files as Go's profiler writes them", async () => {
+    files['/s/new/cpu.pb.gz'] = files['/s/ref/cpu.pb.gz'] = readFileSync(resolve(cwd(), '../tests/fixtures/flamegraphs/go-cpu.pb.gz'));
+    render({ path: 'cpu.pb.gz' });
+    expect(await screen.findByText(/Comparing shares of each profile: new 720 ms, reference 720 ms/)).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('main.parse').closest('tr')).toHaveTextContent('370 ms 51.4%');
   });
 
   it('says how to convert what it does not read', async () => {
@@ -110,9 +125,9 @@ describe('FlameGraphViewer', () => {
 describe('is_flame_graph', () => {
   it('picks the viewer for profile files', () => {
     for (const path of ['cpu.folded', 'out/cpu.collapsed', 'cpu.folded.gz', 'perf.stacks.txt', 'cpu.flame.json', 'flame.json',
-      'py-spy.speedscope.json', 'CPU.20261110.cpuprofile'])
+      'py-spy.speedscope.json', 'CPU.20261110.cpuprofile', 'cpu.pb.gz', 'heap.pprof'])
       expect(is_flame_graph(path)).toBe(true);
-    for (const path of ['plot.json', 'log.txt', 'cpu.pb.gz', 'folded.png', 'flame.json.bak'])
+    for (const path of ['plot.json', 'log.txt', 'model.pb', 'folded.png', 'flame.json.bak'])
       expect(is_flame_graph(path)).toBe(false);
   });
 });

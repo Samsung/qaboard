@@ -32,6 +32,19 @@ describe('run_image_urls', () => {
   });
 });
 
+describe('names that mean something in URLs', () => {
+  it('are kept, and asked for as they are', () => {
+    const name = 'a b/100% #1 %20 é?.png';
+    const { iiif, url, href, file } = run_image_urls('/s/data/50%25', name);
+    for (const each of [url, href, file]) {
+      expect(each).not.toMatch(/[#? ]/);
+      expect(decodeURIComponent(each)).toBe(`/s/data/50%/${name}`);
+    }
+    expect(iiif).not.toMatch(/[#? ]/);
+    expect(decodeURIComponent(iiif)).toBe(`/iiif/2/data/50%/${name}`);
+  });
+});
+
 describe('iiif_url', () => {
   it('uses Cantaloupe\'s IIIF Image API 2 endpoint by default', () => {
     expect(iiif_url('/s/mnt/qaboard/project/run', 'output.png'))

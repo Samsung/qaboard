@@ -18,9 +18,10 @@ export const route_paths = {
   // links to milestones: /<project>/milestone/<number>-<label>
   milestone: "/:project_id+/milestone/:name+",
   // the project's Admin pages, next to Access: /<project>/admin/gate (docs/rfcs/project-admin.md),
+  // /<project>/admin/retention (how long its results are kept),
   // /<project>/admin/storage (the bucket its uploaded runs' big files go to),
   // /<project>/admin/audit (who ran, deleted or changed what in the project)
-  project_admin: "/:project_id+/admin/:section(gate|storage|secrets|audit)",
+  project_admin: "/:project_id+/admin/:section(gate|retention|storage|secrets|audit)",
   // who can see and change the project
   access: "/:project_id+/access",
   // the inputs runs used, and the collections saved from them (docs/design/inputs-and-collections.md)
@@ -56,10 +57,10 @@ export const app_paths = {
   // what waits and runs now, and what ran recently
   activity: "/activity",
   // the sections of admin/AdminPage.jsx, its tests check they all have their URL
-  admin: "/admin/:section(overview|usage|users|groups|requests|sign-in|tokens|service-accounts|apps|storage|jobs|audit|security|settings)?",
+  admin: "/admin/:section(overview|projects|usage|users|groups|requests|sign-in|tokens|service-accounts|apps|storage|jobs|audit|security|settings)?",
   // a section's tab (admin/AdminTabs.jsx), only after a section and by name: /admin/<project's page> and
   // /admin/users/<a project's page> stay projects' pages. The tests check every section's tabs are listed
-  admin_tab: "/admin/:section(overview|usage|storage|security|sign-in)/:tab(security|more|roles|summary|people|groups|projects|clean-up|jobs|quotas|locations|high|medium|low|unknown|ok|methods|accounts)",
+  admin_tab: "/admin/:section(overview|usage|storage|security|sign-in)/:tab(security|more|roles|summary|people|groups|projects|clean-up|jobs|quotas|locations|database|high|medium|low|unknown|ok|methods|accounts)",
   // the ways to sign in, ?next=<page> to go back to it (see login/LoginPage.jsx)
   login: "/login",
   // a new server's first admin (see login/SetupPage.jsx)

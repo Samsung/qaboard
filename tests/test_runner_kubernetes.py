@@ -639,7 +639,9 @@ def on_term(signum, frame):
 signal.signal(signal.SIGTERM, on_term)
 with open(out, 'a') as f:
   f.write('started\\n')
-time.sleep(30)
+# not one long sleep: when the signal comes just before it starts, Python calls on_term once it ends
+for _ in range(300):
+  time.sleep(0.1)
 '''
     scripts_dir = self.write_pods(commands, runs_per_pod=2, bin_files={'slow': slow, **(bin_files or {})}, **job_options)
     started, second = self.root / 'run1', self.root / 'run2'
@@ -657,7 +659,7 @@ time.sleep(30)
           pod.send_signal(signal.SIGTERM)
           out, _ = pod.communicate(timeout=10)
         except subprocess.TimeoutExpired as e:
-          # it happened once in CI, never again in thousands of tries: which process didn't stop?
+          # which process didn't stop?
           processes = subprocess.run(['ps', '-o', 'pid,ppid,pgid,stat,pending,blocked,ignored,caught,args', '-s', str(pod.pid)], capture_output=True, encoding='utf-8')
           run = started.read_text() if started.exists() else 'not started'
           self.fail(f"The pod's script still runs 10s after SIGTERM.\nThe run: {run!r}\nOutput: {e.stdout!r}\n{processes.stdout}{processes.stderr}")

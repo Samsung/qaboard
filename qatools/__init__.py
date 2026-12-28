@@ -4,6 +4,7 @@ Inspired by https://stackoverflow.com/a/24324577/5993501
 """
 import sys
 import qaboard
+import qaboard.config # `import qaboard` doesn't import it (qaboard/__init__.py), and it's aliased below
 
 import warnings
 warnings.warn(

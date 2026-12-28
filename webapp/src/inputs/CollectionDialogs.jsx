@@ -53,7 +53,7 @@ const Strip = styled.div`
 export const InputsStrip = ({ project, inputs = [], count }) => {
   const shown = inputs.slice(0, 6);
   return <Strip aria-label={`${count} input${count === 1 ? '' : 's'}`}>
-    {shown.map(input => <span key={input.id} className="qa-strip-thumb" title={input.path}><Thumbnail project={project} input={input} alt={input_name(input)}/></span>)}
+    {shown.map(input => <span key={input.id} className="qa-strip-thumb" title={input.path}><Thumbnail project={project} input={input} alt={input_name(input)} about_folder={false}/></span>)}
     <span className={Classes.TEXT_MUTED} style={{ marginLeft: 4 }}>
       <strong style={{ color: 'var(--qa-text, inherit)' }}>{count.toLocaleString('en')}</strong> input{count === 1 ? '' : 's'}
       {count > shown.length && shown.length > 0 && <>, {shown.length} shown</>}

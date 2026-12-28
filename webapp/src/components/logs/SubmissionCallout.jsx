@@ -3,6 +3,7 @@ import styled from "styled-components";
 import { DateTime } from "luxon";
 import { Button, Classes, Intent, Spinner, Tooltip } from "@blueprintjs/core";
 
+import { useAgents, waitText } from "../../agents";
 import { updateSelected } from "../../selection";
 import { withCode } from "./LsfReport";
 import { lsfHint, lsfKilled, lsfReason } from "./lsf";
@@ -51,11 +52,20 @@ export function failureSummary(submission, status) {
 }
 
 
+// Until when a batch waits for an agent: the project's owners set it, and may change it while it waits
+const AgentWait = ({ project }) => {
+  const { wait_minutes } = useAgents(project)
+  if (wait_minutes === undefined) return null
+  return wait_minutes === 0
+    ? <> It waits until an agent comes.</>
+    : <> If no agent asks for work for {waitText(wait_minutes)}, it expires.</>
+}
+
 /**
  * Tells users how the batch they started from QA-Board is doing, when they can't see it from its runs:
  * `qa batch` is waiting for LSF, running, failed, or didn't start any run.
  */
-const LatestSubmissionCallout = ({ submission, has_runs, onFinished }) => {
+const LatestSubmissionCallout = ({ project, submission, has_runs, onFinished }) => {
   const status = useSubmissionStatus(submission)
   const previous = useRef(status.state)
   useEffect(() => {
@@ -95,7 +105,7 @@ const LatestSubmissionCallout = ({ submission, has_runs, onFinished }) => {
         {submission.dispatched
           ? <>QA-Board started {submission.dispatched} {when}: its job runs the batch once your CI starts it.</>
           : <>Asked {when}: the project's agents (<code className={Classes.CODE}>qa agent run</code>) run it when one is free. Its runs will show up here.</>}
-        {' '}If no agent asks for work for 15 minutes, it expires.
+        <AgentWait project={project}/>
       </p>
     </Callout>
   if (status.state === 'queued') {
@@ -117,8 +127,8 @@ const LatestSubmissionCallout = ({ submission, has_runs, onFinished }) => {
   </Callout>
 }
 
-export const SubmissionCallout = ({ batch, has_runs, onFinished }) => {
+export const SubmissionCallout = ({ project, batch, has_runs, onFinished }) => {
   const [latest] = batchSubmissions(batch)
   if (!latest) return null
-  return <LatestSubmissionCallout key={latest.id} submission={latest} has_runs={has_runs} onFinished={onFinished} />
+  return <LatestSubmissionCallout key={latest.id} project={project} submission={latest} has_runs={has_runs} onFinished={onFinished} />
 }

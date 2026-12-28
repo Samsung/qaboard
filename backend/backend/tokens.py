@@ -238,7 +238,7 @@ def batch_needs_token(ci_commit) -> bool:
   return setting('ingest.auth') == 'token'
 
 
-def mint_for_batch(actor, ci_commit, command_id: str, runner: str, *, batch_label: str, log_dir=None, until_stopped: bool = False,
+def mint_for_batch(actor, ci_commit, command_id: str, runner: Optional[str], *, batch_label: str, log_dir=None, until_stopped: bool = False,
                    optimize: bool = False, runs: Optional[List[int]] = None, outputs_dir=None) -> Optional[str]:
   """
   The token of the runs of a batch QA-Board starts (tuning, redo, `qa batch --commit`) with `runner`, if they need

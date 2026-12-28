@@ -50,6 +50,8 @@ qa batch ci
 />
 
 - Run several batches at once: `qa batch ci capacity`, or with a wildcard: `qa batch 'sweep-*'`.
+- A name that is neither a batch nor the path of inputs in the database is an error: `qa batch` says which batches
+  exist, and exits with 1 before it runs anything.
 - Arguments after `--` are given to each run, and to your code as `context.forwarded_args`:
   `qa batch ci -- --verbose` runs `qa run --input "profiles/steady-low.yaml" --verbose`...
 - Runs remember the name of their batch: the web app shows it, and you can filter runs by it.

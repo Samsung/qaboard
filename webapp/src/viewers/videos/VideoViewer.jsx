@@ -8,11 +8,11 @@ import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
 import { useInputBuckets, useLabels, useSelected, useServerReadsFolders, useUser } from '../../hooks';
 import { at_most, is_same_data } from '../../utils';
+import { file_url, run_file_url } from '../../utils/paths';
 import { candidatesGroup, COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, inputChoice, isVideoFile, notReadCandidate, useComparedStore, useNewPageKey } from '../images/compareWith';
 import { presetRegions } from '../images/regionProviders';
 import '../images/image-viewer-theme.css';
 import { VideoCompare } from './VideoCompare';
-import { fileUrl } from './utils';
 
 const is_animated_image = path => /\.(webp|gif)$/i.test(path);
 
@@ -22,9 +22,6 @@ const SIGN_IN = {
   values: 'Sign in (in the sidebar) to read the decoded values of the frames',
   compare: 'Sign in (in the sidebar) to compare the decoded frames of the videos',
 };
-
-// The server reads the files from their path: the URL of the run's directory, then the file's
-const filePath = (output, path) => `${output.output_dir_url}/${path}`;
 
 // The other videos to compare with: the run's input (a file under /s/, in its own folder), then the run's other videos,
 // the likeliest first. Each is a folder's URL and a path in it, like a run's file.
@@ -115,7 +112,7 @@ const VideoViewer = ({
   const animation = is_animated_image(path);
   const same = !!output_ref && is_same_data(path, manifests?.new?.[path], manifests?.reference?.[path_reference]);
   const with_reference = !!output_ref && !same;
-  const file_new = filePath(output_new, path);
+  const file_new = run_file_url(output_new, path);
 
   // What it's compared with: the reference, or another video picked in the "vs" menu, the same for every run of the
   // page (or for this run only), like the image viewer's
@@ -133,18 +130,17 @@ const VideoViewer = ({
   const comparing = with_reference || !!other;
   const pair_ref = other ? { output_dir_url: other.dir } : output_ref;
   const path_compared = other ? other.path : path_reference;
-  const file_ref = comparing ? filePath(pair_ref, path_compared) : null;
+  const file_ref = comparing ? run_file_url(pair_ref, path_compared) : null;
   const same_as_other = !!other && other.id !== INPUT && is_same_data(path, manifests?.new?.[path], manifests?.new?.[other.path]);
 
   const query_new = useQuery({ ...infoQuery(file_new), enabled: signed_in && !animation });
   const query_ref = useQuery({ ...infoQuery(file_ref), enabled: signed_in && !animation && comparing });
-  const info_error = !signed_in ? SIGN_IN.info
-    : [query_new, query_ref].map(q => q.error && !isAbort(q.error) ? errorMessage(q.error) : null).find(Boolean);
+  const info_error = [query_new, query_ref].map(q => q.error && !isAbort(q.error) ? errorMessage(q.error) : null).find(Boolean);
   // the server can decode them
   const decodable = signed_in && !!query_new.data?.times;
 
   const video = {
-    url: fileUrl(output_new, path),
+    url: run_file_url(output_new, path),
     label: labels.new,
     color: labels.colors.new.hex,
     textColor: labels.colors.new.text,
@@ -153,11 +149,11 @@ const VideoViewer = ({
     size: manifests?.new?.[path]?.st_size,
   };
   const reference = with_reference ? {
-    url: fileUrl(output_ref, path_reference),
+    url: run_file_url(output_ref, path_reference),
     label: labels.reference,
     color: labels.colors.reference.hex,
     textColor: labels.colors.reference.text,
-    file: filePath(output_ref, path_reference),
+    file: run_file_url(output_ref, path_reference),
     info: other ? undefined : query_ref.data,
     size: manifests?.reference?.[path_reference]?.st_size,
   } : null;
@@ -170,8 +166,8 @@ const VideoViewer = ({
     title: candidate.title,
     ...(candidate.unavailable ? { unavailable: true } : {}),
     video: candidate.unavailable ? undefined : {
-      url: fileUrl({ output_dir_url: candidate.dir }, candidate.path),
-      file: filePath({ output_dir_url: candidate.dir }, candidate.path),
+      url: file_url(candidate.dir, candidate.path),
+      file: file_url(candidate.dir, candidate.path),
       info: candidate === other ? query_ref.data : undefined,
       size: candidate.size,
     },
@@ -245,14 +241,15 @@ const VideoViewer = ({
     comparedNote={alone ? 'this run' : undefined}
     notice={same_as_other ? <span className="qiv-chip video-same" title={`${path} and ${other.path} have the same hash`}>same data as {other.path.split('/').pop()}</span> : undefined}
     fps={fps}
-    poster={manifests?.new?.[poster] ? fileUrl(output_new, poster) : undefined}
-    posterReference={with_reference && !other && manifests?.reference?.[poster] ? fileUrl(output_ref, poster) : undefined}
+    poster={manifests?.new?.[poster] ? run_file_url(output_new, poster) : undefined}
+    posterReference={with_reference && !other && manifests?.reference?.[poster] ? run_file_url(output_ref, poster) : undefined}
     getPixels={decodable ? getPixels : undefined}
     decodedUnavailable={signed_in ? undefined : SIGN_IN.values}
     differences={differences}
     regionSets={region_sets}
     infoLoading={query_new.isLoading || (comparing && query_ref.isLoading)}
     infoError={info_error}
+    infoUnavailable={signed_in ? undefined : SIGN_IN.info}
     maxHeight={height => height - (fullscreen ? 130 : 300)}
     // many viewers on a page: their tools show on hover, like the image viewer's
     quietToolbar

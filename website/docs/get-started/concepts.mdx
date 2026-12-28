@@ -69,12 +69,11 @@ page that says more.
 
 ## The command line and the server {/* #the-command-line-and-the-server */}
 - **`qa`** is the command line. It runs your code where you start it: your computer, a CI runner, a cluster. It
-  wraps your code with a small Python function, saves each run's output files and sends its metrics to the server.
+  wraps your code with a small Python function, and sends each run's output files and metrics to the server.
   See [Running your code](/docs/running-your-code).
-- **The server** stores what runs report in its own database (PostgreSQL), and serves the web app. It reads the
-  output files from a storage that every machine running `qa` also mounts, at the same path (by default
-  `/mnt/qaboard`, often an NFS share). See [Where is the data saved?](/docs/storage/where-is-the-data) Machines that
-  can't mount it [send it their files](/docs/storage/uploads).
+- **The server** stores what runs report in its own database (PostgreSQL) and their files on its disk, and serves the
+  web app. For big outputs, it can also read files where runs saved them, on a disk that both mount. See
+  [Where is the data saved?](/docs/storage/where-is-the-data)
 - ***qaboard.yaml***, at the root of your project, tells `qa` how to run your code, where your inputs are, which
   metrics matter and how to show your outputs. See [Project setup](/docs/project-init).
 

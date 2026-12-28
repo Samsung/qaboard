@@ -1,6 +1,7 @@
 // A viewer for benchmark files: the run's benchmarks next to the reference run's, matched by name, with the change,
 // the spread the harness measured, and what got slower or faster beyond it. It reads pytest-benchmark, Google
-// Benchmark, hyperfine, Criterion, JMH, `go test -bench` and QA-Board's *.benchmarks.json (see parse.js), and stays
+// Benchmark, hyperfine, Criterion, JMH, `go test -bench`, BenchmarkDotNet, Catch2, load tests (k6, vegeta, Locust) and QA-Board's
+// *.benchmarks.json (see parse.js), and stays
 // fast with thousands of benchmarks: only the rows in view are rendered.
 //
 // A standalone component, given the files' text: it imports nothing from the app (a test checks it). QA-Board's
@@ -14,7 +15,7 @@ import {
 
 import { FORMATS, parseBenchmarks, STATS } from "./parse";
 import {
-  NOISE_RULE, SORTS, STATUSES, STATUS_ORDER, changeDomain, compareBenchmarks, contextDifferences, formatAmount,
+  NOISE_RULE, SORTS, STATUSES, STATUS_ORDER, statusesOf, changeDomain, compareBenchmarks, contextDifferences, formatAmount,
   formatCount, formatPercent, formatValue, groupRows, rowFilter, sortRows, spreadOf, summarize,
 } from "./model";
 import "./benchmarks.css";
@@ -88,13 +89,19 @@ const ChangeBar = ({ row, domain }) => {
 const ChangeCell = ({ row }) => {
   if (row.status === 'added' || row.status === 'missing' || row.status === 'unit')
     return <Tag minimal intent={STATUSES[row.status].intent} className="qa-bench-tag">{STATUSES[row.status].label}</Tag>;
-  if (row.change === null) return null;
+  if (row.change === null) {
+    // from 0: no percentage says it. "+51.5 %" would read as one: a failure rate went up by 51.5 points
+    const { unit } = row.benchmark;
+    return row.status === 'slower' || row.status === 'faster'
+      ? <span className={`qa-bench-change qa-bench-${row.status}`}>{row.delta > 0 ? '+' : '−'}{formatValue(Math.abs(row.delta), unit === '%' ? 'pts' : unit)}</span>
+      : null;
+  }
   return <span className={`qa-bench-change qa-bench-${row.status}`}>
     {row.status === 'noise' && <span className="qa-bench-approx">≈</span>}{formatPercent(row.change)}
   </span>;
 };
 
-const Row = memo(function Row({ item, columns, domain, labels, selected, top }) {
+const Row = memo(function Row({ item, columns, domain, labels, names, selected, top }) {
   const style = { position: 'absolute', top: 0, left: 0, right: 0, height: ROW_HEIGHT, transform: `translateY(${top}px)` };
   if (item.kind === 'group') {
     const changes = ['slower', 'faster', 'added', 'missing'].filter(s => item.counts[s]);
@@ -103,7 +110,7 @@ const Row = memo(function Row({ item, columns, domain, labels, selected, top }) 
         <Icon icon={item.open ? 'chevron-down' : 'chevron-right'} size={14} className="qa-bench-muted"/>
         <span className="qa-bench-name" title={item.group || 'Without a group'}>{item.group || <span className="qa-bench-muted">Without a group</span>}</span>
         <span className="qa-bench-muted qa-bench-group-count">{item.count.toLocaleString('en-US')}</span>
-        {changes.map(s => <span key={s} className={`qa-bench-group-change ${s === 'missing' ? 'qa-bench-missing-count' : `qa-bench-${s}`}`}>{item.counts[s]} {STATUSES[s].label}</span>)}
+        {changes.map(s => <span key={s} className={`qa-bench-group-change ${s === 'missing' ? 'qa-bench-missing-count' : `qa-bench-${s}`}`}>{item.counts[s]} {names[s].label}</span>)}
       </span>
     </div>;
   }
@@ -170,7 +177,7 @@ const Context = ({ context, labels, color }) => {
   </div>;
 };
 
-const Details = ({ row, labels, onClose }) => {
+const Details = ({ row, labels, names, onClose }) => {
   const b = row.benchmark ?? row.ref;
   const keys = STATS.filter(k => k in (row.benchmark?.stats ?? {}) || k in (row.ref?.stats ?? {}));
   const show = (benchmark, key) => {
@@ -200,12 +207,12 @@ const Details = ({ row, labels, onClose }) => {
         </tr>}
       </tbody>
     </table>
-    {row.status && <div className="qa-bench-note">{STATUSES[row.status].label[0].toUpperCase() + STATUSES[row.status].label.slice(1)}{row.change !== null ? ` (${formatPercent(row.change)})` : ''}. {NOISE_RULE}</div>}
+    {row.status && <div className="qa-bench-note">{names[row.status].label[0].toUpperCase() + names[row.status].label.slice(1)}{row.change !== null ? ` (${formatPercent(row.change)})` : ''}. {NOISE_RULE}</div>}
   </div>;
 };
 
 // The header, then the rows in view. Click a group to close or open it, a benchmark for its details; ↑ ↓ move.
-function Table({ items, header, empty, columns, domain, labels, height, selected_key, onToggleGroup, onSelect }) {
+function Table({ items, header, empty, columns, domain, labels, names, height, selected_key, onToggleGroup, onSelect }) {
   const scroll = useRef(null);
   // oxlint-disable-next-line react/incompatible-library -- the compiler doesn't memoize this component: fine, it renders the rows in view
   const virtualizer = useVirtualizer({
@@ -253,7 +260,7 @@ function Table({ items, header, empty, columns, domain, labels, height, selected
           <div role="rowgroup" className="qa-bench-rows" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map(v => {
               const item = items[v.index];
-              return <Row key={item.key} item={item} columns={columns} domain={domain} labels={labels} selected={item.row?.key === selected_key} top={v.start}/>;
+              return <Row key={item.key} item={item} columns={columns} domain={domain} labels={labels} names={names} selected={item.row?.key === selected_key} top={v.start}/>;
             })}
           </div>
         </div>}
@@ -318,6 +325,7 @@ export function BenchmarksReport({ text, ref_text, labels: labels_, height = 440
   });
   const clear = () => { setSearch(''); setOnlyChanged(false); setStatuses(new Set()); };
   const { counts } = summary;
+  const names = statusesOf(rows);
   const benchmark_count = parsed.benchmarks.length;
 
   return <div className="qa-bench">
@@ -330,7 +338,7 @@ export function BenchmarksReport({ text, ref_text, labels: labels_, height = 440
             key={s} interactive round minimal={!statuses.has(s)} intent={STATUSES[s].intent}
             aria-pressed={statuses.has(s)} onClick={() => toggleStatus(s)} className="qa-bench-chip"
           >
-            {counts[s].toLocaleString('en-US')} {STATUSES[s].label}
+            {counts[s].toLocaleString('en-US')} {names[s].label}
           </Tag>;
           return s === 'noise' ? <Tooltip key={s} content={<div className="qa-bench-tooltip">{NOISE_RULE}</div>}>{chip}</Tooltip> : chip;
         })}
@@ -371,7 +379,7 @@ export function BenchmarksReport({ text, ref_text, labels: labels_, height = 440
       {filter && <Button size="small" variant="minimal" icon="filter-remove" onClick={clear}>Clear</Button>}
     </div>
     <Table
-      items={items} columns={columns} domain={domain} labels={labels} height={height} selected_key={selected_key}
+      items={items} columns={columns} domain={domain} labels={labels} names={names} height={height} selected_key={selected_key}
       onToggleGroup={toggleGroup} onSelect={setSelectedKey}
       header={<Header columns={columns} labels={labels} statistic={statistic}/>}
       empty={<div className="qa-bench-empty">
@@ -380,7 +388,7 @@ export function BenchmarksReport({ text, ref_text, labels: labels_, height = 440
           : <NonIdealState icon="search" title="No benchmarks match" action={<Button icon="filter-remove" onClick={clear}>Clear the filters</Button>}/>}
       </div>}
     />
-    {selected && <Details row={selected} labels={labels} onClose={() => setSelectedKey(null)}/>}
+    {selected && <Details row={selected} labels={labels} names={names} onClose={() => setSelectedKey(null)}/>}
   </div>;
 }
 

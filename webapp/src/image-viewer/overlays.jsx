@@ -38,6 +38,7 @@ export const sizeCanvas = (canvas, width, height, ratio) => {
 // until then, nothing new. `versus: null` waits for it.
 const near = (x, y) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
 const sameViewport = (a, b) => !!a && !!b && near(a.zoom, b.zoom) && near(a.center.x, b.center.x) && near(a.center.y, b.center.y);
+const maskOf = (maskRef, target, a, b) => target ? null : maskRef?.current?.(Math.min(a.width, b.width), Math.min(a.height, b.height)) ?? null;
 export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width, height, canvasRef, onError, maskRef, versus }) => {
   const canvas = useRef(null);
   useLayoutEffect(() => {
@@ -54,7 +55,7 @@ export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width,
     if (versus !== undefined && (!target || target.width !== a.width || target.height !== a.height
       || !sameViewport(versus.controller.viewportOf(versus.pane), controller.viewportOf(order[0])))) return;
     try {
-      const mask = target ? null : maskRef?.current?.(Math.min(a.width, b.width), Math.min(a.height, b.height)) ?? null;
+      const mask = maskOf(maskRef, target, a, b);
       renderDiff(canvas.current, a, b, diff, mask, target);
       onError(null);
     } catch (error) {

@@ -15,5 +15,5 @@ This project's results are tracked with QA-Board (https://samsung.github.io/qabo
   then `qa gate --label <short-name> --reference-label default --json` once the runs are done.
 - **Metrics that matter here**: <!-- e.g. `map` (higher is better, target 0.15), `latency_ms` (lower is better) -->.
 - **Never** edit or delete files under the results storage (<!-- e.g. /mnt/qaboard -->): runs' folders are shared.
-- **Don't** add metrics or visualizations without declaring them (`Metric`, `define_metric` or `qa/metrics.yaml`).
+- **Don't** add metrics or visualizations without declaring them (`Metric` or `define_metric`).
 - Local-only runs: `qa --offline run --input <input>` keeps its files in `output/`; `qa --dryrun batch ci` lists what a batch would run.

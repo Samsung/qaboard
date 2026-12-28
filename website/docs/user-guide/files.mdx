@@ -17,7 +17,7 @@ printed by the `qa` CLI, or by typing a path.
 />
 
 :::tip
-Results live on a shared storage, and QA-Board serves its files under `/s/`: the folder
+Results are in folders of the server, which may be a storage you mount too. QA-Board serves them under `/s/`: the folder
 `/mnt/qaboard/my-project/outputs` is at `https://<your-qaboard>/s/mnt/qaboard/my-project/outputs/`.
 :::
 
@@ -29,6 +29,8 @@ Results live on a shared storage, and QA-Board serves its files under `/s/`: the
   and paste links instead, with **Copy link** or <kbd>c</kbd> for the selection's link.
 - **Filter**: type part of a name, or a glob like `*.png` or `frame_??.raw`. Hidden files (starting with `.`) are not shown, unless they match the filter or you click the eye icon.
 - **Sort**: click a column's name. Folders always come first, and names are sorted "naturally": `frame2` comes before `frame10`.
+- **Resize the columns**: drag the line between two columns' names, e.g. to read long names. Your browser remembers the
+  widths. Double-click a line for its default width. From the keyboard, focus a line and press <kbd>←</kbd> <kbd>→</kbd>.
 - **See more**: hover a size for the exact number of bytes, a date for the exact time, and a name for its permissions (and where a link points to).
 
 Files open in the browser as usual. Large files and logs open fast.
@@ -50,7 +52,7 @@ links in your address bar, on QA-Board's address or on the files host, work for 
 ## Redo or delete a run from its folder {/* #runs */}
 In a run's output folder, or in a folder inside it, a bar shows the run: its status, the input it ran on, its batch and who started it. From there you can:
 - open its **Results** (metrics, logs...) in QA-Board,
-- **Redo** it, e.g. after a failure. Its files are replaced when it starts again,
+- **Redo** it, e.g. after a failure. Its files are replaced when it starts again. When nothing can redo it, the button is gray and says why,
 - **Delete** it: its folder and its results in QA-Board. Check **Only delete its files** to keep the run in QA-Board, like "Delete output files" in the web app,
 - **Mark as failed** a run stuck as pending or running, whose job is gone.
 

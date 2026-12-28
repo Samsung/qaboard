@@ -134,6 +134,9 @@ class Group(NamedTuple):
   docs: Optional[str] = None
 
 
+# a year: more is "forever", 0
+MAX_AGENTS_WAIT_MINUTES = 365 * 24 * 60
+
 GROUPS = [
   Group('sign_in', "Sign-in", "log-in", "Who can sign in, who gets an account, and how long sessions last.", "/docs/backend-admin/sign-in"),
   Group('access', "Projects and access", "people", "Who sees projects, and what signed-in users can do on them.", "/docs/backend-admin/project-access"),
@@ -283,6 +286,14 @@ def _check_price(value):
     raise ValueError("must be a number, e.g. 23 or 4.5")
   if not 0 <= price < 1e9:
     raise ValueError("must be a positive number")
+
+
+def _check_retention(value):
+  from .retention import RetentionError, clean_duration
+  try:
+    clean_duration(value, '')
+  except RetentionError:
+    raise ValueError("must be a duration like 1month, 2weeks or 1year, or forever")
 
 
 def _check_data_folders(value):
@@ -535,6 +546,12 @@ DEFINITIONS = {
     'developer', str, env='QABOARD_SIGNED_IN_ROLE', choices=('viewer', 'developer'),
     label="Role of signed-in users", group='access',
   ),
+  'projects.configuration_from': Definition(
+    "Whose results update a project's configuration (integrations, reference branch, metrics...) when they come from its reference branch: \"anyone\" who can send it results, or \"verified\": its owners, service accounts, and CI jobs that sign in with their ID token. With \"verified\", a CI that sends results with people's own tokens doesn't update it: qa warns in the job's logs. Commits always keep their own qaboard.yaml.",
+    'anyone', str, env='QABOARD_CONFIGURATION_FROM', choices=('anyone', 'verified'),
+    label="Who updates projects' configuration", group='access', docs="/docs/backend-admin/project-access#who-updates-configurations",
+    default_text="\"anyone\", but the setup of new servers chooses \"verified\"",
+  ),
   'projects.create': Definition(
     "Who creates new projects, explicitly or with their first results: \"anywhere\" (anyone who can send results, in any namespace: as before namespaces), \"namespace-members\" (developers and owners of the namespace, e.g. `camera-algo` for camera-algo/isp, or its owner for a personal namespace), \"admins\". Existing projects aren't affected.",
     'anywhere', str, env='QABOARD_PROJECTS_CREATE', choices=('anywhere', 'namespace-members', 'admins'),
@@ -733,6 +750,11 @@ DEFINITIONS = {
     "Projects' webhooks reach private networks: hosts on the server's own network, private addresses and loopback. Off: only addresses on the internet, except the hosts admins configured (web.proxy_hosts, git hosts, Jenkins servers, QA-Board's URL). Link-local addresses, e.g. cloud metadata services, are never reached. New servers save it off.",
     True, bool, env='QABOARD_WEBHOOKS_PRIVATE_NETWORKS', parse_env=env_flag,
     label="Webhooks reach private networks", group='actions', docs="/docs/backend-admin/server-actions#private-networks",
+  ),
+  'agents.wait_minutes': Definition(
+    "How long a batch waits when none of the project's agents (qa agent run) is there to take it, in minutes: then it expires, and who started it gets an email. Behind a busy agent, batches wait as long as needed. A project's owners set another value on its Access page. 0: batches wait until an agent comes.",
+    15, int, env='QABOARD_AGENTS_WAIT_MINUTES', minimum=0, maximum=MAX_AGENTS_WAIT_MINUTES,
+    label="Batches wait for an agent", group='actions', unit='minutes', docs="/docs/backend-admin/agents#wait",
   ),
   'actions.ssh_sessions': Definition(
     "Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions).",
@@ -1006,9 +1028,20 @@ DEFINITIONS = {
     label="Email when a storage quota fills", group='storage', docs="/docs/backend-admin/storage-quotas#emails",
   ),
   'storage.quota_warn_at': Definition(
-    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it.",
+    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it. `qa` also says what is left once it sent files.",
     80, int, env='QABOARD_STORAGE_QUOTA_WARN_AT', parse_env=lambda v: max(1, min(100, round(float(v)))), minimum=1, maximum=100,
     label="Warn when a quota is this full", group='storage', unit='%', docs="/docs/backend-admin/storage-quotas",
+  ),
+  # no environment variable: a typo there would be ignored, and results deleted after the default
+  'retention.default': Definition(
+    "How long the results of projects that don't choose are kept, once their commits get no new runs: e.g. 1month, 2weeks, 1year, or forever. They're deleted when Admin → Storage runs or schedules Delete old results. Projects choose in their Admin → Retention page.",
+    '1month', str, check=_check_retention,
+    label="Keep results, by default", group='storage', placeholder="1month", docs="/docs/storage/deleting-old-data",
+  ),
+  'retention.max': Definition(
+    "The longest projects can keep their results and artifacts, milestones aside: e.g. 1year. What's older is deleted at the next cleanup, also in projects that chose longer before. Empty: no limit, they can keep them forever. For exceptions, override the retention of a project in its Admin → Retention page.",
+    None, str, nullable=True, check=_check_retention,
+    label="Keep results, at most", group='storage', placeholder="1year", default_text="No limit.", docs="/docs/storage/deleting-old-data",
   ),
   'storage.price_per_tb_month': Definition(
     "What a terabyte (1000 GB) costs you per month in the storage the server provides, to show projects and people an estimate of what their files cost. Empty: no estimate. Buckets that projects connect have their own price.",
@@ -1081,7 +1114,7 @@ class ServerVariable(NamedTuple):
   # why it can't be changed in the web app
   why: str
   # what we show: the value, or a function returning it (None: not set)
-  value: Callable[[], Any] = None
+  value: Optional[Callable[[], Any]] = None
   secret: bool = False
   default_text: Optional[str] = None
   docs: Optional[str] = None
@@ -1249,7 +1282,8 @@ class SettingError(ValueError):
 
 
 CACHE_SECONDS = 5
-_cache = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None}
+# saves: how many times it was emptied (invalidate_cache)
+_cache: dict = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None, "saves": 0}
 _lock = threading.Lock()
 # held by the thread that reads the settings again: one at a time per process
 _refreshing = threading.Lock()
@@ -1267,8 +1301,10 @@ def _database_rows() -> dict:
   """
   if (rows := _fresh_rows()) is not None:
     return rows
-  if not _refreshing.acquire(blocking=_cache["rows"] is None):
-    return _cache["rows"]
+  # (read once: a save empties the cache at any time)
+  rows = _cache["rows"]
+  if not _refreshing.acquire(blocking=rows is None):
+    return rows
   try:
     if (rows := _fresh_rows()) is not None:
       return rows
@@ -1279,7 +1315,7 @@ def _database_rows() -> dict:
 
 def _read_rows() -> dict:
   from .models import Setting
-  now = time.monotonic()
+  now, saves = time.monotonic(), _cache["saves"]
   try:
     from .database import side_engine
     # On a connection of our own, not the caller's session: reading settings must never open, keep or roll back the
@@ -1292,11 +1328,11 @@ def _read_rows() -> dict:
       rows = {key: {"value": (value or {}).get('value'), "updated_by_id": by, "updated_at": at} for key, value, by, at in result}
   except Exception as e:
     logger.warning("Could not read the settings: %s", type(e).__name__)
-    if _cache["rows"] is not None:
+    if (last := _cache["rows"]) is not None:
       # those read last, until the next try: the defaults would undo what admins set (e.g. actions they turned off)
       with _lock:
         _cache["loaded_at"] = now
-      return _cache["rows"]
+      return last
     # never read, e.g. before the migrations ran: the defaults are safe
     rows = {}
   try:
@@ -1304,6 +1340,9 @@ def _read_rows() -> dict:
   except (TypeError, ValueError):
     signature = None
   with _lock:
+    if saves != _cache["saves"]:
+      # a setting was saved while we read: we may have the old value, the next read asks again
+      return rows
     if signature != _cache["signature"]:
       _cache["version"] += 1
     _cache.update(rows=rows, loaded_at=now, signature=signature)
@@ -1318,7 +1357,7 @@ def version() -> int:
 
 def invalidate_cache():
   with _lock:
-    _cache.update(rows=None, loaded_at=0.0)
+    _cache.update(rows=None, loaded_at=0.0, saves=_cache["saves"] + 1)
 
 
 def default(key: str):

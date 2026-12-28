@@ -49,6 +49,7 @@ const makeServer = () => {
   state.fetch = vi.fn(async (url, options = {}) => {
     if (url === '/api/v1/config') return json(state.config)
     if (url === '/api/v1/user/me/') return json(state.user)
+    if (url.startsWith('/api/v1/agents')) return state.agents ? json(state.agents) : json({ error: 'no' }, 500)
     if (url === '/api/v1/user/auth/') {
       state.user = { is_authenticated: true, user_name: 'alice', full_name: 'Alice' }
       return json({ login_success: true })
@@ -147,6 +148,43 @@ describe('FileBrowser', () => {
     expect(rowNames().slice(2)).toEqual(['frame10.png', 'frame2.png'])
     expect(screen.getByRole('columnheader', { name: /Size/ })).toHaveAttribute('aria-sort', 'descending')
   })
+
+  it('resizes the columns, and remembers their widths', async () => {
+    const { unmount } = renderAt('/s/algo/project/')
+    await screen.findByText('frame2.png')
+    const width = name => document.querySelector(`col.fb-col-${name}`).style.width
+    const handle = name => screen.getByRole('separator', { name: `Width of the column ${name}` })
+    // jsdom has no layout: the names are 500px wide, the other columns 100px
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      return { width: this.matches('.fb-col-name') ? 500 : 100, top: 0, left: 0, right: 0, bottom: 0, height: 0 }
+    })
+    const drag = (name, dx) => {
+      fireEvent.pointerDown(handle(name), { button: 0, clientX: 300 })
+      fireEvent.pointerMove(handle(name), { clientX: 300 + dx })
+      fireEvent.pointerUp(handle(name))
+    }
+    drag('Size', -50)
+    expect(width('size')).toBe('150px')
+    // the names keep some room, and columns can't disappear
+    drag('Modified', -1000)
+    expect(width('mtime')).toBe('504px')
+    drag('Owner', 1000)
+    expect(width('owner')).toBe('32px')
+    // nor sorted, nor moved to the parent folder
+    fireEvent.keyDown(handle('Size'), { key: 'ArrowLeft' })
+    expect(width('size')).toBe('112px')
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getByText('frame2.png')).toBeInTheDocument()
+
+    unmount()
+    renderAt('/s/algo/project/')
+    await screen.findByText('frame2.png')
+    expect(width('mtime')).toBe('504px')
+    fireEvent.doubleClick(handle('Modified'))
+    expect(width('mtime')).toBe('')
+    expect(width('size')).toBe('112px')
+    rects.mockRestore()
+  });
 
   it('navigates without reloading the page, and back', async () => {
     renderAt('/s/algo/project/')
@@ -321,6 +359,14 @@ describe('runs', () => {
     expect(within(bar).getByText('Results').closest('a').getAttribute('href')).toBe(RUN.url)
   })
 
+  it("says when the run misses its targets", async () => {
+    server.run = { ...RUN, is_failed: false, missed: [{ reason: 'too dark' }] }
+    renderAt('/s/algo/project/outputs/')
+    const bar = await screen.findByRole('region', { name: 'Run' })
+    expect(within(bar).getByText('Misses its targets')).toBeTruthy()
+    expect(within(bar).queryByText('Done')).toBeNull()
+  })
+
   it("doesn't show a run for other folders", async () => {
     server.run = RUN
     renderAt('/s/algo/project/')
@@ -337,6 +383,55 @@ describe('runs', () => {
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Redo' }))
     await waitFor(() => expect(server.actions).toEqual(['POST /api/v1/output/redo/42/']))
     await waitFor(() => expect(within(bar).getByText('Pending')).toBeTruthy())
+  })
+
+  describe('when the server starts no batches', () => {
+    const no_runner = { start: 'no_runner', redo: 'no_runner' }
+    const agent = { name: 'bench', online: true }
+    const redo = async () => within(await screen.findByRole('region', { name: 'Run' })).getByRole('button', { name: /Redo/ })
+    const asked = () => server.fetch.mock.calls.map(([url]) => url).filter(url => url.startsWith('/api/v1/agents'))
+    beforeEach(() => {
+      server.run = RUN
+      server.config = { ...server.config, batches: no_runner }
+      signedIn()
+    })
+
+    it("grays out Redo and says why, without agents of the project", async () => {
+      server.agents = { enabled: true, exclusive: true, agents: [] }
+      renderAt('/s/algo/project/outputs/')
+      await waitFor(async () => expect(await redo()).toHaveAttribute('aria-disabled', 'true'))
+      fireEvent.mouseEnter((await redo()).parentElement)
+      expect(await screen.findByText("This QA-Board server doesn't redo runs itself, and no agent runs this project's.")).toBeInTheDocument()
+      fireEvent.click(await redo())
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(asked()).toEqual(['/api/v1/agents?project=group%2Fproject'])
+      // what else people do with the run stays
+      expect(screen.getByRole('button', { name: /Delete/ })).toBeEnabled()
+    })
+
+    it("follows the project's agents when people refresh", async () => {
+      server.agents = { enabled: true, exclusive: true, agents: [{ ...agent, online: false }] }
+      renderAt('/s/algo/project/outputs/')
+      await waitFor(async () => expect(await redo()).toHaveAttribute('aria-disabled', 'true'))
+      server.agents = { enabled: true, exclusive: true, agents: [agent] }
+      fireEvent.click(screen.getByRole('button', { name: /Refresh/ }))
+      await waitFor(async () => expect(await redo()).not.toHaveAttribute('aria-disabled', 'true'))
+    })
+
+    it("leaves it to the server when the agents aren't known", async () => {
+      server.agents = null
+      renderAt('/s/algo/project/outputs/')
+      await waitFor(() => expect(asked()).toHaveLength(1))
+      expect(await redo()).toBeEnabled()
+      expect(await redo()).not.toHaveAttribute('aria-disabled', 'true')
+    })
+
+    it("grays it out for LSF without its bridge, without asking for agents", async () => {
+      server.config = { ...server.config, batches: { start: null, redo: 'no_lsf_bridge' } }
+      renderAt('/s/algo/project/outputs/')
+      await waitFor(async () => expect(await redo()).toHaveAttribute('aria-disabled', 'true'))
+      expect(asked()).toEqual([])
+    })
   })
 
   it('deletes only the files if asked', async () => {

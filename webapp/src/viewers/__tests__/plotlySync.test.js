@@ -26,7 +26,21 @@ describe('viewChanged', () => {
     expect(viewChanged({ 'xaxis.autorange': true }, { xaxis: axis('linear', [-1, 12], { autorange: true, initial: fixed }) })).toEqual({ xaxis: { type: 'linear', autorange: true } });
   });
 
-  it("follows 3D cameras, not the size, the drag mode or maps", () => {
+  it("follows 3D cameras: the event's, Plotly may not have it in its layout yet", () => {
+    const [before, after] = [1, 2].map(x => ({ eye: { x, y: 2, z: 3 } }));
+    expect(viewChanged({ 'scene.camera': after }, { scene: { type: 'scene', camera: before } })).toEqual({ scene: { type: 'scene', camera: after } });
+  });
+
+  it("follows maps and polar plots by what changed in them", () => {
+    const full = { map: { center: { lon: 1, lat: 2 }, zoom: 3 }, polar: { angularaxis: { rotation: 10 }, radialaxis: { range: [0, 5] } } };
+    const axes = axesOf({ _fullLayout: full });
+    const view = viewChanged({ 'map.zoom': 5, 'map.center': { lon: 1, lat: 2 }, 'map._derived': {}, 'polar.angularaxis.rotation': 90 }, axes);
+    expect(view).toEqual({ map: { type: 'map', values: { zoom: 5, center: { lon: 1, lat: 2 } } }, polar: { type: 'polar', values: { 'angularaxis.rotation': 90 } } });
+    // only what isn't there already
+    expect(relayoutFor(view, axes)).toEqual({ 'map.zoom': 5, 'polar.angularaxis.rotation': 90 });
+  });
+
+  it("follows 3D cameras, not the size, the drag mode or maps it doesn't have", () => {
     const camera = { eye: { x: 1, y: 2, z: 3 } };
     expect(viewChanged({ 'scene.camera': camera }, { scene: { type: 'scene', camera } })).toEqual({ scene: { type: 'scene', camera } });
     expect(viewChanged({ autosize: true, dragmode: 'pan', 'map.zoom': 3, 'map.center': {} }, { xaxis: axis('linear', [0, 1]) })).toEqual({});
@@ -139,6 +153,21 @@ describe('createPlotMember', () => {
     b.relayouted({ 'xaxis.autorange': true });
     expect(fakeRelayout).toHaveBeenLastCalledWith(gd_a, { 'xaxis.autorange': true });
     expect(gd_a._fullLayout.xaxis.autorange).toBe(true);
+  });
+
+  it("a figure whose subplots moved zooms the same one: by the names its group gives its axes", () => {
+    const { members: [a], gds: [gd_a] } = pair('moved');
+    const c = createPlotMember({ relayout: fakeRelayout, observe: () => () => {} });
+    const gd_c = graphDiv();
+    // its first subplot is one the others don't have
+    gd_c._fullLayout.xaxis2 = { ...gd_c._fullLayout.xaxis };
+    c.drawn(gd_c, 'moved', { xaxis2: 'xaxis' });
+    Object.assign(gd_a._fullLayout.xaxis, { range: [2, 4], autorange: false });
+    a.relayouted({ 'xaxis.range': [2, 4] });
+    expect(fakeRelayout).toHaveBeenCalledWith(gd_c, { 'xaxis2.range': [2, 4] });
+    fakeRelayout.mockClear();
+    c.relayouted({ 'xaxis.autorange': true });
+    expect(fakeRelayout).not.toHaveBeenCalled();
   });
 
   it("figures off-screen catch up when they show", async () => {

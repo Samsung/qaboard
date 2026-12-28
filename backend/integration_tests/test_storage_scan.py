@@ -93,8 +93,9 @@ def test_rules(admin, alice, world):
   assert by_name['Nightly purge']["detail"] == "Runs that were deleted created before 1month are removed for good, with what's left of their files."
   old = by_name['Old results']
   assert old["when"] == 'every Saturday at 01:59 (UTC)' and old["after"] == '2weeks'
-  assert "qaboard.yaml" in old["detail"] and "artifacts are deleted too" in old["detail"]
-  assert rules["settings"] == {"after": "2weeks", "artifacts_delete": True, "can_delete_reference_branch": False}
+  assert "(the project's retention)" in old["detail"] and "artifacts are deleted too" in old["detail"]
+  retention = rules["settings"]["retention"]
+  assert (retention["results"], retention["artifacts"], retention["source"]) == ("2weeks", "2weeks", "qaboard.yaml")
   other = alice.get('/api/v1/storage/rules?project=other').get_json()["rules"]
   assert {r["schedule"] for r in other} == {'Nightly purge', 'Old results', 'Artifacts of others'}
   assert {r["schedule"]: r for r in other}['Old results']["after"] == '1month'

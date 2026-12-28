@@ -165,7 +165,7 @@ const ICONS = [
   [/\.(md|rst|pdf|docx?|pptx?)$/i, 'document'],
   [/\.(xml|html?|css|jsx?|tsx?|py|c|cc|cpp|h|hpp|m|java|go|rs)$/i, 'code'],
   [/\.(sh|bash|bat|ps1|exe|bin)$/i, 'console'],
-  [/\.nii(\.gz)?$/i, 'cube'],
+  [/\.(nii|mrc)(\.gz)?$/i, 'cube'],
   [/\.(zip|tar|gz|tgz|bz2|xz|7z|zst)$/i, 'compressed'],
   [/\.(pcd|ply|obj|stl)$/i, 'cube'],
 ]

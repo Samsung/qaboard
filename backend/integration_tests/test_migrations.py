@@ -179,6 +179,19 @@ def test_project_views(alembic, make_user):
   assert sql("SELECT 1 FROM information_schema.tables WHERE table_name = 'project_views'")
 
 
+def test_live_run_folders_index(alembic):
+  """It finds the folders that start with a path, whatever the collation, and is built again if it was interrupted"""
+  alembic('downgrade', 'c8e0a2b4d6f9')
+  assert not sql("SELECT 1 FROM pg_indexes WHERE indexname = 'idx_outputs_live_folder'")
+  alembic('upgrade', 'd1f3b5c7e9a0')
+  [(definition,)] = sql("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_outputs_live_folder'")
+  assert 'text_pattern_ops' in definition and 'WHERE (deleted IS NOT TRUE)' in definition
+  sql("UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'idx_outputs_live_folder'::regclass")
+  sql("UPDATE alembic_version SET version_num = 'c8e0a2b4d6f9'")
+  alembic('upgrade', 'd1f3b5c7e9a0')
+  assert sql("SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_outputs_live_folder'::regclass") == [(True,)]
+
+
 def test_redundant_commits_index_is_dropped(alembic):
   def commits_indexes():
     return {r[0] for r in sql("SELECT indexname FROM pg_indexes WHERE tablename = 'ci_commits'")}
@@ -507,3 +520,55 @@ def test_agents_accounts_become_developers(alembic, make_user):
   alembic('downgrade', 'e7b9d1f3a5c8')
   alembic('upgrade', 'head')
   assert grants('wider') == [('project', 'a', 'viewer'), ('project', 'a/x', 'developer')]
+
+
+def test_migrations_release_their_locks_before_the_next_one(alembic):
+  """
+  A page reads outputs, then test_inputs, while a migration changes test_inputs and the next one waits for outputs.
+  In a single transaction, both wait for each other: PostgreSQL stops one (env.py's transaction_per_migration).
+  """
+  from threading import Thread
+  from time import monotonic, sleep
+  from sqlalchemy import text
+  from backend.database import make_engine
+  alembic('downgrade', 'e9b1d3f5a7c9')  # before f3a5c7d9e1b4 (test_inputs) and c8e0a2b4d6f9 (outputs)
+  errors = []
+  def upgrade():
+    try:
+      alembic('upgrade', 'head')
+    except Exception as e:
+      errors.append(e)
+  page_engine = make_engine()  # the fixture disposes of the app's
+  migrations = Thread(target=upgrade)
+  try:
+    with page_engine.connect() as page:
+      page.execute(text("SELECT count(*) FROM outputs"))
+      migrations.start()
+      deadline = monotonic() + 20
+      while not sql("SELECT 1 FROM pg_locks WHERE relation = 'outputs'::regclass AND NOT granted"):
+        assert monotonic() < deadline and migrations.is_alive(), f"the migration never waited for outputs: {errors}"
+        sleep(0.02)
+      page.execute(text("SET LOCAL lock_timeout = '2s'"))
+      page.execute(text("SELECT count(*) FROM test_inputs"))
+  finally:
+    page_engine.dispose()
+    if migrations.ident:
+      migrations.join(30)
+  assert not errors
+  assert sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'outputs' AND column_name = 'missed'")
+
+
+def test_branches_of_commits(alembic):
+  """a4c6e8b0d2f5: the previous version's commits, and those it creates during the upgrade, are left to the worker"""
+  from backend import git_refs
+  from backend.database import db_session
+  alembic('downgrade', '928ba1f0b313')
+  sql("INSERT INTO projects (id, data) VALUES ('group/repo', '{}')")
+  insert = "INSERT INTO ci_commits (hexsha, project_id, branch, authored_datetime, data) VALUES (:sha, 'group/repo', 'main', now(), '{}')"
+  sql(insert, sha='a' * 40)
+  alembic('upgrade', 'head')
+  sql(insert, sha='b' * 40)
+  assert not git_refs.all_saved(db_session, ['group/repo'])
+  assert git_refs.fill(db_session) == 2 and git_refs.fill(db_session) == 0
+  assert git_refs.all_saved(db_session, ['group/repo'])
+  assert [tuple(r) for r in sql("SELECT r.repo, r.kind, r.name, count(*) FROM git_refs r JOIN commit_refs c ON c.ref_id = r.id GROUP BY 1, 2, 3")] == [('group/repo', 'branch', 'main', 2)]

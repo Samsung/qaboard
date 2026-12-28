@@ -95,6 +95,15 @@ def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapp
   return payload
 
 
+def sent_input_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
+  """
+  What we send of an input's metadata (`input_metadata`): the entrypoint's metadata() for `qa run`, start_run(metadata=)
+  and `qa upload --metadata`. `qa inputs add` sends the same before any run (the server merges it). Keys that start with "_" only filter batches, and the input's paths are sent already.
+  The server keeps the metadata with the input, for all its runs, and replaces what it had: nothing is sent when empty.
+  """
+  return {key: value for key, value in metadata.items() if not str(key).startswith('_') and key not in ('input_path', 'rel_input_path')}
+
+
 def _plain(value: Any) -> Any:
   """A copy with plain dicts and lists: configurations are read-only for us"""
   if isinstance(value, Mapping):

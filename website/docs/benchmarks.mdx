@@ -2,7 +2,7 @@
 id: benchmarks
 title: Benchmark suites
 sidebar_label: Benchmark suites
-description: Bring a pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH or go test suite into QA-Board, see each benchmark against the reference's, and follow it as a metric.
+description: Bring a pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, BenchmarkDotNet, Catch2 or go test suite, or a load test, into QA-Board, see each benchmark against the reference's, and follow it as a metric.
 ---
 
 Bring a benchmark suite you already have into QA-Board: your `run()` runs the harness and saves the file it writes.
@@ -61,10 +61,14 @@ The viewer and `benchmark_metrics` read these files as the harness writes them:
 | Criterion (Rust) | `cargo criterion --message-format=json > criterion.benchmarks.jsonl` | mean, ± median absolute deviation |
 | JMH (Java) | `java -jar benchmarks.jar -rf json -rff jmh.benchmarks.json` | score, ± its error |
 | `go test` | `go test -bench=. -count=5 > bench.txt` (with `type: benchmarks`) | mean of the `-count` lines, ± their stddev |
+| BenchmarkDotNet (.NET) | `dotnet run -c Release -- --exporters json` | mean, ± stddev |
+| Catch2 (C++) | `./tests --reporter xml::out=catch2.benchmarks.xml` | mean, ± stddev |
+| Load tests: k6, vegeta, Locust | [see below](#load-tests) | percentiles, throughput, failed requests |
 | Anything else | `write_benchmarks()` from Python, or JSON in [QA-Board's format](#benchmarks-format) | yours |
 
 The file's name tells the web app to use the benchmark viewer: *benchmarks.json*, *\*.benchmarks.json*,
-*\*-bench.json*, *\*_benchmark.json*, and the same names in *.jsonl*. A file with one of those names that isn't a
+*\*-bench.json*, *\*_benchmark.json*, and the same names in *.jsonl* and *.xml*. BenchmarkDotNet's names work too
+(*...-report-full-compressed.json*), and so does Locust's *locust_stats.csv*. A file with one of those names that isn't a
 benchmark file is shown as text, with a line that says why. Other names (a bare *bench.json* too) need
 `type: benchmarks`:
 
@@ -76,6 +80,40 @@ outputs:
       type: benchmarks   # benchmarks/go forces the format
       height: 440        # the table's height, in pixels
 ```
+
+## Load tests {/* #load-tests */}
+Upload the summary your load test writes. Each scenario is a group with its latency's percentiles, its throughput in
+requests per second, and the percentage of requests that failed:
+
+```bash
+k6 run --summary-export k6.benchmarks.json --summary-trend-stats 'avg,min,med,max,p(95),p(99)' checkout.js
+qa upload --input checkout k6.benchmarks.json
+```
+
+| Tool | Write its results with | What is read |
+|---|---|---|
+| k6 | `--summary-export k6.benchmarks.json`, or `JSON.stringify(data)` in [`handleSummary`](https://grafana.com/docs/k6/latest/results-output/end-of-test/custom-summary/) | The median and the percentiles of `--summary-trend-stats`. HTTP requests only |
+| vegeta | `vegeta report -type=json results.bin > vegeta.benchmarks.json` | p50, p90, p95, p99. The throughput counts the requests that succeeded |
+| Locust | `locust --headless --csv locust ...`, then upload *locust_stats.csv* | p50, p90, p95, p99, for each request name and for all |
+
+- **Numbers per k6 scenario:** k6 only writes a scenario's numbers when a threshold is about it. Add one for each metric
+  you want, even one that always passes:
+
+  ```js title="checkout.js"
+  export const options = {
+    scenarios: { checkout: { /* ... */ } },
+    thresholds: {
+      'http_req_duration{scenario:checkout}': ['p(95)<300'],
+      'http_reqs{scenario:checkout}': ['count>0'],
+      'http_req_failed{scenario:checkout}': ['rate<0.01'],
+    },
+  };
+  ```
+
+- **Any change counts:** these files say nothing about noise, and percentiles move from run to run. Run the test long
+  enough, on the same machines, and set [gate](/docs/quality-gate#rules) limits larger than what you see between two runs
+  of the same code.
+- **Read the failed requests first.** Requests that fail fast make the latency look better.
 
 ## Get numbers you can compare {/* #stable-numbers */}
 QA-Board doesn't run, repeat or stabilize benchmarks: the numbers and their spread are those of the file. A change
@@ -169,13 +207,20 @@ write_benchmarks(context.output_dir / "tiles.benchmarks.json", [
 - The [JSON schema](pathname:///benchmarks.schema.json) checks the file in your editor.
 - **Formats are detected from the content**, not the name: `read_benchmarks(path, format="hyperfine")` and
   `type: benchmarks/hyperfine` force one (`pytest-benchmark`, `google-benchmark`, `hyperfine`, `criterion`, `jmh`, `go`,
-  `qaboard`).
+  `benchmarkdotnet`, `catch2`, `k6`, `vegeta`, `locust`, `qaboard`).
 - **Names:** pytest-benchmark's `fullname`, Google Benchmark's run name (its family is the group, `name:value`
   arguments are parameters), hyperfine's command or `--command-name`, Criterion's id, JMH's benchmark with its
-  parameters, Go's package and benchmark. A name seen twice gets ` #2`.
+  parameters, Go's package and benchmark, BenchmarkDotNet's full name (with its job when several jobs ran it), Catch2's test
+  case, sections and benchmark. A name seen twice gets ` #2`.
 - **Google Benchmark:** the `mean`, `median` and `stddev` aggregates when there are repetitions, the real time
   otherwise; `BigO`, `RMS` and benchmarks that report an error are skipped. `bytes_per_second` or `items_per_second`
   is the throughput.
+- **BenchmarkDotNet:** any of its JSON exporters, *brief* or *full*. It writes a file per class: upload them all, `qa upload
+  --input codec BenchmarkDotNet.Artifacts/results/*.json`. With `[MemoryDiagnoser]`, the details show the bytes allocated per
+  operation.
+- **Catch2:** only its XML reporter writes benchmarks: its JSON and JUnit reporters leave them out. Benchmarks that a
+  `GENERATE` repeats need a name each, like `BENCHMARK("sum " + std::to_string(size))`. With `--benchmark-no-analysis`, there is no
+  spread.
 - **Context:** the machine, CPU, CPU count, OS, date and harness version, as far as the file says. Google Benchmark and
   hyperfine don't name the CPU.
 - The web app and the `qaboard` package read the same formats the same way: they are tested on the same files.

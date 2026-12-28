@@ -298,7 +298,7 @@ test('sidebar panels open in view', async ({ page }) => {
   // collapsed to icons, the items keep their names
   await nav.getByRole('button', { name: 'Collapse the sidebar' }).click();
   await expect(nav.getByRole('button', { name: 'Expand the sidebar' })).toBeVisible();
-  for (const name of ['Visualizations', 'Artifacts & configs', 'Tuning analysis'])
+  for (const name of ['Visualizations', 'Output files', 'Tuning analysis'])
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   // the entries with pages: their icon shows them
   for (const name of ['Metrics', 'Integrations', 'Code'])
@@ -476,9 +476,18 @@ const user_management_api = {
     gate_updated: { at: '2026-09-01T10:00:00Z', by: 'alice' },
     reference: {
       exists: true, branch: 'master', has_config: true, has_gate: true, error: null, reference: 'master', batches: ['default'],
-      rules: [{ metric: 'psnr', kind: 'max_regression', limit: 0.01, aggregate: 'median' }],
+      rules: [{ metric: 'psnr', kind: 'max_regression', limit: 0.01, unit: '%', aggregate: 'median' }],
       max_failed_runs: 0, require_bit_accuracy: false,
     },
+  },
+  '/api/v1/project/metrics': {
+    project, branch: 'master', total: 2,
+    batch: { label: 'default', commit: 'a'.repeat(40), message: 'Faster decoder', branch: 'master', authored_datetime: '2026-09-01T10:00:00', is_reference: true, runs: 12, more_runs: false },
+    metrics: [
+      { metric: 'psnr', kind: 'number', runs: 12, aggregation: 'median', value: 31.2, definition: { label: 'PSNR', suffix: ' dB', smaller_is_better: false } },
+      { metric: 'latency_p99', kind: 'number', runs: 12, aggregation: 'median', value: 8, definition: null },
+    ],
+    default_key: { source: 'automatic', metrics: ['psnr'] },
   },
   '/api/v1/directory': { users: [{ id: 2, user_name: 'bob', full_name: 'Bob' }], groups: [{ id: 7, name: 'camera-team' }] },
   '/api/v1/admin/groups': { groups: [{ id: 7, name: 'camera-team', description: 'Camera algorithms', member_count: 4, rule_count: 1 }] },
@@ -533,16 +542,22 @@ test.describe('user management pages', () => {
     // from the sidebar's Admin pages
     const nav = page.getByRole('navigation', { name: 'Navigation' });
     await nav.getByRole('button', { name: 'Admin pages' }).click();
-    await nav.getByRole('link', { name: 'Quality gate' }).click();
+    await nav.getByRole('link', { name: 'Quality' }).click();
     await expect(page).toHaveURL(new RegExp(`/${project}/admin/gate$`));
-    await expect(page.getByRole('navigation', { name: 'Project admin' }).getByRole('link', { name: 'Quality gate' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Project admin' }).getByRole('link', { name: 'Quality' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('table', { name: 'Rules in qaboard.yaml' }).getByText('median may get worse by at most')).toBeVisible();
+    // what the project measures, the metrics owners star come first
+    const metrics = page.getByRole('table', { name: 'Metrics' });
+    await expect(metrics.getByRole('row', { name: /PSNR/ })).toContainText('31.2 dB');
+    await metrics.getByRole('button', { name: 'Key metric: latency_p99' }).click();
+    await expect(metrics.getByRole('row').nth(1)).toContainText('latency_p99');
+    await expect(page.getByRole('button', { name: 'Save the metrics' })).toBeEnabled();
     // owners edit the project rules
     const rule = page.getByRole('group', { name: 'Rule 1' });
     await expect(rule.getByLabel('Metric')).toHaveValue('latency_p99');
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
     await rule.getByLabel('Limit').fill('20%');
-    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
     await page.waitForLoadState('networkidle');
   });
 

@@ -20,7 +20,7 @@ import { useRouter } from "./router";
 import { format_local_date, parse_local_date, path_segment } from "./selection";
 import { ComparisonHeader } from "./components/ComparisonHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
-import { useBranches, useCommitsList, useComparison, useUrlText, updateSelected } from "./hooks";
+import { useBranches, useCommitsList, useComparison, useListView, useUrlText, updateSelected } from "./hooks";
 
 import { sider_width } from './AppSider'
 import { CopyLinkButton } from "./components/CopyLinkButton";
@@ -193,12 +193,14 @@ const StyledNavbar = styled(Navbar)`
 const CommitsNavbars = () => <ComparisonHeader/>;
 
 
+const NO_DATES = [null, null];
+
 // Lists of commits: pick the dates, filter, go to a branch or a commit
 const CommitsListNavbar = () => {
   const { history } = useRouter();
   const phone = useIsPhone();
   const list = useCommitsList();
-  const { project, date_range } = list;
+  const { project } = list;
   const { selected, new_commit, new_batch } = useComparison();
   // We only fetch branches once users start searching
   const [wants_branches, setWantsBranches] = useState(false);
@@ -231,17 +233,23 @@ const CommitsListNavbar = () => {
     else
       updateSelected({ branch });
   };
+  const { view } = useListView({ selected, has_scope: list.has_scope });
+  // batches are listed whatever their dates, until people pick some
+  const no_dates = view === 'batches' && !selected.has_dates && !selected.search?.trim();
+  const date_range = no_dates ? NO_DATES : list.date_range;
   const changeDates = new_date_range => {
     if (new_date_range[0] === null && new_date_range[1] === null)
       return
-    updateSelected({ from: new_date_range[0] ?? date_range[0], to: new_date_range[1] ?? date_range[1] }, { replace: true })
+    // a day picked alone: until today, or only it
+    const [from, to] = no_dates ? [new_date_range[0] ?? new_date_range[1], new_date_range[1] ?? today] : [new_date_range[0] ?? date_range[0], new_date_range[1] ?? date_range[1]];
+    updateSelected({ from, to }, { replace: true })
   }
 
   const { route } = selected;
   // the range's ends say what they are: "From Dec 5, 2026" "to Dec 8, 2026"
   const date_inputs_props = [
-    { style: { width: '150px' }, 'aria-label': 'From (the first day)', leftElement: <DateLabel>From</DateLabel> },
-    { style: { width: '130px' }, 'aria-label': 'To (the last day)', leftElement: <DateLabel>to</DateLabel> },
+    { style: { width: '150px' }, placeholder: 'the first', 'aria-label': 'From (the first day)', leftElement: <DateLabel>From</DateLabel> },
+    { style: { width: '130px' }, placeholder: 'today', 'aria-label': 'To (the last day)', leftElement: <DateLabel>to</DateLabel> },
   ]
   // searches look at all the commits (see useCommitsList)
   const is_searching = route.is_commits && !!selected.search?.trim()

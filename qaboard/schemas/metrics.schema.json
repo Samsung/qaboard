@@ -32,14 +32,17 @@
         "smaller_is_better": {"type": ["boolean", "string", "null"], "description": "Whether smaller values are better. null: neither, the web app shows changes in neutral colors. Left out: true in metrics files, unknown (like null) in metrics_definitions.json and in code."},
         "target": {"type": "number", "description": "The value to reach. Results are colored by how they compare to it."},
         "target_passfail": {"type": "boolean", "description": "The target is pass/fail: show results as passed or failed."},
+        "tolerance": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "string", "pattern": "^\\s*([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?\\s*([^0-9\\s%][^%]*|%)?\\s*$"}], "description": "How much it may change before it matters: `2%` of the reference's value, `0.1 dB` in the unit shown (`suffix`), or `0.05`, a value like those runs return. Smaller changes are neither better nor worse. The quality gate only uses its own limits."},
         "scale": {"type": "number", "description": "Values are multiplied by it when shown, e.g. 100 for a percentage. Default: 1."},
         "suffix": {"type": "string", "description": "Shown after the values, e.g. `%` or ` ms`."},
-        "precision": {"type": "integer", "description": "Significant digits shown. Default: 3."},
+        "precision": {"type": "integer", "description": "Significant digits shown. 0 shows whole numbers. Default: 3."},
         "plot_scale": {"enum": ["log", "linear"], "description": "The scale of the axis in plots. Default: log in the Summary's box plots, linear on the History page."},
+        "change": {"enum": ["relative", "absolute"], "description": "How changes vs the reference are shown: `relative`, in percent, or `absolute`, in the metric's unit, for dB, temperatures or energies. Default: relative."},
         "group": {"type": "string", "pattern": "^[^/]*[^/\\s][^/]*(/[^/]*[^/\\s][^/]*)*$", "maxLength": 200, "description": "Metrics shown together, a path of levels separated by `/`, e.g. `Tests` or `Benchmarks/codec/encode`."},
-        "aggregation": {"enum": ["sum", "average", "median"], "description": "How a commit's value is computed from its runs' values: `sum` for counts like tests. Default: median."},
+        "aggregation": {"enum": ["sum", "average", "median", "geomean"], "description": "How a commit's value is computed from its runs' values: `sum` for counts like tests, `median` when a few extreme runs shouldn't count much, `geomean` (the geometric mean) when runs have very different sizes, like the times of benchmarks. Default: average."},
         "part_of": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The key of the metric this one is a part of, e.g. `passed` is part of `tests`: charts stack the parts."},
-        "intent": {"enum": ["success", "warning", "danger", "none"], "description": "The color of a part (see part_of) in charts."}
+        "intent": {"enum": ["success", "warning", "danger", "none"], "description": "The color of a part (see part_of) in charts."},
+        "key": {"type": "boolean", "description": "One of the few metrics to look at first: pages show them first, and they decide whether a run regressed. They replace `main_metrics` and the other lists; the project's owners can choose others on its Quality page."}
       },
       "additionalProperties": false
     },

@@ -163,9 +163,9 @@ const TuningAnalysis = ({ batch, commit, project, commit_id, available_metrics, 
   if (!batch)
     return <ViewLoading label="Loading the runs"/>;
   if (automated)
-    return <OptimizationReport batch={batch} project={project} commit_id={commit_id} available_metrics={available_metrics}/>;
+    return <OptimizationReport batch={batch} commit={commit} project={project} commit_id={commit_id} available_metrics={available_metrics}/>;
   if (has_tuning)
-    return <TuningReport batch={batch} outputs={outputs} project={project} commit_id={commit_id} available_metrics={available_metrics} selected_metrics={selected_metrics}/>;
+    return <TuningReport batch={batch} commit={commit} outputs={outputs} project={project} commit_id={commit_id} available_metrics={available_metrics} selected_metrics={selected_metrics}/>;
   // the filter may hide what the batch tried
   const unfiltered = outputs.length < Object.keys(batch.outputs ?? {}).length ? tuning_kind(batch) : null;
   return <GetStarted batch={batch} commit={commit} project={project} commit_id={commit_id} available_metrics={available_metrics} filtered_out={unfiltered} inputs={analysis.inputs}/>;

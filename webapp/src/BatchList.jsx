@@ -2,7 +2,7 @@
 // status, live progress and the default metric. Two can be compared. Used by the project page (CiCommitList).
 // Comfortable (two lines per batch) or compact (one), like the commits. Batches that had runs and were deleted stay
 // where they were, marked deleted, with a link to run tests on their commit again (backend's models/DeletedBatch.py).
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
@@ -12,15 +12,18 @@ import {
 
 import { Link, history } from "./router";
 import { person_url } from "./people/api";
-import { path_segment } from "./selection";
+import { format_local_date, path_segment, updateSelected } from "./selection";
 import { batchesPagesQuery } from "./api/queries";
 import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
 import { batch_name, commit_branch, commit_message, format, is_placeholder_commit, metric_info, placeholder_hint, shortId } from "./utils";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
-import { headlineAggregate } from "./metricGroups";
+import { aggregateTarget, headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
 import { toRelative, formatDateTime } from './utils/dates';
+import { missed_text, nb_missed } from "./missed";
+import { MissedCount } from "./components/MissedTags";
+import { headline_metric_key } from "./keyMetrics";
 
 
 export const origins = {
@@ -79,21 +82,55 @@ export const batch_own_name = batch => {
 
 const relative = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
 
+// Its progress, while runs wait or run
+const BatchProgress = ({ batch }) => {
+  if (!(batch.pending_outputs > 0)) return null;
+  const total = total_runs(batch);
+  const done = (batch.valid_outputs ?? 0) + (batch.failed_outputs ?? 0);
+  const waiting = batch.pending_outputs - (batch.running_outputs ?? 0);
+  return <Tooltip content={`${batch.running_outputs ?? 0} running, ${waiting} waiting for a runner`}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <ProgressBar value={total ? done / total : 0} intent={Intent.PRIMARY} stripes={batch.running_outputs > 0} style={{ width: 80 }}/>
+      <span className={Classes.TEXT_MUTED}>{done}/{total}</span>
+    </span>
+  </Tooltip>;
+};
+
+const deleted_files_title = batch => `The files of ${batch.deleted_outputs === total_runs(batch) ? 'all its runs' : `${batch.deleted_outputs} of its ${total_runs(batch)} runs`} were deleted: their metrics are kept`;
+
+// The same as BatchStatus, as quiet text, for lists whose rows have an icon that says how the batch went (the home
+// page): "2 failed, 1 missed of 47 runs", "47 runs". `children`: more to say, on the same line.
+export const BatchRecap = ({ batch, children }) => {
+  const total = total_runs(batch);
+  const missed = nb_missed(batch);
+  const problems = [
+    batch.failed_outputs > 0 && <span key="failed">{batch.failed_outputs} failed</span>,
+    missed > 0 && <span key="missed" title={missed_text(missed)}>{missed} missed</span>,
+  ].filter(Boolean);
+  const runs = `${total} run${total === 1 ? '' : 's'}`;
+  return <>
+    <BatchProgress batch={batch}/>
+    <span className={`qa-batch-recap ${Classes.TEXT_MUTED}`}>
+      {/* the progress says how many runs there are */}
+      {(problems.length > 0 || !batch.pending_outputs) && <span>
+        {problems.map((problem, index) => <Fragment key={problem.key}>{index > 0 && ', '}{problem}</Fragment>)}
+        {!batch.pending_outputs && (problems.length > 0 ? ` of ${runs}` : total > 0 ? runs : 'No runs yet')}
+      </span>}
+      {batch.deleted_outputs > 0 && <span title={deleted_files_title(batch)}>{batch.deleted_outputs === total ? 'files deleted' : `${batch.deleted_outputs} deleted`}</span>}
+      {children}
+    </span>
+  </>;
+};
+
 // Its progress while runs wait or run, then how many runs ended well and failed
 export const BatchStatus = ({ batch }) => {
   const total = total_runs(batch);
-  const done = (batch.valid_outputs ?? 0) + (batch.failed_outputs ?? 0);
-  const waiting = (batch.pending_outputs ?? 0) - (batch.running_outputs ?? 0);
   return <>
-    {batch.pending_outputs > 0 && <Tooltip content={`${batch.running_outputs ?? 0} running, ${waiting} waiting for a runner`}>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-        <ProgressBar value={total ? done / total : 0} intent={Intent.PRIMARY} stripes={batch.running_outputs > 0} style={{ width: 80 }}/>
-        <span className={Classes.TEXT_MUTED}>{done}/{total}</span>
-      </span>
-    </Tooltip>}
-    {!batch.pending_outputs && batch.valid_outputs > 0 && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs}</Tag>}
+    <BatchProgress batch={batch}/>
+    {!batch.pending_outputs && batch.valid_outputs > nb_missed(batch) && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs - nb_missed(batch)}</Tag>}
+    <MissedCount count={nb_missed(batch)}/>
     {batch.failed_outputs > 0 && <Tag minimal intent={Intent.DANGER} icon="error">{batch.failed_outputs} failed</Tag>}
-    {batch.deleted_outputs > 0 && <Tooltip content={`The files of ${batch.deleted_outputs === total ? 'all its runs' : `${batch.deleted_outputs} of its ${total} runs`} were deleted: their metrics are kept`}>
+    {batch.deleted_outputs > 0 && <Tooltip content={deleted_files_title(batch)}>
       <Tag minimal icon="trash">{batch.deleted_outputs === total ? 'files deleted' : `${batch.deleted_outputs} deleted`}</Tag>
     </Tooltip>}
     {total === 0 && !batch.deleted && <Tag minimal>No runs yet</Tag>}
@@ -116,15 +153,21 @@ const DeletedStatus = ({ project, batch, small }) => <Tooltip content={`${delete
   </span>
 </Tooltip>;
 
-// The project's default metric, averaged over the batch's finished runs (aggregated by the server, see useBatchesList)
-export const DefaultMetric = ({ batch, qatools_metrics }) => {
-  const { available_metrics = {}, default_metric } = qatools_metrics ?? {};
-  if (!default_metric || !batch.valid_outputs) return null;
-  const info = metric_info(available_metrics, default_metric);
+// The project's first key metric over the batch's finished runs: their average, or the metric's `aggregation` (computed by
+// the server, see useBatchesList). Red when it misses the metric's target. quiet: as text, without a tag
+export const DefaultMetric = ({ batch, qatools_metrics, quiet = false }) => {
+  const key = headline_metric_key(qatools_metrics, batch.aggregated_metrics);
+  if (!key || !batch.valid_outputs) return null;
+  const info = metric_info(qatools_metrics.available_metrics, key);
   const headline = headlineAggregate(info, batch.aggregated_metrics);
   if (!headline) return null;
-  return <Tooltip content={`${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs`}>
-    <Tag minimal><strong>{format(info.scale * headline.value, { precision: 3 })}{info.suffix}</strong> {headline.sum ? '' : 'avg '}{info.short_label}</Tag>
+  const target = aggregateTarget(info, headline.value);
+  const title = `${info.label ?? info.key}: ${headline.sum ? 'total' : headline.aggregation} over the ${batch.valid_outputs} finished runs${target ? `, ${target.text}` : ''}`;
+  const value = `${format(info.scale * headline.value, { precision: info.precision ?? 3 })}${info.suffix}`;
+  const name = `${headline.prefix}${info.short_label}`;
+  if (quiet) return <span title={title} className={target?.misses ? 'qa-misses-target' : undefined}>{value} {name}</span>;
+  return <Tooltip content={title}>
+    <Tag minimal intent={target?.misses ? Intent.DANGER : undefined}><strong>{value}</strong> {name}</Tag>
   </Tooltip>;
 };
 
@@ -257,7 +300,7 @@ const BatchesCard = styled(Card)`
 `;
 
 // The project's batches, shared by the list and the page that decides whether to show it
-export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, user, with_deleted = true, enabled = true }) => {
+export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, user, dates, with_deleted = true, enabled = true }) => {
   const viewer = useUser().user_id ?? null;
   const qatools_metrics = project_data?.data?.qatools_metrics;
   const metrics = useMemo(() => aggregation_metrics(qatools_metrics), [qatools_metrics]);
@@ -271,6 +314,9 @@ export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, 
       viewer: scope === 'mine' ? viewer : undefined,
       // someone else's (?user=)
       user: scope === 'mine' && user ? user : undefined,
+      // only the dates people picked: by default, all the batches
+      from: dates?.[0].toISOString(),
+      to: dates?.[1].toISOString(),
       with_deleted,
     }),
     enabled: enabled && !!project,
@@ -288,18 +334,25 @@ const PlainList = styled.ul`
 
 const BatchListRow = ({ density, ...props }) => density === 'compact' ? <CompactBatchRow {...props}/> : <BatchRow {...props}/>;
 
-export const BatchList = ({ project, project_data, branch, scope, hide_ci, user, density = 'comfortable', onShowEveryone, onShowCi }) => {
-  const { query, batches, qatools_metrics } = useBatchesList({ project, project_data, branch, scope, hide_ci, user });
+export const BatchList = ({ project, project_data, branch, scope, hide_ci, user, dates, density = 'comfortable', onShowEveryone, onShowCi, onShowCommits, waiting = false }) => {
+  const { query, batches, qatools_metrics } = useBatchesList({ project, project_data, branch, scope, hide_ci, user, dates });
   // ids of the batches users picked to compare, in the order they picked them
   const [picked, setPicked] = useState([]);
   const toggle = id => setPicked(ids => ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id].slice(-2));
   const List = density === 'compact' ? CompactList : PlainList;
   const picked_batches = picked.map(id => batches.find(b => b.id === id)).filter(Boolean);
 
-  if (query.isPending)
+  // waiting: we don't know yet whose batches this page is about
+  if (query.isPending || (waiting && !query.error && batches.length === 0))
     return <ViewLoading label="Loading the batches"/>;
   if (query.error)
     return <ViewError error={query.error} refetch={query.refetch} what="the batches"/>;
+  if (batches.length === 0 && dates)
+    return <NonIdealState
+      icon="search"
+      title={`No batches with runs from ${format_local_date(dates[0])} to ${format_local_date(dates[1])}`}
+      action={<Button icon="calendar" text="Show all dates" onClick={() => updateSelected({ from: undefined, to: undefined })}/>}
+    />;
   if (batches.length === 0)
     return <NonIdealState
       icon="search"
@@ -307,9 +360,10 @@ export const BatchList = ({ project, project_data, branch, scope, hide_ci, user,
         ? `${user ? `${user} hasn't` : "You haven't"} run anything here yet${hide_ci ? ' outside the CI' : ''}`
         : hide_ci ? 'Nobody ran anything here outside the CI' : 'No batches yet'}
       description={scope === 'mine' && !user ? 'Start a batch from a commit\'s "Run tests / tuning" page, or with qa batch.' : undefined}
-      action={(scope === 'mine' && onShowEveryone) || (hide_ci && onShowCi) ? <span style={{ display: 'flex', gap: 8 }}>
+      action={(scope === 'mine' && onShowEveryone) || (hide_ci && onShowCi) || onShowCommits ? <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+        {onShowCommits && <Button icon="git-commit" text="Show your commits" onClick={onShowCommits}/>}
         {scope === 'mine' && onShowEveryone && <Button icon="people" text="Show everyone's" onClick={onShowEveryone}/>}
-        {hide_ci && onShowCi && <Button icon="build" text="Show the CI's" onClick={onShowCi}/>}
+        {hide_ci && onShowCi && !onShowCommits && <Button icon="build" text="Show the CI's" onClick={onShowCi}/>}
       </span> : undefined}
     />;
 

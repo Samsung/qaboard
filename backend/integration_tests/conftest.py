@@ -69,6 +69,26 @@ else:
     os.environ.pop(name, None)
 
 
+def own_redis_database():
+  """
+  pytest -n runs several processes, each with its own PostgreSQL database: they need their own Redis too, and not the
+  server's (0). Their projects have the same names: a process believed that another one had refreshed its Inputs page.
+  """
+  import redis
+  from backend import hybrid_cache
+  worker = os.environ.get('PYTEST_XDIST_WORKER', 'gw0').removeprefix('gw')
+  pool = hybrid_cache.redis_client.connection_pool
+  pool.connection_kwargs['db'] = 1 + int(worker) % 15
+  # those opened already use the server's
+  pool.reset()
+  try:
+    # what the previous tests left
+    hybrid_cache.redis_client.flushdb()
+  except redis.RedisError:
+    # no Redis: the server does without, and so do the tests
+    pass
+
+
 @pytest.fixture(scope='session')
 def app():
   import backend
@@ -76,6 +96,7 @@ def app():
   import backend.api.auth
   from werkzeug.security import generate_password_hash
   backend.api.auth.generate_password_hash = lambda password: generate_password_hash(password, method='pbkdf2:sha256:1')
+  own_redis_database()
   yield backend.app
   from backend.database import db_session, engine
   db_session.remove()
@@ -107,7 +128,7 @@ def empty_database(app, monkeypatch, request):
   settings.invalidate_cache()
   # /api/v1/projects keeps everyone's usage for a minute
   from backend.api import api, admin, usage
-  api._usage_cache.update(at=None, value=None)
+  api.forget_usage()
   # the admin overview keeps its usage-based items for a few minutes, Admin > Usage its tables
   admin.usage_items.cache_clear()
   usage.cached_usage.cache_clear()

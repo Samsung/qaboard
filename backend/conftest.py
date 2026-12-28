@@ -99,6 +99,7 @@ def pytest_configure():
     models_mod.latest_successful_commit = MagicMock()
     models_mod.Batch = MagicMock()
     models_mod.ProjectView = MagicMock()
+    models_mod.ProjectSettings = MagicMock()
     models_mod.DeletedBatch = MagicMock()
     models_mod.Milestone = MagicMock()
     models_mod.MilestoneFavorite = MagicMock()
@@ -118,16 +119,29 @@ def pytest_configure():
     for name in ('InputProject', 'Collection', 'CollectionVersion', 'CollectionMember', 'CollectionFavorite', 'CollectionPin'):
         setattr(models_mod, name, MagicMock())
     sys.modules['backend.models'] = models_mod
+    # Mock 'backend.database': the real one connects when it's imported
+    database_mod = types.ModuleType('backend.database')
+    database_mod.db_session = backend_mod.db_session
+    database_mod.end_transaction = lambda session: session.commit()
+    sys.modules['backend.database'] = database_mod
     sys.modules['backend.backend'] = types.ModuleType('backend.backend')
 
     # Mock SQLAlchemy
     sa_mod = sys.modules.setdefault('sqlalchemy', types.ModuleType('sqlalchemy'))
     sa_orm = sys.modules.setdefault('sqlalchemy.orm', types.ModuleType('sqlalchemy.orm'))
     sa_orm.selectinload = MagicMock()
+    if not hasattr(sa_orm, 'object_session'):
+        sa_orm.object_session = MagicMock(return_value=None)
     if not hasattr(sa_mod, 'or_'):
         sa_mod.or_ = MagicMock()
     if not hasattr(sa_mod, 'insert'):
         sa_mod.insert = MagicMock()
+    # backend/git_refs.py, tested on a database (integration_tests/test_git_refs.py)
+    for name in ('and_', 'exists', 'false', 'func', 'not_', 'select'):
+        if not hasattr(sa_mod, name):
+            setattr(sa_mod, name, MagicMock())
+    if not hasattr(sa_mod, 'text'):
+        sa_mod.text = lambda sql: sql
 
     sa_attrs = types.ModuleType('sqlalchemy.orm.attributes')
     sa_attrs.flag_modified = MagicMock()
@@ -145,6 +159,8 @@ def pytest_configure():
 
     sa_exc = types.ModuleType('sqlalchemy.orm.exc')
     sa_exc.NoResultFound = MockNoResultFound
+    sa_exc.MultipleResultsFound = type('MultipleResultsFound', (Exception,), {})
+    sa_exc.UnmappedInstanceError = type('UnmappedInstanceError', (Exception,), {})
     sys.modules['sqlalchemy.orm.exc'] = sa_exc
 
     # used by backend/notifications/batches.py
@@ -235,6 +251,7 @@ def batches_setup(tmp_path, monkeypatch):
     ci_commit.query.filter.return_value.first.return_value = commit
     ci_commit.query.filter.return_value.order_by.return_value.limit.return_value.all.return_value = [commit]
     monkeypatch.setattr(tuning, "CiCommit", ci_commit)
+    monkeypatch.setattr(tuning, "id_filter", MagicMock()) # tested on a database, integration_tests/test_commit_ids.py
     monkeypatch.setattr(tuning, "Project", MagicMock(get_or_create=MagicMock(return_value=project)))
     monkeypatch.setattr(tuning, "qaboard_data_shared_dir", tmp_path / "shared")
     # listing tests needs the developer role (tested in integration_tests/test_access.py)

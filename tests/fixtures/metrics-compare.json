@@ -3,7 +3,9 @@
     "Two batches of runs, as GET /api/v1/commit returns them, and the numbers the commit page shows when it compares them.",
     "Shared by the web app's tests (webapp/src/utils/__tests__/compare.test.jsx: the Summary and Metrics diff views)",
     "and the backend's (backend/tests/test_compare.py: GET /api/v1/commit/<sha>/compare, which `qa gate` uses).",
-    "summary: per metric, the Summary's medians over the runs, the change, and the share of runs that meet the target.",
+    "summary: per metric, the runs' average (`value`: what the Summary shows by default) and median, the medians' change (for `qa gate`), and the share of runs that meet the target. `value` is input by input, over the runs that have a number on both sides (`compared`: how many); `median` and `count` are over all the runs, for the reference those on the same inputs. The reference's `pass_rate` is over its runs matched with the new ones, each once (`matched`: how many).",
+    "sweep: 3 runs of an input and 1 of another, against one run of each. The averages count the reference's as often as it's matched; totals count it once",
+    "aggregations: for a metric's definition and values, the number the Summary shows, and how it's computed.",
     "diff: per run, the reference run it is matched with, how they differ, and the Metrics diff's cells.",
     "What the runs exercise: 102 has tuning parameters (data.params) its reference doesn't; 103 has a reference run on two",
     "platforms; 104 failed (its numbers still count, like in the web app); 106 is still running and 107 is a tuning",
@@ -44,48 +46,90 @@
   "expected": {
     "summary": {
       "psnr": {
-        "new": {"median": 30.5, "count": 6, "pass_rate": 0.6666666666666666},
-        "ref": {"median": 29.75, "count": 6, "pass_rate": 0.5},
+        "compared": 5,
+        "new": {"value": 31.0, "median": 31.0, "count": 5, "pass_rate": 0.8},
+        "ref": {"value": 30.8, "median": 30.0, "count": 5, "pass_rate": 0.6, "matched": 5},
+        "delta": 1.0, "delta_relative": 0.03333333333333333
+      },
+      "latency_p99": {
+        "compared": 5,
+        "new": {"value": 11.6, "median": 11.5, "count": 6, "pass_rate": 0.6666666666666666},
+        "ref": {"value": 10.6, "median": 11.0, "count": 4, "pass_rate": 0.8, "matched": 5},
+        "delta": 0.5, "delta_relative": 0.045454545454545456
+      },
+      "runtime": {
+        "compared": 2,
+        "new": {"value": 2.5, "median": 2.0, "count": 3, "pass_rate": null},
+        "ref": {"value": 2.5, "median": 2.5, "count": 3, "pass_rate": null, "matched": 3},
+        "delta": -0.5, "delta_relative": -0.2
+      }
+    },
+    "summary_with_failed": {
+      "psnr": {
+        "compared": 6,
+        "new": {"value": 29.166666666666668, "median": 30.5, "count": 6, "pass_rate": 0.6666666666666666},
+        "ref": {"value": 29.833333333333332, "median": 29.75, "count": 6, "pass_rate": 0.5, "matched": 6},
         "delta": 0.75, "delta_relative": 0.025210084033613446
       },
       "latency_p99": {
-        "new": {"median": 11.5, "count": 6, "pass_rate": 0.6666666666666666},
-        "ref": {"median": 12.0, "count": 5, "pass_rate": 0.6},
+        "compared": 5,
+        "new": {"value": 11.6, "median": 11.5, "count": 6, "pass_rate": 0.6666666666666666},
+        "ref": {"value": 10.6, "median": 12.0, "count": 5, "pass_rate": 0.6666666666666666, "matched": 6},
         "delta": -0.5, "delta_relative": -0.041666666666666664
       },
       "runtime": {
-        "new": {"median": 2.0, "count": 3, "pass_rate": null},
-        "ref": {"median": 2.5, "count": 3, "pass_rate": null},
+        "compared": 2,
+        "new": {"value": 2.5, "median": 2.0, "count": 3, "pass_rate": null},
+        "ref": {"value": 2.5, "median": 2.5, "count": 3, "pass_rate": null, "matched": 3},
         "delta": -0.5, "delta_relative": -0.2
       }
     },
     "diff": {
       "101": {"reference_id": 201, "reference_mismatch": null, "metrics": {
-        "psnr": {"delta": 1.0, "delta_relative": 0.033333322222225924},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.11111098765445816},
-        "runtime": {"delta": -0.5, "delta_relative": -0.19999920000319998}
+        "psnr": {"delta": 1.0, "delta_relative": 0.03333333333333333},
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.1111111111111111},
+        "runtime": {"delta": -0.5, "delta_relative": -0.2}
       }},
       "102": {"reference_id": 202, "reference_mismatch": {"test_input_path": null, "configurations": null, "platform": null, "extra_parameters": {}}, "metrics": {
-        "psnr": {"delta": -0.5, "delta_relative": -0.016949146796899392},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.08333326388894677},
-        "runtime": {"delta": 0.5, "delta_relative": 0.19999920000319998}
+        "psnr": {"delta": -0.5, "delta_relative": -0.01694915254237288},
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.08333333333333333},
+        "runtime": {"delta": 0.5, "delta_relative": 0.2}
       }},
       "103": {"reference_id": 204, "reference_mismatch": null, "metrics": {
         "psnr": {"delta": 0.0, "delta_relative": 0.0},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.0999999000001}
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.1}
       }},
       "104": {"reference_id": 205, "reference_mismatch": null, "metrics": {
-        "psnr": {"delta": -5.0, "delta_relative": -0.199999920000032}
+        "psnr": {"delta": -5.0, "delta_relative": -0.2}
       }},
       "105": {"reference_id": 203, "reference_mismatch": null, "metrics": {
-        "psnr": {"delta": -0.5, "delta_relative": -0.015384610650889028},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.0714285204081997}
+        "psnr": {"delta": -0.5, "delta_relative": -0.015384615384615385},
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.07142857142857142}
       }},
       "108": {"reference_id": 209, "reference_mismatch": {"test_input_path": "photos/renamed-scene.jpg", "configurations": null, "platform": null, "extra_parameters": null}, "metrics": {
-        "psnr": {"delta": 1.0, "delta_relative": 0.03448274673008733},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.12499984375019532}
+        "psnr": {"delta": 1.0, "delta_relative": 0.034482758620689655},
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.125}
       }},
       "109": {"reference_id": null, "reference_mismatch": null, "metrics": {}}
+    },
+    "aggregations": [
+      {"aggregation": null, "new": [1, 2, 9], "ref": [4, 4, 4], "used": "average", "new_value": 4, "ref_value": 4},
+      {"aggregation": null, "new": [1, 0, 0, 0], "ref": [1, 0, 1, 0], "used": "average", "new_value": 0.25, "ref_value": 0.5},
+      {"aggregation": null, "new": [1, 0, 0, 0], "ref": [2, 0, 2, 0], "used": "average", "new_value": 0.25, "ref_value": 1},
+      {"aggregation": "median", "new": [1, 0, 0, 0], "ref": [1, 1, 0, 1], "used": "median", "new_value": 0, "ref_value": 1},
+      {"aggregation": "average", "new": [1, 2, 9], "ref": [], "used": "average", "new_value": 4, "ref_value": null},
+      {"aggregation": "sum", "new": [1, 2, 9], "ref": [4, 4], "used": "sum", "new_value": 12, "ref_value": 8},
+      {"aggregation": "geomean", "new": [1, 10, 100], "ref": [2, 20, 200], "used": "geomean", "new_value": 10, "ref_value": 20},
+      {"aggregation": "geomean", "new": [1, 0, 4], "ref": [1, 1, 4], "used": "geomean", "new_value": null, "ref_value": 1.5874010519681994},
+      {"aggregation": "mode", "new": [1, 3], "ref": [4, 6], "used": "average", "new_value": 2, "ref_value": 5}
+    ],
+    "sweep": {
+      "inputs_new": ["easy", "easy", "easy", "hard", "alone"], "new": [40, 40, 40, 20, 90],
+      "inputs_ref": ["easy", "hard"], "ref": [40, 20],
+      "values": {
+        "average": {"new": 35, "ref": 35}, "median": {"new": 40, "ref": 40},
+        "geomean": {"new": 33.63585661014858, "ref": 33.63585661014858}, "sum": {"new": 230, "ref": 60}
+      }
     }
   }
 }

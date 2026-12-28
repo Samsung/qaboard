@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import List
 
 from ..database import db_session
-from sqlalchemy import or_
+from sqlalchemy import and_, not_, or_
 
 from ..models import Project, CiCommit
+from ..git_refs import on_branch, seen_on
 from ..reference_branch import reference_branch_of
 from . import params as p
 
@@ -127,7 +128,7 @@ class Protection:
     else:
       # without git: the latest commit we know on the reference branch
       latest = (db_session.query(CiCommit.hexsha)
-                .filter(CiCommit.project_id == project.id, CiCommit.branch.in_([self.reference, f'origin/{self.reference}']))
+                .filter(CiCommit.project_id == project.id, on_branch(db_session, self.reference, project.id))
                 .order_by(CiCommit.authored_datetime.desc().nullslast()).first())
       if latest:
         self.commits.add(latest[0])
@@ -138,7 +139,9 @@ class Protection:
     Commits whose branch we don't know are not on them (`branch NOT IN (...)` alone would leave them out).
     """
     refs = self.protected_refs
-    return or_(CiCommit.branch.is_(None), CiCommit.branch.notin_([*refs, *[f'origin/{r}' for r in refs]]))
+    outside = or_(CiCommit.branch.is_(None), CiCommit.branch.notin_([*refs, *[f'origin/{r}' for r in refs]]))
+    # nor were seen on them, or on a tag it protects, besides the branch we show
+    return and_(outside, not_(seen_on(db_session, refs, [self.project_id])))
 
   def protects(self, hexsha: str, label: str) -> bool:
     """Whether a batch is protected"""

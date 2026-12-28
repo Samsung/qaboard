@@ -22,7 +22,7 @@ performance, test suites and LLM agents: anything whose quality you measure.
 
 <p align="center">
   <a href="https://samsung.github.io/qaboard">
-    <img src="https://samsung.github.io/qaboard/media/shots/landing/hero/299f07eaa9f0e47b.webp" width="820"
+    <img src="https://samsung.github.io/qaboard/media/shots/landing/hero/ed57d39dfbc199c0.webp" width="820"
       alt="The Metrics diff of a new denoiser, PSNR up and edge overshoot up, above its image and the reference's with their difference between them.">
   </a>
 </p>
@@ -49,10 +49,9 @@ Start with a server on your computer. Add your project next, then your team.
 to start a server, and give it the [integration skill](skills/qaboard-integration) to add your project: see
 [Coding agents](https://samsung.github.io/qaboard/docs/agents).
 
-What it needs: Docker or Kubernetes for the server. Runs save their files in a folder the server reads: a local
-folder on one computer, a shared one (NFS, SMB...) for a team. Where it isn't mounted, like on CI runners hosted by
-GitHub, runs send their files to the server over HTTP instead
-([experimental](https://samsung.github.io/qaboard/docs/storage/uploads)).
+What it needs: Docker or Kubernetes for the server, and a disk for the results. Runs send it their files over HTTP
+([experimental](https://samsung.github.io/qaboard/docs/storage/uploads)), from any machine that reaches it. For big
+outputs, they can also save them in a folder shared with the server (NFS, SMB...), with no copy.
 
 ## What you get
 - **Compare every commit with a reference:** the reference branch, a release or a milestone, metric by metric, with
@@ -60,7 +59,8 @@ GitHub, runs send their files to the server over HTTP instead
 - **Look at the outputs themselves:** images down to the pixel with synced zoom and diffs, videos, point clouds and
   trajectories, plots, flame graphs, test reports, logs.
 - **Performance, from the files you have:** flame graph diffs from what profilers write, and benchmark results from
-  pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH and `go test`, each against the reference's.
+  pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, BenchmarkDotNet, Catch2, `go test`, and the load tests
+  k6, vegeta and Locust, each against the reference's.
 - **Find the commit that changed it:** History follows a metric across commits, input by input.
 - **Tune from the browser:** parameter sweeps and automated tuning (`qa optimize`, with Optuna).
 - **People and agents together:** coding agents read the same results as people (`qaboard.runs(url)`, `qa runs`, the

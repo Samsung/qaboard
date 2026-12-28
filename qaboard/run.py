@@ -9,6 +9,7 @@ import click
 
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
+from .payloads import sent_input_metadata
 from .utils import merge, input_metadata
 
 def _win_normalize(p: Path) -> Path:
@@ -241,11 +242,7 @@ class RunContext:
         #        It's an easy fix on SIRC's side, then we remove this special case.
         #        Nothing else in qaboard depends on it. Note that `qa batch` still calls metadata() for those inputs when filtering.
         if "/tv/" not in str(input_path):
-            metadata = input_metadata(run_context, config)
-            for k in list(metadata.keys()):
-                if k.startswith('_') or k == "input_path" or k == "rel_input_path":
-                    del metadata[k]
-            run_context.input_metadata = metadata
+            run_context.input_metadata = sent_input_metadata(input_metadata(run_context, config))
 
         # for backward compatibility we need obj to behave nicely as the run_context...
         # it's also what we send to the API for now...

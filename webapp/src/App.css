@@ -21,11 +21,24 @@
   /* errors in text, e.g. a setting's invalid value */
   --qa-text-danger: #ac2f33;
   /* warnings in text, like Blueprint's warning callouts, e.g. a parameter only some tests have */
+  /* runs that miss their targets, in text: not failures (src/missed.js) */
   --qa-text-warning: #935610;
   /* better results in text, e.g. how many runs improved (components/metricsTable/) */
   --qa-text-success: #1c6e42;
   /* a row just linked to, e.g. /admin/settings?setting=key */
   --qa-highlight: rgba(251, 179, 96, 0.22);
+  /* What changed in a run vs its reference run (src/selectors/attention.js): dots, edges and marks, never text.
+     Red is worse and green better, as in the Metrics diff; the quieter, the less there is to see */
+  --qa-kind-failed: #8e292c;
+  --qa-kind-missed: #d9822b;
+  --qa-kind-regressed: #e0474b;
+  --qa-kind-changed: #4c8fc7;
+  --qa-kind-improved: #29a368;
+  --qa-kind-unmatched: #738091;
+  --qa-kind-uncompared: #abb3bf;
+  --qa-kind-pending: #abb3bf;
+  --qa-kind-small: #98a3b1;
+  --qa-kind-same: #c2c9d2;
   /* What we compare (src/sideColors.js): the new results, then each reference. No red, green or orange: they say
      better, worse or warnings. Checked for color blindness: each reference against new, and against each other. */
   --qa-side-0: #2d72d2;
@@ -43,7 +56,7 @@
   /* syntax highlighting of code snippets (components/CodeBlock.jsx) */
   --qa-code-keyword: #8250df;
   --qa-code-string: #0a7d3c;
-  --qa-code-comment: #6e7781;
+  --qa-code-comment: #69717a;
   --qa-code-number: #a04b00;
   --qa-code-function: #0550ae;
   --qa-code-key: #0550ae;
@@ -69,6 +82,16 @@
   --qa-text-warning: #fbb360;
   --qa-text-success: #72ca9b;
   --qa-highlight: rgba(251, 179, 96, 0.16);
+  --qa-kind-failed: #ff6b6f;
+  --qa-kind-missed: #ec9a3c;
+  --qa-kind-regressed: #cd4246;
+  --qa-kind-changed: #4c90c0;
+  --qa-kind-improved: #238551;
+  --qa-kind-unmatched: #8f99a8;
+  --qa-kind-uncompared: #5f6b7c;
+  --qa-kind-pending: #5f6b7c;
+  --qa-kind-small: #6b7686;
+  --qa-kind-same: #4b5563;
   --qa-side-0: #4c90f0;
   --qa-side-1: #9c4bf5;
   --qa-side-2: #f438a6;
@@ -100,6 +123,9 @@
 }
 .qa-content-area {
   padding-right: var(--qa-side-panel-space, 0px);
+  /* the run pane's (components/runPane/), on the left of the side panel. A margin: it isn't animated, tables would lay
+     out at each frame */
+  margin-right: var(--qa-run-pane-space, 0px);
   /* phones: the room of the panel's floating button, at the bottom */
   padding-bottom: var(--qa-side-panel-bottom-space, 0px);
   /* when the sidebar collapses or expands */
@@ -239,7 +265,7 @@ span.bp6-popover-target {
 
 /* Links in a sentence are underlined: their color alone doesn't tell them from the text around (WCAG 1.4.1).
    Not buttons, menu items, tags...: Blueprint gives those a class */
-p a:not([class]) {
+p a:not([class]), .bp6-callout li a:not([class]) {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -257,6 +283,14 @@ html:not(.bp6-dark) .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compoun
 .bp6-dark .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compound-tag-left {
   color: var(--bp-palette-red-5);
 }
+/* and muted text on callouts' tints (4.36:1 on a warning's, e.g. "How servers run batches") */
+html:not(.bp6-dark) .bp6-callout .bp6-text-muted {
+  color: #55606f;
+}
+
+/* A batch's metric that misses its target, where it's text and not a tag (DefaultMetric in BatchList.jsx) */
+.qa-misses-target { color: var(--bp-palette-red-2); }
+.bp6-dark .qa-misses-target { color: var(--bp-palette-red-5); }
 
 /* Highlighted code (components/CodeBlock.jsx) */
 .qa-code-keyword { color: var(--qa-code-keyword); }
@@ -333,4 +367,20 @@ html:not(.bp6-dark) .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compoun
 }
 .qa-nav-inline > .qa-nav-list {
   padding-left: 16px;
+}
+
+/* items of menus for what phones don't have room to show elsewhere, e.g. the commit page's picker */
+@media (min-width: 761px) {
+  .bp6-menu-item.qa-phones-only {
+    display: none;
+  }
+}
+
+/* a branch's name at the end of a menu's item: long ones are cut */
+.qa-menu-branch {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

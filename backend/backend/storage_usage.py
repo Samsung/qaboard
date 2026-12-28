@@ -17,7 +17,7 @@ import os
 import re
 import datetime
 from backend import clock
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Sequence
 
 from sqlalchemy import text
 
@@ -42,7 +42,7 @@ def common_folder(batch_dir: Optional[str], has_default_dirs: bool, min_override
   paths = []
   if has_default_dirs and batch_dir:
     paths.append(str(batch_dir))
-  if min_override:
+  if min_override and max_override:
     if min_override == max_override:
       paths.append(min_override.rstrip('/') or '/')
     else:
@@ -141,7 +141,7 @@ def _refresh(where: str, params: dict, delete_where: str):
   return len(values)
 
 
-def refresh_batches(batch_ids: Iterable[int]) -> int:
+def refresh_batches(batch_ids: Iterable[Optional[int]]) -> int:
   """Recomputes the usage of these batches, e.g. after deleting runs. Commits."""
   ids = sorted({int(i) for i in batch_ids if i is not None})
   count = 0
@@ -151,7 +151,7 @@ def refresh_batches(batch_ids: Iterable[int]) -> int:
   return count
 
 
-def refresh_soon(batch_ids: Iterable[int] = (), commit_ids: Iterable[int] = ()):
+def refresh_soon(batch_ids: Iterable[Optional[int]] = (), commit_ids: Iterable[int] = ()):
   """After changes in the web app (deletions, moves...): users see them right away. It never fails the change itself."""
   try:
     refresh_batches(batch_ids)
@@ -185,7 +185,7 @@ def refresh_recent(since: datetime.datetime) -> int:
 
 
 def max_batch_id() -> int:
-  return db_session.execute(text("SELECT coalesce(max(id), 0) FROM batches")).scalar()
+  return db_session.execute(text("SELECT coalesce(max(id), 0) FROM batches")).scalar_one()
 
 
 def updated_at() -> Optional[datetime.datetime]:
@@ -334,7 +334,7 @@ def by_user(filters: Filters, limit=20) -> list:
 
 def nb_users(filters: Filters) -> int:
   where, params = filters.where()
-  return db_session.execute(text(f"SELECT count(DISTINCT user_name) FROM storage_usage u WHERE {where} AND u.nb_runs > 0"), params).scalar()
+  return db_session.execute(text(f"SELECT count(DISTINCT user_name) FROM storage_usage u WHERE {where} AND u.nb_runs > 0"), params).scalar_one()
 
 
 GROUPS = ('batch', 'commit', 'branch')
@@ -483,7 +483,7 @@ def top_folders(filters: Filters, depth=4, limit=8) -> list:
   return [{"path": f, "bytes": int(b), "runs": int(r)} for f, b, r in rows if f]
 
 
-def selected_rows(filters: Filters, group: str, keys: Optional[list] = None, max_rows=100_000) -> list:
+def selected_rows(filters: Filters, group: str, keys: Optional[list] = None, max_rows=100_000) -> Sequence:
   """The rows (batch, user) of a selection: some batches, commits or branches, or all that match the filters"""
   where, params = filters.where()
   if keys is not None:

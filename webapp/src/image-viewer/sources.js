@@ -5,6 +5,9 @@
 //     for large images (https://iiif.io/api/image/)
 //   - { iiif, url }: the IIIF service, else the image at `url` when the service can't serve it (no image server, a
 //     server that doesn't know the file...)
+//   - { key, tiles: { width, height, load } }: an image the app draws tile by tile, e.g. numbers through a colormap.
+//     load({ scale, x, y }, { signal }) resolves to a canvas of (at most) 256 x 256 cells, each of scale x scale pixels
+//     (scale: a power of 2), like the tiles of serverTiles.js. key: what identifies what they show.
 // with optional fields:
 //   - headers: for { iiif } services that need them, e.g. { Authorization: 'Bearer …' } where cookies don't go (a
 //     sandboxed frame, another site): sent with info.json and every tile. Or a function that returns them, called
@@ -32,6 +35,7 @@ export const normalizeImage = image => {
 export const imageKey = image => {
   const normalized = normalizeImage(image);
   if (!normalized) return null;
+  if (normalized.tiles) return `tiles:${normalized.key}`;
   return normalized.iiif ? `iiif:${normalized.iiif}` : `url:${normalized.url}`;
 };
 
@@ -85,6 +89,33 @@ export const iiifTileSource = (info, url, headers) => ({
   ...(headers ? tilesWithHeaders(headers) : {}),
 });
 
+// The OpenSeadragon tile source of an image the app draws
+const APP_TILE = 256;
+export const appTileSource = (key, { width, height, load }) => {
+  const maxLevel = Math.max(0, Math.ceil(Math.log2(Math.max(width, height) / APP_TILE)));
+  return {
+    width,
+    height,
+    tileSize: APP_TILE,
+    tileOverlap: 0,
+    minLevel: 0,
+    maxLevel,
+    // not a URL: OpenSeadragon only names the tile with it
+    getTileUrl: (level, x, y) => `${key}|${level}|${x}|${y}`,
+    downloadTileStart(context) {
+      const abort = new AbortController();
+      context.userData.abort = abort;
+      const { level, x, y } = context.tile;
+      load({ scale: 2 ** (maxLevel - level), x, y }, { signal: abort.signal })
+        .then(canvas => context.finish(canvas.getContext('2d'), null, 'context2d'))
+        .catch(error => context.fail(error.message, null));
+    },
+    downloadTileAbort(context) {
+      context.userData.abort?.abort();
+    },
+  };
+};
+
 const loadIiifInfo = async (url, signal, headers) => {
   const info_url = `${url}/info.json`;
   let response;
@@ -123,6 +154,10 @@ const loadImageSize = (url, signal) => new Promise((resolve, reject) => {
 // Resolves to { width, height, tileSource } for OpenSeadragon. Errors have a `url` to help users debug.
 export const openImage = async (image, { signal } = {}) => {
   const normalized = normalizeImage(image);
+  if (normalized?.tiles) {
+    const { width, height } = normalized.tiles;
+    return { width, height, tileSource: appTileSource(imageKey(normalized), normalized.tiles) };
+  }
   if (normalized?.iiif) {
     let info;
     try {
@@ -144,7 +179,7 @@ export const openImage = async (image, { signal } = {}) => {
       tileSource: { type: 'image', url: normalized.url, buildPyramid: true, crossOriginPolicy: 'Anonymous' },
     };
   }
-  throw new Error('No image: give a URL, { url } or { iiif }');
+  throw new Error('No image: give a URL, { url }, { iiif } or { tiles }');
 };
 
 // A small version of the image, or of a region of it, e.g. for the thumbnails of the regions of interest.

@@ -215,7 +215,17 @@
   font-family: var(--bp6-font-family-monospace, monospace);
   font-size: 12px;
 }
+/* the folders give their room first, and lose their start ("rtl" puts the ellipsis there): the names stay */
+.qa-trends-name { display: flex; }
+.qa-trends-name-folders, .qa-trends-name-last { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.qa-trends-name-folders { flex: 0 1 auto; direction: rtl; }
+/* whole as long as it fits alone: shrinking by a fraction of a pixel would already cut its last characters */
+.qa-trends-name-last { flex: 0 0 auto; max-width: 100%; }
 .qa-trends-fact { white-space: nowrap; }
+/* the list of tests fits its card: names take what the other columns leave, and these wrap */
+.qa-trends-tests .qa-trends-test-name { width: 38%; min-width: 180px; max-width: 0; }
+.qa-trends-tests .qa-trends-table th, .qa-trends-tests .qa-trends-fact { white-space: normal; }
+.qa-trends-tests .qa-trends-strip-legend { flex-wrap: wrap; gap: 0 10px; margin-left: 0; }
 .qa-trends-step { margin-left: 6px; }
 .qa-trends-empty { padding: 12px 0; margin: 0; }
 .qa-trends-note { margin: 8px 0 0; font-size: 12px; }

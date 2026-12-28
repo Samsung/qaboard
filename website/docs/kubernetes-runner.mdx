@@ -15,8 +15,8 @@ runs, or when getting a GPU node is the slow part, each pod can do several runs.
   or from the image, if your CI builds [an image per commit](#image-per-commit). With a per-run `timeout`, the image
   also needs the `timeout` command of GNU coreutils (not BusyBox's).
 - **Your shared storage in the pods, at the same paths** as on the machine where you run `qa batch`: the folder where
-  you start it, your inputs, and the results storage. Without one, the image has the code, and the runs
-  [send their files to the server](/docs/upload-results).
+  you start it, your inputs, and the folder set as `storage` in *qaboard.yaml*, if any. Without a shared storage, the
+  image has the code, and the runs [send their files to the server](/docs/storage/uploads).
 - On the machine where you run `qa batch`: `pip install "qaboard[kubernetes]"`.
 :::
 
@@ -84,9 +84,8 @@ runners:
   `ImagePullBackOff`. It reads the registry's credentials from `image_pull_secrets` (if you may read Secrets in the
   namespace) and from `docker login`. When the registry doesn't tell, `qa batch` warns and starts the pods anyway.
 - With `workdir`, the pods `cd` to the same folder of the repository in the image as where you started `qa batch`,
-  and write their logs there. Without a shared storage, the runs send their results and files to the server
-  ([sending results without a shared storage](/docs/upload-results)): leave `storage` out of *qaboard.yaml*. They
-  need a [QA-Board token](#token).
+  and write their logs there. The runs [send their results and files to the server](/docs/storage/uploads), unless
+  *qaboard.yaml* sets a shared `storage`. They need a [QA-Board token](#token).
 - `qa doctor --runner kubernetes` checks that this commit's image is in its registry.
 - Batches [started from the web app](#namespace-trust) use the commit's image too, and run from the commit's
   artifacts. Without a shared storage, the pods download the ones your CI sent with `qa save-artifacts`: then the
@@ -118,7 +117,7 @@ runners:
 ```
 
 Prefer claims: your admins create a PersistentVolume for the share once, and every namespace's pods mount it without
-extra privileges. Clusters without a shared storage can't run batches yet: see [what needs a shared storage](/docs/storage/uploads#limits).
+extra privileges. For clusters without a shared storage, build [an image per commit](#image-per-commit).
 
 The pods are ready for the `restricted` level otherwise: QA-Board sets the `RuntimeDefault` seccomp profile, drops
 all capabilities, forbids privilege escalation, and with `run_as: user` or a UID, sets `runAsNonRoot`. With

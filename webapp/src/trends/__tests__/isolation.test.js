@@ -1,7 +1,7 @@
 /**
  * The trends are standalone, like the viewers (src/viewers/__tests__/isolation.test.js): they import only React,
  * Blueprint and their own files, and style only their own elements. The app draws them through src/CommitsTrends.jsx,
- * which loads the components on demand; the small model (model.js) can be imported anywhere.
+ * which loads the components on demand; the small model (model.js) and the days' labels (dates.js) can be imported anywhere.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -29,7 +29,7 @@ describe('the trends', () => {
     const adapter = '../../CommitsTrends.jsx';
     for (const [file, source] of Object.entries(app)) {
       if (file === adapter) continue;
-      expect([file, imports(source).filter(s => s.includes('trends/'))]).toEqual([file, []]);
+      expect([file, imports(source).filter(s => s.includes('trends/') && !s.endsWith('trends/dates'))]).toEqual([file, []]);
     }
     // the adapter imports the model (small), and the components only with import()
     const source = app[adapter];

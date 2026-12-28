@@ -24,4 +24,11 @@ describe('reference tags', () => {
     expect(describe_match(output, { by: 'id', others: 1, tied: 1 }, run(2, 'imx586/a.png'), lookup([]), rules)).toMatchObject({ text: '1 of 2', quiet: true });
     expect(describe_match(output, { by: 'pin' }, run(2, 'imx586/a.png'), lookup([]), rules).text).toBe('picked by you');
   });
+
+  it('for runs started from code, only says what people chose', () => {
+    const output = { ...run(1, 'train/coco'), data: { sdk: {} } };
+    expect(describe_match(output, null, undefined, lookup([run(2, 'a.png')]), rules)).toBeNull();
+    expect(describe_match(output, { by: 'input', others: 2, tied: 2 }, run(2, 'train/coco'), lookup([]), rules)).toBeNull();
+    expect(describe_match(output, { by: 'pin' }, run(2, 'train/coco'), lookup([]), rules).text).toBe('picked by you');
+  });
 });

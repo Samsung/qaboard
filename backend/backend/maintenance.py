@@ -142,7 +142,7 @@ def banner(now: Optional[datetime.datetime] = None) -> Optional[dict]:
 
 
 # The banner, for the header of every answer of the API: read at most every few seconds per process
-_header = {"value": None, "read_at": 0.0}
+_header: dict = {"value": None, "read_at": 0.0}
 HEADER_CACHE_SECONDS = 5
 
 

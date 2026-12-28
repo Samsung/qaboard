@@ -116,18 +116,22 @@ def admin_create_job():
 @app.route('/api/v1/admin/jobs/estimate/', methods=['POST'])
 @admin_required
 def admin_estimate_job():
-  """How many runs a hard delete would look at. On big databases counting can be too slow: we say so."""
+  """
+  How many runs a hard delete would look at, or the scans and jobs a clean_history would delete. On big databases
+  counting can be too slow: we say so.
+  """
   data = body()
-  if data.get('kind') != 'hard_delete':
-    return jsonify({"error": "Only hard deletes can be estimated: start a dry run instead."}), 400
-  from ..jobs import hard_delete
-  params = hard_delete.validate(data.get('params') or {})
+  from ..jobs import hard_delete, clean_history
+  estimated = {'hard_delete': hard_delete, 'clean_history': clean_history}.get(data.get('kind'))
+  if estimated is None:
+    return jsonify({"error": "Only hard deletes and cleanups of old scans and jobs can be estimated: start a dry run instead."}), 400
+  params = estimated.validate(data.get('params') or {})
   try:
-    return jsonify({**hard_delete.estimate(params), "timeout": False})
+    return jsonify({**estimated.estimate(params), "timeout": False})
   except OperationalError as e:
     if 'statement timeout' not in str(e) and 'canceling statement' not in str(e):
       raise
-    return jsonify({"total": None, "projects": {}, "timeout": True})
+    return jsonify({**({"total": None, "projects": {}} if estimated is hard_delete else {}), "timeout": True})
 
 
 @app.route('/api/v1/admin/jobs/projects', methods=['GET'])
@@ -189,6 +193,26 @@ def admin_retry_job(job_id):
   audit('job.create', 'job', new_job.id, kinds.LABELS.get(new_job.kind, new_job.kind), meta={"kind": new_job.kind, "params": new_job.params, "retry_of": job.id})
   db_session.commit()
   return jsonify(queue.serialize_job(new_job, with_log=True)), 201
+
+
+@app.route('/api/v1/admin/jobs/<ref:job_id>', methods=['DELETE'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/', methods=['DELETE'])
+@admin_required
+@resolves(Job, 'job_id')
+def admin_delete_job(job_id):
+  """A finished job, with its log and errors. What it did isn't undone. Old ones at once: the clean_history job."""
+  job, error = get_job_or_404(job_id)
+  if error:
+    return error
+  if job.status in queue.ACTIVE:
+    return jsonify({"error": f"This job is {job.status}: cancel it first."}), 400
+  from ..jobs.clean_history import delete_jobs
+  label = kinds.LABELS.get(job.kind, job.kind)
+  meta = {"kind": job.kind, "status": job.status, "params": job.params, "finished_at": queue.iso(job.finished_at)}
+  errors = delete_jobs([job.id])
+  audit('job.delete', 'job', job_id, label, meta={**meta, "errors": errors})
+  db_session.commit()
+  return jsonify({"deleted": job_id})
 
 
 def errors_query(job_id):

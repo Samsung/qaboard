@@ -17,8 +17,8 @@ next `sync()` sends what is missing, and the last one sends everything.
 
 While the run goes on, only what people look at then is sent: the files that grow (log.txt, series.jsonl,
 media.jsonl) by what was added, the small files the run rewrites (series.json, system.series.json, run.json), the
-media it logged (media/, qaboard/media.py: before the lines of media.jsonl that list them), and the files matching the project's
-`outputs.live` patterns. The rest goes at the end.
+media it logged (those that the new lines of media.jsonl list, before these lines: qaboard/media.py), and the files
+matching the project's `outputs.live` patterns. The rest goes at the end, when we list the whole folder.
 
 When the project connected a bucket (its Admin → Storage page, backend/buckets.py), the server keeps the run's log,
 metrics, manifest and small files, and the others go straight from here to the bucket: before sending whole files we
@@ -30,21 +30,22 @@ signs as we go; then the server completes the file with the parts' ETags. Their 
 plan (one more read of the file), but the storage doesn't check it: S3 has no SHA-256 of whole files sent in parts.
 """
 import hashlib
+import json
 import logging
 import os
 import stat as stat_module
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from fnmatch import fnmatchcase
 from pathlib import Path
 from threading import Event, Lock, Thread, current_thread
 from typing import TypeVar
-from collections.abc import Callable, Iterator, Sequence
-from urllib.parse import quote
+from collections.abc import Callable, Iterable, Iterator, Sequence
 
 from .conventions import Reason, RUN_FILES_REFUSALS
-from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, put_to_storage, request, request_json
+from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, file_body, put_file, put_to_storage, request, request_json
 from .unsent import FILE as UNSENT_FILE
+from . import left_out
 
 # Files runs add to, at the root of their folder: we send what was added
 APPENDED_FILES = ('log.txt', 'series.jsonl', 'media.jsonl')
@@ -52,6 +53,8 @@ APPENDED_FILES = ('log.txt', 'series.jsonl', 'media.jsonl')
 # that `qa` doesn't load it). Sent as they come: people look at them while the run goes on
 MEDIA_FOLDER = 'media'
 MEDIA_INDEX = 'media.jsonl'
+# A table is <step>_<index>.table.json, the media in its cells are in <step>_<index>.cells/: the index lists only the table
+TABLE_SUFFIX, CELLS_SUFFIX = '.table.json', '.cells'
 # Small files runs rewrite as they go, at the root of their folder
 LIVE_FILES = ('series.json', 'run.json')
 # What the run uses of its machine (qaboard/system_metrics.py), rewritten every 30 seconds: sent as it goes too. The
@@ -93,7 +96,16 @@ def is_outside_link(file: Path, folder: Path) -> bool:
 def warn_outside_links(links: Sequence[str], limit: int = 5) -> None:
   shown = ', '.join(links[:limit]) + (f" and {len(links) - limit} more" if len(links) > limit else '')
   from .ui import warning
-  warning(f"Not sending links to files outside the run's folder: {shown}")
+  warning(f"Not sending links to folders, or to files outside the run's folder: {shown}", hint="Copy them in the run's folder to see them in QA-Board.")
+
+
+def refused_by_a_proxy(path: str, size: int, artifact: bool = False) -> str:
+  """What to do about a 413 that isn't QA-Board's: nginx, an ingress or a CDN has its own limit. `artifact`: of a commit"""
+  from .conventions import PROXY_LIMIT_DOCS
+  from .doctor import human_size
+  by_mistake = "leave it out of `artifacts` in qaboard.yaml" if artifact else "remove it or write it outside the run's folder"
+  return (f"{path} is {human_size(size)}: something in front of QA-Board, a proxy or a CDN, refused it for its size (HTTP 413). "
+          f"If it's there by mistake, {by_mistake}. Else ask QA-Board's administrators to raise the limit there: {PROXY_LIMIT_DOCS}")
 
 
 def is_temporary(name: str) -> bool:
@@ -107,12 +119,17 @@ def _in_parallel(function: Callable[[T], bool], items: Sequence[T]) -> list[bool
   ends in an atexit hook (qaboard/active_run.py): executors take no new work by then.
   """
   futures: list[Future] = []
-  with ThreadPoolExecutor(max_workers=min(WORKERS, len(items)), thread_name_prefix='qaboard-upload') as pool:
+  pool = ThreadPoolExecutor(max_workers=min(WORKERS, len(items)), thread_name_prefix='qaboard-upload')
+  try:
     for item in items:
       try:
         futures.append(pool.submit(function, item))
       except RuntimeError:  # "cannot schedule new futures after interpreter shutdown"
         break
+    wait(futures)
+  finally:
+    # interrupted (Ctrl+C), it doesn't wait: what wasn't started isn't sent
+    pool.shutdown(wait=False, cancel_futures=True)
   return [future.result() for future in futures] + [function(item) for item in items[len(futures):]]
 
 
@@ -196,6 +213,8 @@ class Uploader:
     # Growing files: how much we sent, and the end of it
     self._offsets: dict[str, int] = {}
     self._tails: dict[str, bytes] = {}
+    # Media that the lines we sent of media.jsonl list, but that couldn't be sent: tried again by the next sync
+    self._unsent_media: set[str] = set()
     # Files the server won't take as they are, e.g. too large: not sent again until they change
     self._rejected: dict[str, tuple[Stat, str]] = {}
     self._sync_lock = Lock()   # one sync() at a time: the thread's, or the last one
@@ -211,6 +230,8 @@ class Uploader:
     self._direct: bool | None = None
     self._direct_min = 0
     self.sent_to_bucket = 0
+    # The largest file the server takes, for projects without a bucket. None: older servers don't say it with the plan
+    self._max_file_size: int | None = None
     # links to files outside the folder, not sent (warned once each)
     self.outside_links: set[str] = set()
     self._new_links: list[str] = []
@@ -228,7 +249,11 @@ class Uploader:
   def finish(self) -> bool:
     """Sends everything that the server doesn't have yet, when the run ends. Returns whether it has it all."""
     self.stop()
-    done = self.sync(final=True)
+    try:
+      done = self.sync(final=True)
+    except BaseException:  # Ctrl+C: the threads that still send files stop
+      self._unreachable = True
+      raise
     logger.info("run %s: sent %d files (%d bytes) from %s%s", self.run_id, self.sent_files, self.sent_bytes, self.directory,
                 '' if done else f", {len(self.failed)} not sent{f': {self.refused}' if self.refused else ''}")
     return done
@@ -277,12 +302,22 @@ class Uploader:
       except Exception as e:
         return self._fail('log.txt', repr(e))
 
+  def missing(self) -> int:
+    """After a final `sync()` that returned False: how many files the server doesn't have, or not whole"""
+    if not self.refused:
+      return len(self.failed)
+    # it takes none of them (e.g. a quota is full): those we didn't try are missing too
+    growing = [(path, self._stat(self.directory / path)) for path in APPENDED_FILES]
+    return sum(self._sent.get(path) != stat for path, stat in self._files(final=True)) \
+         + sum(stat is not None and self._offsets.get(path, 0) < stat[0] for path, stat in growing)
+
   def problems(self, limit: int = 5) -> list[str]:
     """What to tell the user after a `sync()` that returned False: one line per problem"""
     if self.refused:
       return [f"the server doesn't take the run's files: {self.refused}"]
     failed = list(self.failed.items())
-    lines = [f"{path}: {message}" if path else message for path, message in failed[:limit]]
+    # (the server's own words often start with the file)
+    lines = [f"{path}: {message}" if path and not message.startswith(f"{path} ") else message for path, message in failed[:limit]]
     if len(failed) > limit:
       lines.append(f"... and {len(failed) - limit} more files")
     return lines
@@ -293,10 +328,10 @@ class Uploader:
       self.failed = {}
     # what people follow first: the log and the series
     ok = all([self._append(path) for path in APPENDED_FILES if path != MEDIA_INDEX])
-    # media.jsonl last, up to its size before the files were listed: its lines sent list media the server has (they
-    # are written before their line)
-    index = self._stat(self.directory / MEDIA_INDEX)
-    files = [(path, stat) for path, stat in self._files(final) if self._sent.get(path) != stat]
+    # media.jsonl last, up to the lines read here: its lines sent list media the server has (they are written before
+    # their line)
+    index_end, media = (None, {}) if final else self._new_media()
+    files = [(path, stat) for path, stat in {**dict(self._files(final)), **media}.items() if self._sent.get(path) != stat]
     if files and not self.refused:
       plans, held = self._plan(files)
       # their plan failed for a moment: not to the server instead (it would refuse them for good), the next sync asks again
@@ -309,28 +344,35 @@ class Uploader:
         ok = all(_in_parallel(lambda file: self._put(*file, plan=plans.get(file[0])), whole)) and ok
       for path, stat in in_parts:
         ok = self._put_parts(path, stat, plans[path]) and ok
-    ok = self._append(MEDIA_INDEX, up_to=None if final else (index[0] if index else 0)) and ok
+    self._unsent_media = {path for path, stat in media.items() if self._sent.get(path) != stat}
+    ok = self._append(MEDIA_INDEX, up_to=index_end) and ok
     return ok and not self.refused
 
   def _files(self, final: bool) -> Iterator[tuple[str, Stat]]:
-    """The whole files to send now, with their size and date: (path in the folder, with "/", stat)"""
+    """
+    The whole files to send now, with their size and date: (path in the folder, with "/", stat). While the run goes
+    on, without the media it logged: `_new_media`
+    """
     if not final and not self.live:
       # the usual case, every few seconds: no need to list a folder that may have thousands of files
       for name in (*LIVE_FILES, SYSTEM_SERIES):
         stat = self._stat(self.directory / name)
         if stat is not None:
           yield name, stat
-      yield from self._media_files()
       return
-    media = self._has_media()
+    not_sent = {*APPENDED_FILES, UNSENT_FILE, left_out.FILE, *left_out.paths(self.directory)}
     for root, dirs, names in os.walk(self.directory):
+      for name in dirs:
+        # os.walk doesn't follow them: they may link to a whole dataset, or to a folder they are in
+        if os.path.islink(Path(root) / name):
+          self._skip_link(f"{(Path(root) / name).relative_to(self.directory).as_posix()}/")
       for name in names:
         file = Path(root) / name
         path = file.relative_to(self.directory).as_posix()
-        # what `qa sync` sends later (qaboard/unsent.py): not one of the run's files
-        if path in APPENDED_FILES or path == UNSENT_FILE or is_temporary(name):
+        # what `qa sync` sends later (qaboard/unsent.py) isn't one of the run's files. Those that grow: `_append`
+        if path in not_sent or is_temporary(name):
           continue
-        if not final and path not in (*LIVE_FILES, SYSTEM_SERIES) and not (path.startswith(f"{MEDIA_FOLDER}/") and media) and not any(fnmatchcase(path, pattern) for pattern in self.live):
+        if not final and path not in (*LIVE_FILES, SYSTEM_SERIES) and not any(fnmatchcase(path, pattern) for pattern in self.live):
           continue
         stat = self._stat(file)
         if stat is not None:
@@ -341,27 +383,82 @@ class Uploader:
     folder = self.directory / MEDIA_FOLDER
     return (self.directory / MEDIA_INDEX).is_file() and folder.is_dir() and not is_outside_link(folder, self.directory)
 
-  def _media_files(self) -> Iterator[tuple[str, Stat]]:
-    """The media runs started from code logged: only theirs (with a media.jsonl), and never through a link out of the folder"""
-    if not self._has_media():
-      return
-    for root, _, names in os.walk(self.directory / MEDIA_FOLDER):
-      for name in names:
-        if is_temporary(name):
-          continue
-        file = Path(root) / name
-        stat = self._stat(file)
-        if stat is not None:
-          yield file.relative_to(self.directory).as_posix(), stat
+  def _new_media(self) -> tuple[int, dict[str, Stat]]:
+    """
+    While the run goes on: the media that the lines of media.jsonl the server doesn't have list, and those that
+    couldn't be sent before. Not the whole media/, that can have 10^5 files. With where these lines end: what is
+    after (a line being written, or logged since) goes with the next sync.
+    """
+    index = self.directory / MEDIA_INDEX
+    stat = self._stat(index)
+    if stat is None:
+      return 0, {}
+    paths = dict.fromkeys(sorted(self._unsent_media))
+    try:
+      with open(index, 'rb') as f:
+        # from its start when the run started it again
+        end = self._offsets.get(MEDIA_INDEX, 0) if self._is_what_we_sent(f, MEDIA_INDEX, stat[0]) else 0
+        f.seek(end)
+        for line in f:
+          if not line.endswith(b'\n'):
+            break
+          end += len(line)
+          paths.update(dict.fromkeys(self._media_of(line)))
+    except FileNotFoundError:
+      return 0, {}
+    return end, (dict(self._media_stats(paths)) if self._has_media() else {})
+
+  def _media_of(self, line: bytes) -> list[str]:
+    """The files of an item of media.jsonl, as it names them (see _media_stats): its own, and those of a table's cells"""
+    try:
+      item = json.loads(line)
+    except (ValueError, RecursionError):
+      return []  # readers skip it too
+    path = item.get('path') if isinstance(item, dict) else None
+    if not isinstance(path, str):
+      return []
+    paths = [path]
+    if path.endswith(TABLE_SUFFIX) and self._is_media(path):
+      cells = path.removesuffix(TABLE_SUFFIX) + CELLS_SUFFIX
+      try:
+        paths += [f"{cells}/{name}" for name in sorted(os.listdir(self.directory / cells))]
+      except (OSError, ValueError):
+        pass  # no media in its cells
+    return paths
+
+  def _is_media(self, path: str) -> bool:
+    """Whether a path of media.jsonl, which any program may have written, is in media/"""
+    folder, *parts = path.split('/')
+    return folder == MEDIA_FOLDER and bool(parts) and not any(part in ('', '.', '..') or '\0' in part for part in parts)
+
+  def _media_stats(self, paths: Iterable[str]) -> Iterator[tuple[str, Stat]]:
+    """The files among these media, with their size and date: never through a link out of the folder"""
+    root = self.directory.resolve()
+    inside: dict[Path, bool] = {}  # their folders: many media are in the same
+    for path in paths:
+      file = self.directory / path
+      if not self._is_media(path) or is_temporary(file.name):
+        continue
+      try:
+        if file.parent not in inside:
+          inside[file.parent] = file.parent.resolve().is_relative_to(root)
+        stat = self._stat(file) if inside[file.parent] else None
+      except (OSError, ValueError, RuntimeError):  # e.g. a name that isn't valid here
+        continue
+      if stat is not None:
+        yield path, stat
+
+  def _skip_link(self, path: str) -> None:
+    """A link that isn't sent: said once (sync)"""
+    with self._state_lock:
+      if path not in self.outside_links:
+        self.outside_links.add(path)
+        self._new_links.append(path)
 
   def _stat(self, file: Path) -> Stat | None:
     """The size and date of a file to send, None when there is none or it's a link out of the folder"""
     if is_outside_link(file, self.directory):
-      path = Path(file).relative_to(self.directory).as_posix()
-      with self._state_lock:
-        if path not in self.outside_links:
-          self.outside_links.add(path)
-          self._new_links.append(path)
+      self._skip_link(Path(file).relative_to(self.directory).as_posix())
       return None
     try:
       stat = os.stat(file)
@@ -379,6 +476,7 @@ class Uploader:
     """
     plans: dict[str, dict] = {}
     if self._direct is False:
+      self._refuse_too_large(files)
       return plans, {}
     candidates: list[tuple[str, Stat]] = []
     try:
@@ -386,6 +484,7 @@ class Uploader:
         # once per run: most projects have no bucket, and we hash nothing to learn it
         self._learn(self._ask_plan([]))
         if not self._direct:  # ty: ignore[redundant-condition]: _learn() sets it
+          self._refuse_too_large(files)
           return plans, {}
       # not the small files the run rewrites: the server keeps them, whatever their size
       candidates = [(path, stat) for path, stat in files if stat[0] >= self._direct_min and path not in LIVE_FILES]
@@ -431,6 +530,25 @@ class Uploader:
             self._rejected[path] = (stat, str(e))
       return plans, {}
 
+  def _refuse_too_large(self, files: Sequence[tuple[str, Stat]]) -> None:
+    """
+    Without a bucket, asks the server about the files over its limit: why it won't take them, and what to do, before
+    sending them. A proxy in front of it would refuse them first, without its words. Never raises: what we can't
+    ask about is sent, and refused then.
+    """
+    limit = self._max_file_size
+    too_large = {} if limit is None else {path: stat for path, stat in files if stat[0] > limit and not (path in self._rejected and self._rejected[path][0] == stat)}
+    if not too_large:
+      return
+    try:
+      refused = self._ask_plan([{"path": path, "size": stat[0]} for path, stat in list(too_large.items())[:PLAN_CHUNK]]).get('refused') or {}
+    except ResultsError as e:
+      logger.debug("run %s: could not ask about its largest files: %s", self.run_id, e)
+      return
+    for path, why in refused.items():
+      if path in too_large:
+        self._rejected[path] = (too_large[path], str((why or {}).get('error') or 'refused by the server'))
+
   def _ask_plan(self, files: list[dict]) -> dict:
     final = self._final
     # "parts": we send big files in parts (_put_parts)
@@ -442,6 +560,8 @@ class Uploader:
     self._direct = bool(answer.get('direct'))
     if self._direct and isinstance(answer.get('min_size'), int):
       self._direct_min = answer['min_size']
+    if not self._direct and isinstance(answer.get('max_file_size'), int):
+      self._max_file_size = answer['max_file_size']
 
   @staticmethod
   def _sha256(file: Path) -> str:
@@ -463,12 +583,10 @@ class Uploader:
       if plan is not None:
         final = self._final
         # the URL is for these bytes only: their size and SHA-256 are signed, the bucket refuses anything else
-        # small files as bytes: requests sends an empty file object chunked, and the signed size is exact
-        body = (lambda: file.read_bytes()) if stat[0] < 1024 * 1024 else (lambda: open(file, 'rb'))
-        put_to_storage(plan['url'], body, dict(plan.get('headers') or {}), timeout=TIMEOUT,
+        put_to_storage(plan['url'], file_body(file, stat[0]), dict(plan.get('headers') or {}), timeout=TIMEOUT,
                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
       else:
-        self._request(path, lambda: open(file, 'rb'), headers={'X-Content-SHA256': self._sha256(file)})
+        self._request(path, file_body(file, stat[0]), headers={'X-Content-SHA256': self._sha256(file)})
     except FileNotFoundError:
       return True  # the run removed it: nothing to send
     except (OSError, ResultsError) as e:
@@ -505,7 +623,7 @@ class Uploader:
       offset, length = upload.bounds(number)
       # whether the error is the storage's (what it said is shown as is) or the server's (it may refuse the run)
       storage = False
-      etag = None
+      etag = ''
       try:
         for again in (False, True):
           signed = self._part_url(upload, number, retries, refresh=again)
@@ -519,8 +637,6 @@ class Uploader:
             if e.status != 403 or again:
               raise
           storage = False
-        if not etag:
-          raise ResultsError(f"The project's bucket didn't answer the ETag of part {number}.", reason=Reason.BUCKET_REFUSED)
       except (OSError, ResultsError) as e:
         with upload.lock:
           if upload.error is None:
@@ -604,7 +720,7 @@ class Uploader:
           if not chunk:
             break
           try:
-            self._request(path, lambda: chunk, params={'offset': offset}, headers={'X-Content-SHA256': hashlib.sha256(chunk).hexdigest()})
+            self._request(path, lambda: chunk, offset=offset, headers={'X-Content-SHA256': hashlib.sha256(chunk).hexdigest()}, saved=offset + len(chunk))
           except ResultsError as e:
             if e.status == 409 and e.reason == Reason.OFFSET_MISMATCH:
               # the server has something else, e.g. what a previous process of the run sent
@@ -644,14 +760,17 @@ class Uploader:
       self._tails[path] = (self._tails.get(path, b'') + sent)[-TAIL_SIZE:]
       self.sent_bytes += len(sent)
 
-  def _request(self, path: str, body, params: dict[str, int] | None = None, headers: dict[str, str] | None = None) -> None:
-    """One file's request, tried again when the server or the network had a problem. `body()` gives the content, or a file to read."""
+  def _request(self, path: str, body, offset: int | None = None, headers: dict[str, str] | None = None, saved: int | None = None) -> None:
+    """
+    One file's request, tried again when the server or the network had a problem. `body()` gives the content, or a file
+    to read, added at `offset` if given. `saved`: see put_file.
+    """
     # PUTs are idempotent; appends too: when an answer is lost, trying again gets a 409 offset_mismatch, then the whole file
     final = self._final
     try:
-      request(self.server, f"output/{self.run_id}/files/{quote(path)}", params=params, token=self._token, method='PUT', data=body,
-              headers={'Content-Type': 'application/octet-stream', **(headers or {})}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS,
-              give_up=lambda: bool(self.refused) or (final and self._unreachable), outlast_maintenance=final).close()
+      put_file(self.server, f"output/{self.run_id}/files", path, body, saved=saved, params=None if offset is None else {'offset': offset},
+               token=self._token, headers=headers, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS,
+               give_up=lambda: bool(self.refused) or (final and self._unreachable), outlast_maintenance=final)
     except ResultsError as e:
       if final and e.is_transient:
         self._unreachable = True
@@ -671,7 +790,13 @@ class Uploader:
       self.refused = str(error)
     elif status is not None and 400 <= status < 500 and status not in (408, 409, 422, 429):
       # this file won't be accepted as it is, e.g. it is too large: not again until it changes
-      self._rejected[path] = (stat, str(error))
+      message = str(error)
+      if status == 413:
+        said = getattr(error, 'body', {}).get('error')
+        # without a reason, it isn't QA-Board that answers
+        message = said if reason and isinstance(said, str) and said else refused_by_a_proxy(path, stat[0])
+      self._rejected[path] = (stat, message)
+      return self._fail(path, message)
     return self._fail(path, str(error))
 
   def _fail(self, path: str, message: str) -> bool:

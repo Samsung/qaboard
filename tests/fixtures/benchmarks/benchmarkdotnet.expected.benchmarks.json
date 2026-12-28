@@ -1,0 +1,98 @@
+{
+  "$schema": "https://samsung.github.io/qaboard/benchmarks.schema.json",
+  "qaboard_benchmarks": 1,
+  "source": "benchmarkdotnet",
+  "context": {
+    "cpu": "Intel Core Processor (Haswell, no TSX)",
+    "cpu_count": 4,
+    "os": "Linux Ubuntu 24.04.5 LTS (Noble Numbat)",
+    "arch": "X64",
+    "harness": "BenchmarkDotNet 0.15.8 (.NET 10.0.16)"
+  },
+  "benchmarks": [
+    {
+      "name": "Kitefin.Telemetry.CodecBenchmarks.Checksum(Size: 64)",
+      "group": "Kitefin.Telemetry.CodecBenchmarks",
+      "params": {
+        "Size": "64"
+      },
+      "value": 3.323557975292206e-07,
+      "unit": "s",
+      "statistic": "mean",
+      "stats": {
+        "mean": 3.323557975292206e-07,
+        "median": 3.919911382198334e-07,
+        "stddev": 1.0398999731523922e-07,
+        "min": 2.122793927192688e-07,
+        "max": 3.927968616485596e-07,
+        "iqr": 9.025873446464539e-08,
+        "error": 1.8971646633641827e-06,
+        "rounds": 3,
+        "bytes_per_op": 0
+      }
+    },
+    {
+      "name": "Kitefin.Telemetry.CodecBenchmarks.Encode(Size: 64)",
+      "group": "Kitefin.Telemetry.CodecBenchmarks",
+      "params": {
+        "Size": "64"
+      },
+      "value": 5.410474308331808e-07,
+      "unit": "s",
+      "statistic": "mean",
+      "stats": {
+        "mean": 5.410474308331808e-07,
+        "median": 5.455647025108338e-07,
+        "stddev": 1.4337553920089498e-07,
+        "min": 3.9546663713455204e-07,
+        "max": 6.821109528541565e-07,
+        "iqr": 1.4332215785980227e-07,
+        "error": 2.6157035636624913e-06,
+        "rounds": 3,
+        "bytes_per_op": 88
+      }
+    },
+    {
+      "name": "Kitefin.Telemetry.CodecBenchmarks.Checksum(Size: 4096)",
+      "group": "Kitefin.Telemetry.CodecBenchmarks",
+      "params": {
+        "Size": "4096"
+      },
+      "value": 7.72528226852417e-06,
+      "unit": "s",
+      "statistic": "mean",
+      "stats": {
+        "mean": 7.72528226852417e-06,
+        "median": 7.813775157928468e-06,
+        "stddev": 6.421911649106899e-07,
+        "min": 7.043433872222901e-06,
+        "max": 8.318637775421143e-06,
+        "iqr": 6.376019515991211e-07,
+        "error": 1.1715957463677128e-05,
+        "rounds": 3,
+        "bytes_per_op": 0
+      }
+    },
+    {
+      "name": "Kitefin.Telemetry.CodecBenchmarks.Encode(Size: 4096)",
+      "group": "Kitefin.Telemetry.CodecBenchmarks",
+      "params": {
+        "Size": "4096"
+      },
+      "value": 2.5007303766886397e-05,
+      "unit": "s",
+      "statistic": "mean",
+      "stats": {
+        "mean": 2.5007303766886397e-05,
+        "median": 2.495883512878418e-05,
+        "stddev": 7.299474707385486e-06,
+        "min": 1.7732184066772463e-05,
+        "max": 3.233089210510254e-05,
+        "iqr": 7.299354019165039e-06,
+        "error": 0.00013316959162901096,
+        "rounds": 3,
+        "bytes_per_op": 4120
+      }
+    }
+  ]
+}

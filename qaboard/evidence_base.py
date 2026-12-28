@@ -17,7 +17,7 @@ from .site_config import site_config, as_requests_verify
 # Outputs the model can read as they are, when the image servers can't convert them
 DIRECT_IMAGES = ('png', 'jpg', 'jpeg', 'webp', 'gif')
 IMAGES = (*DIRECT_IMAGES, 'bmp', 'tif', 'tiff', 'dng', 'raw', 'hex', 'exr', 'pgm', 'ppm', 'jp2')
-TEXTS = ('txt', 'log', 'json', 'jsonl', 'yaml', 'yml', 'csv', 'tsv', 'md', 'xml', 'ini', 'cfg', 'toml', 'py', 'sh', 'html', 'svg', 'out', 'err')
+TEXTS = ('txt', 'log', 'json', 'jsonl', 'yaml', 'yml', 'csv', 'tsv', 'md', 'xml', 'ini', 'cfg', 'toml', 'py', 'sh', 'html', 'svg', 'out', 'err', 'tum')
 # A relative change below this is no change: floating point noise
 EPSILON = 1e-9
 # Fewer tests than this, and a sign test can't reach p < 0.05: it says nothing
@@ -132,7 +132,7 @@ class Api:
     return self._config
 
   def project(self, project: str) -> Dict[str, Any]:
-    """The project's data: its qaboard.yaml (qatools_config), metrics (qatools_metrics, metrics_definitions)"""
+    """The project's data: its qaboard.yaml (qatools_config), metrics (qatools_metrics, metrics_definitions, metrics_settings)"""
     if project not in self._projects:
       try:
         self._projects[project] = self.get('project', {'project': project}) or {}
@@ -218,6 +218,13 @@ def one_line(text: Optional[str], length: int = 90) -> str:
   return text if len(text) <= length else text[:length - 1] + '…'
 
 
+def files_line(links: Dict[str, str]) -> List[str]:
+  """Where people open what an answer shows. No line for files on this computer: they have no link"""
+  shown = [text for text in (f"File: {links['file']}" if links.get('file') else '', f"Reference: {links['reference_file']}" if links.get('reference_file') else '',
+                             f"in the web app: {links['run']}" if links.get('run') else '') if text]
+  return [' — '.join(shown)] if shown else []
+
+
 def format_number(value: Optional[float], suffix: str = '', scale: float = 1.0) -> str:
   if value is None or not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
     return '-'
@@ -236,6 +243,14 @@ def format_change(relative: Optional[float]) -> str:
   if relative is None or not math.isfinite(relative):
     return '-'
   return f"{relative * 100:+.2f}%" if abs(relative) < 10 else f"{relative:+.1f}x"
+
+
+def format_delta(delta: Optional[float], suffix: str = '', scale: float = 1.0) -> str:
+  """A change in the metric's unit, for metrics whose changes are (`change: absolute`): +4.7 dB, or +2 pts for percentages"""
+  if delta is None or not math.isfinite(delta):
+    return '-'
+  text = format_number(delta, ' pts' if suffix.strip() == '%' else suffix, scale)
+  return text if text.startswith('-') else f"+{text}"
 
 
 def format_bytes(size: Optional[float]) -> str:
@@ -282,12 +297,17 @@ def consistency(better: int, worse: int, threshold: float = 0.05) -> Tuple[str, 
   return ('consistently better' if better > worse else 'consistently worse'), p
 
 
-def verdict(relative: Optional[float], smaller_is_better: Optional[bool]) -> str:
-  """better, worse, same, changed (QA-Board doesn't know which way is better) or unknown"""
-  if relative is None or not math.isfinite(relative):
+def verdict(relative: Optional[float], smaller_is_better: Optional[bool], within_tolerance: bool = False) -> str:
+  """
+  better, worse, same, within tolerance (too small to matter), changed (QA-Board doesn't know which way is better) or
+  unknown. Infinite: from a reference of 0
+  """
+  if relative is None or math.isnan(relative):
     return 'unknown'
   if abs(relative) <= EPSILON:
     return 'same'
+  if within_tolerance:
+    return 'within tolerance'
   if smaller_is_better is None:
     return 'changed'
   return 'better' if (relative < 0) == smaller_is_better else 'worse'

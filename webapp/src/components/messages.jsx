@@ -22,7 +22,9 @@ import { LocalChangesCallout } from "./LocalChanges/LocalChangesCallout"
 import { group_local_changes } from "./LocalChanges/localChanges"
 import { ref } from '../publicIds';
 import { Callout } from "./headings";
+import { files_missing, files_missing_text, SendMissingFiles } from "./FilesMissing";
 import { Details, NonIdealState } from "./states";
+import { PointOfView, PointOfViewText } from "../pointOfView/PointOfView";
 
 
 const CommitWarningMessages = ({ project, commit }) => {
@@ -100,14 +102,15 @@ const few_failed_runs = 5
 // Filters the page to show only this run (Back shows them all again)
 const goToRun = (id, filter) => updateSelected({ filter_batch_new: only_run_filter(filter, id) })
 
-// The runs that failed, among those the filter keeps
-const FailedRunsCallout = ({ runs, filter, onShowLogs }) => {
+// The runs that failed, among those the filter keeps, and what else there is to say of the results: one box, not two
+const FailedRunsCallout = ({ runs, filter, onShowLogs, point_of_view }) => {
   const [expanded, setExpanded] = useState(false)
   if (runs.length === 0) return null
   const is_long = runs.length > few_failed_runs
   const only_failed = shows_only_failed(filter)
   const setFilter = value => updateSelected({ filter_batch_new: value })
   return <Callout icon="error" intent={Intent.DANGER} title={`${runs.length} failed`}>
+    {point_of_view && <PointOfViewText view={point_of_view}/>}
     {(!is_long || expanded) && <SimpleOutputList
       outputs={runs}
       intent={Intent.DANGER}
@@ -131,8 +134,38 @@ const FailedRunsCallout = ({ runs, filter, onShowLogs }) => {
 }
 
 
-// local_changes: group_local_changes(the runs shown), when the page computed it already
-const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_changes: local_changes_ }) => {
+// The runs that couldn't send all their files to the server, whether they failed or not
+const FilesMissingCallout = ({ runs }) => {
+  if (runs.length === 0) return null
+  const list = <SimpleOutputList outputs={runs} link_logs actions={o => files_missing_text(files_missing(o))}/>
+  return <Callout icon="warning-sign" intent={Intent.WARNING} title={`${runs.length} ${runs.length > 1 ? 'runs without all their' : 'run without all its'} files`}>
+    {runs.length <= few_failed_runs && list}
+    QA-Board didn't get them. <SendMissingFiles/>
+    {runs.length > few_failed_runs && <Details summary={`List the ${runs.length} runs`}>{list}</Details>}
+  </Callout>
+}
+
+
+// Runs started from the commit's saved artifacts say which (data.artifacts, a hash): saved again in between, its runs
+// don't run the same files, and their differences may come from there
+const MixedArtifactsCallout = ({ runs }) => {
+  const groups = new Map();
+  for (const run of runs)
+    if (run.data?.artifacts && !run.deleted) groups.set(run.data.artifacts, [...(groups.get(run.data.artifacts) ?? []), run]);
+  if (groups.size < 2) return null;
+  return <Callout icon="box" intent={Intent.WARNING} title="These runs used different artifacts">
+    The commit's artifacts were saved again between them. Redo the older ones to compare like with like:{' '}
+    {[...groups].map(([hash, used], index) => <Fragment key={hash}>
+      {index > 0 && ', '}
+      <Tooltip content={<SimpleOutputList outputs={used}/>}><span>{used.length} {used.length === 1 ? 'run' : 'runs'} with <code>{hash.slice(0, 8)}</code></span></Tooltip>
+    </Fragment>)}.
+  </Callout>;
+};
+
+// local_changes: group_local_changes(the runs shown), when the page computed it already. shows_code: false when a view of the
+// page lists the versions of the code
+// point_of_view: usePointOfView(), or null
+const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_changes: local_changes_, shows_code = true, point_of_view = null }) => {
   const [waiting_stop, setWaitingStop] = useState(false);
   const [waiting_redo, setWaitingRedo] = useState(false);
   const refreshCommit = useRefreshCommit();
@@ -198,8 +231,10 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
   // alarm. Runs outside git have no commit their code could differ from: nothing to say.
   const local_changes = local_changes_ ?? group_local_changes(outputs)
   const find_reference = output => ref_batch?.outputs?.[output.reference_id]
-  let local_batch_message = local_changes.has_data
-    ? <LocalChangesCallout groups={local_changes} find_reference={find_reference}/>
+  // the code of what they are compared with matters as much
+  const ref_changes = group_local_changes(outputs.map(find_reference).filter(Boolean))
+  let local_batch_message = !shows_code ? null : local_changes.has_data || ref_changes.groups.some(group => group.kind === 'changes')
+    ? <LocalChangesCallout groups={local_changes} ref_groups={ref_changes} find_reference={find_reference}/>
     : batch.data?.type === 'local' && !is_placeholder_commit(commit?.id) && (
     <Callout icon="desktop" title="Local runs">
       They ran on a computer, not in the CI: their code may differ from the commit.
@@ -235,7 +270,9 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
   )
   // A failed evaluation of an automated tuning isn't one of the batch's runs: Tuning analysis explains it
   const failed_runs = outputs.filter(o => o.is_failed && o.output_type !== 'optim_iteration')
-  let failed_message = <FailedRunsCallout runs={failed_runs} filter={filter} onShowLogs={show_logs}/>
+  let failed_message = failed_runs.length > 0
+    ? <FailedRunsCallout runs={failed_runs} filter={filter} onShowLogs={show_logs} point_of_view={point_of_view}/>
+    : point_of_view && <PointOfView view={point_of_view}/>
 
   let deleted_message = batch.filtered.deleted_outputs > 0 && (
     <Callout
@@ -257,6 +294,7 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
 
   return <Fragment>
     <SubmissionCallout
+      project={project}
       batch={batch}
       has_runs={Object.keys(batch.outputs ?? {}).length > 0}
       onFinished={refresh}
@@ -264,6 +302,8 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
     {local_batch_message}
     {progress_message}
     {failed_message}
+    <FilesMissingCallout runs={outputs.filter(o => files_missing(o))}/>
+    <MixedArtifactsCallout runs={outputs}/>
     {deleted_message}
   </Fragment>;
 }
@@ -271,4 +311,4 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
 
 
 
-export { CommitWarningMessages, BatchStatusMessages }
+export { CommitWarningMessages, BatchStatusMessages, MixedArtifactsCallout }

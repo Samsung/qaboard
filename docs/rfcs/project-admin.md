@@ -16,6 +16,8 @@ judges a project is in *qaboard.yaml*, which is right for what belongs with the 
    repository.
 
 ## What owners get
+*Since December 2026 the Quality gate page is **Quality**: it starts with the project's metrics (`metrics.md`).*
+
 A project's sidebar has **Admin** where it had **Access**, with three pages. Each page starts with the same tabs, so
 they also work as one place: *Access*, *Quality gate*, *Alerts*.
 
@@ -23,6 +25,7 @@ they also work as one place: *Access*, *Quality gate*, *Alerts*.
 |---|---|---|---|
 | **Access** | `/<project>/access` (unchanged) | everyone, to see the owners or ask for access; owners manage | exists |
 | **Quality gate** | `/<project>/admin/gate` | viewers read, owners change | 1 |
+| **Retention** | `/<project>/admin/retention` | viewers read, owners change, admins override | done (`backend/backend/retention.py`) |
 | **Alerts** | `/<project>/admin/alerts` | owners | 2 |
 
 "Owners" means the `project.access` permission: the project's owners, and the server's admins. The same permission

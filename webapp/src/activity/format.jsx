@@ -4,6 +4,7 @@ import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
+import { missed_reason_text } from "../attention/text";
 import { parseDate } from "../settings/format";
 
 
@@ -38,7 +39,10 @@ export const secondsSince = (iso, now_iso) => {
   return ((now?.isValid ? now : DateTime.local()).diff(date, 'seconds').seconds);
 };
 
-export const RunStatus = ({ status, minimal = true }) => {
+// missed: why a run that is done misses its targets, null when it doesn't (src/missed.js)
+export const RunStatus = ({ status, missed, minimal = true }) => {
+  if (status === 'done' && missed?.length > 0)
+    return <Tag minimal={minimal} intent="warning" icon="warning-sign" title={`Done, and it misses its targets: ${missed.map(reason => missed_reason_text(reason)).join(' · ')}`} style={{ whiteSpace: 'nowrap' }}>Missed</Tag>;
   const s = statuses[status] ?? { label: status };
   return <Tag minimal={minimal} intent={s.intent} icon={status === 'running' ? <Spinner size={12}/> : s.icon} style={{ whiteSpace: 'nowrap' }}>{s.label}</Tag>;
 };

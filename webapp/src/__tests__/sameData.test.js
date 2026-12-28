@@ -37,6 +37,16 @@ describe("same data", () => {
     expect(compare_data("a.hex", { width: 1 }, { width: 2 })).toBe("different");
   });
 
+  it("compares the artifacts sent to the server, by their sha256", () => {
+    const sent = sha256 => ({ st_size: 1, sha256 });
+    expect(compare_data("net.onnx", sent("1"), sent("1"))).toBe("same");
+    expect(compare_data("net.onnx", sent("1"), sent("2"))).toBe("different");
+    expect(compare_data("a.hex", sent("1"), sent("1"))).toBe("same");
+    // the other commit's are in a shared storage: two hashes that can't be compared
+    expect(compare_data("net.onnx", sent("1"), { st_size: 1, md5: "1" })).toBe("unknown");
+    expect(compare_data("net.onnx", sent("1"), { st_size: 2, md5: "1" })).toBe("different");
+  });
+
   it("says when only the pixels are the same", () => {
     expect(same_pixels_only("a.png", image("1", "p"), image("2", "p"))).toBe(true);
     expect(same_pixels_only("a.png", image("1", "p"), image("1", "p"))).toBe(false);

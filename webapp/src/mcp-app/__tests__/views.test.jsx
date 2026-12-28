@@ -5,6 +5,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { Compare } from '../Compare';
 import { TextDiff } from '../TextDiff';
 import { pairs } from '../images';
 import { images, number, quoted, text } from '../format';
@@ -54,6 +55,23 @@ describe('TextDiff', () => {
     render(<TextDiff text={'<img src=x onerror="window.pwned=1">'} ref_text={'<b id="injected">'} labels={labels}/>);
     expect(document.querySelector('#injected, img')).toBeNull();
     expect(lines()).toEqual(['<b id="injected">', '<img src=x onerror="window.pwned=1">']);
+  });
+});
+
+describe('Compare', () => {
+  const data = props => ({ project: 'p', commit: { id: 'a1b2c3d4', runs: { total: 7 } }, reference: { id: 'f9e8d7c6', name: 'main' }, status: 'complete', failed: 1, new_failures: 0, ...props });
+
+  it('counts the runs that miss their targets next to the failed ones', () => {
+    const { container, rerender } = render(<Compare data={data({ missed: 2, new_misses: 1 })}/>);
+    expect(container.querySelector('.qa-sub')).toHaveTextContent('7 runs, 1 failed (0 new), 2 miss their targets (1 new)');
+    expect(screen.getByText(/miss their targets/)).toHaveClass('qa-warning');
+    rerender(<Compare data={data({ missed: 1, new_misses: 1, reference: {} })}/>);
+    expect(screen.getByText(/targets/)).toHaveTextContent(/^, 1 misses its targets$/);
+    // none, and a `qa` that doesn't say
+    rerender(<Compare data={data({ missed: 0 })}/>);
+    expect(screen.queryByText(/targets/)).not.toBeInTheDocument();
+    rerender(<Compare data={data()}/>);
+    expect(screen.queryByText(/targets/)).not.toBeInTheDocument();
   });
 });
 

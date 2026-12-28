@@ -1671,6 +1671,9 @@ def test_readable_file(tmp_path, monkeypatch, dummy_app):
   with dummy_app.test_request_context("/"):
     path, denied = api_files.readable_file(f"/s{storage}/run", "out.png")
     assert denied is None and path == storage / "run" / "out.png"
+    # names under the folder aren't URLs: their %, # and ? are their own
+    path, denied = api_files.readable_file(f"/s{storage}/run", "gt/100% #1?%2e.png")
+    assert denied is None and path == storage / "run" / "gt" / "100% #1?%2e.png"
     for url, parts in [
       (f"/s{storage}/run", ("../../secret.png",)),
       (f"/s{storage}/../secret.png", ()),
@@ -1794,7 +1797,7 @@ UNCHECKED_PROJECT_ROUTES = {
   # admins: admin_required
   ("admin.py", "admin_audit"), ("admin_access.py", "admin_grants"), ("admin_access.py", "admin_delete_grant"),
   ("admin_jobs.py", "admin_estimate_job"), ("admin_jobs.py", "admin_jobs_projects"), ("admin_jobs.py", "admin_job_errors"),
-  ("admin_jobs.py", "admin_job_errors_csv"), ("usage.py", "admin_usage_projects"), ("admin_smart_search.py", "admin_smart_search"),
+  ("admin_jobs.py", "admin_job_errors_csv"), ("admin_projects.py", "admin_projects"), ("usage.py", "admin_usage_projects"), ("admin_smart_search.py", "admin_smart_search"),
   # every storage quota: admins only (is_admin, with the token's admin scope)
   ("quotas.py", "admin_storage_quotas"),
   # which projects' uploaded runs a storage location takes: a list admins edit, it reads no project

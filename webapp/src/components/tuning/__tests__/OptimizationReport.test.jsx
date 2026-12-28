@@ -38,10 +38,11 @@ const as_page_batch = label => {
   };
 };
 
-const show = (label, { data = {}, metrics = available_metrics } = {}) => {
+const show = (label, { data = {}, metrics = available_metrics, ci_inputs } = {}) => {
   const batch = as_page_batch(label);
+  const ci = { label: 'default', outputs: Object.fromEntries((ci_inputs ?? []).map((test_input_path, id) => [id, { id, test_input_path, data: { batch: 'ci' } }])) };
   return renderWithProviders(<HistoryRouter history={history}>
-    <TuningAnalysis batch={{ ...batch, data: { ...batch.data, ...data } }} project="kitefin/detector" commit_id="c0ffee" selected_metrics={['map']} available_metrics={metrics}/>
+    <TuningAnalysis batch={{ ...batch, data: { ...batch.data, ...data } }} project="kitefin/detector" commit={ci_inputs && { batches: { default: ci } }} commit_id="c0ffee" selected_metrics={['map']} available_metrics={metrics}/>
   </HistoryRouter>);
 };
 
@@ -51,6 +52,18 @@ describe('OptimizationReport', () => {
     parallel.length = 0;
     usePrefsStore.setState({ tuning: {} });
     history.replace('/kitefin/detector/commit/c0ffee?selected_views=optimization');
+  });
+
+  it("says which of the CI's tests the search didn't try", () => {
+    const tried = [...new Set(Object.values(as_page_batch('tune-int8').outputs).filter(o => o.output_type !== 'optim_iteration').map(o => o.test_input_path))];
+    expect(tried.length).toBeGreaterThan(0);
+    const { unmount } = show('tune-int8', { ci_inputs: tried });
+    expect(screen.queryByTestId('insight-untried_tests')).toBeNull();
+    unmount();
+    show('tune-int8', { ci_inputs: [...tried, 'streets/night.jpg'] });
+    expect(screen.getByTestId('insight-untried_tests')).toHaveTextContent('Not tried on 1 test of your CI');
+    fireEvent.click(screen.getByTestId('run-best-on-ci'));
+    expect(usePrefsStore.getState().tuning['kitefin/detector'].selected_group).toBe('ci');
   });
 
   it('says how the search went, and what to do next', () => {

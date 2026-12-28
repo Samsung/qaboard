@@ -1,16 +1,18 @@
 import { useState, useCallback } from 'react';
 
+const storedPreference = (key, initial) => {
+  try {
+    const stored = localStorage.getItem(key);
+    return stored === null ? initial : JSON.parse(stored);
+  } catch {
+    return initial;
+  }
+};
+
 // Remembered in this browser, for all the video viewers
 export const usePreference = (name, initial) => {
   const key = `qaboard:video-viewer:${name}`;
-  const [value, setValue] = useState(() => {
-    try {
-      const stored = localStorage.getItem(key);
-      return stored === null ? initial : JSON.parse(stored);
-    } catch {
-      return initial;
-    }
-  });
+  const [value, setValue] = useState(() => storedPreference(key, initial));
   const update = useCallback(next => {
     setValue(next);
     try {
@@ -21,9 +23,6 @@ export const usePreference = (name, initial) => {
   }, [key]);
   return [value, update];
 };
-
-export const fileUrl = (output, path) =>
-  `${output.output_dir_url}/${path.split('/').map(encodeURIComponent).join('/')}`;
 
 // 75.5 => 1:15.500
 export const formatTime = seconds => {

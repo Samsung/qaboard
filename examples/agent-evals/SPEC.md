@@ -54,7 +54,6 @@ Each run is one task.
 | `cost` | Cost (fictional prices) | ` $`, scale 1000 (per 1,000 tasks) | true | |
 | `latency` | Time to answer | ` s` | true | 10 |
 | `tool_errors` | Tool call errors | | true | 0 |
-| `is_failed` | Crashed | `%`, scale 100 | true | 0 |
 
 The mean of `passed` over tasks is the pass rate (the Summary shows medians: 0 or 1 here). `default_metric: passed`;
 `summary_metrics: [passed, unsafe_actions, cost, latency]`; `main_metrics: [passed, checks_passed, turns, cost]`.

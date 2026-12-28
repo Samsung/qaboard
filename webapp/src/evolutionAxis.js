@@ -1,3 +1,5 @@
+import { full_date, dayLabels } from './trends/dates';
+
 // The y axis of the charts of a metric over commits (CommitsEvolution): its unit, unless the values are relative to
 // the first commit (@100), which have none.
 export const yAxisSuffix = (metric, relative) => (relative ? '' : (metric?.suffix || ''));
@@ -38,33 +40,20 @@ export const commitsInOrder = commits => {
   return { sorted, position: new Map(sorted.map((commit, index) => [commit.id, index])) };
 };
 
-export const short_date = date => {
-  const d = new Date(date);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
-};
-
-// At most `max` ticks, the latest commit's always: a tick says its commit's day, or its short hash when the tick
-// before it is on the same day (several commits a day would read "Dec 8, Dec 8, Dec 8"). {tickvals, ticktext}
+// At most `max` ticks, the latest commit's always, labeled by day (trends/dates.js). {tickvals, ticktext}
 export const commitTicks = (sorted, max = 10) => {
   const count = sorted.length;
   const every = Math.max(1, Math.ceil(count / max));
   const tickvals = [];
   for (let i = count - 1; i >= 0; i -= every) tickvals.unshift(i);
-  let previous_day = null;
-  const ticktext = tickvals.map(i => {
-    const day = short_date(sorted[i].authored_datetime);
-    const text = (day && day !== previous_day) ? day : (sorted[i].id ?? '').slice(0, 7);
-    previous_day = day;
-    return text;
-  });
-  return { tickvals, ticktext };
+  return { tickvals, ticktext: dayLabels(tickvals.map(i => ({ id: sorted[i].id, date: sorted[i].authored_datetime }))) };
 };
 
 // What hovering a point says of its commit: "f23c2da · Dec 8 · sharpen: clamp the boost", escaped (Plotly reads
 // some HTML in hover labels)
 export const commitHoverText = commit => [
   (commit.id ?? '').slice(0, 7),
-  short_date(commit.authored_datetime),
+  full_date(commit.authored_datetime),
   (commit.message ?? '').split('\n')[0].slice(0, 80),
 ].filter(Boolean).join(' · ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -73,4 +62,63 @@ export const testName = (test_input_path, configurations) => {
   const parts = (Array.isArray(configurations) ? configurations : (configurations ? [configurations] : []))
     .map(c => typeof c === 'string' ? c : JSON.stringify(c));
   return parts.length > 0 ? `${test_input_path} (${parts.join(' ')})` : `${test_input_path}`;
+};
+
+// Whether a target can be drawn without flattening the values: they keep a fifth of the height. The chart makes room for
+// its line, and a target far from the values says less than how they move. When they're all the same, there is nothing to flatten.
+// `range`: rangeWithoutEarlyOutliers' if any. is_log: what is far depends on the scale.
+export const targetFits = (series, target, { range, is_log = false } = {}) => {
+  if (is_log && target <= 0) return false;
+  const scaled = value => is_log ? Math.log10(value) : value;
+  let [min, max] = range ?? [Infinity, -Infinity];
+  if (!range)
+    for (const [, value] of series.flat())
+      if (typeof value === 'number' && Number.isFinite(value) && (!is_log || value > 0)) {
+        min = Math.min(min, scaled(value));
+        max = Math.max(max, scaled(value));
+      }
+  const at = scaled(target);
+  return !(max > min) || Math.max(max, at) - Math.min(min, at) <= 5 * (max - min);
+};
+
+// The range of the y axis, when the first commits have a few extreme values that would flatten all the others: a
+// benchmark that took a second before it was fixed, then a few ms for years. {range, left_out}: how many commits have
+// values outside of it, and the farthest one: the chart says so. null: every value fits, or is worth its room.
+// Only the first commits: a jump later on, recent or not, is what people look for, and stays in full. That's why it's
+// not a log scale either: it would shrink those jumps, and still flatten 3 to 5 ms next to a second.
+// `series`: [[position, value]...] of each line, positions are the commits' (commitsInOrder). `always`: values that
+// stay in the range, e.g. the target.
+export const rangeWithoutEarlyOutliers = (series, always = []) => {
+  const points = series.flat().filter(([, value]) => typeof value === 'number' && Number.isFinite(value));
+  const positions = [...new Set(points.map(([position]) => position))].sort((a, b) => a - b);
+  // with fewer commits, there is no telling what is usual
+  if (positions.length < 8) return null;
+  const extent_from = position => points.reduce(([min, max], [at, value]) => at < position ? [min, max] : [Math.min(min, value), Math.max(max, value)],
+    [Math.min(...always), Math.max(...always)]);
+  const span = ([min, max]) => max - min;
+  const max_start = Math.min(5, Math.max(2, Math.ceil(positions.length / 10)));
+  let extent = extent_from(positions[0]);
+  let found = false;
+  for (let count = 1; count <= max_start; count++) {
+    const rest = extent_from(positions[count]);
+    // the others would have less than a fifth of the height. When they're all the same, a flat line says it all.
+    if (span(rest) > 0 && span(extent) >= 5 * span(rest)) {
+      extent = rest;
+      found = true;
+    }
+  }
+  if (!found) return null;
+  const pad = 0.1 * span(extent);
+  // like the other charts, no room under 0 for what can't be negative
+  const [min, max] = extent;
+  const [low, high] = [min >= 0 && min - pad < 0 ? 0 : min - pad, max + pad];
+  const outside = points.filter(([, value]) => value < low || value > high);
+  const distance = value => Math.max(low - value, value - high);
+  return {
+    range: [low, high],
+    left_out: {
+      commits: new Set(outside.map(([position]) => position)).size,
+      value: outside.reduce((farthest, [, value]) => distance(value) > distance(farthest) ? value : farthest, outside[0][1]),
+    },
+  };
 };

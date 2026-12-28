@@ -30,7 +30,7 @@ class TestDecide(unittest.TestCase):
   def test_docs_only_runs_nothing(self):
     self.assertEqual(runs(["docs/ci.md", "README.md", "drafts/x.txt", "webapp/src/image-viewer/README.md"]), ("docs-only", set()))
     # also on master, like ci.yaml's former `paths:`
-    self.assertEqual(runs(["docs/warts.md"], full="push to master"), ("docs-only", set()))
+    self.assertEqual(runs(["docs/todo/backend.md"], full="push to master"), ("docs-only", set()))
 
   def test_docs_pages_run_the_python_tests(self):
     # the tests check the docs pages qa links to, release_notes.py check their links
@@ -73,6 +73,7 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["deployments/example/values.yaml"])[1], {"python", "docker", "site-directory", "helm"})
 
   def test_chart(self):
+    self.assertEqual(runs([".github/scripts/validate_chart.py"])[1], {"python", "helm"})
     self.assertEqual(runs(["charts/qaboard/templates/backend.yaml"])[1], {"helm", "helm-e2e"})
     # the Python tests check the chart's nginx config and values
     self.assertEqual(runs(["charts/qaboard/values.yaml"])[1], {"python", "helm", "helm-e2e"})

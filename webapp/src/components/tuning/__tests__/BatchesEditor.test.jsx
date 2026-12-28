@@ -59,6 +59,8 @@ afterEach(() => act(() => toaster.clear()));
 
 const editor = () => screen.findByLabelText('editor alice.yml');
 const type = async text => fireEvent.change(await editor(), { target: { value: text } });
+// the toast of the last discard
+const undo_button = () => vi.mocked(toaster.show).mock.lastCall[0].action;
 const pressSave = () => fireEvent.keyDown(document, { key: 's', ctrlKey: true });
 
 
@@ -140,11 +142,39 @@ it('restores unsaved changes after switching views', async () => {
   expect(await editor()).toHaveValue('draft: {}\n');
   expect(screen.getByText(/Restored the changes you didn't save/)).toBeInTheDocument();
 
-  // discarding can be undone, but is confirmed first
+  // discarding doesn't ask: it can be undone
   fireEvent.click(screen.getAllByRole('button', { name: 'Discard' })[0]);
-  fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
   expect(await editor()).toHaveValue(server.alice);
   await waitFor(() => expect(localStorage.getItem('qaboard:batches-draft:group/repo/sub/alice')).toBeNull());
+  expect(undo_button().text).toBe('Undo');
+  act(() => undo_button().onClick());
+  await waitFor(async () => expect(await editor()).toHaveValue('draft: {}\n'));
+  expect(localStorage.getItem('qaboard:batches-draft:group/repo/sub/alice')).toContain('draft: {}');
+});
+
+it('undoes a discard after leaving the view, and in the editor opened since', async () => {
+  const first = render(<BatchesEditor {...props} />);
+  await type('draft: {}\n');
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+  const undo = undo_button();
+  first.unmount();
+  const other = render(<BatchesEditor {...props} project="group/other"/>);
+  await editor();
+  act(() => undo.onClick());
+  // not in another project's file, though it has the same name
+  expect(await editor()).toHaveValue(server.alice);
+  other.unmount();
+  const again = render(<BatchesEditor {...props} />);
+  expect(await editor()).toHaveValue('draft: {}\n');
+
+  fireEvent.click(screen.getAllByRole('button', { name: 'Discard' })[0]);
+  expect(await editor()).toHaveValue(server.alice);
+  const undo_again = undo_button();
+  again.unmount();
+  render(<BatchesEditor {...props} />);
+  expect(await editor()).toHaveValue(server.alice);
+  act(() => undo_again.onClick());
+  await waitFor(async () => expect(await editor()).toHaveValue('draft: {}\n'));
 });
 
 it('lists the tests in a batch, and starts runs', async () => {

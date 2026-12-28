@@ -8,8 +8,9 @@ with the person's credentials (`qa auth login`, QABOARD_TOKEN): a token with the
 
 The tools are read-only and answer tasks (qaboard/evidence.py): compare a commit with its reference, explain
 failures, look at outputs next to the reference's, follow metrics over commits; find the person's own work, and give
-them a link to start a tuning, filled in (qaboard/evidence_work.py). Hosts that render MCP Apps show
-`compare`, `metric_history` and `look_at_output` in an interactive view, the app: part of the web app's build
+them a link to start a tuning, filled in (qaboard/evidence_work.py). `compare_files` needs no results: two files, from
+a storage shared with the server, this computer or URLs (qaboard/evidence_files.py). Hosts that render MCP Apps show
+`compare`, `metric_history`, `look_at_output` and `compare_files` in an interactive view, the app: part of the web app's build
 (webapp/src/mcp-app/), that this server gets from the QA-Board server (`fetch_app`). The others get the same answer as
 text, with links to the web app.
 
@@ -19,7 +20,7 @@ import sys
 import logging
 import base64
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Union
+from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Sequence, Union
 
 import click
 
@@ -40,6 +41,10 @@ QA-Board tracks the outputs and metrics of each commit's runs (one input, some c
 - Before saying a change is better: `compare` it with the reference, read the per-test counts and new failures, look
   at the outputs of the worst regressions (`look_at_output` with the run ids it gives), and give the person the
   Metrics diff link. A status other than `complete` means partial results: wait, or say so.
+- A run that failed crashed, or its output is unusable: `failures` says why. A run that misses its targets worked, and
+  its result isn't good enough: `compare` says which targets, or the reason its code gave. Don't report one as the other.
+- Two files that aren't a run's outputs (what you just made and the one before, attachments of an issue...):
+  `compare_files`, with their paths or URLs. It needs no project.
 - Your own experiments: run them with `qa --label <name>`; `compare` them with the reference's CI runs, or with each
   other (`reference`: the other commit, `reference_label`: its label). `metric_history` follows a label over commits.
 - `compare` is evidence; when the project has a quality gate, its verdict (CI's `qa gate`, or `check_gate` when
@@ -119,27 +124,33 @@ def cached_app(server: str) -> Callable[[], str]:
   return app
 
 
-def create_server(server_url: Optional[str] = None, token: Optional[str] = None):
-  """The MCP server over stdio. `server_url`: the QA-Board server, by default the one qa uses, with qa's credentials."""
+def create_server(server_url: Optional[str] = None, token: Optional[str] = None, folders: Optional[Sequence[Path]] = None):
+  """
+  The MCP server over stdio. `server_url`: the QA-Board server, by default the one qa uses, with qa's credentials.
+  `folders`: those compare_files may read here, by default the one we start in (evidence_files.default_folders).
+  """
   from . import evidence
+  from .evidence_files import default_folders
+  folders = default_folders() if folders is None else folders
   api = evidence.Api(server_url, token)
   # asked now: without the app, the tools are offered without it (hosts would show an empty frame)
   try:
     html = fetch_app(api.server)
   except evidence.EvidenceError as e:
     logging.getLogger(__name__).info("No interactive view in MCP clients, answers are text: %s", e)
-    return build_server(lambda: api, local=True)
-  return build_server(lambda: api, local=True, app=lambda: html, origin=origin_of(api.public_url))
+    return build_server(lambda: api, local=True, folders=folders)
+  return build_server(lambda: api, local=True, folders=folders, app=lambda: html, origin=origin_of(api.public_url))
 
 
-def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callable[[], str]] = None, origin: Optional[str] = None, **options: Any):
+def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callable[[], str]] = None, origin: Optional[str] = None,
+                 folders: Optional[Sequence[Path]] = None, **options: Any):
   """
   The tools, prompts and app, for both transports. `apis()`: the evidence.Api a tool call uses: over stdio always the
   same one, over HTTP one with the caller's token. `local`: the server runs where the person works (over stdio): offer
   check_gate, which runs `qa gate` in its checkout, and say that a commit defaults to the one checked out there.
   `app()`: the app's page, read when a host asks for it (raises EvidenceError when it can't be had); without it the
   tools are offered without an app. `origin`: QA-Board as the person's browser reaches it (https://host), that the
-  app may load images from. `options`: MCPServer's, e.g. `auth` and `token_verifier`.
+  app may load images from. `folders`: those of this computer compare_files may read, None when it isn't the person's. `options`: MCPServer's, e.g. `auth` and `token_verifier`.
   """
   from typing import Annotated
   from pydantic import Field
@@ -147,7 +158,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   from mcp.server.apps import APP_MIME_TYPE, Apps
   from mcp.server.mcpserver.resources import FunctionResource
   from mcp_types import ToolAnnotations
-  from . import evidence
+  from . import evidence, evidence_files
   from .results import ResultsError
 
   # The tools the app shows, registered once the server is made: with the app, or as plain tools
@@ -180,15 +191,15 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   ReferenceLabel = Annotated[Optional[str], Field(description="The reference's label. Default: the same label, else the reference's CI runs (`default`) when it has none with that label.")]
 
   @app_tool(name='compare', title='Compare with the reference', annotations=read_only, description=(
-    "Is this commit better than its reference? Per metric: medians, the median change per test, how many tests got "
+    "Is this commit better than its reference? Per metric: averages over the runs (or the metric's own aggregation), the median change per test, how many tests got "
     "better or worse and whether that's consistent (a sign test), the tests that moved most (with run ids for "
-    "look_at_output), failed runs (new or not), reruns, and the Metrics diff link for people. The same numbers as the "
+    "look_at_output), failed runs and those that miss their targets (new or not), reruns, and the Metrics diff link for people. The same numbers as the "
     "web app's Summary and Metrics diff."))
   @guarded
   def compare(url: Url = None, project: Project = None, commit: Commit = None, label: Label = None, reference: Reference = None,
               reference_label: ReferenceLabel = None,
               metrics: Annotated[Optional[List[str]], Field(description="Only these metrics. Default: all, the project's main metrics first.")] = None,
-              top: Annotated[int, Field(description="How many tests to list per metric (regressions, improvements), and failed runs.", ge=1, le=50)] = 5):
+              top: Annotated[int, Field(description="How many tests to list per metric (regressions, improvements), failed runs, and runs that miss their targets.", ge=1, le=50)] = 5):
     a = apis().for_url(url)
     selection = evidence.select(a, url, project, commit, label, reference, reference_label)
     return answer_result(evidence.compare(a, selection, metrics, top))
@@ -198,7 +209,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     "web app shows, e.g. 16-bit TIFF, RAW) as PNG with crops of where they differ most; benchmarks (each benchmark's "
     "change, with the harness's spread), flame graphs (functions whose share of time changed most), series such as "
     "training curves (last/min/max), test reports (JUnit XML, go test -json, TRX, CTRF, TAP: broken, fixed, still failing, new, removed), Plotly figures and "
-    "logged media; text files (log.txt too) as a diff. Without `path`, lists the run's files and their types, the "
+    "logged media, events (what went wrong and when); text files (log.txt too) as a diff. Without `path`, lists the run's files and their types, the "
     "changed ones first. Run ids come from compare and failures: pass the `reference_run_id` they give, so that the "
     "reference is the one compared."))
   @guarded
@@ -236,9 +247,38 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
       reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None):
     return answer_result(evidence.image_access(apis(), run_id, path, reference_run_id))
 
+  places = ("a path (in the folders `qa mcp` may read on this computer, or in the storage people share with QA-Board's server), or an http(s) URL"
+            if local else "an absolute path in the storage people share with QA-Board's server when it has one, or an http(s) URL that works without signing in")
+  FileType = Annotated[Optional[str], Field(description="Their type, when neither the names nor the contents say it, as in qaboard.yaml: benchmarks, flame/folded, series, junit/xml, plotly/json, 6dof/txt, events, text... Default: found.")]
+
+  @app_tool(name='compare_files', title='Compare two files', annotations=read_only, description=(
+    "What changed between two files, any two: no project or run needed. By their type: images as PNG with crops of where they differ most, "
+    "how many pixels differ and PSNR; benchmarks (pytest-benchmark, Google Benchmark, hyperfine, JMH, Go...), flame graphs, test reports (JUnit XML, "
+    "go test -json, TRX, CTRF, TAP), series such as training curves, trajectories, events and Plotly figures compared by their contents; other text as a diff. "
+    "In clients that show apps, the person gets an interactive viewer. Use it for files made outside QA-Board; for a run's outputs, look_at_output."))
+  @guarded
+  def compare_files(
+      new: Annotated[str, Field(description=f"The new file: {places}.")],
+      reference: Annotated[str, Field(description="The file to compare it with (before, expected, the original), named the same way.")],
+      type: FileType = None,
+      where: Annotated[Literal['differences', 'whole'], Field(description="For images: `differences` (the whole image, then crops of where they differ most) or `whole`.")] = 'differences',
+      region: Annotated[Optional[List[int]], Field(description="For images: only this region, [x, y, width, height] in pixels.", min_length=4, max_length=4)] = None,
+      max_size: Annotated[int, Field(description="Largest side of the images returned, in pixels.", ge=128, le=2048)] = 768,
+      top: Annotated[int, Field(description="How many rows to show (benchmarks, functions, tests...), the biggest changes first.", ge=1, le=50)] = 10):
+    return answer_result(evidence_files.compare_files(evidence_files.Files(apis(), folders), new, reference, type, where, region, max_size, top))
+
+  @app_tool(name='read_files', title='Read two files (for the app)', annotations=read_only, visibility=['app'], description=(
+    "For QA-Board's app, not for models: the two files of compare_files, whole, for the app's viewers. To compare files, call compare_files."))
+  @guarded
+  def read_files(
+      new: Annotated[str, Field(description="As in compare_files.")],
+      reference: Annotated[str, Field(description="As in compare_files.")],
+      type: FileType = None):
+    return answer_result(evidence_files.files_content(evidence_files.Files(apis(), folders), new, reference, type))
+
   @app_tool(name='metric_history', title='Metrics over commits', annotations=read_only, description=(
     "How did metrics evolve over the commits of a branch (e.g. the nightly, or your own experiments with a label)? "
-    "Medians per commit, like the History page, the biggest steps the wrong way and the commits that made them."))
+    "Averages per commit (or the metric's own aggregation), like the History page, the biggest steps the wrong way and the commits that made them."))
   @guarded
   def metric_history(
       project: Annotated[str, Field(description="The project, e.g. group/repo.")],
@@ -275,7 +315,8 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
 
   @mcp.tool(name='failures', title='Why runs failed', annotations=read_only, description=(
     "Why did runs fail? The failed runs of a commit's batch, grouped by the error at the end of their logs, with a log "
-    "excerpt, and whether the same test failed in the reference (new failure or not)."))
+    "excerpt, and whether the same test failed in the reference (new failure or not). Also lists the runs that worked and "
+    "miss their targets, with the reason."))
   @guarded
   def failures(url: Url = None, project: Project = None, commit: Commit = None, label: Label = None, reference: Reference = None,
                reference_label: ReferenceLabel = None):
@@ -386,7 +427,7 @@ def prompts(mcp):
 2. For each main metric: the change, which way is better, how many tests got better and worse, and whether they
    moved consistently. With fewer than 6 tests, the counts can't show it. Don't call a small change of a noisy
    metric an improvement.
-3. If runs failed, `failures`: say which failures are new compared with the reference.
+3. If runs failed, `failures`: say which failures are new compared with the reference. Runs that miss their targets didn't fail: say which, and why.
 4. `look_at_output` on the two worst regressions (and the best improvement) to see what changed, and describe it.
 5. Report: a verdict in one sentence, a short table, what you looked at, what's uncertain, and the Metrics diff link.
    Say when runs passed only after reruns, and when tests have no reference run."""
@@ -409,18 +450,23 @@ which tests moved, and `failures` if runs failed. End with the History link, and
 @click.command(name='mcp')
 @click.option('--server', help="The QA-Board server, e.g. https://qaboard.example.com. Default: the one qa uses (QABOARD_URL, your site's settings). "
                                "With --http, it can be an internal address, e.g. http://proxy.")
+@click.option('--files', 'folders', multiple=True, type=click.Path(exists=True, file_okay=False, path_type=Path), metavar='FOLDER',
+              help="A folder of this computer whose files `compare_files` may read, and give to the model. Can be repeated. "
+                   "Default: the folder it starts in, unless it's / or your home. Hidden files are never read.")
 @click.option('--http', 'http', is_flag=True, help="Serve remote clients over Streamable HTTP at /mcp, as an OAuth protected resource: "
                                                     "each request needs a QA-Board token with the \"read\" scope, and is answered with it.")
 @click.option('--host', help="With --http: the address to listen on. Default: 127.0.0.1.")
 @click.option('--port', type=int, help=f"With --http: the port to listen on. Default: {HTTP_PORT}.")
 @click.option('--public-url', help="With --http: QA-Board's URL as users and clients see it, e.g. https://qaboard.example.com: links "
                                    "and the OAuth metadata name it, and clients reach this server at <public URL>/mcp. Default: --server.")
-def mcp_command(server, http, host, port, public_url):
+def mcp_command(server, folders, http, host, port, public_url):
   """
   Serve QA-Board to coding agents and chat clients, over MCP (stdio). Experimental, read-only.
 
   \b
       claude mcp add qaboard -- qa mcp
+  \b
+      claude mcp add qaboard -- qa mcp --files ~/results
   \b
   Uses your credentials (`qa auth login`, or QABOARD_TOKEN: a "read" token is enough).
   With --http, serves remote clients next to the server instead, each with their own token, never yours.
@@ -431,6 +477,8 @@ def mcp_command(server, http, host, port, public_url):
   except ImportError:
     raise click.ClickException('qa mcp needs the MCP SDK: pip install "qaboard[mcp]"')
   if http:
+    if folders:
+      raise click.UsageError("--files is for `qa mcp` on the person's computer: with --http, files come from QA-Board's storage and URLs.")
     from .credentials import default_server
     from .mcp_http import serve
     serve(server or default_server()[0], public_url, host=host or '127.0.0.1', port=port or HTTP_PORT)
@@ -444,4 +492,4 @@ def mcp_command(server, http, host, port, public_url):
     from .credentials import find_login, read_hosts
     if not find_login(read_hosts(), server)[1]:
       token = os.environ.get('QABOARD_TOKEN') or None
-  create_server(server, token).run('stdio')
+  create_server(server, token, list(folders) or None).run('stdio')

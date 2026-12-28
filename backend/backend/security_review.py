@@ -162,7 +162,7 @@ def _files_host() -> dict:
     app_url = os.environ.get('QABOARD_URL', '').strip()
     if app_url and files_host.same_site(url, app_url):
       return {"current": url, "ok": False, "set": True,
-              "note": f"On the same domain as QA-Board ({files_host.registrable_domain(urlsplit(url).hostname)}): blocklists "
+              "note": f"On the same domain as QA-Board ({files_host.registrable_domain(urlsplit(url).hostname or '')}): blocklists "
                       "that flag a file there flag QA-Board too, and its pages can set cookies for QA-Board. Use another domain."}
     return {"current": url, "ok": True, "set": True}
   current = "The web app's host"
@@ -275,6 +275,10 @@ CHECKS = [
         why="\"developer\" lets every signed-in user send results to public and internal projects and act on their runs: "
             "redo, stop, rename, delete them, start tuning.",
         docs="/docs/backend-admin/project-access#give-projects-owners-then-tighten"),
+  Check('configuration_from', 'medium', setting='projects.configuration_from', recommended='verified',
+        why="\"anyone\" lets every developer of a project change its integrations and reference branch, by sending a commit "
+            "as if it were on the reference branch. First give the CIs that use people's tokens a service account's.",
+        docs="/docs/backend-admin/project-access#who-updates-configurations"),
   Check('projects_create', 'medium', setting='projects.create', recommended='namespace-members', ok=lambda value: value != 'anywhere',
         recommended_text="\"namespace-members\" or \"admins\"",
         why="\"anywhere\" lets anyone who can send results create projects in any namespace, also in other teams'.",
@@ -426,7 +430,7 @@ CHECKS = [
 # ——— The review ———
 
 def _evaluate_setting(check: Check) -> dict:
-  key = check.setting
+  key = check.setting or ''
   definition = settings.DEFINITIONS[key]
   value = settings.setting(key)
   source = settings.source(key)
@@ -454,8 +458,8 @@ def _evaluate_setting(check: Check) -> dict:
 
 
 def _evaluate_environment(check: Check) -> dict:
-  probed = check.probe()
-  is_set = probed.get("set", bool(os.environ.get(check.env, '').strip()))
+  probed = check.probe() if check.probe else {}
+  is_set = probed.get("set", bool(os.environ.get(check.env or '', '').strip()))
   return {
     "kind": "environment",
     "key": check.env,

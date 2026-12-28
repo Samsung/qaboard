@@ -21,8 +21,7 @@ your project's results to it, follow the [tutorial](/docs/get-started/tutorial).
 You need [Docker](https://docs.docker.com/get-docker/) with Docker Compose (`docker compose`), and about 7 GB of free
 disk space.
 
-1. **Create the results folder.** QA-Board reads the results you save in `/tmp/qaboard`, at the same path as on your
-   computer. Create the folder first, or Docker creates it, owned by `root`.
+1. **Create the results folder.** QA-Board keeps your results in your computer's `/tmp/qaboard`. Create the folder first, or Docker creates it, owned by `root`.
 
    ```bash
    mkdir -p /tmp/qaboard
@@ -74,7 +73,7 @@ With Helm 4, avoid 4.2.1: it waits out the whole `--timeout` after the chart's d
    ```
 
 2. **Create a cluster.** `kind.yaml` shares your computer's `/tmp/qaboard` with the cluster, at the same path: that's
-   where results go. Create the folder first, or Docker creates it, owned by `root`.
+   where QA-Board keeps your results. Create the folder first, or Docker creates it, owned by `root`.
 
    ```bash
    mkdir -p /tmp/qaboard
@@ -147,8 +146,7 @@ up, but every number and image comes from running the projects in
   first started. If that was days ago, search for a word, like `bilateral`, or widen the date range at the top.
 
 ## Save results from your computer
-The `qa` command line runs your code where you start it. It saves the outputs in a folder that the server reads at
-the same path, then sends the metrics to the server. Try it on the camera ISP example, which simulates a robot's
+The `qa` command line runs your code where you start it, then sends its outputs and metrics to the server. Try it on the camera ISP example, which simulates a robot's
 camera and runs its image pipeline on test charts and photos.
 
 1. **Get the example.** With Kubernetes, you already cloned the repository: stay in its `qaboard` folder. With Docker
@@ -168,25 +166,13 @@ camera and runs its image pipeline on test charts and photos.
    pip install qaboard -r requirements.txt
    ```
 
-3. **Point `qa` to your server and to the results folder**, which is `/tmp/qaboard` with both quickstarts:
+3. **Point `qa` to your server, and sign in**: QA-Board only saves results sent with a token. `qa auth login` prints a
+   link: open it, sign in as `ines` with the password `kitefin-demo`, and approve.
 
    ```bash
    export QABOARD_URL=http://localhost:5151
-   export QA_STORAGE=/tmp/qaboard
-   ```
-
-   `QA_STORAGE` replaces the `storage` of the example's *qaboard.yaml*, `/mnt/qaboard`, because the quickstart's
-   server only reads your results in `/tmp/qaboard`.
-
-   **Sign in**: QA-Board only saves results sent with a token. `qa auth login` prints a link: open it, sign in as
-   `ines` with the password `kitefin-demo`, and approve.
-
-   ```bash
    qa auth login
    ```
-
-   When `qa` runs on another computer, or in a container that doesn't see that folder, it can send the files to the
-   server instead: `export QA_STORAGE=upload` ([without a shared storage](/docs/storage/uploads)).
 
 4. **Run the example's CI batch:** 5 test charts and 4 photos, each at ISO 100 and 3200. The first time, the example
    downloads its photos and generates its charts.
@@ -197,7 +183,7 @@ camera and runs its image pipeline on test charts and photos.
 
 5. **Open the link** that `qa` prints after `Results:`. It's the commit page of the `kitefin/camera-isp` project, with
    your 18 runs: their metrics, then their output images. Zoom into one, and the others follow. Your commit joins the
-   demo commits of the project.
+   demo commits of the project. The server keeps the runs' files in `/tmp/qaboard`.
 
 Two things to try next:
 - **Work without the server:** with `--offline`, `qa` saves the results in `output/` and sends nothing.

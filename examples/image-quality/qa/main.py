@@ -2,7 +2,7 @@
 QA-Board runs this file: `qa run --input charts/slanted-edge.png` calls run(context).
 
 It simulates the K3 camera on the input (the "scene"), runs the ISP on the raw image, saves the output and each stage,
-and measures the result against the scene it started from. Videos (clips/*.yaml) do the same on every frame.
+and measures the result against the scene (measures.py declares the metrics). Videos (clips/*.yaml): the same per frame.
 - configurations (`--config base|low-light|night`) set the ISO,
 - the code's flags come from build/flags.json (what a commit changed), tuning parameters override them,
 - the `hw-model` platform runs the fixed-point model of the camera chip instead of the float pipeline.

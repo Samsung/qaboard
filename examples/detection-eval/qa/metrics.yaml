@@ -5,15 +5,18 @@
 available_metrics:
   map:
     label: mAP
+    aggregation: median
     description: Average precision over IoU 0.50:0.05:0.95 and over the classes labeled in the slice (COCO's AP).
     smaller_is_better: false
     target: 0.15
   map50:
     label: AP50
+    aggregation: median
     description: Average precision at IoU 0.5, over the classes labeled in the slice.
     smaller_is_better: false
   ap_small:
     label: AP small
+    aggregation: median
     description: mAP over the objects smaller than 64x64 px in the 320x320 frame, the detector's smallest anchor box.
     smaller_is_better: false
   ap_medium:
@@ -26,6 +29,7 @@ available_metrics:
     smaller_is_better: false
   recall_small:
     label: Recall, small objects
+    aggregation: median
     short_label: Recall small
     description: Share of the small objects found at IoU 0.5, among the detections kept (above the score threshold).
     suffix: '%'
@@ -72,6 +76,7 @@ available_metrics:
     smaller_is_better: false
   latency_ms:
     label: Latency per image
+    aggregation: median
     short_label: Latency
     description: Median time of the model per image (ONNX Runtime on the CPU, 4 threads, after 5 warmup runs; int8 with its int8 kernels), without pre- and post-processing.
     suffix: ' ms'
@@ -79,18 +84,12 @@ available_metrics:
     target: 25
   model_mb:
     label: Model size
+    aggregation: median
     description: Size of the ONNX model file.
     suffix: ' MB'
     smaller_is_better: true
-  is_failed:
-    label: Crashed
-    short_label: Crashed
-    description: The run crashed.
-    suffix: '%'
-    scale: 100
-    smaller_is_better: true
-    target: 0
 
 default_metric: map
-summary_metrics: [map, ap_small, recall_small, latency_ms]
+# not the latency: measured on a shared machine, it says nothing about a change (SPEC.md)
+summary_metrics: [map, ap_small, recall_small, model_mb]
 main_metrics: [map, map50, ap_small, latency_ms]

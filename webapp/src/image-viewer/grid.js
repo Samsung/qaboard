@@ -18,7 +18,7 @@ export const tileName = (image, index) => image?.label ?? (index === 0 ? 'new' :
 
 // An image we can load: placeholders (e.g. { label, loading: true } while the app looks for it, or { label, missing })
 // keep their tile, so that the tiles don't move when the image comes
-export const hasSource = image => !!(image?.url || image?.iiif);
+export const hasSource = image => !!(image?.url || image?.iiif || image?.tiles);
 
 // The grid that shows `count` tiles the largest, in `available` px of width and at most `maxHeight` px of height.
 // aspect: the tiles' height / width. columns: forced, e.g. a single row.

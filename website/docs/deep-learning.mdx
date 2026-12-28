@@ -9,11 +9,6 @@ Train, compare and release models with QA-Board. You log your trainings from the
 them whatever their commit. You then evaluate the model you keep on your test set, input by input, against the model you
 released, and gate its release in the CI. Each step links to its page.
 
-:::caution[Experimental]
-Runs started from code (`qaboard.start_run()`) and the **Runs** page are new: their arguments, the page's layout and
-its options may change.
-:::
-
 <Shot id="runs/mean-and-range" />
 
 ## From a training to a release {/* #path */}
@@ -100,7 +95,7 @@ Have `run()` return the model's details as `params`: QA-Board shows them on the 
 and `badges` as links, for instance to the model's card or its training page. The detector does it for each model it
 evaluates:
 
-<RepoFile path="examples/detection-eval/qa/main.py" title="qa/main.py" lines="139-147" />
+<RepoFile path="examples/detection-eval/qa/main.py" title="qa/main.py" lines="146-154" />
 
 <Shot
   id="commit/run-badges"
@@ -122,7 +117,8 @@ Write a `run()` function that:
    ([results in scripts](/docs/apis#local-path));
 3. runs the model on `context.input_path`, and saves what you want to look at: detections drawn on the images, a
    per-class report, precision-recall curves;
-4. computes the evaluation metrics, and returns them with the model's details as `params`.
+4. computes the evaluation metrics, and returns them with the model's details as `params`. For a detector,
+   [`coco_metrics`](/docs/scoring#coco) gives AP and recall per object size and class from your COCO files.
 
 Then evaluate any model on your test set, from a terminal or from the web app, with the model's id as a tuning
 parameter:

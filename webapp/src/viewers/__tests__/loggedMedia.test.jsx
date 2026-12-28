@@ -9,7 +9,8 @@ import LoggedMedia, { defaultSeries } from '../media/LoggedMedia';
 import SeriesViewer from '../series';
 import BoxControls from '../media/BoxControls';
 import Timeline from '../media/Timeline';
-import { MediaContext, run_file_url } from '../media/context';
+import { run_file_url } from '../../utils/paths';
+import { MediaContext } from '../media/context';
 import { fullscreenWhenThere } from '../media/fullscreen';
 import { OutputViewer } from '../OutputViewer';
 import { usePrefsStore } from '../../stores/prefs';
@@ -78,6 +79,7 @@ const text = (step, key, extra = {}) => ({ _step: step, key, kind: 'text', path:
 const renderDirs = (dir_new, dir_ref, props = {}) => renderWithProviders(wrap(<LoggedMedia path="media.jsonl" output_new={{ id: 11, output_dir_url: `/s/${dir_new}` }} output_ref={dir_ref ? { id: 12, output_dir_url: `/s/${dir_ref}` } : undefined} project="p" {...props}/>));
 
 vi.mock('../../components/Plot', () => ({
+  usePreloadPlotly: () => {},
   default: ({ layout }) => <div data-testid="plot" data-cursor={layout.shapes?.[0]?.x0}/>,
 }));
 

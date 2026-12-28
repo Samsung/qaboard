@@ -21,12 +21,12 @@ def main():
   from backend import app  # noqa: F401  (configures the database)
   from backend import input_catalog as catalog, input_files
   from backend.database import db_session
-  from backend.api.inputs import readable_folders, HOME_FOLDERS
+  from backend.api.inputs import HOME_FOLDERS
 
   projects = catalog.scope_projects(args.project)
   own = [f.replace('{user}', args.user).rstrip('/') for f in HOME_FOLDERS] if args.user else []
   # like the web app's first load: live=1, unreachable=hide, sort=last_run
-  filters = catalog.InputFilters(live=True, reach='hide', readable=readable_folders(),
+  filters = catalog.InputFilters(live=True, reach='hide', readable=input_files.readable_folders(),
                                  unreachable=input_files.unreachable_folders(), own=own)
   params = {**catalog.projects_params(projects), **filters.params()}
   scope = catalog.scope_sql(projects)
@@ -39,7 +39,7 @@ def main():
     ORDER BY {order}
     LIMIT :limit OFFSET :offset
   """
-  stats = catalog.one_of("""
+  [stats] = catalog.rows_of("""
     SELECT count(*) AS rows, count(*) FILTER (WHERE runs = 0) AS without_runs,
            pg_size_pretty(pg_total_relation_size('input_projects')) AS table_size,
            (SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname = 'input_projects') AS dead_rows,
@@ -47,7 +47,7 @@ def main():
            (SELECT last_autovacuum FROM pg_stat_user_tables WHERE relname = 'input_projects') AS last_autovacuum
     FROM input_projects WHERE project_id = ANY(:projects)
   """, {"projects": projects})
-  print(f"PostgreSQL: {catalog.one_of('SELECT version() AS v', {})['v']}")
+  print(f"PostgreSQL: {catalog.rows_of('SELECT version() AS v', {})[0]['v']}")
   print(f"Scope: {len(projects)} project(s) {projects[:5]}{' ...' if len(projects) > 5 else ''}")
   print(f"Inputs in scope: {stats['rows']:,} ({stats['without_runs']:,} added before any run)")
   print(f"input_projects: {stats['table_size']}, {stats['live_rows']:,} rows, {stats['dead_rows']:,} dead, "

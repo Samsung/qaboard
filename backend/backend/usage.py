@@ -542,8 +542,7 @@ def events_counts(filters: Filters, previous=False) -> dict:
   """What people did: from the usage events"""
   no_jit()
   params = filters.params(previous)
-  row = one_of(COUNTS.format(where=filters.where()), params)
-  row = {k: int(v or 0) for k, v in row.items()}
+  row: dict = {k: int(v or 0) for k, v in one_of(COUNTS.format(where=filters.where()), params).items()}
   by_kind = {kind: row.pop(f'batches_{kind}', 0) for kind in BATCH_KINDS}
   by_kind['cli'] = row.pop('cli_batches', 0)
   row['batches_started'] = row.pop('web_batches', 0) + by_kind['cli']
@@ -1013,7 +1012,7 @@ def projects(filters: Filters) -> List[dict]:
   seen_before = set()
   if current:
     seen_before = {row['project_id'] for row in rows_of(PROJECTS_SEEN_BEFORE, {"since": filters.period.since, "projects": sorted(current)})}
-  result = []
+  result: list[dict] = []
   for project_id in ids:
     row = current.get(project_id, {})
     people = int(row.get('people') or 0)

@@ -83,7 +83,7 @@ def lookup(name):
       stored = {}
     for key, info in stored.items():
       try:
-        _committers[key.decode()] = json.loads(info)
+        _committers[key.decode() if isinstance(key, bytes) else key] = json.loads(info)
       except ValueError:
         pass
   return _committers.get(_key(name))

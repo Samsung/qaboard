@@ -1,10 +1,10 @@
 // Runs your test set on every push, and saves the results to QA-Board.
-// qa saves results where the server reads them (e.g. /mnt/qaboard, an NFS share), at the same
-// path: run it on agents that mount it.
+// qa sends them to the server: run it on agents that reach it.
 pipeline {
   agent { label 'qaboard' }
   environment {
     QABOARD_URL = 'http://<your-qaboard>'
+    QABOARD_TOKEN = credentials('qaboard-token')  // the server takes runs' files with a token
   }
   stages {
     stage('QA-Board') {

@@ -17,6 +17,7 @@ import { batchSubmissions, isStarting } from './components/logs/submissions'
 import { is_placeholder_commit, placeholder_title, placeholder_user, pretty_label } from './utils'
 import { VIEWS } from './views'
 import { useFavicon } from './favicon'
+import { missed_text, nb_missed } from './missed'
 
 
 
@@ -77,7 +78,7 @@ export const runs_status = batch => {
   const starting = isStarting(batch)
   const failed_to_start = total === 0 && submission?.status === 'failed'
   if (total === 0 && !starting && !failed_to_start) return null
-  return { pending, running, failed, done: valid + failed, total, starting, failed_to_start }
+  return { pending, running, failed, missed: nb_missed(batch), done: valid + failed, total, starting, failed_to_start }
 }
 
 // What the tab shows about the runs: {prefix, state}, state is 'running' | 'failed' | 'finished' | null.
@@ -100,8 +101,9 @@ export const runs_summary = status => {
   const runs = n => `${n} run${n === 1 ? '' : 's'}`
   const failed = status.failed > 0 ? `, ${status.failed} failed` : ''
   if (status.pending > 0) return `${status.done} of ${runs(status.total)} done${failed}`
-  const passed = status.total - status.failed
-  return `${runs(status.total)}: ${passed} passed${failed}`
+  const passed = status.total - status.failed - status.missed
+  const missed = status.missed > 0 ? `, ${missed_text(status.missed)}` : ''
+  return `${runs(status.total)}: ${passed} passed${missed}${failed}`
 }
 
 

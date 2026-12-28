@@ -15,6 +15,8 @@ import { reference_candidates, rules_for_all } from "./match";
 import { rule_text } from "./names";
 import { fact_text, preferences_for, run_facts, without_pin } from "./rules";
 import { save_rules } from "./save";
+import { key_metrics } from "../keyMetrics";
+import { metric_info } from "../utils";
 
 const SHOWN = 100;
 
@@ -101,9 +103,9 @@ export default function ReferencePicker({ output, onClose }) {
   const index = Math.min(active, Math.max(0, shown.length - 1));
   const current = ref_batch?.outputs?.[output.reference_id];
   const auto = likely.find(c => c.kind !== 'similar');
-  const metric = metrics?.available_metrics?.[metrics?.default_metric]
-    ? { key: metrics.default_metric, ...metrics.available_metrics[metrics.default_metric] }
-    : null;
+  // the first key metric of the run
+  const [metric_key] = key_metrics(metrics, { used: new Set(Object.keys(output.metrics ?? {})) });
+  const metric = metric_key ? metric_info(metrics?.available_metrics, metric_key) : null;
 
   const highlighted = shown[index];
   const for_all = highlighted && scope === 'all' && highlighted.o !== current

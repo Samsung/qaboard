@@ -1,15 +1,17 @@
 """
 Describes an Output from `qa run`.
 """
+import datetime
 import logging
 import os
 import json
 import fnmatch
 from urllib.parse import quote
+from typing import Any
 from backend import clock
 
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, event, DDL
-from sqlalchemy.orm import relationship
+from sqlalchemy import CheckConstraint, ForeignKey, Index, event, DDL
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
 from sqlalchemy import text, and_, select, any_, bindparam, Integer, String, Boolean, DateTime, JSON
@@ -25,6 +27,8 @@ from backend.fs_utils import rm_empty_parents, rmtree, mkdir_shared, chmod_share
 from backend.storage import check_storage_path, check_inside
 from backend.attempts import SENT_LATER, forget_attempts
 from backend.locations import local_path
+from backend.run_folders import SharedFolderError, other_runs_in
+from backend.missed import save_missed
 from backend.public_ids import new_public_id
 
 logger = logging.getLogger(__name__)
@@ -57,6 +61,9 @@ SERIALIZED_COLUMNS = (
   'is_running',
   'data',
   'deleted',
+  'missed',
+  # for its thumbnail, on runs without images (webapp/src/layouts/)
+  'test_input_id',
 )
 # and what else it needs to serialize them
 READ_COLUMNS = (*SERIALIZED_COLUMNS, 'created_date', 'queued_at', 'started_at', 'finished_at', 'output_dir_override')
@@ -119,14 +126,14 @@ def outputs_of_batches(session, batches):
       batch_dirs[batch_id] = by_id[batch_id].batch_dir
     return batch_dirs[batch_id]
   outputs = Output.__table__
-  names = (*READ_COLUMNS, 'batch_id', 'test_input_id')
+  names = (*READ_COLUMNS, 'batch_id')
   rows = session.execute(
     select(*[outputs.c[name] for name in names])
     .where(outputs.c.batch_id == any_(bindparam('batch_ids', list(by_id), type_=ARRAY(Integer))))
   ).all()
   # runs of different batches share their inputs: we read each once
   test_inputs = TestInput.__table__
-  test_input_ids = list({row[-1] for row in rows})
+  test_input_ids = list({row.test_input_id for row in rows})
   infos = {id: input_info(database, path, data) for id, database, path, data in session.execute(
     select(test_inputs.c.id, test_inputs.c.database, test_inputs.c.path, test_inputs.c.data)
     .where(test_inputs.c.id == any_(bindparam('test_input_ids', test_input_ids, type_=ARRAY(Integer))))
@@ -141,36 +148,36 @@ def outputs_of_batches(session, batches):
 
 class Output(Base):
   __tablename__ = 'outputs'
-  id = Column(Integer, primary_key=True)
+  id: Mapped[int] = mapped_column(Integer, primary_key=True)
   # What URLs and answers use instead of `id`, which tells how many runs the server has (backend/public_ids.py).
   # Null for runs from before it, until the public_ids job gives them one. Unique index: migration a7c3e5f1b9d2.
-  public_id = Column(String(32), default=new_public_id, nullable=True)
+  public_id: Mapped[str | None] = mapped_column(String(32), default=new_public_id, nullable=True)
 
-  batch_id = Column(Integer(), ForeignKey('batches.id'), index=True)
+  batch_id: Mapped[int | None] = mapped_column(Integer(), ForeignKey('batches.id'), index=True)
   batch = relationship("Batch", back_populates="outputs",)
-  created_date = Column(DateTime, default=clock.utcnow, index=True) # TODO make it desc
+  created_date: Mapped[datetime.datetime | None] = mapped_column(DateTime, default=clock.utcnow, index=True) # TODO make it desc
   # when we delete an output we still keep the metadata and manifest
   # to *really* delete it, feel free to delete Output.output_dir and remove the row
-  deleted = Column(Boolean(), default=False)
+  deleted: Mapped[bool | None] = mapped_column(Boolean(), default=False)
 
 
   ####  Where results are stored (eg logs, images, 6dof, whatever)
   # It is easier if there is a centralized way of storing results, but
   # we let people override this to use disk with different quotas
   # or even random folder (like for the CIS projects) 
-  output_dir_override = Column(String(), index=True)
+  output_dir_override: Mapped[str | None] = mapped_column(String(), index=True)
   # For runs that sent their files to a project's bucket (backend/buckets.py): where the files the server doesn't
   # keep in output_dir are, e.g. "s3://team-a/qaboard/<project>/-/<commit>/output/.../". Set by the server only.
-  storage_url = Column(String())
+  storage_url: Mapped[str | None] = mapped_column(String())
   #### What we ran
   # Different output types (slam/6dof, cis/siemens...) are visualized differently
-  output_type = Column(String())
-  test_input_id = Column(Integer(), ForeignKey('test_inputs.id'), index=True)
+  output_type: Mapped[str | None] = mapped_column(String())
+  test_input_id: Mapped[int | None] = mapped_column(Integer(), ForeignKey('test_inputs.id'), index=True)
   test_input = relationship("TestInput", lazy='joined', back_populates="outputs")
 
-  platform = Column(String())
-  configurations = Column(JSONB(), nullable=False, default=list, server_default='[]')
-  extra_parameters = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+  platform: Mapped[str | None] = mapped_column(String())
+  configurations: Mapped[list[Any]] = mapped_column(JSONB(), nullable=False, default=list, server_default='[]')
+  extra_parameters: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default='{}')
 
   # https://stackoverflow.com/questions/6626810/multiple-columns-index-when-using-the-declarative-orm-extension-of-sqlalchemy
   # CREATE INDEX CONCURRENTLY idx_outputs_config_params ON outputs (batch_id, test_input_id, configurations, extra_parameters, platform)
@@ -190,6 +197,9 @@ class Output(Base):
     Index('ix_outputs_public_id', "public_id", unique=True),
     # The file browser finds the run a folder belongs to
     Index('idx_outputs_output_dir_override', "output_dir_override"),
+    # The runs in a folder, before we delete it (backend/run_folders.py). Created by the migration d1f3b5c7e9a0.
+    Index('idx_outputs_live_folder', "output_dir_override", postgresql_ops={'output_dir_override': 'text_pattern_ops'},
+          postgresql_where=text("deleted IS NOT TRUE")),
     # When a run ends, we check if the `qa batch` command that started it has pending runs (backend/notifications/)
     Index('idx_outputs_pending_root_command', text("(data->>'root_command_id')"), postgresql_where=text("is_pending")),
     # What runs now, for "Activity" (backend/run_activity.py): few runs are pending at a time
@@ -228,21 +238,23 @@ class Output(Base):
   )
 
   #### How good we ran
-  is_pending = Column(Boolean(), default=False)
-  is_running = Column(Boolean(), default=False) # a running run is pending too: set_status, and a check constraint
+  is_pending: Mapped[bool | None] = mapped_column(Boolean(), default=False)
+  is_running: Mapped[bool | None] = mapped_column(Boolean(), default=False) # a running run is pending too: set_status, and a check constraint
   # when a running run last told us something: runs that send heartbeats are failed when they stay silent (backend/heartbeats.py)
-  reported_at = Column(DateTime, nullable=True)
-  is_failed = Column(Boolean(), default=False)
+  reported_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+  is_failed: Mapped[bool | None] = mapped_column(Boolean(), default=False)
   # The latest attempt: when it was queued (e.g. sent to LSF by `qa batch`), started running, and ended.
   # Runs from before we saved them only have created_date. See set_status().
-  queued_at = Column(DateTime, nullable=True)
-  started_at = Column(DateTime, nullable=True)
-  finished_at = Column(DateTime, nullable=True)
+  queued_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+  started_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+  finished_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
 
   # JSONB (migration d3f5b7c9e1a4): reading a key doesn't parse the whole object. During a rolling deploy the column
   # may still be JSON: queries cast it, `CAST(metrics AS JSONB)` costs nothing on a JSONB column.
-  metrics = Column(JSONB(), nullable=False, default=dict, server_default='{}')
-  data = Column(JSON(), nullable=False, default=dict, server_default='{}')
+  metrics: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default='{}')
+  data: Mapped[dict[str, Any]] = mapped_column(JSON(), nullable=False, default=dict, server_default='{}')
+  # the targets it misses, and the reasons it gave: NULL without any (backend/missed.py)
+  missed: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
 
   def copy(self):
@@ -266,6 +278,7 @@ class Output(Base):
     o.finished_at = self.finished_at
     o.metrics = self.metrics
     o.data = self.data
+    o.missed = self.missed
     return o
 
   @property
@@ -399,14 +412,25 @@ class Output(Base):
     in_bucket = data.get('storage_bucket') if self.storage_url else None
     quotas.measured(db_session, self.id, left + (in_bucket if isinstance(in_bucket, int) and in_bucket > 0 else 0))
 
-  def delete(self, soft=True, ignore=None, filter=None, dryrun=False):
+  def delete(self, soft=True, ignore=None, filter=None, dryrun=False, also=()):
     """
     Delete the output's output files.
     It's soft by default, in that we still keep the metadata.
     For a full hard delete, you'll also want to `session.delete(output)`
     Raises UnsafePathError if the output directory is outside the storage folders.
+
+    Other runs' files are never deleted (backend/run_folders.py): when some are in its folder, a soft delete raises
+    SharedFolderError, and a hard delete keeps the folder and returns those runs, for the caller to say so. The run's
+    row can go: else two runs with the same folder could never be deleted. `also`: the ids of the runs deleted with it.
     """
     output_dir = check_storage_path(self.output_dir)
+    if output_dir.exists() or self.storage_url:
+      if others := other_runs_in(output_dir, but=[self.id, *also]):
+        error = SharedFolderError(output_dir, others)
+        if soft:
+          raise error
+        logger.warning("Deleting run %s, but not its files: %s", self.id, error)
+        return others
     if self.storage_url and not dryrun:
       self.delete_bucket_files(soft=soft, ignore=ignore, filter=filter)
     if not output_dir.exists():
@@ -489,7 +513,7 @@ class Output(Base):
       project_id = self.batch.ci_commit.project_id
       bucket = buckets.of_url(self.storage_url, project_id)
       listed = self._manifest_files() if soft else None
-      if bucket is None:
+      if bucket is None or not self.storage_url:
         data['bucket_left'] = 'no bucket is connected for this run anymore'
       elif not bucket.deletes:
         data['bucket_left'] = "QA-Board doesn't delete from this bucket"
@@ -554,6 +578,7 @@ class Output(Base):
       # metrics = {'is_failed': True}
       # metrics = {}
     self.set_status(False, False)
+    save_missed(self, self.batch, self.batch.ci_commit)
 
 
 # Older versions call json_typeof() on metrics, which was json: on databases this version creates, they keep working

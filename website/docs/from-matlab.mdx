@@ -1,0 +1,82 @@
+---
+id: from-matlab
+title: Send results from MATLAB
+sidebar_label: From MATLAB
+description: "Compare what your MATLAB code computes from a commit to the next: write its metrics with jsonencode and its figures with exportgraphics, then send them to QA-Board with qa upload."
+---
+
+Your MATLAB script writes its metrics and figures in files, and `qa upload` sends them. Each input is a run, shown next to the
+reference commit's: its figures side by side, its metrics with their change.
+
+## Write a folder per input {/* #write */}
+```matlab title="evaluate_all.m"
+for name = ["night-street" "beach"]
+    folder = fullfile("out", name);
+    if ~isfolder(folder), mkdir(folder); end
+
+    [output, metrics] = denoise(name);   % your code: metrics is a struct, e.g. metrics.psnr = 38.2
+    writelines(jsonencode(metrics), fullfile(folder, "scores.json"));
+
+    imagesc(output, [0 1]);              % the same scale at each run, or colors don't compare
+    colorbar;
+    exportgraphics(gcf, fullfile(folder, "output.png"), Resolution=150);
+end
+```
+
+- [`jsonencode`](https://www.mathworks.com/help/matlab/ref/jsonencode.html) writes a struct as a JSON object. `NaN` and `Inf`
+  become `null`: a metric without a value.
+- [`exportgraphics`](https://www.mathworks.com/help/matlab/ref/exportgraphics.html) saves the figure without its margins. To compare
+  pixels rather than a figure, save the image itself with [`imwrite`](https://www.mathworks.com/help/matlab/ref/imwrite.html).
+- [`writelines`](https://www.mathworks.com/help/matlab/ref/writelines.html) needs MATLAB R2022a. Before, use `fopen` and `fprintf`.
+
+## Run it and send the results {/* #send */}
+```bash
+matlab -batch evaluate_all
+for folder in out/*/; do
+  qa upload --input "$(basename "$folder")" --metrics "${folder}scores.json" "$folder"*
+done
+```
+
+[`matlab -batch`](https://www.mathworks.com/help/matlab/ref/matlablinux.html) runs a script without the desktop, and exits with an error
+code when it fails: the CI job then fails too. It's one start of MATLAB for all the inputs, since each takes a while. `qa` is a Python
+tool, that runs next to MATLAB: [install and connect it](/docs/upload-results#quick-start).
+
+Don't call your file *metrics.json*: QA-Board writes its own in each run.
+
+## Send the results of your unit tests {/* #tests */}
+MATLAB writes JUnit reports, that QA-Board reads ([test reports](/docs/user-guide/other-viewers#test-reports)):
+
+```matlab title="run_tests.m"
+import matlab.unittest.plugins.XMLPlugin
+runner = testrunner("textoutput");
+addPlugin(runner, XMLPlugin.producingJUnitFormat("junit.xml"));
+results = run(runner, testsuite("tests"));
+assertSuccess(results);
+```
+
+```bash
+matlab -batch run_tests; status=$?
+qa upload --input unit-tests junit.xml
+exit $status
+```
+
+## Start runs from the web app {/* #run */}
+To start runs again from the web app, or try other parameters, start MATLAB from a [`run()` function](/docs/running-your-code):
+
+```python title="qa/main.py"
+import json
+import subprocess
+
+
+def run(context):
+    command = f"evaluate('{context.input_path}', '{context.output_dir}')"
+    subprocess.run(["matlab", "-batch", command], check=True)
+    return json.loads((context.output_dir / "scores.json").read_text())
+```
+
+`evaluate.m` is a function of yours, that takes the input and the folder to write in.
+
+:::note
+We couldn't run MATLAB when we wrote this page: we checked the MATLAB code against MathWorks' documentation, linked above, and
+ran the other commands on files like those it writes. [Tell us](https://github.com/Samsung/qaboard/issues) if something is wrong.
+:::

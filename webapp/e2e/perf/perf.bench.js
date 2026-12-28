@@ -139,10 +139,10 @@ const scenarios = {
     const cdp = await setup(page);
     await page.goto(`/${project}/commit/c0000?reference=c0001&compare=c0002&selected_views=summary`);
     await page.getByText(/^psnr/i).first().waitFor({ timeout: 60_000 });
-    // the header's row of the reference compared is the anchor, and the Summary compares with it
+    // the header's row of the reference compared is the baseline, and the Summary compares with it
     const shows = async id => {
-      await page.getByRole('button', { name: `${id} is the anchor` }).waitFor({ timeout: 60_000 });
-      await page.getByText(`Summary (new vs ${id})`).waitFor({ timeout: 60_000 });
+      await page.getByRole('button', { name: `${id} is the baseline` }).waitFor({ timeout: 60_000 });
+      await page.getByText(`the change vs ${id}, the baseline`).waitFor({ timeout: 60_000 });
     };
     const first = await measure(page, cdp, async () => {
       await page.keyboard.press('r');

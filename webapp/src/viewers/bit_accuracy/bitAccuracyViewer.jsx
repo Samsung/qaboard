@@ -6,10 +6,12 @@ import { preloadMonaco } from "../../components/MonacoEditor"
 import { LazyPopover } from "../../components/LazyPopover"
 import { useIsDark } from "../../theme"
 import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, updateMissingFrom, humanFileSize, state_colors } from "./utils"
-import { bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withoutQaboardFiles } from "./checked"
+import { LISTING, bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withListingHash, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"
 import { match_query, compare_data, is_same_data } from "../../utils"
+import { run_file_url } from "../../utils/paths"
 import { useLabels } from "../../hooks"
+import { has_viewer_options, is_readable, view_of_file, view_options_of } from "../viewOptions"
 
 
 // Turns a flat file manifest into a proper tree
@@ -163,8 +165,8 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
 
     node.icon = <Icon icon={icon} style={{color, ...icon_style}}/>
     let has_size = node.nodeData.st_size !== undefined && node.nodeData.st_size !== null
-    let size_real = has_size ? node.nodeData.st_size.toLocaleString('en') : '?'
-    let size_human = has_size ? humanFileSize(node.nodeData.st_size, true) : '?'
+    let size_real = has_size ? node.nodeData.st_size.toLocaleString('en') : null
+    let size_human = has_size ? humanFileSize(node.nodeData.st_size, true) : null
     
     // Create download menu for files - only show available files
     const downloadMenu = (
@@ -174,8 +176,7 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
             icon={<Icon icon="download" color={labels.colors.new.css}/>}
             text={`Download (${labels.new})`}
             onClick={() => {
-              const downloadUrl = `${output_new.output_dir_url}/${node.id}`;
-              window.open(downloadUrl, '_blank');
+              window.open(run_file_url(output_new, node.id), '_blank');
             }}
           />
         )}
@@ -184,8 +185,7 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
             icon={<Icon icon="download" color={labels.colors.reference.css}/>}
             text={`Download (${labels.reference})`}
             onClick={() => {
-              const downloadUrl = `${output_ref.output_dir_url}/${node.id}`;
-              window.open(downloadUrl, '_blank');
+              window.open(run_file_url(output_ref, node.id), '_blank');
             }}
           />
         )}
@@ -210,7 +210,7 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
             variant="minimal"
             className={Classes.TEXT_MUTED}
             endIcon={<Icon icon="import" size={12} style={{ opacity: 0.6 }} />}
-            aria-label={`Download ${node.id}, ${size_human}`}
+            aria-label={`Download ${node.id}${has_size ? `, ${size_human}` : ''}`}
             title="Download the file"
             style={{ minHeight: 0, padding: '0 4px' }}
           >
@@ -219,16 +219,21 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
         </LazyPopover>
       </span>
     ) : sizeLabel;
+    // a commit's artifacts: what isn't in git stands out, the build made it
+    const in_git = node.nodeData.in_git && <Tooltip content="The file of the commit in git, unchanged">
+      <Tag minimal icon="git-branch">in git</Tag>
+    </Tooltip>;
     if (checked && unknown) {
       node.secondaryLabel = <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         <Tooltip content={<span style={{ display: 'block', maxWidth: 320 }}>{no_hash_help}</span>}>
           <Tag minimal icon="help">no hash</Tag>
         </Tooltip>
+        {in_git}
         {size}
       </span>;
       return;
     }
-    node.secondaryLabel = checked ? size : <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+    node.secondaryLabel = checked ? (in_git ? <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>{in_git}{size}</span> : size) : <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
       <Tooltip content={<span style={{ display: 'block', maxWidth: 320 }}>
         Not checked for bit-accuracy: {why_not_checked(node.id) ?? "qaboard.yaml's bit_accuracy settings skip it"}.
         Whether it differs from the reference doesn't count, like for <code>qa check-bit-accuracy</code>.
@@ -330,14 +335,32 @@ const HiddenUntilFound = ({ rows, onFound }) => {
   </div>;
 };
 
+// Why a file doesn't open like others of its name: a visualization of the project chose its viewer or its options. Its
+// text is one click away. Nothing when it opens the same without the visualization.
+const file_view_style = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0 6px', marginTop: 5, fontSize: 12 };
+const FileView = ({ view, path, as_text, onChange }) => {
+  const is_text = view.type === 'text' || view.type === 'text/plain';
+  if (!has_viewer_options(view) || is_text) return null;
+  const name = view.label || view.name;
+  return <div className={Classes.TEXT_MUTED} style={file_view_style}>
+    {!as_text && !!name && <span title="The first of the project's visualizations whose path matches the file: it opens with its viewer and options">Shown as in <b>{name}</b></span>}
+    {is_readable(path) && <Button size="small" variant="minimal" icon={as_text ? 'eye-open' : 'align-left'} text={as_text ? 'Show in its viewer' : 'Show as text'} onClick={() => onChange(!as_text)}/>}
+  </div>;
+};
+
 const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`;
 
 
+// visualizations: the run's (qaboard.yaml's, those added...): a file that one shows opens like it does. Without them
+// (e.g. a commit's artifacts), files open by their name.
 const BitAccuracyViewer = props_ => {
-  const { type: _type, files_loading, ...props } = props_;
-  const { manifests, files_filter, show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly, output_new, output_ref, config } = props_;
+  const { type: _type, files_loading, manifests: manifests_, visualizations, ...props } = props_;
+  const manifests = useMemo(() => withListingHash(manifests_), [manifests_]);
+  const { files_filter, show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly, output_new, output_ref, config } = props_;
   const bit_accuracy = config?.bit_accuracy;
   const [selected, setSelected] = useState([]);
+  // the files a visualization draws that people asked to read
+  const [as_text, setAsText] = useState({});
   // folders users expanded (true) or collapsed (false)
   const [expanded, setExpanded] = useState({});
   // users asked to see all the run's files, until "Collapse runs" changes
@@ -393,6 +416,9 @@ const BitAccuracyViewer = props_ => {
     return <Spinner size={16} aria-label="Loading the files" style={{ justifyContent: 'flex-start', margin: '5px 0' }}/>
 
   const has_files = tree.length !== 0
+  // The list of the files differs as soon as the logs do, so for nearly all runs: when it's the only difference, the run
+  // still counts as one without files
+  const is_hidden = hide_runs_without_files && (!has_files || (!show_all_files && !has_filter && tree.every(node => node.id === LISTING)))
   const empty_message = has_filter ? 'No file matches the filter'
     : show_all_files ? 'No files'
     : 'No differences with the reference. Choose “All files” to see them.'
@@ -405,7 +431,7 @@ const BitAccuracyViewer = props_ => {
   </Tooltip>;
   // with "Collapse runs", it's in the files row: a run takes one line
   const files_row = has_files && collapse_runs;
-  return <div className={(!has_files && hide_runs_without_files) ? "viewer-no-files" : undefined}>
+  return <div className={is_hidden ? "viewer-no-files" : undefined}>
     {bit_accurate && !files_row && <div style={{ marginBottom: '5px' }}>{bit_accurate_tag}</div>}
     {!has_files && <em className={Classes.TEXT_MUTED}>{empty_message}</em>}
     {files_row && <FilesRow
@@ -483,16 +509,25 @@ const BitAccuracyViewer = props_ => {
           }
         }
 
+        const view = view_of_file(visualizations, filename_new);
+        const file_as_text = !!view && !!as_text[filename];
+        const view_props = !view ? {} : file_as_text ? { type: 'text/plain' } : view_options_of(view);
+
         return <div key={filename}>
           {has_same_data && <Tooltip key={`same-${filename}`} content="The new and reference files have the same hash">
             <Tag style={{marginTop: "5px"}} minimal icon="duplicate">Identical to the reference</Tag>
           </Tooltip>}
+          {view && <FileView view={view} path={filename_new} as_text={file_as_text} onChange={value => setAsText(as_text => ({ ...as_text, [filename]: value }))}/>}
           <OutputViewer
               key={filename}
+              max_lines={30}
+              {...view_props}
+              manifests={manifests}
+              // the page's controls win over the visualization's options, like on the run's card
+              {...props}
+              style={{ ...props.style, ...view_props.style }}
               path={filename_new}
               path_ref={filename_ref}
-              max_lines={30}
-              {...props}
           />
         </div>
       })}

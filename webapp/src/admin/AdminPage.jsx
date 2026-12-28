@@ -26,6 +26,7 @@ import { Security, security_tabs } from "./Security";
 import { SignIn, sign_in_tabs } from "./SignIn";
 import { AccessRequests } from "./AccessRequests";
 import { Storage, storage_tabs } from "./Storage";
+import { Projects } from "./Projects";
 import { Jobs } from "./Jobs";
 import { JobDetail } from "./JobDetail";
 import { ScanExplorer } from "./ScanExplorer";
@@ -57,8 +58,9 @@ export const sections = [
   { id: 'apps', keywords: 'oauth clients applications mcp', group: 'tokens', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
   { id: 'settings', keywords: 'configuration options server', group: 'server', title: 'Settings', icon: 'cog', Panel: Settings },
   { id: 'security', keywords: 'hardening checks', group: 'server', title: 'Security', icon: 'shield', Panel: Security, tabs: security_tabs },
-  { id: 'storage', keywords: 'disk files quotas cleanup retention delete buckets locations scan', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
+  { id: 'storage', keywords: 'disk files quotas cleanup retention delete buckets locations scan database postgresql logs vacuum', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
   { id: 'jobs', keywords: 'background schedules cron worker tasks queue', group: 'server', title: 'Jobs', icon: 'automatic-updates', Panel: Jobs },
+  { id: 'projects', keywords: 'runs inputs deleted percent cleanup purge size unused inactive', group: 'activity', title: 'Projects', icon: 'projects', Panel: Projects },
   { id: 'usage', keywords: 'analytics statistics runs batches activity people projects', group: 'activity', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage, tabs: usage_tabs },
   { id: 'audit', keywords: 'log events history who', group: 'activity', title: 'Audit', icon: 'history', Panel: Audit },
 ];

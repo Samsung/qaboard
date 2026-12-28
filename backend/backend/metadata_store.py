@@ -70,7 +70,7 @@ class Store:
     self.value_integer = np.array([d is not None and d == d.to_integral_value() for d in numbers], dtype=bool)
     # the numbers' order (within their key), for exact minimums and maximums (floats may tie)
     self.value_number_rank = np.zeros(n_values, dtype=np.int64)
-    numbered = sorted((i for i in range(1, n_values) if numbers[i] is not None), key=lambda i: numbers[i])  # type: ignore
+    numbered = sorted((i for i in range(1, n_values) if numbers[i] is not None), key=lambda i: numbers[i])
     self.value_number_rank[numbered] = np.arange(len(numbered))
     row_input, row_value, row_type = rows
     order = np.argsort(self.value_key[row_value], kind='stable')
@@ -188,7 +188,7 @@ def exact_bins(floats: np.ndarray, number: Callable[[int], Decimal], low: Fracti
   which = np.where(unsure, 0, np.floor(np.where(unsure, 0, q))).astype(np.int64)
   span = high - low
   for i in np.flatnonzero(unsure):
-    which[i] = (Fraction(number(i)) - low) * n_bins // span
+    which[i] = (Fraction(number(int(i))) - low) * n_bins // span
   return np.minimum(which + 1, n_bins)
 
 
@@ -232,7 +232,7 @@ def build(projects: Sequence[str]) -> Optional[Store]:
   unique_values, row_value = np.unique(table[:, 1], return_inverse=True)
   # as text: psycopg2 would make 40k ints of a list of 40k ints, slowly
   found_values = one_of(VALUES_SQL, {"ids": "{" + ",".join(str(i) for i in unique_values) + "}"}) if len(unique_values) else None
-  value_ids, value_keys, texts, numbers, ranks = (found_values or {}).get('values') or [None] * 5
+  value_ids, value_keys, texts, numbers, ranks = (found_values or {}).get('values') or [[]] * 5
   values = sorted(zip(ranks, value_ids, value_keys, texts, numbers)) if value_ids else []
   values = [(value_id, key_id, text, number) for _, value_id, key_id, text, number in values]
   keys = rows_of(KEYS_SQL, {"ids": sorted({v[1] for v in values})}) if values else []
@@ -316,9 +316,10 @@ def store_of(projects: Sequence[str], version: tuple) -> Optional[Store]:
           store = build_safely(projects)
           if shared:
             try:
-              redis_client.pipeline(transaction=True) \
-                .set(key, cache_values.dumps(key, store), ex=SHARED_TTL) \
-                .set(key + VERSION_SUFFIX, cache_values.dumps(key + VERSION_SUFFIX, version), ex=SHARED_TTL).execute()
+              pipeline = redis_client.pipeline(transaction=True)
+              pipeline.set(key, cache_values.dumps(key, store), ex=SHARED_TTL)
+              pipeline.set(key + VERSION_SUFFIX, cache_values.dumps(key + VERSION_SUFFIX, version), ex=SHARED_TTL)
+              pipeline.execute()
             except Exception:
               redis_failed()
         finally:
@@ -360,7 +361,7 @@ def last(projects: Sequence[str]) -> Tuple[bool, Optional[Store]]:
     return True, kept[2]
   if SHARED and redis_available():
     found, version, store = shared_store(REDIS_KEY.format(pickle.dumps(scope).hex()))
-    if found:
+    if found and version is not None:
       keep(scope, version, store)
       return True, store
   return False, None

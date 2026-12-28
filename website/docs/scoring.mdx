@@ -1,0 +1,169 @@
+---
+id: scoring
+title: "BD-rate, NDCG, COCO AP: ready-made scores"
+sidebar_label: BD-rate, NDCG, COCO AP
+description: "Functions that turn a rate-distortion curve, a search engine's results or a detector's COCO files into metrics: BD-rate, the SNR at 10% block errors, NDCG, recall and MRR with the unjudged documents, AP per object size and class."
+---
+
+Some scores are computed the same way by a whole field, and are easy to get slightly wrong. `qaboard.scoring` has
+four of them, checked against the tools each field trusts. Each returns [metrics](/docs/computing-quantitative-metrics)
+for your `run()`, or for `run.log_metrics()`, with their label, unit and which way is better:
+
+| You have | You want | |
+|---|---|---|
+| Two rate-distortion curves | How much smaller the files are at equal quality | [`bd_rate`](#bd-rate) |
+| Any curve | Where it reaches a value, like the SNR at 10% block errors | [`x_at`](#x-at) |
+| A search engine's results, and judgments | NDCG, recall, MRR, and how many results nobody judged | [`ranking_metrics`](#ranking) |
+| COCO annotations and results | AP, recall and number of objects, per size and class | [`coco_metrics`](#coco) |
+
+**What wasn't measured is never 0.** When there is no large object in a slice of the test set, or when two curves
+have no quality in common, the metric is left out, or is `None`: a 0 would show as a regression.
+
+## Codecs: BD-rate {/* #bd-rate */}
+The Bjøntegaard delta rate is the change of size at equal quality, on average over the qualities both codecs reach:
+-5% is 5% smaller files. This compares WebP with JPEG on one image, with only Pillow and numpy:
+
+```python title="qa/main.py"
+import io
+import numpy as np
+from PIL import Image
+from qaboard.scoring import bd_rate
+
+def curve(image, codec):
+    """(bytes, PSNR) at each quality setting"""
+    points = []
+    for quality in (40, 55, 70, 85):
+        file = io.BytesIO()
+        image.save(file, codec, quality=quality)
+        decoded = np.asarray(Image.open(file).convert("RGB"), dtype=float)
+        mse = np.mean((decoded - np.asarray(image, dtype=float)) ** 2)
+        points.append((file.tell(), 10 * np.log10(255 ** 2 / mse)))
+    return points
+
+def run(context):
+    image = Image.open(context.input_path).convert("RGB")
+    return {"bd_rate": bd_rate(curve(image, "JPEG"), curve(image, "WEBP"))}
+```
+
+Make each image or sequence a run: the **Metrics diff** then says which ones got worse, where an average hides them.
+
+- **The reference curve is a codec that doesn't change**: another codec, or your last release, whose points you keep in
+  a file next to your code. QA-Board then compares the BD-rates of two commits, as it does any metric.
+- Points are `(rate, quality)` pairs, in any order: bytes, bits per pixel or kbit/s, as long as both curves use the same
+  unit. Use a quality in dB, or VMAF, SSIMULACRA 2...
+- In the [quality gate](/docs/quality-gate), limit the value: `{metric: bd_rate, max: 0.5}` allows files 0.5% larger.
+  The value is already a change in percent, so `max_regression: 5%` would be a percentage of a percentage.
+- `None` when the curves have no quality in common, and a warning when they share less than half of their range, or when
+  a higher rate gives a worse quality on one of them.
+- When several rates give the same quality, as at the top of VMAF's scale, the smallest one counts.
+
+<details>
+<summary>The interpolation, and how it was checked</summary>
+
+Between the points, the log of the rate is a piecewise cubic function of the quality, monotonic between points
+(PCHIP), as in the common test conditions of the JVET, for VVC. `method="cubic"` is the original method, from 2001
+(VCEG-M33): one polynomial of degree 3 per curve, fitted to at least 4 points. Use it to compare with papers
+that did.
+
+On the example of the [`bjontegaard`](https://pypi.org/project/bjontegaard/) package, both give its values: -4.417485%
+with PCHIP, -4.420463% with the cubic. They also agree with it on 5,792 comparisons of random curves.
+
+</details>
+
+## The SNR at 10% block errors, and other points of a curve {/* #x-at */}
+`x_at(points, y)` gives where a curve reaches a value. It's how you turn "no more than 0.2 dB lost at 10% BLER" into a
+metric:
+
+```python
+from qaboard import Metric
+from qaboard.scoring import x_at
+
+bler = [(0, 0.52), (1, 0.21), (2, 0.043), (3, 0.0031)]     # (SNR in dB, block error rate)
+snr = x_at(bler, 0.1, log_y=True)                          # 1.47 dB
+
+metrics = {}
+if snr is not None:
+    metrics["snr_at_10_bler"] = Metric(snr, label="SNR at 10% BLER", suffix=" dB", smaller_is_better=True)
+```
+
+- `log_y=True` interpolates on the log of the error rate, as you draw it. `log_x=True` does it for x: use it for bitrates,
+  `x_at(curve, 40, log_x=True)` with `(kbps, dB)` points.
+- With `log_y`, points where no error was counted are left out: 0 errors in 1000 blocks doesn't mean an error rate of 0.
+- `None` when the points don't reach the value: nothing is extrapolated. Simulate more points.
+- When a noisy curve crosses the value several times, it's the first time.
+
+## Search and recommendations: NDCG, recall, MRR {/* #ranking */}
+Give it what your engine returned and what people judged: TREC's run and qrels files, or dicts.
+
+```python title="qa/main.py"
+from qaboard.scoring import ranking_metrics
+
+def run(context):
+    results = {                                              # each query's documents, best first
+        "waterproof jacket": ["p12", "p7", "p31"],
+        "usb c cable 2m": ["p88", "p90", "p4"],
+    }
+    judgments = {                                            # the grades people gave
+        "waterproof jacket": {"p7": 3, "p12": 1, "p55": 2},
+        "usb c cable 2m": {"p90": 3, "p88": 0},
+    }
+    return ranking_metrics(results, judgments, k=10)
+    # or from files: ranking_metrics("bm25.run", "qrels.txt", k=10)
+```
+
+It returns `ndcg_10`, `recall_10` and `mrr_10`, means over the queries, with:
+- `unjudged_10`, **how many of the first 10 results nobody judged**. They count as not relevant. When NDCG falls and
+  this number rises, judge the new documents before you call it a regression;
+- `queries`, how many queries the means are over.
+
+Make each class of queries a run, with the ids of its queries: `ranking_metrics(run, qrels, queries=ids)`. A change
+that helps long queries and hurts product codes then shows as two rows, not as an average that didn't move.
+
+<details>
+<summary>The details, and how it was checked</summary>
+
+- A run can also be `{query: {document: score}}`. The order is the scores', also in TREC files, whose rank column isn't
+  used. Equal scores are ordered by document id, the last one first, like trec_eval does.
+- The gain is the grade, like trec_eval's `ndcg_cut`. Many papers and libraries use 2<sup>grade</sup> - 1:
+  `gain="exponential"`.
+- For recall and MRR, a document is relevant from a grade of 1: `relevant_from=2` changes it.
+- Queries with no relevant document have no score, and are left out. Queries with some that got no results score 0,
+  like with trec_eval's `-c`: answering fewer queries doesn't improve the mean.
+- For recall at 100 too, call it twice: `{**ranking_metrics(run, qrels, k=10), **ranking_metrics(run, qrels, k=100)}`.
+
+NDCG, recall and MRR are the same as trec_eval's (through `pytrec_eval`) on 50 random queries with equal scores,
+unjudged documents and missing queries.
+
+</details>
+
+## Detection: AP per object size and class {/* #coco */}
+From the COCO files your evaluation already writes, or their content:
+
+```bash
+pip install "qaboard[coco]"     # with pycocotools
+```
+
+```python title="qa/main.py"
+from qaboard.scoring import coco_metrics
+
+def run(context):
+    # --snip-- run the detector on the images, write its results in COCO's format
+    return coco_metrics("instances_val.json", context.output_dir / "results.json")
+```
+
+[pycocotools](https://pypi.org/project/pycocotools/) computes the scores, not us: `map`, `map50`, `map75`, `ar`
+(COCO's average recall), and:
+- `ap_small`, `ar_small`, `objects_small`, then *medium* and *large*;
+- `ap_person`, `ar_person`, `objects_person`... for each class. `per_class=False` leaves them out.
+
+**Sizes and classes without any object are left out.** An `ap_small` of 0 says that there were small objects, and that
+the model found none.
+
+- **Your own sizes**, in pixels of the image: `area_ranges={"tiny": (0, 16**2), "small": (16**2, 32**2)}`. COCO's
+  sizes are the default: small is under 32×32, large over 96×96.
+- **A run per slice of the test set**: `images=[...]`, the ids of the slice's images.
+- **Masks**: `iou_type="segm"`.
+- If [faster-coco-eval](https://pypi.org/project/faster-coco-eval/) is installed and pycocotools isn't, it's used
+  instead: it gives the same numbers.
+
+See [Model evaluation](/docs/use-cases/detection-eval) for what a team does with them.

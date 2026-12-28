@@ -23,6 +23,8 @@ What we measure:
 Sizes are in MiB (the *_mb keys), like LSF and nvidia-smi count them.
 
 Turned off with `outputs: {system_metrics: false}` in qaboard.yaml, or QA_SYSTEM_METRICS=0.
+With `outputs: {system_metrics: [peak_memory]}`, the peaks are metrics of the run too (METRICS), for tables, Trends and
+the quality gate: `qa` adds them like `compute_time`, when the run ends.
 QA_SYSTEM_METRICS_INTERVAL sets how often we sample, in seconds (default 5).
 
 Nothing here talks to the server, or imports from qaboard but the series' writer.
@@ -61,6 +63,32 @@ def enabled(config: dict | None = None, environ=os.environ) -> bool:
   if value is None:
     value = ((config or {}).get('outputs') or {}).get('system_metrics', True)
   return str(value).strip().lower() not in OFF
+
+
+# What can be a metric of the run, and how to show it: `outputs: {system_metrics: [peak_memory]}`
+METRICS: dict[str, dict[str, Any]] = {
+  'peak_memory': {'label': 'Peak memory', 'suffix': ' MiB', 'smaller_is_better': True},
+  'peak_gpu_memory': {'label': 'Peak GPU memory', 'suffix': ' MiB', 'smaller_is_better': True},
+}
+
+
+def metrics_asked(config: dict | None) -> tuple[list[str], list[str]]:
+  """The metrics listed in `outputs.system_metrics`, and the names we don't know. None by default: true and false only turn measures on or off"""
+  value = ((config or {}).get('outputs') or {}).get('system_metrics')
+  names = [str(name) for name in value] if isinstance(value, list) else []
+  return [name for name in METRICS if name in names], [name for name in names if name not in METRICS]
+
+
+def run_metrics(summary: dict[str, Any], names: list[str]) -> dict[str, float]:
+  """The metrics among `names` that a summary has, in MiB: the same numbers as the web app's Logs (webapp/src/utils/resources.js)"""
+  memory = summary.get('memory') or {}
+  # the processes' peak, sampled or exact, else the cgroup's
+  peaks = [memory[key] for key in ('peak_mb', 'max_process_mb') if memory.get(key) is not None] or [memory[key] for key in ('cgroup_peak_mb',) if memory.get(key) is not None]
+  # of the run's processes, else of the GPU when we can't tell (in a container). With several GPUs, the fullest: it's the one that runs out
+  gpu_peaks = [gpu.get('run_memory_peak_mb') or gpu.get('memory_peak_mb') for gpu in summary.get('gpus') or []]
+  gpu_peaks = [peak for peak in gpu_peaks if peak is not None]
+  values = {'peak_memory': max(peaks, default=None), 'peak_gpu_memory': max(gpu_peaks, default=None)}
+  return {name: value for name in names if (value := values.get(name)) is not None}
 
 
 def interval(environ=os.environ) -> float:

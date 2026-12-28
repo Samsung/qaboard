@@ -597,7 +597,8 @@ def test_uwsgi_workers(tmp_path):
   env = {**{k: v for k, v in os.environ.items() if not k.startswith(('QABOARD_METRICS', 'UWSGI_'))},
          'QABOARD_METRICS': '1', 'QABOARD_METRICS_DIR': str(tmp_path / 'metrics')}
   log = open(tmp_path / 'uwsgi.log', 'w')
-  # like backend/uwsgi.ini: a master that loads the app then forks its workers, with threads, recycled after some requests
+  # like backend/uwsgi.ini: a master that loads the app then forks its workers, with threads, recycled (after some
+  # requests: it's quicker to test than after some time)
   server = subprocess.Popen([
     UWSGI, '--master', '--need-app', '--http-socket', f'127.0.0.1:{port}', '--processes', '3', '--threads', '2',
     '--enable-threads', '--py-call-uwsgi-fork-hooks', '--single-interpreter', '--die-on-term', '--max-requests', '40', '--min-worker-lifetime', '0',

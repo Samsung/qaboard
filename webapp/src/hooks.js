@@ -1,30 +1,31 @@
 // Hooks that components use to read the app's state: server data from TanStack Query,
 // the selection from the URL, preferences from the zustand store.
-import { createContext, createElement, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 
 import {
   siteConfigQuery, default_site_config, userQuery, logged_out_user,
   projectsQuery, projectQuery, inputBucketsQuery, branchesQuery, commitsQuery, commitsPagesQuery, commits_of, commits_page_size, commitQuery,
-  commitSummaryQuery, findCachedCommit, invalidateCommit, batchesPagesQuery,
-  branchHeadQuery,
+  commitSummaryQuery, findCachedCommit, invalidateCommit, anyBatchQuery,
 } from "./api/queries";
-import { provenance, distinct_names } from "./comparison/provenance";
+import { useReferenceNames } from "./comparison/useReferenceNames";
 import { shown_sides, spread_sorter } from "./comparison/sides";
 import { changed_metric } from "./selectors/sorting";
+import { has_unfinished, nb_moved } from "./selectors/attention";
 import { errorMessage } from "./api/http";
 import { usePrefsStore } from "./stores/prefs";
 import { useSelected, updateSelected, reference_names, side_colors, is_default_name } from "./selection";
 import { available_batch, compute_batches, compute_config, reference_matcher } from "./selectors/batches";
 import { shared_rules } from "./matching/rules";
 import { default_project, reference_branch_of } from "./defaults";
+import { useDefaultReference } from "./comparison/defaultReference";
 import { milestonesQuery, milestones_of, milestone_name, no_milestones } from "./milestones/api";
 import { side_color } from "./sideColors";
 import { sharesPaths, exportDestinations, readsFolders, is_bucket_url } from "./utils/paths";
 import { with_undeclared_metrics } from "./utils";
-import { listMetricKeys } from "./metricGroups";
 import { automatic_default_view, batch_facts, default_views_of } from "./defaultViews";
+import { chosen_metrics, list_metric_keys, with_key_metrics } from "./keyMetrics";
 
 // The keys of a Set of metrics, as a string that only changes when they do
 export const used_metrics_signature = used_metrics => [...(used_metrics ?? [])].sort().join('\n');
@@ -44,6 +45,8 @@ export const useSiteConfig = () => {
   const { data } = useQuery(siteConfigQuery);
   return useMemo(() => ({ ...default_site_config, ...data }), [data]);
 };
+// Until then, useSiteConfig() gives defaults. Kept between visits (api/queryClient.js): only the first one waits
+export const useHasSiteConfig = () => useQuery(siteConfigQuery).data !== undefined;
 
 // Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths): without it,
 // offer links, never server paths to copy or folders to export to. Read through the config, so components render again
@@ -94,6 +97,8 @@ export function useProjectData(project) {
       is_favorite,
       // Until then, its configuration is the defaults (e.g. the reference branch)
       is_loaded: !!(from_list || from_project),
+      // its metrics and visualizations are there too
+      has_config: !!from_project,
     };
   }, [from_list, from_project, is_favorite]);
 }
@@ -116,7 +121,8 @@ export function useCommit({ project, id, branch, enabled = true, placeholder }) 
   const query = useQuery({
     ...commitQuery({ project, id, branch }),
     enabled: enabled && !!project && id !== '',
-    placeholderData: () => placeholder ?? findCachedCommit(queryClient, project, id),
+    // (its summary: another reference of the page, that people now compare with)
+    placeholderData: () => placeholder ?? findCachedCommit(queryClient, project, id) ?? (id ? queryClient.getQueryData(commitSummaryQuery({ project, id }).queryKey) : undefined),
   });
   const { data, isPlaceholderData, error, isFetched } = query;
   const is_loaded = isFetched && !isPlaceholderData;
@@ -170,16 +176,13 @@ export function useRefreshCommit() {
 
 
 // The metrics the commits endpoint aggregates per batch (median, average), with their targets:
-// The Trends page's (dashboard_metrics), else the default and main metrics, which the commit list and the branch's chart show.
+// The Trends page's (dashboard_metrics), else those that rows of commits and the branch's chart show (keyMetrics.js).
 // Metrics without a target need one: JSON leaves out undefined values, and the server would not aggregate them.
 // They don't need to be declared.
 export const aggregation_metrics = (qatools_metrics, { dashboard = false } = {}) => {
-  const { available_metrics = {}, default_metric, main_metrics = [], dashboard_metrics } = qatools_metrics ?? {};
-  // lists, see normalize_metrics: but the cache may have metrics files from before it
-  const main = Array.isArray(main_metrics) ? main_metrics : [];
-  // lists also get totals and their parts (the tests of `qa upload`), for the numbers above a branch's commits.
-  // After the project's own: the server aggregates a limited number of metrics (max_aggregated_metrics).
-  const keys = dashboard ? (Array.isArray(dashboard_metrics) ? dashboard_metrics : main) : [default_metric, ...main, ...listMetricKeys(available_metrics)];
+  const { available_metrics = {}, dashboard_metrics } = qatools_metrics ?? {};
+  // The server aggregates a limited number of metrics (max_aggregated_metrics): the most important ones are first
+  const keys = dashboard ? (Array.isArray(dashboard_metrics) ? dashboard_metrics : chosen_metrics(qatools_metrics)) : list_metric_keys(qatools_metrics);
   return Object.fromEntries(keys
     .filter(m => !!m)
     .map(m => [m, available_metrics[m]?.target ?? 0]));
@@ -198,51 +201,81 @@ const unique_commits = commits => {
 // On lists of commits they come in pages (fetchNextPage, hasNextPage...), and the `search` from the URL
 // Whose commits the project's pages list: the URL says, else what users last picked in this project, else theirs
 // ("mine") if they're signed in. Branch and committer pages, and Trends, are about everyone's.
-// {scope, is_default}: the default falls back to everyone's when users have nothing in the project.
+// {scope, is_default}: the default falls back to everyone's when users have nothing in the project, and theirs show
+// the CI's results when they have nothing else (useOwnResults).
 // `ready`: we know who the user is, lists wait for it rather than show everyone's, then theirs.
 export function useListScope(selected) {
   const { data: user_data, isPending: user_pending } = useQuery(userQuery);
   const user = user_data ?? logged_out_user;
   const remembered = usePrefsStore(state => state.listScope?.[selected.project]);
-  const fallen_back = useFallbacks(state => !!state.keys[`${user.user_id}|${selected.project}`]);
+  const own_results = useOwnResults(state => state.keys[`${user.user_id}|${selected.project}`]);
   const { route, branch } = selected;
   const has_scope = route.is_commits && !branch;
-  const hide_ci_info = useHideCi(selected, has_scope);
+  const hide_ci_info = useHideCi(selected, has_scope, user);
   const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci, user: null };
+  // without them, their list would be empty
+  const hide_ci = info.hide_ci && !(hide_ci_info.is_default && own_results === 'ci');
+  const mine = { ...info, scope: 'mine', hide_ci, may_show_ci: hide_ci && hide_ci_info.is_default };
   if (!has_scope) return { ...info, scope: 'all', is_default: true };
   // ?user=alice: alice's work, as "mine" is the user's (links from people's pages). Signed-in users only, like the pages.
   if (selected.user && user.is_logged && selected.user !== user.user_name) return { ...info, scope: 'mine', user: selected.user, is_default: false };
-  if (selected.scope) return { ...info, scope: !user.is_logged ? 'all' : selected.scope, is_default: false };
+  if (selected.scope === 'mine' && user.is_logged) return { ...mine, is_default: false };
+  if (selected.scope) return { ...info, scope: 'all', is_default: false };
   if (!user.is_logged) return { ...info, scope: 'all', is_default: true };
-  const scope = remembered ?? 'mine';
-  return { ...info, scope: scope === 'mine' && fallen_back ? 'all' : scope, is_default: true, fell_back: scope === 'mine' && fallen_back };
+  if ((remembered ?? 'mine') !== 'mine') return { ...info, scope: remembered, is_default: true };
+  if (own_results === 'none') return { ...info, scope: 'all', is_default: true, fell_back: true };
+  return { ...mine, is_default: true };
 }
 
 // Whether lists of commits leave out the CI's batches: the URL says, else, on the project's page, what users last
-// picked there, else yes, unless nobody ran anything there outside the CI (then the list would be empty).
+// picked there, else yes for those who ran something there outside the CI: they look for it. What colleagues ran
+// doesn't hide the CI's results from people who never did.
 // Branch and committer pages show the CI's unless the URL says otherwise: their CI's results are what they're about.
-function useHideCi(selected, has_scope) {
+// The project's page lists batches or commits: the URL says, else what users last picked, else batches for those who ran
+// something in the project (deleted batches count), commits for the others. That doesn't depend on whose or on hiding
+// the CI: picking those never changes the view. Searches list commits.
+// view: 'batches', 'commits', or null on pages without the choice. view_known: we know the default
+export const useListView = ({ selected, has_scope }) => {
+  const user = useUser();
+  const { project } = selected;
+  const remembered_view = usePrefsStore(state => state.listView);
+  const default_view_needed = has_scope && !selected.list_view && !remembered_view && user.is_logged;
+  // the same request as the fallback to everyone's (useCommitsListState)
+  const { data: my_batches, isPending: finding_my_batches } = useInfiniteQuery({
+    ...anyBatchQuery({ project, scope: 'mine', viewer: user.user_id ?? null }),
+    enabled: default_view_needed && !!project,
+  });
+  const default_view = (my_batches?.pages[0]?.batches?.length ?? 0) > 0 ? 'batches' : 'commits';
+  return {
+    view: has_scope ? (selected.list_view ?? remembered_view ?? (user.is_logged ? default_view : 'commits')) : null,
+    view_known: !default_view_needed || !finding_my_batches,
+  };
+};
+
+function useHideCi(selected, has_scope, user) {
   const { route, project } = selected;
   const remembered = usePrefsStore(state => state.listHideCi?.[project]);
   const applies = route.is_commits || route.is_committer;
-  const wants_default = applies && has_scope && selected.hide_ci === null && remembered === undefined;
+  const wants_default = applies && has_scope && selected.hide_ci === null && remembered === undefined && user.is_logged;
   const { data, isPending } = useInfiniteQuery({
-    ...batchesPagesQuery({ project, origin: 'webapp,local', page_size: 1, with_deleted: true }),
+    ...anyBatchQuery({ project, scope: 'mine', origin: 'webapp,local', viewer: user.user_id ?? null }),
     enabled: wants_default && !!project,
   });
   if (!applies) return { hide_ci: false, ready: true };
   if (selected.hide_ci !== null) return { hide_ci: selected.hide_ci, ready: true };
   if (!has_scope) return { hide_ci: false, ready: true };
   if (remembered !== undefined) return { hide_ci: remembered, ready: true };
+  if (!user.is_logged) return { hide_ci: false, ready: true };
   // servers that don't know this endpoint answer with something else: we show the CI's
   const batches = data?.pages[0]?.batches;
-  return { hide_ci: Array.isArray(batches) && batches.length > 0, ready: !isPending || !project };
+  return { hide_ci: Array.isArray(batches) && batches.length > 0, is_default: true, ready: !isPending || !project };
 }
 
-// The projects where users have nothing, for the session: they see everyone's. Shared by the page and the sidebar.
-const useFallbacks = create(set => ({
+// What users have in the projects where their list was empty, for the session: 'ci', commits that only the CI ran:
+// their list shows the CI's results, or 'none': they see everyone's. Shared by the page and the sidebar.
+const useOwnResults = create(set => ({
   keys: {},
-  add: key => set(state => ({ keys: { ...state.keys, [key]: true } })),
+  add: (key, results) => set(state => ({ keys: { ...state.keys, [key]: results } })),
 }));
 
 // searches all the commits on the server. `ignore_search` gives the list without the search,
@@ -266,7 +299,7 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   // only mine, without the CI's (see useListScope)
   const scope_info = useListScope(selected);
   const { fell_back } = scope_info;
-  const addFallback = useFallbacks(state => state.add);
+  const addOwnResults = useOwnResults(state => state.add);
   // Searches look at all the commits, whoever ran them and wherever from: e.g. a commit found by its id, whose
   // batches were deleted
   const { scope, hide_ci, user: someone } = scope_info;
@@ -306,17 +339,29 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   const default_branch = reference_branch_of(project_data, null) ?? undefined;
   const { data: query_data, isPlaceholderData } = query;
   const data = useMemo(() => paginated ? unique_commits(commits_of(query_data)) : query_data, [paginated, query_data]);
-  const latest_metrics = branch && !search && !isPlaceholderData ? data?.[0]?.data?.qatools_metrics : undefined;
+  const commit_metrics = branch && !search && !isPlaceholderData ? data?.[0]?.data?.qatools_metrics : undefined;
+  const metrics_settings = project_data.data?.metrics_settings;
+  const latest_metrics = useMemo(() => commit_metrics && with_key_metrics(commit_metrics, metrics_settings), [commit_metrics, metrics_settings]);
   // once per branch, even if its latest commit's metrics keep changing
   if (latest_metrics && branch_metrics.key !== list_key)
     setBranchMetrics({ key: list_key, qatools_metrics: latest_metrics });
   const qatools_metrics = latest_metrics ?? known_branch_metrics ?? project_metrics;
-  // users with nothing in the project see everyone's, unless they asked for theirs: no commits of theirs
-  // (the server looks further back than the dates when there are none in them) and no batches
-  const may_fall_back = scope === 'mine' && scope_info.is_default && !search && query.isSuccess && !isPlaceholderData && (data?.length ?? 0) === 0;
-  const { data: my_batches } = useInfiniteQuery({ ...batchesPagesQuery({ project, scope: 'mine', viewer: scope_info.user_id, page_size: 1, with_deleted: true }), enabled: may_fall_back });
-  if (may_fall_back && my_batches && my_batches.pages[0]?.batches?.length === 0)
-    addFallback(`${scope_info.user_id}|${project}`);
+  // Users' own list is empty: do they have commits here, whatever the dates and with the CI's results? Then we show
+  // them, unless they chose to hide the CI's. Without commits nor batches they see everyone's, unless they asked for
+  // theirs. Until we know, the list is still loading: we don't say that there is nothing.
+  const own_list = paginated && scope === 'mine' && !someone && !search;
+  const own_list_empty = own_list && query.isSuccess && !isPlaceholderData && (data?.length ?? 0) === 0;
+  const own_commits = useQuery({
+    ...commitsQuery({ project, scope: 'mine', viewer: scope_info.user_id, from: new Date(0).toISOString(), metrics: {}, limit: 1 }),
+    enabled: own_list_empty,
+  });
+  const no_own_commits = own_list_empty && own_commits.isSuccess && !own_commits.isPlaceholderData && own_commits.data.length === 0;
+  const own_batches = useInfiniteQuery({ ...anyBatchQuery({ project, scope: 'mine', viewer: scope_info.user_id }), enabled: no_own_commits });
+  const show_ci = own_list_empty && !!scope_info.may_show_ci && own_commits.isSuccess && !own_commits.isPlaceholderData && own_commits.data.length > 0;
+  const show_everyone = no_own_commits && scope_info.is_default && own_batches.data?.pages[0]?.batches?.length === 0;
+  if (show_ci || show_everyone)
+    addOwnResults(`${scope_info.user_id}|${project}`, show_ci ? 'ci' : 'none');
+  const finding_own = own_list_empty && (own_commits.isLoading || (no_own_commits && own_batches.isLoading) || show_ci || show_everyone);
   // Thanks to TanStack Query's structural sharing, refetches that bring nothing new keep the same arrays
   const derived = useMemo(() => {
     const all = data ?? [];
@@ -343,7 +388,9 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
 
   // Only what pages use: TanStack Query re-renders components when the fields they read change, and spreading
   // the whole query would read them all (dataUpdatedAt, isStale, failureCount...)
-  const { error, refetch, isPending, isSuccess, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = query;
+  const { error, refetch, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = query;
+  const isPending = query.isPending || finding_own;
+  const isSuccess = query.isSuccess && !finding_own;
   const has_scope = scope_info.has_scope;
   // whose and whether the CI is hidden are known: lists that depend on them wait for it, rather than show another list first
   const ready = scope_info.ready;
@@ -375,7 +422,7 @@ function useCommitIdsInUrl(selected, new_commit, ref_commit) {
 
 // Milestones are called by their name, unless users called them something else on this page (names we give, like
 // "ref 2", don't count)
-// `given`: the name we give them, see src/comparison/provenance.js
+// `given`: the name we give them, see src/comparison/names.js
 const side_label = (milestone, label, fallback, given) => label && !is_default_name(label) ? label
   : milestone ? milestone_name(milestone) : given || label || fallback;
 
@@ -404,7 +451,7 @@ const reference_ids = sides => {
   });
 };
 
-// naming: what names the references users didn't name, see src/comparison/provenance.js
+// naming: what names the references users didn't name, see src/comparison/useReferenceNames.js
 function useReferences(selected, ref_commit, milestones, enabled, together_mode, naming) {
   const queryClient = useQueryClient();
   const { references, ref_index, color_new } = selected;
@@ -427,10 +474,10 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
         ?? findCachedCommit(queryClient, side.project, side.commit_id),
     }),
   });
-  return useMemo(() => {
-    const names = reference_names(references);
-    // What we know of each reference, found once: its commit, its id and its milestone
-    const known = references.map((side, index) => {
+  // What we know of each reference, found once: its commit, its id and its milestone
+  const known = useMemo(() => {
+    const ids = reference_ids(references.map((side, index) => index === ref_index ? { ...side, commit_id: side.commit_id ?? ref_commit?.id } : side));
+    return references.map((side, index) => {
       const is_shown = index === ref_index;
       const shown_together = together && !is_shown && side.together;
       const other = is_shown ? undefined : cached_others[index < ref_index ? index : index - 1];
@@ -438,25 +485,23 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
       // e.g. the default reference: the latest commit on the reference branch
       const commit_id = side.commit_id ?? (is_shown || shown_together ? commit?.id ?? null : null);
       const [milestone] = milestones_of(milestones, { project: side.project, commit: commit_id ?? undefined, batch: side.batch, filter: side.filter });
-      return { is_shown, shown_together, other, commit, commit_id, milestone, error: is_shown ? ref_commit?.error : other?.error };
+      return { ...side, id: ids[index], is_shown, shown_together, other, commit, commit_id, milestone, error: is_shown ? ref_commit?.error : other?.error };
     });
-    // what we call those users didn't name: why they are there, e.g. "develop", "a3f9c21"
-    const origins = references.map((side, index) => {
-      const { milestone, error, commit } = known[index];
-      return provenance({ ...side, milestone, error }, { ...naming, commit: commit?.id ? commit : undefined });
-    });
-    // those users named aren't called by it: they don't need telling apart from the others
-    const given = distinct_names(origins.map((origin, index) => is_default_name(references[index].label ?? '') ? origin.name : undefined), references, [naming?.new_label]);
+  }, [references, ref_index, ref_commit, cached_others, milestones, together]);
+  // useCommit() gives only the id of a commit that loads
+  const to_name = useMemo(() => known.map(side => ({ ...side, commit: side.commit?.id && !(side.commit.is_loaded === false && side.commit.branch === undefined) ? side.commit : undefined })), [known]);
+  const given = useReferenceNames(to_name, milestones, naming, enabled);
+  return useMemo(() => {
+    const names = reference_names(references);
     // what a reference is called if users clear its name
     const default_name = index => reference_names(references.map((r, i) => i === index ? { ...r, label: '' } : r))[index];
     const colors = side_colors(color_new, references).slice(1);
-    const ids = reference_ids(references.map((side, index) => index === ref_index ? { ...side, commit_id: side.commit_id ?? ref_commit?.id } : side));
     return references.map((side, index) => {
-      const { is_shown, shown_together, other, commit, commit_id, milestone } = known[index];
+      const { id, is_shown, shown_together, other, commit, commit_id, milestone } = known[index];
       const number = index + 1;
       return {
         ...side,
-        id: ids[index],
+        id,
         ticked: side.together,
         together: shown_together,
         commit_id,
@@ -470,13 +515,17 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
         milestone,
         // what the header's rows and the viewers call it: its milestone's name, else what users called it,
         // else "ref", "ref 2"... (see reference_names). Numbers, not letters: blind tests call images A and B.
-        display_label: side_label(milestone, names[index], undefined, given[index]),
-        default_label: milestone ? milestone_name(milestone) : given[index] || default_name(index),
-        origin: origins[index],
+        display_label: side_label(given[index].name ? undefined : milestone, names[index], undefined, given[index].name),
+        default_label: given[index].name || (milestone ? milestone_name(milestone) : default_name(index)),
+        // the name isn't known yet: the header shows its place, the rest of the page "ref"
+        name_pending: given[index].pending,
+        origin: given[index].origin,
+        latest: given[index].latest,
+        is_default: given[index].is_default,
         color: side_color(colors[index]),
       };
     });
-  }, [references, ref_index, color_new, ref_commit, cached_others, milestones, together, naming]);
+  }, [references, color_new, known, given]);
 }
 
 
@@ -550,72 +599,76 @@ function useComparisonState() {
   const ref_id = pick(selected.ref_commit_id, 1);
   const from_list = id => on_commit_page ? undefined : (default_list.data?.find(c => c.id === id) ?? searched_list.data?.find(c => c.id === id));
   const new_commit = useCommit({ project: new_project, id: new_id, enabled: on_commit_page, placeholder: from_list(new_id) });
-  const ref_commit = useCommit({ project: selected.ref_project, id: ref_id, enabled: on_commit_page, placeholder: from_list(ref_id) });
+  const default_ref_commit = useCommit({ project: selected.ref_project, id: ref_id, enabled: on_commit_page, placeholder: from_list(ref_id) });
+  const ref_commit = useDefaultReference({ selected, new_commit, ref_commit: default_ref_commit, enabled: on_commit_page });
   useCommitIdsInUrl(selected, new_commit, ref_commit);
   // to name what we compare
-  const { data: milestones = no_milestones } = useQuery({ ...milestonesQuery(project), enabled: !!project && on_commit_page });
+  const { data: milestones = no_milestones, isFetched: has_milestones } = useQuery({ ...milestonesQuery(project), enabled: !!project && on_commit_page });
   // several references together in the image viewer, or one at a time: what the link says, else what users last chose
   const prefers_together = usePrefsStore(state => state.referencesTogether);
   // (then one of them is the base: `base` in src/selection.js)
   const together_mode = selected.together_mode ?? (prefers_together ? 'all' : 'one');
-  // to say why the references are there: the latest commit of the reference branch...
+  const milestones_known = has_milestones || !on_commit_page;
+  const new_milestone = milestones_of(milestones, {
+    project: new_project, commit: new_commit?.id ?? selected.new_commit_id ?? undefined, batch: selected.selected_batch_new, filter: selected.filter_batch_new,
+  })[0];
+  const new_label = side_label(new_milestone, selected.label_new, 'new');
+  // to name the references, and say why they are there
   const reference_branch = reference_branch_of(project_data, null) ?? undefined;
-  // The default reference is it: we have it already. Else we ask for it (without its runs), when a reference may be it.
-  const { data: cached_default } = useQuery({ ...commitQuery({ project }), enabled: false });
-  // without a reference branch in qaboard.yaml, the server's default reference may be on another branch
-  const default_head = cached_default?.id && (!cached_default.branch || cached_default.branch === reference_branch) ? cached_default : undefined;
-  const may_be_head = selected.references.length > 1 || (!!ref_commit?.branch && ref_commit.branch === reference_branch);
-  const head_query = useQuery({ ...branchHeadQuery({ project, branch: reference_branch }), enabled: on_commit_page && !!reference_branch && !default_head && may_be_head });
-  const head = default_head ?? head_query.data;
-  const head_pending = !head && head_query.isFetching;
-  const new_id_loaded = new_commit?.id, new_branch = new_commit?.branch, new_date = new_commit?.authored_datetime, head_id = head?.id;
-  const { selected_batch_new: naming_batch, filter_batch_new: naming_filter, label_new: naming_label } = selected;
+  const new_id_known = new_commit?.id ?? selected.new_commit_id, new_branch = new_commit?.branch, new_date = new_commit?.authored_datetime;
+  const { selected_batch_new: naming_batch, filter_batch_new: naming_filter } = selected;
   const naming = useMemo(() => ({
-    new_commit: new_id_loaded ? { id: new_id_loaded, branch: new_branch, authored_datetime: new_date } : undefined,
-    new_project, new_batch: naming_batch, new_filter: naming_filter, reference_branch,
-    head: head_id ? { id: head_id } : undefined, head_pending,
+    new_commit: new_id_known ? { id: new_id_known, branch: new_branch, authored_datetime: new_date } : undefined,
     // the references can't be called like the new results
-    new_label: naming_label || 'new',
-  }), [new_id_loaded, new_branch, new_date, new_project, naming_batch, naming_filter, reference_branch, head_id, head_pending, naming_label]);
+    new_label, new_project, new_batch: naming_batch, new_filter: naming_filter, project, reference_branch, milestones_known,
+  }), [new_label, new_id_known, new_branch, new_date, new_project, naming_batch, naming_filter, project, reference_branch, milestones_known]);
   const references = useReferences(selected, ref_commit, milestones, on_commit_page, together_mode, naming);
   const together = useTogether(references, selected.reference_rules);
   // What the page compares, in order: the new results, then the reference. Viewers can use it instead of
   // new_* and ref_*. Their labels: their milestone's name, else new/reference...
-  const new_milestone = milestones_of(milestones, {
-    project: new_project, commit: new_commit?.id ?? selected.new_commit_id ?? undefined, batch: selected.selected_batch_new, filter: selected.filter_batch_new,
-  })[0];
   const shown_reference = references[selected.ref_index];
-  const new_label = side_label(new_milestone, selected.label_new, 'new');
   const new_color = side_color(side_colors(selected.color_new, selected.references)[0]);
   // The results shown everywhere, the new ones then the references checked, and which is the base (src/comparison/sides.js)
   const reference_label = shown_reference.display_label, reference_color = shown_reference.color, reference_id = shown_reference.id;
+  // (we don't know its runs yet, or we could not load them: not the same as having none)
+  const reference_error = on_commit_page && !!ref_commit?.error && Object.keys(ref_commit.batches ?? {}).length === 0;
+  const reference_loading = on_commit_page && !!ref_commit && !ref_commit.is_loaded && !reference_error;
   const sides = useMemo(() => shown_sides({
     new_side: { label: new_label, color: new_color },
-    reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color },
+    reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color, loading: reference_loading, error: reference_error },
     together, base: selected.base,
-  }), [new_label, new_color, reference_id, reference_label, reference_color, selected.ref_index, together, selected.base]);
-  // Sorting runs by a metric's change, when the new results are the anchor of several references: by how far apart
+  }), [new_label, new_color, reference_id, reference_label, reference_color, reference_loading, reference_error, selected.ref_index, together, selected.base]);
+  // Sorting runs by a metric's change, when the new results are the baseline of several references: by how far apart
   // the results are. Only then: the runs aren't matched and sorted again each time a reference's runs load.
   const by_change = changed_metric(selected.sort_by) !== null;
   const spread = useMemo(() => by_change ? spread_sorter(sides) : undefined, [by_change, sides]);
 
   // The configuration comes from the batch shown (not filtered), else its commit, else the project:
   // it changes only with the data, not when users filter or sort outputs
-  const { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, selected_metrics } = selected;
+  const { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, group_by, selected_metrics } = selected;
   const raw_new_batch = new_commit?.batches?.[available_batch(new_commit, selected_batch_new)];
   const config = useMemo(
     () => compute_config({ new_batch: raw_new_batch, new_commit, project_data: new_project_data, selected: { selected_metrics } }),
     [raw_new_batch, new_commit, new_project_data, selected_metrics],
   );
-  const default_metric = config.metrics.default_metric;
   // how runs find their reference run: the same object while the rules are the same (rules_from_query)
   const reference_rules = selected.reference_rules;
+  // While runs finish, those shown stay where people saw them. `settled`: { key, attention }, for the results of `key`
+  const [settled, setSettled] = useState(null);
+  const results_key = [new_project, new_commit?.id, selected_batch_new, selected.ref_project, ref_commit?.id, selected_batch_ref].join('|');
+  const settled_attention = settled?.key === results_key ? settled.attention : undefined;
   const batches = useMemo(() => compute_batches({
     new_commit: new_commit || undefined,
     ref_commit: ref_commit || undefined,
-    selected: { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, rules: reference_rules, spread },
-    metrics: { default_metric },
-  }), [new_commit, ref_commit, selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, default_metric, reference_rules, spread]);
+    selected: { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, group_by, rules: reference_rules, spread, settled: settled_attention },
+    metrics: config.metrics,
+  }), [new_commit, ref_commit, selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, group_by, config.metrics, reference_rules, spread, settled_attention]);
+  const { attention } = batches;
+  // finished batches don't change: there's nothing to hold. Before the reference's runs are there, no order to keep.
+  const results_loaded = !!new_commit?.is_loaded && (!ref_commit || !!ref_commit.is_loaded);
+  if (results_loaded && !settled_attention && has_unfinished(attention)) setSettled({ key: results_key, attention });
+  const moved = useMemo(() => nb_moved(settled_attention, attention), [settled_attention, attention]);
+  const reorder = useCallback(() => setSettled({ key: results_key, attention }), [results_key, attention]);
 
   // The view the page opens on: qaboard.yaml's choice, else the most useful with what the project set up (defaultViews.js).
   // Once the batch's runs say enough, it stays the same for the batch: runs finishing don't change the page under users.
@@ -638,13 +691,14 @@ function useComparisonState() {
   const compared = useMemo(() => [
     {
       key: 'new', label: new_label, default_label: new_milestone ? milestone_name(new_milestone) : 'new', color: new_color, project: new_project, commit: new_commit,
-      batch: batches.new_batch, filter: filter_batch_new, milestone: new_milestone,
+      batch: batches.new_batch, filter: filter_batch_new, milestone: new_milestone, id: 'new', name_pending: !milestones_known,
     },
     {
       key: 'reference', label: shown_reference.display_label, default_label: shown_reference.default_label, color: shown_reference.color, number: shown_reference.number,
       project: selected.ref_project, commit: ref_commit, batch: batches.ref_batch, filter: filter_batch_ref, milestone: shown_reference.milestone,
+      id: shown_reference.id, name_pending: shown_reference.name_pending, latest: shown_reference.latest,
     },
-  ], [new_label, new_color, new_project, new_commit, batches, filter_batch_new, new_milestone, shown_reference, selected.ref_project, ref_commit, filter_batch_ref]);
+  ], [new_label, new_color, new_project, new_commit, batches, filter_batch_new, new_milestone, milestones_known, shown_reference, selected.ref_project, ref_commit, filter_batch_ref]);
   // what viewers call the new and reference results, and their colors: labels.new, labels.colors.reference...
   const labels = useMemo(() => ({
     new: compared[0].label,
@@ -661,8 +715,8 @@ function useComparisonState() {
   );
 
   return useMemo(
-    () => ({ selected, project, project_data, list: searched_list, unsearched_list: default_list, new_commit, ref_commit, ...batches, ...config, metrics, selected_views, default_views, references, compared, labels, together, together_mode, sides }),
-    [selected, project, project_data, searched_list, default_list, new_commit, ref_commit, batches, config, metrics, selected_views, default_views, references, compared, labels, together, together_mode, sides],
+    () => ({ selected, project, project_data, list: searched_list, unsearched_list: default_list, new_commit, ref_commit, ...batches, ...config, metrics, moved, reorder, selected_views, default_views, references, compared, labels, together, together_mode, sides }),
+    [selected, project, project_data, searched_list, default_list, new_commit, ref_commit, batches, config, metrics, moved, reorder, selected_views, default_views, references, compared, labels, together, together_mode, sides],
   );
 }
 

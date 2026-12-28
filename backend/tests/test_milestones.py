@@ -288,6 +288,8 @@ def test_run_filter_is_the_web_apps():
   assert run_matcher('-street')(RUNS[0]) and not run_matcher('-street')(RUNS[2])
   assert run_matcher('light:low')(RUNS[0])
   assert run_matcher('fail')(RUNS[1]) and not run_matcher('fail')(RUNS[0])
+  missed = {**RUNS[0], 'missed': [{'reason': 'too dark'}]}
+  assert run_matcher('status:missed')(missed) and run_matcher('status:success')(missed) and not run_matcher('status:missed')(RUNS[0])
   # not a valid regular expression: like in the web app, its non-word characters match anything
   assert run_matcher('gain[')(RUNS[0]) and run_matcher('gain[')(RUNS[1]) and not run_matcher('street[')(RUNS[0])
 
@@ -298,6 +300,8 @@ def test_summarize_runs():
   assert summary['databases'] == [{'name': '/data/indoor', 'runs': 2}, {'name': '/data/night', 'runs': 1}]
   assert summary['batches'] == [{'name': 'nightly', 'runs': 2}, {'name': 'night-set', 'runs': 1}]
   assert summary['platforms'] == [{'name': 'linux', 'runs': 2}, {'name': 'arm', 'runs': 1}]
+  # they worked and miss their targets: not those that failed, whatever they miss
+  assert (summary['missed'], summarize_runs([{**run, 'missed': [{'reason': 'too dark'}]} for run in RUNS])['missed']) == (0, 2)
   # with the milestone's filter
   filtered = summarize_runs(RUNS, 'gain:3')
   assert filtered['count'] == 2

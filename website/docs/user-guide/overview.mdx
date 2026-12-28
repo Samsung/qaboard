@@ -97,8 +97,8 @@ On every page:
   <kbd>Esc</kbd>. Wider windows keep your choice. On phones it's hidden, and the menu button at the top left opens it.
 - **Top bar**: on the commit list and Trends, the dates and a search or filter box. On phones, the box is an icon: tap
   it to type. On a commit page, [the two bars](/docs/user-guide/commit-page#the-top-bars).
-- **View options**: on a commit page, what the cards show and how runs are sorted. See
-  [View options](/docs/user-guide/commit-page#view-options).
+- **View options**: on a commit page, what the cards show. See [View options](/docs/user-guide/commit-page#view-options).
+  **Sort** and **Group** are next to the view's title.
 
 Each page's link, after your server's address:
 
@@ -106,12 +106,16 @@ Each page's link, after your server's address:
 |---|---|
 | Your home page (Explore when you're signed out) | `/` |
 | Explore, every project | `/projects` |
+| A group's projects | `/<group>` |
 | Commit list | `/<project>`, `/<project>/commits/<branch>`, `/<project>/committer/<name>` |
 | Commit page | `/<project>/commit/<hash>` |
 | Trends (formerly History) | `/<project>/trends/<branch>` (`/<project>/history/<branch>` still works) |
 | Runs activity, Storage usage, Settings | `/activity`, `/storage`, `/settings` |
 
 </details>
+
+On a phone, add QA-Board to your home screen from the browser's menu (**Install app**, or **Add to Home Screen** on iOS)
+to use it like an app: runs' files and folders open in the same window, and Back returns to the results.
 
 More in [The commit page](/docs/user-guide/commit-page).
 
@@ -166,7 +170,8 @@ You can also:
 - [browse files](/docs/user-guide/files) and [free storage](/docs/user-guide/storage-usage);
 - manage [your account and tokens](/docs/user-guide/account),
   [ask for access to a project](/docs/user-guide/project-access) or
-  [set its quality gate rules](/docs/user-guide/project-gate);
+  [set its quality gate rules](/docs/user-guide/project-gate) and
+  [how long its results are kept](/docs/storage/deleting-old-data#retention);
 - read [Tips & FAQ](/docs/user-guide/tips-and-faq) for shortcuts, the dark theme and answers to common questions.
 
 Setting up a project for QA-Board? See [Project integration](/docs/introduction). Running the server? See

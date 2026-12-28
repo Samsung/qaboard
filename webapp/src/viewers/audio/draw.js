@@ -41,17 +41,27 @@ const extent = (track, { start, end }, w) => [
   Math.min(w, Math.ceil((track.duration - start) / (end - start) * w)),
 ];
 
+// Where a sample is between the axis (0) and full scale (1 or -1). In dB, a voice 18 dB lower still fills most of the lane:
+// what's under the range is on the axis.
+export const WAVEFORM_RANGE = 60;
+export const waveformLevel = (v, in_db) => {
+  if (!in_db) return Math.max(-1, Math.min(1, v));
+  const level = 1 + 20 * Math.log10(Math.min(1, Math.abs(v))) / WAVEFORM_RANGE;
+  return level > 0 ? Math.sign(v) * level : 0;
+};
+
 // Columns that reach full scale are drawn in red: clipping is what reviewers look for first.
 // Zoomed in to less than a sample per pixel, the samples are joined by a line.
-export function drawWaveform(canvas, track, { width, height, start, end, color, clip_color = '#e5484d', axis_color }) {
+export function drawWaveform(canvas, track, { width, height, start, end, color, clip_color = '#e5484d', axis_color, in_db = false }) {
   const context = prepare(canvas, width, height);
   if (!context) return;
   const { width: w, height: h } = canvas;
-  const y = v => (1 - Math.max(-1, Math.min(1, v))) / 2 * (h - 1);
+  const y = v => (1 - waveformLevel(v, in_db)) / 2 * (h - 1);
   if (axis_color) {
     context.fillStyle = axis_color;
     context.fillRect(0, Math.floor(h / 2), w, 1);
   }
+  if (in_db) drawDbLines(context, { w, y, axis_color });
   const samples_per_column = (end - start) * track.sample_rate / w;
   if (samples_per_column < 1) {
     const ratio = globalThis.devicePixelRatio || 1;
@@ -69,6 +79,7 @@ export function drawWaveform(canvas, track, { width, height, start, end, color, 
       for (const samples of track.channels)
         for (let i = i0; i <= i1; i++) context.fillRect(x(i) - 1.5 * ratio, y(samples[i]) - 1.5 * ratio, 3 * ratio, 3 * ratio);
     }
+    if (in_db) drawDbLabels(context, { y });
     return;
   }
   const { min, max } = columnPeaks(track, { start, end, columns: w });
@@ -77,6 +88,29 @@ export function drawWaveform(canvas, track, { width, height, start, end, color, 
     const top = Math.round(y(max[x])), bottom = Math.round(y(min[x]));
     context.fillStyle = max[x] >= CLIP || min[x] <= -CLIP ? clip_color : color;
     context.fillRect(x, top, 1, Math.max(1, bottom - top + 1));
+  }
+  if (in_db) drawDbLabels(context, { y });
+}
+
+// Lines at -20 and -40 dBFS on both sides of the axis, then, over the waveform, what they are, like the frequencies of
+// spectrograms
+const DB_LINES = [-20, -40];
+function drawDbLines(context, { w, y, axis_color }) {
+  context.fillStyle = axis_color;
+  for (const db of DB_LINES)
+    for (const v of [10 ** (db / 20), -(10 ** (db / 20))]) context.fillRect(0, Math.round(y(v)), w, 1);
+}
+function drawDbLabels(context, { y }) {
+  const ratio = globalThis.devicePixelRatio || 1;
+  context.font = `${10 * ratio}px -apple-system, "Segoe UI", Roboto, sans-serif`;
+  context.textBaseline = 'middle';
+  for (const db of DB_LINES) {
+    const at = Math.round(y(10 ** (db / 20)));
+    const label = `${db} dB`;
+    context.fillStyle = 'rgba(17, 20, 24, 0.55)';
+    context.fillRect(5 * ratio, at - 6 * ratio, context.measureText(label).width + 4 * ratio, 12 * ratio);
+    context.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    context.fillText(label, 7 * ratio, at);
   }
 }
 

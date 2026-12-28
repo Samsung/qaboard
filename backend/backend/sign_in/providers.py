@@ -157,7 +157,7 @@ def all_providers() -> List[Provider]:
   return sorted(found, key=lambda p: rank.get(p.id, len(rank)))
 
 
-def get(provider_id: str) -> Optional[Provider]:
+def get(provider_id: Optional[str]) -> Optional[Provider]:
   return next((p for p in all_providers() if p.id == provider_id), None)
 
 

@@ -1,0 +1,24 @@
+/* The CSV viewer's table (CsvTable.jsx): what changed, over AG Grid's theme. Colors are Blueprint's, and follow the theme. */
+.qa-csv-table {
+  --csv-added: #165a36;
+  --csv-removed: #8e292c;
+  --csv-changed: #77450d;
+  --csv-was: #5f6b7c;
+  max-width: 100%;
+  min-width: 0;
+}
+.bp6-dark .qa-csv-table {
+  --csv-added: #72ca9b;
+  --csv-removed: #fa999c;
+  --csv-changed: #fbb360;
+  --csv-was: #abb3bf;
+}
+
+.qa-csv-table .qa-csv-number { font-variant-numeric: tabular-nums; }
+.qa-csv-table .qa-csv-status { font-weight: 700; padding: 0; text-align: center; color: var(--csv-changed); }
+.qa-csv-table .qa-csv-added { background: rgba(35, 133, 81, 0.12); }
+.qa-csv-table .qa-csv-added .qa-csv-status { color: var(--csv-added); }
+.qa-csv-table .qa-csv-removed { background: rgba(205, 66, 70, 0.12); }
+.qa-csv-table .qa-csv-removed .qa-csv-status { color: var(--csv-removed); }
+.qa-csv-table .qa-csv-changed-cell { background: var(--qa-highlight, rgba(251, 179, 96, 0.22)); }
+.qa-csv-table .qa-csv-was { color: var(--csv-was); }

@@ -74,8 +74,9 @@ it once:
 warning: QA-Board is in maintenance (Back at 10:00 UTC): trying again for up to 10 min...
 ```
 
+The same when they can't connect to a server that answered them before, e.g. it restarts without a proxy in front.
 So long runs survive a short maintenance. After that, they fail with the server's message, and the run's results stay
-on disk. `QA_MAINTENANCE_WAIT` changes how long, in minutes (`0`: don't wait). The minutes are shared by the whole
+on disk: `qa sync` [sends them later](/docs/log-from-code#send-later). `QA_MAINTENANCE_WAIT` changes how long, in minutes (`0`: don't wait). The minutes are shared by the whole
 command, from the first such answer to the next one that works.
 
 ## The answers, for scripts

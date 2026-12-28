@@ -1,6 +1,8 @@
 """Whether inputs' files are missing, or their folder unreachable (backend/input_files.py)"""
 import os
 
+import pytest
+
 from backend import input_files
 from backend.input_files import FOUND, MISSING, UNKNOWN, UNREACHABLE, Reachability, check, file_state
 
@@ -91,19 +93,69 @@ def test_check_many(tmp_path):
   assert input_files.summary(states) == {FOUND: 1, MISSING: 2, UNKNOWN: 2}
 
 
-def test_unreachable_folders_are_shown_again_once_back(tmp_path, monkeypatch):
-  """The page hides inputs of remembered folders, but not of those back, even before they're forgotten"""
+@pytest.fixture
+def remembered(tmp_path, monkeypatch):
+  """Two remembered folders, an empty mount point and one that isn't there, without Redis nor database: `forgotten`"""
+  from types import SimpleNamespace
+  import backend
+  from backend import background, hybrid_cache
   usb = tmp_path / 'usb'
   usb.mkdir()
-  rows = [{"folder": str(usb), "since": None, "checked_at": None}, {"folder": str(tmp_path / 'gone'), "since": None, "checked_at": None}]
-  monkeypatch.setattr(input_files, 'known_unreachable', lambda cached=False: rows)
-  monkeypatch.setattr(input_files, '_rechecked', {})
-  assert input_files.unreachable_folders() == [str(usb), str(tmp_path / 'gone')]
-  (usb / '1.raw').write_bytes(b'raw')
-  # looked at again only every RECHECK_S seconds
-  assert input_files.unreachable_folders() == [str(usb), str(tmp_path / 'gone')]
+  forgotten, submitted = [], []
+  monkeypatch.setattr(hybrid_cache, 'redis_available', lambda: False)
+  monkeypatch.setattr(input_files, '_read_unreachable', lambda: [{"folder": f, "since": None, "checked_at": None}
+                                                                 for f in (str(usb), str(tmp_path / 'gone')) if f not in forgotten])
+  monkeypatch.setattr(input_files, 'forget', lambda folders: forgotten.extend(folders))
+  monkeypatch.setattr(backend, 'db_session', SimpleNamespace(commit=lambda: None), raising=False)
+  monkeypatch.setattr(background, 'submit', lambda key, work, lane='main': submitted.append((key, work, lane)))
+  input_files.reset_caches()
+  yield SimpleNamespace(usb=usb, gone=tmp_path / 'gone', forgotten=forgotten, submitted=submitted)
+  input_files.reset_caches()
+
+
+def test_unreachable_folders_are_shown_again_once_back(remembered, monkeypatch):
+  """Remembered folders that are back are found in the background, and forgotten: the next requests show their inputs"""
+  both = [str(remembered.usb), str(remembered.gone)]
+  assert input_files.unreachable_folders() == both
+  # looked at again only every RECHECK_S seconds, apart from the work that doesn't read the disk
+  assert input_files.unreachable_folders() == both
+  assert [(key, lane) for key, _, lane in remembered.submitted] == [('inputs-folders-back', 'disk')]
+  remembered.submitted.pop()[1]()
+  assert remembered.forgotten == [] and input_files.unreachable_folders() == both
+  (remembered.usb / '1.raw').write_bytes(b'raw')
   monkeypatch.setattr(input_files, 'RECHECK_S', -1)
-  assert input_files.unreachable_folders() == [str(tmp_path / 'gone')]
+  input_files.unreachable_folders()
+  remembered.submitted.pop()[1]()
+  assert remembered.forgotten == [str(remembered.usb)]
+  assert input_files.unreachable_folders() == [str(remembered.gone)]
+
+
+def test_requests_never_wait_for_unmounted_folders(remembered, monkeypatch):
+  """An automounter takes seconds to say a folder isn't there: with 20 of them, the Inputs page waited for all of them"""
+  def disk(*args, **kwargs):
+    raise AssertionError("the request read the disk")
+  for name in ('is_dir', 'is_empty_dir', 'is_back'):
+    monkeypatch.setattr(input_files, name, disk)
+  assert len(input_files.unreachable_folders()) == 2
+
+
+def test_the_readable_folders_are_resolved_once_then_in_the_background(remembered, tmp_path, monkeypatch):
+  from backend import files
+  resolved = []
+  configured = [str(tmp_path / 'a'), str(tmp_path / 'secret')]
+  monkeypatch.setattr(input_files, 'configured_folders', lambda: list(configured))
+  monkeypatch.setattr(input_files, 'shared_readable', lambda configured: None)
+  monkeypatch.setattr(files, 'is_readable', lambda folder: resolved.append(folder) or 'secret' not in folder)
+  assert input_files.readable_folders() == [str(tmp_path / 'a')]
+  resolved.clear()
+  assert input_files.readable_folders() == [str(tmp_path / 'a')] and resolved == []
+  # after a while: the same answer at once, and a check in the background
+  monkeypatch.setattr(input_files, 'READABLE_TTL_S', -1)
+  assert input_files.readable_folders() == [str(tmp_path / 'a')] and resolved == []
+  assert [(key, lane) for key, _, lane in remembered.submitted] == [('inputs-readable-folders', 'disk')]
+  # admins added a folder: seen by the next request
+  configured.append(str(tmp_path / 'b'))
+  assert input_files.readable_folders() == [str(tmp_path / 'a'), str(tmp_path / 'b')]
 
 
 def test_resolver_uses_the_file_rules(tmp_path):

@@ -48,6 +48,7 @@ How people read the flame graph, search it and compare shares or absolute values
 [Flame graphs](/docs/user-guide/other-viewers#flame-graphs).
 
 ## Record a profile with your profiler {/* #flame-graph-recipes */}
+Save what your profiler writes, when it's one of [the files the viewer reads](#formats). For the rest,
 `qaboard.flamegraphs.save_flame_graph(path, source)` saves a profile as folded stacks, from `perf script`'s output, a
 pprof file (`.pb.gz`), folded stacks, or a `{"outer;...;inner": value}` dict your code collected. It returns the stacks,
 so `profile.share("lock")` can be a metric. With `total=`, values are rescaled to add up to it; `unit=` says what they
@@ -99,16 +100,18 @@ asprof -d 30 -e cpu -o collapsed -f <output_dir>/cpu.collapsed <pid>
 
 ```python title="qa/main.py"
 import subprocess
-from qaboard.flamegraphs import save_flame_graph
 
 def run(context):
-  profile = context.output_dir / 'cpu.pb.gz'
-  subprocess.run(['go', 'test', './...', '-run', 'TestLoad', '-cpuprofile', profile], check=True)
-  save_flame_graph(context.output_dir / 'cpu.folded', profile)   # in nanoseconds
+  subprocess.run(['go', 'test', './codec', '-run', 'TestLoad', '-cpuprofile', context.output_dir / 'cpu.pb.gz'], check=True)
 ```
 
-Heap profiles: `sample_type='alloc_space'` (bytes) or `'inuse_space'` (the default). The reader is a small decoder of
-pprof's protobuf, with no dependency.
+The viewer reads pprof files as they are, and shows the values `go tool pprof` shows by default: CPU time, or the
+memory in use for heap profiles. For others, e.g. all the memory that was allocated, save them as folded stacks:
+
+```python
+from qaboard.flamegraphs import save_flame_graph
+save_flame_graph(context.output_dir / 'allocations.folded', 'heap.pb.gz', sample_type='alloc_space')
+```
 
 </TabItem>
 <TabItem value="node" label="Node.js">
@@ -132,12 +135,12 @@ QA-Board to use it:
 |---|---|---|
 | Folded stacks, `main;parse;read 12` per line | *\*.folded*, *\*.collapsed*, *\*.stacks.txt*, gzipped too (*.gz*) | `stackcollapse-*.pl`, inferno, `py-spy --format raw`, async-profiler, `qaboard.flamegraphs` |
 | speedscope JSON, sampled or evented | *\*.speedscope.json* | `py-spy --format speedscope`, rbspy, speedscope's converters |
+| pprof, gzipped or not | *\*.pb.gz*, *\*.pprof* | Go's `runtime/pprof` and `go test -cpuprofile`, many cloud profilers |
 | Chrome/V8 CPU profile | *\*.cpuprofile* | `node --cpu-prof`, Chrome DevTools |
 | A tree, `{"name": "main", "value": 1200, "children": [...]}`, `value` including the children's | *\*flame.json* | d3-flame-graph, your code |
 
-Other names need `type: flame/folded` (any `flame/...` type) on the visualization. `perf script`'s text and pprof
-files are too big or binary for the browser: `save_flame_graph` turns them into folded stacks
-([recipes](#flame-graph-recipes)).
+Other names need `type: flame/folded` (any `flame/...` type) on the visualization. `perf script`'s text is too big
+for the browser: `save_flame_graph` turns it into folded stacks ([recipes](#flame-graph-recipes)).
 
 The viewer reads profiles up to 200 MB (after decompression), and draws the first 1,000 levels of a stack: the search
 and the table of functions count deeper frames too.
@@ -152,7 +155,7 @@ and the table of functions count deeper frames too.
 - **The unit**: a `# unit: nanoseconds` line in folded stacks (other tools skip it), or the visualization's `unit`
   option, which wins over the file's. Units the viewer formats: `samples` (the default), `nanoseconds`,
   `microseconds`, `milliseconds`, `seconds`, `bytes`; any other word shows as is. Words after the unit describe it:
-  `microseconds of CPU per 1,000 requests`. speedscope and *.cpuprofile* files say their unit themselves; the `unit`
+  `microseconds of CPU per 1,000 requests`. speedscope, pprof and *.cpuprofile* files say their unit themselves; the `unit`
   option still wins.
 
 ```yaml title="qaboard.yaml"

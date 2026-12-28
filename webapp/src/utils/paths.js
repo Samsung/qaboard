@@ -39,11 +39,11 @@ const path_to_windows = path => {
   return path.replace(/\//g, '\\')
 }
 
-// For URLs of files, e.g. "/s/algo/a%20b" => "\\netapp\algo\a b"
+// For URLs of files, e.g. "/s/algo/a%20b" => "\\netapp\algo\a b", and for the server's paths, which aren't encoded
 const linux_to_windows = path => {
   if (path === undefined || path === null)
     return path
-  return path_to_windows(decodeURI(path).replace(/\/s\//, '/'))
+  return path_to_windows(path.startsWith('/s/') ? decodeURIComponent(path.slice('/s'.length)) : path)
 }
 
 // "\\netapp\algo\x" or "//netapp/algo/x" => "/algo/x", null if no mapping applies
@@ -76,6 +76,12 @@ const windows_roots = () => [...new Set(_path_mappings.map(([windows_prefix]) =>
 // Whether the person is likely on Windows: show them the Windows path first
 const likely_windows = () => /^win/i.test(globalThis.navigator?.userAgentData?.platform ?? globalThis.navigator?.platform ?? '')
 
+// The URL of a file in a folder served under /s/, whose URL (a run's output_dir_url...) comes from the server, encoded.
+// `path` is the file's name, as the manifest or qaboard.yaml write it: its %, # and ? are its own, and mean something else
+// in a URL. undefined without a folder or a name. Every URL of a run's file is made here (src/__tests__/fileUrls.test.jsx).
+const file_url = (dir_url, path) => dir_url && path ? `${dir_url}/${path.split('/').map(encodeURIComponent).join('/')}` : undefined
+const run_file_url = (output, path) => file_url(output?.output_dir_url, path)
+
 // Links to folders under /s/ end with "/": they open the file browser even when the folder doesn't exist (yet),
 // e.g. for runs that failed or didn't start, instead of nginx's 404 page. And nginx doesn't need to redirect.
 const folder_url = url => !url || url.endsWith('/') ? url : `${url}/`
@@ -105,4 +111,4 @@ const input_file_path = (database, path, buckets) => {
 }
 
 export { is_bucket_url, in_input_buckets, input_file_path, readsFolders }
-export { setPathMappings, hasPathMappings, sharesPaths, exportDestinations, pasted_path, is_windows_path, windows_roots, likely_windows, path_to_windows, linux_to_windows, windows_to_linux, folder_url, absolute_link, folder_link }
+export { setPathMappings, hasPathMappings, sharesPaths, exportDestinations, pasted_path, is_windows_path, windows_roots, likely_windows, path_to_windows, linux_to_windows, windows_to_linux, file_url, run_file_url, folder_url, absolute_link, folder_link }

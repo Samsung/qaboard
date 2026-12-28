@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 
 import { DateTime } from 'luxon';
@@ -22,11 +22,11 @@ import { BranchTrends } from "./CommitsTrends";
 import { ProjectShowcases } from "./explore/ThingsToTry";
 import { groupBy } from "./utils";
 
-import { useBranches, useCommitsList, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
-import { batchesPagesQuery, branches_limit, commitsQuery } from './api/queries'
+import { useBranches, useCommitsList, useListView, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
+import { branches_limit, commitsQuery } from './api/queries'
 import { Link } from './router'
 import { path_segment } from './selection'
-import { useCommitListDensity, usePrefsStore } from './stores/prefs'
+import { useCommitListDensity } from './stores/prefs'
 import { CommitListDensityControl } from './components/DensityControl'
 import { RulesButton } from './storage/Rules'
 import { ListScopeToolbar } from './components/ListScope'
@@ -152,20 +152,10 @@ const CiCommitList = () => {
   const { docs_root } = useSiteConfig();
   const list = useCommitsList();
   const { commits, error, refetch, isPending, isPlaceholderData, isSuccess, date_range, search, hasNextPage, fetchNextPage, isFetchingNextPage, scope, has_scope, fell_back, hide_ci, latest_commit, filters, user: someone } = list;
-  // The project's page lists batches or commits: the URL says, else what users last picked, else batches for those
-  // who ran something in the project (deleted batches count), commits for the others. That doesn't depend on whose
-  // or on hiding the CI: picking those never changes the view. Searches list commits.
-  const remembered_view = usePrefsStore(state => state.listView);
-  const default_view_needed = has_scope && !selected.list_view && !remembered_view && user.is_logged;
-  // the same request as the fallback to everyone's (useCommitsListState)
-  const { data: my_batches, isPending: finding_my_batches } = useInfiniteQuery({
-    ...batchesPagesQuery({ project, scope: 'mine', viewer: user.user_id ?? null, page_size: 1, with_deleted: true }),
-    enabled: default_view_needed && !!project,
-  });
-  const default_view = (my_batches?.pages[0]?.batches?.length ?? 0) > 0 ? 'batches' : 'commits';
-  const view_known = !default_view_needed || !finding_my_batches;
-  const view = has_scope ? (selected.list_view ?? remembered_view ?? (user.is_logged ? default_view : 'commits')) : null;
+  const { view, view_known } = useListView({ selected, has_scope });
   const show_batches = view === 'batches' && !search;
+  // the user's own, not everyone's nor someone else's
+  const own_list = scope === 'mine' && !someone;
   // new results are on their way (background refreshes don't count)
   const loading = isPending || isPlaceholderData;
   const [now] = useState(() => new Date());
@@ -205,6 +195,7 @@ const CiCommitList = () => {
   }, [is_branch, some_commits_loaded, commits, project_data]);
 
   const show_everyone = () => updateSelected({ scope: 'all', user: null });
+  const show_commits = () => updateSelected({ list_view: 'commits' });
   const show_ci = () => updateSelected({ hide_ci: false }, { replace: true });
 
   // Nothing to show on a branch: does it have results at all? The branches whose name contains its name tell us,
@@ -232,7 +223,8 @@ const CiCommitList = () => {
       {!view_known && <ViewLoading label="Loading"/>}
       {view_known && <>
       {show_batches && !list.ready && <ViewLoading label="Loading the batches"/>}
-      {show_batches && list.ready && <BatchList key={`${scope}|${someone}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} user={someone} density={density} onShowEveryone={show_everyone} onShowCi={show_ci}/>}
+      {show_batches && list.ready && <BatchList key={`${scope}|${someone}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} user={someone} dates={selected.has_dates ? date_range : undefined} density={density} onShowEveryone={show_everyone} onShowCi={show_ci}
+        waiting={own_list && loading} onShowCommits={own_list && some_commits_loaded ? show_commits : undefined}/>}
       {!show_batches && <>
       {/* the branch's trends, in a card closed by default: tests and benchmarks' numbers, else a metric's chart */}
       {show_metrics_over_time && <BranchTrends

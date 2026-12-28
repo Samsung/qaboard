@@ -476,6 +476,14 @@ export const cancelJob = async (queryClient, id, { force = false } = {}) => {
   return data;
 };
 
+// A finished job, with its log and errors
+export const deleteJob = async (queryClient, id) => {
+  const { data } = await http.delete(`/api/v1/admin/jobs/${id}`);
+  queryClient.removeQueries({ queryKey: ['admin', 'job', String(id)] });
+  invalidateJobs(queryClient);
+  return data;
+};
+
 // The same job again. `changes`: e.g. {dry_run: false} to run a dry run for real
 export const retryJob = async (queryClient, id, changes = {}) => {
   const { data } = await http.post(`/api/v1/admin/jobs/${id}/retry`, changes);
@@ -483,7 +491,8 @@ export const retryJob = async (queryClient, id, changes = {}) => {
   return data;
 };
 
-// {total, projects: {id: count}, timeout}: how many deleted runs a hard delete would look at
+// hard_delete: {total, projects: {id: count}, timeout}, how many deleted runs it would look at.
+// clean_history: {scans, scan_rows, scan_bytes, jobs, job_errors, timeout}, what it would delete
 export const estimateJob = async (kind, params) => (await http.post('/api/v1/admin/jobs/estimate', { kind, params })).data;
 
 // The projects that patterns select: {total, projects (the first 200)}
@@ -531,6 +540,28 @@ export const runSchedule = async (queryClient, id) => {
   return data;
 };
 
+
+export const estimateQuery = (kind, params) => queryOptions({
+  queryKey: ['admin', 'jobs-estimate', kind, params],
+  queryFn: () => estimateJob(kind, params),
+  staleTime: 30 * 1000,
+});
+
+// What takes space in the database (backend/database_size.py): {bytes, areas: {scans: bytes...}, tables, schedule, last_job}
+export const databaseQuery = queryOptions({
+  queryKey: ['admin', 'database'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/database', { signal })).data,
+  staleTime: 30 * 1000,
+  refetchInterval: query => isActiveJob(query.state.data?.last_job) ? 5000 : false,
+});
+
+// Every project's runs, deleted runs, storage and inputs (backend/projects_overview.py): {projects, totals, updated_at}
+export const projectsOverviewQuery = queryOptions({
+  queryKey: ['admin', 'projects'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/projects', { signal })).data,
+  staleTime: 5 * 1000,
+});
+export const projects_csv_url = '/api/v1/admin/projects?format=csv';
 
 // Storage scans (api/admin_storage.py): what's on disk, what QA-Board tracks or not, and acting on it
 export const scansQuery = queryOptions({

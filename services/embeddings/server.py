@@ -87,17 +87,19 @@ class OpenClip:
     self.name = spec
     with torch.no_grad():
       self.dim = int(self.model.encode_text(self.tokenizer(["a photo"]).to(self.device)).shape[-1])
-    # one inference at a time: the GPU (or the CPU's threads) is shared anyway
-    self.lock = threading.Lock()
+    # one batch of images at a time: the GPU (or the CPU's threads) is shared anyway. Texts don't wait for it: someone
+    # waits for their search, and the index job's batches of 16 images take seconds on CPUs (~9 s with ViT-L-14)
+    self.images_lock = threading.Lock()
+    self.texts_lock = threading.Lock()
 
   def images(self, images):
     batch = self.torch.stack([self.preprocess(image.convert('RGB')) for image in images]).to(self.device)
-    with self.lock, self.torch.no_grad():
+    with self.images_lock, self.torch.no_grad():
       return self.model.encode_image(batch).float().cpu().numpy().tolist()
 
   def texts(self, texts):
     tokens = self.tokenizer(texts).to(self.device)
-    with self.lock, self.torch.no_grad():
+    with self.texts_lock, self.torch.no_grad():
       return self.model.encode_text(tokens).float().cpu().numpy().tolist()
 
 

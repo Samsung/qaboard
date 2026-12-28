@@ -1,7 +1,7 @@
 # Logged media: the design
 
 Status: November 2026, being built. Format: the docstring of `qaboard/media.py`. Code: `webapp/src/viewers/media/`,
-`webapp/src/viewers/audio/`. Limits: `docs/warts.md` (Logged media).
+`webapp/src/viewers/audio/`. Limits: `docs/todo/cli-sdk.md`.
 
 The API looks like what people know (`run.log({"samples": [qb.Image(x)]}, step=step)`), on purpose: nobody should
 relearn how to log. The product must not look like what they know. After years with run trackers, what goes wrong

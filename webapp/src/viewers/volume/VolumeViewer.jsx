@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, ButtonGroup, Colors, HTMLSelect, InputGroup, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
+import { Button, ButtonGroup, Colors, HTMLSelect, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
 
 import { fileQuery } from "../../api/queries";
 import { is_running } from "../../runStatus";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
+import { loadable } from "../../utils/loadable";
+import { run_file_url } from "../../utils/paths";
+import { LevelInput } from "../LevelInput";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
+import { LabelsTable } from "./LabelsTable";
+import { measure_labels } from "./measures";
+import { NOT_A_VOLUME } from "./nifti";
 import { draw_pane } from "./pane";
-import { AXES, clamp_position, COLORMAPS, format_size, format_value, gradient_css, label_css, lut_of, pane_to_slice, pane_transform, PLANES, value_at } from "./slices";
+import { AXES, clamp_position, COLORMAPS, format_value, gradient_css, label_name, lut_of, pane_to_slice, pane_transform, PLANES, value_at } from "./slices";
 import { run_task } from "./tasks";
+
+const TextViewer = loadable(() => import('../textViewer'), { fallback: () => <ViewerLoading/> });
 
 const GROUNDTRUTH = Colors.GREEN4;
 const GAP = 8;
 const MAX_ZOOM = 32;
-const LEGEND_LABELS = 16;
 
 const px = (value, fallback) => {
   const number = parseFloat(String(value ?? '').replace(/px$/, ''));
@@ -41,6 +48,17 @@ const useVolume = (url, running, kind) => {
   return url ? query : { isPending: false, isError: false, data: undefined };
 };
 
+// What is measured in each label of a map (measures.js), once all the volumes are there: undefined until then
+const useMeasures = (volume, labels, groundtruth, files) => {
+  const loading = [volume, labels, groundtruth].some(query => query.isPending && query.isFetching);
+  return useQuery({
+    queryKey: ['volume-measures', ...files, ...[volume, labels, groundtruth].map(query => query.dataUpdatedAt)],
+    queryFn: ({ signal }) => measure_labels(volume.data, labels.data, groundtruth.data, { signal }),
+    enabled: !loading && !!volume.data && !!labels.data,
+    staleTime: Infinity,
+  }).data;
+};
+
 // The width the card gives the viewer
 const useWidth = fallback => {
   const [width, setWidth] = useState(null);
@@ -53,27 +71,7 @@ const useWidth = fallback => {
   return [width || fallback, attach];
 };
 
-// A bound of the window, typed by people: applied on Enter or when they leave the field
-const LevelInput = ({ value, onChange, label }) => {
-  const [text, setText] = useState(null);
-  const commit = () => {
-    if (text === null) return;
-    const number = parseFloat(text);
-    if (Number.isFinite(number)) onChange(number);
-    setText(null);
-  };
-  return <InputGroup
-    size="small"
-    aria-label={label}
-    value={text ?? format_value(value)}
-    onChange={event => setText(event.target.value)}
-    onBlur={commit}
-    onKeyDown={event => event.key === 'Enter' && commit()}
-    style={{ width: 64, textAlign: 'center' }}
-  />;
-};
-
-const Dot = ({ color, square }) => <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: square ? 2 : 5, background: color, marginRight: 6, flex: 'none' }}/>;
+const Dot = ({ color }) => <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: color, marginRight: 6, flex: 'none' }}/>;
 
 const tag_style = { position: 'absolute', top: 4, left: 4, padding: '0 5px', borderRadius: 3, fontSize: 11, lineHeight: '17px', color: '#fff', background: 'rgba(17, 20, 24, 0.6)', pointerEvents: 'none', fontVariantNumeric: 'tabular-nums' };
 
@@ -189,9 +187,12 @@ const Pane = ({ scene, width, height, title, onPosition, onView, onHover }) => {
   </div>;
 };
 
-const describe = volume => [
+// `unit`: the visualization's, for files that can't say theirs. It names the sizes, it doesn't convert them
+const UNIT_NAMES = { A: 'Å', angstrom: 'Å', um: 'µm' };
+const unit_of = (volume, unit) => (unit ? UNIT_NAMES[unit] ?? String(unit) : volume.unit || 'mm');
+const describe = (volume, unit) => [
   `${volume.dims.join(' × ')} voxels`,
-  `${volume.spacing.map(format_value).join(' × ')} ${volume.unit || 'mm'}`,
+  `${volume.spacing.map(format_value).join(' × ')} ${unit_of(volume, unit)}`,
   volume.datatype,
   volume.volumes > 1 && `the first of ${volume.volumes} volumes`,
 ].filter(Boolean).join(' · ');
@@ -200,26 +201,28 @@ const same_grid = (a, b) => !!a && !!b && a.dims.every((n, i) => n === b.dims[i]
 // the files of a run we know: we don't ask for files it doesn't have
 const has_file = (manifest, file) => !!file && (!manifest || !!manifest[file]);
 
-// 3D volumes (NIfTI files: medical scans, microscopy stacks, simulation fields) of the new run and its reference: the
+// 3D volumes (NIfTI files and MRC maps: medical scans, microscopy stacks, cryo-EM maps, simulation fields) of the new run and its reference: the
 // three slices through a point, the same point, zoom and window on both. Label maps (path_labels, a ground truth)
-// are drawn over them. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
+// are drawn over them; label_names: {1: 'Lesion'}. fallback_to_text: the file was picked by a name other files have. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
 const VolumeViewer = ({
-  output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, manifests, style, labels: labels_,
-  window: initial_window, colormap: initial_colormap = 'gray', opacity: initial_opacity = 0.3, plane: initial_plane = 'all',
+  output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, manifests, style, labels: labels_, label_names,
+  window: initial_window, colormap: initial_colormap = 'gray', opacity: initial_opacity = 0.3, plane: initial_plane = 'all', unit, fallback_to_text,
 }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const [width, attach] = useWidth(px(style?.width, 840));
-  const url = (output, file) => output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
   const running_new = is_running(output_new);
   const running_ref = is_running(output_ref);
   const has_new_labels = has_file(manifests?.new, path_labels);
   const has_groundtruth = has_file(manifests?.new, path_groundtruth);
-  const query_new = useVolume(url(output_new, path), running_new);
-  const query_ref = useVolume(url(output_ref, path_ref), running_ref);
-  const query_labels = useVolume(has_new_labels ? url(output_new, path_labels) : undefined, running_new, 'labels');
-  const query_ref_labels = useVolume(has_file(manifests?.reference, path_labels) ? url(output_ref, path_labels) : undefined, running_ref, 'labels');
-  const query_groundtruth = useVolume(has_groundtruth ? url(output_new, path_groundtruth) : undefined, running_new, 'labels');
+  const query_new = useVolume(run_file_url(output_new, path), running_new);
+  const query_ref = useVolume(run_file_url(output_ref, path_ref), running_ref);
+  const query_labels = useVolume(has_new_labels ? run_file_url(output_new, path_labels) : undefined, running_new, 'labels');
+  const query_ref_labels = useVolume(has_file(manifests?.reference, path_labels) ? run_file_url(output_ref, path_labels) : undefined, running_ref, 'labels');
+  const query_groundtruth = useVolume(has_groundtruth ? run_file_url(output_new, path_groundtruth) : undefined, running_new, 'labels');
+
+  const measures_new = useMeasures(query_new, query_labels, query_groundtruth, [run_file_url(output_new, path), path_labels, path_groundtruth]);
+  const measures_ref = useMeasures(query_ref, query_ref_labels, query_groundtruth, [run_file_url(output_ref, path_ref), path_labels, run_file_url(output_new, path_groundtruth)]);
 
   const [position_chosen, setPosition] = useState(null);
   const [hover, setHover] = useState(null);
@@ -232,6 +235,8 @@ const VolumeViewer = ({
   const [show_groundtruth, setShowGroundtruth] = useState(true);
   const [show_reference_outlines, setShowReferenceOutlines] = useState(true);
 
+  if (fallback_to_text && query_new.error?.message === NOT_A_VOLUME)
+    return <TextViewer output_new={output_new} output_ref={output_ref} path={path} path_ref={path_ref} manifests={manifests} labels={labels_}/>;
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>;
   const volume = query_new.data;
   if (!volume || (query_ref.isPending && query_ref.isFetching)) return <div ref={attach}><ViewerLoading height={style?.height}/></div>;
@@ -294,7 +299,7 @@ const VolumeViewer = ({
   const header = side => <div key={`header-${side.key}`} style={{ display: 'flex', alignItems: 'center', minWidth: 0, fontSize: 12, gridColumn: layout === 'all' ? '1 / -1' : undefined }}>
     <Dot color={side.css}/>
     <span style={{ fontWeight: 600, marginRight: 8, whiteSpace: 'nowrap' }}>{side.label}</span>
-    <span className="bp6-text-muted bp6-text-overflow-ellipsis" title={side.volume.description || undefined}>{describe(side.volume)}</span>
+    <span className="bp6-text-muted bp6-text-overflow-ellipsis" title={side.volume.description || undefined}>{describe(side.volume, unit)}</span>
   </div>;
 
   // what is under the pointer, else at the crosshair
@@ -307,19 +312,12 @@ const VolumeViewer = ({
     groundtruth && ['ground truth', label_at(groundtruth)],
   ].filter(Boolean);
 
-  // the labels of all the maps, with what they take in each
+  // the label maps, with what is measured in each: the reference's too is compared with the new run's ground truth
   const maps = [
-    new_labels && { key: 'new', name: sides[0].label, map: new_labels },
-    reference_labels && reference && { key: 'reference', name: sides[1].label, map: reference_labels },
-    groundtruth && { key: 'groundtruth', name: 'ground truth', map: groundtruth },
+    new_labels && { key: 'new', name: sides[0].label, css: sides[0].css, map: new_labels, measures: measures_new, has_values: same_grid(new_labels, volume), has_dice: same_grid(new_labels, groundtruth) },
+    reference_labels && reference && { key: 'reference', name: sides[1].label, css: sides[1].css, map: reference_labels, measures: measures_ref, has_values: same_grid(reference_labels, reference), has_dice: same_grid(reference_labels, groundtruth) },
+    groundtruth && { key: 'groundtruth', name: 'ground truth', css: GROUNDTRUTH, map: groundtruth },
   ].filter(Boolean);
-  const legend = new Map();
-  for (const { key, map } of maps)
-    for (const entry of map.labels) {
-      if (!legend.has(entry.label)) legend.set(entry.label, { label: entry.label });
-      legend.get(entry.label)[key] = entry;
-    }
-  const legend_rows = [...legend.values()].sort((a, b) => a.label - b.label);
   const has_overlays = maps.length > 0;
   const different_grid = reference && !same_grid(reference, volume);
   const labels_grid_errors = [
@@ -349,9 +347,9 @@ const VolumeViewer = ({
       />
       <span style={{ display: 'flex', alignItems: 'center', gap: 6 }} aria-label="Window">
         <span title="The values drawn from the first to the last color of the colormap. By default, the 1st and 99th percentiles of the new volume.">Window</span>
-        <LevelInput label="Lowest value of the window" value={levels[0]} onChange={low => setLevels([low, levels[1]])}/>
+        <LevelInput format={format_value} label="Lowest value of the window" value={levels[0]} onChange={low => setLevels([low, levels[1]])}/>
         <span style={{ display: 'inline-block', width: 80, height: 10, borderRadius: 2, background: gradient_css(colormap) }}/>
-        <LevelInput label="Highest value of the window" value={levels[1]} onChange={high => setLevels([levels[0], high])}/>
+        <LevelInput format={format_value} label="Highest value of the window" value={levels[1]} onChange={high => setLevels([levels[0], high])}/>
         {levels_chosen && <Button size="small" variant="minimal" onClick={() => setLevels(null)}>Auto</Button>}
       </span>
       <HTMLSelect
@@ -423,37 +421,17 @@ const VolumeViewer = ({
 
     <div className="volume-readout" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 6, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
       <span><span className="bp6-text-muted">{at === hovered ? 'Under the pointer' : 'At the crosshair'}</span> x {at[0]}, y {at[1]}, z {at[2]}</span>
-      <span className="bp6-text-muted">{at.map((p, i) => format_value(p * volume.spacing[i])).join(', ')} {volume.unit || 'mm'}</span>
+      <span className="bp6-text-muted">{at.map((p, i) => format_value(p * volume.spacing[i])).join(', ')} {unit_of(volume, unit)}</span>
       <span>
         {sides.map(side => <span key={side.key} style={{ marginRight: 12 }}><Dot color={side.css}/>{format_value(value_at(side.volume, clamp_position(side.volume, at)))}</span>)}
       </span>
       {readout_labels.length > 0 && <span>
         <span className="bp6-text-muted">Label </span>
-        {readout_labels.map(([name, label]) => `${name}: ${label ? label : 'none'}`).join(' · ')}
+        {readout_labels.map(([name, label]) => `${name}: ${label ? label_name(label_names, label) : 'none'}`).join(' · ')}
       </span>}
     </div>
 
-    {legend_rows.length > 0 && <div className="volume-labels" style={{ display: 'flex', gap: '2px 4px', flexWrap: 'wrap', marginTop: 4, fontSize: 12 }}>
-      {legend_rows.slice(0, LEGEND_LABELS).map(row => {
-        const first = row.new ?? row.reference ?? row.groundtruth;
-        const sizes = maps.filter(({ key }) => row[key]).map(({ key, name, map }) => `${name} ${format_size(row[key].count, map)}`);
-        const missing = maps.filter(({ key }) => !row[key]).map(({ name }) => `not in ${name}`);
-        return <Button
-          key={row.label}
-          size="small"
-          variant="minimal"
-          title={`Go to label ${row.label}: ${maps.filter(({ key }) => row[key]).map(({ key, name }) => `${row[key].count.toLocaleString('en')} voxels in ${name}`).join(', ')}`}
-          onClick={() => moveTo(first.center)}
-          style={{ fontSize: 12 }}
-        >
-          <Dot square color={label_css(row.label)}/>
-          <strong>{row.label}</strong> <span className="bp6-text-muted">{[...sizes, ...missing].join(' · ')}</span>
-        </Button>;
-      })}
-      {(legend_rows.length > LEGEND_LABELS || maps.some(({ map }) => map.more)) && <span className="bp6-text-muted" style={{ alignSelf: 'center' }}>
-        {legend_rows.length > LEGEND_LABELS ? `${(legend_rows.length - LEGEND_LABELS).toLocaleString('en')} more labels` : 'and more labels'}
-      </span>}
-    </div>}
+    <LabelsTable maps={maps} names={label_names} unit={unit && unit_of({}, unit)} onSelect={moveTo}/>
   </div>;
 };
 
