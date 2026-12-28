@@ -94,6 +94,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   each kind, for the tests and `/plotly-viewer.html`: add one with a new kind.
 - **Runs' local changes** (`components/LocalChanges/`): which files matter, the lines shown and what differs between two patches
   come from `patch.js`; whether runs ran the same code, from `state_key` and `compare_code` in `localChanges.js`.
+- **The order of the visualizations** on the cards (people's, else the project's): `viewers/viewOrder.js`.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
   elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`.

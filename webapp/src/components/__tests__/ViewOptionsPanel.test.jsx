@@ -393,6 +393,52 @@ test("what the app shows by itself for runs started from code is listed first, s
   expect(screen.getByText('2 of 3 shown')).toBeInTheDocument();
 });
 
+describe("people order the visualizations", () => {
+  const visualizations = ['Out', 'Histogram', 'Depth'].map(name => ({ name, path: `${name}.png` }));
+  const props = { project: 'group/repo', visualizations, dynamic_options: {}, automatic_views: ['Logged series'] };
+  const listed = () => screen.getAllByRole('button', { name: /^Move / }).map(handle => handle.getAttribute('aria-label').replace('Move ', ''));
+  const handle = name => screen.getByRole('button', { name: `Move ${name}` });
+  const saved = () => usePrefsStore.getState().visualizationsOrder;
+
+  test('with the arrow keys, for the project, until they go back to the default', () => {
+    panel({}, props);
+    expect(listed()).toEqual(['Logged series', 'Out', 'Histogram', 'Depth']);
+    expect(screen.queryByRole('button', { name: 'Default order' })).not.toBeInTheDocument();
+    // nowhere to go
+    fireEvent.keyDown(handle('Depth'), { key: 'ArrowDown' });
+    expect(saved()).toEqual({});
+    fireEvent.keyDown(handle('Depth'), { key: 'ArrowUp' });
+    expect(listed()).toEqual(['Logged series', 'Out', 'Depth', 'Histogram']);
+    expect(saved()).toEqual({ 'group/repo': ['Logged series', 'Out', 'Depth', 'Histogram'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Default order' }));
+    expect(listed()).toEqual(['Logged series', 'Out', 'Histogram', 'Depth']);
+    expect(saved()).toEqual({});
+  });
+
+  test('dragged, a row takes the place of the one it is dropped on', () => {
+    panel({}, props);
+    const row = name => handle(name).closest('li');
+    const drag = (name, target) => {
+      fireEvent.dragStart(row(name));
+      fireEvent.dragOver(row(target));
+      fireEvent.drop(row(target));
+      fireEvent.dragEnd(row(name));
+    };
+    drag('Depth', 'Logged series');
+    expect(listed()).toEqual(['Depth', 'Logged series', 'Out', 'Histogram']);
+    drag('Logged series', 'Histogram');
+    expect(listed()).toEqual(['Depth', 'Out', 'Histogram', 'Logged series']);
+    // something else dropped there, e.g. a file
+    fireEvent.drop(row('Out'));
+    expect(listed()).toEqual(['Depth', 'Out', 'Histogram', 'Logged series']);
+  });
+
+  test('nothing to move with only one', () => {
+    panel({}, { ...props, visualizations: [visualizations[0]], automatic_views: [] });
+    expect(screen.queryByRole('button', { name: /^Move / })).not.toBeInTheDocument();
+  });
+});
+
 test("without runs that ask for their own view, there is no switch for it", () => {
   panel({}, { new_batch: { used_metrics: [], outputs: { 1: { id: 1, configurations: ['base', { roi: [{ x: 0, y: 0, w: 1, h: 1 }] }] } } } });
   expect(screen.queryByText(/Each test's own view/)).not.toBeInTheDocument();

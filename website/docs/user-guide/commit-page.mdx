@@ -83,6 +83,9 @@ on:
 - **You don't see an output you expect?** **Visualizations** has a switch for each, including those hidden by default.
   **Add a visualization** shows more of the runs' files: type a path like `:frame/output.jpg`. To give it to everyone, use **Copy
   for qaboard.yaml** ([try a visualization](/docs/visualizations#try-in-the-web-app)).
+- **What you look at first is at the bottom of the cards?** Drag it up in the list of **Visualizations**, by its handle, or press
+  <kbd>↑</kbd> <kbd>↓</kbd> on the handle. The order is yours, for all the runs of the project, and stays the next time you come.
+  **Default order** goes back to the project's.
 - **A card shows other things than its neighbors?** In some projects, tests say what to show for them. **Each test's own view** turns
   that off.
 - **Runs have a file per stage or per frame?** Pick the one to show in
@@ -91,7 +94,7 @@ on:
   [contact sheet](/docs/user-guide/image-viewer#contact-sheet).
 - **Too many settings on each run?** See [Read configurations](/docs/user-guide/comparing-results#reading-configurations).
 
-**Reset** goes back to the project's defaults.
+**Reset** goes back to the project's defaults, but keeps your order of the visualizations.
 
 ## What needs a look first {/* #order */}
 Runs that need a look come first, in sections you can fold:
@@ -145,7 +148,8 @@ The order, the sections and the filters are the same in all of them. Your browse
 **Which image?** All the tiles show the same one: the project's [choice](/docs/visualizations#cover), else the first result by the
 names of the visualizations, not an input, a ground truth, a mask, a debug image or a plot, nor an image that never changes while
 others do. A run that doesn't have it shows the next best one it has, a frame of its video, or its **Input**, paler.
-To see another image, hide the visualizations before it in the [View options](#view-options).
+To see another image, hide the visualizations before it in the [View options](#view-options). When the names
+don't tell which image is best, the first in your order shows.
 
 ### Go from run to run {/* #next-run */}
 Press <kbd>j</kbd> for the next run and <kbd>k</kbd> for the previous one, or use the arrows in the section's header. They
