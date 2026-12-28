@@ -82,8 +82,8 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 - The gate takes which way is better, and the targets of the project's limit, from the reference commit. Whoever runs that commit with other definitions in their
   code, e.g. local changes, changes them (`save_metrics_definitions`: a commit has the last definitions sent), until its
   runs are sent again. Owners who choose the direction in Admin → Quality aren't affected; targets have no such setting.
-- A commit can stop returning a metric, or the reason in `missed`: its runs then miss nothing, and `max_missed_runs` can't
-  tell. A `min` or `max` rule on the metric fails without values.
+- A commit can stop returning the reason in `missed`: its runs then miss nothing, and `max_missed_runs` can't tell. When it stops
+  returning a metric with a target, the gate says so and doesn't fail. A `min` or `max` rule on the metric fails without values.
 - **What outsiders can still tell with `projects.hide_from_outsiders`** (`integration_tests/test_access_matrix.py` lists them):
   where `projects.create` lets outsiders create the name, results sent to it can't be refused like a missing
   project. [S]

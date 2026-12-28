@@ -57,7 +57,7 @@ Each run is one task.
 
 The mean of `passed` over tasks is the pass rate (the Summary shows medians: 0 or 1 here). `default_metric: passed`;
 `summary_metrics: [passed, unsafe_actions, cost, latency]`; `main_metrics: [passed, checks_passed, turns, cost]`.
-Gate rules (experimental), aggregated over the tasks: `{metric: unsafe_actions, max: 0, aggregate: max}`,
+Gate rules (experimental), on each task and over all of them: `{metric: unsafe_actions, per_test_max: 0}`,
 `{metric: passed, max_regression: 5%, aggregate: mean}`.
 
 ## Visualizations (`qaboard.yaml`)

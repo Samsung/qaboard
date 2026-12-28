@@ -279,8 +279,8 @@ changes are shaded in blue. To compare with a release instead, make it a
 :::
 
 To fail CI when quality regresses, add rules under `gate:` in *qaboard.yaml*, and run `qa gate` after `qa batch ci`.
-It compares the commit's metrics with the reference's, and fails the CI job when a rule fails. Rules about
-regressions also need declared metrics. The camera ISP example declares its metrics in *qa/measures.py*, and allows
+It compares each run with the reference's run of the same test, and fails the CI job when a rule fails. Once your reference branch has
+results, `qa gate --init >> qaboard.yaml` writes a first set of rules from them, for the metrics that say which way is better. The camera ISP example declares its metrics in *qa/measures.py*, and allows
 PSNR to get at most 1% worse, and the halos 20%:
 
 <RepoFile path="examples/image-quality/qaboard.yaml" title="qaboard.yaml" section="gate" />
@@ -289,7 +289,8 @@ Before you push, compare your own runs with the reference branch's CI results: r
 `qa --label my-change batch ci`, then `qa gate --label my-change --reference-label default`
 ([from your machine](/docs/quality-gate#local)). Without rules on metrics, a PASS only means that no run failed.
 
-The [quality gate](/docs/quality-gate) page lists the rules, the exit codes and the CI examples.
+The [quality gate](/docs/quality-gate) page shows how to choose the limits and try them on past commits, with rules by need and the CI
+examples.
 
 ## 8. Scale out
 By default `qa batch` runs on the machine where you start it. Other runners send the runs elsewhere: the machines that

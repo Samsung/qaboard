@@ -1,8 +1,9 @@
 // Which reference run each run is compared with.
 //
 // Without rules, it's what the backend does for `qa gate` and the API (backend/backend/compare.py, `matching_output`):
-// the same input, else the same metadata.id, then the closest settings and the same platform. Both are tested against
-// tests/fixtures/metrics-compare.json (src/utils/__tests__/compare.test.jsx): change one, change the other.
+// the same input (in the run's database, else in another), else the same metadata.id, then the closest settings and the
+// same platform. Both are tested against tests/fixtures/matching.json (src/__tests__/matchingOutput.test.js) and
+// metrics-compare.json (src/utils/__tests__/compare.test.jsx): change one, change the other.
 // With the rules users add on the commit page (src/matching/rules.js), the web app can pair runs by name, prefer some
 // reference runs, or pin one. The backend doesn't know them: to port them, port names.js's `rename`, rules.js's
 // `run_facts` and the pins to qaboard/matching.py, with a shared fixture like metrics-compare.json.
@@ -31,16 +32,24 @@ const RANK = { pair: 0, input: 1, id: 2, similar: 3, other: 4 };
 const SAME_RUN = Object.freeze({ by: 'input', others: 0, tied: 0, preferred: false });
 
 // The order of the reference runs that could do. Without rules (no pair, no preference), it's compare.py's sort_key:
-// the same input first (rank), then the closest configuration, tuning parameters, and the same platform.
+// the same input first (rank), in its own database, then the closest configuration, tuning parameters, and the same platform.
 // `preferences`: false to order them as if users had none
 const closer = (output, { preferences = true } = {}) => (a, b) =>
   (a.rank - b.rank) ||
   (preferences ? b.preferred - a.preferred : 0) ||
+  (a.other_database - b.other_database) ||
   (a.dist_configurations - b.dist_configurations) ||
   (a.dist_extra_parameters - b.dist_extra_parameters) ||
   ((b.o.platform === output.platform) - (a.o.platform === output.platform)) ||
   // like Python's stable sort, ties keep the order of the reference runs
   (a.position - b.position);
+
+// The same path in two databases is two inputs. Between runs that are on another path, the database says nothing
+const in_other_database = (o, output, kind) => Number(
+  kind === 'input' ? o.input_path !== output.input_path :
+  kind === 'pair' ? o.test_input_database !== output.test_input_database :
+  false
+);
 
 const candidates_of = (output, index, renamed_positions, prefer) => {
   const renamed = new Set(renamed_positions);
@@ -59,6 +68,7 @@ const candidates_of = (output, index, renamed_positions, prefer) => {
       position,
       kind,
       rank: RANK[kind],
+      other_database: in_other_database(o, output, kind),
       preferred: preferred_score(o, prefer),
       dist_configurations: config_distance(o.configurations, output.configurations),
       dist_extra_parameters: config_distance(o.extra_parameters, output.extra_parameters),
@@ -120,7 +130,7 @@ const count_alternatives = (candidates, output) => {
   const key = c => `${c.o.input_path}\u0000${c.o.configurations_str}\u0000${c.o.extra_parameters_str}`;
   const runs = new Set();
   for (const c of candidates.slice(1)) {
-    if (c.rank !== best.rank || c.preferred !== best.preferred) continue;
+    if (c.rank !== best.rank || c.preferred !== best.preferred || c.other_database !== best.other_database) continue;
     if ((c.o.platform === output.platform) !== (best.o.platform === output.platform)) continue;
     if (!same(c.dist_configurations, best.dist_configurations) || !same(c.dist_extra_parameters, best.dist_extra_parameters)) continue;
     if (key(c) === key(best)) continue;
@@ -143,7 +153,7 @@ export const reference_candidates = ({ output, batch, index, rules, all = false 
     .filter(position => !seen.has(index.outputs[position]))
     .map(position => {
       const o = index.outputs[position];
-      return { o, position, kind: 'similar', rank: RANK.similar, preferred: preferred_score(o, prefer), dist_configurations: config_distance(o.configurations, output.configurations), dist_extra_parameters: 0 };
+      return { o, position, kind: 'similar', rank: RANK.similar, other_database: 0, preferred: preferred_score(o, prefer), dist_configurations: config_distance(o.configurations, output.configurations), dist_extra_parameters: 0 };
     })
     .sort(closer(output));
   const listed = [...candidates, ...similar];

@@ -557,6 +557,18 @@ test.describe('user management pages', () => {
     await expect(rule.getByLabel('Metric')).toHaveValue('latency_p99');
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
     await rule.getByLabel('Limit').fill('20%');
+    await expect(rule.getByText(/^Fails when .*latency_p99 is more than 20% worse/)).toBeVisible();
+    // their options are folded, and only those that make sense for the limit
+    await rule.getByRole('button', { name: 'Options' }).click();
+    await expect(rule.getByLabel('Compare with')).toBeVisible();
+    await expect(rule.getByLabel('Tests that may be over')).toHaveCount(0);
+    await rule.getByLabel('Only the platforms').fill('jetson-*');
+    await expect(rule.getByText(/Only for the platform jetson-\*\.$/)).toBeVisible();
+    // the metrics runs return are suggested, for each name of the list
+    await rule.getByLabel('Metric').press('End');
+    await rule.getByLabel('Metric').pressSequentially(', ps');
+    await rule.getByRole('option', { name: /^psnr/ }).click();
+    await expect(rule.getByLabel('Metric')).toHaveValue('latency_p99, psnr');
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
     await page.waitForLoadState('networkidle');
   });

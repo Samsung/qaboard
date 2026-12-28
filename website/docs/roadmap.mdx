@@ -198,7 +198,8 @@ QA-Board shows what changed. The decision, "this is better, ship it" or "this is
 in chat. We want it next to the outputs, with who decided, on what evidence.
 
 <RoadmapItem status="experimental" title="Quality gate" id="quality-gate">
-`qa gate` fails CI when quality regresses against the reference: rules per metric, a summary in the CI job, a commit
+`qa gate` fails CI when quality regresses against the reference: rules per metric, written from your results and tried on
+past commits, a summary in the CI job, a commit
 status that links to the Metrics diff, and a comment on the pull request, updated on each push. A project's owners
 add rules a commit can't loosen, in **Admin → Quality** ([quality gate](/docs/quality-gate),
 [on pull requests](/docs/quality-gate-pull-requests), [project rules](/docs/user-guide/project-gate)).

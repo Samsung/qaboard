@@ -12,7 +12,7 @@ which way is better and how much change is tolerated where the owners decide it 
 import json
 from typing import Any, Dict, Optional, Tuple
 
-from qaboard.gate import parse_config, GateConfigError, Rule, ON_LOOSER_RULES, PROJECT_GATE_KEYS as GATE_KEYS
+from qaboard.gate_config import parse_config, GateConfigError, Rule, ON_LOOSER_RULES, PROJECT_GATE_KEYS as GATE_KEYS
 from qaboard.key_metrics import OWNERS_FIELDS
 from qaboard.tolerance import clean_tolerance
 
@@ -40,7 +40,7 @@ def clean_gate(gate: Any) -> Optional[Dict[str, Any]]:
   if gate is None:
     return None
   if not isinstance(gate, dict):
-    raise SettingsError("gate: expected an object with `rules`, `max_failed_runs`, `max_missed_runs`, `require_bit_accuracy`, `on_looser_rules`, `expect_batches`")
+    raise SettingsError("gate: expected an object with " + ', '.join(f'`{key}`' for key in GATE_KEYS))
   unknown = set(gate) - set(GATE_KEYS)
   if unknown:
     raise SettingsError(f"gate: unknown keys {', '.join(sorted(unknown))}. Use: {', '.join(GATE_KEYS)}")
@@ -60,9 +60,13 @@ def clean_gate(gate: Any) -> Optional[Dict[str, Any]]:
   expect_batches = gate.get('expect_batches')
   if expect_batches not in (None, [], {}):
     cleaned['expect_batches'] = expect_batches
-  # ...and the same for this limit: a `qa` that doesn't know a setting stops, rather than half-apply the project's
-  if gate.get('max_missed_runs') is not None:
-    cleaned['max_missed_runs'] = gate['max_missed_runs']
+  # ...and the same for these limits: a `qa` that doesn't know a setting stops, rather than half-apply the project's
+  for limit in ('max_missed_runs', 'max_missing_tests'):
+    if gate.get(limit) is not None:
+      cleaned[limit] = gate[limit]
+  # who may accept what breaks the project's rules, from the pull request. Not set: nobody
+  if gate.get('accept') is not None:
+    cleaned['accept'] = gate['accept']
   try:
     parse_config({'gate': cleaned})
   except GateConfigError as e:
@@ -74,11 +78,17 @@ def clean_gate(gate: Any) -> Optional[Dict[str, Any]]:
 
 
 def rule_row(rule: Rule) -> Dict[str, Any]:
-  """A limit of a rule, and which runs it checks: `batch`, `label` and `input` are names or patterns, None for all"""
+  """
+  A limit of a rule, and which runs it checks: `batch`, `label`, `input`, `configuration` and `platform` are lists of names or
+  patterns, None for all. `metric` can be a pattern: the metrics it stands for are known once there are results.
+  `reference`: None for the gate's. `allowed_tests`: 2, or "5%", None for limits that aren't on each test, or that allow none.
+  """
   # `unit`: only for limits on changes that give one, like `1 dB` or `5%` (the limit is then a fraction). Without one, the
   # limit is a value like those runs return (qaboard/tolerance.py)
   unit = {'unit': rule.unit} if rule.unit else {}
-  return {'metric': rule.metric, 'kind': rule.kind, 'limit': rule.limit, **unit, 'aggregate': rule.aggregate, 'batch': rule.batch, 'label': rule.label, 'input': rule.input}
+  return {'metric': rule.metric, 'kind': rule.kind, 'limit': rule.limit, **unit, 'aggregate': rule.aggregate, 'batch': rule.batch, 'label': rule.label, 'input': rule.input,
+          'configuration': rule.configuration, 'platform': rule.platform, 'allowed_tests': rule.allowed_tests, 'missing_values': rule.missing_values,
+          'reference': rule.reference, 'on_fail': rule.on_fail}
 
 
 def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -87,7 +97,7 @@ def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
   `has_config`: whether we have a configuration at all (projects that never sent results don't).
   """
   # `batches`: the labels checked, by their older name. `expect_batches`: {label or pattern, '*' for all: [batches]}
-  empty = {'rules': [], 'max_failed_runs': None, 'max_missed_runs': None, 'require_bit_accuracy': False, 'reference': None, 'labels': [], 'batches': [],
+  empty = {'rules': [], 'max_failed_runs': None, 'max_missed_runs': None, 'max_missing_tests': None, 'require_bit_accuracy': False, 'accept': None, 'reference': None, 'labels': [], 'batches': [],
            'expect_batches': {}, 'error': None}
   if not isinstance(config, dict):
     return {'has_config': False, 'has_gate': False, **empty}
@@ -102,7 +112,9 @@ def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     rules=[rule_row(rule) for rule in parsed.rules],
     max_failed_runs=parsed.max_failed_runs if described['has_gate'] else None,
     max_missed_runs=parsed.max_missed_runs,
+    max_missing_tests=parsed.max_missing_tests,
     require_bit_accuracy=parsed.require_bit_accuracy,
+    accept=parsed.accept,
     reference=parsed.reference,
     labels=parsed.labels,
     batches=parsed.labels,

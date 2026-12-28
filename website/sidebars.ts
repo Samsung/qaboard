@@ -251,7 +251,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Quality gate',
           link: {type: 'doc', id: 'quality-gate'},
-          items: ['quality-gate-pull-requests'],
+          items: ['quality-gate-pull-requests', 'quality-gate-reference'],
         },
         'triggering-third-party-tools',
       ],

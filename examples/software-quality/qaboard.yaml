@@ -57,8 +57,8 @@ gate:
   reference: main
   labels: [ci]
   rules:
-    - {metric: failed, max: 0, aggregate: max}          # no suite has a failing test (flaky ones are reported, not gated)
-    - {metric: errors, max: 0, aggregate: max}          # nor errors in fixtures or collection
+    # no suite has a failing test (flaky ones are reported, not gated), nor errors in fixtures or collection
+    - {metric: [failed, errors], per_test_max: 0}
     - {metric: tests, per_test_max_regression: 0%}      # no suite loses tests
     - {metric: skipped, per_test_max_regression: 0%}    # nor skips more of them
     - {metric: coverage, per_test_max_regression: 2%}   # nor loses more than 2% of its coverage
