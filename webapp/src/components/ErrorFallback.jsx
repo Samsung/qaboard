@@ -8,7 +8,7 @@ import styled from "styled-components";
 import { captureFeedback, reportsErrors } from "../analytics";
 import { ErrorBoundary, useLocationKey } from "./ErrorBoundary";
 import { errorDetails, isChunkError, reportUrl } from "../errors";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { history } from "../router";
 import { useAppPageTitle } from "../pageTitle";
 import { copyText } from "../utils/clipboard";

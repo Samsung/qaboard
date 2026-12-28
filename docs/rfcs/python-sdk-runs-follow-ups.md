@@ -125,7 +125,7 @@ that opens with its outputs in full viewers and against a reference.
   project's main metrics). Measure on a production copy before choosing.
 - **Web app**: the page, the table (virtualized, like the benchmark viewer's), the selection in the URL, and the
   comparison component accepting runs from several commits (it already only needs `output_dir_url`). The sidebar
-  gets **Runs** (`webapp/src/AppSider.jsx`).
+  gets **Runs** (`webapp/src/sider/AppSider.jsx`).
 - **Python**: `qaboard.runs(project=..., since=..., scope="mine")` without a commit, on the same endpoint, so that
   notebooks can do their own analysis.
 - **Docs**: a user guide page, and the deep learning page rewritten around it.

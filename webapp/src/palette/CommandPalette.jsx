@@ -11,7 +11,8 @@ import styled from "styled-components";
 
 import { http } from "../api/http";
 import { current_project } from "../route_paths";
-import { useAppName, useProjectData, useProjects, useSiteConfig, useUser } from "../hooks";
+import { useAppName, useSiteConfig, useUser } from "../hooks/server";
+import { useProjectData, useProjects } from "../hooks/projects";
 import { has_runs_page } from "../runs/state";
 import { usePrefsStore } from "../stores/prefs";
 import { useIsDark } from "../theme";

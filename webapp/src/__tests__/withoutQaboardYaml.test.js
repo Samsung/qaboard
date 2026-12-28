@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reference_branch_of, without_qaboard_yaml } from '../defaults';
 import { normalize_commit, normalize_project } from '../api/normalize';
-import { commit_branch, commit_message, is_placeholder_commit, placeholder_user, shortId } from '../utils';
+import { commit_branch, commit_message, is_placeholder_commit, placeholder_user, shortId } from '../utils/commits';
 import { commit_url } from '../git';
 
 // Projects created by qaboard.start_run() or `qa upload`, whose runs never sent a qaboard.yaml

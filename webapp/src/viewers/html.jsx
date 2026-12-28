@@ -5,7 +5,8 @@ import { html_base_url } from "./htmlDocument";
 import { run_file_url } from "../utils/paths";
 import { HtmlFrame } from "./HtmlFrame";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
-import { useLabels, useSiteConfig } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
+import { useSiteConfig } from "../hooks/server";
 import { useHeadingLevel } from "../components/headings";
 
 

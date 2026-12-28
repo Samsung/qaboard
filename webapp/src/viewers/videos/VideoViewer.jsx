@@ -6,8 +6,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
-import { useInputBuckets, useLabels, useSelected, useServerReadsFolders, useUser } from '../../hooks';
-import { at_most, is_same_data } from '../../utils';
+import { useInputBuckets, useServerReadsFolders, useUser } from '../../hooks/server';
+import { useLabels } from '../../comparison/useComparison';
+import { useSelected } from '../../selection';
+import { at_most } from '../../utils/atMost';
+import { is_same_data } from '../../utils/sameData';
 import { file_url, run_file_url } from '../../utils/paths';
 import { candidatesGroup, COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, inputChoice, isVideoFile, notReadCandidate, useComparedStore, useNewPageKey } from '../images/compareWith';
 import { presetRegions } from '../images/regionProviders';

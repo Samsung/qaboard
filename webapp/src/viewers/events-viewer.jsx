@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { is_running } from "../runStatus";
 import { fileQuery } from "../api/queries";
 import { run_file_url } from "../utils/paths";
-import { useLabels } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { Callout } from "../components/headings";
 import { EventsList } from "./events/EventsList";

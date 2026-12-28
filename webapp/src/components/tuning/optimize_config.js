@@ -5,7 +5,7 @@
 // The checks mirror qaboard/optimization.py, with the same messages: the server checks again before starting, and its
 // messages for the same problems are then the same, so the form shows them once.
 import { parseDocument, isSeq } from "yaml";
-import { with_undeclared_metrics } from "../../utils";
+import { with_undeclared_metrics } from "../../utils/metricDefinitions";
 import { key_metrics } from "../../keyMetrics";
 import { is_number, is_object } from "../../utils/types";
 

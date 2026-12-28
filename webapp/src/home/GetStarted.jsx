@@ -5,7 +5,7 @@ import { Classes, Icon } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { useSiteConfig, useUser } from "../hooks";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { newProjectCheckQuery } from "../projects/api";
 import { install_command } from "../plugins/ScriptPlugin";
 import { Snippet } from "../settings/CreateTokenDialog";

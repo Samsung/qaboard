@@ -68,7 +68,7 @@ To connect which backend you connect to (e.g. not localhost but maybe the produc
 
 ## Data model
 It comes from the backend API (*src/api/queries.js*), is normalized once when fetched (*src/api/normalize.js*), and never modified afterwards.
-Hooks in *src/hooks.js* combine it with the selection from the URL, e.g. `useComparison()` gives the new/reference commits and their batches, filtered and matched (*src/selectors/batches.js*).
+Hooks in *src/comparison/useComparison.js* combine it with the selection from the URL, e.g. `useComparison()` gives the new/reference commits and their batches, filtered and matched (*src/selectors/batches.js*).
 
 > Take a look at the react developper tools to investigate what happens.
 

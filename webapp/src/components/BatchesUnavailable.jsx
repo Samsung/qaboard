@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Button, Classes, Dialog, DialogBody, DialogFooter, Intent, MenuItem } from "@blueprintjs/core";
 
-import { useSiteConfig, useUser } from "../hooks";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { history } from "../router";
 import { path_segment } from "../selection";
 import { blocked_summary, remedies, useAgentCommand } from "../batchSituation";

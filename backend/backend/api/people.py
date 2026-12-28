@@ -185,7 +185,7 @@ def get_person_projects(name):
     seen(row, latest)
 
   if identity.emails:
-    from .api import commit_is_listed
+    from .commit_lists import commit_is_listed
     commits = (db_session.query(CiCommit.project_id, func.count(CiCommit.id), func.max(CiCommit.authored_datetime))
                .filter(CiCommit.author_email.in_(sorted(identity.emails)), commit_is_listed())
                .filter(CiCommit.authored_datetime >= since.replace(tzinfo=datetime.timezone.utc))

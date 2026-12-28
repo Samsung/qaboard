@@ -8,7 +8,8 @@ import { key_metrics, automatic_metrics } from "../keyMetrics";
 import { compared_values, misses_target, summary_outputs, summary_stats } from "../utils/compare";
 import { has_tolerance, within_tolerance } from "../utils/tolerance";
 import { previousAttempts } from "../utils/attempts";
-import { metric_info, run_ref } from "../utils";
+import { metric_info } from "../utils/metricDefinitions";
+import { run_ref } from "../utils/runFilters";
 import { small_change } from "../selectors/attention";
 import { is_object, is_number } from "../utils/types";
 

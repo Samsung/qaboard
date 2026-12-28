@@ -10,7 +10,7 @@ import {
 } from "@blueprintjs/core";
 
 import MonacoEditor from "../MonacoEditor";
-import { useSiteConfig } from "../../hooks";
+import { useSiteConfig } from "../../hooks/server";
 import { toaster } from "../../toaster";
 import {
   KINDS, KIND_LABELS, template, parse, set, parameters as get_parameters, setParameter, addParameter, removeParameter,

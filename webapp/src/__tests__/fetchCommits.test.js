@@ -8,7 +8,8 @@ import { act, render, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
-import { ComparisonProvider, useCommitsList, aggregation_metrics } from '../hooks';
+import { ComparisonProvider, useCommitsList } from '../comparison/useComparison';
+import { aggregation_metrics } from '../hooks/commitsList';
 import { normalize_commit } from '../api/normalize';
 import { history, matchRoutes, RouteMatch } from '../router';
 import { routes } from '../routes';

@@ -12,7 +12,7 @@ import { Link } from "../router";
 import { goTo } from "../login/api";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Loading } from "../components/states";
-import { useAppName } from "../hooks";
+import { useAppName } from "../hooks/server";
 import { Callout, Heading } from "../components/headings";
 
 

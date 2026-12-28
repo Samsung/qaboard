@@ -13,7 +13,7 @@ import { Link, useRouter } from "../router";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
-import { useSharedPaths } from "../hooks";
+import { useSharedPaths } from "../hooks/server";
 import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, SizeBar, Path } from "./format";
 import { ref } from '../publicIds';

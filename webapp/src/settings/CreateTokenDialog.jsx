@@ -8,7 +8,7 @@ import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
 
 import { errorMessage } from "../api/http";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { copyWithToast } from "../utils/clipboard";
 import { scopes } from "./format";
 import { createToken } from "./api";

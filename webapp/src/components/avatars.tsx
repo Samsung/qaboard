@@ -9,7 +9,7 @@ import { Classes, Colors } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { siteConfigQuery } from "../api/queries";
-import { project_avatar_style } from "../utils";
+import { project_avatar_style } from "../utils/colors";
 import { image_url } from "../git";
 
 

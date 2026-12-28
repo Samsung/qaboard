@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { AnchorButton, Button, Classes, Collapse, Intent } from "@blueprintjs/core";
 
-import { useSiteConfig, updateSelected } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
+import { updateSelected } from "../selection";
 import { usePrefsStore } from "../stores/prefs";
 import { MetricsScript } from "../plugins/ScriptPlugin";
 import { Callout } from "./headings";

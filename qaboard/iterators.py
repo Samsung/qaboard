@@ -22,7 +22,7 @@ import click
 
 from . import bucket_inputs
 from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_spec
-from .utils import input_metadata, entrypoint_module
+from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext
 

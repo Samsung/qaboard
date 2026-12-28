@@ -1,6 +1,6 @@
 // Linux <=> Windows paths, with the path mappings from /api/v1/config (via setPathMappings).
 // Each entry is [windows_prefix, linux_prefix], e.g. ["\\\\netapp\\algo", "/algo"]
-// Kept apart from utils.js so that small pages (e.g. the file browser) can use it without utils.js's dependencies.
+// Kept apart from the rest so that small pages (e.g. the file browser) can use it without the app's dependencies.
 
 let _path_mappings = [];
 
@@ -12,7 +12,7 @@ const hasPathMappings = () => _path_mappings.length > 0
 
 // Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths). Without it, a
 // server's path means nothing to them: offer links, never paths to copy or folders to export to. Components read it
-// with useSharedPaths() (hooks.js); pages that keep the config in their state (the file browser) pass it here.
+// with useSharedPaths() (hooks/server.js); pages that keep the config in their state (the file browser) pass it here.
 const sharesPaths = config => config?.storage?.shared_paths !== false
 
 // Whether the server reads folders that runs read: the storage it shares with them, or folders of data its admins
@@ -21,7 +21,7 @@ const readsFolders = config => sharesPaths(config) || config?.storage?.data_fold
 
 // Where people can export runs' files (/api/v1/config's exports.destinations: backend/backend/export_destinations):
 // "folder", "zip", "bucket", "agent". Servers from before it answer nothing: what servers offer by default, folders
-// where people open the server's folders, else zips. Components read it with useExportDestinations() (hooks.js)
+// where people open the server's folders, else zips. Components read it with useExportDestinations() (hooks/server.js)
 const exportDestinations = config => config?.exports?.destinations ?? (sharesPaths(config) ? ['folder'] : ['zip'])
 
 // "/algo/a b" => "\\netapp\algo\a b"
@@ -112,3 +112,24 @@ const input_file_path = (database, path, buckets) => {
 
 export { is_bucket_url, in_input_buckets, input_file_path, readsFolders }
 export { setPathMappings, hasPathMappings, sharesPaths, exportDestinations, pasted_path, is_windows_path, windows_roots, likely_windows, path_to_windows, linux_to_windows, windows_to_linux, file_url, run_file_url, folder_url, absolute_link, folder_link }
+
+const path_regex = /^(\\\\[^\\]+)(\\[^\\]+)/;
+export const extract_drive_and_folder = path => {
+  // e.g. "\\netapp\folder\subfolder" => "\\netapp\folder"
+  //
+  // we currently assume windows-flavoured paths with backslashes 
+  // path = path.replace(/\//g, '\\');
+  const match = path.match(path_regex);
+  if (match) {
+    return match[1] + match[2];
+  }
+  return null
+}
+
+export const are_on_same_filesystem = (path1, path2) => {
+  if (!path1 || !path2) return false;
+  // path2 = path2.replace(/\//g, '\\');
+  const drive_folder_1 = extract_drive_and_folder(path1);
+  const drive_folder_2 = extract_drive_and_folder(path2);
+  return drive_folder_1 && drive_folder_2 && drive_folder_1 === drive_folder_2;
+}

@@ -9,8 +9,12 @@ import {
 import { ConfigurationsTags } from './tags'
 import { RunName } from './runNames'
 import { http, errorMessage, isArtifactsError } from "../api/http";
-import { useRefreshCommit, updateSelected, useUser } from "../hooks";
-import { pretty_label, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, run_ref, is_placeholder_commit } from "../utils";
+import { useRefreshCommit } from "../hooks/commits";
+import { updateSelected } from "../selection";
+import { useUser } from "../hooks/server";
+import { pretty_label } from "../utils/batchName";
+import { shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, run_ref } from "../utils/runFilters";
+import { is_placeholder_commit } from "../utils/commits";
 import { toaster } from "../toaster"
 import { track } from "../analytics"
 import { SubmissionCallout } from "./logs/SubmissionCallout"

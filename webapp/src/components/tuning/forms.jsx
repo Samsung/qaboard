@@ -3,7 +3,9 @@ import { useQuery, keepPreviousData } from "@tanstack/react-query";
 
 import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
-import { useUser, useRefreshCommit, updateSelected, useSiteConfig } from "../../hooks";
+import { useUser, useSiteConfig } from '../../hooks/server';
+import { useRefreshCommit } from '../../hooks/commits';
+import { updateSelected } from '../../selection';
 import { useAgents } from "../../agents";
 import { useBatchSituation, blocked_summary } from "../../batchSituation";
 import { BatchesUnavailable } from "../BatchesUnavailable";

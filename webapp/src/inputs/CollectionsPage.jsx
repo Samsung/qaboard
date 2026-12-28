@@ -9,8 +9,8 @@ import { Button, Card, Classes, Colors, Icon, InputGroup, Intent, Switch, Tag } 
 import { Link } from "../router";
 import { CodeBlock } from "../components/CodeBlock";
 import { useSelected } from "../selection";
-import { useUser } from "../hooks";
-import { match_query } from "../utils";
+import { useUser } from "../hooks/server";
+import { match_query } from "../utils/runFilters";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { usePrefsStore } from "../stores/prefs";
 import {

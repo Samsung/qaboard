@@ -11,8 +11,9 @@ import {
 
 import { OutputCard } from "../../viewers/OutputCard";
 import { manifestQuery } from "../../api/queries";
-import { updateSelected, useLabels, useSelected } from "../../hooks";
-import { format } from "../../utils";
+import { updateSelected, useSelected } from "../../selection";
+import { useLabels } from "../../comparison/useComparison";
+import { format } from "../../utils/numbers";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { short_value } from "./analysis";
 import { distinct_label, distinct_labels, value_text } from "./report";

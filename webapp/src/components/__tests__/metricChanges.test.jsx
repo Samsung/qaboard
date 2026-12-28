@@ -3,8 +3,10 @@ import { screen, within } from '@testing-library/react';
 import { Classes } from '@blueprintjs/core';
 import { renderWithProviders } from '../../test-utils';
 
-import { metrics_fill_defaults, format } from '../../utils';
-import { MetricsSummary, MetricTag } from '../metrics';
+import { metrics_fill_defaults } from '../../utils/metricDefinitions';
+import { format } from '../../utils/numbers';
+import { MetricsSummary } from '../summary/MetricsSummary';
+import { MetricTag } from '../MetricTag';
 import { TableCompare } from '../tables';
 
 const available_metrics = metrics_fill_defaults({

@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { reference_colors, references_changes, same_side } from "../selection";
+import { reference_colors, references_changes, same_side } from "./references";
 
 export const useLastReferences = create(persist(
   () => ({ last: null }),

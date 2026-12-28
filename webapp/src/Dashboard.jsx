@@ -17,14 +17,14 @@ import { HistoryTrends } from "./CommitsTrends";
 import { describesTrends, isGrouped, compositionKeys } from "./metricGroups";
 import { Container, Section } from "./components/layout";
 import { SectionErrorBoundary } from "./components/ErrorFallback";
-import { MetricsSummary, MetricSelect } from "./components/metrics";
+import { MetricsSummary, MetricSelect } from "./components/summary/MetricsSummary";
 import { TableCompare, TableKpi } from "./components/tables";
 
-import { useCommitsList, useComparison, updateSelected, used_metrics_signature, with_used_metrics } from "./hooks";
+import { useCommitsList, useComparison, used_metrics_signature, with_used_metrics } from "./comparison/useComparison";
 import { order_labels, run_sort_keys } from "./selectors/sorting";
 import { Link } from "./router";
-import { path_segment } from "./selection";
-import { metric_info } from "./utils";
+import { path_segment, updateSelected } from "./selection";
+import { metric_info } from "./utils/metricDefinitions";
 import { usePageTitle, history_title, history_heading } from "./pageTitle";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { TabPanels } from "./components/TabPanels";

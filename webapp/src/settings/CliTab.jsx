@@ -9,7 +9,7 @@ import { TokensTable } from "./tokens";
 import { CodeBlock } from "../components/CodeBlock";
 import { ref } from '../publicIds';
 import { Link } from "../router";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { install_command } from "../plugins/ScriptPlugin";
 
 

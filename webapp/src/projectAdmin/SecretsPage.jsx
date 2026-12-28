@@ -11,7 +11,7 @@ import styled from "styled-components";
 import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { useSelected } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { Heading } from "../components/headings";

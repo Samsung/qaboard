@@ -10,9 +10,9 @@ import "@blueprintjs/core/lib/css/blueprint.css";
 import "../../App.css";
 
 import { TableKpi, TableCompare } from '../tables';
-import { ComparisonContext } from '../../hooks';
+import { ComparisonContext } from '../../comparison/useComparison';
 import { side_color } from '../../sideColors';
-import { metrics_fill_defaults } from '../../utils';
+import { metrics_fill_defaults } from '../../utils/metricDefinitions';
 import { sorted_ids } from '../../selectors/sorting';
 import { shown_sides, spread_sorter } from '../../comparison/sides';
 

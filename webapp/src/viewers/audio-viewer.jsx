@@ -2,7 +2,7 @@
 // with the names and colors of what the page compares. It downloads and decodes the files itself.
 import { useState } from "react";
 
-import { useLabels } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
 import { AudioViewer } from "./audio/AudioViewer";
 import { isRegion } from "./audio/regions";
 import { file_state, state_of_file } from "./fileState";

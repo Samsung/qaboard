@@ -3,7 +3,7 @@
  * both are tested against tests/fixtures/filters.json.
  * Run with: cd webapp && npm test -- filterBatch
  */
-import { filter_batch } from '../utils';
+import { filter_batch } from '../utils/runFilters';
 import { normalize_output } from '../api/normalize';
 import fixture from '../../../tests/fixtures/filters.json';
 

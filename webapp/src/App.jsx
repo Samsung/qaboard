@@ -10,7 +10,9 @@ import { queryClient, persistOptions, onCacheRestored } from "./api/queryClient"
 import { siteConfigQuery, userQuery } from "./api/queries";
 import { installLoginHandler } from "./components/authentication/login";
 import { toaster } from "./toaster";
-import { ComparisonProvider, useSelected, useSiteConfig } from "./hooks";
+import { ComparisonProvider } from "./comparison/useComparison";
+import { useSelected } from "./selection";
+import { useSiteConfig } from "./hooks/server";
 import { set_favicon_base } from "./favicon";
 import { initSentry, initPostHog, initUsage, setUser } from "./analytics";
 import { PageViews } from "./usePageViews";
@@ -39,7 +41,8 @@ import { HelpSheetProvider } from "./components/HelpSheet"
 import { FeedbackProvider } from "./feedback/Feedback"
 import { CommandPaletteProvider } from "./palette/CommandPalette"
 import PrivateContent from "./components/authentication/PrivateContent"
-import AppSider, { sider_width } from './AppSider'
+import AppSider from './sider/AppSider'
+import { sider_width } from "./sider/parts";
 import AppNavbar from './AppNavbar'
 import { MilestoneDialogHost } from "./milestones/MilestoneDialog"
 import { ManageMilestonesHost } from "./milestones/ManageMilestones"

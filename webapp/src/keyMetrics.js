@@ -5,7 +5,7 @@
 // (attention_metrics in selectors/attention.js). Design: docs/rfcs/metrics.md
 import { compositionKeys } from "./metricGroups";
 import { guessed_direction } from "./metricDirections";
-import { metric_info } from "./utils";
+import { metric_info } from "./utils/metricDefinitions";
 import { is_number } from "./utils/types";
 
 // Every run has them: they say nothing about its results

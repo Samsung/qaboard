@@ -6,7 +6,8 @@ import { useMemo, useState } from "react";
 import { Button, Icon } from "@blueprintjs/core";
 
 import { goToRun, run_element } from "../currentRun";
-import { is_default_name, updateSelected } from "../selection";
+import { is_default_name } from "../comparison/references";
+import { updateSelected } from "../selection";
 import { facts_of } from "./facts";
 import { view_of } from "./rules";
 import styles from "./PointOfView.module.css";

@@ -49,7 +49,9 @@ from backend.database import engine, side_engine, Base
 def shutdown_session(exception=None):
     db_session.remove()
 
-import backend.api.api
+import backend.api.site_config
+import backend.api.commit_lists
+import backend.api.project_lists
 import backend.api.commit
 import backend.api.commit_artifacts
 import backend.api.compare

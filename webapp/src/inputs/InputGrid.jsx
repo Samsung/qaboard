@@ -11,7 +11,7 @@ import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
-import { useUser, useSiteConfig, useSharedPaths } from "../hooks";
+import { useUser, useSiteConfig, useSharedPaths } from "../hooks/server";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
 import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
 import { folder_words, folder_details } from "./folders";

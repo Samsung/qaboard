@@ -3,7 +3,7 @@
 import { path_segment, stringify_query } from "../selection";
 import { DateTime } from "luxon";
 import { formatDateTime } from "../utils/dates";
-import { commit_message, is_placeholder_commit } from "../utils";
+import { commit_message, is_placeholder_commit } from "../utils/commits";
 import { run_labels, run_params, varying_params } from "../viewers/series/comparison";
 import { chosen_metrics, key_metrics } from "../keyMetrics";
 import { guessed_direction } from "../metricDirections";

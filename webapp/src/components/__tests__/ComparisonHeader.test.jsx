@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClientProvider } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
-import { ComparisonProvider, useComparison } from '../../hooks';
+import { ComparisonProvider, useComparison } from '../../comparison/useComparison';
 import { history, matchRoutes, RouteMatch } from '../../router';
 import { routes } from '../../routes';
 import { makeQueryClient } from '../../test-utils';

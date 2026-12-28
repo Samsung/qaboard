@@ -5,7 +5,7 @@ import path from 'node:path';
 import { configurationOf, pointsOf, reportOfRun } from '../CommitsTrends';
 import { parseJunit } from '../viewers/junit/parse';
 import { buildTestHistory, mergeReports } from '../trends/testHistory';
-import { aggregation_metrics } from '../hooks';
+import { aggregation_metrics } from '../hooks/commitsList';
 import { normalize_commit } from '../api/normalize';
 import { trendsOf, hasTrends, AGGREGATIONS, INTENTS } from '../trends/model';
 import { compositionKeys, hasGroups } from '../metricGroups';

@@ -12,11 +12,16 @@ import {
 
 import { Link, history } from "./router";
 import { person_url } from "./people/api";
-import { format_local_date, path_segment, updateSelected } from "./selection";
+import { format_local_date } from "./utils/dateRange";
+import { path_segment, updateSelected } from "./selection";
 import { batchesPagesQuery } from "./api/queries";
-import { aggregation_metrics, useUser } from "./hooks";
+import { aggregation_metrics } from "./hooks/commitsList";
+import { useUser } from "./hooks/server";
 import { LoadMore } from "./components/LoadMore";
-import { batch_name, commit_branch, commit_message, format, is_placeholder_commit, metric_info, placeholder_hint, shortId } from "./utils";
+import { batch_name } from "./utils/batchName";
+import { commit_branch, commit_message, is_placeholder_commit, placeholder_hint, shortId } from "./utils/commits";
+import { format } from "./utils/numbers";
+import { metric_info } from "./utils/metricDefinitions";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { aggregateTarget, headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
@@ -71,7 +76,7 @@ const Row = styled.li`
   }
 `;
 
-// What a batch is called in a list that says where it comes from and who started it (utils.js)
+// What a batch is called in a list that says where it comes from and who started it (utils/batchName.js)
 export { batch_name };
 
 // The name a list shows next to the commit's message: none for the CI's batch, `default`, or someone's local `default`

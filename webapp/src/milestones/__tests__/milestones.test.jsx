@@ -16,7 +16,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 import { RouteMatch, history } from '../../router';
 import { comparison_path, milestone_search_text, runs_matches, summarize_loaded_runs, dataset_label, milestone_selection_changes, stack_milestone_changes } from '../api';
 import { selection_from_url } from '../../selection';
-import { ComparisonContext } from '../../hooks';
+import { ComparisonContext } from '../../comparison/useComparison';
 
 // What useComparison() says about a commit page: new results f..., the reference shown SHA, and SHA's sweep-3 batch stacked
 const commit_page_comparison = () => {

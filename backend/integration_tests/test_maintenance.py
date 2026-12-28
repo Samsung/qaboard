@@ -97,7 +97,7 @@ def test_database_down(app, client, logged_in, monkeypatch):
 
 
 def test_pool_timeout(client, monkeypatch):
-  from backend.api import api
+  from backend.api import site_config as api
   def busy():
     raise exc.TimeoutError("QueuePool limit of size 4 overflow 1 reached")
   monkeypatch.setattr(api, 'featured_projects', busy)
@@ -127,7 +127,7 @@ class QueryCanceled(psycopg2.errors.QueryCanceled):
 
 def test_other_database_errors_are_not_hidden(app, client, monkeypatch):
   """A query that was cancelled isn't the database being down: a 500, reported, like before"""
-  from backend.api import api
+  from backend.api import site_config as api
   def slow():
     raise exc.OperationalError("SELECT ...", {}, QueryCanceled())
   monkeypatch.setattr(api, 'featured_projects', slow)
@@ -137,7 +137,7 @@ def test_other_database_errors_are_not_hidden(app, client, monkeypatch):
 
 
 def test_health(client, monkeypatch):
-  from backend.api import api
+  from backend.api import site_config as api
   assert client.get('/api/v1/health').get_json() == {"status": "ok"}
   class Down:
     def execute(self, *args):

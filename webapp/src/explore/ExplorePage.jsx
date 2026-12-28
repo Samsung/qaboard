@@ -35,9 +35,11 @@ import { WhatsNewLink } from '../releaseNotes/ReleaseNotes'
 import { ThemeButton } from '../components/ThemeButton'
 import { PaletteButton } from '../palette/CommandPalette'
 import Footer, { repository_url } from '../components/Footer'
-import { usePrefetchProject, useProjects, useSiteConfig, useUser } from '../hooks'
+import { usePrefetchProject } from "../hooks/commits";
+import { useProjects } from "../hooks/projects";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { usePrefsStore } from '../stores/prefs'
-import { project_web_url } from "../utils"
+import { project_web_url } from "../git";
 import { build_tree, filter_projects, flat_node, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { Welcome, useFeaturedProjects } from "./Welcome"

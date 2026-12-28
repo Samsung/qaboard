@@ -74,7 +74,7 @@ class TestHandlers(unittest.TestCase):
     self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
 
   def test_a_handler_installed_in_the_block_stays(self):
-    from qaboard.utils import interrupted_by_sigterm
+    from qaboard.signals import interrupted_by_sigterm
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     users = lambda signo, frame: None
     with interrupted_by_sigterm():

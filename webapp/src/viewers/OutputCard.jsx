@@ -23,7 +23,8 @@ import { useEventFiles } from "./useEventFiles";
 import { view_options_of } from "./viewOptions";
 import { order_views } from "./viewOrder";
 import { added_view, suggest_views } from "./addedViews";
-import { MetricsTags, card_metric_keys } from "../components/metrics";
+import { MetricsTags } from "../components/MetricTag";
+import { card_metric_keys } from "../components/metricFormat";
 import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, RunBadges, style_skeleton } from '../components/tags'
 import { StatusTag } from '../components/StatusTag'
@@ -33,13 +34,15 @@ import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
 import { useCardsFullWidth, useVisualizationsOrder } from '../stores/prefs'
 import { useContactSheet } from '../layouts/layout'
 
-import { updateSelected, useReferencesTogether, useSides } from "../hooks";
+import { updateSelected } from "../selection";
+import { useReferencesTogether, useSides } from "../comparison/useComparison";
 import { several_shown } from "../comparison/sides";
 import { RunComparison } from "../comparison/RunComparison";
 import { track } from "../analytics";
 import { errorMessage } from "../api/http";
 import { invalidateOutputFiles, manifestQuery, manifest_url } from "../api/queries";
-import { at_most, is_same_data } from '../utils'
+import { at_most } from "../utils/atMost";
+import { is_same_data } from "../utils/sameData";
 import { is_image } from "./images/utils"
 import {
   compute_options,

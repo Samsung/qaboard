@@ -5,7 +5,8 @@ import styled from "styled-components";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { usePrefetchProject, useProjects } from "../hooks";
+import { usePrefetchProject } from "../hooks/commits";
+import { useProjects } from "../hooks/projects";
 import { usePrefsStore } from "../stores/prefs";
 import { ProjectAvatar } from "../components/avatars";
 import { LastActivity } from "../explore/ExplorePage";

@@ -4,8 +4,8 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { commitQuery, nb_outputs } from "../api/queries";
-import { updateSelected } from "../hooks";
-import { latest_index, latest_selection, remove_reference } from "../selection";
+import { latest_index, latest_selection, updateSelected } from "../selection";
+import { remove_reference } from "../comparison/references";
 import { changeWithUndo } from "../selectionUndo";
 
 

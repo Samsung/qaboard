@@ -6,7 +6,7 @@ import { Button, Card, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, In
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { Loading } from "../components/states";
 import { AdminError } from "../admin/states";
 import { docsUrl } from "../admin/settings/SettingRow";

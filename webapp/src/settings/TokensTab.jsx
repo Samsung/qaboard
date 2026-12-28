@@ -10,7 +10,7 @@ import { CreateTokenDialog } from "./CreateTokenDialog";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
 import { Link } from "../router";
-import { useAppName } from "../hooks";
+import { useAppName } from "../hooks/server";
 
 
 export const TokensTab = ({ user }) => {

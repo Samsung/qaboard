@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { Button, Tooltip } from "@blueprintjs/core";
 
-import { useExportDestinations } from "../hooks";
+import { useExportDestinations } from "../hooks/server";
 
 // where they go: what the server offers (/api/v1/config's exports.destinations), e.g. folders where people open the
 // server's folders, zips they download elsewhere

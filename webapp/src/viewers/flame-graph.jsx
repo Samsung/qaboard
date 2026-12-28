@@ -10,7 +10,7 @@ import { is_running } from "../runStatus";
 import { fileQuery } from "../api/queries";
 import { run_file_url } from "../utils/paths";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
-import { useLabels } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
 import { FlameGraphReport } from "./flamegraph/FlameGraphReport";
 import { decodeProfileBytes } from "./flamegraph/formats";
 

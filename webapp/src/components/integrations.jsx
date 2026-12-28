@@ -14,9 +14,9 @@ import {
 
 import { errorMessage } from '../api/http';
 
-import { make_eval_templates_recursively } from '../utils';
+import { make_eval_templates_recursively } from '../utils/evalTemplates';
 import { image_url } from '../git';
-import { useSiteConfig } from '../hooks';
+import { useSiteConfig } from '../hooks/server';
 import { integration_key } from '../useIntegrationStatuses';
 import { NavDisclosure, NavDivider, NavItem, NavLink, NavList, NavPanelList } from './SiderNav';
 import { action_off, integration_action, off_hints } from "../serverActions";

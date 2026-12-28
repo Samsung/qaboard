@@ -9,9 +9,10 @@ import { Button } from "@blueprintjs/core";
 
 import { ImageViewer } from "../../image-viewer";
 import "../images/image-viewer-theme.css";
-import { useLabels } from "../../hooks";
+import { useLabels } from "../../comparison/useComparison";
 import { is_running } from "../../runStatus";
-import { at_most, is_same_data } from "../../utils";
+import { at_most } from "../../utils/atMost";
+import { is_same_data } from "../../utils/sameData";
 import { loadable } from "../../utils/loadable";
 import { run_file_url } from "../../utils/paths";
 import { ViewerError, ViewerLoading } from "../ViewerStates";

@@ -8,7 +8,7 @@ import styled from "styled-components";
 
 import { Link } from "../router";
 import { path_segment, useSelected } from "../selection";
-import { useSiteConfig, useUser } from "../hooks";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { Time, formatDate } from "../settings/format";
 import { formatBytes, number } from "../admin/jobs";

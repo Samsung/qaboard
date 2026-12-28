@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 import { http } from "../api/http";
-import { useUser } from "../hooks";
+import { useUser } from "../hooks/server";
 
 const storage_key = 'qaboard-project-views';
 export const view_throttle_ms = 3600 * 1000;

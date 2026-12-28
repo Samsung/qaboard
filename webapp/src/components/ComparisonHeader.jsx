@@ -45,15 +45,15 @@ import {
   ledger_footer_height, ledger_padding, ledger_row_height, references_height, scrolls,
   shows_reference_bar, useLedgerStore,
 } from "./layout";
-import { sider_width } from "../AppSider";
-import { useComparison, updateSelected, useRefreshCommit, useUrlText } from "../hooks";
+import { sider_width } from "../sider/parts";
+import { useComparison } from "../comparison/useComparison";
+import { useRefreshCommit } from "../hooks/commits";
+import { useUrlText } from "../hooks/useUrlText";
 import { usePrefsStore } from "../stores/prefs";
 import { usePageCommands } from "../palette/pageCommands";
 import { copyLink } from "../utils/clipboard";
-import {
-  add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, latest_index, latest_selection, resolved_selection, set_base, set_together_mode,
-  handover_of, show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference,
-} from "../selection";
+import { add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, resolved_selection, set_base, set_together_mode, handover_of, show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference } from "../comparison/references";
+import { latest_index, latest_selection, updateSelected } from "../selection";
 import { is_milestone_side, milestone_selection_changes, owner_name } from "../milestones/api";
 import { available_batch } from "../selectors/batches";
 import { same_inputs_text, usePickedReference } from "../comparison/sameInputs";
@@ -64,7 +64,7 @@ import { changeWithUndo } from "../selectionUndo";
 import { reference_branch_of } from "../defaults";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
 import { formatDateTime, time_ago } from '../utils/dates';
-import { is_placeholder_commit, placeholder_hint } from "../utils";
+import { is_placeholder_commit, placeholder_hint } from "../utils/commits";
 
 
 const Ledger = styled(Navbar)`

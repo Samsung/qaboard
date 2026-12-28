@@ -6,8 +6,9 @@ import { cleanup, screen, fireEvent, within } from '@testing-library/react';
 import { Classes, Colors } from '@blueprintjs/core';
 
 import { TableCompare, TableKpi } from '../tables';
-import { MetricsSummary, MetricsTags } from '../metrics';
-import { metrics_fill_defaults, with_undeclared_metrics } from '../../utils';
+import { MetricsSummary } from '../summary/MetricsSummary';
+import { MetricsTags } from '../MetricTag';
+import { metrics_fill_defaults, with_undeclared_metrics } from '../../utils/metricDefinitions';
 import { renderWithProviders } from '../../test-utils';
 import { shown_sides } from '../../comparison/sides';
 import { side_color } from '../../sideColors';

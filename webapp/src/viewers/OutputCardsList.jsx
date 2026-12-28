@@ -2,7 +2,9 @@ import { lazy, useContext, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { Button, Intent } from "@blueprintjs/core";
 
-import { useSelected, useSides, useUrlText, updateSelected } from "../hooks";
+import { useSelected, updateSelected } from "../selection";
+import { useSides } from "../comparison/useComparison";
+import { useUrlText } from "../hooks/useUrlText";
 import { several_shown } from "../comparison/sides";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";

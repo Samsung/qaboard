@@ -4,7 +4,7 @@
  * Run with: cd webapp && npm test -- templates
  */
 import { fill_template, secrets_in, TemplateError } from '../templates';
-import { make_eval_templates_recursively } from '../utils';
+import { make_eval_templates_recursively } from '../utils/evalTemplates';
 
 const page = {
   commit: { id: '0123456789abcdef', branch: 'feature/Fast ISP', message: 'Faster' },

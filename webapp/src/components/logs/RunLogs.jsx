@@ -18,7 +18,7 @@ import { attemptLogs } from "../../utils/attempts";
 import { resourcesDetails, resourcesText } from "../../utils/resources";
 import { OutputViewer } from "../../viewers/OutputViewer";
 import { Heading } from "../headings";
-import { useSides } from "../../hooks";
+import { useSides } from "../../comparison/useComparison";
 import { run_status } from "../../runStatus";
 import { file_url } from "../../utils/paths";
 import { side_runs, side_warning } from "../../comparison/sides";

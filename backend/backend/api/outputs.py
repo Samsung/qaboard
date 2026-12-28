@@ -18,7 +18,7 @@ from sqlalchemy.orm.exc import NoResultFound
 
 from qaboard.api import json_ready
 from qaboard.conventions import deserialize_config, Reason
-from qaboard.utils import outputs_manifest
+from qaboard.manifests import outputs_manifest
 
 from backend.flask_app import app
 from backend.database import db_session, end_transaction

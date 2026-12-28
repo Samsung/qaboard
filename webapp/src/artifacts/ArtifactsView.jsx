@@ -20,14 +20,18 @@ import {
 import { errorMessage, errorStatus, isRetryable } from "../api/http";
 import { artifactsQuery } from "../api/queries";
 import { bit_accuracy_help, humanFileSize } from "../viewers/bit_accuracy/utils";
-import { event_value } from "../utils";
 import { OutputViewer } from "../viewers/OutputViewer";
-import { useSelected, useSiteConfig, useUrlText, updateSelected } from "../hooks";
+import { useSelected, updateSelected } from "../selection";
+import { useSiteConfig } from "../hooks/server";
+import { useUrlText } from "../hooks/useUrlText";
 import { CopyFolderButton } from "../components/logs/DirectoryActions";
 import { CodeBlock } from "../components/CodeBlock";
 import { Callout } from "../components/headings";
 import { Details, NonIdealState } from "../components/states";
 import { artifact_groups, artifacts_definition, compare_files, comparison_text, files_text, says_in_git, select_files, total_size } from "./artifacts";
+
+// The value of input events, or the value itself
+const event_value = e => (e?.target && e.target.value !== undefined) ? e.target.value : e;
 
 
 const every_group = '';

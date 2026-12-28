@@ -1,7 +1,7 @@
 """
 The web app's filter box, in Python: which runs a filter like "night -crash status:success" keeps.
 
-It's a port of `filter_batch` and `match_query` (webapp/src/utils.js), so that `qaboard.runs(url)`, the CLI and the
+It's a port of `filter_batch` and `match_query` (webapp/src/utils/runFilters.js), so that `qaboard.runs(url)`, the CLI and the
 server keep exactly the runs the web app shows. Both are tested against tests/fixtures/filters.json: change one,
 change the other.
 

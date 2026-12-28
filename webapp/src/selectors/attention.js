@@ -4,7 +4,7 @@
 import { change_direction, diff_cell } from "../utils/compare";
 import { automatic_metrics } from "../keyMetrics";
 import { missed_of } from "../missed";
-import { metric_info } from "../utils";
+import { metric_info } from "../utils/metricDefinitions";
 import { is_number } from "../utils/types";
 
 // From what needs a look to what can be skipped. `folded`: starts folded on the page. `run_label`: for one run.

@@ -81,7 +81,7 @@ const Layout = styled.div`
   }
 `;
 
-// Like the app's sidebar (AppSider.jsx's SiderMenu), in the page's colors: the current section is highlighted, with a
+// Like the app's sidebar (sider/AppSider.jsx's SiderMenu), in the page's colors: the current section is highlighted, with a
 // bar on its left
 const Nav = styled.nav`
   position: sticky;

@@ -1,7 +1,7 @@
 // The colors of what we compare: by default the new results are blue, the references purple, then magenta, teal, violet,
 // orange, brown. Never green or red: they say what got better or worse.
 // They keep their color wherever they go, even when they are swapped with the new results: those added get the first
-// free color (see side_colors in src/selection.js). Past 7, they are gray: their name tells them apart.
+// free color (see side_colors in src/comparison/references.js). Past 7, they are gray: their name tells them apart.
 //
 // Checked with the dataviz skill's validator (scripts/validate_palette.js, all pairs: new is next to every reference
 // in viewers, references are next to each other in the header): no pair is closer than ΔE 15.6 for full color vision,

@@ -18,7 +18,7 @@ import { ref } from '../publicIds';
 import FolderFiles from "./FolderFiles";
 import { NonIdealState } from "../components/states";
 import { MissedTag } from "../components/MissedTags";
-import { useSharedPaths } from "../hooks";
+import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
 
 const InputImage = lazy(() => import("./InputImage"));

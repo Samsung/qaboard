@@ -8,7 +8,8 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import { QueryClientProvider } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
-import { useProjectData, useSelected } from '../hooks';
+import { useProjectData } from '../hooks/projects';
+import { useSelected } from '../selection';
 import { projectsQuery, projectQuery } from '../api/queries';
 import { normalize_project, normalize_projects } from '../api/normalize';
 import { reference_branch_of } from '../defaults';

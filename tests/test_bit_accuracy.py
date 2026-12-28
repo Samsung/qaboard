@@ -1,7 +1,7 @@
 """
 Regression tests for cross-platform bit-accuracy hashing (RDI-2127).
 
-`qaboard.utils.file_info` records:
+`qaboard.manifests.file_info` records:
 - by default, the EOL-normalized md5/st_size of plaintext files on EVERY
   platform, so all manifests share one convention and strict comparison
   passes (the decided migration, PLAN_MIGRATE_CRLF).
@@ -11,7 +11,7 @@ Regression tests for cross-platform bit-accuracy hashing (RDI-2127).
 
 Note: we never patch the global `os.name` — Python 3.14's pathlib picks the
 path flavour from it, which breaks tempfile paths. The "windows" simulations
-below patch only `qaboard.utils.os`.
+below patch only `qaboard.manifests.os`.
 """
 import hashlib
 import json
@@ -21,15 +21,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import qaboard.utils as qaboard_utils
-from qaboard.utils import file_info
+from qaboard import manifests
+from qaboard.manifests import file_info
 
 CRLF_CONTENT = b'line one\r\nline two\r\nline three\r\n'
 LF_CONTENT = CRLF_CONTENT.replace(b'\r\n', b'\n')
 
 
 class FakeWindowsOs:
-  """Stands in for qaboard.utils.os when simulating a Windows host.
+  """Stands in for qaboard.manifests.os when simulating a Windows host.
 
   These shims only vary `os.name`, they do not simulate a real Windows host
   (paths, filesystem and line endings stay POSIX).
@@ -62,7 +62,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
         info = file_info(path)
       self.assertEqual(info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
       self.assertEqual(info['st_size'], len(LF_CONTENT))
@@ -71,7 +71,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeWindowsOs()):
+      with mock.patch.object(manifests, 'os', FakeWindowsOs()):
         info = file_info(path)
       self.assertEqual(info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
       self.assertEqual(info['st_size'], len(LF_CONTENT))
@@ -80,7 +80,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
         info = file_info(path)
       self.assertEqual(info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
       self.assertEqual(info['st_size'], len(LF_CONTENT))
@@ -89,7 +89,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeWindowsOs()):
+      with mock.patch.object(manifests, 'os', FakeWindowsOs()):
         info = file_info(path)
       self.assertEqual(info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
       self.assertEqual(info['st_size'], len(LF_CONTENT))
@@ -100,9 +100,9 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeWindowsOs()):
+      with mock.patch.object(manifests, 'os', FakeWindowsOs()):
         windows_info = file_info(path)
-      with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
         linux_info = file_info(path)
       self.assertEqual(windows_info, linux_info)
       self.assertEqual(windows_info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
@@ -114,7 +114,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
       reference = Path(tmp) / 'reference.hex'
       reference.write_bytes(CRLF_CONTENT)
       stored = {'md5': hashlib.md5(LF_CONTENT).hexdigest(), 'st_size': len(LF_CONTENT)}
-      with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
         fresh = file_info(reference)
       self.assertEqual(fresh['md5'], stored['md5'])
       self.assertEqual(fresh['st_size'], stored['st_size'])
@@ -148,7 +148,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeWindowsOs()):
+      with mock.patch.object(manifests, 'os', FakeWindowsOs()):
         info = file_info(path, normalize_eof=False)
       self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest())
       self.assertEqual(info['st_size'], len(CRLF_CONTENT))
@@ -159,7 +159,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'eol_normalized_copy') as copy:
+      with mock.patch.object(manifests, 'eol_normalized_copy') as copy:
         info = file_info(path, compute_hashes=False)
       copy.assert_not_called()
       self.assertEqual(info, {'st_size': len(CRLF_CONTENT)})
@@ -171,9 +171,9 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
         linux_info = file_info(path, config=config)
-      with mock.patch.object(qaboard_utils, 'os', FakeWindowsOs()):
+      with mock.patch.object(manifests, 'os', FakeWindowsOs()):
         windows_info = file_info(path, config=config)
       self.assertEqual(linux_info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest())
       self.assertEqual(windows_info, linux_info)
@@ -181,7 +181,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
   def test_hex_is_plaintext_by_default(self):
     # revert of cac377a: excluding .hex from the defaults was defeated anyway by
     # project configs re-classifying it as plaintext (bit_accuracy.binary)
-    self.assertIn('.hex', qaboard_utils.default_plaintext)
+    self.assertIn('.hex', manifests.default_plaintext)
 
 
 class TestHwAlgOptIn(unittest.TestCase):
@@ -196,7 +196,7 @@ class TestHwAlgOptIn(unittest.TestCase):
       with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / 'noise.hex'
         path.write_bytes(CRLF_CONTENT)
-        with mock.patch.object(qaboard_utils, 'os', fake_os()):
+        with mock.patch.object(manifests, 'os', fake_os()):
           info = file_info(path, config=self.HW_ALG_CONFIG)
         self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest(), fake_os.__name__)
         self.assertEqual(info['st_size'], len(CRLF_CONTENT), fake_os.__name__)
@@ -205,9 +205,9 @@ class TestHwAlgOptIn(unittest.TestCase):
     with mock.patch.dict(os.environ, {'QA_RECORD_EOL_NORMALIZED': '1'}), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
         linux_info = file_info(path, config=self.HW_ALG_CONFIG)
-      with mock.patch.object(qaboard_utils, 'os', FakeWindowsOs()):
+      with mock.patch.object(manifests, 'os', FakeWindowsOs()):
         windows_info = file_info(path, config=self.HW_ALG_CONFIG)
       self.assertEqual(linux_info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
       self.assertEqual(windows_info, linux_info)
@@ -218,7 +218,7 @@ class TestHwAlgOptIn(unittest.TestCase):
       with mock.patch.dict(os.environ, {'QA_RECORD_EOL_NORMALIZED': value}), tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / 'noise.hex'
         path.write_bytes(CRLF_CONTENT)
-        with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+        with mock.patch.object(manifests, 'os', FakeLinuxOs()):
           info = file_info(path, config=self.HW_ALG_CONFIG)
         self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest(), f'value={value!r} must not opt in')
 
@@ -229,7 +229,7 @@ class TestHwAlgOptIn(unittest.TestCase):
     with mock.patch.dict(os.environ, {'QA_RECORD_EOL_NORMALIZED': '0'}), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
         info = file_info(path, config=config)
       self.assertEqual(info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
 
@@ -237,7 +237,7 @@ class TestHwAlgOptIn(unittest.TestCase):
     with mock.patch.dict(os.environ, {'QA_RECORD_EOL_NORMALIZED': '1'}), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(qaboard_utils, 'os', FakeLinuxOs()):
+      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
         info = file_info(path, config=self.HW_ALG_CONFIG, normalize_eof=False)
       self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest())
       self.assertEqual(info['st_size'], len(CRLF_CONTENT))
@@ -329,7 +329,7 @@ class TestListFilesAgain(unittest.TestCase):
     for name in ('kept.png', 'changed.png', 'removed.png'):
       (self.dir / name).write_text('1')
     (self.dir / 'regs.txt').write_bytes(CRLF_CONTENT)
-    self.saved = qaboard_utils.save_outputs_manifest(self.dir)
+    self.saved = manifests.save_outputs_manifest(self.dir)
     self.manifest = self.dir / 'manifest.outputs.json'
 
   def test_keeps_the_hashes_of_unchanged_files(self):
@@ -338,7 +338,7 @@ class TestListFilesAgain(unittest.TestCase):
     os.utime(self.dir / 'changed.png', (later, later))
     (self.dir / 'removed.png').unlink()
     (self.dir / 'added.png').write_text('1')
-    manifest = qaboard_utils.save_outputs_manifest(self.dir, compute_hashes=False)
+    manifest = manifests.save_outputs_manifest(self.dir, compute_hashes=False)
     self.assertEqual(json.loads(self.manifest.read_text()), manifest)
     self.assertEqual(manifest['kept.png'], self.saved['kept.png'])
     self.assertIn('md5', manifest['kept.png'])
@@ -350,7 +350,7 @@ class TestListFilesAgain(unittest.TestCase):
 
   def test_an_unreadable_manifest_is_replaced(self):
     self.manifest.write_text('{"kept.png": {"md5"')
-    manifest = qaboard_utils.save_outputs_manifest(self.dir, compute_hashes=False)
+    manifest = manifests.save_outputs_manifest(self.dir, compute_hashes=False)
     self.assertEqual(manifest['kept.png'], {'st_size': 1})
     self.assertEqual(json.loads(self.manifest.read_text()), manifest)
 

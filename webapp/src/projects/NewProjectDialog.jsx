@@ -7,7 +7,7 @@ import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelec
 
 import { history } from "../router";
 import { path_segment } from "../selection";
-import { useUser } from "../hooks";
+import { useUser } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { newProjectCheckQuery, createProject, projectIdProblem } from "./api";

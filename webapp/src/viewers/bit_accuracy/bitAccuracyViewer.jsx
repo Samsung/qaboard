@@ -8,9 +8,10 @@ import { useIsDark } from "../../theme"
 import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, updateMissingFrom, humanFileSize, state_colors } from "./utils"
 import { LISTING, bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withListingHash, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"
-import { match_query, compare_data, is_same_data } from "../../utils"
+import { match_query } from "../../utils/runFilters";
+import { compare_data, is_same_data } from "../../utils/sameData";
 import { run_file_url } from "../../utils/paths"
-import { useLabels } from "../../hooks"
+import { useLabels } from "../../comparison/useComparison";
 import { has_viewer_options, is_readable, view_of_file, view_options_of } from "../viewOptions"
 import { plural_number } from "../../utils/plural";
 

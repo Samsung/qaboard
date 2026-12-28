@@ -19,12 +19,16 @@ import {
 } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../api/http";
-import { usePrefetchCommitPage, useRefreshCommit, useUser } from "../hooks";
+import { usePrefetchCommitPage, useRefreshCommit } from "../hooks/commits";
+import { useUser } from "../hooks/server";
 import { LoginMenuItem } from "./authentication/login";
 import { CommitAvatar } from "./avatars";
 import { DoneAtTag } from "./DoneAtTag";
 import { LazyPopover, LazyTooltip } from "./LazyPopover";
-import { format, shortId, pretty_label, metric_info, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
+import { format } from "../utils/numbers";
+import { shortId, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils/commits";
+import { pretty_label } from "../utils/batchName";
+import { metric_info } from "../utils/metricDefinitions";
 import { commit_url as git_commit_url } from "../git"
 import { milestones_of, milestone_name } from '../milestones/api'
 import { useMilestones } from '../milestones/hooks'

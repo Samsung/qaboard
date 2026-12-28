@@ -20,12 +20,15 @@ import { LoadMore } from "./components/LoadMore";
 import CommitsEvolution from "./CommitsEvolution";
 import { BranchTrends } from "./CommitsTrends";
 import { ProjectShowcases } from "./explore/ThingsToTry";
-import { groupBy } from "./utils";
+import { groupBy } from "./utils/groupBy";
 
-import { useBranches, useCommitsList, useListView, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
+import { useBranches, useProjectData } from "./hooks/projects";
+import { useCommitsList } from "./comparison/useComparison";
+import { useListView } from "./hooks/commitsList";
+import { useSiteConfig, useUser } from "./hooks/server";
 import { branches_limit, commitsQuery } from './api/queries'
 import { Link } from './router'
-import { path_segment } from './selection'
+import { path_segment, useSelected, updateSelected } from "./selection";
 import { useCommitListDensity } from './stores/prefs'
 import { CommitListDensityControl } from './components/DensityControl'
 import { RulesButton } from './storage/Rules'

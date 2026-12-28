@@ -2,7 +2,8 @@
 import { useEffect } from "react";
 
 import { history } from "../router";
-import { useProjectData, useSelected } from "../hooks";
+import { useProjectData } from "../hooks/projects";
+import { useSelected } from "../selection";
 import EmptyLoading from "../components/EmptyLoading";
 // not on demand: the page would load after this one, and most projects' home is their commits
 import CiCommitList from "../CiCommitList";

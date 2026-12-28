@@ -9,7 +9,7 @@ import styled from "styled-components";
 
 import { Link } from "../router";
 import { errorMessage } from "../api/http";
-import { useAppName } from "../hooks";
+import { useAppName } from "../hooks/server";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
 import { pendingSignUpQuery, userNameCheckQuery, createPendingSignUp, loginUrl } from "./api";

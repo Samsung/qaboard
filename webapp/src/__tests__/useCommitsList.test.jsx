@@ -5,7 +5,7 @@
 import { screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
-import { ComparisonProvider, useCommitsList } from '../hooks';
+import { ComparisonProvider, useCommitsList } from '../comparison/useComparison';
 import { branch_query, filterBranch } from '../AppNavbar';
 import { matchRoutes, RouteMatch } from '../router';
 import { renderWithProviders } from '../test-utils';

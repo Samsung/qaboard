@@ -3,7 +3,7 @@
  * Run with: cd webapp && npm test -- analysis
  */
 import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, place_names, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
-import { filter_batch } from '../../../utils';
+import { filter_batch } from '../../../utils/runFilters';
 
 let next_id = 1;
 const run = (input, params, metrics, extra = {}) => ({

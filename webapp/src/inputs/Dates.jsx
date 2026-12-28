@@ -4,7 +4,7 @@ import { Suspense, lazy, useState } from "react";
 import styled from "styled-components";
 import { Button, Classes, Colors, ControlGroup, InputGroup, SegmentedControl } from "@blueprintjs/core";
 
-import { format_local_date, parse_local_date } from "../selection";
+import { format_local_date, parse_local_date } from "../utils/dateRange";
 import { narrow_window_query } from "../narrowWindow";
 import { date_kinds, date_shortcuts, default_kind, describe_days, describe_estimated, from_day, parse_days, stringify_days, timeline, to_day, today } from "./dates";
 

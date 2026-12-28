@@ -30,7 +30,8 @@ from .iterators import iter_inputs
 from .matching import run_distance
 from .run import RunContext
 from .same_content import same_content
-from .utils import PathType, checked_cde_attrs, file_info
+from .utils import PathType
+from .manifests import checked_cde_attrs, file_info
 
 
 def default_cmp(file_1, file_2):

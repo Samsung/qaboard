@@ -1,7 +1,7 @@
 // Explore's tree of projects. Project ids are paths ("group/repo/sub/dir", see the monorepo docs): projects go under
 // their closest ancestor project, or under a group for a prefix several projects share without a project of its own.
 // Quiet projects (only the CI ran them lately, e.g. subprojects whose tests nobody looks at) fade into "N quiet projects".
-import { match_query } from "../utils";
+import { match_query } from "../utils/runFilters";
 
 export const quiet_after_days = 90;
 const day_ms = 24 * 3600 * 1000;

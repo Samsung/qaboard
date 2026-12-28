@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button, Classes, PopoverNext, SegmentedControl, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { useSharedPaths, useSiteConfig } from "../hooks";
+import { useSharedPaths, useSiteConfig } from "../hooks/server";
 import { path_segment } from "../selection";
 import { copyWithToast } from "../utils/clipboard";
 import { CodeBlock } from "../components/CodeBlock";

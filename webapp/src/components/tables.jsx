@@ -12,11 +12,13 @@ import {
 import { VirtualTbody } from "./VirtualTbody";
 import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } from './tags'
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
-import { metric_formatter, percent_formatter, format_metric, from_text, delta_text, tolerance_text, BaselineDelta } from "./metrics"
+import { metric_formatter, percent_formatter, format_metric, from_text, delta_text, tolerance_text } from "./metricFormat";
+import { BaselineDelta } from "./summary/MetricSummary";
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
 import { diff_cell, is_same_value, reads_as_percent, is_absolute } from "../utils/compare"
-import { metric_info } from "../utils"
-import { useLabels, useSides, updateSelected } from "../hooks"
+import { metric_info } from "../utils/metricDefinitions";
+import { useLabels, useSides } from "../comparison/useComparison";
+import { updateSelected } from "../selection";
 import { metric_cells, several_shown, side_runs } from "../comparison/sides"
 import { copyWithToast } from "../utils/clipboard"
 import { TableArea, Toolbar, Table } from "./metricsTable/styles"

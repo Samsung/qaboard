@@ -6,7 +6,7 @@ import { Button, Checkbox, Classes, Dialog, DialogBody, DialogFooter, FormGroup,
 
 import { history, Link } from "../router";
 import { errorMessage } from "../api/http";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { copyWithToast } from "../utils/clipboard";
 import { createUser } from "./api";
 import { Callout } from "../components/headings";

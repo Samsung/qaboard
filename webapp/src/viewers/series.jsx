@@ -11,7 +11,7 @@ import { run_file_url } from "../utils/paths";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { STEP_CURSOR_COLOR, plot_colors } from "../sideColors";
 import { useIsDark } from "../theme";
-import { useLabels } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
 import { axis_choices, format_duration, is_curve, plot_axis, smooth, sorted_keys, x_values } from "./series/series";
 import { mediaStepFor } from "./media/media";
 import { moment_at, moment_of } from "./moment";

@@ -9,9 +9,11 @@ import {
 } from "@blueprintjs/core";
 
 import Plot from "../Plot";
-import { format, metric_info } from "../../utils";
+import { format } from "../../utils/numbers";
+import { metric_info } from "../../utils/metricDefinitions";
 import { useIsDark } from "../../theme";
-import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
+import { updateSelected, useSelected } from "../../selection";
+import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";
 import { analyze, against, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, place_names, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";

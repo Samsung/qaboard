@@ -8,7 +8,7 @@ import styled from "styled-components";
 import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { useSelected } from "../selection";
-import { useSiteConfig, useUser, useSharedPaths, useExportDestinations } from "../hooks";
+import { useSiteConfig, useUser, useSharedPaths, useExportDestinations } from "../hooks/server";
 import { useAgents } from "../agents";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { Loading, QueryError, NonIdealState } from "../components/states";

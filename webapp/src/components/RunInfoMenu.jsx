@@ -9,9 +9,9 @@ import { SubmittedByMenuItem } from './SubmittedBy'
 import { gpuText, memoryText, peakMemory, resourcesDetails, resourcesOf } from '../utils/resources'
 import { humanFileSize, humanElapsedTime } from "../viewers/bit_accuracy/utils";
 import { history } from "../router"
-import { date_range_from_query, parse_query, path_segment, stringify_query } from "../selection";
-import { linux_to_windows } from '../utils'
-import { hasPathMappings } from '../utils/paths'
+import { date_range_from_query } from '../utils/dateRange';
+import { parse_query, path_segment, stringify_query } from '../selection';
+import { hasPathMappings, linux_to_windows } from '../utils/paths'
 import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore, useRunNameOrigin } from "../stores/prefs"
 import { toRelative } from '../utils/dates';

@@ -12,7 +12,7 @@ from typing import Any
 
 from .. import stopped
 from ..run import RunContext 
-from ..utils import ignored_signals
+from ..signals import ignored_signals
 from ..api import url_to_dir, get_outputs, get_output, notify_qa_database
 from ..targets import misses
 

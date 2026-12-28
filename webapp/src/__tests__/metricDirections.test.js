@@ -3,7 +3,7 @@ import path from "path";
 import { describe, expect, it } from "vitest";
 
 import { guessed_direction } from "../metricDirections";
-import { metric_info } from "../utils";
+import { metric_info } from "../utils/metricDefinitions";
 import { with_key_metrics } from "../keyMetrics";
 
 // tests/test_metric_directions.py reads the same file

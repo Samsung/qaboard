@@ -8,7 +8,7 @@ import { PageShell } from "../components/PageShell";
 import { LinkButton } from "../components/states";
 import { HeadingLevel } from "../components/headings";
 import { userQuery } from "../api/queries";
-import { useProjects } from "../hooks";
+import { useProjects } from "../hooks/projects";
 import { path_segment } from "../selection";
 import { FilterInput, NodeCard, NoMatchingProjects, PagedNodes, TreeNode } from "./ExplorePage";
 import { filter_projects, is_listed } from "./tree";

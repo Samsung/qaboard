@@ -1,5 +1,5 @@
 """
-qaboard/filters.py is a port of the web app's filter box (filter_batch in webapp/src/utils.js): `qaboard.runs(url)`,
+qaboard/filters.py is a port of the web app's filter box (filter_batch in webapp/src/utils/runFilters.js): `qaboard.runs(url)`,
 `qa runs` and the server must keep the runs the web app shows.
 """
 import json
@@ -28,7 +28,7 @@ class TestLikeTheWebApp(unittest.TestCase):
         self.assertEqual([str(o['id']) for o in filter_runs(case['filter'], fixture['outputs'].values())], case['matches'])
 
   def test_searched_text_is_the_web_apps(self):
-    # what filter_batch builds in webapp/src/utils.js, for the first run of the fixture
+    # what filter_batch builds in webapp/src/utils/runFilters.js, for the first run of the fixture
     text = searched_text_of(FIXTURE['outputs']['1'])
     self.assertEqual(text, 'slices/indoor/kitchen.jpg ["base",{"gain":2,"isp":{"awb":"auto"}}] {"scene":"indoor","lux":120} {"gain":2,"isp":{"awb":"auto"}} ci   status:success linux id:1 changes:local')
 
@@ -55,7 +55,7 @@ class TestLikeTheWebApp(unittest.TestCase):
     self.assertEqual(kept('status:success'), [1, 2, 5])
     self.assertEqual(kept('status:success -status:missed'), [1, 5])
     self.assertEqual(kept('fail'), [3])
-    # the web app's text, in its order (webapp/src/utils.js)
+    # the web app's text, in its order (webapp/src/utils/runFilters.js)
     self.assertIn(' status:success status:missed linux id:2', searched_text_of(outputs[1]))
 
   def test_public_id_before_the_integer_id(self):

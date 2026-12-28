@@ -1,7 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 
-import { useUrlText, useCommit, useProjectData, usePrefetchCommitPage, usePrefetchProject } from '../hooks';
+import { useUrlText } from '../hooks/useUrlText';
+import { useCommit, usePrefetchCommitPage, usePrefetchProject } from '../hooks/commits';
+import { useProjectData } from '../hooks/projects';
 import { usePrefsStore } from '../stores/prefs';
 import { commitQuery, commitsQuery, commitsPagesQuery, projectQuery } from '../api/queries';
 import { makeQueryClient } from '../test-utils';

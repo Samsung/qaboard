@@ -108,9 +108,9 @@ def reset_process_state() -> None:
   if git_hosts is not None:
     git_hosts.git_host.cache_clear()
 
-  utils = _module('qaboard.utils')
-  if utils is not None:
-    utils.entrypoint_module_path.cache_clear()
+  entrypoint = _module('qaboard.entrypoint')
+  if entrypoint is not None:
+    entrypoint.entrypoint_module_path.cache_clear()
 
   for name in ('qaboard.integrations.mlflow.recorder', 'qaboard.integrations.wandb._bridge'):
     said = _module(name)

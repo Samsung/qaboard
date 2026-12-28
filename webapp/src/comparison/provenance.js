@@ -4,7 +4,7 @@
 // kind:
 //   'loading'      we don't have the commit yet, or not the latest commit of the reference branch to tell if it's it
 //   'error'        we could not load the commit
-//   'milestone'    a milestone (it's called by its name, see side_label in src/hooks.js)
+//   'milestone'    a milestone (it's called by its name, see side_label in src/comparison/useComparison.js)
 //   'same-runs'    the new results themselves: nothing to compare
 //   'same-commit'  the new commit, with another batch or filter
 //   'latest'       the latest commit of the reference branch

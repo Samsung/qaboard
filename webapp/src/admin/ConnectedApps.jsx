@@ -9,7 +9,7 @@ import {
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { copyWithToast } from "../utils/clipboard";
 import { Loading } from "../components/states";
 import { Time } from "../settings/format";

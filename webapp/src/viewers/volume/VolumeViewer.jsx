@@ -5,7 +5,7 @@ import { Button, ButtonGroup, Colors, HTMLSelect, SegmentedControl, Slider, Spin
 import { fileQuery } from "../../api/queries";
 import { is_running } from "../../runStatus";
 import { useIsDark } from "../../theme";
-import { useLabels } from "../../hooks";
+import { useLabels } from "../../comparison/useComparison";
 import { loadable } from "../../utils/loadable";
 import { run_file_url } from "../../utils/paths";
 import { LevelInput } from "../LevelInput";

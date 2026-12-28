@@ -3,7 +3,8 @@
 import { useEffect, useRef } from "react";
 import { Button, Classes } from "@blueprintjs/core";
 
-import { updateSelected, useComparison } from "../hooks";
+import { updateSelected } from "../selection";
+import { useComparison } from "./useComparison";
 import { changeWithUndo } from "../selectionUndo";
 import { forget, offer, remember, to_remember, useLastReferences } from "./rememberedReferences";
 

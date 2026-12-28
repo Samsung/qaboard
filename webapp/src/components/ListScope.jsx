@@ -9,7 +9,8 @@ import styled from "styled-components";
 
 import { commitCountsQuery } from "../api/queries";
 import { updateSelected } from "../selection";
-import { useProjectData, useUser } from "../hooks";
+import { useProjectData } from "../hooks/projects";
+import { useUser } from "../hooks/server";
 import { has_runs_page } from "../runs/state";
 import { ProjectViews, useProjectView } from "./ProjectViews";
 import { usePageCommands } from "../palette/pageCommands";

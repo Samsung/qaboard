@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { AnchorButton, Button, Classes, Dialog, DialogBody, DialogFooter, HTMLTable } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
 import { useFeedback } from "../feedback/Feedback";
 import { is_typing } from "../utils/keyboard";

@@ -1,17 +1,12 @@
 // The selection (commits, batches, filters, views...) is derived from the URL, and changed by navigating.
 // What we write in the URL must read back the same.
-import {
-  selection_from_url, url_for_selection, date_range_from_query, route_info,
-  show_reference, add_reference, remove_reference, swap_with_top, move_reference, duplicate_reference, rename_reference,
-  toggle_together, set_together_mode, set_base, update_reference,
-  reference_names, reference_colors, side_colors, switch_new_and_reference, latest_selection, resolved_selection,
-  project_url, parse_local_date, format_local_date,
-} from '../selection';
+import { selection_from_url, url_for_selection, route_info, latest_selection, project_url, updateSelected } from '../selection';
+import { date_range_from_query, parse_local_date, format_local_date } from '../utils/dateRange';
+import { show_reference, add_reference, remove_reference, swap_with_top, move_reference, duplicate_reference, rename_reference, toggle_together, set_together_mode, set_base, update_reference, reference_names, reference_colors, side_colors, switch_new_and_reference, resolved_selection } from '../comparison/references';
 import { vi } from 'vitest';
 import { matchRoutes } from '../router';
 import { route_paths } from '../route_paths';
 import { history } from '../router';
-import { updateSelected } from '../selection';
 import { track } from '../analytics';
 
 vi.mock('../analytics', () => ({ track: vi.fn() }));

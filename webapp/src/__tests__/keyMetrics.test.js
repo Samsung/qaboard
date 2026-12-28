@@ -1,7 +1,7 @@
 // The metrics shown first. Run with: cd webapp && npx vitest run src/__tests__/keyMetrics.test.js
 import fixture from "../../../tests/fixtures/key-metrics.json";
 import { chosen_metrics, headline_metric_key, key_metrics, list_metric_keys, with_key_metrics } from "../keyMetrics";
-import { metrics_fill_defaults } from "../utils";
+import { metrics_fill_defaults } from "../utils/metricDefinitions";
 
 // like the server's answers once normalized (api/normalize.js)
 const filled = metrics => metrics && { ...metrics, available_metrics: metrics_fill_defaults(metrics.available_metrics) };

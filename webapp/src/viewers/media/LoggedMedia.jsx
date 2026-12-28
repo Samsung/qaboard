@@ -11,7 +11,7 @@ import { is_running } from "../../runStatus";
 import { useInView } from "react-intersection-observer";
 import { Button, Classes, Dialog, DialogBody, Tag, Tooltip } from "@blueprintjs/core";
 
-import { useLabels } from "../../hooks";
+import { useLabels } from "../../comparison/useComparison";
 import { plot_colors } from "../../sideColors";
 import { useIsDark } from "../../theme";
 import { usePrefsStore } from "../../stores/prefs";

@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { ComparisonContext } from '../../hooks';
+import { ComparisonContext } from '../../comparison/useComparison';
 import { compute_batches } from '../../selectors/batches';
 import { history } from '../../router';
 import { renderWithProviders } from '../../test-utils';

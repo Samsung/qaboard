@@ -1,4 +1,4 @@
-import { format } from "./utils";
+import { format } from "./utils/numbers";
 import { misses_target, summary_aggregation } from "./utils/compare";
 
 // What the metrics' definitions say about how they group (`group`, `part_of`, `aggregation`: qaboard/metrics.py),
@@ -42,7 +42,7 @@ export const headlineAggregate = (info, aggregated = {}) => {
 };
 
 // Whether a batch's average or median misses the metric's target, and the target in words for its tooltip: lists color
-// the ones that miss it, like run cards (MetricTag in components/metrics.jsx). Not by how far they are: relative to
+// the ones that miss it, like run cards (MetricTag in components/MetricTag.jsx). Not by how far they are: relative to
 // the target, a dB under it hardly shows. Null when there's nothing to say: no target, or we don't know which way is
 // better. Never for totals: targets are for a run's value.
 export const aggregateTarget = (info, value) => {

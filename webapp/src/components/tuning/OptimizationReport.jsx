@@ -8,9 +8,11 @@ import {
 } from "@blueprintjs/core";
 
 import Plot from "../Plot";
-import { format } from "../../utils";
+import { format } from "../../utils/numbers";
 import { useIsDark } from "../../theme";
-import { updateSelected, useRefreshCommit, useSiteConfig } from "../../hooks";
+import { updateSelected } from "../../selection";
+import { useRefreshCommit } from "../../hooks/commits";
+import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";
 import { formatDuration } from "../../activity/format";
 import {

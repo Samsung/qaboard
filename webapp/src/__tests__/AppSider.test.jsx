@@ -5,8 +5,8 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
-import AppSider from '../AppSider';
-import { ComparisonProvider } from '../hooks';
+import AppSider from '../sider/AppSider';
+import { ComparisonProvider } from '../comparison/useComparison';
 import { history, matchRoutes, RouteMatch } from '../router';
 import { routes } from '../routes';
 import { renderWithProviders } from '../test-utils';
@@ -239,7 +239,7 @@ describe('the Code menu', () => {
 
   test("on a commit page, links to the commit, its files, its subproject's folder, its branch and the repository", async () => {
     const { NavList } = await import('../components/SiderNav');
-    const { CodeMenu } = await import('../AppSider');
+    const { CodeMenu } = await import('../sider/CodeMenu');
     renderWithProviders(<NavList><CodeMenu project="kitefin/monorepo/isp" project_data={project_data} commit={commit} branch={commit.branch}/></NavList>);
     // a click goes to the subproject's folder at the commit
     expect(href(/^Code/)).toBe('https://github.com/kitefin/monorepo/tree/0123456789abcdef/isp');
@@ -254,7 +254,7 @@ describe('the Code menu', () => {
 
   test('on a branch, links to its files and commits', async () => {
     const { NavList } = await import('../components/SiderNav');
-    const { CodeMenu } = await import('../AppSider');
+    const { CodeMenu } = await import('../sider/CodeMenu');
     renderWithProviders(<NavList><CodeMenu project="kitefin/monorepo" project_data={project_data} branch="main"/></NavList>);
     expect(href(/^Code/)).toBe('https://github.com/kitefin/monorepo');
     open();
@@ -277,7 +277,7 @@ describe("the commit's artifacts", () => {
 
   test('have their own entry when the code has no web page', async () => {
     const { NavList } = await import('../components/SiderNav');
-    const { CodeMenu } = await import('../AppSider');
+    const { CodeMenu } = await import('../sider/CodeMenu');
     const artifacts = in_menu => <li>{in_menu ? 'in the menu' : 'alone'}</li>;
     renderWithProviders(<NavList><CodeMenu project="a" project_data={{ data: { git: { web_url: 'https://git.example/a' } } }} commit={{ id: '0123456789abcdef' }} artifacts={artifacts}/></NavList>);
     expect(screen.getByText('alone')).toBeInTheDocument();

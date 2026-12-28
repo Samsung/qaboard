@@ -8,7 +8,7 @@ import { projectQuery } from "../api/queries";
 import { isNoAccessError } from "../access/NoProjectAccess";
 import { GroupPage } from "../explore/GroupPage";
 import { useSubprojects } from "../explore/SubprojectsCard";
-import { useProjects } from "../hooks";
+import { useProjects } from "../hooks/projects";
 import { useSelected } from "../selection";
 import EmptyLoading from "../components/EmptyLoading";
 

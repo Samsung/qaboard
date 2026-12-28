@@ -113,7 +113,7 @@ No test compares these:
   The server gives the app and people install `qa`, so their versions differ: the app shows what it doesn't know as text.
 - **`/api/v1/config`'s `storage` and `exports`** (do people share the server's folders, where can they export):
   `backend/backend/storage.py` and `offered()` in `export_destinations/` / `useSharedPaths` and `useExportDestinations`
-  in `webapp/src/hooks.js`, with defaults for servers that don't say.
+  in `webapp/src/hooks/server.js`, with defaults for servers that don't say.
 - **What a folder input is** (240 frames, 4 cameras) and the picture that shows it: `qaboard/input_folders.py`, for the
   server (`backend/backend/input_folders.py`: disks and buckets) and the previews `qa` sends (`qaboard/input_previews.py`).
 - **Inputs in buckets**: `qaboard/bucket_inputs.py` calls `backend/backend/api/input_buckets.py`. Design: `docs/design/bucket-inputs.md`.

@@ -11,10 +11,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { useAppName, useComparison } from './hooks'
+import { useAppName } from './hooks/server';
+import { useComparison } from './comparison/useComparison';
 import { commitSummaryQuery } from './api/queries'
 import { batchSubmissions, isStarting } from './components/logs/submissions'
-import { is_placeholder_commit, placeholder_title, placeholder_user, pretty_label } from './utils'
+import { is_placeholder_commit, placeholder_title, placeholder_user } from './utils/commits';
+import { pretty_label } from './utils/batchName';
 import { VIEWS } from './views'
 import { useFavicon } from './favicon'
 import { missed_text, nb_missed } from './missed'

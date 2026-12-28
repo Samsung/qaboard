@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 
-import { ComparisonContext } from '../../hooks';
+import { ComparisonContext } from '../../comparison/useComparison';
 import { history } from '../../router';
 import { usePrefsStore } from '../../stores/prefs';
 import { RunsSection } from '../RunsSection';
