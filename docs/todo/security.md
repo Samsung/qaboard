@@ -4,9 +4,6 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## To fix
 
-- SIRC's `metabase.yml` (its site repository, qaboard-site-sirc) has default passwords (`metabase`, its database and backups) and publishes Metabase's
-  database on port 5434 of the production server. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
-  `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]
 - **pgAdmin** (`dpage/pgadmin4:9.20`): since 9.18 it only signs `X-Pgadmin-User` in to a *webserver* account,
   from `WEBSERVER_TRUSTED_PROXIES`. `services/pgadmin/entrypoint.sh` makes that account (named like the default one,
   so it shares its storage folder and `.pgpass`) once pgAdmin is up, in the background: for the first ~30 s after
