@@ -1,6 +1,6 @@
 """
 Whether two runs' files have the same content, from what their manifests say (manifest.outputs.json, written by
-`save_outputs_manifest` in utils.py). `qa check-bit-accuracy` and the server (backend/backend/compare.py) share it;
+`save_outputs_manifest` in manifests.py). `qa check-bit-accuracy` and the server (backend/backend/compare.py) share it;
 the web app has the same rule in JavaScript, `compare_data` in webapp/src/utils/sameData.js.
 """
 from collections.abc import Mapping
