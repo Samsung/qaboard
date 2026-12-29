@@ -72,8 +72,9 @@ from . import ui
 # - `qa upload` saves files as a run, also outside a project: it reads --label, --configuration and --platform itself,
 #   and says what it misses (qaboard/upload_command.py)
 # - `qa project` uses the project's name when there is one
+# - `qa collections show other/project:name` says its project, else it reads this one's
 # - `qa sync` sends runs their server didn't get (qaboard/unsent.py), from any folder. `qa sync --input` calls use_project
-COMMANDS_WITHOUT_PROJECT = ('auth', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
+COMMANDS_WITHOUT_PROJECT = ('auth', 'collections', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
 
 
 def log_config(command: str | None) -> None:
