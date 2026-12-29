@@ -72,7 +72,7 @@ def apis(monkeypatch):
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
                'input_runs', 'input_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
-               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes',
+               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes', 'list_regions',
                'image_sizes_of', 'image_size_of', 'record_image_size', 'member_regions'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(catalog, name, mock)
@@ -189,6 +189,16 @@ def test_ids_of_every_matching_input(apis, dummy_app):
   # only ids, and readers only
   assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&fields=path').status_code == 400
   assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=other&fields=id').status_code == 403
+
+
+def test_regions_of_every_matching_input(apis, dummy_app):
+  region = {'input': 3, 'region': {'type': 'bbox', 'x': 0, 'y': 0, 'w': 1, 'h': 1, 'fact': 'abcdefghijklmnop'}}
+  apis.sql.list_regions.return_value = {"regions": [region], "too_many": False}
+  response = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&label=car&fields=regions')
+  assert response.get_json() == {"regions": [region], "too_many": False, "max": 50_000}
+  projects, filters, _ = apis.sql.list_regions.call_args[0]
+  assert (projects, filters.label) == (['a', 'a/b'], 'car')
+  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=other&fields=regions').status_code == 403
 
 
 def test_inputs_need_a_readable_project(apis, dummy_app):

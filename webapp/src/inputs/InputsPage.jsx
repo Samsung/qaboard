@@ -931,8 +931,8 @@ const InputsPage = () => {
       </div>
     </Layout>
 
-    {dialog === 'save' && <SaveCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
-    {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen initial={dialog === 'add-to' ? (add_to_collection.data?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
+    {dialog === 'save' && <SaveCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} filters={matching_now.filters} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
+    {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} filters={matching_now.filters} isOpen initial={dialog === 'add-to' ? (add_to_collection.data?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
 
     {opened.choices && <SamePathDialog choices={opened.choices} onPick={input => setFilters(input_address(input, opened.choices.filter(other => other.id !== input.id)), { replace: true })} onClose={closeViewer}/>}
     {opened.is_open && !opened.choices && !opened.missing && (viewed_index >= 0

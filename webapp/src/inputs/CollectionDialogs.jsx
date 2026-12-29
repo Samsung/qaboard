@@ -17,6 +17,7 @@ import {
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { TileThumbnail } from "./InputGrid";
+import { useImagesOrRegions } from "./ImagesOrRegions";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
@@ -114,15 +115,18 @@ const visibility_options = can_share => [
   { label: 'Everyone on the project', value: 'shared', icon: 'people', disabled: !can_share },
 ];
 
-export const SaveCollectionDialog = ({ project, ids: given_ids, inputs = [], notes: initial_notes = '', isOpen, onClose, onSaved }) => {
-  const ids = ids_of(given_ids, inputs);
+// `filters`: the Inputs page's, when `ids` come from it: people say whether they want the images or their regions (ImagesOrRegions.jsx)
+export const SaveCollectionDialog = ({ project, ids: given_ids, inputs: given_inputs = [], notes: given_notes = '', filters, isOpen, onClose, onSaved }) => {
+  const { ids, inputs, notes: initial_notes, choice, loading } = useImagesOrRegions({ project, ids: ids_of(given_ids, given_inputs), inputs: given_inputs, notes: given_notes, filters });
   const id = useId();
   const actions = useCollectionActions(project);
   const { list, refetch, can_share } = useCollections(project);
   const [visibility, setVisibility] = useState('personal');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [notes, setNotes] = useState(initial_notes);
+  // null: as prefilled
+  const [typed_notes, setNotes] = useState(null);
+  const notes = typed_notes ?? initial_notes;
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [existing, setExisting] = useState(null);
@@ -134,7 +138,7 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs = [], not
   const save = async event => {
     event.preventDefault();
     setTouched(true);
-    if (problem || saving) return;
+    if (problem || saving || loading) return;
     setSaving(true);
     setError(null);
     setExisting(null);
@@ -177,6 +181,7 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs = [], not
   return <Dialog isOpen={isOpen} onClose={onClose} title="Save as a collection" icon="folder-new" style={{ width: 560, maxWidth: 'calc(100vw - 32px)' }}>
     <form onSubmit={save}>
       <DialogBody>
+        {choice}
         <InputsStrip project={project} inputs={inputs} ids={ids}/>
         <FormGroup
           label="Collection name"
@@ -223,7 +228,7 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs = [], not
       </DialogBody>
       <DialogFooter actions={<>
         <Button text="Cancel" onClick={onClose} style={{ whiteSpace: 'nowrap' }}/>
-        <Button type="submit" intent={Intent.PRIMARY} icon="floppy-disk" text="Save collection" loading={saving} disabled={count === 0} style={{ whiteSpace: 'nowrap' }}/>
+        <Button type="submit" intent={Intent.PRIMARY} icon="floppy-disk" text="Save collection" loading={saving} disabled={count === 0 || loading} style={{ whiteSpace: 'nowrap' }}/>
       </>}>
         <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Saved as version 1: changes make new versions, older ones never change.</span>
       </DialogFooter>
@@ -267,14 +272,16 @@ export const addInputs = async ({ actions, project, collection, ids, notes }) =>
 
 
 // Picks a collection, then adds the inputs to it. `ids`, `inputs`, `notes`: like SaveCollectionDialog's
-export const AddToCollectionDialog = ({ project, ids: given_ids, inputs = [], notes: initial_notes = '', isOpen, onClose, initial }) => {
-  const ids = ids_of(given_ids, inputs);
+export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_inputs = [], notes: given_notes = '', filters, isOpen, onClose, initial }) => {
+  const { ids, inputs, notes: initial_notes, choice, loading } = useImagesOrRegions({ project, ids: ids_of(given_ids, given_inputs), inputs: given_inputs, notes: given_notes, filters });
   const id = useId();
   const actions = useCollectionActions(project);
   const { list, isPending, error: list_error } = useCollections(project);
   const [search, setSearch] = useState('');
   const [picked_id, setPicked] = useState(initial ?? null);
-  const [notes, setNotes] = useState(initial_notes);
+  // null: as prefilled
+  const [typed_notes, setNotes] = useState(null);
+  const notes = typed_notes ?? initial_notes;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const count = ids.length;
@@ -299,7 +306,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs = [], no
 
   const add = async event => {
     event.preventDefault();
-    if (!picked) return;
+    if (!picked || loading) return;
     setSaving(true);
     setError(null);
     try {
@@ -315,6 +322,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs = [], no
   return <Dialog isOpen={isOpen} onClose={onClose} title="Add to a collection" icon="add-to-folder" style={{ width: 560, maxWidth: 'calc(100vw - 32px)' }}>
     <form onSubmit={add}>
       <DialogBody>
+        {choice}
         <InputsStrip project={project} inputs={inputs} ids={ids}/>
         <FormGroup label="Collection" labelFor={`${id}-search`}>
           <InputGroup
@@ -363,7 +371,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs = [], no
       </DialogBody>
       <DialogFooter actions={<>
         <Button text="Cancel" onClick={onClose}/>
-        <Button type="submit" intent={Intent.PRIMARY} icon="add" text={picked ? `Save version ${picked.latest_version + 1}` : 'Add'} disabled={!picked || nothing_new} loading={saving}/>
+        <Button type="submit" intent={Intent.PRIMARY} icon="add" text={picked ? `Save version ${picked.latest_version + 1}` : 'Add'} disabled={!picked || nothing_new || loading} loading={saving}/>
       </>}/>
     </form>
   </Dialog>;

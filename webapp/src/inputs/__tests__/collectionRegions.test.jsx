@@ -14,6 +14,7 @@ import { compare_members, member_key, members_words, plan_adding } from '../api'
 import { version_change } from '../CollectionChanges';
 import { AddToCollectionDialog } from '../CollectionDialogs';
 import CollectionPage from '../CollectionPage';
+import InputsPage from '../InputsPage';
 
 const region = (x, label, fact) => ({ type: 'bbox', x, y: 0, w: 10, h: 10, image_width: 100, image_height: 100, ...(fact ? { fact } : {}), annotation: { labels: [label], version: 1 } });
 const street = { id: 1, public_id: null, database: '/data', path: 'street.png', name: 'street.png', full_path: '/data/street.png', runs: 1 };
@@ -169,4 +170,65 @@ test('Add to collection: a region moved since replaces the older one (bug: the c
   expect(body).toMatchObject({ update_regions: ['aaa'], notes: 'Added 1 region of 1 image, replaced 1 region by its annotation as it is now' });
   // the server puts the annotation as it is now where the older one was
   expect(body.inputs.map(i => i.region.x)).toEqual([0, 20, 40, 60]);
+});
+
+describe('from the Inputs page, filtered by a set or a label', () => {
+  const found = [2, 3].map(id => ({ ...street, id, path: `${id}.png`, name: `${id}.png`, facts: 2 }));
+  const regions = [[2, 0], [2, 20], [3, 0], [9, 0]].map(([input, x]) => ({ input, region: { type: 'bbox', x, y: 0, w: 10, h: 10, fact: `f${input}-${x}` } }));
+  const page = url => {
+    const calls = [];
+    vi.stubGlobal('fetch', vi.fn(async (address, init = {}) => {
+      const { pathname, searchParams } = new URL(address, 'http://localhost');
+      const body = init.body ? JSON.parse(init.body) : undefined;
+      calls.push({ method: init.method ?? 'GET', url: address, body });
+      const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
+      if (pathname === '/api/v1/inputs' && searchParams.get('fields') === 'regions') return json({ regions, too_many: false, max: 50000 });
+      if (pathname === '/api/v1/inputs') return json({ inputs: found, total: 2, databases: [], folders: [], fact_sets: [{ id: 3, name: 'truth/objects', count: 2 }], labels: [{ label: 'car', count: 2 }] });
+      if (pathname === '/api/v1/collections' && body) return json({ ...collection, name: body.name }, 201);
+      if (pathname === '/api/v1/collections') return json({ collections: [], can_create: true, can_share: true });
+      return json({});
+    }));
+    history.replace(url);
+    renderWithProviders(<HistoryRouter history={history}><RouteMatch match={{ path: route_paths.inputs, url: '/p/inputs', params: { project_id: 'p' } }}><InputsPage/></RouteMatch></HistoryRouter>, { user: alice });
+    return calls;
+  };
+  const save = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save as collection' }));
+    const dialog = await screen.findByRole('dialog', { name: /Save as a collection/ });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Collection name/ }), { target: { value: 'cars' } });
+    return dialog;
+  };
+  const created = calls => calls.find(c => c.method === 'POST' && c.url === '/api/v1/collections')?.body;
+
+  test('asks: their regions, or the images, whole (bug: it saved the images without a word)', async () => {
+    const calls = page('/p/inputs?label=car&fact_set=3');
+    const dialog = await save();
+    // of the inputs selected only
+    const of_regions = await within(dialog).findByRole('radio', { name: 'Their 3 regions labeled car in truth/objects: a run each, about the region' });
+    expect(of_regions).toBeChecked();
+    expect(calls.find(c => c.url.includes('fields=regions')).url).toMatch(/fact_set=3&label=car/);
+    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^3 regions of 2 images, labeled car in truth\/objects\. From Inputs: /);
+    // the other choice, and its notes
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 images, whole' }));
+    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^From Inputs: /);
+    fireEvent.click(of_regions);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save collection' }));
+    await waitFor(() => expect(created(calls)?.inputs).toEqual(regions.slice(0, 3)));
+  });
+
+  test('the images', async () => {
+    const calls = page('/p/inputs?label=car');
+    const dialog = await save();
+    await within(dialog).findByRole('radio', { name: /^Their 3 regions labeled car:/ });
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 images, whole' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save collection' }));
+    await waitFor(() => expect(created(calls)?.inputs).toEqual([2, 3]));
+  });
+
+  test('no question without these filters', async () => {
+    const calls = page('/p/inputs?has_facts=1');
+    expect(within(await save()).queryByRole('radio', { name: /regions/ })).toBeNull();
+    expect(calls.some(c => c.url.includes('fields=regions'))).toBe(false);
+  });
 });

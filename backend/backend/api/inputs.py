@@ -8,6 +8,7 @@ GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/emb
                                          filters, by what they show or by how much they look like an input, the most similar
                                          first, with their `score`; `smart: {model, ranked, matches}`
 GET /api/v1/inputs?...&fields=id         only the ids of every input that matches (up to MAX_INPUTS), for "Select all matching"
+GET /api/v1/inputs?...&fields=regions    the regions annotated on them, in the set and with the label filtered by, as members of a collection
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
 GET /api/v1/inputs/by-path?project=&path=&database=   the inputs with this path: several databases can have it
@@ -212,8 +213,8 @@ def list_inputs():
     filters = filters_from_args()
     sort = clean_sort(request.args.get('sort'))
     fields = request.args.get('fields') or None
-    if fields not in (None, 'id'):
-      raise CollectionError("`fields` can only be `id`")
+    if fields not in (None, 'id', 'regions'):
+      raise CollectionError("`fields` can only be `id` or `regions`")
     limit, offset = clean_page(request.args.get('limit'), request.args.get('offset'))
     # total, databases and folders: by default on the first page only (offset=0), null on the next ones
     # facets=folders: the folders only (the web app's tree of folders, for each folder it opens)
@@ -233,6 +234,9 @@ def list_inputs():
   if (ask or similar is not None) and not embeddings.for_project(project_id):
     return jsonify({"error": "Smart search is off for this project: its admins chose others (Admin → Settings → Smart search).",
                     "reason": "smart_search_off"}), 409
+  if fields == 'regions':
+    # what's annotated on every match, to save them as a collection. Smart search ranks inputs, it doesn't choose them
+    return jsonify({**catalog.list_regions(readable_scope(project_id), filters, sort, cap=MAX_INPUTS), "max": MAX_INPUTS})
   # the metadata facets are those of every match: the web app asks for them apart, without ranking
   if (ask or similar is not None) and not only_metadata:
     return smart_search(project_id, filters, sets, ask, similar, limit, offset, with_facets, fields, only_folders)

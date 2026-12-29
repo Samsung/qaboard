@@ -301,6 +301,18 @@ export const fetchMatchingIds = async (project, filters, { signal } = {}) => {
   return { ids: data.ids ?? [], total: data.total ?? null, too_many: !!data.too_many, max: data.max ?? max_collection_inputs };
 };
 
+// {regions: [{input, region}], too_many, max}: the regions annotated on every input that matches the filters, in the set and with
+// the label filtered by, as a collection's members
+export const matchingRegionsQuery = (project, filters) => {
+  // smart search ranks the matches: it doesn't choose them
+  const params = { ...inputs_params(project, filters), sort: 'path', ask: undefined, similar: undefined, fields: 'regions' };
+  return queryOptions({
+    queryKey: ['inputs', project, 'regions', { ...params, project: undefined }],
+    queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
+    staleTime: 0,
+  });
+};
+
 // What identifies a set of matching inputs (the sort only orders them)
 export const filters_key = filters => JSON.stringify({ ...inputs_params('', filters), project: undefined, sort: undefined });
 

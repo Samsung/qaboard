@@ -1433,6 +1433,34 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   return {"ids": [row['public_id'] if public and row['public_id'] else int(row['id']) for row in rows], "total": len(rows), "too_many": False}
 
 
+def list_regions(projects: Sequence[str], filters: InputFilters, sort: str = 'last_run', cap: int = 50_000) -> dict:
+  """
+  {regions: [{input, region}], too_many}: the regions (boxes) of the inputs that match the filters, in the order of the list: those in the sets
+  and with the label filtered by. As a collection's members (collections.clean_members): `region` has its `fact`, the box's public id.
+  At most `cap`: when there are more, `too_many` is true and `regions` empty.
+  """
+  from .fact_catalog import has_label_sql
+  order, order_params = order_sql(sort)
+  params = {**query_params(projects, filters), **order_params, "limit": cap + 1}
+  p = filters.prefix
+  with_label = f" AND {has_label_sql(f'{p}_fact_label')}" if filters.label is not None else ""
+  rows = rows_of(f"""
+    WITH s AS ({scope_sql(projects)})
+    SELECT ti.id, ti.public_id, f.region, f.public_id AS fact
+    FROM {SCOPE_INPUTS}
+    JOIN facts f ON f.input_id = ti.id AND f.deleted_at IS NULL AND f.region IS NOT NULL AND f.set_id = ANY(CAST(:{p}_fact_set_ids AS integer[])){with_label}
+    {where(filters.search() + filters.narrow())}
+    ORDER BY {order}, f.id
+    LIMIT :limit
+  """, params)
+  if len(rows) > cap:
+    return {"regions": [], "too_many": True}
+  from ..integer_ids import hidden
+  public = hidden()
+  return {"too_many": False, "regions": [
+    {"input": row['public_id'] if public and row['public_id'] else int(row['id']), "region": {**row['region'], "fact": row['fact']}} for row in rows]}
+
+
 def matching_input_ids(projects: Sequence[str], filters: InputFilters, cap: int) -> List[int]:
   """The ids of the inputs that match the filters (at most `cap`, the latest run first): what smart search ranks"""
   rows = execute(f"""
