@@ -918,11 +918,10 @@ export const ImageViewer = ({
 
   // what the app says of an image. Not in a blind test: it could tell which is which
   const note_of = name => (!hidden && images[name]?.note) || null;
-  const own_notes = names_above && !diff_between && mode !== 'difference';
   const image_notes = !out || n_way ? null
-    : side_by_side && names_above && !diff_between
+    : names_above && (side_by_side || diff_between)
       ? [first, second].map(name => note_of(name) && <span key={`note-${name}`} className="qiv-image-note" style={{ left: paneStyle(name).left, width: pane_width }}>{note_of(name)}</span>)
-    : own_notes ? <span className="qiv-image-note" style={{ left: 0, width: '100%' }}>{note_of(first) ?? (mode === 'single' ? null : note_of(second))}</span>
+    : names_above ? <span className="qiv-image-note" style={{ left: 0, width: '100%' }}>{note_of(first) ?? (mode === 'single' ? null : note_of(second))}</span>
     : null;
 
   const diff_label = style => <span className="qiv-label qiv-label-left qiv-label-diff" style={style} title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>
@@ -1356,8 +1355,8 @@ export const ImageViewer = ({
     </svg>
     <div className="qiv-header" ref={header}>
     {out ? <>
-      <div className="qiv-notes"><span className="qiv-notice">{notice}{!own_notes && !n_way && (note_of('a') ?? note_of('b'))}</span>{messages}{toolbarExtra}</div>
-      {mode === 'difference' && !n_way && <div className="qiv-toolbar">{with_images}{!numeric && diff_settings_picker}</div>}
+      <div className="qiv-notes"><span className="qiv-notice">{notice}{!names_above && !n_way && (note_of('a') ?? note_of('b'))}</span>{messages}{toolbarExtra}</div>
+      {mode === 'difference' && !n_way && <div className="qiv-toolbar qiv-diff-tools" style={{ width: stage_width, '--qiv-stage-height': `${stage_height}px` }}>{with_images}{!numeric && diff_settings_picker}</div>}
     </> : <div className="qiv-toolbar">
       {(comparing || n_way) && mode_picker}
       {all_button}
