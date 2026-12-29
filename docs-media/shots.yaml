@@ -506,7 +506,7 @@ shots:
     phase: 3
     status: planned
     standin:
-      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      # tests/scripts/dev.py's server, not the demo stack: the shot's own spec and data, dates of the day it was made
       light: standins/commit/image-layers.webp
       dark: standins/commit/image-layers-dark.webp
       width: 852
@@ -522,7 +522,7 @@ shots:
     phase: 3
     status: planned
     standin:
-      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      # tests/scripts/dev.py's server, not the demo stack: the shot's own spec and data, dates of the day it was made
       light: standins/commit/image-layers-menu.webp
       dark: standins/commit/image-layers-menu-dark.webp
       width: 852
@@ -538,11 +538,11 @@ shots:
     phase: 3
     status: planned
     standin:
-      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      # tests/scripts/dev.py's server, not the demo stack: the shot's own spec and data, dates of the day it was made
       light: standins/commit/region-runs.webp
       dark: standins/commit/region-runs-dark.webp
       width: 944
-      height: 717
+      height: 725
       alt: 'The card of the run on a region of street/crossing.jpg, named after its label, cyclist: recall 100%. The region, cut out of the photo, with the int8 model''s boxes next to the release''s: both find the person, the bicycle and the bag.'
       caption: 'One run per region, named after its labels. On its own region, both models find the cyclist.'
   - id: commit/export-collection
@@ -554,7 +554,7 @@ shots:
     phase: 3
     status: planned
     standin:
-      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      # tests/scripts/dev.py's server, not the demo stack: the shot's own spec and data, dates of the day it was made
       light: standins/commit/export-collection.webp
       dark: standins/commit/export-collection-dark.webp
       width: 1196
@@ -1659,7 +1659,7 @@ shots:
     phase: 3
     status: planned
     standin:
-      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      # tests/scripts/dev.py's server, not the demo stack: the shot's own spec and data, dates of the day it was made
       light: standins/inputs/annotated-inputs.webp
       dark: standins/inputs/annotated-inputs-dark.webp
       width: 1280
@@ -1675,7 +1675,7 @@ shots:
     phase: 3
     status: planned
     standin:
-      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      # tests/scripts/dev.py's server, not the demo stack: the shot's own spec and data, dates of the day it was made
       light: standins/inputs/annotate.webp
       dark: standins/inputs/annotate-dark.webp
       width: 1440
@@ -1691,7 +1691,7 @@ shots:
     phase: 3
     status: planned
     standin:
-      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      # tests/scripts/dev.py's server, not the demo stack: the shot's own spec and data, dates of the day it was made
       light: standins/inputs/collection-of-regions.webp
       dark: standins/inputs/collection-of-regions-dark.webp
       width: 1280

@@ -150,11 +150,16 @@ for item in qaboard.annotations.find("labels/road-users"):
 
 def with_groups(boxes, truth):    # iou() is yours: how much two boxes overlap
     for box in boxes:
-        box["group"] = "found" if any(iou(box, t) > 0.5 for t in truth) else "false alarm"
-    missed = [t for t in truth if not any(iou(box, t) > 0.5 for box in boxes)]
-    return boxes + [{**{k: t[k] for k in "xywh"}, "label": t["annotation"]["labels"][0], "group": "missed"} for t in missed]
+        found = any(iou(box, t) > 0.5 for t in truth)
+        box["group"] = "found" if found else "false alarm"
+    for t in truth:
+        if not any(iou(box, t) > 0.5 for box in boxes if box["group"] != "missed"):
+            box = {key: t[key] for key in "xywh"}
+            boxes.append({**box, "label": t["annotation"]["labels"][0], "group": "missed"})
+    return boxes
 
-boxes = with_groups(detect(item.absolute_path), truth.get(item.path, []))    # in the loop above
+# in the loop above
+boxes = with_groups(detect(item.absolute_path), truth.get(item.path, []))
 ```
 
 QA-Board doesn't score detections: compute recall or mAP in your code, and log them as [metrics](/docs/log-from-code#metrics).
@@ -203,8 +208,8 @@ Runs are named after the labels: *crossing.jpg · cyclist*. Their images open on
 ### When someone redraws a region {/* #redrawn */}
 Results never change behind your back:
 
-- **The collection keeps the region as it was** when you saved it. Its page says **1 region changed since it was saved**: **Update it** replaces the
-  region, in a new version.
+- **The collection keeps the region as it was** when you saved it. Its page says **1 region changed since it was saved**: **Update it** saves a
+  new version with the region as it is now. If your batch file pins a version, change it there too.
 - **The run remembers the region it used.** If it was redrawn since, its label says *redrawn since*.
 - **After an update, new and reference are about two different areas.** Their numbers can't be compared, so QA-Board doesn't: these runs are in
   a section of their own, **Not the same area**, until the reference runs on the new region too.

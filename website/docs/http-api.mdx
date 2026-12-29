@@ -445,7 +445,7 @@ From Python, `qaboard.annotations.find()` [reads the regions](/docs/data-lifecyc
 
 | Request | What it does |
 |---|---|
-| `GET /inputs/by-path?project=<project>&path=<path>` | An input, with its `id`, from its path |
+| `GET /inputs/by-path?project=<project>&path=<path>` | `inputs`: those with this path, with their `id`. Several databases can have it |
 | `GET /fact-sets?project=<project>` | Lists the sets |
 | `POST /fact-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `kind` (`everyone`, `project` or `personal`: who sees it) and `others_can_edit` |
 | `GET /inputs/<id>/facts?project=<project>` | An input's regions, their sets, and the input's size |

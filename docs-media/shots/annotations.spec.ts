@@ -164,8 +164,17 @@ shot('commit/region-runs', {
   viewport: { width: 1280, height: 1100 },
   actions: async ui => {
     await card(ui.page).waitFor();
+    // from the default layers too: "4 sets of annotations", none of them on
+    const sets = card(ui.page).getByRole('button', { name: /sets? of annotations/ }).first();
+    await ui.click(sets);
+    const reset = ui.page.getByRole('menuitem', { name: 'Back to the default' });
+    if (await reset.waitFor({ timeout: 3_000 }).then(() => true, () => false)) await ui.click(reset);
+    await ui.click(sets);
+    await ui.page.getByRole('group', { name: 'Layers', exact: true }).waitFor({ state: 'hidden' });
     await ui.cursor.moveTo({ x: 1270, y: 1090 });
     await ui.settle();
+    // the button gets the focus back once the menu is closed
+    await blur(ui.page);
   },
   target: page => page.locator('.output-card.bp6-card', { hasText: 'cyclist' }).first(),
   padding: 0,
