@@ -109,6 +109,8 @@ export class SyncedPlayback {
     // { start, end }: the frames to loop on, included. null: the whole video. inRange: whether we play them
     this.range = null;
     this.inRange = false;
+    // the frame to stop at, for playOnce
+    this.stopAt = null;
     this.muted = true;
     this.error = null;
     // the time we are seeking to, while the leader seeks
@@ -431,6 +433,7 @@ export class SyncedPlayback {
 
   pause() {
     this.playing = false;
+    this.stopAt = null;
     this.buffering = false;
     for (const element of this.elements) {
       if (!element.paused) element.pause();
@@ -449,6 +452,8 @@ export class SyncedPlayback {
     const { leader, follower } = this;
     // also when we can seek: `loadedmetadata` can come after, and what waits for it goes back to this
     this.resumeAt = time;
+    // people go elsewhere
+    this.stopAt = null;
     if (!this.usable(leader)) return;
     const end = Number.isFinite(leader.duration) ? Math.max(0, leader.duration - EPSILON) : Infinity;
     let t = clamp(time, 0, end);
@@ -645,7 +650,12 @@ export class SyncedPlayback {
 
   onEnded(element) {
     if (element === this.leader) {
-      if (this.loop && this.playing) {
+      if (this.stopAt !== null) {
+        // it stops there anyway
+        this.stopAt = null;
+        this.playing = false;
+        this.follower?.pause();
+      } else if (this.loop && this.playing) {
         // a range at the end of the video: the browser can say it ended before it shows its last frame
         this.seek(this.range && this.inRange ? this.timeOfFrame(this.range.start) : 0);
         this.resume();
@@ -694,6 +704,13 @@ export class SyncedPlayback {
     this.play();
   }
 
+  // Play some frames ({ start, end }, included) once: it stops on the last one
+  playOnce(range) {
+    this.seek(this.timeOfFrame(range.start));
+    this.play();
+    this.stopAt = range.end;
+  }
+
   isInRange(time) {
     const { range } = this;
     const frame = range ? this.frameAt(time) : null;
@@ -703,6 +720,12 @@ export class SyncedPlayback {
   // Called with each frame shown: at the last one of the range, or after it when the browser skipped it, back to the first.
   // The last one stays on screen while the videos seek.
   loopRange(time) {
+    if (this.stopAt !== null) {
+      const last = this.stopAt;
+      const frame = this.playing && this.target === null ? this.frameAt(time) : null;
+      if (frame !== null && frame >= last) this.seekFrame(last);
+      return;
+    }
     if (!this.range || !this.loop || !this.playing || this.target !== null) return;
     const frame = this.frameAt(time);
     if (this.inRange && frame !== null && frame >= this.range.end) {

@@ -67,6 +67,10 @@
 .qa-audio-track {
   margin-bottom: 6px;
 }
+/* the regions people mark: the focus ring goes around the track too, not over the times under it */
+.qa-audio-lanes > .qa-timeline {
+  margin-bottom: 5px;
+}
 .qa-audio-header {
   display: flex;
   flex-wrap: wrap;

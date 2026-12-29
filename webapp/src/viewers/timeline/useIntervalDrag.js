@@ -102,7 +102,9 @@ export const useIntervalDrag = (what, axis, onClick) => {
       if (kind === 'draw') what.create({ start, end }, { drawn: true });
       else if (kind === 'copy') what.duplicate(region, { start, end });
       else if (!sameInterval(current, original)) {
-        what.change(region.id, { start, end }, { reason: kind === 'move' ? 'move' : 'resize' });
+        // a region just made gets another id once it's saved
+        const id = (what.regions.find(({ id }) => id === region.id) ?? what.regions.find(other => sameInterval(other, original)) ?? region).id;
+        what.change(id, { start, end }, { reason: kind === 'move' ? 'move' : 'resize' });
         if (also) what.change(also.id, { start: also.start, end: also.end }, { reason: 'resize' });
       }
     };

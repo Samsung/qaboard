@@ -161,8 +161,8 @@
   bottom: 4px;
   width: 4px;
   border-radius: 2px;
-  background: var(--qa-timeline-text);
-  box-shadow: 0 0 0 1px var(--qa-timeline-back);
+  background: var(--qa-timeline-back);
+  box-shadow: 0 0 0 1px var(--qa-timeline-text);
 }
 .qa-timeline-handle-start::after {
   right: calc(var(--qa-timeline-inner) - 2px);

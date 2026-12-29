@@ -3,7 +3,7 @@
 // props. A viewer says how to play, seek and zoom.
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 
-import { fitInterval, isTimed, nextTo, stepInterval, SAME_TIME } from './intervals';
+import { fitInterval, isTimed, nextTo, roundTime, stepInterval, SAME_TIME } from './intervals';
 import { shortTime } from './time';
 
 // Nudges are sent once people stop for that long
@@ -156,12 +156,13 @@ export const useTimeRegions = (props, player) => {
     else say(player.drawing_hint ?? 'Drag to mark a part, or press I and O while it plays. R or Esc to stop');
   };
   // drawn: with the pointer. Then Space plays it. Not when it's made at the playhead, where people go on
-  const create = (region, { drawn = false } = {}) => {
+  const create = (region, { drawn = false, by } = {}) => {
     if (!can_create) return null;
     flush();
     setPending(null);
     say(null);
-    const id = onRegionCreate(region) ?? null;
+    const times = isTimed(region) ? { start: roundTime(region.start), end: roundTime(region.end) } : {};
+    const id = onRegionCreate({ ...region, ...times, ...(by ? { by } : {}) }) ?? null;
     if (id !== null && props.selectedRegion === undefined) setSelected(id);
     if (drawn && isTimed(region) && !player.isPlaying()) player.seek(region.start);
     return id;
@@ -194,6 +195,8 @@ export const useTimeRegions = (props, player) => {
   const startHere = () => frames ? frames.at(player.time()) : player.time();
   const endHere = () => frames ? frames.next(player.time()) : player.time();
   const complete = (from, to, options) => create(fitInterval({ start: from, end: to }, limits, to < from ? 'end' : 'start'), options);
+  // by: 'keys': people go on listening, the app doesn't ask them for a label
+  const completeAtPlayhead = (from, to) => complete(from, to, { by: 'keys' });
   const markStart = () => {
     const at = startHere();
     if (canEdit(timed) && pending === null && at < timed.end - SAME_TIME) {
@@ -210,8 +213,8 @@ export const useTimeRegions = (props, player) => {
     const at = endHere();
     if (pending !== null) {
       // the end can be marked first
-      if (at < pending) complete(startHere(), pending);
-      else complete(pending, at);
+      if (at < pending) completeAtPlayhead(startHere(), pending);
+      else completeAtPlayhead(pending, at);
       return true;
     }
     if (canEdit(timed) && at > timed.start + SAME_TIME) {
@@ -370,7 +373,7 @@ export const useTimeRegions = (props, player) => {
     can_create, canEdit, can_duplicate: can_create && !!onRegionDuplicate,
     can_edit: !!onRegionChange, can_label: !!onRegionLabelKey, can_name: !!onRegionEdit, can_copy: !!onRegionCopy || !!onRegionPaste,
     can_tick: !!onRegionToggle, can_delete: !!onRegionDelete, can_undo: !!onUndo || !!onRedo,
-    playSelected, toggleLoop, looped,
+    playSelected, toggleLoop, looped, toggle: onRegionToggle, edit: onRegionEdit,
     message, say, onKey,
   };
 };

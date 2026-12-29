@@ -141,10 +141,15 @@ export const assignLanes = (intervals, previous = null) => {
     (lanes[lane] ??= []).push(interval);
     of[interval.id] = lane;
   };
-  const lane_before = interval => previous?.of[interval.id];
-  const unchanged = interval => lane_before(interval) !== undefined && sameInterval(previous.times[interval.id], interval);
+  // a region just made gets another id once it's saved: it's the one that was at these times
+  const ids = new Set(intervals.map(({ id }) => String(id)));
+  const gone = Object.keys(previous?.of ?? {}).filter(id => !ids.has(id));
+  const before = new Map(intervals.filter(isTimed).map(interval => [interval.id,
+    previous?.of[interval.id] !== undefined ? interval.id : gone.find(id => sameInterval(previous.times[id], interval))]));
+  const lane_before = interval => previous?.of[before.get(interval.id)];
+  const unchanged = interval => lane_before(interval) !== undefined && sameInterval(previous.times[before.get(interval.id)], interval);
   const ordered = intervals.filter(isTimed).sort(byTime);
-  for (const interval of ordered) if (unchanged(interval)) place(interval, lane_before(interval));
+  for (const interval of ordered) if (unchanged(interval) && fits(lane_before(interval), interval)) place(interval, lane_before(interval));
   for (const interval of ordered) {
     if (of[interval.id] !== undefined) continue;
     let lane = lane_before(interval);
