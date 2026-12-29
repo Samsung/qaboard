@@ -102,11 +102,6 @@ const Shell = styled.div`
     background: ${Colors.DARK_GRAY2};
     border-radius: 4px;
   }
-  .qa-viewer-video {
-    max-width: 100%;
-    max-height: 100%;
-    background: ${Colors.BLACK};
-  }
   .qa-viewer-switcher {
     max-width: 100%;
     overflow-x: auto;
@@ -453,9 +448,9 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   // regions are marked on images, sounds and videos: not on text, nor on a folder's files (which one would they be on?)
   const kind = file_kind(input?.path) ?? 'image';
   const is_image = !data?.is_folder && kind === 'image';
-  const can_annotate = !data?.is_folder && ['image', 'audio', 'video'].includes(kind);
+  const can_annotate = !data?.is_folder && (kind === 'image' || (['audio', 'video'].includes(kind) && !!data?.file_url));
   // the input's annotations: drawn and edited in the viewers, listed in the panel
-  const annotations = useAnnotationEditor({ project, input, media: can_annotate ? kind : 'image' });
+  const annotations = useAnnotationEditor({ project, input, media: ['audio', 'video'].includes(kind) ? kind : 'image' });
   // where people don't open the server's folders, it doesn't read their inputs: no file to open
   const shared_paths = useSharedPaths();
   const has_previous = index > 0;

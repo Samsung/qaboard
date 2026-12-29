@@ -583,7 +583,8 @@ def backend_env(state: dict) -> Dict[str, str]:
   # the Inputs page's smart search (backend/embeddings.py): `QABOARD_EMBEDDINGS_URL=http://127.0.0.1:8765` with
   # `QABOARD_CLIP_MODEL=toy/colors QABOARD_EMBEDDINGS_PORT=8765 uv run services/embeddings/server.py` (no weights to download)
   # the largest file runs send, to see what `qa` says of bigger ones: `QABOARD_UPLOAD_MAX_FILE_MB=1`
-  for name in ('QABOARD_BUCKET_ENDPOINTS', 'QABOARD_PROJECT_BUCKETS', 'QABOARD_INLINE_MAX', 'QABOARD_IMAGE_SERVER_SECRET', 'QABOARD_TUNING_RUNNER',
+  # folders of data runs' inputs can be read from, then added in Admin > Storage > Data folders: `QABOARD_DATA_ROOTS=/path/to/photos`
+  for name in ('QABOARD_DATA_ROOTS', 'QABOARD_BUCKET_ENDPOINTS', 'QABOARD_PROJECT_BUCKETS', 'QABOARD_INLINE_MAX', 'QABOARD_IMAGE_SERVER_SECRET', 'QABOARD_TUNING_RUNNER',
                'QABOARD_EMBEDDINGS_URL', 'QABOARD_UPLOAD_MAX_FILE_MB'):
     if os.environ.get(name):
       env[name] = os.environ[name]
