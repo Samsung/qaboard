@@ -19,6 +19,14 @@ export const find_run = (commit, ref) => {
   return null;
 };
 
+/** Another run in the simulation, maybe of another commit. Without one: people choose it. "All runs" then shows its batch */
+export const show_run = (run, batch, commit_id) => updateSelected({
+  ...(commit_id ? { new_commit_id: commit_id } : {}),
+  simulation: run ? String(run_ref(run)) : undefined,
+  simulated: undefined,
+  ...(run ? { selected_batch_new: batch?.label } : {}),
+}, { defaults: { ...url_defaults, selected_batch_new: 'default' } });
+
 // What the batch is called in the file we send, and what people see it as
 const batch_name = 'simulation';
 
@@ -75,3 +83,21 @@ export const simulations_of = (commit, output) => {
       changes: Object.fromEntries(Object.entries(simulated.extra_parameters ?? {}).filter(([key, value]) => !(key in own) || !same_value(own[key], value))),
     }));
 };
+
+/** The commit's runs by batch, without the batches of their simulations: [{batch, runs}], sorted by input: its configurations are together */
+export const runs_by_batch = commit => {
+  const by_input = (a, b) => String(a.test_input_path).localeCompare(String(b.test_input_path), undefined, { numeric: true }) || a.id - b.id;
+  const batches = Object.entries(commit?.batches ?? {}).map(([label, batch]) => ({ batch: { ...batch, label }, runs: Object.values(batch.outputs ?? {}).filter(run => !run.deleted).sort(by_input) }));
+  const simulated = new Set(batches.flatMap(({ runs }) => runs.map(simulation_label)));
+  return batches.filter(({ batch, runs }) => runs.length > 0 && !simulated.has(batch.label));
+};
+
+/** The run of another commit with the same input, configuration and values, from the same batch if it's there: {run, batch} */
+export const same_run = (commit, run, batch) => {
+  const id = ({ test_input_database, test_input_path, configurations, extra_parameters }) => [test_input_database ?? null, test_input_path, configurations ?? [], extra_parameters ?? {}];
+  const found = runs_by_batch(commit).flatMap(({ batch, runs }) => runs.filter(other => same_value(id(other), id(run))).map(run => ({ run, batch })));
+  return found.find(other => other.batch.label === batch?.label) ?? found[0] ?? null;
+};
+
+/** "strength=0.8, mode=fast": runs of a tuning batch differ by them */
+export const values_label = parameters => Object.entries(parameters ?? {}).map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`).join(', ');

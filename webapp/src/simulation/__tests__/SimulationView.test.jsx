@@ -6,11 +6,12 @@ import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history } from '../../routing/router';
+import { RouteMatch, history } from '../../routing/router';
+import { route_paths } from '../../routing/route_paths';
 import { RunHeader } from '../RunHeader';
 import { SimulationView } from '../SimulationView';
 import { metric_fields } from '../RunMetrics';
-import { simulation_label, simulation_request, simulations_of } from '../request';
+import { runs_by_batch, same_run, simulation_label, simulation_request, simulations_of } from '../request';
 import { ComparisonContext } from '../../comparison/useComparison';
 import { renderWithProviders } from '../../test-utils';
 import { run_ref } from '../../utils/runFilters';
@@ -48,12 +49,28 @@ describe('simulations of a run', () => {
     const commit = commit_with(simulated(22, { 'denoise.radius': 3, 'denoise.strength': 1 }), simulated(21, { 'denoise.radius': 5 }), simulated(23, {}, { deleted: true }));
     expect(simulations_of(commit, run).map(s => [s.number, s.output.id, s.changes])).toEqual([[1, 21, { 'denoise.radius': 5 }], [2, 22, { 'denoise.strength': 1 }]]);
   });
+
+  it('are not listed with the runs people can go to', () => {
+    const commit = commit_with(simulated(21, { 'denoise.radius': 5 }));
+    const night = { ...run, id: 12, configurations: ['base.yaml', 'night.yaml'] };
+    commit.batches.default.outputs = { 12: night, 11: run, 13: { ...run, id: 13, test_input_path: 'a.txt' } };
+    expect(runs_by_batch(commit).map(({ batch, runs }) => [batch.label, runs.map(r => r.id)])).toEqual([['default', [13, 11, 12]]]);
+  });
+
+  it('go to the same run of another commit: same input, configuration and values, in the same batch if it can', () => {
+    const outputs = { 31: { ...run, id: 31 }, 32: { ...run, id: 32, extra_parameters: {} } };
+    const other = { batches: { default: { outputs }, nightly: { outputs: { 41: { ...run, id: 41 } } } } };
+    expect(same_run(other, run, { label: 'nightly' }).run.id).toBe(41);
+    expect(same_run(other, run, { label: 'gone' }).run.id).toBe(31);
+    expect(same_run(other, { ...run, configurations: ['night.yaml'] }, { label: 'default' })).toBeNull();
+  });
 });
 
 it('metrics say how they changed from the original, better or worse', () => {
   const metrics = { noise: { label: 'Noise', smaller_is_better: true, scale: 1, suffix: '' }, sharp: { label: 'Sharpness', short_label: 'Sharp.', smaller_is_better: false, scale: 1, suffix: '' } };
   const fields = metric_fields(['noise', 'sharp', 'zero', 'mode', 'gone', 'is_failed'], metrics, { noise: 0.5, sharp: 3, zero: 1, mode: 'fast', is_failed: false }, { noise: 1, sharp: 4, zero: 0, mode: 'slow' });
   expect(fields.map(f => [f.label, f.delta, f.intent])).toEqual([['Noise', '-50%', 'success'], ['Sharp.', '-25%', 'danger'], ['zero', '+1', 'none'], ['mode', null, 'none']]);
+  expect(fields.map(f => f.before)).toEqual(['1', '4', '0', 'slow']);
   expect(fields[3].value).toBe('fast');
   // the original run itself
   expect(metric_fields(['noise'], metrics, { noise: 1 }, {})[0].delta).toBeNull();
@@ -98,10 +115,11 @@ describe('SimulationView', () => {
   });
 
   it("shows the run's metrics under the panels, declared or not", async () => {
-    show(commit_with(simulated(21, { 'denoise.radius': 5 }, { metrics: { noise: 0.5 } })));
+    show(commit_with(simulated(21, { 'denoise.radius': 5 }, { metrics: { noise: 0.5, compute_time: 2 } })));
     fireEvent.click(await screen.findByTestId('simulation-history'));
     fireEvent.click(within(await screen.findByRole('menu')).getByText('Run 1'));
-    expect(await screen.findByLabelText("The run's metrics")).toHaveTextContent('noise0.5');
+    expect(await screen.findByLabelText("The run's metrics")).toHaveTextContent(/noise0.5.*2/);
+    expect(screen.getByText('Results of Run 1')).toBeInTheDocument();
   });
 
   it('marks where streams come from and go', async () => {
@@ -198,11 +216,34 @@ describe('SimulationView', () => {
     const commit = { ...commit_with(), message: 'Less noise\n\nmore about it' };
     renderWithProviders(<HistoryRouter history={history}><ComparisonContext.Provider value={{ new_commit: commit, selected: {} }}><RunHeader/></ComparisonContext.Provider></HistoryRouter>);
     const header = within(screen.getByRole('region', { name: 'The run simulated' }));
-    expect(header.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Less noiseabcdef1', 'default', 'night/street.txtbase.yamldenoise.radius=3']);
-    fireEvent.click(header.getByRole('button', { name: 'Runs' }));
+    expect(header.getByTestId('simulation-commit')).toHaveTextContent('Less noise abcdef1');
+    expect(header.getByTestId('simulation-run-picker')).toHaveTextContent('night/street.txt base.yaml, denoise.radius=3');
+    expect(header.queryByText('default')).not.toBeInTheDocument();
+    fireEvent.click(header.getByRole('button', { name: 'All runs' }));
     const query = new URLSearchParams(window.location.search);
     expect([query.get('selected_views'), query.get('simulation')]).not.toContain('simulation');
     expect(query.has('simulation')).toBe(false);
+  });
+
+  it('goes to another run, and to the same run of another commit', async () => {
+    const other = { ...run, id: 12, test_input_path: 'night/park.txt' };
+    const commit = { ...commit_with(), branch: 'main', message: 'Less noise' };
+    commit.batches.default.outputs[12] = other;
+    const batches = { default: { valid_outputs: 1, outputs: { 51: { ...run, id: 51 } } } };
+    const older = { id: 'fedcba98', message: 'Before', branch: 'main', batches };
+    fetch.mockImplementation(url => json(String(url).includes('/commits/') ? [{ ...commit, batches }, older] : String(url).includes('/commit/fedcba98') ? older : {}));
+    renderWithProviders(<HistoryRouter history={history}><RouteMatch match={{ path: route_paths.commit, params: { project_id: 'p', name: 'abcdef12' } }}>
+      <ComparisonContext.Provider value={{ new_commit: commit, selected: {} }}><RunHeader/></ComparisonContext.Provider>
+    </RouteMatch></HistoryRouter>);
+    const simulation = () => new URLSearchParams(history.location.search).get('simulation');
+    fireEvent.click(screen.getByTestId('simulation-commit'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Before/ }));
+    await waitFor(() => expect(history.location.pathname).toBe('/p/commit/fedcba98'));
+    expect(simulation()).toBe('51');
+    act(() => history.replace(`/p/commit/abcdef12?selected_views=simulation&simulation=${run_ref(run)}`));
+    fireEvent.click(screen.getByTestId('simulation-run-picker'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /park/ }));
+    expect(simulation()).toBe('12');
   });
 
   it('says when the run is not on the commit', () => {
