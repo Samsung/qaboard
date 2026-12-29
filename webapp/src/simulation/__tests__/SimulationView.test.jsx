@@ -309,6 +309,17 @@ describe('SimulationView', () => {
     }
   });
 
+  it('folds the input in its title', async () => {
+    show(commit_with());
+    fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
+    const input = await screen.findByRole('region', { name: 'Input of denoise' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the input' }));
+    expect(input).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Output of denoise' })).toHaveAttribute('data-selected');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the input' }));
+    expect(screen.getByRole('region', { name: 'Input of denoise' })).toBeInTheDocument();
+  });
+
   it('takes the whole screen, until people leave it', async () => {
     const page = document.documentElement;
     let shown = null;

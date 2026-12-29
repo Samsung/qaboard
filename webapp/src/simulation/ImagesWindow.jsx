@@ -179,6 +179,76 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
   </OnlyTheseRuns>;
 };
 
+/**
+ * The same in the simulation, where there is little room: the input is over the output and folds in its title, the tools are
+ * behind tabs, and the analysis opens under the output, in the place of the input.
+ */
+export const PanelImages = ({ project, commit, output, original, label, block, inputs, picks, onPick, palette, controls, onControlsChange }) => {
+  const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
+  const shows_input = usePrefsStore(state => state.simulationPanelInput);
+  const setShowsInput = usePrefsStore(state => state.setSimulationPanelInput);
+  const toolGroup = usePrefsStore(state => state.simulationPanelTools);
+  const onToolGroupChange = usePrefsStore(state => state.setSimulationPanelTools);
+  const [selection, setSelection] = useState('out');
+  const [tools, setTools] = useState(null);
+  const [values, setValues] = useState(null);
+  const [analysis, setAnalysis] = useState(null);
+  const [showAnalysis, setShowAnalysis] = useState(false);
+  const [showRegions, setShowRegions] = useState(false);
+  // the input that the analysis folded: it comes back with its end
+  const [folded, setFolded] = useState(false);
+  const has_panel = !!(showAnalysis || showRegions);
+  const input_open = shows_input && !folded;
+  const selected = selection === 'in' && input_open && inputs.length > 0 ? 'in' : 'out';
+  const outside = useMemo(() => {
+    // (that of the input is under the input: both stay)
+    const opens = (open, still) => {
+      if (open && !has_panel) setFolded(selected === 'out');
+      else if (!open && !still) setFolded(false);
+    };
+    return {
+      tools, values, analysis, icons, toolGroup, onToolGroupChange,
+      showAnalysis, onShowAnalysisChange: shows => { setShowAnalysis(shows); opens(shows, showRegions); },
+      showRegions, onShowRegionsChange: shows => { setShowRegions(shows); opens(shows, showAnalysis); },
+    };
+  }, [tools, values, analysis, toolGroup, onToolGroupChange, showAnalysis, showRegions, has_panel, selected]);
+  const toggleInput = () => {
+    setShowsInput(!input_open);
+    setFolded(false);
+  };
+  const frame_of = (title, side, streams) => {
+    const key = pick_key(side, block);
+    return { title, name: block?.name, streams, shown: shownStream(streams, picks[key]), onPick: stream => onPick({ [key]: stream }), selected: selected === side, onSelect: () => setSelection(side), outside };
+  };
+  const input = frame_of('Input', 'in', inputs);
+  const fold = <button type="button" className="qa-sim-sign-fold" aria-expanded={input_open} aria-label={`${input_open ? 'Hide' : 'Show'} the input`} title={`${input_open ? 'Hide' : 'Show'} the input`} onClick={toggleInput}><PixelSign name={input_open ? 'minus' : 'plus'}/></button>;
+  return <OnlyTheseRuns labels={card_props.labels}>
+    <div className="qa-sim-docked">
+      <div className="qa-sim-tools" ref={setTools}/>
+      <div className="qa-sim-frames" data-stacked>
+        {inputs.length > 0 && (input_open ? <Frame
+          {...input}
+          card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
+          after={<span className="qa-sim-folds">{fold}</span>}
+        /> : <div className="qa-sim-folded"><strong>Input</strong> {input.shown?.name}{fold}</div>)}
+        <Frame
+          {...frame_of('Output', 'out', block?.outputs ?? [])}
+          tileColors={tile_colors[palette]}
+          card_props={card_props}
+        />
+      </div>
+      <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!has_panel}>
+        <button type="button" className="qa-sim-fold" title="Close it: the images get larger" aria-label="Fold the panel" onClick={() => {
+          setShowRegions(false);
+          setShowAnalysis(false);
+          setFolded(false);
+        }}><Arrow to="down"/></button>
+      </div>
+      <div className="qa-sim-values" ref={setValues}/>
+    </div>
+  </OnlyTheseRuns>;
+};
+
 /** The images of a view, or why there are none (its run isn't done, or stopped before the block): the same in the window and in the simulation */
 export const StreamsOf = ({ view, ...props }) => view.output.is_pending
   ? <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>{view.label} {is_running(view.output) ? 'is running' : 'waits to start'}…</div>

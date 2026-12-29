@@ -1822,11 +1822,29 @@ export const ImageViewer = ({
       <Minimap controller={controller} image={hidden ? images[first] : images.a} size={size_a} />
     </div>
     {out && place(out.tools, 'qiv-tool-groups', <OwnIcons value={out.icons ?? null}>
-      {sensor_tool}
-      {tool_groups.map(([title, tools]) => <div key={title} className="qiv-tool-group" role="group" aria-label={title}>
-        <span className="qiv-tool-title" aria-hidden="true">{title}</span>
-        <div>{tools}</div>
-      </div>)}
+      {out.onToolGroupChange ? <>
+        {/* little room: a tab for each group, and the tools of the one picked. Again: none */}
+        <div className="qiv-tool-tabs">
+          {sensor_tool}
+          {tool_groups.map(([title]) => <button
+            key={title}
+            type="button"
+            className="qiv-tool-tab"
+            aria-expanded={title === out.toolGroup}
+            title={`${title === out.toolGroup ? 'Hide' : 'Show'} these tools`}
+            onClick={() => out.onToolGroupChange(title === out.toolGroup ? null : title)}
+          >{title}</button>)}
+        </div>
+        {tool_groups.filter(([title]) => title === out.toolGroup).map(([title, tools]) => <div key={title} className="qiv-tool-group" role="group" aria-label={title}>
+          <div>{tools}</div>
+        </div>)}
+      </> : <>
+        {sensor_tool}
+        {tool_groups.map(([title, tools]) => <div key={title} className="qiv-tool-group" role="group" aria-label={title}>
+          <span className="qiv-tool-title" aria-hidden="true">{title}</span>
+          <div>{tools}</div>
+        </div>)}
+      </>}
     </OwnIcons>)}
     {out && place(out.values, 'qiv-outside-values', n_way && !(show_analysis && images_page) ? <CompareLine entries={entries} main={controller} tiles={tiles} base={base} size={size_text ?? '…'} /> : readout)}
     {valuesBelow && !out && <div className="qiv-footer">

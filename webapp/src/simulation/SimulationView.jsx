@@ -28,7 +28,8 @@ import { PalettePicker, useLook, usePalette } from "./Palette";
 import { PixelIcons } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
 import { MetricsSettings, RunMetrics, useMetricKeys } from "./RunMetrics";
-import { ImagesWindow, StreamsOf } from "./ImagesWindow";
+import { ImagesWindow, PanelImages, StreamsOf } from "./ImagesWindow";
+import { has_files } from "./StreamImages";
 import { useImagesWindow, window_param } from "./imagesWindow";
 import { useFullScreen } from "./useFullScreen";
 import { useWindowSize } from "./useWindowSize";
@@ -257,9 +258,9 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
             Images {block && <small>{block.name}</small>}
             <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
           </h3>
-          <div className="qa-sim-scroll">
+          {!view.output.is_pending && !view.not_run && has_files(view) ? <PanelImages {...view} {...{ project, commit, palette, controls, onControlsChange, onPick }}/> : <div className="qa-sim-scroll">
             <StreamsOf {...{ view, project, commit, config, palette, controls, onControlsChange, onPick }} height={window_height - around - 40}/>
-          </div>
+          </div>}
         </div>}
       </div>
       <div className="qa-sim-status" aria-live="polite">
