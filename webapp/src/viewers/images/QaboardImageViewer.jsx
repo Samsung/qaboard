@@ -29,7 +29,7 @@ import {
 import { useAnnotationLayers } from './annotationLayers';
 import { regionProviders, regions_on_image } from './regionProviders';
 import { OWN_LAYERS, changeLayerChoices, useLayerChoices, useLayersOfLink } from './layerChoices';
-import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters } from './runLayers';
+import { filters_of, is_layer_on, layers_words, logged_layers, missing_layers, shown_groups, with_choice, with_filters } from './runLayers';
 import { nb_pairs_with, regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
@@ -654,6 +654,7 @@ const ImageViewerForRuns = ({
     layerGroupsKept={shown_namespaces}
     onLayersReset={resetLayers}
     layersResetText={reset_text}
+    layersText={layers_words(layers, shown_layers)}
     layerFilters={layer_filters}
     onLayerFiltersChange={filters => { use('layers'); onLayerFiltersChange(filters); }}
     regionSets={region_sets}

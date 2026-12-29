@@ -348,7 +348,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
               selected={c.id === picked_id}
               icon={c.favorite ? <Icon icon="heart" color="#cd4246"/> : 'folder-close'}
               text={<span className={Classes.MONOSPACE_TEXT}>{collection_ref(c)}</span>}
-              label={`@${c.latest_version} · ${c.size ?? '?'} inputs`}
+              label={`@${c.latest_version} · ${members_words(c)}`}
               onClick={() => setPicked(c.id)}
               shouldDismissPopover={false}
             />)}

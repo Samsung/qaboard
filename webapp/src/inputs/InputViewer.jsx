@@ -560,11 +560,11 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   // on a small screen, people scrolled to its annotations: the next input's picture is at the top
   const body = useRef(null);
   useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [index]);
-  // closed: back to where people are in the grid
+  // closed: to the way back to where people come from, if the page has one, else to where they are in the grid
   const latest_index = useRef(index);
   useEffect(() => { latest_index.current = index; });
   useEffect(() => () => {
-    requestAnimationFrame(() => !shell.current && document.querySelector(`[role="gridcell"][data-index="${latest_index.current}"]`)?.focus());
+    requestAnimationFrame(() => !shell.current && (document.querySelector('[data-after-viewer]') ?? document.querySelector(`[role="gridcell"][data-index="${latest_index.current}"]`))?.focus());
   }, []);
   return <Overlay2
     childRef={shell}

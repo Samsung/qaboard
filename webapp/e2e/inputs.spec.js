@@ -294,7 +294,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   // bob sees it from his project, whose it is, and why he can't change it
   let theirs = await open_bob();
   await expect(theirs.getByRole('list', { name: "Others' sets" })).toContainText('by Alice A');
-  await theirs.getByRole('button', { name: /^no label/ }).click();
+  await theirs.getByRole('button', { name: /^No label/ }).click();
   await expect(theirs.getByRole('region', { name: 'Selected annotation' })).toContainText('Only Alice A edits alice/annotations.');
   await expect(theirs.getByRole('textbox', { name: 'x (pixels)' })).toBeDisabled();
 

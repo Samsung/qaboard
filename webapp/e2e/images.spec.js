@@ -738,7 +738,7 @@ test("another app's annotations: a layer per workspace, remembered", async ({ pa
   await setup(page, { annotations: ANNOTATIONS });
   // the layers button says there are some
   const button = page.getByRole('button', { name: /^Layers/ });
-  await expect(button).toHaveText('Layers 0/2');
+  await expect(button).toHaveText('2 sets of annotations');
   await button.click();
   const menu = page.getByRole('group', { name: 'Layers' });
   await menu.getByRole('checkbox', { name: 'Halo review yours 2' }).check();
@@ -780,7 +780,7 @@ test('layers: turned on in one run, a set shows on all of them, and stays', asyn
     return card(id).getByRole('group', { name: 'Layers' });
   };
   // nothing about the runs themselves: nothing shows, the list says what there is
-  await expect(card(100).getByRole('button', { name: /^Layers/ })).toHaveText('Layers 0/2');
+  await expect(card(100).getByRole('button', { name: /^Layers/ })).toHaveText('2 sets of annotations');
   await expect(outlines(100)).toHaveCount(0);
 
   // one set, on every run at once
@@ -1152,4 +1152,39 @@ test('shows one image when the reference is the same file', async ({ page }) => 
   await expect(page.getByText('same image as the reference')).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: 'Compare' })).toHaveCount(0);
   await expect(page.locator('.qiv-readout')).toContainText('512×384');
+});
+
+test("a run's menu stays inside the window and scrolls, its submenus out of it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await setup(page, { runs: ['A', 'B'], facts: FACTS });
+  const inside = async locator => {
+    const box = await locator.boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(420);
+  };
+  const card = page.locator('.output-card[data-output-id="100"]');
+  const origin = page.getByRole('menuitem', { name: /^Batch & database in names/ });
+  const opened = async () => {
+    const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: /^Annotate this input/ }) });
+    await inside(menu);
+    expect(await menu.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
+    // the last items are a scroll away, and what opens from them isn't cut
+    await origin.scrollIntoViewIfNeeded();
+    await origin.hover();
+    const always = page.getByRole('option', { name: 'Always' });
+    await expect(always).toBeVisible();
+    await always.hover();
+    await page.waitForTimeout(600);
+    await expect(menu).toBeVisible();
+    await inside(always);
+    return always;
+  };
+  await card.getByRole('button', { name: 'Run actions' }).click();
+  await (await opened()).click();
+  await expect(page.locator('.run-origin').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(origin).toHaveCount(0);
+  // the same menu, on the run's name
+  await card.locator('.run-name').first().hover();
+  await opened();
 });

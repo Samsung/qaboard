@@ -14,6 +14,7 @@ import {
   MIN_DRAWN, describeRect, dragRect, dragTo, edgePan, flippedHandle, handleCursor, nextInStack, rectToScreen, regionFrame, regionsAt, roomToPan,
   sameRect, sayRegion, screenToFrame, startDrag,
 } from './regionEditing';
+import { RegionTip } from './RegionTip';
 import { handleLayout, inView, labelsShown, placePanel, regionName } from './regionLayout';
 
 const ACCENT = 'var(--qiv-accent)';
@@ -642,7 +643,7 @@ export const RegionEditor = ({
       regions={regions} size={size} transform={transform} pane={pane} except={drag?.id} selected={selected} pointed={pointed?.id ?? null}
       active_box={drag?.id === undefined ? active_box : null} layout={editable ? layout : null} pad={pad} onPick={pick}
     />}
-    {pointed && !drawing && hovered === pointed.id && (pointed.layer || pointed.description) && <Tip region={pointed} box={boxOf(pointed)} />}
+    {pointed && !drawing && hovered === pointed.id && (pointed.layer || pointed.description) && <RegionTip region={pointed} box={boxOf(pointed)} />}
     {stays && <Standing box={stays} region={active} state="" />}
     {active && (!hidden || changing) && <Standing box={active_box} region={active} state="qiv-outline-active" />}
     {new_box && <Standing box={new_box} color={drawingLabel?.color} state="qiv-outline-active" className="qiv-edit-drawn" />}
@@ -711,8 +712,3 @@ const Labels = memo(({ regions, size, transform, pane, except, selected, pointed
 });
 Labels.displayName = 'Labels';
 
-// Whose region it is and what's said of it, at the pointer's region
-const Tip = ({ region, box }) => <div className="qiv-outline-tip" style={{ left: `max(0px, min(${box.left}px, 100% - 288px))`, top: `max(0px, min(${box.top + 4}px, 100% - 60px))` }}>
-  {region.layer && <div className="qiv-muted">{region.layer.label}{region.layer.owner && ` · ${region.layer.owner}`}</div>}
-  {region.description && <div className="qiv-outline-description">{region.description}</div>}
-</div>;

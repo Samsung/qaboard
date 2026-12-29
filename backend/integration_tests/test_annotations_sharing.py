@@ -138,3 +138,21 @@ def test_a_collections_regions_follow_their_annotations(world):
   versions = alice.get(url).get_json()['versions']
   assert versions[0]['notes'] == 'Regions updated as their annotations are now: 1 moved, 2 relabeled, 1 deleted'
   assert [versions[0][key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 2, 1, 1, 2, 1]
+
+
+def test_the_name_of_an_archived_set(world):
+  """Archived, "Only me": a set seen by everyone doesn't take its name silently. It's offered back, to its owner only"""
+  alice, bob = world['alice'], world['bob']
+  sets = '/api/v1/fact-sets'
+  mine = alice.post(sets, json={"project": "optics/denoise", "name": "isp/private", "kind": "personal"}).get_json()
+  assert alice.patch(f"{sets}/{mine['public_id']}", json={"archived": True, "project": "optics/denoise"}).status_code == 200
+  again = alice.post(sets, json={"project": "optics/denoise", "name": "isp/private"})
+  assert (again.status_code, again.get_json()['reason']) == (409, 'name_taken')
+  taken = again.get_json()['set']
+  assert (taken['public_id'], taken['archived'], taken['can_share'], taken['shared']) == (mine['public_id'], True, True, False)
+  # bob isn't told about it
+  assert bob.post(sets, json={"project": "mobile/night", "name": "isp/private", "kind": "project"}).status_code == 201
+  # back, it's still only hers: then the name is free for a set everyone sees, that she makes knowingly
+  back = alice.patch(f"{sets}/{taken['public_id']}", json={"archived": False, "project": "optics/denoise"}).get_json()
+  assert (back['archived'], back['kind']) == (False, 'personal')
+  assert alice.post(sets, json={"project": "optics/denoise", "name": "isp/private"}).status_code == 201

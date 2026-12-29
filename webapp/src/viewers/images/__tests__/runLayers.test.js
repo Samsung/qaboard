@@ -5,7 +5,7 @@
  */
 import { side_color } from '../../../design/sideColors';
 import { qaboardAnnotationsToRegions, set_color } from '../regionProviders';
-import { annotation_layers, box_filters, filters_of, hidden_groups, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters, without_hidden } from '../runLayers';
+import { annotation_layers, box_filters, filters_of, hidden_groups, is_layer_on, layers_words, logged_layers, missing_layers, shown_groups, with_choice, with_filters, without_hidden } from '../runLayers';
 
 // how different two colors look (Oklab)
 const channel = value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -179,4 +179,16 @@ describe('the boxes runs log', () => {
     expect(hidden_groups(choices)).toEqual({ hidden: new Set(['ground truth']), hidden_ref: new Set(['ground truth']) });
     expect(hidden_groups({ logged: off, 'logged-ref:prediction': off, 'set:1': off })).toEqual({ hidden: new Set(['']), hidden_ref: new Set(['prediction']) });
   });
+});
+
+test("the viewer's button names what doesn't show, when it's sets of annotations", () => {
+  const layer = (id, section, regions = [box(1)]) => ({ id, section, regions });
+  const layers = [layer('logged', 'This run'), layer('a', 'Annotations'), layer('b', 'IQE'), layer('empty', 'Annotations', [])];
+  expect(layers_words(layers, ['logged'])).toBe('2 sets of annotations');
+  expect(layers_words(layers, ['logged', 'a'])).toBe('1 of 2 sets of annotations');
+  expect(layers_words(layers.slice(0, 2), ['logged'])).toBe('1 set of annotations');
+  // all of them show, or something of the run doesn't: how many
+  expect(layers_words(layers, ['logged', 'a', 'b'])).toBeUndefined();
+  expect(layers_words(layers, ['a'])).toBeUndefined();
+  expect(layers_words([], [])).toBeUndefined();
 });

@@ -243,6 +243,12 @@ describe('the viewer', () => {
     expect(listed()).toEqual([]);
   });
 
+  it("says what the layers are in the app's words", async () => {
+    render(<Viewer layersText="1 of 2 sets of annotations" />);
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Layers: 1 of 2 sets of annotations' })).toHaveTextContent(/^1 of 2 sets of annotations$/);
+  });
+
   it('opens on the first region of a layer to look into, when it shows alone', async () => {
     const presets = { id: 'presets', label: 'Presets', focus: true, regions: [region('Corner'), region('Center')] };
     const { container, rerender } = render(<ImageViewer image="/new.png" layers={[presets, detected]} shownLayers={['presets']} />);

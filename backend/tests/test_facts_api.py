@@ -382,6 +382,22 @@ def test_a_name_taken_by_an_archived_set(apis, dummy_app):
     assert error(others_can_edit=others_can_edit) == 'Alice A already has a set named isp/x (archived): pick another name, or ask them to bring it back.'
 
 
+def test_a_name_of_their_own_archived_set(apis, dummy_app):
+  # "Only me", archived: a set seen by everyone doesn't take its name silently
+  mine = personal(id=9, name='isp/x', created_by_id=2, archived_at=DATE)
+  apis.facts.sets_named.return_value = [mine]
+  apis.facts.set_by_id.return_value = mine
+  answer = create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/x'})
+  assert (answer.status_code, answer.get_json()['reason']) == (409, 'name_taken')
+  assert answer.get_json()['error'] == 'You already have a set named isp/x (archived).'
+  assert (answer.get_json()['set']['id'], answer.get_json()['set']['archived']) == (9, True)
+  apis.facts.create_set.assert_not_called()
+  # not archived, or restricted to a project it isn't seen from: they can't bring it back from here
+  for row in (personal(id=9, name='isp/x', created_by_id=2), set_row(id=9, name='isp/x', created_by_id=2, kind='project', project_id='elsewhere', archived_at=DATE)):
+    apis.facts.sets_named.return_value = [row]
+    assert create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/x'}).status_code == 201
+
+
 def test_create_sets_checks(apis, dummy_app):
   # taken: the answer says who has it, and what to do
   apis.facts.set_name_taken.return_value = 7

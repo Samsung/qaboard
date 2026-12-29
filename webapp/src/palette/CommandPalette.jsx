@@ -26,7 +26,7 @@ import { origins } from "../commitLists/BatchList";
 import { track } from "../telemetry/analytics";
 import { collections_icon } from "../inputs/icons";
 import { useCollections } from "../inputs/hooks";
-import { input_name, inputs_params } from "../inputs/api";
+import { input_name, inputs_params, members_words } from "../inputs/api";
 import {
   app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_collections, rank_commits,
   rank_inputs, rank_projects,
@@ -409,7 +409,7 @@ const RowContent = ({ item }) => {
         <span className="qa-palette-meta">
           {collection.pinned && <Icon icon="pin" size={12} title="Pinned"/>}
           {collection.favorite && <Icon icon="star" size={12} title="Favorite"/>}
-          <span>{(collection.size ?? 0).toLocaleString('en-US')} input{collection.size === 1 ? '' : 's'}</span>
+          <span>{members_words(collection)}</span>
         </span>
       </>;
     }

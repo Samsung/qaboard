@@ -410,6 +410,7 @@ Sets of regions that show **together**, each on or off: the ground truth, a dete
 - Control them with `shownLayers` and `onShownLayersChange(ids, { shown, layers, group })`: `layers` are those that changed, `group` the group users
   checked, if they did, e.g. to turn on the layers it gets later. `layerGroupsKept` lists the groups to show even with one layer.
   With `onLayersReset`, the menu has **Back to the default** (`layersResetText`, to call it something else).
+- The button says how many show, "Layers 1/3". When users would know them better by another name, give it: `layersText="3 sets of annotations"`.
 
 ### Editable regions
 Users can also draw rectangles and change them, e.g. to annotate an image. It's opt-in: give the regions to edit, and
@@ -536,6 +537,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `shownLayers`, `defaultShownLayers`, `onShownLayersChange` | `string[]`, `(ids, { shown, layers, group }) => void` | `[]` | The layers on |
 | `layerFilters`, `defaultLayerFilters`, `onLayerFiltersChange` | `{ hiddenLabels, minScore }` | none | The labels and scores hidden in all the layers |
 | `layerGroupsKept`, `onLayersReset`, `layersResetText` | `string[]`, `() => void`, `string` | | Groups shown even with one layer. The menu's **Back to the default** |
+| `layersText` | `string` | "Layers 1/3" | What the layers' button says |
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
 | `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly?, ticked? }]` | | [Regions users edit](#editable-regions) on the first image |
 | `selectedRegion`, `defaultSelectedRegion`, `onRegionSelect` | id or `null` | `null` | The editable region selected |

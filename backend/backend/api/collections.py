@@ -277,6 +277,7 @@ def list_collections():
   ids = [row['id'] for row in rows]
   favorites = catalog.favorite_ids(user_id, ids)
   pins = catalog.pins_of(ids)
+  regions = catalog.region_counts(ids)
   my_groups = [{"id": g['id'], "public_id": g.get('public_id'), "name": g['name']} for g in catalog.groups_of(user_id)]
   group_ids: list = [g['id'] for g in my_groups]
   projects = {row['project_id'] for row in rows} | {project_id}
@@ -284,8 +285,9 @@ def list_collections():
   owned = {p: can('project.access', p) for p in projects}
   return jsonify({
     "collections": [
-      serialize_collection(row, project_id, row['id'] in favorites, pins.get(row['id'], []), group_ids,
-                           can_edit(row, user_id, writable[row['project_id']]), is_shared(row) and owned[row['project_id']], user_id=user_id)
+      {**serialize_collection(row, project_id, row['id'] in favorites, pins.get(row['id'], []), group_ids,
+                              can_edit(row, user_id, writable[row['project_id']]), is_shared(row) and owned[row['project_id']], user_id=user_id),
+       **regions.get(row['id'], {})}
       for row in rows
     ],
     # for the pin menu: the groups the user can pin for (with can_edit), and pinning for everyone (the project's owners)
