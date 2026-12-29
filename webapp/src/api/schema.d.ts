@@ -1,4 +1,4 @@
-// Generated from backend/backend/openapi.yaml by scripts/api_types.py: change the description there, then run it.
+// Generated from backend/backend/openapi.yaml by tests/scripts/api_types.py: change the description there, then run it.
 // The server's answers, as they arrive. What the web app makes of them: types.d.ts
 
 export type UserLimits = {

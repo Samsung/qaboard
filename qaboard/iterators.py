@@ -25,6 +25,7 @@ from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_
 from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext, INPUT_REGION
+from . import pipelines
 
 
 # Keys of batch files that are settings for their batches, not batches
@@ -553,7 +554,10 @@ def iter_inputs(
     except Exception as e:
       from .ui import fail, yaml_problem, verbose
       if isinstance(e, yaml.YAMLError) and not verbose():
-        fail(f"{batches_file} is not valid YAML: {yaml_problem(e)}", hint="Fix the YAML syntax at that line. `qa doctor` checks the batches files.")
+        # often a command with ": " or " #" in it
+        fail(f"{batches_file} is not valid YAML: {yaml_problem(e)}",
+             hint='Fix the YAML syntax at that line. In a command, ": " and " #" are YAML syntax: put the command on the next line, after ">-",'
+                  ' or quote it (https://samsung.github.io/qaboard/docs/pipelines#faq-yaml-colon). `qa doctor` checks the batches files.')
       if isinstance(e, OSError) and not verbose():
         fail(f"Can't read the batches file {batches_file}: {e.strerror or e}", hint="Check inputs.batches in qaboard.yaml, or --batches-file.")
       raise e
@@ -566,7 +570,7 @@ def iter_inputs(
       if new_batch.startswith('.') or new_batch in BATCH_FILE_SETTINGS:
         continue
       is_batch = isinstance(new_batches[new_batch], dict) # vs e.g. aliases
-      is_pipeline = is_batch and new_batches[new_batch].get("type") == "pipeline"
+      is_pipeline = is_batch and (new_batches[new_batch].get("type") == "pipeline" or "steps" in new_batches[new_batch])
       if is_batch and not is_pipeline:
         # Allow setting defaults for database/platform at the YAML level
         # But pipelines need their own special database, everything is hardcoded for them...
@@ -787,6 +791,18 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
     run_context = deepcopy(default_run_context)
     run_context.configurations = batch.get('configs', batch.get('configurations', batch.get('configuration', run_context.configurations)))
     run_context.configurations = list(flatten(run_context.configurations))
+    if 'steps' in batch:
+      # Pipelines (qaboard/pipelines.py): their steps are carried by the runs' configurations
+      if batch.get('type', pipelines.PIPELINE_TYPE) != pipelines.PIPELINE_TYPE:
+        raise BatchError(f'The batch "{run_context.batch}" has steps, it must have type: pipeline (or no type), not "{batch["type"]}"', run_context.batch)
+      if pipelines.engine(qatools_config) != 'builtin':
+        # `steps:` is QA-Board's syntax: the pipelines projects run in their own run() list them in configurations
+        raise BatchError(f'The batch "{run_context.batch}" has steps: to run pipelines with QA-Board, {pipelines.OPT_IN}', run_context.batch)
+      try:
+        run_context.configurations = [*run_context.configurations, *pipelines.steps_of(batch, run_context.batch)]
+      except pipelines.PipelineError as e:
+        raise BatchError(str(e), run_context.batch)
+      batch = {**{k: v for k, v in batch.items() if k != 'steps'}, "type": pipelines.PIPELINE_TYPE}
     if 'platform' in batch:
       run_context.platform = batch['platform']
     runner = run_context.job_options.get('type', 'local')
@@ -879,7 +895,9 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
             if matrix_run_context.configurations and not run_context_uses_default_config:
               matrix_run_context.configurations.append(matrix_config)
             else:
-              matrix_run_context.configurations = matrix_config
+              # a pipeline's steps are not default configurations: they stay
+              steps = [c for c in matrix_run_context.configurations if pipelines.is_step(c)]
+              matrix_run_context.configurations = [matrix_config, *steps] if steps else matrix_config
           for param, value in matrix.items():
             if param in ['configuration', 'configurations', 'configs', 'platform']:
               continue
@@ -896,6 +914,16 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
       yield from iter_collection(entry, collection_run_context, qatools_config, only=_only_filter(batch), exclude=batch.get('exclude'), cache=collections_cache, debug=debug)
 
     locations = batch.get('inputs', batch.get('tests'))
+    if pipelines.is_builtin(run_context.type, qatools_config):
+      try: # mistakes are said now, not when the pipeline's run starts
+        if not pipelines.validate(run_context.configurations):
+          raise pipelines.PipelineError('it has no steps. Add them under "steps:", each starting with "-", like "- batch: my-batch" or "- run: python my_script.py"')
+      except pipelines.PipelineError as e:
+        raise BatchError(f'Pipeline "{run_context.batch}": {e}', run_context.batch)
+    if run_context.type == pipelines.PIPELINE_TYPE and not locations and not pipelines.has_own_inputs(qatools_config):
+      # no input: the pipeline works on what its steps say
+      yield replace(run_context, input_path=run_context.database / pipelines.PIPELINE_INPUT)
+      return
     if not locations and collections:
       return # only collections: not every input of the database
     if not locations:

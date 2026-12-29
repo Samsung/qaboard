@@ -10,7 +10,7 @@ npx vitest run src/viewers/series  # the tests of a folder or a file
 npm test -- --run                  # all of them: ~3 min on 4 idle cores
 npm run lint && npm run typecheck  # oxlint, tsc
 npm run build && npm run e2e       # Playwright smoke tests (e2e/) on the production build, mocked API
-E2E_BROWSERS=firefox,webkit npm run e2e  # in other browsers. With docker: ../realworld/browsers/run.sh --e2e
+E2E_BROWSERS=firefox,webkit npm run e2e  # in other browsers. With docker: ../tests/realworld/browsers/run.sh --e2e
 npm run bench                      # performance measurements (e2e/perf/); `-- startup`: over a network, ~1 min
 ```
 While iterating, name the tests' folder: `vitest related` and `--changed` also run every test that renders the app, a
@@ -50,7 +50,7 @@ what's selected (`src/routing/selection.js`), Blueprint 6, React Router 8, D3, P
 The data has types, in comments: the `.js` files of `api/`, `hooks/`, `selectors/`, `comparison/`, `matching/`, `routing/`, `metrics/`,
 `utils/` and `commitLists/` start with `// @ts-check` (`src/__tests__/types.test.js`), and `npm run typecheck` checks them. Components (`.jsx`) aren't checked.
 - **What is a run, a batch, a commit, the selection, the comparison**: `src/api/types.d.ts`. Read it first. What the server
-  answers, before `api/normalize.js`: `src/api/schema.d.ts`, generated from `backend/backend/openapi.yaml` by `uv run scripts/api_types.py`.
+  answers, before `api/normalize.js`: `src/api/schema.d.ts`, generated from `backend/backend/openapi.yaml` by `uv run tests/scripts/api_types.py`.
 - `/** @import { Run } from "../api/types" */`, then `/** @type {(output: Run) => string} */` or `/** @param {Run} output */` above
   the function. Types only: no comment that says in words what the type does.
 - Say what is true, `null` and `undefined` too: a cast hides a bug. A line that can't be checked: `// @ts-expect-error <why>`.
@@ -64,7 +64,7 @@ The data has types, in comments: the `.js` files of `api/`, `hooks/`, `selectors
 - **When you reword or move something in the UI, grep `e2e/` and `docs-media/shots/` for its text**: they find elements by
   text and role, and unit tests don't catch it.
 - **e2e specs import `test` from `e2e/fixtures/test.js`**, not from Playwright: it's what lets them run in Firefox and WebKit. What differs between browsers,
-  and how we know: `realworld/browsers/FACTS.md`.
+  and how we know: `tests/realworld/browsers/FACTS.md`.
 - e2e serves `build/`: build first. A server already on its port is reused, e.g. another checkout's with another build: set
   `E2E_PORT` when you work in several.
 

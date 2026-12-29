@@ -410,7 +410,7 @@ jobs:
           "
           docker run --rm qaboard-site-example:website sh -c 'find build/site -name "*.html" | grep installation'
 
-  # The development setup of CONTRIBUTING.md starts: development.yml isn't used anywhere else in CI (#140).
+  # The Docker Compose setup of backend/README.md starts: development.yml isn't used anywhere else in CI (#140).
   # On master only, and not needed to publish the images: a broken dev setup doesn't block a release.
   dev-server:
     runs-on: ubuntu-latest

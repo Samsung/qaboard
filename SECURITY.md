@@ -22,63 +22,6 @@ QA-Board has two very different trust boundaries:
 - **The server (backend API) must not let network access turn into code execution.** Remote code execution, credential leaks or privilege escalation through the API are vulnerabilities, and we want to hear about them.
 
 
-## Fixed issues
-
-Fixed on the default branch, after the `qaboard` 1.0.3 release:
-
-- Some project data could be read without checking who can see the project: a run's details and its manifest
-  (`GET /api/v1/output/<id>` and `/manifest`, which also wrote a file), a project's test groups, the commits of
-  milestones used as references, and files under `/s/` with tokens limited to other projects. They now follow
-  project roles.
-- Error messages in run cards were rendered as HTML: they are shown as text.
-- `POST /api/v1/task/celery/<id>` didn't require a login, and waited forever for a Celery worker: it now requires
-  one, and gives up after 2 minutes.
-- `POST /api/v1/webhook/proxy`, used for the webhooks and links of `qaboard.yaml`'s integrations, let logged-in users
-  send any request to any URL from the server (SSRF), including internal services, and passed back the answer's
-  cookies. It now only calls the hosts of the integrations of the project's, commit's and batches' `qaboard.yaml`, the
-  git and Jenkins hosts and `QABOARD_PROXY_HOSTS`, also after redirects, without users' cookies, and its answers
-  can't set cookies or run scripts.
-- `POST /api/v1/jenkins/build/trigger` started any Jenkins job, with the server's Jenkins credentials, for anyone who
-  could reach the server. Without a user (the CLI's Jenkins runner), it now only starts the jobs listed in the projects'
-  `qaboard.yaml`, and none when `ingest.auth` is `token`. Signed-in users must be developers of the project they name,
-  and the audit log records who started what.
-- `POST /api/v1/gitlab/job` (without a login) and `/api/v1/gitlab/job/play` read and played the CI jobs of any GitLab
-  project the server's token can see. They now only use the repository of a QA-Board project the user can access
-  (developers, to play jobs).
-- Starting a Jenkins build sent the server's Jenkins credentials to any URL on the Jenkins hosts, whatever its scheme
-  and port, or with credentials of its own. They now only go to http(s) URLs on the default port, or the scheme and
-  port of a job listed in a project's `qaboard.yaml`.
-- When Jenkins couldn't be reached, starting a build answered with the error of the HTTP library, which has the
-  trigger URL with its `token=`: the job's, or the server's `JENKINS_BUILD_TOKEN`. It now only names the host.
-- Single sign-on users whose identity provider lets them choose their user name could take one listed in
-  `QABOARD_ADMINS`, and be admins. New single sign-on accounts can't take those names anymore (unless the provider
-  shares the directory's names, `match_users: username`); list single sign-on admins by verified email or as
-  `<provider id>:<subject>`.
-- Dependencies with known vulnerabilities: plotly.js (an XSS through MathJax links, prototype pollution), DOMPurify
-  (also the copy bundled in Monaco), GitPython, Pillow, Werkzeug and others, and the image server's Jetty, Bouncy
-  Castle, Logback and Jackson (Cantaloupe 5.0.8).
-
-- Shell command injection in the "redo runs" and "tuning" features: values stored in the database (batch labels, paths, configurations, job options...) were put unquoted in shell scripts.
-- Shell command injection when stopping batches, through the stored runner options. Stopping Dask batches could also connect to any scheduler address; it now only connects to those listed in `QABOARD_DASK_SCHEDULERS`.
-- Missing authentication: redo, tuning and other actions could be used by anyone. They now require a logged-in user (or an API token), and jobs run as that user instead of a user name chosen by the client.
-- The `GITLAB_ACCESS_TOKEN` could be sent to any host chosen by the client. It is now only sent to `GITLAB_HOST` and hosts listed in `QABOARD_GITLAB_HOSTS`.
-- A hardcoded default Flask `SECRET_KEY` allowed forging session cookies. If `SECRET_KEY` is not set, a random key is now generated and saved in `$QABOARD_DATA_DIR/secret_key`.
-- Path traversal when reading and writing the custom test groups files.
-- Git argument injection through commit IDs when restoring artifacts.
-- The GitLab proxy, webhook proxy, export, save-artifacts and delete endpoints now require a logged-in user.
-- Changing or deleting a single output (`PUT`/`DELETE /api/v1/output/<id>`) didn't require a login. Since the output's folder is chosen by the client that created it, anyone could make the server delete any folder it can write to.
-- The GitLab and GitHub webhooks could make the server clone a repository to any path, and from any host: with a `GITHUB_ACCESS_TOKEN`, the token was sent to that host. Repository paths are now validated, the token is only sent to github.com and hosts listed in `QABOARD_GITHUB_HOSTS`, and webhooks can be authenticated with `QABOARD_WEBHOOK_SECRET`.
-- The server wrote, deleted and ran code in output and artifacts folders chosen by the clients, anywhere on its filesystem. It now only does so inside the storage folders listed in `QABOARD_STORAGE_ROOTS` (default: `/mnt/qaboard`), and never in its own folders (`QABOARD_DATA_DIR`, the git clones, the shared folder, the image cache, its user's home). Results with other folders are refused.
-- Deleting results followed symlinks: deleting an output that contained a link to a folder deleted the folder's contents. Files listed in manifests could also point outside of the output folder.
-- When signing up failed, e.g. because the user name was taken, the server logged the form with the plaintext password, and answered with the database error, which included the password's hash and the email.
-- Logins with an empty password were sent to LDAP, where they can succeed as anonymous binds, and the user name was put unescaped in the LDAP search filter.
-- The image viewer's API (`/api/v1/output/image/pixel`, `/pixels` and `/diff`) didn't require a login, and read any image on the server's filesystem, also outside the storage (with `..` or absolute paths), whatever the files' restrictions. It now requires a login, only reads files in `QABOARD_STORAGE_ROOTS` (not the server's own folders), and checks the user can read them, like the file browser. The video viewer's API (`/api/v1/output/video/...`) does the same.
-- `POST /api/v1/output/diff/report` wrote a PDF in a folder chosen by the client, anywhere the server could write, without a login. It was unused and is removed.
-- Sessions couldn't be revoked: signing out only deleted the browser's cookie, and a copied session cookie stayed valid until `SECRET_KEY` changed. Sessions are now stored on the server, end after `sessions.idle_days` without activity and `sessions.max_days` in any case, and end when users sign out, when they or admins revoke them, and when the account is disabled.
-- There were no rate limits on signing in. The shipped nginx configuration now limits signing in, sign-up and `qa auth login` codes.
-- The GitLab proxy (`GET /api/v1/gitlab/proxy`), used for avatars and badges, fetched any URL for logged-in users, including internal services (SSRF), and passed back all the response's headers. It now only fetches from the GitLab hosts, gravatar and the hosts listed in `QABOARD_PROXY_HOSTS`, also after redirects, and its responses can't run scripts.
-
-
 ## Known issues
 
 We know about the issues below. In the deployments maintained by the authors, they are mitigated by network isolation and site configuration. **If you run QA-Board yourself, please apply the mitigations listed below.** We plan to fix them in the code.
@@ -137,7 +80,6 @@ Without `QABOARD_WEBHOOK_SECRET`, anyone who can reach the server can send fake 
   *Mitigations*: mount only the storage folders in the image server's container, and don't expose other image servers to untrusted networks.
 - The example WebDAV configuration (`services/nginx/webdav.conf`) lets anyone who can reach the server read, write and delete files, without QA-Board's checks. It is only enabled where a deployment includes it.
 - `GET /api/v1/export` lets logged-in users create links or copies of output files in most folders the server can write to.
-- `GET /api/v1/output/<id>/manifest` doesn't require a login: it writes `manifest.outputs.json` in the output's folder, and returns the list of files in it.
 - Inside the backend container, `fs_utils.as_user` passes results between processes using a world-writable temporary file read with `pickle`.
 
 
@@ -149,3 +91,63 @@ Actions like redo, tuning or deleting results need a signed-in user. To use them
 2. Or create a token in the web app, in **Settings → Access tokens**, with only the scopes and projects it needs, and set it as `$QABOARD_TOKEN` (in CI, as a protected secret).
 
 Tokens are stored hashed on the server and shown once. `qa auth login` saves its token in `~/.config/qaboard/hosts.yaml`, readable only by you. Tokens are never read from the shared `$QA_SECRETS` file (the older `QA_TOKEN` in `~/.qaboard/secrets.yaml` still works). Treat tokens like passwords: anyone holding one can act as you, within its scopes. Revoke them in **Settings → Access tokens**, or with `qa auth logout`.
+
+
+## Fixed issues
+If your server or `qa` dates from before these fixes, upgrade.
+
+<details>
+<summary>What was fixed since the <code>qaboard</code> 1.0.3 release</summary>
+
+- Some project data could be read without checking who can see the project: a run's details and its manifest
+  (`GET /api/v1/output/<id>` and `/manifest`, which also wrote a file), a project's test groups, the commits of
+  milestones used as references, and files under `/s/` with tokens limited to other projects. They now follow
+  project roles.
+- Error messages in run cards were rendered as HTML: they are shown as text.
+- `POST /api/v1/task/celery/<id>` didn't require a login, and waited forever for a Celery worker: it now requires
+  one, and gives up after 2 minutes.
+- `POST /api/v1/webhook/proxy`, used for the webhooks and links of `qaboard.yaml`'s integrations, let logged-in users
+  send any request to any URL from the server (SSRF), including internal services, and passed back the answer's
+  cookies. It now only calls the hosts of the integrations of the project's, commit's and batches' `qaboard.yaml`, the
+  git and Jenkins hosts and `QABOARD_PROXY_HOSTS`, also after redirects, without users' cookies, and its answers
+  can't set cookies or run scripts.
+- `POST /api/v1/jenkins/build/trigger` started any Jenkins job, with the server's Jenkins credentials, for anyone who
+  could reach the server. Without a user (the CLI's Jenkins runner), it now only starts the jobs listed in the projects'
+  `qaboard.yaml`, and none when `ingest.auth` is `token`. Signed-in users must be developers of the project they name,
+  and the audit log records who started what.
+- `POST /api/v1/gitlab/job` (without a login) and `/api/v1/gitlab/job/play` read and played the CI jobs of any GitLab
+  project the server's token can see. They now only use the repository of a QA-Board project the user can access
+  (developers, to play jobs).
+- Starting a Jenkins build sent the server's Jenkins credentials to any URL on the Jenkins hosts, whatever its scheme
+  and port, or with credentials of its own. They now only go to http(s) URLs on the default port, or the scheme and
+  port of a job listed in a project's `qaboard.yaml`.
+- When Jenkins couldn't be reached, starting a build answered with the error of the HTTP library, which has the
+  trigger URL with its `token=`: the job's, or the server's `JENKINS_BUILD_TOKEN`. It now only names the host.
+- Single sign-on users whose identity provider lets them choose their user name could take one listed in
+  `QABOARD_ADMINS`, and be admins. New single sign-on accounts can't take those names anymore (unless the provider
+  shares the directory's names, `match_users: username`); list single sign-on admins by verified email or as
+  `<provider id>:<subject>`.
+- Dependencies with known vulnerabilities: plotly.js (an XSS through MathJax links, prototype pollution), DOMPurify
+  (also the copy bundled in Monaco), GitPython, Pillow, Werkzeug and others, and the image server's Jetty, Bouncy
+  Castle, Logback and Jackson (Cantaloupe 5.0.8).
+- Shell command injection in the "redo runs" and "tuning" features: values stored in the database (batch labels, paths, configurations, job options...) were put unquoted in shell scripts.
+- Shell command injection when stopping batches, through the stored runner options. Stopping Dask batches could also connect to any scheduler address; it now only connects to those listed in `QABOARD_DASK_SCHEDULERS`.
+- Missing authentication: redo, tuning and other actions could be used by anyone. They now require a logged-in user (or an API token), and jobs run as that user instead of a user name chosen by the client.
+- The `GITLAB_ACCESS_TOKEN` could be sent to any host chosen by the client. It is now only sent to `GITLAB_HOST` and hosts listed in `QABOARD_GITLAB_HOSTS`.
+- A hardcoded default Flask `SECRET_KEY` allowed forging session cookies. If `SECRET_KEY` is not set, a random key is now generated and saved in `$QABOARD_DATA_DIR/secret_key`.
+- Path traversal when reading and writing the custom test groups files.
+- Git argument injection through commit IDs when restoring artifacts.
+- The GitLab proxy, webhook proxy, export, save-artifacts and delete endpoints now require a logged-in user.
+- Changing or deleting a single output (`PUT`/`DELETE /api/v1/output/<id>`) didn't require a login. Since the output's folder is chosen by the client that created it, anyone could make the server delete any folder it can write to.
+- The GitLab and GitHub webhooks could make the server clone a repository to any path, and from any host: with a `GITHUB_ACCESS_TOKEN`, the token was sent to that host. Repository paths are now validated, the token is only sent to github.com and hosts listed in `QABOARD_GITHUB_HOSTS`, and webhooks can be authenticated with `QABOARD_WEBHOOK_SECRET`.
+- The server wrote, deleted and ran code in output and artifacts folders chosen by the clients, anywhere on its filesystem. It now only does so inside the storage folders listed in `QABOARD_STORAGE_ROOTS` (default: `/mnt/qaboard`), and never in its own folders (`QABOARD_DATA_DIR`, the git clones, the shared folder, the image cache, its user's home). Results with other folders are refused.
+- Deleting results followed symlinks: deleting an output that contained a link to a folder deleted the folder's contents. Files listed in manifests could also point outside of the output folder.
+- When signing up failed, e.g. because the user name was taken, the server logged the form with the plaintext password, and answered with the database error, which included the password's hash and the email.
+- Logins with an empty password were sent to LDAP, where they can succeed as anonymous binds, and the user name was put unescaped in the LDAP search filter.
+- The image viewer's API (`/api/v1/output/image/pixel`, `/pixels` and `/diff`) didn't require a login, and read any image on the server's filesystem, also outside the storage (with `..` or absolute paths), whatever the files' restrictions. It now requires a login, only reads files in `QABOARD_STORAGE_ROOTS` (not the server's own folders), and checks the user can read them, like the file browser. The video viewer's API (`/api/v1/output/video/...`) does the same.
+- `POST /api/v1/output/diff/report` wrote a PDF in a folder chosen by the client, anywhere the server could write, without a login. It was unused and is removed.
+- Sessions couldn't be revoked: signing out only deleted the browser's cookie, and a copied session cookie stayed valid until `SECRET_KEY` changed. Sessions are now stored on the server, end after `sessions.idle_days` without activity and `sessions.max_days` in any case, and end when users sign out, when they or admins revoke them, and when the account is disabled.
+- There were no rate limits on signing in. The shipped nginx configuration now limits signing in, sign-up and `qa auth login` codes.
+- The GitLab proxy (`GET /api/v1/gitlab/proxy`), used for avatars and badges, fetched any URL for logged-in users, including internal services (SSRF), and passed back all the response's headers. It now only fetches from the GitLab hosts, gravatar and the hosts listed in `QABOARD_PROXY_HOSTS`, also after redirects, and its responses can't run scripts.
+
+</details>

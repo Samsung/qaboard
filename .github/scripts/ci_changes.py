@@ -60,13 +60,17 @@ JOBS: Dict[str, List[str]] = {
   "webapp": [
     "webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**",
     "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence/**",
+    # recorded comparisons: Python and the web app must say the same of them (src/pointOfView/__tests__)
+    "tests/scripts/point_of_view/cases/**",
     # its texts, that the screenshots look for (src/__tests__/screenshotTexts.test.js)
     "docs-media/shots/**",
   ],
   # Builds every image (the backend's has qaboard/ and tests/, the frontend's the release notes), deploys them, tests
   # the backend, uploads end to end, a rolling deploy. The website's pages are built by website.yml.
   "docker": [
-    "backend/**", "qaboard/**", "tests/**", "pyproject.toml", "uv.lock",
+    "backend/**", "qaboard/**", "pyproject.toml", "uv.lock",
+    # not in the images (.dockerignore)
+    "tests/**", "!tests/scripts/**", "!tests/realworld/**",
     "webapp/**", "website/release-notes/**", "website/package.json", "website/yarn.lock",
     "services/**", "deployments/*", "deployments/example/**", *DOCKERFILES,
     ".github/scripts/uploads_e2e.py", ".github/scripts/load.py",

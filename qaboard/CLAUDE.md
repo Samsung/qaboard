@@ -69,3 +69,14 @@ as `qaboard` is also a library. No tokens in log messages (handlers scrub them a
 An agent trusts its own checkout, not the server: which repositories and branches it runs are its own lists, commands are
 built as lists of arguments, a batch never gets the agent's token, exports only go in new folders inside `--export-to`.
 Keep that when you add to what the server can ask (`docs/design/batch-agents.md`).
+
+## Pipelines
+A batch with `type: pipeline` (`steps:`, or steps among its `configurations`) runs batches and commands one after the
+other, in one run. QA-Board's engine (`pipelines.py`, called by `qa run`) is opt-in for now: `pipelines.engine:
+builtin` in qaboard.yaml or `$QABOARD_PIPELINES_ENGINE=builtin`; otherwise these runs go to the project's own
+`run()`, as before. Either way the web app shows pipelines first, with their steps
+(`webapp/src/components/PipelineSteps.jsx`: `pipeline.json` from our engine, else the definition, with each step's
+status from the `step N: ...` metrics projects' own engines return). Batch steps read where runs went from
+`qa batch --save-runs`, never from a `--list` made before. Commands are interpolated like the first implementation
+did (`interpolate`, `str.format` on the whole text): keep that compatible. Docs: `website/docs/pipelines.mdx`; next
+steps: `docs/dag-pipelines-proposal.md`; limits: `docs/todo/cli-sdk.md` (Pipelines).

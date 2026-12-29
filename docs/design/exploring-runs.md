@@ -5,7 +5,7 @@ Status: being built, December 2026, in four pull requests (below). It implements
 inputs (5). A tolerance per metric came later (`docs/rfcs/metrics.md`, step 5).
 
 People open a commit's page with three questions: what broke, what moved, what can I skip. The page answered none: on
-`dev/photo-suite` (70 runs, `scripts/dev.py seed`) it is 31,000 px tall and starts with the *best* PSNR, on an image
+`dev/photo-suite` (70 runs, `tests/scripts/dev.py seed`) it is 31,000 px tall and starts with the *best* PSNR, on an image
 identical to the reference's. From the Metrics diff, where the regressions are, nothing leads to a run's outputs.
 
 ## Principles

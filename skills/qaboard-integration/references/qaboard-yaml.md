@@ -61,6 +61,12 @@ aliases:
 ```
 Reuse with YAML anchors; select inputs by metadata; several files: https://samsung.github.io/qaboard/docs/batches-advanced
 
+A pipeline runs batches and commands in order, in one run: `{type: pipeline, steps: [{batch: images},
+{run: "python calibrate.py {steps.images.output_dirs} --output {output_dir}/calib.yaml"}]}`. Commands use earlier
+batch steps with `{steps.<name>.output_dirs}`, `.runs_file`, `.files[<path>]`. QA-Board's pipelines are opt-in:
+`pipelines: {engine: builtin}` in qaboard.yaml; without it, runs of type `pipeline` go to the project's own `run()`.
+Docs: https://samsung.github.io/qaboard/docs/pipelines
+
 A `view` mapping in `configs` (or in an input's metadata) says what the run's card opens on:
 `{view: {show: [Histogram], images: {mode: difference, target: input, diff: {method: deltaE, max: 3, scale: log}}}}`.
 `show`: visualization names; `images.mode` (`side-by-side`, `wipe`, `single`, `difference`), `images.analysis`

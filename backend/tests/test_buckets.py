@@ -273,7 +273,7 @@ def test_buckets_with_a_private_ca_are_reached_with_qaboard_bucket_ca_file(tls_s
 def test_roles_are_assumed_with_a_signature_sts_takes(monkeypatch):
   """
   STS checks the hash of the request's body, that S3's own signature (s3v4) leaves out: real STS servers refuse it with
-  SignatureDoesNotMatch (realworld/s3), moto doesn't check
+  SignatureDoesNotMatch (tests/realworld/s3), moto doesn't check
   """
   for name in ('http_proxy', 'https_proxy', 'all_proxy'):
     monkeypatch.delenv(name, raising=False)
@@ -313,7 +313,7 @@ def test_roles_are_assumed_with_a_signature_sts_takes(monkeypatch):
 
 
 def test_the_connection_test_says_what_is_wrong_not_what_a_403_usually_means():
-  """What storages answer to a wrong secret, key or region (seen on each: realworld/s3), all with a 403 or a 400"""
+  """What storages answer to a wrong secret, key or region (seen on each: tests/realworld/s3), all with a 403 or a 400"""
   hint = lambda text, provider='s3': buckets.storage_hint({"provider": provider}, buckets.BucketError(text), "Allow s3:PutObject.")  # noqa: E731
   for text in ("HTTP 403: SignatureDoesNotMatch: The request signature we calculated does not match", "HTTP 403: AccessDenied: Forbidden: Invalid signature"):
     assert 'secret access key' in hint(text) and 'Host $http_host' in hint(text), text

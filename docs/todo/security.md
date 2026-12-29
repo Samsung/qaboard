@@ -10,7 +10,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   a container starts, admins get pgAdmin's sign-in loop. A later pgAdmin that changes `setup.py add-external-user`
   or `load-servers --auth-source` breaks it again: try the sign-in at `/pgadmin4/` before changing the version. Next:
   `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
-- **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
+- **`tests/scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
   admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
   `status`, once agents' docs stop relying on the fixed one. [S, dev only]

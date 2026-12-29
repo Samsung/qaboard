@@ -1,4 +1,4 @@
-"""The pure parts of scripts/dev.py, the local development server"""
+"""The pure parts of tests/scripts/dev.py, the local development server"""
 import importlib.util
 import io
 import os
@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('dev_script', REPO / 'scripts' / 'dev.py')
+spec = importlib.util.spec_from_file_location('dev_script', REPO / 'tests' / 'scripts' / 'dev.py')
 dev = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dev)
 

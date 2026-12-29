@@ -15,9 +15,10 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `website/` | Docusaurus docs site and the release notes | `website/CLAUDE.md` |
 | `deployments/`, `charts/qaboard/` | Compose env files and `deploy.py`; the Helm chart. Sites' overlays, runbooks and docs pages are in their own repositories | `deployments/CLAUDE.md`, `charts/CLAUDE.md` |
 | `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), embeddings (the model of smart search)... | nginx: `services/nginx/CLAUDE.md` |
-| `tests/` | Python tests of `qaboard/`, `scripts/`, nginx's config; `tests/fixtures/` are shared with the web app's tests | |
+| `tests/` | Python tests of `qaboard/`, `tests/scripts/`, nginx's config; `tests/fixtures/` are shared with the web app's tests | |
+| `tests/scripts/` | What developers run: the development server (`dev.py`), the web app's API types, which docs a change touches | |
+| `tests/realworld/` | QA-Board on real servers (S3, job schedulers, browsers, GitLab...), a command per case: what unit tests' fakes can't prove. Run by hand, not in CI | `README.md` in each |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`). The ones for this repository: `.claude/skills/` | |
-| `realworld/` | QA-Board on real servers (S3, job schedulers, browsers, GitLab...), a command per case: what unit tests' fakes can't prove. Run by hand, not in CI | `README.md` in each |
 | `examples/`, `docs-media/` | Demo projects whose history feeds the demo server; the pipeline that captures the docs' screenshots | `README.md` in each |
 | `docs/` | Design docs, RFCs, to-do lists (see below) | |
 | `qatools/` | Backward-compatibility alias (`import qatools`) | |
@@ -26,7 +27,8 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 Python with `uv` (the backend needs 3.11+; CI tests `qa` on 3.11 and 3.14), `npm` for the web app, `yarn` for the website.
 ```bash
 uv sync --extra dev                                     # qaboard and the dev tools; in backend/: uv sync
-uv run scripts/dev.py up && uv run scripts/dev.py seed  # a server with sample data, without Docker: skill dev-server
+# a server with sample data, without Docker: skill dev-server
+uv run tests/scripts/dev.py up && uv run tests/scripts/dev.py seed
 docker compose -f docker-compose.yml -f development.yml up -d   # the full stack (nginx, cantaloupe...)
 ```
 
@@ -58,7 +60,7 @@ From change to pull request (what each job runs, `gh api`, reading `ci-ok`, merg
   `draft: true`, often months ahead of the calendar. Skip refactors, CI-only and typo changes. Skill `release-notes`.
 - **Docs in the same PR**: a change to how people use the web app updates its `website/docs/user-guide/` page; a change
   to qaboard.yaml keys, `qa` options or the `Run` object also updates `skills/` (CI checks their docs links). Before you
-  finish, `uv run scripts/docs_for_change.py` lists the pages, skills and examples your change may have made wrong: open them.
+  finish, `uv run tests/scripts/docs_for_change.py` lists the pages, skills and examples your change may have made wrong: open them.
 - **Audit log**: an endpoint or job that runs code, deletes or changes something records an `audit(...)` event,
   registered in `backend/backend/audit_actions.py` (or listed in `NOT_AUDITED` with why). Skill `new-endpoint`.
 - **The repo and website are public**: no internal hostnames, paths, emails, people, commit shas or ticket ids in
@@ -111,7 +113,7 @@ No test compares these:
 - **`qa api`** lists endpoints from `backend/backend/openapi.yaml`: a new admin or settings endpoint is documented there,
   and in `skills/qaboard-server-setup/` when it changes how a server is set up.
 - **What the server answers**: `openapi.yaml` (checked on real answers: `backend/integration_tests/test_openapi.py`) gives the web app
-  its types, `webapp/src/api/schema.d.ts`. After you change a schema: `uv run scripts/api_types.py`.
+  its types, `webapp/src/api/schema.d.ts`. After you change a schema: `uv run tests/scripts/api_types.py`.
 - **The app of `qa mcp`** (`webapp/src/mcp-app/`) shows what `qaboard/evidence/answers.py` and `files.py` answer (`data.view`, `read_output`, `read_files`).
   The server gives the app and people install `qa`, so their versions differ: the app shows what it doesn't know as text.
 - **`/api/v1/config`'s `storage` and `exports`** (do people share the server's folders, where can they export):

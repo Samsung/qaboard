@@ -60,8 +60,8 @@ browser  GET /iiif/2/<path%2Fimage.tiff>/... ─► nginx: who asks (/api/v1/fil
 | Commits' artifacts in a bucket: where new ones go (`bucket_for_new_files`), what the server keeps (`server_keeps`), the plan (`POST .../artifacts/upload-plan`), files from older clients passed on, the listing with a signed GET per file (1 h; when the server and the bucket both have a file, the one of the manifest's size), the server's older copies removed when the manifest that lists the bucket's is sent (`remove_stale_server_copies`), never when files are only planned, `/s/` reads for older clients (`bucket_files.find_artifact`), deletes (`CiCommit._delete_bucket_files`), the check before batches (`artifacts_status(elsewhere=)`) | `backend/api/commit_artifacts.py`, `bucket_files.py`, `models/CiCommit.py`, `artifacts.py` |
 | The client for artifacts: plans, sends to the bucket, downloads with `http_client.download_from_storage`; a cache of files by SHA-256 (`$QABOARD_ARTIFACTS_FILES`, `<$QABOARD_ARTIFACTS_CACHE>/files` in batches the server starts) | `qaboard/commit_artifacts.py`, `backend/artifacts.py` `cd_lines` |
 | The admission point of every stored byte, for quotas (§6): returns "yes" today | `backend/quotas.py` |
-| The dev server relays bucket files like nginx; `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` with `moto_server -p 5999` tries it all locally | `docs-media/demo/local-stack/fileserver.py`, `scripts/dev.py` |
-| Tests: the API, runs, reads, deletes and scopes on moto (`backend/integration_tests/test_buckets.py`); the uploader against the fake server, which plans and plays the bucket (`tests/test_upload.py`, `tests/test_active_run.py`); `qa doctor` (`tests/test_doctor.py`); the web app's page; the delegate script run with `ruby`, and its signature checked against the backend's (`tests/test_cantaloupe_config.py`). moto checks no signature: seven real S3 servers, with hostile requests and the whole product, by hand with `realworld/s3/run.sh` | `realworld/s3/` |
+| The dev server relays bucket files like nginx; `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run tests/scripts/dev.py up` with `moto_server -p 5999` tries it all locally | `docs-media/demo/local-stack/fileserver.py`, `tests/scripts/dev.py` |
+| Tests: the API, runs, reads, deletes and scopes on moto (`backend/integration_tests/test_buckets.py`); the uploader against the fake server, which plans and plays the bucket (`tests/test_upload.py`, `tests/test_active_run.py`); `qa doctor` (`tests/test_doctor.py`); the web app's page; the delegate script run with `ruby`, and its signature checked against the backend's (`tests/test_cantaloupe_config.py`). moto checks no signature: seven real S3 servers, with hostile requests and the whole product, by hand with `tests/realworld/s3/run.sh` | `tests/realworld/s3/` |
 
 > **Inputs** are a fourth purpose with other rules (read-only, several buckets per scope, named by URL):
 > `docs/design/bucket-inputs.md`.
@@ -149,7 +149,7 @@ they can be appended to: [L+], not planned until that small volume is a problem.
    and its content length comes from the HEAD (with `send_head_request: false` it is the first range's), and S3 signs
    per method; redirects give each request its own. Chosen over reading `/s/` through nginx: no change to
    `check_read_access`, and nginx keeps checking people only. Run for real with its Docker image on seven
-   S3 servers (`realworld/s3`). Left: chunks cost a backend request each (2 MB chunks; a `proxy_cache`-like reuse of the
+   S3 servers (`tests/realworld/s3`). Left: chunks cost a backend request each (2 MB chunks; a `proxy_cache`-like reuse of the
    signed URL per image would cut them), image servers other than ours (raw formats at some sites) don't read
    buckets.
 2. ~~**Files over 5 GB**~~: done, sent in parts (§2 "Big files"). What is left: resuming a file's parts after the

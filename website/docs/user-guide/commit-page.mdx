@@ -218,6 +218,30 @@ use [**Export**](/docs/user-guide/sharing#exporting-files), next to the view's t
 When the runs shown come from several batches or databases, their names start with them: *night › kitti › scenes/0001.png*. You can
 choose in the View options' **Display** section.
 
+### Pipelines {/* #pipelines */}
+Some runs are **pipelines**: they run batches and scripts one after the other, for instance images, then a
+calibration, then an evaluation and a report. Their name ends with *(pipeline)*, and they come first, before the
+other runs, however the runs are sorted.
+
+A pipeline's card shows its **steps** in order. Each step has its status, how long it took and, for a batch, its
+number of runs, how many failed and how many were reused from an earlier time. While the pipeline runs, the card
+follows it. Click a step to see the command it ran; for a batch, **Show its N runs** opens them, in their own batch
+when the pipeline put them there. Below the steps are the pipeline's own metrics and files, like the report it
+made from all the runs.
+
+<Shot
+  id="commit/pipeline"
+  caption="The calibration pipeline comes before the evaluation runs it started. Its four steps succeeded; its metrics and its noise profile come from its report, over all the runs."
+/>
+
+When a step failed, it has a red border: its details say how the command ended, with a button to the pipeline's
+[log](/docs/user-guide/logs), which ends with a summary of the steps. A pipeline that hasn't started yet shows its
+steps as not started. Pipelines your project runs in its own code show the status of each step when the code returns
+it, else whether the pipeline as a whole succeeded. To write pipelines, or find
+what went wrong, see [Pipelines](/docs/pipelines#debug).
+
+<Shot id="commit/pipeline-failed" />
+
 ## Output files {/* #output-files */}
 This view compares every file the runs created with the reference run's. Use it for
 [bit-accuracy tests](/docs/bit-accuracy), or to find a file your project doesn't show.

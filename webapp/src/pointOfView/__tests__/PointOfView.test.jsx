@@ -1,6 +1,6 @@
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 
-import night from "../../../../scripts/point_of_view/cases/night-regressions-and-crashes.json";
+import night from "../../../../tests/scripts/point_of_view/cases/night-regressions-and-crashes.json";
 import { PointOfView, PointOfViewText, usePointOfView } from "../PointOfView";
 import { comparison_of } from "./cases";
 

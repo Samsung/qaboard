@@ -102,7 +102,7 @@ size the run said).
 
 **How exact.** A process reads usage again after 60 s, or as soon as it admitted 1/16 of the room it saw
 (`SHARE_OF_ROOM`): the closer the limit, the more often. What the other processes admitted in the last 2 s is what can
-go over. Measured (`realworld/s3`, 4 uWSGI processes, 80 runs that send 5 MiB each, 16 at a time, a limit of 100 MiB):
+go over. Measured (`tests/realworld/s3`, 4 uWSGI processes, 80 runs that send 5 MiB each, 16 at a time, a limit of 100 MiB):
 110 to 120 MiB stored, 345 to 365 before processes looked again. Groups' limits only follow the 60 s (no index serves
 their sum): there, each process can admit all the room it saw. It stops a runaway batch, it isn't a reservation system.
 

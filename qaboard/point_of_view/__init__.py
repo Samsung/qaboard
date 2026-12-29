@@ -9,6 +9,6 @@ Design and evaluation: docs/design/point-of-view.md.
 
 The commit page has its own version in JavaScript, webapp/src/pointOfView/, that must say the same.
 
-Nothing here knows the server: backend/backend/api/point_of_view.py serves it to `qa gate`, scripts/point_of_view/evaluate.py measures it
+Nothing here knows the server: backend/backend/api/point_of_view.py serves it to `qa gate`, tests/scripts/point_of_view/evaluate.py measures it
 on recorded cases.
 """
