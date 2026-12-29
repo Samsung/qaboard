@@ -34,7 +34,8 @@ the handles of the region just drawn, that stay there to adjust it. A click sele
 on `1`–`9`: of the region selected, or, when none is, of the next regions (they're then drawn with it, no field opens). The numbers don't move during a visit: labels used are added after the others.
 **Nothing is lost, nothing gets in the way.** Changes show at once and are saved. A quiet line says what was done, with Undo. Toasts are for errors, and for what people should know (someone else's set, a conflict).
 `Ctrl+Z`, `Ctrl+Shift+Z`. Draw again right away: what was typed is saved.
-**Go through inputs without leaving the keyboard**: `j` `k` (or `PageDown`, `PageUp`) always go to the next and previous input. `←` `→` too, unless a region is selected: they move it.
+**Go through inputs without leaving the keyboard**: `PageDown`, `PageUp` always go to the next and previous input, `j` `k` on images too (players have their own `k`). `←` `→` go there too, unless a region is selected: they move it.
+**A drag never moves what isn't selected**, and draws over whatever is there while drawing: the most common complaint about such editors.
 
 | | Image | Sound | Video |
 |---|---|---|---|
@@ -45,7 +46,9 @@ on `1`–`9`: of the region selected, or, when none is, of the next regions (the
 
 Shared: `[` `]` previous / next region, `Enter` its label, `Del`, `Ctrl+D` or `Alt`+drag a copy, `Ctrl+C` / `Ctrl+V` (also on another input), `z` shows it large, `1`–`9` labels, `Shift`+click ticks it, `Esc` unselects, then stops drawing.
 On images: `Shift` while drawing: a square, while resizing: same proportions; `Alt`: from the center; `Space`: moves what's being drawn, or pans; `o` hides the outlines.
-A click where several are stacked: the smallest first, then the next one.
+A click where several are stacked: the smallest first, then the next one. `Ctrl`+drag draws one without turning drawing on. While drawing, two clicks make a region too, like a drag.
+On sounds and videos: `Shift`+`Space` plays the selected region once, `Shift`+`I` `Shift`+`O` go to its start and end.
+What people have in their fingers from CVAT, Label Studio, Roboflow, Figma and Frame.io was kept where they agree: digits for labels, `Enter` in the field, `Ctrl+D`, `I` `O`.
 
 ## The viewers' props
 `ImageViewer`, `AudioViewer` and `VideoCompare` take the same ones. All are optional: without `onRegionCreate`, nobody draws.
