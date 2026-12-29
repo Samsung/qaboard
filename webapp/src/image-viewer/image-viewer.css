@@ -1061,7 +1061,7 @@
   pointer-events: auto;
   touch-action: none;
 }
-.qiv-editor-drawing .qiv-edit-body {
+.qiv-editor-drawing .qiv-outline-label {
   cursor: crosshair;
 }
 .qiv-edit-handle {

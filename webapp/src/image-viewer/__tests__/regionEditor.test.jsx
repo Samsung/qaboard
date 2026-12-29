@@ -63,6 +63,19 @@ describe('editable regions', () => {
     expect(onSelect).toHaveBeenCalledWith(1);
   });
 
+  it('while drawing, a drag draws wherever it starts: in the selected region, on a handle, on a label (bug: it moved the last box)', () => {
+    const { container, editor, onCreate, onChange, onSelect } = setup({ drawing: true, selected: 1 });
+    // nothing of the selected region takes the pointer
+    expect(container.querySelector('.qiv-edit-body')).toBeNull();
+    expect(container.querySelector('.qiv-edit-handle')).toBeNull();
+    fireEvent.pointerDown(screen.getByText('patch'), { button: 0, clientX: 60, clientY: 60, pointerId: 1 });
+    fireEvent.pointerMove(editor, { clientX: 110, clientY: 90, pointerId: 1 });
+    fireEvent.pointerUp(editor, { clientX: 110, clientY: 90, pointerId: 1 });
+    expect(onCreate).toHaveBeenCalledWith({ x: 120, y: 120, w: 100, h: 60, imageWidth: 1000, imageHeight: 500 });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it('moves the selected region by dragging it, in whole pixels', () => {
     const { container, onChange } = setup({ selected: 1 });
     const body = container.querySelector('.qiv-edit-body');

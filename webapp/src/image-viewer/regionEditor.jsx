@@ -2,8 +2,9 @@
 // see ImageViewer's clicks), move it by dragging it, resize it by its 8 handles. Arrows, Delete and Esc are handled
 // with the viewer's other keys (ImageViewer.jsx). The geometry is in regionEditing.js.
 //
-// Over the image, only what's being edited takes the pointer: the selected region and its handles, the labels, and
-// everything while drawing. Elsewhere, drags pan the image and the wheel zooms, as usual.
+// Over the image, only what's being edited takes the pointer: the selected region and its handles, and the labels.
+// Elsewhere, drags pan the image and the wheel zooms, as usual. While drawing, a drag draws wherever it starts: on the
+// selected region and on labels too (objects people mark overlap).
 import { useEffect, useRef, useState } from 'react';
 
 import { HoveredRegion } from './overlays';
@@ -182,7 +183,7 @@ export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft,
         className={`qiv-outline-label ${region.id === selected ? 'qiv-active' : ''} ${region.label ? '' : 'qiv-muted-label'} ${region.description ? 'qiv-described' : ''}`}
         style={{ left: Math.max(0, screen.left), top, borderLeftColor: region.color ?? 'var(--qiv-accent)' }}
         title={`${name}${region.readOnly ? ' (read-only)' : ''}`}
-        onPointerDown={event => event.stopPropagation()}
+        onPointerDown={event => { if (!drawing) event.stopPropagation(); }}
         onClick={() => onSelect?.(region.id)}
       >{name}</button>;
     })}
@@ -194,7 +195,7 @@ export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft,
       hasLabel={() => true}
       onSelect={index => onSelect?.(regions[index].id)}
     />}
-    {editable && !drawn && <div
+    {editable && !drawing && <div
       className="qiv-edit-body"
       style={{ left: active.screen.left, top: active.screen.top, width: active.screen.width, height: active.screen.height }}
       title="Drag to move (arrows: 1 pixel, Shift+arrows: 10), drag a handle to resize, Delete to delete, Esc to unselect"
