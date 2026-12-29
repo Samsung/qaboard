@@ -1,0 +1,13 @@
+available_metrics:
+  recall:
+    label: Recall
+    short_label: Recall
+    smaller_is_better: false
+    suffix: ' %'
+    scale: 100
+    target: 0.8
+  detections:
+    label: Detections
+    short_label: Detections
+main_metrics: [recall]
+summary_metrics: [recall]
