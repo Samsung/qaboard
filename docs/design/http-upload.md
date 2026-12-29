@@ -73,7 +73,7 @@ Line references are to this branch's tree.
   - cleans the folder (`:216`) and tees stdout/stderr to `<output_dir>/log.txt` (`:233`);
   - posts `is_running` (`:241`), runs the user code, then writes `metrics.json` and `manifest.outputs.json`
     (`:351`) and posts the final status (`:371`).
-- **Manifests** map each file to `{st_size, md5}`, plus `md5_data`, width and height with internal image tools
+- **Manifests** map each file to `{st_size, md5}`, plus `md5_data`, width and height from site packages
   (`qaboard/manifests.py`). `log.txt` is excluded (`:450`). On Windows, the md5 of a text file is computed
   after normalizing line endings (`:345`), so it's a comparison hash, not the hash of the stored bytes.
 - **Ingest calls.** `notify_qa_database` POSTs JSON to `/api/v1/output/`, `/batch/` or `/commit/`

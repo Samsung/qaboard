@@ -144,7 +144,7 @@ different readers.
    explicit extractor. Then inputs shared by projects show different metadata per project until base exists.
 2. **Who extracts file metadata, and when.** Deliberately untouched for now. Both the site (formats, sensors,
    conventions shared by all) and projects (their own sidecars) have a say; thumbnails already have site decoders
-   (`qaboard.thumbnails` entry points) and sidecar rules are per site. Open: is it a hook of the site package, of
+   (`qaboard.images` and `qaboard.thumbnails` entry points) and sidecar rules are per site. Open: is it a hook of the site package, of
    the project, or both; and does it run at registration, on a schedule, in capture scripts, or on demand? Don't
    build a sync or a scanner before one real workflow answers this.
 3. **Reproducibility.** Collections are immutable versions; sets change. A run that read corrected white balance

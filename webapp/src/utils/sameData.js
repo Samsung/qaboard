@@ -2,9 +2,9 @@
 // Whether two runs made the same file, from what their manifests say
 /** @import { ManifestFile } from "../api/types" */
 
-const checked_cde_attrs = ["width", "height", "format", "imageType", "md5_data"]
+const image_attrs = ["width", "height", "format", "imageType", "md5_data"]
 /** @type {(meta_1: ManifestFile, meta_2: ManifestFile) => boolean} */
-const same_attrs = (meta_1, meta_2) => checked_cde_attrs
+const same_attrs = (meta_1, meta_2) => image_attrs
   .filter(attr => meta_1[attr] !== undefined && meta_2[attr] !== undefined)
   .every(attr => meta_1[attr] === meta_2[attr]);
 

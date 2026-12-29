@@ -20,6 +20,8 @@ const files = {
   '/new/sensor.raw': new Uint8Array(4096).fill(64),
   '/new/broken.s2p': '1 2 3',
 };
+// loaded on demand: on a busy machine their first import can take longer than the first test waits
+beforeAll(() => Promise.all([import('../../signals-viewer'), import('../../raw-viewer')]), 60_000);
 beforeEach(() => {
   drawn.length = 0;
   vi.stubGlobal('fetch', vi.fn(async url => url in files ? new Response(files[url]) : new Response('', { status: 404, statusText: 'NOT FOUND' })));

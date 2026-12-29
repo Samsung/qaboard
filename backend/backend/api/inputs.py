@@ -272,7 +272,8 @@ def smart_search(project_id: str, filters, ask: str, similar: Optional[int], lim
 @app.route("/api/v1/inputs/metadata-values", methods=['GET'])
 def list_metadata_values():
   """
-  {key, count, distinct, type, values: [{value, count}]}: the values of the metadata key `key` that contain `search`,
+  {key, count, distinct, type, values: [{value, count}]}: the values of the metadata key `key` that have the words of
+  `search`, like the filter {key: {text: search}},
   the 20 most common, with the same filters as GET /inputs (but the key's own), for a facet with more values than listed
   """
   try:

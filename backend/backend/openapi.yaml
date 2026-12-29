@@ -1962,7 +1962,7 @@ paths:
         - $ref: "#/components/parameters/project"
         - {name: q, in: query, description: "Words the input's full path contains, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "Only the inputs under this folder of their full path, e.g. `/data/night/street`. Relative (`night/street`): of their path in their database.", schema: {type: string}}
-        - {name: meta, in: query, description: "Metadata filters, JSON, for every key either `[values]`: inputs whose `data.metadata[key]` is one of the values (compared as text: `3`, `true`, `rain`), `{not: [values]}`: inputs whose `data.metadata[key]` is none of the values (those without the key too), or `{min, max}`: inputs whose `data.metadata[key]` is a number, or text that reads as one, in the range (inclusive; a bound left out or null is none; other values never match). E.g. `{\"weather\": [\"rain\", \"snow\"], \"iso\": {\"min\": 200, \"max\": 800}}`. At most 10 keys.", schema: {type: string}}
+        - {name: meta, in: query, description: "Metadata filters, JSON, for every key either `[values]`: inputs whose `data.metadata[key]` is one of the values (compared as text: `3`, `true`, `rain`), `{not: [values]}`: inputs whose `data.metadata[key]` is none of the values (those without the key too), `{text: words}`: inputs whose `data.metadata[key]` contains all the words, case-insensitively (`-word`: doesn't contain it, `\"two words\"`: together, `*`: any text), or `{min, max}`: inputs whose `data.metadata[key]` is a number, or text that reads as one, in the range (inclusive; a bound left out or null is none; other values never match). E.g. `{\"weather\": [\"rain\", \"snow\"], \"iso\": {\"min\": 200, \"max\": 800}}`. At most 10 keys.", schema: {type: string}}
         - {name: only, in: query, description: "Filters on the inputs' metadata, JSON, written and matched like a batch file's `only`: for every key a comparison (`\">=800\"`, `\"<3\"`, `\"==1\"`) of numbers, and of text that reads as one (`\"800\"`), a wildcard pattern in any case (`\"*night*\"`), a list (any of them), a value (`true`, `800`), or a mapping for nested metadata. Inputs must match all the keys. `input_path` is the full path, `rel_input_path` the path in the database.", schema: {type: string}, example: '{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}'}
         - {name: exclude, in: query, description: "Like `only`: the inputs that match all of its keys are left out.", schema: {type: string}, example: '{"location": "outdoor"}'}
         - {name: database, in: query, description: Only the inputs of this database., schema: {type: string}}
@@ -2119,13 +2119,13 @@ paths:
       operationId: listMetadataValues
       summary: Search the values of a metadata key
       description: >-
-        The values of the metadata key `key` that contain `search` (case-insensitively), the 20 most common, counted on
-        the inputs that `GET /inputs`'s filters keep but the key's own: for a facet with more values than it lists.
+        The values of the metadata key `key` that contain the words of `search`, those the filter `{key: {text: search}}`
+        of `GET /inputs` keeps, the 20 most common, counted on the inputs that `GET /inputs`'s filters keep but the key's own: for a facet with more values than it lists.
         `distinct` is how many values match.
       parameters:
         - $ref: "#/components/parameters/project"
         - {name: key, in: query, required: true, description: The metadata key., schema: {type: string, maxLength: 200}}
-        - {name: search, in: query, description: "Text the values contain. Empty: the most common values.", schema: {type: string, maxLength: 200}}
+        - {name: search, in: query, description: "Words the values contain, all of them, case-insensitively. `-word`: values without it, `\"two words\"`: together, `*`: any text. Empty: the most common values.", schema: {type: string, maxLength: 200}}
         - {name: q, in: query, description: "As in `GET /inputs`.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: meta, in: query, description: "As in `GET /inputs` (the filter on `key` is ignored).", schema: {type: string}}

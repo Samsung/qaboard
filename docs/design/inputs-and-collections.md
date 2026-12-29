@@ -168,19 +168,23 @@ without their database.
   the range, inclusive. Only `jsonb_typeof = 'number'` values are cast, behind a `CASE` (an `AND` doesn't fix the
   order): `"n/a"`, `"800"` (a string) or `true` never match a range and never fail the query. Ranges compare numbers,
   so `"800"` stored as text is a value to tick: projects that want ranges write numbers.
+  Or `{text: words}` (`text_terms`, `text_sql` in `inputs/collections.py`): the value contains all the words, in any case
+  and order, `-word` and `"two words"` like the other searches, `*` for any text. Only words left out: the inputs
+  without the key stay, like `{not: [values]}`. No regular expressions: people type names, and a typo must not be an error.
 - `metadata` lists the 50 most common keys: `type` (`number`, `string`, `boolean` when all their values have that
   JSON type, else `mixed`), their 20 most common values, and for numbers `min`, `max`, `integers` and a `histogram` of
   20 bins `[start, end)` (the last one holds the max; integers spanning fewer than 20: a bin per integer). Everything
   comes from one query over the distinct (key, text, type) triples: the histograms bin the distinct values weighted by
   their counts, no query per key. A key with a filter is counted without its own filter (one more query per filtered
   key), so users add values or move the range on the same extent.
-- `GET /inputs/metadata-values?key=&search=` and the same filters: the key's values that contain the search, the 20
-  most common (the facet lists 20, users search the others). Same SQL (`key_facet`), with an `ILIKE` on the distinct
-  values. A separate endpoint, not a parameter of `GET /inputs`: it would count a page and every facet for nothing.
+- `GET /inputs/metadata-values?key=&search=` and the same filters: the key's values that have the search's words, the
+  20 most common (the facet lists 20, users search the others): exactly the values that `{text: search}` keeps, by the same
+  `text_sql`. Same SQL (`key_facet`), with an `ILIKE` per word on the distinct values. A separate endpoint, not a parameter of `GET /inputs`: it would count a page and every facet for nothing.
 - The web app shows numbers with more than 3 values as a histogram over a range slider, with min/max inputs (a bar
   sets the range to its bin); numbers with 3 values or fewer, text and true/false as values to tick (0/1 flags or two
   exposures are faster ticked than dragged); a filter in the URL decides (a link may tick numbers). The whole extent
-  is no filter. Keys with more values than listed have a search box, and only that when each input has its own value
+  is no filter. Keys with more than 5 values have a text box: typing sets `{text}` (300 ms after the last key) and lists the
+  values it keeps; ticking one replaces it, and the box then only finds values to tick. Only the box when each input has its own value
   (capture ids: `distinct` = `count`).
 - Cost, measured on 20k inputs with 15 metadata keys in a project, 200k inputs and 2.3M runs in others (PostgreSQL 16):
   - `test_inputs` stores `meta` (data.metadata as jsonb) and `full_path`, generated columns: `data` is `json`, and
@@ -296,9 +300,16 @@ the server encodes it again and keeps it per (project, input) in the thumbnails'
 shared by projects whose people don't read the same files. Limits: `docs/todo/inputs.md`.
 
 
+The site's image formats have one hook, `qaboard.images` (`qaboard/images.py`): a module with `EXTENSIONS` and
+`read_image(path) -> (values, metadata)`. Everything that needs pixels goes through it: pixel values, diffs and value
+tiles (`backend/backend/images.py`), thumbnails and runs' previews (`from_pixels()` makes the image from the values),
+and folder inputs, which know these extensions, and those of `QABOARD_IMAGE_SERVERS`, as images. QA-Board itself
+imports no site's reader. (It used to import SIRC's `cde` in `images.py`, thumbnails had their own hook that read the same files
+again, and folder inputs had a fixed list of raw formats: a folder of `.hex` had no picture.)
+
 `backend/backend/thumbnails.py`: decoders are tried in order: site decoders from the entry point group
-`qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`; `from_pixels()` makes the image
-from a reader's values, raw sensor data included: SIRC reads its .raw and .hex with `cde` there), then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
+`qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`), for files that aren't images
+(point clouds, meshes...), then the site's image readers, then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
 are cached for a day in the hybrid cache keyed by (path, mtime, size); bigger ones (the viewer's) aren't, browsers keep
 them (ETag, a week). Unreadable or missing inputs answer 404 quickly (negative cache). At most 4 decodes at a time for
 all the server's processes (`QABOARD_THUMBNAIL_DECODES`, `decode_slots.py`): others wait 5 s, then get 503 with

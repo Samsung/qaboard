@@ -23,11 +23,23 @@ triggers on a site's project names, paths or files), but could become settings.
 - webapp: the WebCDE button when outputs contain a `cde.sh` (`components/tags.jsx`), with `QABOARD_WEBCDE_INSTALLER`.
 - webapp: projects with `data.legacy` (set by a one-off migration script) are hidden from the projects
   lists (`is_listed` in `explore/tree.js`).
-- CLI: `CDE-Users/HW_ALG` manifest rules (`utils.py`), `WEBCDE_CONNECTION_ID` (`runners/celery_app.py`), `idb.py`.
+- CLI: `WEBCDE_CONNECTION_ID` (`runners/celery_app.py`, `api/tasks.py`). Inputs with `/tv/` in their path get no metadata
+  (`run.py`): it's to be fixed in the project.
+- backend: commits of projects that end with `tests/products` don't save their artifacts (`CiCommit.save_artifacts`).
+- Images: the `CDE_PACKAGE` build argument (`backend/Dockerfile`, `services/flower.Dockerfile`, CI's stand-in). The site
+  packages depend on `cde` already, so it could go: the backend's build would then import `cde.image` some other way,
+  and the sites' overlays stop setting it. It needs a build where `cde` can be installed. [S, no change]
+- Default text files (`default_plaintext` in `manifests.py`) include one site's: `.cde`, `.iir`, `.dvs`. Removing them changes
+  the hashes of these files with Windows line endings, so the comparisons with older runs.
 - backend: `PYTHONWARNINGS` hides TLS warnings for everyone (`backend/Dockerfile`).
 - services: nginx runs with the `uucp` group.
 
 ## To decide
+
+### Sites
+- **Which formats compare pixels only** (`md5_data`, from a site package's `qaboard.manifests`): bit accuracy does it for
+  `.hex`, by name (`same_content.py`), the web app for all files (`sameData.js`), and says when only the pixels are the same.
+  A site's other formats can't choose. [S, behaviour]
 
 ### Deployments
 - **The backend's container runs as root** (`backend/Dockerfile` has no `USER`): code that escapes the server's checks
