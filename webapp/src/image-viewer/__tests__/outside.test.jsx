@@ -109,13 +109,12 @@ describe('outside', () => {
     expect(within(outside.analysis).getByText('Statistics')).toBeTruthy();
   });
 
-  it('has a button for the sensor next to the histogram, that shows the values of the image', async () => {
+  it('has a button for the sensor before the tools, also without the analysis', async () => {
     const outside = place();
-    const onAnalysisValuesChange = vi.fn();
-    render(<ImageViewer image="/new.png" outside={outside} defaultShowAnalysis getPixels={() => new Promise(() => {})} analysisValues="display" onAnalysisValuesChange={onAnalysisValuesChange}/>);
+    render(<ImageViewer image="/new.png" outside={outside} getPixels={() => new Promise(() => {})}/>);
     await act(async () => {});
-    fireEvent.click(within(outside.analysis).getByText('Sensor'));
-    expect(onAnalysisValuesChange).toHaveBeenCalledWith('image');
-    expect(within(outside.analysis).getByRole('dialog')).toBeTruthy();
+    expect(outside.tools.querySelector('button').textContent).toBe('Sensor');
+    fireEvent.click(within(outside.tools).getByText('Sensor'));
+    expect(within(outside.tools).getByRole('dialog')).toBeTruthy();
   });
 });

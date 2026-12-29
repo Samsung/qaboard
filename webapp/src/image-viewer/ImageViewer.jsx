@@ -17,7 +17,7 @@ import { imageColors, imageKey, normalizeImage } from './sources';
 import { PixelTiles } from './pixelTiles';
 import { ALL_CHANNELS } from './histogram';
 import { ANALYSES, normalizeAnalysis } from './analysis';
-import { AnalysisPanel } from './analysisPanel';
+import { AnalysisPanel, SensorTool } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
 import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsPage, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
@@ -1157,6 +1157,23 @@ export const ImageViewer = ({
     ['View', <>{zoom_button}{actual_size_button}{copy_button}{keys_button}{can_fullscreen && fullscreen_button}</>],
   ];
 
+  const sensor_tool = !numeric && <SensorTool
+      controller={controller}
+      images={images}
+      comparing={comparing}
+      sizes={{ a: size_a, b: size_b }}
+      getPixels={getPixels}
+      getImageAnalysis={getImageAnalysis}
+      unavailable={getPixels ? null : imageValuesUnavailable ?? "The app doesn't read the image's own values"}
+      names={names}
+      sensor={sensor}
+      // the analysis shows what it changes: it's about the image's own values
+      onSensorChange={value => {
+        setSensorSetting(value);
+        setAnalysisValues('image');
+      }}
+      sensorRemembered={sensorRemembered}
+    />;
   const analysis_content = <AnalysisPanel
       controller={controller}
       comparing={comparing}
@@ -1181,7 +1198,7 @@ export const ImageViewer = ({
       getImageHighlight={getImageHighlight}
       imageValuesUnavailable={imageValuesUnavailable}
       sensor={sensor}
-      sensorButton={!!out}
+      sensorTool={!!out}
       onSensorChange={setSensorSetting}
       sensorRemembered={sensorRemembered}
     />;
@@ -1465,6 +1482,7 @@ export const ImageViewer = ({
       <Minimap controller={controller} image={hidden ? images[first] : images.a} size={size_a} />
     </div>
     {out && place(out.tools, 'qiv-tool-groups', <OwnIcons value={out.icons ?? null}>
+      {sensor_tool}
       {tool_groups.map(([title, tools]) => <div key={title} className="qiv-tool-group" role="group" aria-label={title}>
         <span className="qiv-tool-title" aria-hidden="true">{title}</span>
         <div>{tools}</div>

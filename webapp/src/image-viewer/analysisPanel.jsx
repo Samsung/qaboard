@@ -91,7 +91,23 @@ const VALUES = [
   { value: 'image', label: 'Image values', title: "The image's own values (raw, 10-bit, 16-bit…), at full resolution, per channel of the sensor: R, Gr, Gb, B" },
 ];
 
-export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered, sensorButton = false }) => {
+// All about the sensor, behind a button of the toolbar (sensorTool: the analysis then doesn't have it). It reads the
+// images' own values itself while it's open: it works without the analysis
+const SensorBox = ({ controller, images, comparing, sizes, getPixels, getImageAnalysis, names, sensor, onSensorChange, sensorRemembered }) => {
+  const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: true });
+  return <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} unfolded />;
+};
+export const SensorTool = ({ unavailable, ...props }) => <Popover className="qiv-sensor-tool" button={button => <Button
+  {...button}
+  icon="sensor"
+  text="Sensor"
+  title={unavailable ?? SENSOR_TITLE}
+  disabled={!!unavailable}
+/>}>
+  {() => <SensorBox {...props} />}
+</Popover>;
+
+export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered, sensorTool = false }) => {
   const image_values = values === 'image' && !!getPixels;
   const theme = useSyncExternalStore(subscribeTheme, readTheme);
   const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: image_values });
@@ -109,7 +125,6 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
   const values_options = VALUES.map(option => option.value === 'image' && !getPixels
     ? { ...option, title: imageValuesUnavailable ?? "The app doesn't read the image's own values" }
     : option);
-  const sensor_card = <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} unfolded={sensorButton} />;
   return <div className="qiv-analysis">
     <div className="qiv-histogram-header">
       <span className="qiv-analysis-pickers">
@@ -131,22 +146,8 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
       </span>
     </div>
     <div key={theme} className="qiv-analysis-screen">
-      {/* the sensor is about the image's own values: its button shows them */}
-      {sensorButton && <Popover className="qiv-sensor-open" button={props => <Button
-        {...props}
-        icon="sensor"
-        text="Sensor"
-        title={getPixels ? SENSOR_TITLE : imageValuesUnavailable ?? "The app doesn't read the image's own values"}
-        disabled={!getPixels}
-        onClick={() => {
-          if (!image_values) onValuesChange('image');
-          props.onClick();
-        }}
-      />}>
-        {() => sensor_card}
-      </Popover>}
       {image_values ? <>
-        {!sensorButton && sensor_card}
+        {!sensorTool && <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} />}
         <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
       </> : <>
         {view === 'histogram' && <Histogram controller={controller} comparing={comparing} names={names} channels={channels} range={range} onRangeChange={onRangeChange} />}
