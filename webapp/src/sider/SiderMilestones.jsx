@@ -3,9 +3,9 @@ import { useContext, useState } from "react";
 import { Colors, Icon } from "@blueprintjs/core";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { useRouter } from "../router";
-import { path_segment } from "../selection";
-import { NavDisclosure, NavItem } from "../components/SiderNav";
+import { useRouter } from "../routing/router";
+import { path_segment } from "../routing/selection";
+import { NavDisclosure, NavItem } from "./SiderNav";
 import { MilestonesPanel } from "../milestones/MilestonesPanel";
 import { useMilestones } from "../milestones/hooks";
 import { milestone_name, milestone_path, milestone_location, milestones_of, prefetch_milestone } from "../milestones/api";

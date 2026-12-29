@@ -1,6 +1,6 @@
 import { Classes, Colors, Button, Icon, PopoverNext, SegmentedControl, Switch, InputGroup, Tooltip } from "@blueprintjs/core";
 
-import { useIsDark } from "../../theme";
+import { useIsDark } from "../../design/theme";
 import { file_states } from "./preview";
 
 

@@ -7,8 +7,8 @@ import { screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { RouteMatch, history } from '../../router';
-import { route_paths } from '../../route_paths';
+import { RouteMatch, history } from '../../routing/router';
+import { route_paths } from '../../routing/route_paths';
 import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {

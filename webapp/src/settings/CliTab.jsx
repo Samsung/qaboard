@@ -8,7 +8,7 @@ import { tokensQuery, revokeToken } from "./api";
 import { TokensTable } from "./tokens";
 import { CodeBlock } from "../components/CodeBlock";
 import { ref } from '../publicIds';
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { useSiteConfig } from "../hooks/server";
 import { install_command } from "../plugins/ScriptPlugin";
 

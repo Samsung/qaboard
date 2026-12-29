@@ -7,7 +7,7 @@ import { optimistic } from "../api/optimistic";
 import { useUser } from "../hooks/server";
 import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import {
   milestonesQuery, no_milestones, index_milestones, milestone_name, milestone_key,
   createMilestone, updateMilestone, deleteMilestone, setFavorite, setGroupFavorite, importMilestones,

@@ -4,7 +4,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button, Classes, HTMLSelect, InputGroup, Menu, MenuItem, PopoverNext } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
-import { history } from "../router";
+import { history } from "../routing/router";
 import { actionLabel } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { AuditEvents, useAuditRegistry } from "../settings/AuditEvents";

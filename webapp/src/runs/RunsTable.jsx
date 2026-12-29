@@ -13,18 +13,18 @@ import { Button, Checkbox, Classes, HTMLTable, Icon, Intent, Tag, Tooltip } from
 
 import { RunNamesHelp } from "./help";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
 import { RunMenuButton } from "../components/tags";
 import { StatusTag } from "../components/StatusTag";
-import { why_failed } from "../runStatus";
+import { why_failed } from "./runStatus";
 import { commit_message, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils/commits";
 import { format } from "../utils/numbers";
-import { metric_info } from "../utils/metricDefinitions";
+import { metric_info } from "../metrics/metricDefinitions";
 import { run_params } from "../viewers/series/comparison";
 import { started_from_code } from "../viewers/runView";
 import { relative_experiment } from "./tree";
-import { format_metric } from "../components/metricFormat";
+import { format_metric } from "../metrics/metricFormat";
 import { best_groups, code_hint, code_text, code_texts, commit_page_url, run_code, diverged_at, duration_seconds, format_duration, group_metric, group_title, ids_between, metric_direction, started } from "./table";
 import { absolute, relative, value_text } from "./format";
 

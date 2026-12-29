@@ -8,7 +8,7 @@ import { Button, Classes, Colors, Icon, InputGroup, Menu, MenuDivider, MenuItem,
 import { useUser } from "../hooks/server";
 import { usePrefsStore } from "../stores/prefs";
 import { match_query } from "../utils/runFilters";
-import { useLinkClickHandler } from "../router";
+import { useLinkClickHandler } from "../routing/router";
 import {
   organize_collections, collections_tree, collection_search_text, collection_path, pretty_name, short_name, pin_label,
   inputs_path, creator_name, is_pinned, collections_index_path,

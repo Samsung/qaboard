@@ -1,12 +1,12 @@
-// Collapsing the sidebar, by its button, a key or on narrow windows. Its state: siderState.js
+// Collapsing the sidebar, by its button, a key or on narrow windows. Its state: sider/siderState.js
 import { useEffect } from "react";
 import styled from "styled-components";
 import { Button, Classes, Tooltip } from "@blueprintjs/core";
 
 import { sidebar } from "../design/tokens";
-import { NavLink } from "../components/SiderNav";
+import { NavLink } from "./SiderNav";
 import { is_typing } from "../components/HelpSheet";
-import { closeNarrowSider, subscribeNarrow, subscribePhone, useSiderSpace } from "../siderState";
+import { closeNarrowSider, subscribeNarrow, subscribePhone, useSiderSpace } from "./siderState";
 import { hint_delay, hint_target } from "./parts";
 
 export const SiderWidthSync = () => {

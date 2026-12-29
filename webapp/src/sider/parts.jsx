@@ -4,17 +4,17 @@ import styled from "styled-components";
 import classNames from "classnames";
 import { Classes, Tooltip } from "@blueprintjs/core";
 
-import { useLinkClickHandler, useRouter } from "../router";
-import { url_for_selection } from "../selection";
+import { useLinkClickHandler, useRouter } from "../routing/router";
+import { url_for_selection } from "../routing/selection";
 import { colors, spacing, typography, borders, transitions, sidebar } from "../design/tokens";
-import { NavLink } from "../components/SiderNav";
-import { logs_hint_class } from "../AppSiderLogsItem";
-import { expanded_width } from "../siderState";
-import { VIEWS } from "../views";
+import { NavLink } from "./SiderNav";
+import { logs_hint_class } from "./LogsMenuItem";
+import { expanded_width } from "./siderState";
+import { VIEWS } from "../routing/views";
 
 // The sidebar's width, also what the page leaves free for it: a CSS variable (App.css), smaller when collapsed.
 // index.html sets it before the first paint, SiderWidthSync after. Whether it's collapsed, on narrow windows too:
-// siderState.js
+// sider/siderState.js
 export const sider_width = 'var(--qa-sider-width)';
 export const SiderCollapsedContext = createContext(false);
 
@@ -416,7 +416,7 @@ export const SiderItem = ({ name, hint, children }) => <li>
   <SiderHint name={name} content={hint}>{children}</SiderHint>
 </li>;
 
-// A view of the commit page (views.js): its name, icon and hint
+// A view of the commit page (routing/views.js): its name, icon and hint
 export const ViewItem = ({ view, default_views, active, hint, ...props }) => <SiderItem name={VIEWS[view].label} hint={hint ?? VIEWS[view].hint}>
   <ViewLink view={view} default_views={default_views} icon={VIEWS[view].icon} text={VIEWS[view].label} active={active(view)} {...props}/>
 </SiderItem>;

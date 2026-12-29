@@ -58,7 +58,7 @@ export const Select = ({ label, value, onChange, children, ...props }) => <label
   <select value={value ?? ""} onChange={event => onChange(event.target.value || undefined)} {...props}>{children}</select>
 </label>;
 
-// Statuses are said by their icon and name, not only by a color (evidence_runs.status_of)
+// Statuses are said by their icon and name, not only by a color (status_of in qaboard/evidence/runs.py)
 const STATUSES = {
   finished: { icon: "tick", name: "finished", className: "qa-muted" },
   missed: { icon: "warning-sign", name: "misses targets", className: "qa-warning" },

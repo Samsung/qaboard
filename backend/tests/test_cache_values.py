@@ -5,7 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import cache_values, hybrid_cache, metadata_store
+from backend import cache_values, hybrid_cache
+from backend.inputs import metadata_store
 
 
 class Redis:

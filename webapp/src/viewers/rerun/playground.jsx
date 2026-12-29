@@ -13,7 +13,7 @@ import "../../App.css";
 import { RecordingViewer } from './RecordingViewer';
 import fixture_new from '../../../../tests/fixtures/recordings/new.mcap?url';
 import fixture_ref from '../../../../tests/fixtures/recordings/reference.mcap?url';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const params = new URLSearchParams(window.location.search);
 if (params.has('dark')) {

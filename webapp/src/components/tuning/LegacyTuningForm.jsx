@@ -8,10 +8,10 @@ import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
 import { useUser, useSiteConfig } from "../../hooks/server";
 import { useRefreshCommit } from "../../hooks/commits";
-import { updateSelected } from "../../selection";
+import { updateSelected } from "../../routing/selection";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
-import { useBatchSituation } from "../../batchSituation";
-import { BatchesUnavailable } from "../BatchesUnavailable";
+import { useBatchSituation } from "../../batches/batchSituation";
+import { BatchesUnavailable } from "../../batches/BatchesUnavailable";
 
 import MonacoEditor from "../MonacoEditor";
 
@@ -35,7 +35,7 @@ import {
 } from "@blueprintjs/core";
 import styled from "styled-components";
 import { toaster } from "../../toaster"
-import { track } from "../../analytics"
+import { track } from "../../telemetry/analytics"
 
 
 import templates from './templates'

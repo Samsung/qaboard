@@ -293,7 +293,7 @@ def test_image_servers_only_for_who_reads_projects(dummy_app, reload_config, mon
   ("dask", None, {"start": "unknown_runner", "redo": "unknown_runner"}),
 ])
 def test_why_the_server_starts_no_batches(dummy_app, reload_config, monkeypatch, runner, bridge, expected):
-  """The web app says why before people click (webapp/src/batchSituation.js): codes only, not the runner or where it runs"""
+  """The web app says why before people click (webapp/src/batches/batchSituation.js): codes only, not the runner or where it runs"""
   for name, value in (("QABOARD_TUNING_RUNNER", runner), ("QA_RUNNERS_LSF_BRIDGE", bridge)):
     if value is None:
       monkeypatch.delenv(name, raising=False)

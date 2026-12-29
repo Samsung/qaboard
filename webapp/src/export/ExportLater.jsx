@@ -8,7 +8,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Button, Classes, Intent, ProgressBar, Tag } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../api/http";
-import { Link, history } from "../router";
+import { Link, history } from "../routing/router";
 import { Callout } from "../components/headings";
 import { toaster } from "../toaster";
 import { ref } from "../publicIds";

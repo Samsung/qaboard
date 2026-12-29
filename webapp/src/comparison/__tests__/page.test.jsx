@@ -6,11 +6,11 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
 import { ComparisonProvider, useComparison } from '../useComparison';
-import { history, matchRoutes, RouteMatch } from '../../router';
-import { routes } from '../../routes';
+import { history, matchRoutes, RouteMatch } from '../../routing/router';
+import { routes } from '../../routing/routes';
 import { makeQueryClient } from '../../test-utils';
-import { ComparisonHeader } from '../../components/ComparisonHeader';
-import { TableKpi } from '../../components/tables';
+import { ComparisonHeader } from '../../commitPage/ComparisonHeader';
+import { TableKpi } from '../../metrics/tables';
 import { RunComparison } from '../RunComparison';
 import { several_shown } from '../sides';
 

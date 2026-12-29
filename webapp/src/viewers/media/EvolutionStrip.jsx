@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button, Classes } from "@blueprintjs/core";
 
-import { STEP_CURSOR_COLOR } from "../../sideColors";
+import { STEP_CURSOR_COLOR } from "../../design/sideColors";
 import { useMediaContext } from "./context";
 import { STICKY_MARGIN, useScrollIntoView } from "./scroll";
 import { Thumbnail, slotSize } from "./ImageGrid";

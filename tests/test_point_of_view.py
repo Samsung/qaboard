@@ -13,7 +13,7 @@ sys.path.insert(0, str(SCRIPTS))
 from evaluate import ANSWERS, answer, judge  # noqa: E402
 from replay import CASES, ReplayApi, case_names, facts_of_case  # noqa: E402
 
-from qaboard import evidence  # noqa: E402
+from qaboard.evidence import answers as evidence  # noqa: E402
 from qaboard.point_of_view.facts import change_text, common_change, facts_of, key_metrics_of, run_name, settings_change  # noqa: E402
 from qaboard.point_of_view.rules import MAX_DETAILS, view_of  # noqa: E402
 

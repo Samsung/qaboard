@@ -5,7 +5,7 @@
 import { sign_test, could_be_chance, min_sign_test } from '../signTest';
 
 describe('sign_test', () => {
-  it('is the exact two-sided test, like qaboard/evidence_base.py', () => {
+  it('is the exact two-sided test, like qaboard/evidence/base.py', () => {
     expect(sign_test(3, 3)).toBe(1);
     expect(sign_test(10, 0)).toBeCloseTo(2 / 1024, 12);
     expect(sign_test(3, 1)).toBeCloseTo(0.625, 12);
@@ -29,7 +29,7 @@ describe('sign_test', () => {
     for (const [better, worse] of [[0, 0], [1, 0], [0, 1], [1, 2], [0, 5]]) {
       expect(could_be_chance(better, worse)).toBe(false);
     }
-    // the first number of tests that can: MIN_SIGN_TEST in qaboard/evidence_base.py
+    // the first number of tests that can: MIN_SIGN_TEST in qaboard/evidence/base.py
     expect(sign_test(0, min_sign_test - 1)).toBeGreaterThan(0.05);
     expect(sign_test(0, min_sign_test)).toBeLessThan(0.05);
   });

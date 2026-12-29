@@ -9,7 +9,7 @@ import { AnchorButton, Button, Card, Classes, FormGroup, Icon, InputGroup, Inten
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage, reason_messages } from "../api/http";
 import { userQuery, logged_out_user } from "../api/queries";
 import { useAppName, useSiteConfig } from "../hooks/server";

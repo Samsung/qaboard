@@ -1,6 +1,6 @@
 # RFC: accept a regression from the pull request, `/qa accept`
 
-Status: experimental, December 2026, on GitHub and GitLab (`qaboard/gate_accept.py`, `gate_forges.py`). Nothing is stored in QA-Board: the
+Status: experimental, December 2026, on GitHub and GitLab (`qaboard/gate/accept.py`, `gate_forges.py`). Nothing is stored in QA-Board: the
 decision is a comment on the pull request. Recording decisions next to the evidence is `docs/quality-ledger-plan.md` (D).
 
 ## Why

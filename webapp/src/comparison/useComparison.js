@@ -9,18 +9,18 @@ import { shown_sides, spread_sorter } from "./sides";
 import { changed_metric } from "../selectors/sorting";
 import { has_unfinished, nb_moved } from "../selectors/attention";
 import { usePrefsStore } from "../stores/prefs";
-import { useSelected, updateSelected } from "../selection";
+import { useSelected, updateSelected } from "../routing/selection";
 import { reference_names, side_colors, is_default_name } from "./references";
 import { available_batch, compute_batches, compute_config, reference_matcher } from "../selectors/batches";
 import { shared_rules } from "../matching/rules";
 import { reference_branch_of } from "../defaults";
 import { useDefaultReference } from "./defaultReference";
 import { milestonesQuery, milestones_of, milestone_name, no_milestones } from "../milestones/api";
-import { side_color } from "../sideColors";
-import { with_undeclared_metrics } from "../utils/metricDefinitions";
-import { automatic_default_view, batch_facts, default_views_of } from "../defaultViews";
+import { side_color } from "../design/sideColors";
+import { with_undeclared_metrics } from "../metrics/metricDefinitions";
+import { automatic_default_view, batch_facts, default_views_of } from "../routing/defaultViews";
 import { commit_error, useCommit } from "../hooks/commits";
-import { useCommitsListState } from "../hooks/commitsList";
+import { useCommitsListState } from "../commitLists/commitsList";
 import { useProjectData } from "../hooks/projects";
 
 // The keys of a Set of metrics, as a string that only changes when they do
@@ -73,11 +73,11 @@ const reference_ids = sides => {
   });
 };
 
-// The references users selected (see `references` in src/selection.js), with what we know about them:
+// The references users selected (see `references` in src/routing/selection.js), with what we know about them:
 // their commit (without its outputs, unless we have them already), their name, color...
 // The one shown is the reference commit we compare with, fetched as before with its outputs.
 // With several references, the page shows them together (`together_mode` 'all': in the image viewers, the metrics and
-// the settings, see src/comparison/sides.js), unless users untick them (`ticked`, the `together` of src/selection.js)
+// the settings, see src/comparison/sides.js), unless users untick them (`ticked`, the `together` of src/routing/selection.js)
 // or see one at a time ('one'). `together`: they are shown together with the one shown. Those are fetched with their outputs too: `loading` until we have them.
 // `id` identifies a reference whatever its place or its name: its project, commit, batch and filter (a copy of a
 // reference that changed none yet is "#2").
@@ -234,7 +234,7 @@ function useComparisonState() {
   const { data: milestones = no_milestones, isFetched: has_milestones } = useQuery({ ...milestonesQuery(project), enabled: !!project && on_commit_page });
   // several references together in the image viewer, or one at a time: what the link says, else what users last chose
   const prefers_together = usePrefsStore(state => state.referencesTogether);
-  // (then one of them is the base: `base` in src/selection.js)
+  // (then one of them is the base: `base` in src/routing/selection.js)
   const together_mode = selected.together_mode ?? (prefers_together ? 'all' : 'one');
   const milestones_known = has_milestones || !on_commit_page;
   const new_milestone = milestones_of(milestones, {
@@ -298,7 +298,7 @@ function useComparisonState() {
   const moved = useMemo(() => nb_moved(settled_attention, attention), [settled_attention, attention]);
   const reorder = useCallback(() => setSettled({ key: results_key, attention }), [results_key, attention]);
 
-  // The view the page opens on: qaboard.yaml's choice, else the most useful with what the project set up (defaultViews.js).
+  // The view the page opens on: qaboard.yaml's choice, else the most useful with what the project set up (routing/defaultViews.js).
   // Once the batch's runs say enough, it stays the same for the batch: runs finishing don't change the page under users.
   const configured_tab = config.config.outputs?.default_tab_details ?? project_data.data?.qatools_config?.outputs?.default_tab_details;
   const facts = useMemo(

@@ -3,7 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 
 import { ComparisonContext } from '../../comparison/useComparison';
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { usePrefsStore } from '../../stores/prefs';
 import { RunsSection } from '../RunsSection';
 import { RunsToolbar } from '../RunsToolbar';

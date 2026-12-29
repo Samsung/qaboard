@@ -101,7 +101,7 @@ const OutputViewer = props_ => {
         shown =  <LoadableImageViewer {...props} output_ref={maybe_output_ref} others={others}/>
       }
     } else
-    // the types it knows: also VIEWER_TYPES in qaboard/evidence_outputs.py, for `qa doctor`
+    // the types it knows: also VIEWER_TYPES in qaboard/evidence/outputs.py, for `qa doctor`
     if (!!type) {
       if (type === "6dof/txt")
         shown =  <LoadableSlamViewer {...props} output_ref={maybe_output_ref}/>

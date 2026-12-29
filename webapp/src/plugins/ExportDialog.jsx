@@ -31,8 +31,8 @@ import {
 import { http, errorMessage, buildUrl } from "../api/http";
 import { hasPathMappings, is_windows_path, likely_windows, pasted_path, windows_roots, windows_to_linux, linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from '../utils/paths'
 import { toaster } from "../toaster"
-import { track } from "../analytics"
-import { Link } from "../router"
+import { track } from "../telemetry/analytics"
+import { Link } from "../routing/router"
 import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore } from "../stores/prefs";
 import { useSiteConfig, useSharedPaths, useExportDestinations } from "../hooks/server";
@@ -43,7 +43,7 @@ import {
   saved_settings, presets_for, preset_fit, may_be_images, SIDE_SEPARATORS, side_separator, with_side_separator,
   bucket_downloads, human_size,
 } from "../export/plan";
-import { reportUrl } from "../errors";
+import { reportUrl } from "../feedback/errors";
 import { FieldDot, NameAnatomy, NameParts } from "../export/NameParts";
 import { ExportProblems } from "../export/ExportProblems";
 import { useCrops, useShownRegionSets, DEFAULT_MAX_FOUND, MAX_FOUND } from "../export/useCrops";
@@ -54,7 +54,7 @@ import { ExportLaterStatus, useExportsBucket } from "../export/ExportLater";
 import { ref } from "../publicIds";
 import { watchExport } from "../export/watched";
 import { WHERE, where_of, refusal_title } from "../export/destinations";
-import { useAgents } from "../agents";
+import { useAgents } from "../batches/agents";
 import { export_targets } from "../export/agentTargets";
 import { plural } from "../utils/plural";
 import { useDebounced } from "../utils/useDebounced";

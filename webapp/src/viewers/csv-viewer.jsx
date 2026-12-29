@@ -9,10 +9,10 @@ import { Button, Classes, HTMLSelect, InputGroup, SegmentedControl, Tag } from "
 
 import { http } from "../api/http";
 import { fileQuery } from "../api/queries";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { usePrefsStore } from "../stores/prefs";
-import { plot_color } from "../sideColors";
-import { useIsDark } from "../theme";
+import { plot_color } from "../design/sideColors";
+import { useIsDark } from "../design/theme";
 import { useLabels } from "../comparison/useComparison";
 import { loadable } from "../utils/loadable";
 import { humanFileSize } from "./bit_accuracy/utils";

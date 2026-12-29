@@ -2,8 +2,8 @@
 import { useContext } from "react";
 import { Colors, Icon } from "@blueprintjs/core";
 
-import { useRouter } from "../router";
-import { NavDisclosure, NavPanelList } from "../components/SiderNav";
+import { useRouter } from "../routing/router";
+import { NavDisclosure, NavPanelList } from "./SiderNav";
 import { useCollections } from "../inputs/hooks";
 import { collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "../inputs/api";
 import { collections_icon, data_icon } from "../inputs/icons";

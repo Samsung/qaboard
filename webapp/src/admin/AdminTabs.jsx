@@ -1,11 +1,11 @@
 // The tabs of an admin section, for what would otherwise be one long page: each tab has its URL,
-// /admin/<section>/<tab> (route_paths.js `admin`), the first one /admin/<section>. `keep`: the query parameters that
+// /admin/<section>/<tab> (routing/route_paths.js `admin`), the first one /admin/<section>. `keep`: the query parameters that
 // stay when switching tabs (e.g. Usage's period), the others belong to the tab they were set in.
 import { Tab, Tabs } from "@blueprintjs/core";
 import { useEffect } from "react";
 import { useLocation } from "react-router";
 
-import { history } from "../router";
+import { history } from "../routing/router";
 import { ScrollingTabs } from "../components/PageShell";
 import { TabPanels } from "../components/TabPanels";
 

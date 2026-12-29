@@ -1,5 +1,5 @@
 // The results shown on the commit page ("sides"): the new results, then the references checked in the comparison
-// header, in its order. One of them is the baseline (`is_base`, `base` in src/selection.js): what the other results are
+// header, in its order. One of them is the baseline (`is_base`, `base` in src/routing/selection.js): what the other results are
 // compared to, the images and the metrics' changes alike.
 // Computed once per page (shown_sides, in useComparison().sides); the header, the image viewers, the run cards' strip
 // and matrices and the Metrics table all read it, and each side's run from side_runs(): nothing else decides who is

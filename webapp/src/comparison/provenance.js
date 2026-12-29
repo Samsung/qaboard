@@ -1,4 +1,4 @@
-// Why a reference is there, from what we know about its commit. The comparison header (components/ComparisonHeader.jsx)
+// Why a reference is there, from what we know about its commit. The comparison header (commitPage/ComparisonHeader.jsx)
 // says it next to each reference. What we call them: names.js.
 //
 // kind:

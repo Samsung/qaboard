@@ -4,14 +4,14 @@ or schedules deleted, what they take on disk, inputs, commits. To find what to c
 
 Everything comes from tables kept up to date elsewhere, never from the runs themselves (millions of rows): the runs
 from `storage_usage` (a few minutes late, backend/storage_usage.py), the inputs from `input_projects`
-(backend/input_catalog.py). Deleted runs are those still in the database: hard deletes remove them, from the count too.
+(backend/inputs/catalog.py). Deleted runs are those still in the database: hard deletes remove them, from the count too.
 """
 from typing import Any, Dict, List
 
 from sqlalchemy import text
 
 from .database import db_session
-from .input_catalog import HIDDEN
+from .inputs.catalog import HIDDEN
 from backend.clock import iso
 
 

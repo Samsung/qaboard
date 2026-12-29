@@ -12,13 +12,13 @@ import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
-import { useSelected } from "../selection";
+import { useSelected } from "../routing/selection";
 import { useSiteConfig } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { projectQuery } from "../api/queries";
 import { parseDate } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { ProjectMetrics } from "./MetricsTable";
 import { RuleEditor } from "./RuleEditor";

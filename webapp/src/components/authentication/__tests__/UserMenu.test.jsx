@@ -5,7 +5,7 @@
 import { screen, fireEvent } from '@testing-library/react';
 
 import AuthButton from '../Auth';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', is_admin: false };

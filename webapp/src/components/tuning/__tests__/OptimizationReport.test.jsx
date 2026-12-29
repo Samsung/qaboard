@@ -7,7 +7,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import batches from '../../../../e2e/fixtures/tuning.json';
 import TuningAnalysis from '../TuningAnalysis';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
 import { usePrefsStore } from '../../../stores/prefs';
 

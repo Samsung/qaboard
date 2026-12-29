@@ -1,5 +1,5 @@
 /**
- * The pages of the app of `qa mcp`, from what `browse` and the tools answer (qaboard/evidence_browse.py, evidence_runs.py):
+ * The pages of the app of `qa mcp`, from what `browse` and the tools answer (qaboard/evidence/browse.py, runs.py):
  * where a click goes, and what is asked for. In a real host: tests/mcp_app/. Run with: cd webapp && npm test -- mcp-app
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';

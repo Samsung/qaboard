@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button, Intent } from "@blueprintjs/core";
 
-import { updateSelected } from "../../selection";
+import { updateSelected } from "../../routing/selection";
 import { useLabels } from "../../comparison/useComparison";
 import { usePrefsStore } from "../../stores/prefs";
 import { CodeChanges, has_code_changes } from "./CodeChanges";

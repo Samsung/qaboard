@@ -78,8 +78,8 @@ results do reach the model in Claude Code.
 | `find_results` | Orient: projects, recent commits with results (a branch, a search), their batches and run counts, milestones. | `/projects`, `/commits`, `/milestones` |
 | `compare` | "Is this commit better than the reference?" Per metric: medians, change, direction, tests better/worse (sign test); new failures; runs that miss their targets, why, new or not; worst regressions and best improvements; reruns; links. Takes a web app URL as is. | `/commit/<sha>/compare`, `/commit/<sha>` |
 | `failures` | "Why did runs fail?" Failed runs grouped by the error at the end of their logs, with an excerpt, and whether the same test failed in the reference. The runs that miss their targets are listed apart: they aren't failures. | `/compare`, `/commit/<sha>`, `log.txt` tails |
-| `look_at_output` | "Show me what changed." An image output (any format the image servers read) as a PNG, next to the reference's, or crops of where they differ most; benchmarks, flame graphs, series, JUnit reports, Plotly figures and logged media compared with the reference's by their format (`evidence_outputs.py`, with the parsers the web app's formats share; types recognized like the web app's viewers: qaboard.yaml's visualizations, then file names); a text output as a diff with the reference's; without a path, the run's files and their types. | `/output/<id>`, `/output/<id>/manifest`, `/project`, IIIF, `/output/image/diff` |
-| `compare_files` | "What changed between these two?" Any two files, not a run's: a path in the storage shared with the server, a path on the person's computer (`qa mcp` over stdio, in the folders of `--files`), a URL. Compared like `look_at_output` (`evidence_files.py`; images the server doesn't have: `evidence_images.py`). See "Files that aren't a run's". | `/s/<path>`, IIIF, `/output/image/diff`; `public_hosts.py` for URLs |
+| `look_at_output` | "Show me what changed." An image output (any format the image servers read) as a PNG, next to the reference's, or crops of where they differ most; benchmarks, flame graphs, series, JUnit reports, Plotly figures and logged media compared with the reference's by their format (`qaboard/evidence/outputs.py`, with the parsers the web app's formats share; types recognized like the web app's viewers: qaboard.yaml's visualizations, then file names); a text output as a diff with the reference's; without a path, the run's files and their types. | `/output/<id>`, `/output/<id>/manifest`, `/project`, IIIF, `/output/image/diff` |
+| `compare_files` | "What changed between these two?" Any two files, not a run's: a path in the storage shared with the server, a path on the person's computer (`qa mcp` over stdio, in the folders of `--files`), a URL. Compared like `look_at_output` (`qaboard/evidence/files.py`; images the server doesn't have: `qaboard/evidence/images.py`). See "Files that aren't a run's". | `/s/<path>`, IIIF, `/output/image/diff`; `public_hosts.py` for URLs |
 | `look_at_run` | "Tell me about this run." Everything QA-Board knows of one: metrics next to the reference's and the targets, the parameters that differ, provenance, local changes, the end of the log, the files. | `/output/<id>`, manifest, `/compare`, `log.txt` tail |
 | `find_runs` | "Which run was the best?" / "How did this input do before?" The Runs page's search. | `/project/runs` |
 | `tuning_results` | "Which values were best?" Combinations ranked over the tests they all ran, each parameter's effect, values at the edge of what was tried. | `/commit/<sha>`, `/compare` |
@@ -148,7 +148,7 @@ variables when given.
 
 ## Open questions
 - Should `compare` also run the project's gate rules (owners' rules from the web app) without a checkout? The compare
-  answer has `project_gate`; evaluating it needs `qaboard/gate.py`'s logic without a qaboard.yaml.
+  answer has `project_gate`; evaluating it needs `qaboard/gate/command.py`'s logic without a qaboard.yaml.
 - Image crops: PNG at most 1024 px. Models read 8-bit images; HDR/16-bit outputs are tone-mapped by the image
   server, which can hide differences a person would see with the viewer's levels. Say so in the answer.
 - Clients cap tool results (Claude Code warns above ~25k tokens): keep answers under ~8k tokens by default.
@@ -302,7 +302,7 @@ it: reviewing a commit, following a tuning or looking for a run needs no other w
   answer is about, and the page starts from that answer: nothing is asked again. The others come from `browse`, a tool only the app
   sees, whose answers are data with a one-line text. One tool with a `page`, not one per page: hosts without MCP Apps
   list app-only tools to models.
-- **An answer says what its server can do** (`can`, `CAN` in `evidence_browse.py`), as the app and `qa` are of different
+- **An answer says what its server can do** (`can`, `CAN` in `qaboard/evidence/browse.py`), as the app and `qa` are of different
   versions: without `browse`, the app is what it was, one answer at a time.
 - **Still read-only.** Starting a batch, a milestone, an annotation would need the `act` scope in chat clients' tokens,
   and a click in a frame that a host draws isn't a confirmation by QA-Board. They stay links, filled in when the web app

@@ -1,7 +1,7 @@
 // What a run logged while it ran, e.g. a training's loss at each step (run.log() in Python, see qaboard/series.py):
 // one plot per series, the reference run's on the same axes, dashed. While the run goes on, the plots follow it.
 import { lazy, Suspense, useMemo, useState } from "react";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, InputGroup, Tag } from "@blueprintjs/core";
 
@@ -9,8 +9,8 @@ import Plot from "../components/Plot";
 import { fileQuery } from "../api/queries";
 import { run_file_url } from "../utils/paths";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
-import { STEP_CURSOR_COLOR, plot_colors } from "../sideColors";
-import { useIsDark } from "../theme";
+import { STEP_CURSOR_COLOR, plot_colors } from "../design/sideColors";
+import { useIsDark } from "../design/theme";
 import { useLabels } from "../comparison/useComparison";
 import { axis_choices, format_duration, is_curve, plot_axis, smooth, sorted_keys, x_values } from "./series/series";
 import { mediaStepFor } from "./media/media";

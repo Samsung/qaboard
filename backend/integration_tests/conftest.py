@@ -133,14 +133,14 @@ def empty_database(app, monkeypatch, request):
   admin.usage_items.cache_clear()
   usage.cached_usage.cache_clear()
   # the Inputs page's facets: the next test's inputs have the same ids (RESTART IDENTITY)
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   input_catalog.cached_facets.cache_clear()
-  from backend import metadata_store
+  from backend.inputs import metadata_store
   metadata_store.clear()
   # the live filter: which projects this process refreshed (input_projects.hidden_runs)
   input_catalog._refreshed.clear()
   # the unreachable folders each process keeps a few seconds
-  from backend import input_files
+  from backend.inputs import files as input_files
   input_files.reset_caches()
 
 

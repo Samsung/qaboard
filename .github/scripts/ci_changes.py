@@ -59,7 +59,7 @@ JOBS: Dict[str, List[str]] = {
   # app of `qa mcp` in an MCP Apps host, with the tools of `qa mcp` on the tests' fake QA-Board (tests/mcp_app/)
   "webapp": [
     "webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**",
-    "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence*.py",
+    "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence/**",
     # its texts, that the screenshots look for (src/__tests__/screenshotTexts.test.js)
     "docs-media/shots/**",
   ],

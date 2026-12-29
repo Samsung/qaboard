@@ -1,7 +1,7 @@
 // The commit's code on its git server
 import { Icon } from "@blueprintjs/core";
 
-import { NavDivider, NavItem, NavLink } from "../components/SiderNav";
+import { NavDivider, NavItem, NavLink } from "./SiderNav";
 import { repo_url, has_web_page, tree_url, commit_url, commits_url as git_commits_url } from "../git";
 import { SiderPages } from "./pages";
 

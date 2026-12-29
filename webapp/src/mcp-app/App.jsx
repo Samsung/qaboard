@@ -1,5 +1,5 @@
 // The app of `qa mcp`: QA-Board in the conversation. It starts on what a tool answered (the result's
-// `structuredContent.view` says what: qaboard/evidence.py), and people go on from there: `browse`, a tool for the app,
+// `structuredContent.view` says what: qaboard/evidence/answers.py), and people go on from there: `browse`, a tool for the app,
 // gives the pages. With a `qa` that has no `browse`, or a host without tool calls, it shows the answer alone.
 import { Component, useEffect, useMemo, useReducer, useState } from "react";
 import { Icon } from "@blueprintjs/core";

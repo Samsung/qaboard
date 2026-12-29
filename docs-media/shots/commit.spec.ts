@@ -500,14 +500,14 @@ shot('commit/video-properties', {
 });
 
 
-// The comparison header, fixed at the top of the page (webapp/src/components/ComparisonHeader.jsx): a row for the new
+// The comparison header, fixed at the top of the page (webapp/src/commitPage/ComparisonHeader.jsx): a row for the new
 // results, then one per reference. Each has its batch selector, then its filter box, which counts the runs that match.
 const filterBox = (page: Page, type: 'new' | 'ref') =>
   page.locator('.qa-row-filter', { has: page.locator(`input#filter-${type}-input`) });
 const barRight = (page: Page, type: 'new' | 'ref') =>
   page.locator('.qa-row', { has: page.locator(`input#filter-${type}-input`) });
 const comparisonHeader = (page: Page) => page.getByRole('region', { name: 'What we compare' });
-// What opens from a row's commit, and from + Reference (webapp/src/components/HeaderPickers.jsx)
+// What opens from a row's commit, and from + Reference (webapp/src/commitPage/HeaderPickers.jsx)
 const resultsPicker = (page: Page) => page.locator('.qa-picker');
 // The View options' Files to show: one entry per option, here the ISP stage
 const dynamicOptions = (page: Page) => controlsPanel(page).locator('section', { has: page.getByRole('button', { name: 'Files to show', exact: true }) });
@@ -562,8 +562,8 @@ shot('commit/export', {
   padding: 8,
 });
 
-// Several references (webapp/src/components/ComparisonHeader.jsx): a row per reference in the header, which says why it's
-// there, one compared at a time. The URL stacks them (webapp/src/selection.js): `reference` is the one compared, `compare`
+// Several references (webapp/src/commitPage/ComparisonHeader.jsx): a row per reference in the header, which says why it's
+// there, one compared at a time. The URL stacks them (webapp/src/routing/selection.js): `reference` is the one compared, `compare`
 // the others
 shot('commit/reference-rows', {
   project: IQ,
@@ -1855,7 +1855,7 @@ shot('commit/add-reference', {
   padding: 8,
 });
 
-// Names (webapp/src/selection.js: label, label_ref): the merge, named "bilateral", against the release before it,
+// Names (webapp/src/routing/selection.js: label, label_ref): the merge, named "bilateral", against the release before it,
 // a milestone: named after it. The page uses the names, in the sides' colors: the header's rows, the images' labels
 shot('commit/named-comparison', {
   project: IQ,

@@ -10,7 +10,7 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks/server";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
 import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
@@ -250,7 +250,7 @@ export const no_preview_reasons = {
   busy: ['No preview yet', 'The server is busy making thumbnails: reload later.'],
 };
 // Where people don't open the server's folders, it reads none of their inputs (but its data folders): that's expected,
-// and runs send previews instead (backend/input_previews.py). Then no reason about its folders, nor what to do
+// and runs send previews instead (backend/inputs/previews.py). Then no reason about its folders, nor what to do
 export const not_read_here = (problem, { shared_paths = true } = {}) => !shared_paths && ['not-listable', 'unreachable'].includes(problem?.reason);
 // [the placeholder's text, its tooltip]: the server's words when it says
 export const no_preview_words = (problem, { shared_paths = true } = {}) => {

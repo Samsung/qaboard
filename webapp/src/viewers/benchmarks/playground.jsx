@@ -11,7 +11,7 @@ import "@blueprintjs/core/lib/css/blueprint.css";
 import "../../App.css";
 
 import { BenchmarksReport } from './BenchmarksReport';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const params = new URLSearchParams(window.location.search);
 const count = parseInt(params.get('benchmarks') || '400', 10);

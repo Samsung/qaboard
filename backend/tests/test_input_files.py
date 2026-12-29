@@ -1,10 +1,10 @@
-"""Whether inputs' files are missing, or their folder unreachable (backend/input_files.py)"""
+"""Whether inputs' files are missing, or their folder unreachable (backend/inputs/files.py)"""
 import os
 
 import pytest
 
-from backend import input_files
-from backend.input_files import FOUND, MISSING, UNKNOWN, UNREACHABLE, Reachability, check, file_state
+from backend.inputs import files as input_files
+from backend.inputs.files import FOUND, MISSING, UNKNOWN, UNREACHABLE, Reachability, check, file_state
 
 
 def layout(tmp_path):

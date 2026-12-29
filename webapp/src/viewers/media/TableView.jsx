@@ -1,7 +1,7 @@
 // A table logged at a step (its .table.json): sortable columns, a filter, rows drawn as they scroll into view, image
 // cells as thumbnails. The reference's table at the same step is a click away.
 import { useDeferredValue, useRef, useState } from "react";
-import { is_running } from "../../runStatus";
+import { is_running } from "../../runs/runStatus";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button, ButtonGroup, Classes, Dialog, DialogBody, HTMLSelect, Icon, InputGroup } from "@blueprintjs/core";

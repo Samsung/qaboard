@@ -4,7 +4,7 @@
 //
 // The suggestions don't guess: they group the runs' files that differ only by their numbers, or by one folder, into
 // the paths visualizations use (`frame_:frame.png`, `:folder/output.jpg`), and rank them by how many runs have them.
-import { matchPath } from "../router";
+import { matchPath } from "../routing/router";
 import { config_visualizations } from "./controls";
 import { is_audio, is_benchmarks, is_csv, is_field, is_flame_graph, is_test_report, is_recording, is_touchstone, is_trajectory, is_transcript, is_surely_volume } from "./fileTypes";
 

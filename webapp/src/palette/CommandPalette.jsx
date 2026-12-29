@@ -10,20 +10,20 @@ import { QueryList } from "@blueprintjs/select";
 import styled from "styled-components";
 
 import { http } from "../api/http";
-import { current_project } from "../route_paths";
+import { current_project } from "../routing/route_paths";
 import { useAppName, useSiteConfig, useUser } from "../hooks/server";
 import { useProjectData, useProjects } from "../hooks/projects";
 import { has_runs_page } from "../runs/state";
 import { usePrefsStore } from "../stores/prefs";
-import { useIsDark } from "../theme";
+import { useIsDark } from "../design/theme";
 import { is_typing, useHelpSheet } from "../components/HelpSheet";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
 import { useFeedback } from "../feedback/Feedback";
 import { useSignOut } from "../components/authentication/Auth";
 import { requestLogin } from "../components/authentication/login";
 import { ProjectAvatar } from "../components/avatars";
-import { origins } from "../BatchList";
-import { track } from "../analytics";
+import { origins } from "../commitLists/BatchList";
+import { track } from "../telemetry/analytics";
 import { collections_icon } from "../inputs/icons";
 import { useCollections } from "../inputs/hooks";
 import { input_name, inputs_params } from "../inputs/api";
@@ -33,7 +33,7 @@ import {
 } from "./logic";
 import { page_commands } from "./pageCommands";
 import { time_ago } from '../utils/dates';
-import { missed_text, nb_missed } from "../missed";
+import { missed_text, nb_missed } from "../metrics/missed";
 import { useDebounced } from "../utils/useDebounced";
 
 
@@ -138,7 +138,7 @@ const commitsQuery = (project, prefix) => queryOptions({
 });
 
 
-// The project whose page we're on, if any (route_paths.js)
+// The project whose page we're on, if any (routing/route_paths.js)
 export { current_project };
 
 // The project's inputs whose paths contain the words (the Inputs page's search)

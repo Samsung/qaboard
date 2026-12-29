@@ -1,5 +1,5 @@
 import { list_metrics, metric_cell, metric_width } from '../metrics';
-import { metric_info, metrics_fill_defaults } from '../../utils/metricDefinitions';
+import { metric_info, metrics_fill_defaults } from '../../metrics/metricDefinitions';
 
 const available_metrics = metrics_fill_defaults({
   psnr: { label: 'PSNR', suffix: ' dB', smaller_is_better: false },

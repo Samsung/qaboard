@@ -151,7 +151,7 @@ class TestGitHosts(unittest.TestCase):
     self.assertEqual(kwargs["headers"], {"Private-Token": "token"})
 
   def test_gitlab_status_in_the_jobs_pipeline(self):
-    """qaboard/gate_forges.py posts its status the same way: tests/test_gate.py has the cases"""
+    """qaboard/gate/forges.py posts its status the same way: tests/test_gate.py has the cases"""
     import requests
     gitlab = self.git_hosts.GitLab("https://gitlab.com", "https://gitlab.com/api/v4", "group/repo", "token")
     job = {"CI_PROJECT_PATH": "group/repo", "CI_PIPELINE_ID": "7", "CI_COMMIT_SHA": "abc", "CI_COMMIT_REF_NAME": "feature"}

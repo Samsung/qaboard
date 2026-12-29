@@ -10,9 +10,9 @@ import {
 
 import Plot from "../Plot";
 import { format } from "../../utils/numbers";
-import { metric_info } from "../../utils/metricDefinitions";
-import { useIsDark } from "../../theme";
-import { updateSelected, useSelected } from "../../selection";
+import { metric_info } from "../../metrics/metricDefinitions";
+import { useIsDark } from "../../design/theme";
+import { updateSelected, useSelected } from "../../routing/selection";
 import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";
 import { analyze, against, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, place_names, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, params_to_run } from "./analysis";

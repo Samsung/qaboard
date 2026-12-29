@@ -1,6 +1,6 @@
 // The filters of runs people type: "night psnr>30 status:failed". The same as qaboard/filters.py, on the cases of tests/fixtures/filters.json
 import { ref } from "../publicIds";
-import { misses_targets } from "../missed";
+import { misses_targets } from "../metrics/missed";
 
 const safe_regex = s => {
   // creating regexes with user input can lead to invalid regexes...

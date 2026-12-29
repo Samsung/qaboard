@@ -6,7 +6,7 @@ Code: `backend/backend/bucket_inputs.py`, `backend/backend/api/input_buckets.py`
 
 ## The problem
 Where the server doesn't mount the disks runs read (a hosted QA-Board, CI, laptops), an input is only a name to it:
-- thumbnails are the previews runs send (`backend/input_previews.py`), small and lossy;
+- thumbnails are the previews runs send (`backend/inputs/previews.py`), small and lossy;
 - the image and video viewers can't compare an output with its input, and used to say nothing about it;
 - the server can't list a batch's inputs for the "Run tests" form, index inputs for smart search, or check files.
 

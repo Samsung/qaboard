@@ -2236,7 +2236,7 @@ from .optimize import optimize
 qa.add_command(optimize)
 
 
-from .gate import gate
+from .gate.command import gate
 qa.add_command(gate)
 
 

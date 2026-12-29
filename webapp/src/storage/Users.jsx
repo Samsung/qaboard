@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, HTMLTable, InputGroup, Tag, Tooltip } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { Avatar } from "../components/avatars";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";

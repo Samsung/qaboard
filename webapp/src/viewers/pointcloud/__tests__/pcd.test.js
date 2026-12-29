@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parsePcd } from '../pcd';
 import { pointCloudLayers } from '../PointCloudViewer';
-import { side_color } from '../../../sideColors';
+import { side_color } from '../../../design/sideColors';
 
 const header = (fields, data, points, extra = {}) => [
   '# .PCD v0.7 - Point Cloud Data file format',

@@ -20,13 +20,13 @@ import {
   PopoverNext, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { useSelected, updateSelected } from "../selection";
+import { Link } from "../routing/router";
+import { useSelected, updateSelected } from "../routing/selection";
 import { useUrlText } from "../hooks/useUrlText";
 import { useSiteConfig, useSharedPaths } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,

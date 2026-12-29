@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, ButtonGroup, Colors, HTMLSelect, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
 
 import { fileQuery } from "../../api/queries";
-import { is_running } from "../../runStatus";
-import { useIsDark } from "../../theme";
+import { is_running } from "../../runs/runStatus";
+import { useIsDark } from "../../design/theme";
 import { useLabels } from "../../comparison/useComparison";
 import { loadable } from "../../utils/loadable";
 import { run_file_url } from "../../utils/paths";

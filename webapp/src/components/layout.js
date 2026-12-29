@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import styled from "styled-components";
 
-import { shows_reference_bar } from "../views";
+import { shows_reference_bar } from "../routing/views";
 export { shows_reference_bar };
 
 
@@ -45,7 +45,7 @@ const Layout = styled.div`
 export { Container, Section, Layout };
 
 
-// The commit page's fixed header (components/ComparisonHeader.jsx): a row for the new commit, one for each reference
+// The commit page's fixed header (commitPage/ComparisonHeader.jsx): a row for the new commit, one for each reference
 // (except in views about the new commit only). Past `max_rows` references, they scroll: 5 rows and a half show (the
 // cut row says there's more), with a footer that says how many are out of sight, and can show them all.
 

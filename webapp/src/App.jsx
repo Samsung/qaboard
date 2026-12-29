@@ -5,17 +5,17 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 
 import { Classes } from "@blueprintjs/core";
 
-import { history, matchRoutes, RouteMatch } from "./router";
+import { history, matchRoutes, RouteMatch } from "./routing/router";
 import { queryClient, persistOptions, onCacheRestored } from "./api/queryClient";
 import { siteConfigQuery, userQuery } from "./api/queries";
 import { installLoginHandler } from "./components/authentication/login";
 import { toaster } from "./toaster";
 import { ComparisonProvider } from "./comparison/useComparison";
-import { useSelected } from "./selection";
+import { useSelected } from "./routing/selection";
 import { useSiteConfig } from "./hooks/server";
-import { set_favicon_base } from "./favicon";
-import { initSentry, initPostHog, initUsage, setUser } from "./analytics";
-import { PageViews } from "./usePageViews";
+import { set_favicon_base } from "./routing/favicon";
+import { initSentry, initPostHog, initUsage, setUser } from "./telemetry/analytics";
+import { PageViews } from "./telemetry/usePageViews";
 import { Layout } from "./components/layout";
 import ExplorePage from "./explore/ExplorePage";
 import HomePage from "./home/HomePage";
@@ -26,7 +26,7 @@ import { PageShell } from "./components/PageShell";
 import EmptyLoading from "./components/EmptyLoading";
 import Footer from "./components/Footer";
 import ServerStatusBanner from "./components/ServerStatusBanner";
-import { ThemeSync } from "./theme";
+import { ThemeSync } from "./design/theme";
 import { PrefsSync } from "./stores/prefsSync";
 
 import "normalize.css";
@@ -35,7 +35,7 @@ import "@blueprintjs/select/lib/css/blueprint-select.css";
 
 import "./App.css";
 
-import { routes, matchAppRoute, preloadMainPages } from './routes'
+import { routes, matchAppRoute, preloadMainPages } from './routing/routes'
 import { ReleaseNotesProvider } from "./releaseNotes/ReleaseNotes"
 import { HelpSheetProvider } from "./components/HelpSheet"
 import { FeedbackProvider } from "./feedback/Feedback"

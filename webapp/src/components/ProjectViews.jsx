@@ -2,8 +2,8 @@
 // when the project's code creates runs. What people pick is what the project opens on next time (src/runs/home.js).
 import { SegmentedControl } from "@blueprintjs/core";
 
-import { history } from "../router";
-import { path_segment, updateSelected } from "../selection";
+import { history } from "../routing/router";
+import { path_segment, updateSelected } from "../routing/selection";
 import { usePrefsStore } from "../stores/prefs";
 import { useRunsHomeUrl } from "../runs/home";
 

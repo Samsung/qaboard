@@ -8,7 +8,7 @@ import { get as _get } from "es-toolkit/compat";
 import { runName } from "../utils/runName";
 import { configurationSummary } from "../configurations/tokens";
 import { diff_cell, is_absolute } from "../utils/compare";
-import { misses_targets } from "../missed";
+import { misses_targets } from "../metrics/missed";
 import { compare_attention } from "./attention";
 
 

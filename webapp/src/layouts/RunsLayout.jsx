@@ -2,10 +2,10 @@
 // cards. They open in the run pane, with the pointer or the keyboard (metricsTable/openRuns.jsx).
 import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { useOpenRuns } from "../components/metricsTable/openRuns";
+import { useOpenRuns } from "../metrics/metricsTable/openRuns";
 import { distinctSummary } from "../configurations/tokens";
 import { useSharedConfiguration } from "../configurations/ConfigurationsTags";
-import { moveCursor, openRun, run_element, shown_now, useCurrentRunStore } from "../currentRun";
+import { moveCursor, openRun, run_element, shown_now, useCurrentRunStore } from "../routing/currentRun";
 import { is_named } from "../publicIds";
 import { useVisualizationsOrder } from "../stores/prefs";
 import { has_covers } from "./cover";

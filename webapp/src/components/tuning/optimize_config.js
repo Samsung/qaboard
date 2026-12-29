@@ -5,8 +5,8 @@
 // The checks mirror qaboard/optimization.py, with the same messages: the server checks again before starting, and its
 // messages for the same problems are then the same, so the form shows them once.
 import { parseDocument, isSeq } from "yaml";
-import { with_undeclared_metrics } from "../../utils/metricDefinitions";
-import { key_metrics } from "../../keyMetrics";
+import { with_undeclared_metrics } from "../../metrics/metricDefinitions";
+import { key_metrics } from "../../metrics/keyMetrics";
 import { is_number, is_object } from "../../utils/types";
 
 export const KINDS = ['Real', 'Integer', 'Categorical'];
@@ -188,7 +188,7 @@ export const recommended_evaluations = parameters => {
 export const suggest_log = p => p.kind !== 'Categorical' && !p.log && is_number(p.low) && is_number(p.high) && p.low > 0 && p.high / p.low >= 100;
 
 // Which way is better for a metric, from its definition (the code that computes it, or the metrics file): like
-// qaboard/gate.py's smaller_is_better
+// qaboard/gate/command.py's smaller_is_better
 export const metric_direction = (metric, metrics) => {
   const definition = metrics?.available_metrics?.[metric];
   // a guess from its name isn't enough to spend hours on: `qa optimize` asks too

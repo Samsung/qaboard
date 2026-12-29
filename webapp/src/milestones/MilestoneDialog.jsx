@@ -28,7 +28,7 @@ import {
 } from "./api";
 import { GroupInput } from "./GroupInput";
 import { useMilestones, useMilestoneActions } from "./hooks";
-import { join_title, project_name } from "../pageTitle";
+import { join_title, project_name } from "../routing/pageTitle";
 import { Callout } from "../components/headings";
 
 

@@ -4,7 +4,7 @@
 // Query keys start with the resource, then the project, so that we can invalidate e.g. all the
 // commit lists of a project with queryClient.invalidateQueries({ queryKey: ['commits', project] })
 import { queryOptions, infiniteQueryOptions, replaceEqualDeep } from "@tanstack/react-query";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 
 import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { http } from "../api/http";
 import { fileQuery } from "../api/queries";
 import { loadable } from "../utils/loadable";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { run_file_url } from "../utils/paths";
 import { ViewerLoading } from "./ViewerStates";
 import { is_spice } from "./signals/spice";

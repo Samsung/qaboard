@@ -2,15 +2,15 @@
 // sections, the marks of its rail, the edges of its tiles. The one place that decides it; design: docs/design/exploring-runs.md
 // Pure functions. Numbers come from diff_cell, like the Metrics diff's.
 import { change_direction, diff_cell } from "../utils/compare";
-import { automatic_metrics } from "../keyMetrics";
-import { missed_of } from "../missed";
-import { metric_info } from "../utils/metricDefinitions";
+import { automatic_metrics } from "../metrics/keyMetrics";
+import { missed_of } from "../metrics/missed";
+import { metric_info } from "../metrics/metricDefinitions";
 import { is_number } from "../utils/types";
 
 // From what needs a look to what can be skipped. `folded`: starts folded on the page. `run_label`: for one run.
 export const attention_kinds = {
   failed: { label: 'Failed' },
-  // they work, and aren't good enough: with or without a reference (src/missed.js)
+  // they work, and aren't good enough: with or without a reference (src/metrics/missed.js)
   missed: { label: 'Miss their targets', run_label: 'Misses its targets' },
   regressed: { label: 'Regressed' },
   // metrics that don't say which way is better

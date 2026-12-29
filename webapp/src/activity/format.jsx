@@ -38,7 +38,7 @@ export const secondsSince = (iso, now_iso) => {
   return ((now?.isValid ? now : DateTime.local()).diff(date, 'seconds').seconds);
 };
 
-// missed: why a run that is done misses its targets, null when it doesn't (src/missed.js)
+// missed: why a run that is done misses its targets, null when it doesn't (src/metrics/missed.js)
 export const RunStatus = ({ status, missed, minimal = true }) => {
   if (status === 'done' && missed?.length > 0)
     return <Tag minimal={minimal} intent="warning" icon="warning-sign" title={`Done, and it misses its targets: ${missed.map(reason => missed_reason_text(reason)).join(' · ')}`} style={{ whiteSpace: 'nowrap' }}>Missed</Tag>;

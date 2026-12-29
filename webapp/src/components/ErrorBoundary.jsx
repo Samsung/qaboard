@@ -1,7 +1,7 @@
 import { Component, useSyncExternalStore } from "react";
-import { captureException } from "../analytics";
-import { isChunkError, reloadForNewVersion } from "../errors";
-import { history } from "../router";
+import { captureException } from "../telemetry/analytics";
+import { isChunkError, reloadForNewVersion } from "../feedback/errors";
+import { history } from "../routing/router";
 
 const changed = (a = [], b = []) => a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]));
 
@@ -49,7 +49,7 @@ export class ErrorBoundary extends Component {
 // The page's path, also outside the router: the app's boundary is around it
 export const usePathname = () => useSyncExternalStore(history.listen, () => history.location.pathname);
 
-// The page and what's selected on it (the query string, see selection.js)
+// The page and what's selected on it (the query string, see routing/selection.js)
 export const useLocationKey = () => useSyncExternalStore(history.listen, () => history.location.pathname + history.location.search);
 
 // Errors on a page are forgotten once users go to another page

@@ -5,7 +5,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { renderWithProviders } from '../../test-utils';
 import { ProjectAdminTabs, project_admin_pages } from '../ProjectAdminTabs';
 

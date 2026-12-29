@@ -11,14 +11,14 @@ import {
 
 import { OutputCard } from "../../viewers/OutputCard";
 import { manifestQuery } from "../../api/queries";
-import { updateSelected, useSelected } from "../../selection";
+import { updateSelected, useSelected } from "../../routing/selection";
 import { useLabels } from "../../comparison/useComparison";
 import { format } from "../../utils/numbers";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { short_value } from "./analysis";
 import { distinct_label, distinct_labels, value_text } from "./report";
 import { Callout } from "../headings";
-import { key_metrics } from "../../keyMetrics";
+import { key_metrics } from "../../metrics/keyMetrics";
 import { plural } from "../../utils/plural";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);

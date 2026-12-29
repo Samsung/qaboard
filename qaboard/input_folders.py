@@ -1,6 +1,6 @@
 """
 What a folder input is (`use_parent_folder`: a sequence, a recording with several cameras, a slice of a test set), from
-its files' names, and what to show of it. The one rule for the server's folders and buckets (backend/backend/input_folders.py)
+its files' names, and what to show of it. The one rule for the server's folders and buckets (backend/backend/inputs/folders.py)
 and for the previews that runs send (input_previews.py).
 
 `describe(listing)` reads names only, never files: `listing(path)` gives a folder's Listing, `path` from the folder

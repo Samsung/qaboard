@@ -8,7 +8,7 @@ import { footer_parts } from "../components/Footer";
 import { useProjects } from "../hooks/projects";
 import { useSiteConfig } from "../hooks/server";
 import { loginUrl } from "../login/api";
-import { history } from "../router";
+import { history } from "../routing/router";
 import { showcases_of } from "./showcases";
 
 // Paragraphs are separated by an empty line; a single line break stays one

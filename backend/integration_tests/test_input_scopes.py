@@ -1,5 +1,5 @@
 """
-Who shares an input (backend/input_scopes.py, docs/design/input-identity.md): every project of the server by default,
+Who shares an input (backend/inputs/scopes.py, docs/design/input-identity.md): every project of the server by default,
 a namespace's projects with inputs.shared_by: namespace (and then a repository's projects for inputs in the repository).
 """
 import pytest
@@ -61,7 +61,7 @@ def test_each_namespace_has_its_inputs(client, root, per_namespace):
   assert found[('ns/other', DATABASE, 'inputs/a.txt')][1] == {"owner": "other"}
 
   # each project lists its namespace's input
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   listed = {project: [i['id'] for i in input_catalog.list_inputs([project], input_catalog.InputFilters())['inputs']] for project in ('acme/app', 'acme/lib', 'other/app')}
   assert listed['acme/app'] == listed['acme/lib'] == [found[('ns/acme', DATABASE, 'inputs/a.txt')][0]]
   assert listed['other/app'] == [found[('ns/other', DATABASE, 'inputs/a.txt')][0]]
@@ -89,7 +89,8 @@ def test_inputs_in_the_repository_are_their_repositorys(client, root, per_namesp
 
 
 def test_root_projects(make_user):
-  from backend import input_scopes, projects
+  from backend.inputs import scopes as input_scopes
+  from backend import projects
   from backend.database import db_session
   from backend.models import Project
   db_session.add(Project(id='group/mono/tools/cli', data={"git": {"path_with_namespace": "group/mono"}}))
@@ -129,7 +130,7 @@ def test_added_inputs_have_their_scope(client, root, per_namespace):
 
 
 def test_what_is_relative():
-  from backend.input_scopes import is_relative
+  from backend.inputs.scopes import is_relative
   for database in ('tests/data', '.', '', 'data', './data'):
     assert is_relative(database), database
   for database in ('/datasets', '//server/share', 's3://bucket/data', 'P:/night', 'c:\\data', '\\\\server\\share'):

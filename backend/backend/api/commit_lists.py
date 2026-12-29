@@ -22,7 +22,7 @@ from ..metrics_aggregation import parse_metrics_arg
 from ..metrics_definitions import available_metrics
 from ..date_args import date_arg
 from ..runs_list import USER_PREFIX, normalized
-from ..same_inputs import batches_with_same_inputs
+from ..inputs.same_inputs import batches_with_same_inputs
 from ..reference_branch import reference_branch_of
 from .auth import is_authorized_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
@@ -278,7 +278,7 @@ def get_batches():
     projects the caller can read
   - ?experiment=loss/focal: this experiment's, whoever ran it ("@ada| loss/focal" too), not those under it
   - ?same_inputs_as=<batch id>, alone with ?project=: the earlier batches that ran its inputs, those that ran the most first
-    (backend/same_inputs.py), with `same_inputs: {shared, total}`: they ran `shared` of its `total` inputs
+    (backend/inputs/same_inputs.py), with `same_inputs: {shared, total}`: they ran `shared` of its `total` inputs
   - ?person=ada: of commits whose author's name has it, or started by a user whose name has it. Unlike ?user=, for
     people we only know from git
   - ?status=pending: with runs that wait or run, failed: with failed runs, missed: with runs that worked and

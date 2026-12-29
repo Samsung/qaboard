@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Classes, Icon, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { useSiteConfig } from "../hooks/server";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
 import { HASH, isPreview, resolveLink } from "../releaseNotes/logic";

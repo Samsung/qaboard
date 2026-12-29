@@ -25,7 +25,7 @@ def test_clean_gate():
   assert "max_missed_runs" not in clean_gate({"max_missed_runs": None})
   assert clean_gate({"max_missing_tests": 0})["max_missing_tests"] == 0
   assert "max_missing_tests" not in clean_gate({"max_missing_tests": None}) and "max_missing_tests" not in clean_gate({})
-  # who may accept what breaks the rules, from a pull request: nobody until owners say so (qaboard/gate_accept.py)
+  # who may accept what breaks the rules, from a pull request: nobody until owners say so (qaboard/gate/accept.py)
   assert clean_gate({"accept": "others"})["accept"] == "others"
   assert "accept" not in clean_gate({"accept": None}) and "accept" not in clean_gate({})
   # docs/rfcs/gate-like-with-like.md: as written too

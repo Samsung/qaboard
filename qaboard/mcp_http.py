@@ -33,7 +33,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 
-from . import evidence
+from .evidence import answers as evidence
 from .http_client import ResultsError, request_json
 from .mcp_server import build_server, cached_app, origin_of
 

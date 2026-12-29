@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 
 import { useSiteConfig } from "../hooks/server";
-import { VIEWS, normalize_view } from "../views";
+import { VIEWS, normalize_view } from "../routing/views";
 
 // The project's, in the order admins listed them
 export const showcases_of = (showcases, project) => (showcases ?? []).filter(showcase => showcase?.project === project && showcase.title && showcase.link);

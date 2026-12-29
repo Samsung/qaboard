@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Alert, Button, Classes, HTMLTable, Intent, Tag, Tooltip } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time, ScopeTags, formatDate } from "./format";

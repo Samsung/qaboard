@@ -5,8 +5,8 @@
 import { act, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
-import { history, RouteMatch } from '../../router';
-import { matchAppRoute } from '../../routes';
+import { history, RouteMatch } from '../../routing/router';
+import { matchAppRoute } from '../../routing/routes';
 import { StoragePage, readFilters, storageUrl, views } from '../StoragePage';
 import { formatBytes } from '../format';
 import { renderWithProviders, code } from '../../test-utils';

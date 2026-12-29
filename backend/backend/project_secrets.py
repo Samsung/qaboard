@@ -4,7 +4,7 @@ docs/rfcs/project-integrations-and-secrets.md, step 1). Owners set them in the p
 or a Jenkins job of the integrations names one `${secrets.NAME}`, and the server sends its value.
 
 A secret goes where its owners said, and nowhere else:
-1. The browser never sees a value: it leaves `${secrets.NAME}` in what it sends (webapp/src/templates.js), the server
+1. The browser never sees a value: it leaves `${secrets.NAME}` in what it sends (webapp/src/integrations/templates.js), the server
    substitutes it when it sends the request.
 2. Only integrations of the project's qaboard.yaml from its reference branch use secrets, never a branch's or a
    batch's: anyone who can push a branch could otherwise send `${secrets.TOKEN}` to their own Jenkins job.

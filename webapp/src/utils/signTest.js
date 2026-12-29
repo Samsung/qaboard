@@ -1,6 +1,6 @@
 // "4 better, 3 worse": is it more than chance? The exact two-sided sign test: if a change made no difference, each test that
 // moved would be as likely to get better as worse, like coin tosses. Tests that didn't move say nothing: they are left out,
-// so results that are all the same are never called chance. The same test as sign_test in qaboard/evidence_base.py.
+// so results that are all the same are never called chance. The same test as sign_test in qaboard/evidence/base.py.
 
 // How often coin tosses split at least this unevenly, from 0 to 1. null when nothing moved
 export const sign_test = (better, worse) => {
@@ -19,7 +19,7 @@ export const sign_test = (better, worse) => {
 };
 
 // Fewer tests that moved than this can't say anything: even 5 to 0, coin tosses do 6% of the time. MIN_SIGN_TEST in
-// qaboard/evidence_base.py
+// qaboard/evidence/base.py
 export const min_sign_test = 6;
 
 // Whether to say that a split could be chance: only when the test could have said the opposite. With fewer tests it always

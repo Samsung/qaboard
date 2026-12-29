@@ -6,12 +6,12 @@
 import { screen, within } from '@testing-library/react';
 import { renderWithProviders as render } from '../../test-utils';
 
-import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../metricDefinitions';
+import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../../metrics/metricDefinitions';
 import { normalize_commit } from '../../api/normalize';
 import { compute_batches } from '../../selectors/batches';
 import { rules_from_query } from '../../matching/rules';
 import { summary_outputs, metric_values, compared_values, summary_stats, diff_cell, change_direction, reads_as_percent, pass_rate, metric_changes } from '../compare';
-import { TableCompare } from '../../components/tables';
+import { TableCompare } from '../../metrics/tables';
 import fixture from '../../../../tests/fixtures/metrics-compare.json';
 
 

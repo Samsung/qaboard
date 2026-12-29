@@ -12,8 +12,8 @@ import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
-import { Link, history } from "../router";
-import { path_segment, useSelected } from "../selection";
+import { Link, history } from "../routing/router";
+import { path_segment, useSelected } from "../routing/selection";
 import { userQuery, logged_out_user } from "../api/queries";
 import { errorMessage } from "../api/http";
 import { loginUrl } from "../login/api";
@@ -29,7 +29,7 @@ import {
   visibilityRank, viaText, SubjectName, subjectText,
 } from "./roles";
 import { projectAccessQuery, setVisibility, saveGrant, deleteGrant, requestAccess, decideRequest } from "./api";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { ProjectAdminTabs } from "../projectAdmin/ProjectAdminTabs";
 import { ProjectLifecycle } from "../projects/Lifecycle";
 import { ref } from '../publicIds';

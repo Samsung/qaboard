@@ -10,7 +10,7 @@ import { FromYourProjects, NeedsAttention, Recent, RunningNow, useFeed } from ".
 import { GetStarted } from "./GetStarted";
 import { useMyProjects, YourProjects } from "./YourProjects";
 import { Learn, WhatsNew, YourStorage } from "./SideCards";
-import { useAppPageTitle } from "../pageTitle";
+import { useAppPageTitle } from "../routing/pageTitle";
 
 
 const Grid = styled.main`

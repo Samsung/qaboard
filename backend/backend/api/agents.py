@@ -18,7 +18,7 @@ from ..access import authorize, denied
 from ..access.grants import AccessError, clean_path
 from ..audit import audit
 from .auth import authenticated, session_required
-from ..input_collections import clean_project, CollectionError
+from ..inputs.collections import clean_project, CollectionError
 from .auth import require_project_access
 
 

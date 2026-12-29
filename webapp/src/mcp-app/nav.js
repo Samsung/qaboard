@@ -59,7 +59,7 @@ export function routeOf(data) {
   }
 }
 
-// What the server can answer is in each answer (`can`, qaboard/evidence_browse.py): an older `qa` can't browse
+// What the server can answer is in each answer (`can`, qaboard/evidence/browse.py): an older `qa` can't browse
 export const canBrowse = (capabilities, data) => !!capabilities.serverTools && strings(data?.can).includes("browse");
 
 // The arguments of a route's batch, for the tools about a commit

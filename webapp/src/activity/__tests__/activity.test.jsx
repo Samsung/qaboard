@@ -5,8 +5,8 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history, RouteMatch } from '../../router';
-import { matchAppRoute } from '../../routes';
+import { history, RouteMatch } from '../../routing/router';
+import { matchAppRoute } from '../../routing/routes';
 import { ActivityPage, readFilters, activityUrl, commitUrl } from '../ActivityPage';
 import { overviewQuery, keepIfSameWhose, refresh_interval } from '../api';
 import { formatDuration } from '../format';

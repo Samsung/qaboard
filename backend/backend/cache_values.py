@@ -1,5 +1,5 @@
 """
-The values the backend's processes share in Redis (hybrid_cache.py, metadata_store.py): pickled, and signed.
+The values the backend's processes share in Redis (hybrid_cache.py, inputs/metadata_store.py): pickled, and signed.
 
 Unpickling runs what the pickle says. Redis only has the network between it and the other services: whoever reaches it
 writes there. So we only unpickle what a process with the server's secret key wrote, for that key of the cache: a value

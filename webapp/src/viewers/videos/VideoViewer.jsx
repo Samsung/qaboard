@@ -8,7 +8,7 @@ import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
 import { useInputBuckets, useServerReadsFolders, useUser } from '../../hooks/server';
 import { useLabels } from '../../comparison/useComparison';
-import { useSelected } from '../../selection';
+import { useSelected } from '../../routing/selection';
 import { at_most } from '../../utils/atMost';
 import { is_same_data } from '../../utils/sameData';
 import { file_url, run_file_url } from '../../utils/paths';

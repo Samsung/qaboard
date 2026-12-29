@@ -27,7 +27,8 @@ from ..origins import run_origin, run_user, claim_batch
 from ..fs_utils import measure
 from ..storage import check_storage_path, UnsafePathError, shared_folders, shared_paths, NO_SHARED_FOLDERS
 from ..run_folders import SharedFolderError, describe
-from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, limits, local_changes, locations, quotas, uploads, tokens
+from .. import buckets, bucket_files, heartbeats, limits, local_changes, locations, quotas, uploads, tokens
+from ..inputs import previews as input_previews, scopes as input_scopes
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
 from ..metrics_definitions import completed_definitions, save_metrics_definitions
@@ -35,7 +36,7 @@ from ..missed import save_missed
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
 from ..attempts import SENT_LATER, is_same_attempt, newer_attempt, record_attempt, sent_later_of
-from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
+from ..inputs.catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..runs_list import mark_runs_from_code
 from ..audit import audit, capped, diff
@@ -1094,7 +1095,7 @@ def note_latest_output(ci_commit, now) -> None:
 
 def update_input(test_input, metadata) -> bool:
   """What a run says of its input, by running on it. Whether something changed: the Inputs page's facets then do too"""
-  # A run on it: its file is back (the Inputs page hid it, backend/input_files.py). A write only when it was marked
+  # A run on it: its file is back (the Inputs page hid it, backend/inputs/files.py). A write only when it was marked
   file_back = test_input.file_missing_since is not None
   if file_back:
     test_input.file_missing_since = None
@@ -1103,7 +1104,7 @@ def update_input(test_input, metadata) -> bool:
   if metadata_changed:
     test_input.data['metadata'] = metadata
     flag_modified(test_input, "data")
-    # it may say when the input was recorded (backend/input_dates.py)
+    # it may say when the input was recorded (backend/inputs/dates.py)
     test_input.dates_checked_at = None
   return metadata_changed or file_back
 
@@ -1450,7 +1451,7 @@ def save_output(data):
   after_saved(output, ci_commit, hexsha, data, input_changed)
   # the most the run may record of its local changes: runs in a storage shared with us don't write more
   answer = {**output.to_dict(), "local_changes_level": local_changes.level()}
-  # a run that starts on an input whose file we don't read: its side sends a preview (backend/input_previews.py)
+  # a run that starts on an input whose file we don't read: its side sends a preview (backend/inputs/previews.py)
   if data.get('is_running') and input_previews.wanted(ci_commit.project_id, test_input):
     answer["input_preview"] = {"input_id": test_input.id}
   # it ended, all its files are here: `qa` says when a storage quota is nearly full

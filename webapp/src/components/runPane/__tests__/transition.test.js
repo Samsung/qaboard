@@ -1,5 +1,5 @@
 // A tile grows into the run pane, and back (transition.js). In a real browser: e2e/layouts.spec.js
-import { useCurrentRunStore } from '../../../currentRun';
+import { useCurrentRunStore } from '../../../routing/currentRun';
 import { grow_from_tile, shrink_to_tile } from '../transition';
 
 const setRun = run => useCurrentRunStore.setState({ run });

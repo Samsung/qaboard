@@ -1,4 +1,4 @@
-// The days written along the commits, for the trends' charts and for the app's chart of a metric (src/evolutionAxis.js).
+// The days written along the commits, for the trends' charts and for the app's chart of a metric (src/commitLists/evolutionAxis.js).
 
 const year_of = date => new Date(date).getFullYear();
 

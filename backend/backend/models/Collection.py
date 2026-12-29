@@ -2,11 +2,11 @@
 Inputs and collections (docs/design/inputs-and-collections.md).
 
 - input_projects: which projects used which input. The Inputs tab reads only this table; it is upserted when runs
-  are created (api/outputs.py, backend/input_catalog.py:record_run).
+  are created (api/outputs.py, backend/inputs/catalog.py:record_run).
 - collections: named lists of inputs of a project, versioned. Versions never change once written. Collections are
   archived, never deleted. Subprojects see their ancestors' collections.
 
-The API reads and writes them with SQL (backend/input_catalog.py). The migration b8d0f2a4c6e1 creates them: keep both
+The API reads and writes them with SQL (backend/inputs/catalog.py). The migration b8d0f2a4c6e1 creates them: keep both
 the same, since new databases get the tables from these models (Base.metadata.create_all).
 """
 import datetime

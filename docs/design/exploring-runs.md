@@ -21,7 +21,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 - **Say only what we know.** "Same metrics" is not "identical": the page knows the files of the cards that loaded theirs.
   Nor do we say "within noise": we don't measure it. We say "within the tolerance", which the project chose (`docs/rfcs/metrics.md`).
 - **Red is worse, green is better**, as in the Metrics diff and the cards' tags. Amber is for runs that miss their targets
-  (`webapp/src/missed.js`), with a triangle: they worked. Failed runs differ by their icon and a
+  (`webapp/src/metrics/missed.js`), with a triangle: they worked. Failed runs differ by their icon and a
   darker red, not by another hue. Colors never speak alone: a word, a sign or an icon says the same.
 
 ## The kinds, in order

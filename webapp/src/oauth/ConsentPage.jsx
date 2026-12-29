@@ -8,7 +8,7 @@ import { Button, Card, Classes, Icon, Intent } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { http, errorMessage } from "../api/http";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { goTo } from "../login/api";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Loading } from "../components/states";

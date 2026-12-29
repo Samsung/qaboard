@@ -8,7 +8,7 @@ import { Card, Classes, Intent, Spinner } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { toaster } from "../toaster";
 import { errorMessage } from "../api/http";
 import { useAppName } from "../hooks/server";

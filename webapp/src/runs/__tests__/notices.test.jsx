@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { LinkNotice, MetricFilterHint } from '../notices';
 import { FILTER_FIELDS } from '../table';
 import { current_runs_state, runs_state, updateRuns } from '../state';

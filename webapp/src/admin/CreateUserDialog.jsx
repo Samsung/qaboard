@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Classes, Dialog, DialogBody, DialogFooter, FormGroup, InputGroup, Intent, Radio, RadioGroup } from "@blueprintjs/core";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { useSiteConfig } from "../hooks/server";
 import { copyWithToast } from "../utils/clipboard";

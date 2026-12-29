@@ -30,7 +30,7 @@ export const finished_runs = batch => (batch?.filtered?.outputs ?? [])
 // Runs that failed are left out, on both sides, unless count_failed: their metrics are what they sent before. failed_new,
 // failed_ref: those runs, each once, counted or not.
 // People can count all the reference's runs instead: `counts_all` in src/comparison/summary.js.
-// The quality gate compares the same pairs, by default with medians: aggregates over matched runs, qaboard/gate_checks.py.
+// The quality gate compares the same pairs, by default with medians: aggregates over matched runs, qaboard/gate/checks.py.
 export const summary_outputs = (new_batch, ref_batch, { count_failed = false } = {}) => {
   const finished = finished_runs(new_batch);
   const reference_of = o => {
@@ -147,7 +147,7 @@ export const summary_stats = (new_values, ref_values, metric) => {
 
 
 // How much the Summary's number of each metric changed vs the reference, relative to the larger one: from 0 to 2.
-// Map(key => change), -1 without reference values, only for metrics with values. Orders those the Summary picks (keyMetrics.js).
+// Map(key => change), -1 without reference values, only for metrics with values. Orders those the Summary picks (metrics/keyMetrics.js).
 // summary: summary_outputs(), metrics: their definitions
 export const metric_changes = (summary, keys, metrics = {}) => {
   const changes = new Map();

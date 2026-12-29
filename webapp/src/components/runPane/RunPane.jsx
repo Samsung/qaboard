@@ -1,6 +1,6 @@
 // The run pane: a run's outputs next to the metrics tables, docked on the right of the commit page. The same card as in
 // Visualizations, with every viewer. The page stays usable: people step through its runs, the pane follows.
-// Which run it is, and how to go to the next: src/currentRun.js. Nothing here knows about tables.
+// Which run it is, and how to go to the next: src/routing/currentRun.js. Nothing here knows about tables.
 // When the page is too narrow for both, the pane covers it; on phones it takes the whole screen.
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -10,13 +10,13 @@ import { AnchorButton, Button, Classes, Tooltip } from "@blueprintjs/core";
 import { attention_sentence, attention_text } from "../../attention/text";
 import { KindDot } from "../../attention/Reason";
 import { manifestQuery } from "../../api/queries";
-import { OpensRunsContext, closeRun, restore_place, stepRun, useCurrentRun } from "../../currentRun";
+import { OpensRunsContext, closeRun, restore_place, stepRun, useCurrentRun } from "../../routing/currentRun";
 import { several_shown } from "../../comparison/sides";
 import { useSides } from "../../comparison/useComparison";
-import { history } from "../../router";
-import { url_for_selection } from "../../selection";
+import { history } from "../../routing/router";
+import { url_for_selection } from "../../routing/selection";
 import { is_named, ref } from "../../publicIds";
-import { is_running } from "../../runStatus";
+import { is_running } from "../../runs/runStatus";
 import { usePrefsStore } from "../../stores/prefs";
 import { RunsLayoutContext, is_dense, layout_in_url } from "../../layouts/layout";
 import { OutputCard } from "../../viewers/OutputCard";

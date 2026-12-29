@@ -10,7 +10,7 @@ import styled from "styled-components";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { Time } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { AdminCannotShow } from "./states";

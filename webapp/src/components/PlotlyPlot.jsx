@@ -1,8 +1,8 @@
 // The prebuilt bundle is already minified, it keeps our builds fast
 import Plotly from "plotly.js/dist/plotly.min.js";
 import createPlotlyComponent from "react-plotly.js/factory";
-import { useIsDark } from "../theme";
-import { useIsPhone } from "../siderState";
+import { useIsDark } from "../design/theme";
+import { useIsPhone } from "../sider/siderState";
 
 // Plotly draws synchronously. When many plots change at once (e.g. switching the reference on the commit page),
 // react-plotly.js would draw them all in one long task, and the page would freeze until they're done. We draw them

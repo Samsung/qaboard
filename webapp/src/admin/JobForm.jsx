@@ -9,7 +9,7 @@ import {
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history } from "../router";
+import { history } from "../routing/router";
 import { parseDate } from "../settings/format";
 import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';

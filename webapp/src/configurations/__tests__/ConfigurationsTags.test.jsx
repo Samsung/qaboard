@@ -254,7 +254,7 @@ describe('long settings', () => {
 
 describe('a run with tuning parameters', () => {
   it('runs them on more tests: Run tests / tuning, filled with them', async () => {
-    const selection = await import('../../selection');
+    const selection = await import('../../routing/selection');
     vi.spyOn(selection, 'useSelected').mockReturnValue({ new_project: 'proj' });
     const update = vi.spyOn(selection, 'updateSelected').mockImplementation(() => {});
     act(() => usePrefsStore.setState({ tuning: { proj: { experiment_name: 'mine', selected_group: 'smoke' } } }));

@@ -8,12 +8,12 @@ import { AnchorButton, Button, Checkbox, Classes, Dialog, DialogBody, DialogFoot
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { Time } from "../settings/format";
 import { Loading } from "../components/states";
 import { Callout } from "../components/headings";
 import { SortHeader, sortRows, useSort } from "../components/sortable";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 import { ref } from "../publicIds";
 import { AdminError } from "./states";
 import { estimateQuery, projectsOverviewQuery, projects_csv_url, startJob, usageProjectsQuery } from "./api";

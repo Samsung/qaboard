@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import AuthButton from '../Auth';
 import { LoginHint, LoginMenuItem, handleUnauthorized } from '../login';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { userQuery, logged_out_user } from '../../../api/queries';
 import { request, onUnauthorized } from '../../../api/http';
 

@@ -5,7 +5,7 @@
 // placeholder is ours (`fallback`), and a component whose code is already there (`preload()`, or shown before)
 // renders at once.
 //
-// Where a Suspense boundary stays while its content changes (the commit page's views, CiCommitResults.jsx), lazy()
+// Where a Suspense boundary stays while its content changes (the commit page's views, commitPage/CiCommitResults.jsx), lazy()
 // is fine: React keeps the previous content instead of a placeholder.
 import { createElement, useEffect, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
@@ -39,7 +39,7 @@ export function loadable<P extends object = any>(loader: () => Promise<{ default
       load().then(Component => shown && setState({ Component }), error => shown && setState({ error }));
       return () => { shown = false; };
     }, [pending]);
-    // for the error boundary around: it knows about code that's gone after a deploy (errors.js)
+    // for the error boundary around: it knows about code that's gone after a deploy (feedback/errors.js)
     if (state.error) throw state.error;
     return state.Component ? createElement(state.Component, props) : fallback?.(props) ?? null;
   }

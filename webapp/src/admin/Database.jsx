@@ -7,7 +7,7 @@ import styled from "styled-components";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { Time } from "../settings/format";
 import { Loading } from "../components/states";
 import { Heading } from "../components/headings";

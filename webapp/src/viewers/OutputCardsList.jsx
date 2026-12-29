@@ -2,7 +2,7 @@ import { lazy, useContext, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { Button, Intent } from "@blueprintjs/core";
 
-import { useSelected, updateSelected } from "../selection";
+import { useSelected, updateSelected } from "../routing/selection";
 import { useSides } from "../comparison/useComparison";
 import { useUrlText } from "../hooks/useUrlText";
 import { several_shown } from "../comparison/sides";
@@ -14,7 +14,7 @@ import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
 import { RunsSection } from "../attention/RunsSection";
 import { SectionPosition } from "../attention/SectionPosition";
-import { OpensRunsContext, useShownRuns } from "../currentRun";
+import { OpensRunsContext, useShownRuns } from "../routing/currentRun";
 import { ref } from "../publicIds";
 import { useSections } from "../attention/sections";
 import { RunsLayoutContext, is_dense } from "../layouts/layout";
@@ -84,7 +84,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   };
   useRunCards({ outputs, onReveal: reveal, enabled: has_cards });
   if (explored)
-    // loaded on demand: the commit page's boundary (CiCommitResults.jsx) keeps the cards shown until its code is there
+    // loaded on demand: the commit page's boundary (commitPage/CiCommitResults.jsx) keeps the cards shown until its code is there
     return <ParameterCards
       explored={explored}
       ref_batch={ref_batch}

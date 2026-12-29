@@ -7,7 +7,7 @@ import {
   SegmentedControl, TextArea,
 } from "@blueprintjs/core";
 
-import { history } from "../router";
+import { history } from "../routing/router";
 import { errorMessage, http } from "../api/http";
 import { toaster } from "../toaster";
 import { match_query } from "../utils/runFilters";

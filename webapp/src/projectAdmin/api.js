@@ -5,7 +5,7 @@ import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/
 
 import { http, buildUrl } from "../api/http";
 import { projectQuery } from "../api/queries";
-import { path_segment } from "../selection";
+import { path_segment } from "../routing/selection";
 
 
 const no_reference = {

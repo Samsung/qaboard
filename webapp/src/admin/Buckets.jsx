@@ -5,8 +5,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, Dialog, DialogBody, HTMLTable } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
 import { useSiteConfig } from "../hooks/server";
 import { Loading } from "../components/states";
 import { AdminError } from "./states";

@@ -5,8 +5,8 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent } from "@blueprintjs/core";
 
-import { history } from "../router";
-import { path_segment } from "../selection";
+import { history } from "../routing/router";
+import { path_segment } from "../routing/selection";
 import { useUser } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";

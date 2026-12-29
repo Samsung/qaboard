@@ -17,7 +17,7 @@ from .git import git_show
 # A regular expression for Python (re.ASCII) and PostgreSQL. Exponents of 1-3 digits: PostgreSQL's numeric can't hold
 # "1e999999". Not NaN, Infinity, "1,000" or hex. Its spaces are ASCII's, written out: PostgreSQL's \s also matches
 # Unicode's in most locales, and its numeric then refuses the text. The database's triggers have a copy: changing it
-# needs a migration (backend/backend/metadata_sync.py).
+# needs a migration (backend/backend/inputs/metadata_sync.py).
 NUMERIC_TEXT = r"^[ \t\n\r\f\v]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?[ \t\n\r\f\v]*$"
 
 

@@ -23,7 +23,7 @@ What each section means: [README.md](README.md).
   the CAs it knows don't do. [S, behaviour]
 - The first commit with a `gate:` section lists all its rules under "This commit changes the gate's rules": one line would do. [S, behaviour]
 - Two limits of one kind on a metric, like 1% with `allowed_tests: 5%` and a strict 10%, have the same name in `/qa accept`: neither can be
-  accepted. One line could accept all the rules of its name that it covers (`qaboard/gate_accept.py`). [S, behaviour]
+  accepted. One line could accept all the rules of its name that it covers (`qaboard/gate/accept.py`). [S, behaviour]
 - The web app's gate settings keep the project's `accept` and don't show it: only the API sets it (`webapp/src/projectAdmin/rules.js`). [S, behaviour]
 
 ### CLI
@@ -63,7 +63,7 @@ What each section means: [README.md](README.md).
 - `qa batch` keeps the variables it set for its jobs (`restore_local_changes`) when it ends early or raises: only code that calls it
   in-process sees it. A `try`/`finally`. [S, no change]
 - Logs (qaboard/log_setup.py): `qa -v` logs a summary of the project it resolved (`log_config`), not each step. [S]
-- `look_at_output` (qaboard/evidence_outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
+- `look_at_output` (qaboard/evidence/outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
@@ -153,7 +153,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   callout show them as changed settings: params that describe a run rather than configure it need a place of their
   own (run metadata, or a prefix the params diff skips). [S, behaviour]
 - The step and the opened sample are in `?controls=` (`media_step`, `media_focus` with the run's id), not in
-  `src/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
+  `src/routing/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
 
 ### W&B and MLflow code
 - MLflow datasets (`log_input`) are parameters, `datasets/<context>/<name>` = digest and source type, never
@@ -194,7 +194,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   (`backend/backend/compare.py`), for `qa` from before August 2027. Nothing else should read them: remove them with a major version. [S, API]
 
 ### Metrics
-- `plain_limits_warning` in `qaboard/gate_checks.py` warns about limits on changes written as plain numbers under 1, that were
+- `plain_limits_warning` in `qaboard/gate/checks.py` warns about limits on changes written as plain numbers under 1, that were
   fractions until June 2027. Remove it, and its note in `quality-gate-reference.mdx`, by mid 2028: it also shows for people who mean 0.05
   in the metric's unit, and metrics without a unit can't say it otherwise. [S, cleanup]
 - `qa doctor` could suggest to move off a metrics file: definitions in code, `key=True` instead of its lists
@@ -207,7 +207,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   A limit on changes does, and so does a logged series that ended NaN.
 - **A rule's own `reference` that changes isn't "looser"** (`rules_changes`): it's listed, and doesn't fail projects that refuse looser rules.
 - **A new configuration is compared with the closest one of the reference** when a test of the reference on the same input didn't run, or failed: it may be
-  that one, renamed (`with_new_tests` in `qaboard/gate_checks.py`). The gate says how many runs are compared with other settings.
+  that one, renamed (`with_new_tests` in `qaboard/gate/checks.py`). The gate says how many runs are compared with other settings.
 - **What `/qa accept` doesn't stop**: `docs/rfcs/gate-accept.md`, "What it doesn't stop".
 - **`qa gate` trusts its CI job and the code it checks**: a commit can remove the step, add `--reference`, or measure otherwise.
 
@@ -263,7 +263,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   declared axis. Another series picked in the web app's axis menu is matched by step (`at_steps` in
   `webapp/src/viewers/series/series.js`): exact until that series is downsampled (~1000 points), then the mean of
   its bucket, e.g. a fractional epoch at an epoch's boundary. Points logged before the axis was declared have no x
-  (a gap). `qa mcp`'s series comparisons (`evidence_outputs.py`) are by step only. [S, behaviour]
+  (a gap). `qa mcp`'s series comparisons (`qaboard/evidence/outputs.py`) are by step only. [S, behaviour]
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]

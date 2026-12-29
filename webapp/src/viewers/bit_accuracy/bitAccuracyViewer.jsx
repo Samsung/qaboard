@@ -4,7 +4,7 @@ import { Tree, Button, Classes, Intent, Spinner, Tag, Icon, Menu, MenuItem, Tool
 import { OutputViewer } from "../OutputViewer"
 import { preloadMonaco } from "../../components/MonacoEditor"
 import { LazyPopover } from "../../components/LazyPopover"
-import { useIsDark } from "../../theme"
+import { useIsDark } from "../../design/theme"
 import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, updateMissingFrom, humanFileSize, state_colors } from "./utils"
 import { LISTING, bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withListingHash, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"

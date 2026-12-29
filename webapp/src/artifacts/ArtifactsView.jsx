@@ -21,7 +21,7 @@ import { errorMessage, errorStatus, isRetryable } from "../api/http";
 import { artifactsQuery } from "../api/queries";
 import { bit_accuracy_help, humanFileSize } from "../viewers/bit_accuracy/utils";
 import { OutputViewer } from "../viewers/OutputViewer";
-import { useSelected, updateSelected } from "../selection";
+import { useSelected, updateSelected } from "../routing/selection";
 import { useSiteConfig } from "../hooks/server";
 import { useUrlText } from "../hooks/useUrlText";
 import { CopyFolderButton } from "../components/logs/DirectoryActions";

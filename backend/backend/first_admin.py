@@ -197,7 +197,7 @@ PROFILES = {
   'several-organizations': {
     # runs send their files (uploads, buckets): the server reads no folder that clients name (backend/storage.py)
     'storage.shared_folders': False,
-    # an input, its metadata and its runs are a namespace's own (backend/input_scopes.py); results need a token
+    # an input, its metadata and its runs are a namespace's own (backend/inputs/scopes.py); results need a token
     'inputs.shared_by': 'namespace',
     # only the people owners give a role see a project
     'projects.default_visibility': 'private',

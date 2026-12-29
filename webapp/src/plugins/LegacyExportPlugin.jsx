@@ -18,10 +18,10 @@ import {
 } from "@blueprintjs/core";
 
 import { toaster } from "../toaster"
-import { track } from "../analytics"
-import { Link } from "../router"
+import { track } from "../telemetry/analytics"
+import { Link } from "../routing/router"
 import { copyWithToast } from "../utils/clipboard"
-import { reportUrl } from "../errors";
+import { reportUrl } from "../feedback/errors";
 import { Callout } from "../components/headings";
 
 

@@ -3,7 +3,7 @@
 import { Classes, Icon, Intent, MenuItem, Tag, Tooltip } from "@blueprintjs/core";
 
 import { useSiteConfig } from "../hooks/server";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { person_url } from "../people/api";
 
 

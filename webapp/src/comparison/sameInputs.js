@@ -1,8 +1,8 @@
 // Batches that ran the same inputs: what to compare results with when the reference has none of their inputs. The server
-// ranks them (backend/backend/same_inputs.py): the most inputs first, then the same experiment's, the reference branch's...
+// ranks them (backend/backend/inputs/same_inputs.py): the most inputs first, then the same experiment's, the reference branch's...
 //   - nobody chose the reference: the page takes one (defaultReference.js)
 //   - people did, or the link did: it offers one (matching/UnrelatedReference.jsx)
-//   - the pickers of references list them first (components/HeaderPickers.jsx)
+//   - the pickers of references list them first (commitPage/HeaderPickers.jsx)
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 

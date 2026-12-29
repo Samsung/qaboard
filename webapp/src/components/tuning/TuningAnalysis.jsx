@@ -6,10 +6,10 @@ import { useMemo, useState } from "react";
 import styled from "styled-components";
 import { Button, Card, Classes, Collapse, Icon, Intent, Tag } from "@blueprintjs/core";
 
-import { updateSelected } from "../../selection";
+import { updateSelected } from "../../routing/selection";
 import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";
-import { metric_info } from "../../utils/metricDefinitions";
+import { metric_info } from "../../metrics/metricDefinitions";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
 import { analyze, is_tuning, tuning_kind } from "./analysis";
 import Learn from "./learn";

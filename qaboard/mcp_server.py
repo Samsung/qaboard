@@ -6,13 +6,13 @@ The client starts `qa mcp` and talks to it over stdio. It reaches the server `qa
 with the person's credentials (`qa auth login`, QABOARD_TOKEN): a token with the "read" scope is enough.
 `qa mcp --http` serves remote clients instead, each with their own token (qaboard/mcp_http.py).
 
-The tools are read-only and answer tasks (qaboard/evidence.py): compare a commit with its reference, explain
+The tools are read-only and answer tasks (qaboard/evidence/answers.py): compare a commit with its reference, explain
 failures, look at outputs next to the reference's, follow metrics over commits; one run in full, runs across commits, the
-best values of a tuning (qaboard/evidence_runs.py); find the person's own work, and give
-them a link to start a tuning, filled in (qaboard/evidence_work.py). `compare_files` needs no results: two files, from
-a storage shared with the server, this computer or URLs (qaboard/evidence_files.py). Hosts that render MCP Apps show
+best values of a tuning (qaboard/evidence/runs.py); find the person's own work, and give
+them a link to start a tuning, filled in (qaboard/evidence/work.py). `compare_files` needs no results: two files, from
+a storage shared with the server, this computer or URLs (qaboard/evidence/files.py). Hosts that render MCP Apps show
 the answers in an interactive view, the app: part of the web app's build (webapp/src/mcp-app/), that this server gets from the
-QA-Board server (`fetch_app`). From an answer, people browse the rest of QA-Board in it (qaboard/evidence_browse.py): the tools
+QA-Board server (`fetch_app`). From an answer, people browse the rest of QA-Board in it (qaboard/evidence/browse.py): the tools
 for that are the app's, hosts don't offer them to models. The others get the same answer as text, with links to the web app.
 
 Needs the `mcp` extra: pip install "qaboard[mcp]".
@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Sequen
 import click
 
 if TYPE_CHECKING:
-  from .evidence import Api
+  from .evidence.answers import Api
 
 
 APP_URI = 'ui://qaboard/results.html'
@@ -61,7 +61,7 @@ QA-Board tracks the outputs and metrics of each commit's runs (one input, some c
 
 def answer_result(answer, with_images: bool = True, for_app: bool = True, origin: Optional[str] = None):
   """
-  An Answer (qaboard/evidence.py) as an MCP tool result: text for the model, data for the app, then the images. Without an
+  An Answer (qaboard/evidence/answers.py) as an MCP tool result: text for the model, data for the app, then the images. Without an
   app (`for_app`), no data: some hosts, like Claude Code, give models the data of tools without a view *instead of* the text.
   `origin`: where the app finds QA-Board, for what it loads when it needs it (its plots' library).
   """
@@ -73,7 +73,7 @@ def answer_result(answer, with_images: bool = True, for_app: bool = True, origin
       content.append(ImageContent(type='image', data=base64.b64encode(data).decode(), mime_type=mime))
   if not for_app or not answer.data:
     return CallToolResult(content=content)
-  from .evidence_browse import CAN
+  from .evidence.browse import CAN
   return CallToolResult(content=content, structured_content={**answer.data, 'can': list(CAN), **({'origin': origin} if origin else {})})
 
 
@@ -97,7 +97,7 @@ def fetch_app(server: str) -> str:
   Raises EvidenceError when the server has none (older than the app, or a web app built without it).
   """
   import requests
-  from .evidence_base import EvidenceError, first_bytes
+  from .evidence.base import EvidenceError, first_bytes
   from .http_client import REQUEST_TIMEOUT
   from .site_config import site_config, as_requests_verify
   url = f"{server.rstrip('/')}{APP_PATH}"
@@ -139,8 +139,8 @@ def create_server(server_url: Optional[str] = None, token: Optional[str] = None,
   The MCP server over stdio. `server_url`: the QA-Board server, by default the one qa uses, with qa's credentials.
   `folders`: those compare_files may read here, by default the one we start in (evidence_files.default_folders).
   """
-  from . import evidence
-  from .evidence_files import default_folders
+  from .evidence import answers as evidence
+  from .evidence.files import default_folders
   folders = default_folders() if folders is None else folders
   api = evidence.Api(server_url, token)
   # asked now: without the app, the tools are offered without it (hosts would show an empty frame)
@@ -168,7 +168,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   from mcp.server.apps import APP_MIME_TYPE, Apps
   from mcp.server.mcpserver.resources import FunctionResource
   from mcp_types import ToolAnnotations
-  from . import evidence, evidence_browse, evidence_files, evidence_runs, evidence_work
+  from .evidence import answers as evidence, browse as evidence_browse, files as evidence_files, runs as evidence_runs, work as evidence_work
   from .results import ResultsError
 
   # The tools the app shows, registered once the server is made: with the app, or as plain tools
@@ -501,7 +501,7 @@ def run_gate(server: str, commit: Optional[str], label: Optional[str], reference
     result = json.loads(done.stdout)
   except ValueError:
     return error_result(f"qa gate failed (exit {done.returncode}): {(done.stderr or done.stdout)[-2000:]}")
-  from .gate import render_markdown
+  from .gate.command import render_markdown
   text = render_markdown(result)
   if result.get('rules_changes'):
     text += "\n\nThis commit changes the gate's rules: report it, and never loosen a rule to make the gate pass without saying so."

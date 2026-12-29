@@ -1,5 +1,5 @@
 {
-  "about": "Which metrics are shown first: qaboard/key_metrics.py and webapp/src/keyMetrics.js. `used`: the metrics of the runs, null when they aren't known. `settings`: what the project's owners set.",
+  "about": "Which metrics are shown first: qaboard/key_metrics.py and webapp/src/metrics/keyMetrics.js. `used`: the metrics of the runs, null when they aren't known. `settings`: what the project's owners set.",
   "cases": [
     {
       "name": "the project's lists, its default metric first",

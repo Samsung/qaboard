@@ -10,12 +10,12 @@ import {
   PopoverNext, SegmentedControl, Tab, Tabs, Tag, TextArea, Tooltip,
 } from "@blueprintjs/core";
 
-import { Link, history, useRouter } from "../router";
-import { useSelected, updateSelected } from "../selection";
+import { Link, history, useRouter } from "../routing/router";
+import { useSelected, updateSelected } from "../routing/selection";
 import { useUrlText } from "../hooks/useUrlText";
 import { useUser } from "../hooks/server";
 import { copyWithToast, copyLink } from "../utils/clipboard";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { toaster } from "../toaster";
 import {
   collectionQuery, collectionInputsQuery, collection_ref, collection_path, inputs_path, pretty_name, python_snippet,
@@ -464,7 +464,7 @@ const CollectionPage = () => {
                 {paged.isPending ? '' : search ? `${plural_number(paged.count, 'input')} match` : plural_number(paged.count, 'input')}
               </span>
             </div>
-            {/* deleted files: batches on this version would fail on them (the server checks them: backend/input_files.py) */}
+            {/* deleted files: batches on this version would fail on them (the server checks them: backend/inputs/files.py) */}
             {paged.first?.missing > 0 && <Callout intent={Intent.WARNING} icon="search" role="status" title={`${plural_number(paged.first.missing, 'input')} of this version ${paged.first.missing === 1 ? 'has' : 'have'} a missing file`}>
               Batches on it would fail on {paged.first.missing === 1 ? 'it' : 'them'}: {can_write ? 'remove them in a new version, or bring their files back' : 'bring their files back, or ask its owners for a new version without them'}.
               Their tiles say <em>file missing</em>.

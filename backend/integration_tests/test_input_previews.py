@@ -1,5 +1,5 @@
 """
-Previews of inputs that runs send (backend/input_previews.py): asked for when the server doesn't read the input's
+Previews of inputs that runs send (backend/inputs/previews.py): asked for when the server doesn't read the input's
 file, kept per project, shown as the input's thumbnail.
 """
 import io
@@ -138,7 +138,7 @@ def test_folders_say_what_they_are(client, logged_in, token, tmp_path, monkeypat
 
 
 def test_what_is_sent_must_be_a_small_image(client, token, monkeypatch):
-  from backend import input_previews
+  from backend.inputs import previews as input_previews
   input_id = start(client, database='tests/data', rel_input_path='a.png')['input_preview']['input_id']
   for data in (b'<html><script>alert(1)</script></html>', b'', b'GIF89a' + b'\0' * 20, b'\xff\xd8 broken'):
     refused = put(token, input_id, data)

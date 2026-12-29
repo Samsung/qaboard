@@ -1,13 +1,13 @@
 // What to say of the results at a glance: a sentence or two, and the run to open first. Not a list: the page has the runs. Rules
 // write it (rules.js) from what the page has already (facts.js): it follows the filter.
 //
-// When runs failed, it goes in the box that lists them (FailedRunsCallout in components/messages.jsx), else in its own.
+// When runs failed, it goes in the box that lists them (FailedRunsCallout in commitPage/messages.jsx), else in its own.
 import { useMemo, useState } from "react";
 import { Button, Icon } from "@blueprintjs/core";
 
-import { goToRun, run_element } from "../currentRun";
+import { goToRun, run_element } from "../routing/currentRun";
 import { is_default_name } from "../comparison/references";
-import { updateSelected } from "../selection";
+import { updateSelected } from "../routing/selection";
 import { facts_of } from "./facts";
 import { view_of } from "./rules";
 import styles from "./PointOfView.module.css";

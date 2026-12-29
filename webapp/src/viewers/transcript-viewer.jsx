@@ -1,7 +1,7 @@
 // The transcript viewer in QA-Board: downloads the run's conversation and the reference run's for the standalone
 // viewer, transcript/TranscriptReport.jsx, with the names and colors of what the page compares.
 import { lazy, Suspense } from "react";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { useQuery } from "@tanstack/react-query";
 
 import { fileQuery } from "../api/queries";

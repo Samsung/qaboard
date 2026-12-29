@@ -1,7 +1,7 @@
 // The commit page's commands in the palette (pageCommands.js): its views, the runs that need a look, how runs show.
-// Pure: CiCommitResults.jsx gives what the page shows and what changes it.
+// Pure: commitPage/CiCommitResults.jsx gives what the page shows and what changes it.
 import { attention_kinds } from "../selectors/attention";
-import { VIEWS, results_views } from "../views";
+import { VIEWS, results_views } from "../routing/views";
 import { only_failed_filter, shows_only_failed, without_failed_filter } from "../utils/runFilters";
 import { ref } from "../publicIds";
 import { plural } from "../utils/plural";
@@ -39,7 +39,7 @@ export const next_of_kind = (runs, position) => (runs.find(run => run.position >
 
 /**
  * - selected_views, has_results, has_local_changes: the views shown, and those there are
- * - new_batch, sections, attention, current_run: useComparison()'s and src/currentRun.js's
+ * - new_batch, sections, attention, current_run: useComparison()'s and src/routing/currentRun.js's
  * - filter: the runs' filter. layouts, layout: those offered, the one shown ([] where runs have none)
  * - view_url(view), goToView(view), goToRun(run) or null where the view shows no runs, setFilter(filter), setLayout(layout)
  * - toggleOptions: opens or closes the View options, undefined without them

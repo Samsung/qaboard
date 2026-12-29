@@ -2,7 +2,7 @@
 Changes in a metric's unit, and its tolerance: how much it may change before anyone cares. Smaller changes are neither
 better nor worse.
 
-How much a metric may change is written the same way for tolerances and for the quality gate's limits (gate.py):
+How much a metric may change is written the same way for tolerances and for the quality gate's limits (gate/command.py):
 - "2%": relative to the reference's value
 - "0.1 dB": in the unit QA-Board shows, `suffix`, after `scale`. "2 pts" for a metric in %, since 2% is relative
 - 0.05: in the metric's own unit, a value like those runs return (before `scale`), like `target`. Never a percentage

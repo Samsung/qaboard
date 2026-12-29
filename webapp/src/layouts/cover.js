@@ -13,7 +13,7 @@ import { is_visualization_shown, run_shown, started_from_code, with_run_files } 
 import { order_views } from "../viewers/viewOrder";
 import { is_image, run_image_urls } from "../viewers/images/utils";
 import { compute_options, parseVisualizationOptions, resolveOptionValue } from "../utils/dynamicOptions";
-import { matchPath } from "../router";
+import { matchPath } from "../routing/router";
 import { is_same_data } from "../utils/sameData";
 import { run_file_url } from "../utils/paths";
 import { pick_frame, role_of, roles } from "./coverNames";

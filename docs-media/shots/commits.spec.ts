@@ -48,7 +48,7 @@ shot('commits/feed', {
   },
 });
 
-// The Trends card above a branch's commits (webapp/src/CommitsTrends.jsx: BranchTrends), closed until people open it,
+// The Trends card above a branch's commits (webapp/src/commitLists/CommitsTrends.jsx: BranchTrends), closed until people open it,
 // then as they left it: a preference of their account, which the shots that open it set in the API's answer only
 // (withPreferences, below).
 const trendsCard = (page: Page) => page.locator('.qa-branch-trends').first();
@@ -236,7 +236,7 @@ shot('commits/manage-milestones', {
   },
 });
 
-// A project's page, signed in (webapp/src/CiCommitList.jsx, BatchList.jsx): your batches first, everyone's commits
+// A project's page, signed in (webapp/src/commitLists/CiCommitList.jsx, BatchList.jsx): your batches first, everyone's commits
 // one click away, and the density of the commit lists.
 
 const IQ = 'image-quality';

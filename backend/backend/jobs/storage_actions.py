@@ -20,8 +20,9 @@ from ..models import Export, Output, TestInput, StorageScanEntry, Batch
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from qaboard.attempts import split as split_attempt, latest_attempt
-from .. import input_scopes, locations, storage_usage, accounts
-from ..input_catalog import record_run_in_savepoint
+from ..inputs import scopes as input_scopes
+from .. import locations, storage_usage, accounts
+from ..inputs.catalog import record_run_in_savepoint
 from ..missed import save_missed
 from . import params as p
 from .common import quiet

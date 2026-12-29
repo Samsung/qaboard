@@ -1,7 +1,7 @@
 // The benchmark viewer in QA-Board: downloads the run's file and the reference run's for the standalone viewer,
 // benchmarks/BenchmarksReport.jsx, with the names and colors of what the page compares.
 import { lazy, Suspense } from "react";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { useQuery } from "@tanstack/react-query";
 
 import { fileQuery } from "../api/queries";
