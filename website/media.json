@@ -4803,52 +4803,52 @@
     },
     "history/find-regression": {
       "alt": "History filtered on the heavy-tail-high test: the cursor moves along its p99 line and the commits below follow; where the batcher copies payloads into fixed slots, p99 more than triples. A click keeps it as the reference: the commit that borrows payloads again is back near 3 ms.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+3425640",
       "caption": "Hover along a test's line to find the commit that changed it, click to compare later ones with it.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "mp4": {
-            "bytes": 361469,
-            "key": "shots/history/find-regression/c14157d63289fba5.mp4"
+            "bytes": 417969,
+            "key": "shots/history/find-regression/55445bf5fa7eb279.mp4"
           },
           "poster": {
-            "bytes": 56276,
-            "key": "shots/history/find-regression/7e51c1eb48dbf991.webp"
+            "bytes": 66598,
+            "key": "shots/history/find-regression/170a21dd5f31af70.webp"
           },
           "vtt": {
             "bytes": 303,
             "key": "shots/history/find-regression/8104c604c75eb753.vtt"
           },
           "webm": {
-            "bytes": 510553,
-            "key": "shots/history/find-regression/985c6fb81f73129f.webm"
+            "bytes": 597394,
+            "key": "shots/history/find-regression/48af3ff8b47ff196.webm"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACQAQCdASoQAA0AA4BaJZwAAudFtmAA/vQ0gLnJFKlLTB/iNwEAAA=="
+        "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACwAQCdASoQAA0AA4BaJZwAAudQR6xQAP70NIC5yRSo55wJtqEAAA=="
       },
       "duration": 14.87,
       "files": {
         "mp4": {
-          "bytes": 367663,
-          "key": "shots/history/find-regression/2f8ce2ed01100f1b.mp4"
+          "bytes": 439133,
+          "key": "shots/history/find-regression/5339af8241cbc134.mp4"
         },
         "poster": {
-          "bytes": 56138,
-          "key": "shots/history/find-regression/b80af0ab957b2f8c.webp"
+          "bytes": 68916,
+          "key": "shots/history/find-regression/23c0a889829ee0ef.webp"
         },
         "vtt": {
           "bytes": 303,
           "key": "shots/history/find-regression/8104c604c75eb753.vtt"
         },
         "webm": {
-          "bytes": 509862,
-          "key": "shots/history/find-regression/74177f708f0c4a16.webm"
+          "bytes": 622418,
+          "key": "shots/history/find-regression/3887cd6e373c3b04.webm"
         }
       },
       "height": 1100,
       "kind": "clip",
-      "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACQAQCdASoQAA0AA4BaJZwAAudPjMAA9r/8UXScuDBoPHvYZNAAAA==",
+      "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAACwAQCdASoQAA0AA4BaJZwAAudleEQAAPa//FF0nLgwaAPEL4MaAAAA",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/history.spec.ts",
       "width": 1440
@@ -5898,44 +5898,87 @@
       "width": 1120
     },
     "project-admin/gate": {
-      "alt": "The Quality tab of kitefin/inference-gateway: its metrics with their latest values, targets and rules, the rules of the reference's qaboard.yaml, then the project rules: p99 10% for every run, throughput 5% only for qa batch capacity, and \"Fail the gate\" when a commit loosens its rules.",
-      "app_version": "2.2.0+1104e12",
-      "caption": "What the project measures, and what blocks a change. Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.",
+      "alt": "The gate's rules in the Quality tab of kitefin/inference-gateway: those of the reference's qaboard.yaml, then the project rules: p99 10% for every run, throughput 5% only for qa batch capacity, no failed run, and \"Fail the gate\" when a commit loosens its rules.",
+      "app_version": "2.2.0+3425640",
+      "caption": "Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 118006,
-            "key": "shots/project-admin/gate/182e74d9764e8083.avif"
+            "bytes": 59750,
+            "key": "shots/project-admin/gate/597342c8b9dfbd23.avif"
           },
           "png": {
-            "bytes": 587294,
-            "key": "shots/project-admin/gate/d76d1c01f14aedd9.png"
+            "bytes": 207882,
+            "key": "shots/project-admin/gate/786652afd33ac083.png"
           },
           "webp": {
-            "bytes": 333782,
-            "key": "shots/project-admin/gate/e135aeb47be87c04.webp"
+            "bytes": 135254,
+            "key": "shots/project-admin/gate/7d187a3472733dd3.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRkoAAABXRUJQVlA4ID4AAABQAwCdASoQACQAPu1qrVCppaQiqqgBMB2JaQDIXCAxr8ikAAD+78PpeXhuFICuhOS7B2sOJlCB81pQJAAAAA=="
+        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAACwAQCdASoQAA8AA4BaJZwAAueFSTwAAP70LXpZN6InraJDAAA="
       },
       "files": {
         "avif": {
-          "bytes": 120672,
-          "key": "shots/project-admin/gate/9f64f090765d09eb.avif"
+          "bytes": 61363,
+          "key": "shots/project-admin/gate/2aaefb60a064226a.avif"
         },
         "png": {
-          "bytes": 571568,
-          "key": "shots/project-admin/gate/40b311f6b5f2fadf.png"
+          "bytes": 205771,
+          "key": "shots/project-admin/gate/4c3a3914dc122908.png"
         },
         "webp": {
-          "bytes": 332188,
-          "key": "shots/project-admin/gate/16717dd2db54f053.webp"
+          "bytes": 133774,
+          "key": "shots/project-admin/gate/8a54779eb382e6ea.webp"
         }
       },
-      "height": 2313,
+      "height": 969,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRkQAAABXRUJQVlA4IDgAAABQAwCdASoQACQAPu1srlEppiQiqqgBMB2JaQDLpB4vpgQUAAD+8BRXvej2oLj571IP+1pNAONAAA==",
+      "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAAAwAQCdASoQAA8AA4BaJaQAA3AA/vKekWAJFIcIBwAAAA==",
+      "project": "serving-latency",
+      "source_spec": "docs-media/shots/project-admin.spec.ts",
+      "width": 1052
+    },
+    "project-admin/metrics": {
+      "alt": "The Quality tab of kitefin/inference-gateway: the table of its metrics. Five have a star, Latency p99 first. Each has which way is better, a tolerance and how much it usually moves by, its latest value on main, its target, and the rules that block a change.",
+      "app_version": "2.2.0+3425640",
+      "caption": "What the project measures, how main does, and what blocks a change. Metrics with a star come first on every page.",
+      "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 79573,
+            "key": "shots/project-admin/metrics/3d2087a392868615.avif"
+          },
+          "png": {
+            "bytes": 379610,
+            "key": "shots/project-admin/metrics/b575d3de87ab020d.png"
+          },
+          "webp": {
+            "bytes": 199804,
+            "key": "shots/project-admin/metrics/6d3026fec053bbfd.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAABQAwCdASoQABUAPu1iqU2ppaOiMAgBMB2JZwC7ADBiyv5EAAD+78PpMKZnEpeXdUNhf8IGJAA="
+      },
+      "files": {
+        "avif": {
+          "bytes": 81258,
+          "key": "shots/project-admin/metrics/a1705218e2a6a705.avif"
+        },
+        "png": {
+          "bytes": 365494,
+          "key": "shots/project-admin/metrics/a11ee970f67d7a5f.png"
+        },
+        "webp": {
+          "bytes": 199822,
+          "key": "shots/project-admin/metrics/719fc14da53a9a4c.webp"
+        }
+      },
+      "height": 1349,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAAAQAwCdASoQABUAPu1iqU2ppaQiMAgBMB2JZwDImCz8eQAA/vAUSdAydwtN247OLBHMMIAA",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/project-admin.spec.ts",
       "width": 1052
