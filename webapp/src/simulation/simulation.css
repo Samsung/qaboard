@@ -152,7 +152,10 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--sim-shade); border-radius: var(--sim-round-window); }
 .qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
 .qa-sim-panel > h3 small { font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
-.qa-sim-scroll { flex: 1; min-height: 0; overflow: auto; }
+.qa-sim-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--sim-shade) transparent; }
+/* the blocks' window ends at the last one, and scrolls when they don't fit */
+.qa-sim-panel:first-child { align-self: start; max-height: 100%; }
+.qa-sim-panel:first-child .qa-sim-scroll { flex: 0 1 auto; }
 .qa-sim-panel:first-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-note { margin: 0; padding: 10px; color: var(--sim-muted); }
 
