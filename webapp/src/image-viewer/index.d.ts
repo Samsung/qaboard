@@ -34,6 +34,12 @@ export interface ImageDescriptor {
   name?: string;
   /** A link to the original file, offered in the copy menu */
   href?: string;
+  /**
+   * A small version of the image, e.g. its thumbnail, shown in its place until its pixels are there. larger: another one,
+   * asked for when the image takes more than a moment. width, height: the image's own, when they're known: the viewer
+   * then has its proportions from the start
+   */
+  placeholder?: { url: string; larger?: string; width?: number; height?: number };
   /** With more than two images: false when users can't make it the baseline by clicking its name */
   canAnchor?: boolean;
   /**
@@ -564,6 +570,8 @@ export interface ImageViewerProps {
   onUndo?: () => void;
   /** The size of the first image, once known and when it changes */
   onImageSize?: (size: { width: number; height: number }) => void;
+  /** Why the first image doesn't show, when it fails: e.g. to show another version of it */
+  onImageError?: (error: { message: string; url?: string; details?: string }) => void;
 
   /** The reference shows first (left, or in single mode), controlled with onSwappedChange, e.g. for every viewer of a page */
   swapped?: boolean;

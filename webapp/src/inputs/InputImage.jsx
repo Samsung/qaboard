@@ -5,7 +5,7 @@ import '../viewers/images/image-viewer-theme.css';
 
 
 // editing: the props of the viewer's editable regions (useAnnotationEditor's `viewer`)
-const InputImage = ({ image, notice, syncKey, editing }) => {
+const InputImage = ({ image, notice, syncKey, editing, onImageError }) => {
   const pixel_values = usePrefsStore(state => state.imagePixelValues);
   const setPixelValues = usePrefsStore(state => state.setImagePixelValues);
   return <ImageViewer
@@ -20,6 +20,7 @@ const InputImage = ({ image, notice, syncKey, editing }) => {
     theme="dark"
     maxHeight={height => height - 190}
     notice={notice}
+    onImageError={onImageError}
     {...editing}
   />;
 };

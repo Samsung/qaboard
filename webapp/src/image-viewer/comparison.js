@@ -295,6 +295,8 @@ export class Comparison {
       x: 0,
       y: 0,
       width: 1,
+      // its placeholder shows meanwhile: we only ask for the tiles of the view, not first for those of each smaller size
+      immediateRender: !!entry.image?.placeholder,
       success: ({ item }) => {
         if (this.images[name] !== entry || this.viewers[name] !== viewer) {
           viewer.world.removeItem(item);

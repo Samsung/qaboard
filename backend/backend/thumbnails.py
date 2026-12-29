@@ -181,6 +181,43 @@ def image_size(path: str) -> Optional[Tuple[int, int]]:
     return None
 
 
+# Where PNGs written with their EXIF after the pixels have it: near the end
+PNG_TAIL_BYTES = 256 * 1024
+
+
+@lru_cache(maxsize=4096)
+def _is_upright(path: str, mtime_ns: int) -> bool:
+  from PIL import Image
+  allow_big_images()
+  try:
+    with Image.open(path) as image:
+      # CMYK: the image server doesn't convert their colors like browsers do
+      if image.mode == 'CMYK':
+        return False
+      # Not image.getexif(): for PNGs without EXIF in their header it decodes the whole file, to look after the pixels
+      if Image.Image.getexif(image).get(0x0112, 1) != 1:
+        return False
+      if image.format != 'PNG':
+        return True
+    with open(path, 'rb') as file:
+      file.seek(max(0, os.stat(path).st_size - PNG_TAIL_BYTES))
+      return b'eXIf' not in file.read()
+  except Exception:
+    return False
+
+
+def is_upright(path: str) -> bool:
+  """
+  Whether the image's pixels are stored as browsers show them: no EXIF orientation. Read from its header, without
+  decoding it. The image server's tiles are only right for those: Cantaloupe 5.0.8 ignores the mirrored orientations
+  (2, 4, 5, 7) and those of PNGs, and refuses the tiles outside the unrotated image when it's on its side (6, 8).
+  """
+  try:
+    return _is_upright(path, os.stat(path).st_mtime_ns)
+  except OSError:
+    return False
+
+
 def decoders() -> List[Tuple[str, Callable]]:
   return [*site_decoders(), ('pillow', with_pillow), ('av', with_av)]
 

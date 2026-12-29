@@ -645,9 +645,10 @@ MAX_FOLDER_FILES = 1000
 
 def file_of(row) -> dict:
   """
-  Where the web app reads an input that isn't an image, when the user can read it: `file_url` (/s/..., the file
-  browser's) and its `size`, and for a folder input (`is_folder`) its `files` [{name, size?, url}] (`files_truncated` when it has more),
-  that the viewers open: audio, video, text..., and what the folder is (`folder`: folder_of). {} when the server doesn't read it.
+  Where the web app reads an input's file, when the user can read it: `file_url` (/s/..., the file browser's) and its
+  `size`, `tiles` when it's an image the image server shows like browsers do (thumbnails.is_upright), and for a folder
+  input (`is_folder`) its `files` [{name, size?, url}] (`files_truncated` when it has more), that the viewers open: audio,
+  video, text..., and what the folder is (`folder`: folder_of). {} when the server doesn't read it.
   """
   absolute = input_file(row['database'], row['path'])
   if absolute is None:
@@ -659,7 +660,9 @@ def file_of(row) -> dict:
     return {}
   answer = {"file_url": quote(f"/s{path}")}
   if not os.path.isdir(path):
-    return {**answer, "size": os.path.getsize(path)}
+    from ..thumbnails import is_upright
+    tiles = Path(path).suffix.lower() in BROWSER_IMAGES and is_upright(str(path))
+    return {**answer, "size": os.path.getsize(path), **({"tiles": True} if tiles else {})}
   files, truncated = input_folders.files(input_folders.Disk(str(path)), MAX_FOLDER_FILES)
   return {**answer, "is_folder": True, "folder": folder_of(path), "files_truncated": truncated,
           "files": [{"name": name, **({"size": size} if size is not None else {}), "url": quote(f"/s{path}/{name}")} for name, size in files]}

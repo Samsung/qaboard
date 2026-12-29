@@ -16,6 +16,9 @@ import { AddToCollectionDialog } from '../CollectionDialogs';
 import CollectionPage from '../CollectionPage';
 import InputsPage from '../InputsPage';
 
+// the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
+vi.mock('../InputImage', () => ({ default: () => null }));
+
 const region = (x, label, fact) => ({ type: 'bbox', x, y: 0, w: 10, h: 10, image_width: 100, image_height: 100, ...(fact ? { fact } : {}), annotation: { labels: [label], version: 1 } });
 const street = { id: 1, public_id: null, database: '/data', path: 'street.png', name: 'street.png', full_path: '/data/street.png', runs: 1 };
 const crop = (x, label, fact) => ({ ...street, region: region(x, label, fact) });

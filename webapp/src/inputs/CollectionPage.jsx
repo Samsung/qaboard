@@ -28,6 +28,7 @@ import { usePagedInputs } from "./usePaged";
 import { InputGrid, missing_badge, crop_badge, region_name } from "./InputGrid";
 import { item_key } from "./gridSelection";
 import { InputViewer } from "./InputViewer";
+import { usePreloadedViewer } from "./preload";
 import { input_address, no_input } from "./address";
 import { useOpenedInput, SamePathDialog, NoSuchInput } from "./opened";
 import { ChangedRegions, VersionDialog, said_not_updated, said_updated, useChangedRegions, version_change } from "./CollectionChanges";
@@ -292,6 +293,7 @@ const CollectionPage = () => {
   const paged = usePagedInputs(collectionInputsQuery(id, version_param, { q: typeof query.q === 'string' ? query.q : '', project }));
   const opened = useOpenedInput({ project, query, items: paged.items, write: set });
   const viewed_index = opened.index;
+  const preload = usePreloadedViewer(project, paged.count > 0);
   usePageTitle(join_title(opened.input && input_name(opened.input), collection ? pretty_name(collection.name) : 'Collection', project_name(project)));
 
   const [editing, setEditing] = useState(null);
@@ -516,6 +518,7 @@ const CollectionPage = () => {
                     selection={selection}
                     onSelectionChange={setSelection}
                     onOpen={openViewer}
+                    onHover={preload}
                     removed={removed}
                     badge={member_badges(changed_regions.badge)}
                   />}

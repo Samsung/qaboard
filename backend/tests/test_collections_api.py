@@ -393,6 +393,39 @@ def test_where_viewers_read_inputs_that_arent_images(apis, image, dummy_app):
   assert data['id'] and 'file_url' not in data
 
 
+def test_the_image_server_shows_only_upright_images(apis, image, dummy_app):
+  """Annotations are in the pixels as browsers show them, and the image server ignores or half-applies EXIF orientations"""
+  from PIL import Image
+  import struct, zlib
+  def exif(orientation):
+    tags = Image.Exif()
+    tags[0x0112] = orientation
+    return tags
+  picture = Image.new('RGB', (40, 20), (200, 20, 20))
+  picture.save(image / 'plain.jpg')
+  picture.save(image / 'plain.png')
+  picture.save(image / 'upright.jpg', exif=exif(1))
+  picture.save(image / 'rotated.jpg', exif=exif(6))
+  picture.save(image / 'mirrored.jpg', exif=exif(2))
+  picture.save(image / 'rotated.png', exif=exif(6))
+  picture.convert('CMYK').save(image / 'cmyk.jpg')
+  (image / 'broken.jpg').write_bytes(b'not a jpeg')
+  # the EXIF of PNGs can come after their pixels
+  png, tags = (image / 'plain.png').read_bytes(), exif(6).tobytes().removeprefix(b'Exif\0\0')
+  end = png.index(b'IEND') - 4
+  chunk = struct.pack('>I', len(tags)) + b'eXIf' + tags + struct.pack('>I', zlib.crc32(b'eXIf' + tags))
+  (image / 'late.png').write_bytes(png[:end] + chunk + png[end:])
+  apis.sql.input_runs.return_value = []
+  def tiles(name):
+    apis.sql.input_in_scope.side_effect = None
+    apis.sql.input_in_scope.return_value = {'id': 6, 'database': str(image), 'path': name, 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}
+    data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
+    assert data['file_url'] == f"/s{image}/{name}"
+    return data.get('tiles', False)
+  assert [name for name in ('plain.jpg', 'plain.png', 'upright.jpg') if not tiles(name)] == []
+  assert [name for name in ('rotated.jpg', 'mirrored.jpg', 'rotated.png', 'late.png', 'cmyk.jpg', 'broken.jpg') if tiles(name)] == []
+
+
 def test_thumbnails(apis, image, dummy_app):
   from PIL import Image
   import io

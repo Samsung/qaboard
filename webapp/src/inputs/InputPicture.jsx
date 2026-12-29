@@ -4,14 +4,16 @@ import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Classes, Intent, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 
-import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind } from "./api";
+import { inputQuery, input_name, thumbnail_url, is_browser_image, file_kind } from "./api";
+import { input_pictures } from "./pictures";
+import { is_preloaded, loadInputImage } from "./preload";
 import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
 import FolderFiles from "./FolderFiles";
 import { NonIdealState } from "../components/states";
-import { useSharedPaths } from "../hooks/server";
+import { useSharedPaths, useSiteConfig } from "../hooks/server";
 
-const InputImage = lazy(() => import("./InputImage"));
+const InputImage = lazy(loadInputImage);
 // the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
 const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => ({ default: module.AudioUrlViewer })));
 const TextViewer = lazy(() => import("../viewers/text"));
@@ -25,6 +27,8 @@ const useImageStatus = url => {
     if (!url) return;
     let alive = true;
     const image = new Image();
+    // like the image viewer asks for it: browsers keep the answers of the other mode apart
+    image.crossOrigin = 'anonymous';
     const loaded = () => alive && setStatus({ url, status: 'ok' });
     const failed = () => alive && setStatus({ url, status: 'error' });
     image.addEventListener('load', loaded);
@@ -67,7 +71,6 @@ const NoPreview = ({ input, url, attempt, onRetry }) => {
   />;
 };
 
-// The file when browsers decode its format and it loads, else the server's preview
 // The images that come with it (a raw's .bmp or .png, by the site's sidecar rules): the viewer switches to them
 export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
 const the_input = '';
@@ -105,14 +108,14 @@ const FileView = ({ name, url, size, syncKey }) => {
 // editing: the image viewer's props for the annotations (useAnnotationEditor), on the input itself only: a sidecar's
 // pixels aren't the input's
 export const InputPicture = ({ project, input, editing, onPreview }) => {
-  const { data } = useQuery(inputQuery(project, ref(input)));
+  const { data, isPending } = useQuery(inputQuery(project, ref(input)));
   if (data?.is_folder) return <FolderFiles project={project} input={input} data={data} FileView={FileView}/>;
   const kind = file_kind(input.path);
   if (kind && kind !== 'image') {
     if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
     // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
   }
-  return <InputImageOrSidecars project={project} input={input} data={data} editing={editing} onPreview={onPreview}/>;
+  return <InputImageOrSidecars project={project} input={input} data={data} pending={isPending} editing={editing} onPreview={onPreview}/>;
 };
 
 // QA-Board can't read the input's file at all (GET /inputs/<id> `not_read`: on the machines that run only, in a bucket
@@ -121,7 +124,7 @@ const NotReadNotice = ({ not_read }) => <Tag minimal intent={Intent.WARNING} ico
   {not_read.reason === 'bucket_not_connected' ? 'bucket not connected' : not_read.reason === 'bucket_refused' ? 'bucket not reached' : 'not the file'}: a preview sent by a run
 </Tag>;
 
-const InputImageOrSidecars = ({ project, input, data, editing, onPreview }) => {
+const InputImageOrSidecars = ({ project, input, data, pending, editing, onPreview }) => {
   const images = image_sidecars(data?.sidecars);
   const [shown, setShown] = useState(the_input);
   const sidecar = images.find(file => file.name === shown);
@@ -129,7 +132,7 @@ const InputImageOrSidecars = ({ project, input, data, editing, onPreview }) => {
     ? <Suspense fallback={<Spinner size={32}/>}>
       <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
     </Suspense>
-    : <InputFile project={project} input={input} not_read={data?.not_read} editing={editing} onPreview={onPreview}/>;
+    : <InputFile project={project} input={input} data={data} pending={pending} not_read={data?.not_read} editing={editing} onPreview={onPreview}/>;
   if (images.length === 0) return picture;
   return <div className="qa-viewer-pictures">
     <SegmentedControl
@@ -144,13 +147,19 @@ const InputImageOrSidecars = ({ project, input, data, editing, onPreview }) => {
   </div>;
 };
 
+// Before the viewer's code is there: the thumbnail, about where the viewer shows the image
+const Opening = ({ placeholder: { url, width = 4, height = 3 } }) => <div className="qa-viewer-opening" role="status" aria-label="Loading the image">
+  <img src={url} alt="" style={{ '--qa-aspect': width / height }} onError={event => { event.currentTarget.style.visibility = 'hidden'; }}/>
+</div>;
+
 // onPreview(preview): whether the image shown is the server's preview rather than the file (annotations are in the
 // file's pixels: a preview is converted)
-const InputFile = ({ project, input, not_read, editing, onPreview }) => {
-  const browser_image = is_browser_image(input.path);
-  const file = browser_image ? input_file_url(project, input) : null;
-  const file_status = useImageStatus(file);
-  const use_preview = !browser_image || file_status === 'error';
+const InputFile = ({ project, input, data, pending, not_read, editing, onPreview }) => {
+  const { image_servers } = useSiteConfig();
+  const pictures = input_pictures({ project, input, data, image_servers });
+  // the one shown: those before it failed
+  const [index, setIndex] = useState(0);
+  const { image, preview: use_preview } = pictures[Math.min(index, pictures.length - 1)];
   useEffect(() => {
     onPreview?.(use_preview);
     // oxlint-disable-next-line react/exhaustive-deps -- when it changes
@@ -158,19 +167,24 @@ const InputFile = ({ project, input, not_read, editing, onPreview }) => {
   const [attempt, setAttempt] = useState(0);
   const onRetry = useCallback(() => setAttempt(a => a + 1), []);
   // the largest the server makes
-  const preview = use_preview ? attempt_url(thumbnail_url(project, input, 1024), attempt) : null;
+  const preview = use_preview ? attempt_url(image.url, attempt) : null;
   const preview_status = useImageStatus(preview);
-  const status = use_preview ? preview_status : file_status;
-  if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
-  if (status === 'error') return not_read
+  if (use_preview && preview_status === 'error') return not_read
     ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
     : <NoPreview input={input} url={preview} attempt={attempt} onRetry={onRetry}/>;
-  const url = use_preview ? preview : file;
-  return <Suspense fallback={<Spinner size={32}/>}>
+  // the grid's thumbnail, that the browser has, or the server's preview: loaded ahead (preload.js), or when the image is slow
+  const thumbnail = thumbnail_url(project, input), large = thumbnail_url(project, input, 1024);
+  const placeholder = {
+    ...(is_preloaded(large) ? { url: large } : { url: thumbnail, larger: use_preview ? undefined : large }),
+    ...(input.image_width && input.image_height ? { width: input.image_width, height: input.image_height } : {}),
+  };
+  if (use_preview && preview_status === 'loading') return <Opening placeholder={placeholder}/>;
+  return <Suspense fallback={<Opening placeholder={placeholder}/>}>
     <InputImage
-      key={url}
       syncKey={`input-${input.id}`}
-      image={{ url, label: input_name(input), href: use_preview ? input_file_url(project, input) : url }}
+      // pending: where to read the file isn't known yet
+      image={pending && !use_preview ? { loading: true, label: image.label, placeholder } : { ...image, ...(use_preview ? { url: preview } : {}), placeholder }}
+      onImageError={use_preview ? undefined : () => setIndex(index + 1)}
       notice={use_preview && not_read ? <NotReadNotice not_read={not_read}/>
         : use_preview ? <Tag minimal icon="info-sign" title={`Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most).${input_size_text(input)}`}>preview</Tag> : undefined}
       editing={editing}
