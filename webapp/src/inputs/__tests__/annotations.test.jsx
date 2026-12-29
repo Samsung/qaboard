@@ -819,4 +819,27 @@ describe('the Inputs page', () => {
     expect(within(annotated).getByText('2')).toBeInTheDocument();
     expect(screen.getByRole('gridcell', { name: 'IMG_2.raw' })).toBeInTheDocument();
   });
+
+  test('a set made in the viewer is in the filters once it is closed (bug: after a reload)', async () => {
+    let drawn = 0;
+    const input = { ...inputs[1], image_width: 1000, image_height: 500 };
+    const sky = group(8, { name: 'alice/annotations', ...of_alice });
+    const calls = stubApi({
+      'GET /api/v1/inputs': () => [200, { inputs: [input], total: 1, databases: [], folders: [], fact_sets: drawn ? [{ id: 8, name: 'alice/annotations', count: 1 }] : [], labels: [] }],
+      'GET /api/v1/inputs/2': { ...input, runs: [], same_path: [] },
+      'GET /api/v1/inputs/2/facts': () => [200, { facts: [], sets: drawn ? [sky] : [], image_width: 1000, image_height: 500 }],
+      'POST /api/v1/inputs/2/facts': (url, body) => [201, to_fact(annotation(++drawn, { input: 2, labels: [], ...from_body(body), group: 8 }))],
+      'GET /api/v1/fact-sets': () => [200, { sets: drawn ? [sky] : [], can_create: true, own_set_name: 'alice/annotations' }],
+      'GET /api/v1/collections': { collections: [] },
+    });
+    const facets = () => calls.filter(c => c.url.includes('facets=metadata')).length;
+    history.replace('/p/inputs?input=night/IMG_2.raw');
+    renderWithProviders(<HistoryRouter history={history}><RouteMatch match={{ path: route_paths.inputs, url: '/p/inputs', params: { project_id: 'p' } }}><InputsPage/></RouteMatch></HistoryRouter>, { user: alice });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add region' }));
+    await waitFor(() => expect(drawn).toBe(1));
+    const before = facets();
+    fireEvent.click(screen.getByRole('button', { name: 'Close the viewer' }));
+    expect(await within(await screen.findByRole('region', { name: 'Annotations' })).findByRole('button', { name: /alice\/annotations/ })).toBeInTheDocument();
+    expect(facets()).toBe(before + 1);
+  });
 });

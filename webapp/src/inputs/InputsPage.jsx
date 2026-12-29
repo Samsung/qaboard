@@ -14,7 +14,7 @@
 // Selecting: by hand in the grid, "Select all loaded", or "Select all N matching" (the ids of every match, up to what a
 // collection holds, from GET /inputs?fields=id: the dialogs work from ids, without every Input loaded).
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
   AnchorButton, Button, Classes, Colors, HTMLSelect, Icon, InputGroup, Intent,
@@ -688,6 +688,12 @@ const InputsPage = () => {
   const opened = useOpenedInput({ project, query, items, write: setFilters });
   const viewed_index = opened.index;
   const ticks = usePicked(project);
+  // annotated in the viewer: new sets and labels are in the filters once it's closed
+  const queryClient = useQueryClient();
+  const viewer_open = opened.is_open;
+  useEffect(() => {
+    if (!viewer_open) queryClient.refetchQueries({ queryKey: ['inputs', project], type: 'active', predicate: query => query.state.isInvalidated });
+  }, [viewer_open, project, queryClient]);
   usePageTitle(join_title(opened.input && input_name(opened.input), 'Inputs', project_name(project)));
   const openViewer = index => {
     const input = item_at(index);

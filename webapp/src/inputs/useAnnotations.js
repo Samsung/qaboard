@@ -35,6 +35,12 @@ const describe_changes = changes => {
 const undo_toast = 'annotation-undo';
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+// The Inputs page's filters by set and label, and its tiles' counts: asked again once people are back on it (InputsPage.jsx), not
+// for every box they draw
+const refresh_inputs = (queryClient, { counts = false } = {}) => queryClient.invalidateQueries({
+  predicate: ({ queryKey }) => queryKey[0] === 'inputs' && (counts || queryKey[2] === 'facets'), refetchType: 'none',
+});
+
 const add_group = (queryClient, project, group) => queryClient.setQueryData(annotationGroupsQuery(project).queryKey, current =>
   current && !current.groups.some(g => g.id === group.id) ? { ...current, groups: [...current.groups, group] } : current);
 
@@ -48,6 +54,7 @@ export const useAnnotationGroups = project => {
     // the run viewers' QA-Board annotations, and whether they ask for them (regionProviders.js)
     queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
     queryClient.invalidateQueries({ queryKey: ['annotated-inputs'] });
+    refresh_inputs(queryClient);
   };
   // a set the project doesn't list yet, e.g. found by its name: listed until the page is loaded again
   const add = group => add_group(queryClient, project, group);
@@ -158,6 +165,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     queryClient.invalidateQueries({ queryKey: ['annotated-inputs'] });
     // collections with regions of these annotations say that they changed
     queryClient.invalidateQueries({ queryKey: ['collection-changed-regions'] });
+    refresh_inputs(queryClient);
   };
   // the server's versions come with the annotations again
   const reload = () => {
@@ -254,6 +262,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
         show(real, saved);
         queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
         queryClient.invalidateQueries({ queryKey: ['collection-changed-regions'] });
+        if ('labels' in changes) refresh_inputs(queryClient);
         // moved, resized, relabeled: said, as it's easy to do by mistake
         const words = entry && change_done(before, { ...before, ...changes }, set_of?.(before));
         if (words) said_undo(words, entry);
@@ -366,6 +375,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     }));
     queryClient.invalidateQueries({ queryKey: ['input-facts'] });
     recount();
+    refresh_inputs(queryClient, { counts: true });
     return { done, failed, error };
   };
   const version_of = annotation => versions.current.get(annotation.id) ?? annotation.version;
