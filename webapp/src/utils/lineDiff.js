@@ -1,15 +1,19 @@
+// @ts-check
 // A line diff: small and fast enough for texts of a few MB, without an editor (the web app's Monaco is several MB by
 // itself). For the app of `qa mcp` (src/mcp-app/TextDiff.jsx) and for local changes (components/LocalChanges/patch.js):
 // it imports nothing.
 
 // The most edits we search for (Myers' O(ND), which remembers D² positions): past it, what's between the common
 // start and end is shown as replaced
+/** @typedef {"same" | "removed" | "added"} Op */
 const MAX_EDITS = 1500;
 
 // [{ op: 'same' | 'removed' | 'added', ref, new }]: lines of the reference and of the new text (indexes), in order
+/** @param {string[]} ref_lines @param {string[]} new_lines @returns {Array<{ op: Op, ref: number | null, new: number | null }>} */
 export function diffLines(ref_lines, new_lines) {
   // lines as numbers: comparing them is comparing integers
   const ids = new Map();
+  /** @param {string} line */
   const id = line => {
     let known = ids.get(line);
     if (known === undefined) ids.set(line, known = ids.size);
@@ -21,6 +25,7 @@ export function diffLines(ref_lines, new_lines) {
   let end = 0;
   while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
 
+  /** @type {ReturnType<typeof diffLines>} */
   const ops = [];
   for (let i = 0; i < start; i++) ops.push({ op: 'same', ref: i, new: i });
   const n = a.length - start - end, m = b.length - start - end;
@@ -30,9 +35,11 @@ export function diffLines(ref_lines, new_lines) {
   return ops;
 }
 
+/** @param {Int32Array} a @param {Int32Array} b @returns {Array<[Op, number, number]>} */
 function middle(a, b) {
   const n = a.length, m = b.length;
-  const replaced = () => [...Array.from(a, (_, i) => ['removed', i, 0]), ...Array.from(b, (_, j) => ['added', 0, j])];
+  /** @type {() => Array<[Op, number, number]>} */
+  const replaced = () => [.../** @type {Array<[Op, number, number]>} */ (Array.from(a, (_, i) => ['removed', i, 0])), .../** @type {Array<[Op, number, number]>} */ (Array.from(b, (_, j) => ['added', 0, j]))];
   if (!n || !m) return replaced();
   const max = Math.min(n + m, MAX_EDITS);
   const offset = max + 1;
@@ -52,11 +59,13 @@ function middle(a, b) {
 }
 
 // trace[d]: the furthest x on the diagonals -d-1..d+1 before the step d
+/** @param {Int32Array[]} trace @param {number} n @param {number} m @param {number} last @returns {Array<[Op, number, number]>} */
 function backtrack(trace, n, m, last) {
+  /** @type {Array<[Op, number, number]>} */
   const ops = [];
   let x = n, y = m;
   for (let d = last; d > 0; d--) {
-    const v = trace[d], at = k => v[k + d + 1];
+    const v = trace[d], at = (/** @type {number} */ k) => v[k + d + 1];
     const k = x - y;
     const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
     const previous_k = down ? k + 1 : k - 1;
@@ -70,12 +79,18 @@ function backtrack(trace, n, m, last) {
 
 // The diff as what the viewer shows: hunks of changes with `context` lines around, and the unchanged lines between
 // them folded: [{ fold: [first, last] }  |  { rows: [{ op, ref, new }] }]
+/**
+ * @template {{ op: Op }} Row
+ * @param {Row[]} ops
+ * @returns {Array<{ rows: Row[], fold?: undefined } | { fold: [number, number], rows?: undefined }>}
+ */
 export function folded(ops, context = 3) {
   const keep = new Uint8Array(ops.length);
   ops.forEach((o, i) => {
     if (o.op === 'same') return;
     for (let k = Math.max(0, i - context); k <= Math.min(ops.length - 1, i + context); k++) keep[k] = 1;
   });
+  /** @type {Array<{ rows: Row[], fold?: undefined } | { fold: [number, number], rows?: undefined }>} */
   const blocks = [];
   let i = 0;
   while (i < ops.length) {
@@ -88,12 +103,17 @@ export function folded(ops, context = 3) {
 }
 
 // Side by side: the removed lines of a change next to the added ones
+/**
+ * @template {{ op: Op }} Row
+ * @param {Row[]} rows
+ * @returns {Array<{ left?: Row, right?: Row }>}
+ */
 export function paired(rows) {
   const pairs = [];
   let i = 0;
   while (i < rows.length) {
     if (rows[i].op === 'same') { pairs.push({ left: rows[i], right: rows[i] }); i++; continue; }
-    const removed = [], added = [];
+    const removed = /** @type {Row[]} */ ([]), added = /** @type {Row[]} */ ([]);
     while (i < rows.length && rows[i].op !== 'same') { (rows[i].op === 'removed' ? removed : added).push(rows[i]); i++; }
     for (let k = 0; k < Math.max(removed.length, added.length); k++) pairs.push({ left: removed[k], right: added[k] });
   }
@@ -101,6 +121,7 @@ export function paired(rows) {
 }
 
 // Where two lines differ: [common start, differing middle, common end] of each
+/** @param {string} before @param {string} after */
 export function changedPart(before, after) {
   let start = 0;
   const most = Math.min(before.length, after.length);

@@ -34,6 +34,7 @@ need to its own module, or import inside the function. Migrations are the except
   - a **route**: the tables of `integration_tests/test_access_matrix.py` (who may call it; its generic request must reach
     the access check), `tests/test_security.py` when it touches a project, `NOT_AUDITED` or an audit event,
     `openapi.yaml` for the prefixes of `DOCUMENTED_PREFIXES` in `tests/test_openapi.py`
+  - a **field** of an answer: its schema in `openapi.yaml`, then `uv run scripts/api_types.py` for the web app's types
   - a **metric**: `website/docs/backend-admin/monitoring.mdx` (renamed: the alerts and dashboard in `charts/qaboard/files/`)
   - code that **starts a process, a task or an HTTP request**: `server_actions.py` (below)
 - SQL and migrations must work on PostgreSQL 12: some sites still run it, and CI tests it next to the current version.

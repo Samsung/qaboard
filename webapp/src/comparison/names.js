@@ -1,3 +1,4 @@
+// @ts-check
 // What we call the references people didn't name: "main", "main · Sep 2", "strength 0.5", "alice 🏠"...
 // The rules, with a table of situations in __tests__/names.test.js:
 //  1. A name says the first thing that isn't like the new results: the project, else the batch, else the commit, else
@@ -14,19 +15,36 @@ import { is_placeholder_commit, placeholder_user } from "../utils/commits";
 import { pretty_label } from "../utils/batchName";
 import { available_batch } from "../selectors/batches";
 
+/** @import { LoadingCommit, Provenance } from "../api/types" */
+/** What a name can say @typedef {"milestone" | "same" | "project" | "path" | "batch" | "commit" | "branch" | "sha" | "only_filter" | "filter"} Say */
+/** @typedef {{ values: Record<Say, string | undefined>, first: Say, kept: boolean, pending: boolean, commit_id: string | null | undefined }} Facts */
+/**
+ * @typedef {{
+ *   id: string, project: string, batch: string, filter: string, commit_id: string | null, named?: string,
+ *   milestone_name?: string, saved_as?: string, error?: string, commit?: LoadingCommit, origin?: Provenance, latest?: boolean | null,
+ * }} ReferenceToName
+ */
+/** @typedef {Facts & { named?: undefined, says: Set<Say> }} Unnamed */
+/** @typedef {{ new_label: string, new_project: string, new_batch: string, new_filter: string, milestones_known: boolean, now?: DateTime }} NamingContext */
+/** @typedef {Record<string, { latest?: boolean | null, says: Say[] }>} ShownNames */
+
 const separator = ' · ';
+/** @param {string | null | undefined} project */
 const last_segment = project => (project ?? '').split('/').findLast(Boolean);
 
 // "Sep 2", with the year when it's not this one. As the page writes dates: in people's time zone
+/** @type {(date: string | null | undefined, now: DateTime) => string | undefined} */
 const day_of = (date, now) => {
   const day = date ? DateTime.fromISO(date, { zone: 'utc' }).setZone(now.zone) : null;
   return day?.isValid ? day.toFormat(day.year === now.year ? 'LLL d' : 'LLL d yyyy') : undefined;
 };
 
 // The id people see in the row. Links may ask for a branch or a tag that we didn't find: it, whole
-const id_name = id => /^[0-9a-f]{7,}$/i.test(id ?? '') ? id.slice(0, 7) : id || undefined;
+/** @type {(id: string | null | undefined) => string | undefined} */
+const id_name = id => /^[0-9a-f]{7,}$/i.test(id ?? '') ? /** @type {string} */ (id).slice(0, 7) : id || undefined;
 
 // What a commit is called. latest: whether it's its branch's latest commit
+/** @type {(commit: LoadingCommit, latest: boolean | null | undefined, now: DateTime) => string | undefined} */
 const commit_name = (commit, latest, now) => {
   if (is_placeholder_commit(commit.id)) {
     const user = placeholder_user(commit.id);
@@ -40,6 +58,7 @@ const commit_name = (commit, latest, now) => {
 //   values: by what they are about, those it doesn't have are undefined
 //   kept: a name people gave (a milestone's), longer only if others have it too
 //   pending: we don't know enough yet, its name would change
+/** @type {(reference: ReferenceToName, context: NamingContext & { now: DateTime }) => Facts} */
 const facts_of = (reference, { new_project, new_batch, new_filter, milestones_known, now }) => {
   const { milestone_name, saved_as, error, commit, commit_id, origin, latest, project } = reference;
   const batch = reference.batch || 'default', filter = reference.filter ?? '';
@@ -74,6 +93,7 @@ const facts_of = (reference, { new_project, new_batch, new_filter, milestones_kn
   return { values, first, kept: !!milestone_name, pending, commit_id: commit?.id ?? commit_id };
 };
 
+/** @type {(facts: Facts, says: Set<Say>) => string} */
 const written = ({ values }, says) => [
   says.has('milestone') && values.milestone,
   says.has('same') && values.same,
@@ -85,6 +105,7 @@ const written = ({ values }, says) => [
 ].filter(Boolean).join(separator);
 
 // What is added to names that are the same, in order. A milestone's runs differ by their filter first
+/** @type {(one: Facts) => Say[]} */
 const more = one => one.first === 'milestone' ? ['filter', 'batch', 'commit', 'sha'] : ['path', 'batch', 'commit', 'filter', 'sha'];
 
 // references: [{ id, project, batch, filter, commit_id, named, milestone_name, saved_as, error, commit, origin, latest }]
@@ -93,15 +114,18 @@ const more = one => one.first === 'milestone' ? ['filter', 'batch', 'commit', 's
 // context: { new_label, new_project, new_batch, new_filter, milestones_known, now }
 // shown: { [id]: { latest, says } }, what the names shown so far say
 // => { names: [{ name, pending }], shown }. The same `shown` when it has nothing new.
+/** @type {(references: ReferenceToName[], context: NamingContext, shown?: ShownNames) => { names: Array<{ name?: string, pending: boolean }>, shown: ShownNames }} */
 export const name_references = (references, context, shown = {}) => {
   const now = context.now ?? DateTime.now();
+  /** @type {Array<{ named: string } | Unnamed>} */
   const all = references.map(reference => {
     if (reference.named) return { named: reference.named };
     const facts = facts_of(reference, { ...context, now });
     return { ...facts, says: new Set([facts.first]) };
   });
   const taken = new Set([context.new_label, ...all.map(one => one.named)].filter(Boolean));
-  const unnamed = all.filter(one => !one.named);
+  const unnamed = /** @type {Unnamed[]} */ (all.filter(one => !one.named));
+  /** @param {Unnamed} one */
   const name_of = one => written(one, one.says);
 
   for (let changed = true; changed;) {
@@ -114,6 +138,7 @@ export const name_references = (references, context, shown = {}) => {
       const ours = group.filter(one => !one.kept);
       const longer = ours.length ? ours : group;
       // batches and commits are the same by what they are, not by what they're called
+      /** @type {(one: Facts, key: Say) => string | null | undefined} */
       const value = (one, key) => key === 'commit' || key === 'sha' ? one.commit_id : one.values[key];
       const key = more(longer[0]).find(key => longer.some(one => !one.says.has(key) && one.values[key])
         && (is_taken || new Set(group.map(one => value(one, key))).size > 1));
@@ -124,14 +149,14 @@ export const name_references = (references, context, shown = {}) => {
   }
 
   // what their names said before, in this visit
-  references.forEach(({ id }, index) => shown[id]?.says.forEach(key => all[index].values?.[key] && all[index].says.add(key)));
+  references.forEach(({ id }, index) => shown[id]?.says.forEach(key => /** @type {Unnamed} */ (all[index]).values?.[key] && /** @type {Unnamed} */ (all[index]).says.add(key)));
 
   // nothing tells them apart: copies
   const used = new Set(taken);
   const names = all.map(one => {
     if (one.named) return { name: undefined, pending: false };
-    if (one.pending) return { name: undefined, pending: true };
-    const name = name_of(one);
+    if (/** @type {Unnamed} */ (one).pending) return { name: undefined, pending: true };
+    const name = name_of(/** @type {Unnamed} */ (one));
     if (!name) return { name: undefined, pending: false };
     let unique = name;
     for (let number = 2; used.has(unique); number++) unique = `${name} (${number})`;
@@ -142,9 +167,9 @@ export const name_references = (references, context, shown = {}) => {
   let next = shown;
   references.forEach((reference, index) => {
     const one = all[index];
-    if (one.named || one.pending || !names[index].name) return;
+    if (one.named || /** @type {Unnamed} */ (one).pending || !names[index].name) return;
     const before = shown[reference.id];
-    const says = [...one.says].filter(key => key !== one.first);
+    const says = [.../** @type {Unnamed} */ (one).says].filter(key => key !== /** @type {Unnamed} */ (one).first);
     const latest = before?.latest ?? reference.latest;
     if (before && before.latest === latest && says.every(key => before.says.includes(key))) return;
     next = next === shown ? { ...shown } : next;
@@ -155,9 +180,15 @@ export const name_references = (references, context, shown = {}) => {
 
 // The branches whose latest commit we need: [{ project, branch }]. One small request each, for the references that a
 // branch may name. The reference branch's at once, while the commits load: references are often on it.
+/**
+ * @type {(references: Array<ReferenceToName & { is_new_commit: boolean }>,
+ *   context: { project: string, reference_branch?: string, milestones_known: boolean, shown?: ShownNames }) => Array<{ project: string, branch: string }>}
+ */
 export const branches_asked = (references, { project, reference_branch, milestones_known, shown = {} }) => {
   if (!milestones_known) return [];
+  /** @type {Map<string, { project: string, branch: string }>} */
   const asked = new Map();
+  /** @type {(project: string, branch: string) => void} */
   const ask = (project, branch) => asked.set(`${project} ${branch}`, { project, branch });
   for (const { id, named, milestone_name, error, commit, commit_id, project: side_project, is_new_commit } of references) {
     if (milestone_name || is_new_commit || shown[id]?.latest !== undefined) continue;
@@ -173,6 +204,7 @@ export const branches_asked = (references, { project, reference_branch, mileston
 
 // Names longer than their pill are cut in the middle, "denoise str… 0.5": what tells them apart is often at the end.
 // => [start, end], the end stays whole. Short names aren't cut.
+/** @type {(name: string) => [string, string]} */
 export const name_ends = name => {
   if (name.length <= 12) return [name, ''];
   const last = name.lastIndexOf(separator);
@@ -182,6 +214,10 @@ export const name_ends = name => {
 };
 
 // For its tooltip, what a reference is, whole: "The latest commit on main when you opened the page: 9f5dcb0, Sep 2, 2026. Batch: nightly"
+/**
+ * @type {(reference: { commit?: LoadingCommit | null, commit_id?: string | null, latest?: boolean | null, project?: string | null, batch?: string, filter?: string },
+ *   options?: { page_project?: string | null }) => string[]}
+ */
 export const reference_words = ({ commit, commit_id, latest, project, batch, filter }, { page_project } = {}) => {
   const id = id_name(commit?.id ?? commit_id);
   const date = commit?.authored_datetime ? DateTime.fromISO(commit.authored_datetime, { zone: 'utc' }).toLocal().toFormat('LLL d, yyyy') : null;
@@ -192,10 +228,10 @@ export const reference_words = ({ commit, commit_id, latest, project, batch, fil
     : latest ? `The latest commit with results on ${branch} when you opened the page: ${details}`
     : latest === false ? `A commit on ${branch}, not its latest: ${details}`
     : `A commit on ${branch}: ${details}`;
-  return [
+  return /** @type {string[]} */ ([
     what,
     page_project && project && project !== page_project && `Project: ${project}`,
     batch && batch !== 'default' && `Batch: ${pretty_label({ label: batch })}`,
     filter && `Filter: ${filter}`,
-  ].filter(Boolean);
+  ].filter(Boolean));
 };

@@ -222,7 +222,7 @@ paths:
                       exists: {type: boolean}
                       new_namespace: {type: boolean, description: Creating it claims its namespace.}
                       namespace_kind: {type: string, enum: [user, org]}
-                      personal_namespace: {type: [string, "null"], description: Your own namespace, your user name.}
+                      personal_namespace: {type: [string, "null"], description: "Your own namespace, your user name."}
                       policy:
                         type: object
                         properties:
@@ -577,7 +577,7 @@ paths:
                     pending: {type: integer, description: Waiting to start.}
                     failed: {type: integer}
                     missed: {type: integer, description: "Among those that finished without failing, the runs that miss their targets."}
-                    latest: {type: string, format: date-time, nullable: true}
+                    latest: {type: [string, "null"], format: date-time}
                     from_code: {type: boolean, description: "Has runs started with `qaboard.start_run()`."}
                     users: {type: array, items: {type: string}}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -663,16 +663,16 @@ paths:
                             public_id: {type: [string, "null"]}
                             label: {type: string, example: "@alice| backbone/lr-sweep"}
                             experiment: {type: string, example: backbone/lr-sweep}
-                            origin: {type: string, enum: [webapp, local, ci], nullable: true}
-                            user_name: {type: string, nullable: true}
+                            origin: {type: [string, "null"], enum: [webapp, local, ci, null]}
+                            user_name: {type: [string, "null"]}
                         commit:
                           type: object
                           properties:
                             id: {type: string}
                             branch: {type: string}
-                            message: {type: string, nullable: true}
-                            committer_name: {type: string, nullable: true}
-                            authored_datetime: {type: string, format: date-time, nullable: true}
+                            message: {type: [string, "null"]}
+                            committer_name: {type: [string, "null"]}
+                            authored_datetime: {type: [string, "null"], format: date-time}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -737,8 +737,8 @@ paths:
                       milestones: {type: object, description: "Kept: they are in milestones.", properties: {count: {type: integer}, names: {type: array, items: {type: string}}}}
                       files_already_deleted: {type: integer, description: "With `soft`: nothing to delete."}
                       bytes: {type: integer, description: The size of their files.}
-                      oldest: {type: string, format: date-time, nullable: true}
-                      newest: {type: string, format: date-time, nullable: true}
+                      oldest: {type: [string, "null"], format: date-time}
+                      newest: {type: [string, "null"], format: date-time}
                       more: {type: boolean, description: The selection has more than 5000 runs.}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -1705,7 +1705,7 @@ paths:
                       status: {type: string, enum: [submitting, submitted, done, failed]}
                       command: {type: string}
                       runner: {type: string}
-                      batch: {type: string, description: The batches it runs, separated by spaces.}
+                      batch: {type: string, description: "The batches it runs, separated by spaces."}
                       batches_snapshot:
                         type: object
                         description: >-
@@ -1716,7 +1716,7 @@ paths:
                           batches: {type: array, items: {type: string}}
                           aliases: {type: array, items: {type: string}}
                           files: {type: array, items: {type: string}, description: The files they come from.}
-                          inputs: {type: array, items: {type: string}, description: Names that are not batches, read as input paths.}
+                          inputs: {type: array, items: {type: string}, description: "Names that are not batches, read as input paths."}
                   warning: {type: [string, "null"], description: "E.g. only the source code of the artifacts could be restored."}
         "400": {$ref: "#/components/responses/BatchRefused"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -2338,7 +2338,7 @@ paths:
                     items: {type: object, properties: {id: {type: integer}, name: {type: string}}}
                   can_pin_everyone: {type: boolean, description: "You own the project: you can pin its collections for everyone."}
                   archived_count: {type: integer, description: "How many archived collections you see there (listed with `archived=1`)."}
-                  can_create: {type: boolean, description: You can create collections in the project (personal ones, if not `can_share`).}
+                  can_create: {type: boolean, description: "You can create collections in the project (personal ones, if not `can_share`)."}
                   can_share: {type: boolean, description: You can create collections shared with the project.}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -2362,7 +2362,7 @@ paths:
                 project: {type: string}
                 name: {type: string, maxLength: 200, description: "Letters, digits, spaces, `.`, `-`, `_`, with `/` for groups, e.g. `night/hard-cases`."}
                 description: {type: string, maxLength: 20000}
-                inputs: {type: array, maxItems: 50000, items: {type: integer}, description: Input ids, in order. Duplicates are dropped.}
+                inputs: {type: array, maxItems: 50000, items: {type: integer}, description: "Input ids, in order. Duplicates are dropped."}
                 notes: {type: string, maxLength: 20000, description: About version 1.}
                 shared: {type: boolean, default: true, description: "With the project: needs the developer role. `false`: personal, only you see it, anyone who reads the project makes them."}
       responses:
@@ -2916,7 +2916,7 @@ paths:
               required: [grant_type, subject_token]
               properties:
                 grant_type: {type: string, const: "urn:ietf:params:oauth:grant-type:token-exchange"}
-                subject_token: {type: string, description: The CI job's ID token, for the audience the service account expects (the server's URL by default).}
+                subject_token: {type: string, description: "The CI job's ID token, for the audience the service account expects (the server's URL by default)."}
                 subject_token_type:
                   type: string
                   enum: ["urn:ietf:params:oauth:token-type:id_token", "urn:ietf:params:oauth:token-type:jwt"]
@@ -4759,7 +4759,7 @@ paths:
                 type: object
                 properties:
                   key_id: {type: string}
-                  rotated: {type: array, items: {type: string}, description: The secrets re-encrypted, for people.}
+                  rotated: {type: array, items: {type: string}, description: "The secrets re-encrypted, for people."}
                   unreadable: {type: array, items: {type: string}, description: The secrets no key decrypts.}
                   already: {type: integer, description: How many secrets the current key already encrypted.}
                   status: {$ref: "#/components/schemas/EncryptionStatus"}
@@ -4997,7 +4997,7 @@ paths:
               required: [url, path]
               properties:
                 url: {type: string, description: "What runs store, normalized to end with `/`.", example: "s3://qaboard-runs/"}
-                path: {type: string, description: Where the server reaches it, e.g. where the bucket is mounted., example: /mnt/qaboard-runs}
+                path: {type: string, description: "Where the server reaches it, e.g. where the bucket is mounted.", example: /mnt/qaboard-runs}
                 projects:
                   type: array
                   items: {type: string}
@@ -5958,7 +5958,7 @@ paths:
                       url: {type: string, example: "s3://kitefin-qa/qaboard/"}
                       endpoint: {type: string, description: "Where clients send files, e.g. `https://s3.eu-west-1.amazonaws.com`."}
                       min_size: {type: integer, description: "Files smaller than this (bytes) stay on the server (`inline_max`)."}
-                      max_file_size: {type: integer, description: The largest file the bucket takes, in bytes.}
+                      max_file_size: {type: integer, description: "The largest file the bucket takes, in bytes."}
                   artifacts:
                     type: [object, "null"]
                     properties:
@@ -8765,7 +8765,7 @@ components:
             type: object
             required: [request]
             properties:
-              request: {type: string, description: The request's JSON, as text.}
+              request: {type: string, description: "The request's JSON, as text."}
     StartBatch:
       required: true
       description: What the web app's **Run Tests / Tuning** form sends. Only `batch_label` and `selected_group` are required.
@@ -9036,7 +9036,7 @@ components:
         destination_label: {type: string, description: "The destination, for people: A folder, A zip to download, The project's bucket, A team machine."}
         where: {type: [string, "null"], description: "Where it is, for people: its folder, its zip's name, its s3:// folder, <root>/<folder> on <agent>."}
         state: {type: string, enum: [queued, running, done, failed]}
-        message: {type: [string, "null"], description: Why it failed, or what went wrong with some files.}
+        message: {type: [string, "null"], description: "Why it failed, or what went wrong with some files."}
         progress:
           type: object
           properties:
@@ -9107,10 +9107,10 @@ components:
       type: object
       properties:
         errors: {type: array, items: {type: string}, description: Why the batch can't start. Empty when it can.}
-        warnings: {type: array, items: {type: string}, description: What may go wrong, e.g. missing inputs.}
-        error: {type: string, description: The errors, in one sentence.}
+        warnings: {type: array, items: {type: string}, description: "What may go wrong, e.g. missing inputs."}
+        error: {type: string, description: "The errors, in one sentence."}
         runner_problems: {type: array, items: {type: string}, description: "Those of the `errors` that say nothing runs batches from here: the server starts none itself (`QABOARD_TUNING_RUNNER`), or no agent of the project can run it."}
-        batches: {type: array, items: {type: string}, description: The batches that would run, aliases resolved.}
+        batches: {type: array, items: {type: string}, description: "The batches that would run, aliases resolved."}
         definitions:
           type: array
           description: Where each batch is defined, in the order `qa batch` reads the files (the last one wins).
@@ -9136,7 +9136,7 @@ components:
     Error:
       type: object
       properties:
-        error: {type: string, description: What went wrong, for people.}
+        error: {type: string, description: "What went wrong, for people."}
         reason: {type: string, description: "A stable code for scripts, when there is one, e.g. `token_expired`."}
       required: [error]
 
@@ -9211,10 +9211,10 @@ components:
       properties:
         error: {type: [string, "null"]}
         reason: {type: [string, "null"], description: "project_create_denied, sign_in_required, token_project, invalid_project, exists"}
-        hint: {type: [string, "null"], description: What to do, for people.}
+        hint: {type: [string, "null"], description: "What to do, for people."}
         project: {type: string}
         namespace: {type: [string, "null"]}
-        suggestion: {type: [string, "null"], description: A project id you could create instead, e.g. in your own namespace.}
+        suggestion: {type: [string, "null"], description: "A project id you could create instead, e.g. in your own namespace."}
         ask:
           type: array
           description: Whom to ask (the namespace's owners, or admins).
@@ -9251,7 +9251,7 @@ components:
     ProjectData:
       type: object
       properties:
-        qatools_config: {type: object, description: The project's latest *qaboard.yaml*, as JSON., additionalProperties: true}
+        qatools_config: {type: object, description: "The project's latest *qaboard.yaml*, as JSON.", additionalProperties: true}
         qatools_metrics:
           type: object
           description: The project's metrics definitions.
@@ -9268,14 +9268,16 @@ components:
 
     Commit:
       type: object
+      required: [id, branch, message, committer_name, committer_avatar_url, authored_datetime, authored_date,
+        latest_output_datetime, artifacts_deleted, data, outputs_url, artifacts_url, repo_artifacts_url, batches]
       properties:
         id: {type: string, description: The full commit sha.}
         branch: {type: string, description: "The branch, without `origin/`. Empty when the client didn't know it."}
-        message: {type: string}
-        committer_name: {type: string}
+        message: {type: [string, "null"]}
+        committer_name: {type: [string, "null"]}
         committer_avatar_url: {type: [string, "null"]}
-        authored_datetime: {type: string, format: date-time}
-        authored_date: {type: string, format: date}
+        authored_datetime: {type: [string, "null"], format: date-time}
+        authored_date: {type: [string, "null"], format: date}
         latest_output_datetime: {type: [string, "null"], format: date-time}
         artifacts_deleted: {type: [boolean, "null"], description: "Whether the commit's artifacts were deleted. Its runs have their own `deleted`."}
         deleted: {type: [boolean, "null"], deprecated: true, description: The former name of `artifacts_deleted`.}
@@ -9285,13 +9287,14 @@ components:
             What QA-Board and clients saved with the commit: its *qaboard.yaml* (`qatools_config`), metrics definitions
             (`qatools_metrics`), who sent it (`submitted_by`), and any metadata clients add.
           additionalProperties: true
-        outputs_url: {type: string, description: Where the commit's runs are saved, as a path on the server (`/s/...`).}
-        artifacts_url: {type: string, description: Where the commit's artifacts (builds, configurations) are saved.}
-        repo_artifacts_url: {type: string, description: The artifacts of the git repository, for sub-projects.}
+        outputs_url: {type: string, description: "Where the commit's runs are saved, as a path on the server (`/s/...`)."}
+        artifacts_url: {type: string, description: "Where the commit's artifacts (builds, configurations) are saved."}
+        repo_artifacts_url: {type: string, description: "The artifacts of the git repository, for sub-projects."}
         batches:
           type: object
           description: The commit's batches, by label. The CI batch's label is `default`.
           additionalProperties: {$ref: "#/components/schemas/Batch"}
+        same_config_as: {type: string, description: "In lists: the id of a commit of the list with the same *qaboard.yaml* and metrics definitions, that `data` leaves out."}
 
     CommitWithRuns:
       allOf:
@@ -9366,6 +9369,9 @@ components:
       type: object
       description: >-
         A batch: runs started together with the same label, e.g. by the CI (`default`) or from the web app.
+      required: [id, public_id, commit_id, label, created_date, origin, user_name, latest_output_datetime, data, batch_dir_url,
+        valid_outputs, pending_outputs, running_outputs, failed_outputs, missed_outputs, deleted_outputs,
+        aggregated_metrics, metrics_not_aggregated]
       properties:
         id: {type: integer}
         public_id:
@@ -9411,8 +9417,8 @@ components:
               properties:
                 id: {type: string}
                 branch: {type: string}
-                message: {type: string}
-                committer_name: {type: string}
+                message: {type: [string, "null"]}
+                committer_name: {type: [string, "null"]}
                 authored_datetime: {type: [string, "null"], format: date-time}
             same_inputs:
               description: "With `same_inputs_as`: it ran `shared` of the `total` inputs of that batch."
@@ -9442,6 +9448,9 @@ components:
     Run:
       type: object
       description: A run of the code on an input with configurations (an *output* in the API).
+      required: [id, public_id, output_type, test_input_id, test_input_database, test_input_path, test_input_metadata,
+        platform, configurations, extra_parameters, metrics, is_pending, is_running, is_failed, missed, deleted, data,
+        created_date, queued_at, started_at, finished_at, output_dir_url]
       properties:
         id: {type: integer}
         public_id:
@@ -9451,12 +9460,12 @@ components:
             creates (`POST /output/`). Null for runs from before public ids, until an admin gives them one (the
             `public_ids` job). Endpoints take either.
         output_type:
-          type: string
+          type: [string, "null"]
           description: "`optim_iteration` for the evaluations of automated tunings, else usually empty."
         test_input_id: {type: integer, description: "The input's id: `/inputs/{input_id}`, its thumbnail."}
         test_input_database: {type: string, description: "The input's database, e.g. a dataset's folder."}
-        test_input_path: {type: string, description: The input's path, relative to its database.}
-        test_input_metadata: {type: object, description: The input's metadata, from the batch definition., additionalProperties: true}
+        test_input_path: {type: string, description: "The input's path, relative to its database."}
+        test_input_metadata: {type: object, description: "The input's metadata, from the batch definition.", additionalProperties: true}
         platform: {type: string}
         configurations:
           type: array
@@ -9556,7 +9565,7 @@ components:
           description: >-
             `complete`: the numbers are final. `running`: some runs aren't finished. `missing`: runs or the reference
             are missing, `messages` says what.
-        messages: {type: array, items: {type: string}, description: Why the comparison is incomplete, and warnings.}
+        messages: {type: array, items: {type: string}, description: "Why the comparison is incomplete, and warnings."}
         commit:
           allOf:
             - $ref: "#/components/schemas/ComparedCommit"
@@ -9574,7 +9583,7 @@ components:
             - $ref: "#/components/schemas/ComparedCommit"
             - type: object
               properties:
-                requested: {type: string, description: The reference you asked for, or the default.}
+                requested: {type: string, description: "The reference you asked for, or the default."}
                 type: {type: string, enum: [milestone, commit, branch]}
                 milestone: {type: [string, "null"], description: The milestone's label.}
                 gate:
@@ -9815,13 +9824,13 @@ components:
         notes: {type: string}
         shared: {type: boolean}
         commit: {type: string, description: The commit's sha.}
-        commit_project: {type: [string, "null"], description: The commit's project, when it's another project's.}
+        commit_project: {type: [string, "null"], description: "The commit's project, when it's another project's."}
         batch: {type: string}
         filter: {type: string, description: "The runs' filter, as in the web app's filter box."}
         branch: {type: [string, "null"]}
         committer_name: {type: [string, "null"]}
         message: {type: [string, "null"]}
-        runs: {type: [object, "null"], description: What its runs used (datasets, batches, platforms)., additionalProperties: true}
+        runs: {type: [object, "null"], description: "What its runs used (datasets, batches, platforms).", additionalProperties: true}
         owner:
           type: [object, "null"]
           properties:
@@ -9902,7 +9911,7 @@ components:
       type: object
       properties:
         id: {type: integer}
-        project: {type: string, description: The run's project, the project asked or a subproject.}
+        project: {type: string, description: "The run's project, the project asked or a subproject."}
         batch: {type: string}
         commit: {type: string}
         branch: {type: [string, "null"]}
@@ -9954,7 +9963,7 @@ components:
           description: The groups it's pinned for. `id` null is everyone on the project.
           items: {$ref: "#/components/schemas/PinnedFor"}
         pinned: {type: boolean, description: Pinned for everyone or for one of your groups.}
-        can_edit: {type: boolean, description: You can save versions, rename and archive it.}
+        can_edit: {type: boolean, description: "You can save versions, rename and archive it."}
         shared: {type: boolean, description: "Seen by everyone on the project. `false`: personal, only its creator sees it."}
         mine: {type: boolean, description: You created it.}
         can_pin_everyone: {type: boolean, description: "You own its project: you can pin it for everyone. With `can_edit`, you can pin it for your groups."}
@@ -10017,7 +10026,7 @@ components:
           properties:
             id: {type: integer}
             name: {type: string}
-            prefix: {type: string, description: The token's first characters, to recognize it.}
+            prefix: {type: string, description: "The token's first characters, to recognize it."}
             kind: {type: string, description: "`personal`, `cli` (`qa auth login`), `service`, `ci`, `batch`, `oauth` (an app the user allowed, e.g. an MCP client), `legacy`."}
             scopes: {type: array, items: {type: string, enum: [read, ingest, act, admin]}}
             projects: {type: array, items: {type: string}, description: "The projects it's restricted to, empty: all."}
@@ -10375,7 +10384,7 @@ components:
         is_set: {type: boolean, description: "The value isn't null, empty, or an empty list."}
         default: {description: The default value.}
         default_text: {type: [string, "null"], description: "Explains a default that depends on something else."}
-        secret: {type: boolean, description: Encrypted in the database, never shown again.}
+        secret: {type: boolean, description: "Encrypted in the database, never shown again."}
         source: {type: string, enum: [env, database, default], description: "Where `value` comes from: the environment wins over the database."}
         env: {type: [string, "null"], description: "Its environment variable.", example: QABOARD_LOGIN_REQUIRED}
         description: {type: string}
@@ -10430,7 +10439,7 @@ components:
               properties:
                 value: {}
                 text: {type: [string, "null"]}
-        shadowed: {type: boolean, description: Saved here, but the environment wins.}
+        shadowed: {type: boolean, description: "Saved here, but the environment wins."}
         env_matches_database: {type: boolean}
         can_import_env: {type: boolean, description: "`POST /admin/settings/{key}/import-env` would save the environment's value here."}
         error: {type: [string, "null"]}
@@ -10526,10 +10535,10 @@ components:
         An OpenID Connect provider's fields. With a `preset`, `issuer` comes from it (Google, Microsoft with `tenant`,
         GitLab with `base_url`; GitHub has none), and its scopes and claims are defaults.
       properties:
-        name: {type: string, maxLength: 100, description: On the sign-in button. Defaults to the preset's name, or the id.}
+        name: {type: string, maxLength: 100, description: "On the sign-in button. Defaults to the preset's name, or the id."}
         enabled: {type: boolean}
         position: {type: integer}
-        recommended: {type: boolean, description: Shown first, as the recommended way to sign in.}
+        recommended: {type: boolean, description: "Shown first, as the recommended way to sign in."}
         issuer: {type: string, format: uri, description: Without a preset. Required., example: "https://keycloak.example.com/realms/company"}
         client_id: {type: string, description: Required.}
         client_secret: {type: string, writeOnly: true, description: Encrypted. Needs an encryption key.}
@@ -10591,8 +10600,8 @@ components:
         id: {type: integer}
         kind: {$ref: "#/components/schemas/JobKind"}
         kind_label: {type: string, example: Hard-delete runs}
-        description: {type: string, description: What it does, for people.}
-        params: {type: object, additionalProperties: true, description: Its parameters, validated, with their defaults.}
+        description: {type: string, description: "What it does, for people."}
+        params: {type: object, additionalProperties: true, description: "Its parameters, validated, with their defaults."}
         dry_run: {type: boolean}
         status: {type: string, enum: [queued, running, done, done_with_errors, failed, cancelled]}
         cancel_requested: {type: boolean}
@@ -10893,7 +10902,7 @@ components:
         newest_mtime: {type: [string, "null"], format: date-time}
         owners: {type: object, additionalProperties: true, description: Bytes by owner.}
         owner: {type: [string, "null"]}
-        kinds: {type: object, additionalProperties: {type: integer}, description: Bytes by kind, inside it.}
+        kinds: {type: object, additionalProperties: {type: integer}, description: "Bytes by kind, inside it."}
         ref: {type: object, additionalProperties: true, description: "What QA-Board knows of it, e.g. its run's id."}
         small: {type: object, additionalProperties: true, description: Smaller entries summed here.}
         action: {type: [string, "null"], description: What a job is doing or did to it.}
@@ -11070,9 +11079,9 @@ components:
       properties:
         metric: {description: "A metric, a list of metrics, or shell patterns like `latency_*`: a rule per metric.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
         max_regression: {description: "e.g. `1%`, `1 dB` in the metric's unit, or a number.", oneOf: [{type: string}, {type: number}]}
-        per_test_max_regression: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
+        per_test_max_regression: {description: "The same, test by test.", oneOf: [{type: string}, {type: number}]}
         max_change: {description: "e.g. `0.1%` or `0.5 dB`, or a number: how much it may move, up or down.", oneOf: [{type: string}, {type: number}]}
-        per_test_max_change: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
+        per_test_max_change: {description: "The same, test by test.", oneOf: [{type: string}, {type: number}]}
         min: {type: number}
         max: {type: number}
         per_test_min: {type: number, description: "The same, for each run."}
@@ -11273,7 +11282,7 @@ components:
               items:
                 type: object
                 properties:
-                  metric: {type: string, description: A metric, or a pattern.}
+                  metric: {type: string, description: "A metric, or a pattern."}
                   kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max, per_test_min, per_test_max]}
                   limit: {type: number}
                   unit: {type: string, description: "Of limits on changes: `%` (`limit` is then a fraction), or the metric's unit, e.g. `dB`. Without it, a value like those runs return."}
@@ -11541,7 +11550,7 @@ components:
         filters:
           type: object
           properties:
-            project: {description: Projects, a list or separated by commas., oneOf: [{type: string}, {type: array, items: {type: string}}]}
+            project: {description: "Projects, a list or separated by commas.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
             folder: {type: string}
             branch: {type: string}
             older_than_days: {type: integer, minimum: 0}

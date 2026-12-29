@@ -1,3 +1,4 @@
+// @ts-check
 // The run people are on, on a commit's page: which one it is, the runs shown around it, in order, and how to go from
 // one to the next. The same for every view and layout: the metrics tables, the run pane (components/runPane/)...
 // Design: docs/design/exploring-runs.md
@@ -21,11 +22,14 @@ import { history } from "./router";
 import { parse_query, updateSelected } from "./selection";
 import { parse_ref } from "../publicIds";
 import { resetAfterEachTest } from "../testState";
+/** @import { Run, RunRef } from "../api/types" */
+/** @typedef {{ run: RunRef | null, shown: RunRef[] | null, batch: RunRef[], cursor: RunRef | null }} State */
 
 const run_in_url = () => parse_ref(parse_query(window.location.search).run);
 
+/** @type {RunRef[]} */
 const no_runs = [];
-export const useCurrentRunStore = create(() => ({
+export const useCurrentRunStore = create(/** @returns {State} */ () => ({
   // the current run, or null
   run: run_in_url(),
   // the runs the view shows, in its order, or null when it doesn't say; `batch`: the batch's, for those views
@@ -35,9 +39,11 @@ export const useCurrentRunStore = create(() => ({
   cursor: null,
 }));
 
+/** @param {State} state */
 const shown_runs = state => state.shown ?? state.batch;
 // the runs shown, in their order, for handlers
 export const shown_now = () => shown_runs(useCurrentRunStore.getState());
+/** @param {Partial<State>} changes */
 const update = changes => useCurrentRunStore.setState(state => {
   const next = { ...state, ...changes };
   const shown = shown_runs(next);
@@ -48,19 +54,22 @@ const update = changes => useCurrentRunStore.setState(state => {
 
 // The URL
 export const write_delay = 200;
+/** @typedef {ReturnType<typeof setTimeout>} Timer */
+/** @type {Timer | null} */
 let writing = null;
 resetAfterEachTest(() => {
-  clearTimeout(writing);
+  clearTimeout(/** @type {Timer} */ (writing));
   writing = null;
 });
 const write = () => {
   writing = null;
   updateSelected({ current_run: useCurrentRunStore.getState().run }, { replace: true });
 };
+/** @param {RunRef | null} run */
 const setRun = run => {
   if (run === useCurrentRunStore.getState().run) return;
   update({ run });
-  clearTimeout(writing);
+  clearTimeout(/** @type {Timer} */ (writing));
   writing = setTimeout(write, write_delay);
 };
 
@@ -71,7 +80,7 @@ history.listen(({ location }) => {
   const same_page = location.pathname === pathname;
   pathname = location.pathname;
   if (writing !== null && same_page) return;
-  clearTimeout(writing);
+  clearTimeout(/** @type {Timer} */ (writing));
   writing = null;
   const run = run_in_url();
   if (run !== useCurrentRunStore.getState().run) update({ run });
@@ -80,31 +89,36 @@ history.listen(({ location }) => {
 
 // The run `by` places after `run` in the runs shown. null at the ends. From a run that isn't shown, e.g. filtered out
 // since: the first one, or the last one.
+/** @type {(shown: RunRef[], run: RunRef | null, by: number) => RunRef | null} */
 export const run_after = (shown, run, by) => {
-  const index = shown.indexOf(run);
+  const index = shown.indexOf(/** @type {RunRef} */ (run));
   if (index < 0) return (by > 0 ? shown[0] : shown.at(-1)) ?? null;
   return shown[index + by] ?? null;
 };
 
 // The element that shows a run, if it's on the page
+/** @type {(run: RunRef | null | undefined) => HTMLElement | null} */
 export const run_element = run => run === null || run === undefined ? null : document.querySelector(`[data-run="${CSS.escape(String(run))}"]`);
 // by_keys: people went there with the arrows, j, k... They see where they are, also when they used the mouse before: Firefox
 // only knows when it's told
+/** @type {(run: RunRef | null, options?: { by_keys?: boolean }) => void} */
 const focus_run = (run, { by_keys } = {}) => {
   const element = run_element(run);
-  (element?.querySelector('[data-open-run]') ?? element)?.focus({ preventScroll: true, ...by_keys && { focusVisible: true } });
+  (/** @type {HTMLElement | null | undefined} */ (element?.querySelector('[data-open-run]')) ?? element)?.focus({ preventScroll: true, ...by_keys && { focusVisible: true } });
 };
 
 // Opening and closing the pane changes the page's width: what's above the run wraps differently. People keep the run
 // where it was on the screen: its place before the change, that restore_place() gives it back after.
+/** @type {{ run: RunRef, top: number } | null} */
 let place = null;
+/** @param {RunRef} run */
 const save_place = run => {
   const element = run_element(run);
   place = element ? { run, top: element.getBoundingClientRect().top } : null;
 };
 export const restore_place = ({ done = false } = {}) => {
   const element = place && run_element(place.run);
-  const delta = element ? element.getBoundingClientRect().top - place.top : 0;
+  const delta = element ? element.getBoundingClientRect().top - /** @type {NonNullable<typeof place>} */ (place).top : 0;
   if (done) place = null;
   if (Math.abs(delta) >= 1) window.scrollBy(0, delta);
 };
@@ -112,13 +126,15 @@ export const restore_place = ({ done = false } = {}) => {
 // For views that show the runs themselves (the run cards): nothing opens. null: none
 export const goToRun = setRun;
 
+/** @param {RunRef} run */
 export const openRun = run => {
   if (useCurrentRunStore.getState().run === null) save_place(run);
   setRun(run);
 };
 // From the button of a run's row: opens it, or when it's open already, the focus goes to its outputs
+/** @param {RunRef} run */
 export const enterRun = run => {
-  if (run === useCurrentRunStore.getState().run) document.querySelector('[data-run-pane-title]')?.focus({ preventScroll: true });
+  if (run === useCurrentRunStore.getState().run) /** @type {HTMLElement | null} */ (document.querySelector('[data-run-pane-title]'))?.focus({ preventScroll: true });
   else openRun(run);
 };
 // the focus goes back to the run's row, unless people went on to something else
@@ -130,6 +146,7 @@ export const closeRun = ({ focus = true } = {}) => {
   if (focus) requestAnimationFrame(() => focus_run(run));
 };
 // by: 1 for the next run, -1 for the previous one. The focus follows when it's on a run
+/** @param {number} by */
 export const stepRun = by => {
   const state = useCurrentRunStore.getState();
   const next = run_after(shown_runs(state), state.run, by);
@@ -145,6 +162,7 @@ export const focusCursor = () => {
   focus_run(cursor, { by_keys: true });
 };
 // The same without opening a run: the arrows on the rows, before the pane is open
+/** @param {number} by */
 export const moveCursor = by => {
   const state = useCurrentRunStore.getState();
   const next = run_after(shown_runs(state), state.cursor, by);
@@ -154,10 +172,12 @@ export const moveCursor = by => {
 };
 
 
-const same_runs = (a, b) => a === b || (a?.length === b?.length && !!a?.every((run, index) => run === b[index]));
+/** @type {(a: RunRef[] | null, b: RunRef[] | null) => boolean} */
+const same_runs = (a, b) => a === b || (a?.length === b?.length && !!a?.every((run, index) => run === /** @type {RunRef[]} */ (b)[index]));
 
 // The runs a view shows, in its order. null: it doesn't say (the batch's are used).
 // `batch`: from the page, for the views that don't say
+/** @type {(shown: RunRef[] | null, options?: { batch?: boolean }) => void} */
 export const useShownRuns = (shown, { batch = false } = {}) => {
   // a new list of the same runs isn't a change
   const [runs, setRuns] = useState(shown);
@@ -172,8 +192,10 @@ export const useShownRuns = (shown, { batch = false } = {}) => {
   }, [runs, batch]);
 };
 
+/** @param {RunRef | undefined} run */
 export const useIsCurrentRun = run => useCurrentRunStore(state => state.run === run);
 // whether it's the one run the Tab key stops at
+/** @param {RunRef | undefined} run */
 export const useIsCursor = run => useCurrentRunStore(state => state.cursor === run);
 
 // { run, shown, index, previous, next }: index is -1 when the run isn't among those shown, previous and next are null
@@ -181,8 +203,8 @@ export const useIsCursor = run => useCurrentRunStore(state => state.cursor === r
 export const useCurrentRun = () => useCurrentRunStore(useShallow(state => {
   const shown = shown_runs(state);
   const { run } = state;
-  return { run, shown, index: shown.indexOf(run), previous: run_after(shown, run, -1), next: run_after(shown, run, 1) };
+  return { run, shown, index: shown.indexOf(/** @type {RunRef} */ (run)), previous: run_after(shown, run, -1), next: run_after(shown, run, 1) };
 }));
 
 // Whether a run can open in the pane, where we are on the page: (output) => boolean, or null where there is no pane
-export const OpensRunsContext = createContext(null);
+export const OpensRunsContext = createContext(/** @type {((output: Run) => boolean) | null} */ (null));

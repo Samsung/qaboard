@@ -104,6 +104,23 @@ describe('reading the selection from the URL', () => {
 });
 
 
+describe('a parameter that is there twice', () => {
+  const at = search => selection_from_url({ path: route_paths.commit, params: { project_id: 'p', name: 'abc' } }, search);
+  it('is its first value, where there can be only one', () => {
+    const twice = Object.entries({
+      reference: 'ref_commit_id', batch: 'selected_batch_new', batch_ref: 'selected_batch_ref', label: 'label_new', label_ref: 'label_ref', sort_by: 'sort_by',
+      group_by: 'group_by', new_project: 'new_project', ref_project: 'ref_project', branch: 'branch', committer: 'committer',
+    });
+    for (const [name, field] of twice)
+      expect([name, at(`?${name}=a&${name}=b`)[field]]).toEqual([name, 'a']);
+    expect(at('?reference=a&reference=b&batch_ref=c&batch_ref=d').references[0]).toMatchObject({ commit_id: 'a', batch: 'c' });
+    expect(at('?compare[0][commit]=a&compare[0][batch]=b&compare[0][batch]=c').references[1]).toMatchObject({ commit_id: 'a', batch: 'b' });
+  });
+  it('is nothing when it is not a text', () => {
+    expect(at('?batch[x]=1&label[x]=1&reference[x]=1')).toMatchObject({ selected_batch_new: 'default', label_new: '', ref_commit_id: null });
+  });
+});
+
 describe('changing the selection', () => {
   test('selecting a commit goes to its page', () => {
     const { url, selected } = roundtrip('/group/repo?search=x', { new_commit_id: 'abc', ref_commit_id: 'def' });

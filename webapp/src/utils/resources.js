@@ -1,25 +1,34 @@
+// @ts-check
 // What a run used of its machine (qaboard/system_metrics.py): `qa run` and qaboard.start_run() sample it while the
 // run runs, and send a summary with their heartbeats and the run's end (data.resources). The samples are plotted
 // from system.series.json, in the run's folder. An earlier attempt keeps its peaks (data.previous_attempts[].resources).
 // Sizes are in MiB (the *_mb keys), like LSF and nvidia-smi count them.
 import { is_number } from './types';
 
+/** @import { Run } from "../api/types" */
+/** What qaboard/system_metrics.py sends: any part can be missing
+ * @typedef {{ memory?: Record<string, any>, cpu?: Record<string, any>, gpus?: Array<Record<string, any>>, host?: Record<string, any>, [key: string]: any }} Resources */
+
 
 // 6963 -> "6.8 GiB", 512 -> "512 MiB": binary units, like LSF, Slurm and nvidia-smi count
+/** @type {(mb: unknown) => string | null} */
 export const memoryText = mb => {
   if (!is_number(mb)) return null;
   if (mb >= 1024) return `${(mb / 1024).toFixed(mb >= 10 * 1024 ? 0 : 1)} GiB`;
   return `${Math.round(mb)} MiB`;
 };
 
+/** @type {(output: Pick<Run, "data"> | null | undefined) => Resources | null} */
 export const resourcesOf = output => {
   const resources = output?.data?.resources;
   return resources && typeof resources === 'object' && !Array.isArray(resources) ? resources : null;
 };
 
+/** @type {(resources: Resources | null | undefined) => Array<Record<string, any>>} */
 const gpusOf = resources => (Array.isArray(resources?.gpus) ? resources.gpus : []).filter(gpu => gpu && typeof gpu === 'object');
 
 // The peak memory of the run: its processes', else its cgroup's
+/** @type {(resources: Resources | null | undefined) => number | null} */
 export const peakMemory = resources => {
   const memory = resources?.memory ?? {};
   const processes = [memory.peak_mb, memory.max_process_mb].filter(is_number);
@@ -29,6 +38,7 @@ export const peakMemory = resources => {
 
 // "GPU 0: 87% · 21 GiB / 40 GiB": its mean utilization, the peak of the run's memory on it (else the GPU's, all its
 // processes': in a container we don't know which are the run's), its size
+/** @type {(gpu: Record<string, any>) => string} */
 export const gpuText = gpu => {
   const parts = [];
   if (is_number(gpu.utilization_mean)) parts.push(`${Math.round(gpu.utilization_mean)}%`);
@@ -38,6 +48,7 @@ export const gpuText = gpu => {
 };
 
 // One line: "6.8 GB peak memory · 1.0 core · GPU 0: 87% · 21.3 / 24 GB". null when the run didn't say
+/** @type {(output: Pick<Run, "data"> | null | undefined) => string | null} */
 export const resourcesText = output => {
   const resources = resourcesOf(output);
   if (!resources) return null;
@@ -54,6 +65,7 @@ export const resourcesText = output => {
 };
 
 // More details, e.g. for a tooltip: the host, the cgroup's limit, until when we know
+/** @type {(output: Pick<Run, "data"> | null | undefined) => string | null} */
 export const resourcesDetails = output => {
   const resources = resourcesOf(output);
   if (!resources) return null;

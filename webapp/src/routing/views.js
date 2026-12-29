@@ -1,3 +1,4 @@
+// @ts-check
 // The commit page's views: the one place for their id (in ?selected_views=), name, icon and hint (the sidebar, the
 // page's title, the tab's title), and whether the header shows the references' rows above them.
 // Ids are named like the views. Older ids (links, bookmarks, qaboard.yaml's `outputs.default_tab_details`, links
@@ -9,6 +10,11 @@
 // destination: people open it in its own tab, so the tab's title says it (routing/pageTitle.js).
 // The sidebar lists them all but `artifacts`, rarely opened: it's in the Code menu.
 // results: a view of the runs' results: hidden while the commit has none, and the View options apply to it.
+/** @import { IconName } from "@blueprintjs/core" */
+/**
+ * @type {Record<string, { label: string, short?: string, heading?: string, icon: IconName, hint: string, title?: string,
+ *   metrics?: boolean, results?: boolean, destination?: boolean, reference_bar?: boolean }>}
+ */
 export const VIEWS = {
   'summary': {
     label: 'Summary', icon: 'dashboard', metrics: true, results: true,
@@ -60,6 +66,7 @@ export const VIEWS = {
 };
 
 // The ids views had before they were named like the views, and other names people write by hand
+/** @type {Record<string, string>} */
 export const VIEW_ALIASES = {
   'metrics': 'metrics-table',
   'table-kpi': 'metrics-table',
@@ -72,6 +79,7 @@ export const VIEW_ALIASES = {
 };
 
 // A view's id as the app uses it, from any id people or older versions wrote: `bit_accuracy`, `output-list`...
+/** @type {<T>(view: T) => T | string} */
 export const normalize_view = view => {
   if (typeof view !== 'string') return view;
   const id = view.trim().replace(/_/g, '-');
@@ -80,19 +88,23 @@ export const normalize_view = view => {
 
 // The views to show, from what a link or qaboard.yaml lists: ids that name no view are left out. undefined when none is
 // left, so that the page opens on its default view, not on an empty page.
+/** @type {(views: unknown) => string[] | undefined} */
 export const normalize_views = views => {
-  const known = [].concat(views ?? []).map(normalize_view).filter(view => Object.hasOwn(VIEWS, view));
+  const known = /** @type {any[]} */ ([]).concat(views ?? []).map(normalize_view).filter(view => Object.hasOwn(VIEWS, view));
   return known.length > 0 ? known : undefined;
 };
 
+/** @type {(view: string) => string} */
 export const view_label = view => VIEWS[normalize_view(view)]?.label ?? view;
 
 // The views of the metrics: one entry in the sidebar, switched from the page
 export const metrics_views = Object.keys(VIEWS).filter(id => VIEWS[id].metrics);
+/** @param {string} view */
 export const is_metrics_view = view => metrics_views.includes(view);
 
 // The views of the runs' results
 export const results_views = Object.keys(VIEWS).filter(id => VIEWS[id].results);
 
 // Whether the commit's header shows the references' rows: not in views about the new commit only
+/** @param {string[]} selected_views */
 export const shows_reference_bar = selected_views => !selected_views.some(view => VIEWS[view]?.reference_bar === false);

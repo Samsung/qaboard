@@ -109,6 +109,8 @@ No test compares these:
   and `api/export_agents.py`.
 - **`qa api`** lists endpoints from `backend/backend/openapi.yaml`: a new admin or settings endpoint is documented there,
   and in `skills/qaboard-server-setup/` when it changes how a server is set up.
+- **What the server answers**: `openapi.yaml` (checked on real answers: `backend/integration_tests/test_openapi.py`) gives the web app
+  its types, `webapp/src/api/schema.d.ts`. After you change a schema: `uv run scripts/api_types.py`.
 - **The app of `qa mcp`** (`webapp/src/mcp-app/`) shows what `qaboard/evidence/answers.py` and `files.py` answer (`data.view`, `read_output`, `read_files`).
   The server gives the app and people install `qa`, so their versions differ: the app shows what it doesn't know as text.
 - **`/api/v1/config`'s `storage` and `exports`** (do people share the server's folders, where can they export):

@@ -1,6 +1,8 @@
+// @ts-check
 import { useEffect, useRef, useState } from 'react';
 
 // The value once it stopped changing for `delay` ms, e.g. to search when people stop typing
+/** @template T @param {T} value @param {number} delay @returns {T} */
 export const useDebounced = (value, delay) => {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -13,6 +15,7 @@ export const useDebounced = (value, delay) => {
 // The text of a filter that applies (`onChange`) a moment after people stop typing: [text, setText]. When the filter
 // changes otherwise (e.g. "Clear the filters"), so does the text. `onChange` is the last one given: other filters may
 // change before the text applies
+/** @param {string} value @param {(text: string) => void} onChange @returns {[string, (text: string) => void]} */
 export const useDebouncedText = (value, onChange, delay = 400) => {
   const [text, setText] = useState(value);
   const [previous, setPrevious] = useState(value);

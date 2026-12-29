@@ -1,3 +1,4 @@
+// @ts-check
 // Commits from the server, and loading early what a link leads to
 import { useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -5,7 +6,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { projectQuery, commitQuery, commitSummaryQuery, findCachedCommit, invalidateCommit } from "../api/queries";
 import { errorMessage } from "../api/http";
 
+/** @import { RefObject } from "react" */
+/** @import { ListedCommit, LoadingCommit, RequestError } from "../api/types" */
+/** @typedef {string | null | undefined} Text */
+
 // e.g. "404 Sorry, we could not find..."
+/** @type {(error: RequestError | null | undefined) => string | undefined} */
 export const commit_error = error => {
   if (!error) return undefined;
   const { status, data } = error.response ?? {};
@@ -16,6 +22,10 @@ export const commit_error = error => {
 // While it loads, we show what we know about it from lists of commits.
 // When disabled, we show the commit from the list we're given: it's fresher than what we may have cached.
 // Returns undefined when there is nothing to show, null when id is '' (meaning: nothing selected).
+/**
+ * @param {{ project: Text, id?: string, branch?: string, enabled?: boolean, placeholder?: ListedCommit }} commit
+ * @returns {LoadingCommit | null | undefined}
+ */
 export function useCommit({ project, id, branch, enabled = true, placeholder }) {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -39,9 +49,11 @@ export function useCommit({ project, id, branch, enabled = true, placeholder }) 
 
 // Hovering an element, or focusing one of its links, for a moment starts loading what the page it leads to needs.
 // Returns the props to put on the element.
+/** @param {() => void} prefetch */
 function useHoverPrefetch(prefetch) {
+  /** @type {RefObject<number | null>} */
   const timer = useRef(null);
-  const cancel = () => clearTimeout(timer.current);
+  const cancel = () => clearTimeout(/** @type {number} */ (timer.current));
   useEffect(() => cancel, []);
   const start = () => {
     cancel();
@@ -51,6 +63,10 @@ function useHoverPrefetch(prefetch) {
 }
 
 // A commit's page: the commit with its outputs, and the reference it's compared to by default
+/**
+ * @param {Text} project
+ * @param {Text} commit_id
+ */
 export function usePrefetchCommitPage(project, commit_id) {
   const queryClient = useQueryClient();
   return useHoverPrefetch(() => {
@@ -61,6 +77,7 @@ export function usePrefetchCommitPage(project, commit_id) {
 }
 
 // A project's page: its lists of commits wait for the project's metrics (see useCommitsListState)
+/** @param {Text} project */
 export function usePrefetchProject(project) {
   const queryClient = useQueryClient();
   return useHoverPrefetch(() => {
@@ -71,5 +88,6 @@ export function usePrefetchProject(project) {
 // To refresh a commit after acting on it: refresh(project, id)
 export function useRefreshCommit() {
   const queryClient = useQueryClient();
+  /** @type {(project: Text, id: Text) => Promise<void[]>} */
   return (project, id) => invalidateCommit(queryClient, project, id);
 }

@@ -187,7 +187,8 @@ describe('the app', () => {
     open({ ...batch, params: ['denoise'], runs: runs.map((r, i) => ({ ...r, params: { denoise: i } })) });
     fireEvent.click(tab('Images'));
     expect(await screen.findByText('denoise 1')).toBeInTheDocument();
-    expect(calls()).toContainEqual(['thumbnails', { run_ids: [1, 11, 2, 12, 3, 13], path: 'out.png', size: 320 }]);
+    // asked for once the tiles are there
+    await vi.waitFor(() => expect(calls()).toContainEqual(['thumbnails', { run_ids: [1, 11, 2, 12, 3, 13], path: 'out.png', size: 320 }]));
     // images that the server made, never addresses
     await vi.waitFor(() => expect(document.querySelectorAll('.qa-tile img')).toHaveLength(5));
     fireEvent.click(screen.getByRole('button', { name: 'New' }));

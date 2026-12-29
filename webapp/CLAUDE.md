@@ -46,6 +46,15 @@ what's selected (`src/routing/selection.js`), Blueprint 6, React Router 8, D3, P
   `integrations/`, `utils/`, `design/` (theme, colors), `telemetry/`.
 - A test is in the `__tests__/` next to what it tests. No folder named `commits`: `.gitignore` leaves out the results `qa` saves there.
 
+## Types
+The data has types, in comments: the `.js` files of `api/`, `hooks/`, `selectors/`, `comparison/`, `matching/`, `routing/`, `metrics/`,
+`utils/` and `commitLists/` start with `// @ts-check` (`src/__tests__/types.test.js`), and `npm run typecheck` checks them. Components (`.jsx`) aren't checked.
+- **What is a run, a batch, a commit, the selection, the comparison**: `src/api/types.d.ts`. Read it first. What the server
+  answers, before `api/normalize.js`: `src/api/schema.d.ts`, generated from `backend/backend/openapi.yaml` by `uv run scripts/api_types.py`.
+- `/** @import { Run } from "../api/types" */`, then `/** @type {(output: Run) => string} */` or `/** @param {Run} output */` above
+  the function. Types only: no comment that says in words what the type does.
+- Say what is true, `null` and `undefined` too: a cast hides a bug. A line that can't be checked: `// @ts-expect-error <why>`.
+
 ## Tests
 - `findBy*`/`waitFor` wait up to 5 s (`src/setupTests.js`): don't add per-call timeouts.
 - Module-level state outlives a test, and CI runs them in a random order. Zustand stores and fake timers are reset after each

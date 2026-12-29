@@ -56,6 +56,19 @@ describe('sorted_ids', () => {
 });
 
 
+describe('a metric with the name of an order', () => {
+  const metrics = { available_metrics: { attention: { label: 'Attention' } }, default_metric: 'attention' };
+  test('sorts the runs, also those that do not have it', () => {
+    const runs = [run(1, 'a.png'), run(2, 'b.png', { metrics: { attention: 3 } }), run(3, 'c.png', { metrics: { attention: 5 } }), run(4, 'd.png', { is_failed: true })];
+    expect(sort(runs, 'attention', -1)).toEqual([3, 2, 1, 4]);
+    // the page's default order with a failed run, "What changed": then by the project's default metric
+    const new_commit = normalize_commit({ id: 'n', batches: { default: { label: 'default', data: {}, outputs: by_id(runs) } } });
+    const { new_batch, sorting } = compute_batches({ new_commit, ref_commit: undefined, selected: { selected_batch_new: 'default', selected_batch_ref: 'default' }, metrics });
+    expect(sorting.by).toBe('attention');
+    expect(new_batch.filtered.outputs).toHaveLength(4);
+  });
+});
+
 describe('defaults', () => {
   test('the default metric, else the batches when runs come from several, else the names', () => {
     const runs = [run(1, 'a', { batch: 'night' }), run(2, 'b', { batch: 'day' })];
