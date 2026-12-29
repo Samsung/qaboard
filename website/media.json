@@ -3092,7 +3092,7 @@
     "commit/pipeline": {
       "alt": "The card of a calibration pipeline: its four steps, all succeeded, calibration-images, calibrate, evaluation-images and report; its metrics; and its plot, the raw noise in the gray patches against their signal, at ISO 100, 3200 and 12800, each with its fitted line.",
       "app_version": "2.2.0+3c70a9d",
-      "caption": "The pipeline comes first, with its steps in order. Its metrics and its plot are made from all the runs of its batches.",
+      "caption": "A pipeline's card has its steps in order. Its metrics and its plot are made from all the runs of its batches.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
@@ -3220,43 +3220,43 @@
     },
     "commit/pipeline-step": {
       "alt": "The details of the calibration-images step, open under the pipeline's steps: it succeeded, it runs the batch calibration-images, 6 runs, with a qa batch command, and a \"Show its 6 runs\" button.",
-      "app_version": "2.2.0+3c70a9d",
+      "app_version": "2.2.0+b5d73f1",
       "caption": "A step's details give the command it ran. \"Show its 6 runs\" opens the runs of the batch, in the batch they were put in.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 25750,
-            "key": "shots/commit/pipeline-step/78bb5a560b71ad73.avif"
+            "bytes": 25723,
+            "key": "shots/commit/pipeline-step/9c896fbc4964a9ea.avif"
           },
           "png": {
-            "bytes": 91998,
-            "key": "shots/commit/pipeline-step/52db176eb269508b.png"
+            "bytes": 91729,
+            "key": "shots/commit/pipeline-step/e1bba78dce082338.png"
           },
           "webp": {
-            "bytes": 50556,
-            "key": "shots/commit/pipeline-step/4a5fca293855fa37.webp"
+            "bytes": 51074,
+            "key": "shots/commit/pipeline-step/b1ec67a81d8f9a02.webp"
           }
         },
         "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAABQAQCdASoQAAUACUBaJZwABAAAAP7wdc5KmI3AQAA="
       },
       "files": {
         "avif": {
-          "bytes": 27360,
-          "key": "shots/commit/pipeline-step/cefc384bf5e92858.avif"
+          "bytes": 27045,
+          "key": "shots/commit/pipeline-step/cddd3a05caef3a72.avif"
         },
         "png": {
-          "bytes": 90707,
-          "key": "shots/commit/pipeline-step/a4d99f9fc75cc129.png"
+          "bytes": 90048,
+          "key": "shots/commit/pipeline-step/3260b2d150be12f4.png"
         },
         "webp": {
-          "bytes": 53538,
-          "key": "shots/commit/pipeline-step/fcb86efe1f297a95.webp"
+          "bytes": 52834,
+          "key": "shots/commit/pipeline-step/92d54bc9acacf899.webp"
         }
       },
       "height": 282,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRiYAAABXRUJQVlA4IBoAAAAwAQCdASoQAAUABwBaJaQAA3AA/vQQvTcAAA==",
+      "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAAAwAQCdASoQAAUAA4BaJaQAA3AA/vQQvZozoGwAAAA=",
       "project": "image-quality",
       "source_spec": "docs-media/shots/pipelines.spec.ts",
       "width": 1106
