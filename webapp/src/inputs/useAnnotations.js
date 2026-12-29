@@ -81,7 +81,7 @@ export const useAnnotationGroups = project => {
 };
 
 
-// What people did in the viewer, the last one last: {input_id, undo(), redo()}. Each is done or undone, once at a time: the message's
+// What people did in the viewer, the last one last: {input_id, undo(), redo()}, or `inputs`, their ids, when it's on several. Each is done or undone, once at a time: the message's
 // Undo and Ctrl+Z don't undo it twice. Doing something new forgets what was undone, on the same input.
 export const useUndos = () => {
   const done = useRef([]);
@@ -93,7 +93,7 @@ export const useUndos = () => {
   const without = (list, entry) => list.filter(e => e !== entry);
   const remember = entry => {
     done.current.push(entry);
-    undone.current = undone.current.filter(e => !here(e, entry.input_id));
+    undone.current = undone.current.filter(e => !(entry.inputs ?? [entry.input_id]).some(id => here(e, id)));
     changed();
     return entry;
   };
@@ -138,7 +138,8 @@ export const useUndos = () => {
   const some_left = (ids, input_id) => ids.some(id => here({ input_id: id }, input_id));
   const can_undo = input_id => some_left(left.done, input_id);
   const can_redo = input_id => some_left(left.undone, input_id);
-  return { remember, forget, undo, redo, together, last, last_undone, undoLast, redoLast, can_undo, can_redo };
+  const is_done = entry => done.current.includes(entry);
+  return { remember, forget, undo, redo, together, is_done, last, last_undone, undoLast, redoLast, can_undo, can_redo };
 };
 
 
@@ -323,7 +324,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     recount();
     refresh_inputs(queryClient, { counts: true });
     return {
-      done: picks.map((pick, i) => ({ ...pick, saved: answers[i].value })).filter(({ saved }) => saved),
+      done: picks.filter((_, i) => answers[i].value),
       failed: failures.length,
       why: failures.map(({ reason }) => reason && stale_annotation(reason) === undefined ? errorMessage(reason) : null).find(Boolean) ?? 'someone changed them meanwhile',
     };
@@ -332,26 +333,28 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     pending.adopt(input.id, annotation);
     return pending.find(input.id, annotation.id) ?? null;
   };
-  // `verb`: "Deleted". `undo(done)`: how to undo it, `redo(done)`: to do it again
-  const together = async (picks, task, { verb, icon, undo, redo }) => {
-    // before anything is saved: Ctrl+Z right after is for this
-    let done = [];
-    const answers = for_each(picks, task);
-    const entry = undos.remember({ undo: async () => { await answers; return undo(done); }, redo: () => redo(done) });
-    const { done: saved, failed, why } = await answers;
-    done = saved;
-    if (done.length > 0) said_undo(`${verb} ${plural_number(done.length, 'region')}${failed ? `. Not the other ${failed}: ${why}` : ''}`, entry, icon);
-    else {
-      undos.forget(entry);
-      if (failed) warn(`Could not do it for ${plural_number(failed, 'region')}: ${why}`);
-    }
-    return done;
-  };
-  const again = async (done, task, message = 'Undone') => {
-    const { failed, why } = await for_each(done, task);
+  // Undone, or done again
+  const again = async (picks, task, message) => {
+    const { failed, why } = await for_each(picks, task);
     toaster.show(failed
       ? { message: `Could not do it for ${plural_number(failed, 'region')}: ${why}`, intent: Intent.WARNING, icon: 'undo', timeout: 8000 }
       : { message, intent: Intent.NONE, icon: message === 'Undone' ? 'undo' : 'redo', timeout: 2000 }, undo_toast);
+    return picks;
+  };
+  // `verb`: "Deleted". `act`, `back`: do it and undo it, for a pick. They can come before the server's answers: what's done to each
+  // annotation stays in order (pendingAnnotations.js). What couldn't be done isn't undone
+  const together = async (picks, act, back, { verb, icon }) => {
+    let left = picks;
+    const entry = undos.remember({
+      inputs: [...new Set(picks.map(({ input }) => input.id))],
+      undo: () => again(left, back, 'Undone'), redo: () => again(left, act, 'Done again'),
+    });
+    const { done, failed, why } = await for_each(picks, act);
+    left = done;
+    if (done.length === 0) undos.forget(entry);
+    const not_all = `the other ${failed}: ${why}`;
+    if (done.length > 0 && undos.is_done(entry)) said_undo(`${verb} ${plural_number(done.length, 'region')}${failed ? `. Not ${not_all}` : ''}`, entry, icon);
+    else if (failed) warn(`Could not do it for ${done.length > 0 ? not_all : `${plural_number(failed, 'region')}: ${why}`}`);
     return done;
   };
   const erase_one = ({ input, annotation }) => {
@@ -365,27 +368,29 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       .filter(({ annotation }) => annotation && !same(annotation.labels, labels_of(annotation)))
       .map(pick => ({ ...pick, labels: labels_of(pick.annotation) }));
     if (changed.length === 0) return [];
-    return together(changed, ({ input, annotation, labels }) => pending.change(input.id, annotation.id, { labels }), {
-      verb: 'Changed the labels of', icon: 'tag',
-      undo: done => again(done, ({ input, annotation }) => pending.change(input.id, annotation.id, { labels: annotation.labels })),
-      redo: done => again(done, ({ input, annotation, labels }) => pending.change(input.id, annotation.id, { labels }), 'Done again'),
-    });
+    return together(changed, ({ input, annotation, labels }) => pending.change(input.id, annotation.id, { labels }),
+      ({ input, annotation }) => pending.change(input.id, annotation.id, { labels: annotation.labels }), { verb: 'Changed the labels of', icon: 'tag' });
   };
   const removeMany = async picks => {
     const left = picks.map(({ input, annotation }) => ({ input, annotation: now({ input, annotation }) })).filter(({ annotation }) => annotation);
     if (left.length === 0) return [];
-    return together(left, erase_one, { verb: 'Deleted', icon: 'trash', undo: done => again(done, restore_one), redo: done => again(done, erase_one, 'Done again') });
+    return together(left, erase_one, restore_one, { verb: 'Deleted', icon: 'trash' });
   };
-  const copied = ({ input, saved }) => ({ input, annotation: saved });
   // Copies in the set `group`, that say what they are copies of. `copy_of(pick)`: the fields to create
-  const copyMany = (picks, group, copy_of) => together(picks, async pick => {
-    const { id, saving } = pending.make(pick.input.id, copy_of(pick), { user, own_set_name });
-    const { saved, made } = await saving;
-    onSaved?.(id, saved, made);
-    return saved;
-  }, {
-    verb: 'Copied', icon: 'duplicate', undo: done => again(done.map(copied), erase_one), redo: done => again(done.map(copied), restore_one, 'Done again'),
-  });
+  const copyMany = (picks, group, copy_of) => {
+    // pick => its copy, once made
+    const copies = new Map();
+    return together(picks, pick => {
+      const { input } = pick;
+      if (copies.has(pick)) return pending.bring_back(input.id, copies.get(pick));
+      const { id, saving } = pending.make(input.id, copy_of(pick), { user, own_set_name });
+      copies.set(pick, pending.find(input.id, id));
+      return saving.then(({ saved, made }) => {
+        onSaved?.(id, saved, made);
+        return saved;
+      });
+    }, pick => pending.erase(pick.input.id, copies.get(pick).id), { verb: 'Copied', icon: 'duplicate' });
+  };
 
   // Drawn together, e.g. pasted: one thing to undo, and to say (`words`). Their ids
   const createMany = (list, words) => {
@@ -406,7 +411,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     // temporary id => the server's
     ids: state.ids,
     // as they are now, for what waited meanwhile
-    latest: () => pending.annotations(input_id),
+    latest: (id = input_id) => pending.annotations(id),
     create,
     update,
     remove,

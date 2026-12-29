@@ -100,12 +100,20 @@ const make_pending = (queryClient, project) => {
   };
   const reload = input_id => queryClient.invalidateQueries({ queryKey: inputAnnotationsKey(input_id, project) });
 
+  // closing the page would lose what isn't sent, or answered: browsers ask
+  const count = change => {
+    set(state => ({ saving: state.saving + change }));
+    if (get().saving > 0) window.addEventListener('beforeunload', ask_before_leaving);
+    else window.removeEventListener('beforeunload', ask_before_leaving);
+  };
+  const ask_before_leaving = event => event.preventDefault();
+
   // One after the other, for each annotation
   const queues = new Map();
   const queue = (id, task) => {
     const key = keyOf(id);
-    set(state => ({ saving: state.saving + 1 }));
-    const next = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(task).finally(() => set(state => ({ saving: state.saving - 1 })));
+    count(1);
+    const next = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(task).finally(() => count(-1));
     queues.set(key, next);
     return next;
   };
@@ -129,7 +137,11 @@ const make_pending = (queryClient, project) => {
   // ids that the regions made here got
   const claimed = new Set();
   // The one that a try made although we didn't get its answer
-  const made_already = async (input_id, made) => (await fetchInputAnnotations(input_id, project)).annotations.find(a => !claimed.has(a.id) && is_the_one(a, made)) ?? null;
+  const made_already = async (input_id, made) => {
+    const found = (await fetchInputAnnotations(input_id, project)).annotations.find(a => !claimed.has(a.id) && is_the_one(a, made)) ?? null;
+    if (found) claimed.add(found.id);
+    return found;
+  };
 
   // `fields`: {group, x, y, w, h, image_width, image_height, start, end, labels?, description?, color?}, without what it doesn't have.
   // `user`: who makes it. {id, saving}: its temporary id, and the promise of {saved, made?}, `made` being the set the server made for it
@@ -214,14 +226,20 @@ const make_pending = (queryClient, project) => {
         if (current) keep(input_id, current);
         else reload(input_id);
         // theirs wins: ours, and what was waiting behind it, were made on what they changed
-        if (current !== undefined) set(state => ({ changes: without(state.changes, real) }));
-        else done();
+        if (current !== undefined) {
+          const waiting_erase = get().deleted[real];
+          if (waiting_erase?.at === null) dropped.add(waiting_erase);
+          set(state => ({ changes: without(state.changes, real), ...(waiting_erase?.at === null ? { deleted: without(state.deleted, real) } : {}) }));
+        } else done();
         throw error;
       }
     });
   };
 
-  // Hidden at once. Resolves its id, null when it couldn't be made
+  // the deletes that a conflict before them stopped, and when others were done
+  const dropped = new Set();
+  const erased = new Map();
+  // Hidden at once. Resolves its id, null when it couldn't be made, or someone else changed it before
   const erase = (input_id, given_id) => {
     const id = keyOf(given_id);
     const version = find(input_id, id)?.version;
@@ -231,7 +249,7 @@ const make_pending = (queryClient, project) => {
     const settle = at => set(state => state.deleted[keyOf(id)] !== mine ? {} : { deleted: at === undefined ? without(state.deleted, keyOf(id)) : { ...state.deleted, [keyOf(id)]: { at } } });
     return queue(id, async () => {
       const real = await id_saved(id).catch(() => null);
-      if (real === null) return null;
+      if (real === null || dropped.delete(mine)) return null;
       try {
         await send(() => deleteAnnotation(real, latest(input_id, real)?.version ?? version, project)).catch(already('already_deleted'));
       } catch (error) {
@@ -241,7 +259,9 @@ const make_pending = (queryClient, project) => {
         settle(undefined);
         throw error;
       }
-      settle(asked_now());
+      const at = asked_now();
+      erased.set(real, at);
+      settle(at);
       set(state => ({ saved: without(state.saved, real) }));
       in_cache(input_id, list => list.filter(a => a.id !== real));
       return real;
@@ -266,10 +286,12 @@ const make_pending = (queryClient, project) => {
         if (restored) keep(input_id, restored);
         // it's there, but we don't know its version
         else await queryClient.refetchQueries({ queryKey: inputAnnotationsKey(input_id, project) });
+        erased.delete(real);
         settle();
         return restored ?? { ...annotation, id: real };
       } catch (error) {
-        settle(state => ({ deleted: { ...state.deleted, [real]: { at: asked_now() } } }));
+        // (it's still there when it couldn't be deleted either)
+        settle(state => erased.has(real) ? { deleted: { ...state.deleted, [real]: { at: erased.get(real) } } } : {});
         throw error;
       }
     });

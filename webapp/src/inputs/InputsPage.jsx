@@ -586,6 +586,13 @@ const useLabelsNamed = (project, filters, enabled) => {
 };
 
 
+// The regions ticked in the viewer, once it's closed. Apart from the page: they change with each region people draw in it
+const TickedRegions = ({ project }) => {
+  const ticks = usePicked(project);
+  if (ticks.picked.length === 0) return null;
+  return <SelectionBar className={Classes.DARK}><PickedRegions project={project} ticks={ticks} style={{ display: 'contents' }}/></SelectionBar>;
+};
+
 const InputsPage = () => {
   const { project, query } = useSelected();
   const { docs_root, smart_search: smart_on_server } = useSiteConfig();
@@ -700,7 +707,6 @@ const InputsPage = () => {
   // the viewer: ?input=<path>
   const opened = useOpenedInput({ project, query, items, write: setFilters });
   const viewed_index = opened.index;
-  const ticks = usePicked(project);
   // annotated in the viewer: new sets and labels are in the filters once it's closed
   const queryClient = useQueryClient();
   const viewer_open = opened.is_open;
@@ -954,7 +960,7 @@ const InputsPage = () => {
               </>}
         </SelectionBar>}
         {/* ticked in the viewer: they stay when it's closed */}
-        {!opened.is_open && ticks.picked.length > 0 && <SelectionBar className={Classes.DARK}><PickedRegions project={project} ticks={ticks} style={{ display: 'contents' }}/></SelectionBar>}
+        {!opened.is_open && <TickedRegions project={project}/>}
       </div>
     </Layout>
 

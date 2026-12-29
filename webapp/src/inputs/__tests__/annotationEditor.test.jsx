@@ -525,6 +525,16 @@ describe('in time: sounds and videos', () => {
   });
 });
 
+// What's sent waits for go()
+const held = async (server, options) => {
+  const view = await open(server, options);
+  const answer = vi.mocked(fetch).getMockImplementation();
+  let go;
+  const wait = new Promise(resolve => { go = resolve; });
+  vi.mocked(fetch).mockImplementation(async (url, init) => { if ((init?.method ?? 'GET') !== 'GET') await wait; return answer(url, init); });
+  return { ...view, go };
+};
+
 describe('going fast', () => {
   it('Ctrl+Z twice at once after a delete: it is back, then where it was', async () => {
     const { facts } = await open(serve({ 5: [fact(1)] }));
@@ -545,13 +555,49 @@ describe('going fast', () => {
     expect(facts[5]).toHaveLength(1);
   });
 
+  it("the previous input's regions as people left them, before the server has them", async () => {
+    const server = serve({ 4: [fact(1, { input_id: 4 }), fact(2, { input_id: 4, key: 'gone' })], 5: [] });
+    const { show, go } = await held(server, { input: photo(4) });
+    act(() => { viewer().onRegionChange(1, { x: 77, y: 20, w: 30, h: 40 }); });
+    act(() => { viewer().onRegionDelete(2); });
+    show(photo(5));
+    await waitFor(() => expect(editor.current.can_draw).toBe(true));
+    await act(async () => { await editor.current.copyFrom(photo(4)); });
+    go();
+    await saved();
+    expect(server.facts[5].map(f => [f.key, f.region.x])).toEqual([['day', 77]]);
+  });
+
+  it('many at once, undone and done again before the server answers', async () => {
+    const server = serve({ 5: [fact(9), fact(10)] }, { labels: ['car', 'truck'] });
+    const { facts, go } = await held(server);
+    await screen.findByRole('button', { name: /2\s*truck/ });
+    const shown = () => editor.current.annotations.map(a => a.labels.join());
+    act(() => { editor.current.label(9, { labels: ['bus'] }); });
+    act(() => { viewer().onRegionToggle(9); viewer().onRegionToggle(10); });
+    act(() => { viewer().onRegionLabelKey(1); });
+    expect(shown()).toEqual(['car', 'car']);
+    act(() => { editor.current.undoLast(); });
+    expect(shown()).toEqual(['bus', 'day']);
+    act(() => { editor.current.redoLast(); });
+    expect(shown()).toEqual(['car', 'car']);
+    act(() => { editor.current.undoLast(); });
+    act(() => { editor.current.undoLast(); });
+    expect(shown()).toEqual(['day', 'day']);
+    go();
+    await saved();
+    expect(labels_of(facts[5])).toEqual(['day', 'day']);
+    // something new on both: what was undone is forgotten
+    act(() => { viewer().onRegionLabelKey(2); });
+    await saved();
+    await act(async () => { await editor.current.redoLast(); });
+    await saved();
+    expect(labels_of(facts[5])).toEqual(['truck', 'truck']);
+  });
+
   it('the viewer closed and opened again while a region is being saved: it can still be changed', async () => {
     const server = serve({ 5: [] });
-    const { unmount, queryClient } = await open(server);
-    const answer = vi.mocked(fetch).getMockImplementation();
-    let go;
-    const wait = new Promise(resolve => { go = resolve; });
-    vi.mocked(fetch).mockImplementation(async (url, init) => { if (init?.method === 'POST') await wait; return answer(url, init); });
+    const { unmount, queryClient, go } = await held(server);
     const id = draw(0);
     unmount();
     renderWithProviders(<Harness input={photo(5)}/>, { user: alice, siteConfig: {}, queryClient });

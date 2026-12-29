@@ -128,6 +128,32 @@ describe('answers that cross changes', () => {
     expect(pending.annotations(5)[0]).toMatchObject({ x: 70, labels: [], version: 4 });
     expect(requests).toEqual([]);
   });
+
+  it("a delete behind a conflict isn't sent: it would delete what they did", async () => {
+    await load(fact(1, 0));
+    const moved = pending.change(5, 1, { x: 5, y: 0, w: 20, h: 20 });
+    const erased = pending.erase(5, 1);
+    await answer('PATCH', 409, { reason: 'stale_version', fact: fact(1, 70, { version: 4 }) });
+    await expect(moved).rejects.toThrow('status code');
+    expect(await erased).toBeNull();
+    expect(pending.annotations(5)[0]).toMatchObject({ x: 70, version: 4 });
+    expect(requests).toEqual([]);
+  });
+
+  it('browsers ask before they close the page while something is being saved', async () => {
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await load();
+    expect(leave()).toBe(false);
+    const { saving } = pending.make(5, box(10), { user: alice });
+    expect(leave()).toBe(true);
+    await answer('POST', 201, fact(100, 10));
+    await saving;
+    await vi.waitFor(() => expect(leave()).toBe(false));
+  });
 });
 
 describe('undone and done again while the server answers', () => {
@@ -188,7 +214,11 @@ describe('undone and done again while the server answers', () => {
     const was = pending.find(5, 1);
     const refused = pending.erase(5, 1);
     await answer('DELETE', 403, { error: 'no' });
+    // undone meanwhile, and that's refused too: it's still there
+    const not_back = pending.bring_back(5, was);
     await expect(refused).rejects.toThrow('status code');
+    await answer('POST', 403, { error: 'no' });
+    await expect(not_back).rejects.toThrow('status code');
     expect(ids()).toEqual([1]);
     const erased = pending.erase(5, 1);
     await answer('DELETE', 200, fact(1, 0, { version: 2 }));

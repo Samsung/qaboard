@@ -123,7 +123,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     onSaved: (temporary, saved, made) => {
       if (!made) return;
       label_keys.move(made);
-      pickGroup(made.id);
+      // unless they picked another one meanwhile
+      if (usePrefsStore.getState().annotationDrawInto?.[project] === drawn_into?.[project]) pickGroup(made.id);
     },
   });
   const saved_id = id => store.ids[id] ?? id;
@@ -450,8 +451,9 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     if (!other || !can_draw || !draw_group || copying.current) return;
     copying.current = true;
     try {
-      const { annotations } = await queryClient.fetchQuery(inputAnnotationsQuery(other.id, project));
-      const theirs = annotations.filter(a => String(a.group) === String(draw_group.id) && fits(plain_copy(a)));
+      await queryClient.fetchQuery(inputAnnotationsQuery(other.id, project));
+      // with what isn't saved yet: people were just there
+      const theirs = store.latest(other.id).filter(a => String(a.group) === String(draw_group.id) && fits(plain_copy(a)));
       const here = store.latest();
       const missing = theirs.map(a => placed({ ...plain_copy(a), group: draw_group.id })).filter(fields => !here.some(a => a.group === draw_group.id && same_region(a, fields)));
       if (missing.length === 0) return store.say(theirs.length ? 'It already has the regions of the previous input' : `The previous input has no regions in ${draw_group.name}`);
