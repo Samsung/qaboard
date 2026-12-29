@@ -738,7 +738,18 @@ def _replaces(plan: RunPlan) -> str | None:
     return None
   if not isinstance(before, dict) or before.get('is_failed') is not False:
     return None
+  if _commit_in(plan.output_dir) not in (None, plan.commit):
+    # the project's output/ has the last run, of whatever commit: QA-Board has both
+    return None
   return "The same experiment, input and configs on the same commit are one run: to keep both, add what differs, e.g. {'seed': 1}, to configs=."
+
+
+def _commit_in(run_dir: Path) -> str | None:
+  """The commit of the run a folder has, as start_run() writes it (_write_run_json)"""
+  try:
+    return json.loads((run_dir / 'run.json').read_text()).get('commit')
+  except (OSError, ValueError, AttributeError):
+    return None
 
 
 def _make_run_dir(plan: RunPlan) -> Path:

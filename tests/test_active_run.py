@@ -848,6 +848,17 @@ class TestWhatRunsSayForLists(ActiveRunTestCase):
     self.python(code=script.replace('False', 'True'), server=server)
     self.assertNotIn(said, self.python(code=script, server=server).stderr)
 
+  def test_another_commits_run_is_not_replaced(self):
+    """Without a shared storage, output/ has the last run whatever its commit: the server keeps both, there's nothing to warn about"""
+    server = self.server()
+    code = "import qaboard as qb\nwith qb.start_run('a', capture_output=False) as run: run.log_metrics({'loss': 1})\nprint(run.output_dir)"
+    first = self.python(code=code, server=server, QA_STORAGE='upload')
+    git(self.project, 'commit', '-q', '--allow-empty', '-m', 'Another')
+    second = self.python(code=code, server=server, QA_STORAGE='upload')
+    self.assertEqual(first.stdout, second.stdout, second.stderr)
+    self.assertNotIn("the same run again", second.stderr)
+    self.assertIn("the same run again", self.python(code=code, server=server, QA_STORAGE='upload').stderr)
+
   def test_why_it_failed_and_which_metrics_diverged(self):
     server = self.server()
     result = self.python(code="import qaboard as qb\n"
