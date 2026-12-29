@@ -40,6 +40,8 @@ export const usePrefsStore = create()(persist(
     simulationPalette: 'blue',
     // and their look by day: 'aged' (grey windows, engraved) or 'clean' (white, thin outlines)
     simulationLook: 'aged',
+    // project => [metrics]: those people chose to see under its simulations. Others: the project's (src/simulation/RunMetrics.jsx)
+    simulationMetrics: {},
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
     // a branch's commit list shows its Trends (numbers and chart above the commits): closed until users open it
@@ -163,6 +165,11 @@ export const usePrefsStore = create()(persist(
     setTheme: theme => set({ theme }),
     setSimulationPalette: palette => set({ simulationPalette: palette }),
     setSimulationLook: look => set({ simulationLook: look }),
+    // null: the project's again
+    setSimulationMetrics: (project, metrics) => set(state => {
+      const { [project]: _previous, ...others } = state.simulationMetrics;
+      return { simulationMetrics: metrics ? { ...others, [project]: metrics } : others };
+    }),
     setFeedbackButton: shown => set({ feedbackButton: !!shown }),
     setSiderCollapsed: collapsed => set({ siderCollapsed: !!collapsed }),
     setImagePixelValues: values => set({ imagePixelValues: values }),

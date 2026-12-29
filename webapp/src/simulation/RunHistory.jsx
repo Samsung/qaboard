@@ -1,4 +1,4 @@
-// The run's simulations, next to the flags: which one is open, and the others to go back to.
+// The run's simulations, before the flags: which one is open, and the others to go back to.
 import { Button, Classes, Menu, MenuDivider, MenuItem, PopoverNext } from "@blueprintjs/core";
 
 import { compact_json } from "../components/tuning/values";

@@ -119,7 +119,26 @@ describe('SimulationView', () => {
     fireEvent.click(await screen.findByTestId('simulation-history'));
     fireEvent.click(within(await screen.findByRole('menu')).getByText('Run 1'));
     expect(await screen.findByLabelText("The run's metrics")).toHaveTextContent(/noise0.5.*2/);
-    expect(screen.getByText('Results of Run 1')).toBeInTheDocument();
+    // the history says which run it is
+    expect(screen.getByTestId('simulation-history')).toHaveTextContent('Run 1');
+  });
+
+  it('shows the metrics people chose, in this project', async () => {
+    const measured = { ...run, metrics: { noise: 0.5, sharpness: 3, compute_time: 2 } };
+    show({ ...commit_with(), batches: { default: { outputs: { 11: measured } } } });
+    const names = () => [...screen.getByLabelText("The run's metrics").querySelectorAll('dt')].map(dt => dt.textContent);
+    expect(names()).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose the metrics' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'sharpness' }));
+    expect(names()).toHaveLength(2);
+    expect(usePrefsStore.getState().simulationMetrics).toEqual({ p: ['noise', 'compute_time'] });
+    // none is a choice too: the button stays
+    fireEvent.click(screen.getByRole('checkbox', { name: 'noise' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /time/i }));
+    expect(screen.queryByLabelText("The run's metrics")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: "Back to the project's metrics" }));
+    expect(names()).toHaveLength(3);
+    expect(usePrefsStore.getState().simulationMetrics).toEqual({});
   });
 
   describe('with blocks that can be skipped', () => {

@@ -472,7 +472,7 @@ export const icon_svg = (rows, colors) => {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges">${rects.join('')}</svg>`;
 };
 
-// Signs in the list of blocks and on buttons, in the color of the text around them (w: paper, c: the palette's color)
+// Signs in the list of blocks and the header, in the color of the text around them (w: paper, c: the palette's color)
 export const small = {
   // a run stops there: a breakpoint
   stop: [
@@ -518,38 +518,10 @@ export const small = {
     '.......dwwwwwwwd',
     '.......ddddddddd',
   ],
-  play: [
-    'dd....',
-    'ddd...',
-    'ddddd.',
-    'dddddd',
-    'ddddd.',
-    'ddd...',
-    'dd....',
-  ],
-  maximize: [
-    '...dddd',
-    '.....dd',
-    '....d.d',
-    'd..d..d',
-    'd.d....',
-    'dd.....',
-    'dddd...',
-  ],
-  minimize: [
-    '....d.d',
-    '....dd.',
-    '....ddd',
-    '.......',
-    'ddd....',
-    '.dd....',
-    'd.d....',
-  ],
 };
 const sign_colors = { d: 'currentColor', w: 'var(--sim-field)', c: 'var(--sim-select)' };
-/** `pixel`: how big one is, in px */
-export const PixelSign = ({ name, pixel = 1 }) => <svg
-  width={pixel * small[name][0].length} height={pixel * small[name].length} viewBox={`0 0 ${small[name][0].length} ${small[name].length}`}
+export const PixelSign = ({ name }) => <svg
+  width={small[name][0].length} height={small[name].length} viewBox={`0 0 ${small[name][0].length} ${small[name].length}`}
   shapeRendering="crispEdges" aria-hidden
 >
   {Object.entries(sign_colors).filter(([color]) => small[name].some(row => row.includes(color))).map(([color, fill]) =>

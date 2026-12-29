@@ -13,7 +13,6 @@ import { track } from "../telemetry/analytics";
 import { toaster } from "../toaster";
 import { run_ref } from "../utils/runFilters";
 import { is_running, run_status } from "../runs/runStatus";
-import { card_metric_keys } from "../metrics/metricFormat";
 import { BatchesUnavailable } from "../batches/BatchesUnavailable";
 import { NonIdealState } from "../components/states";
 import { batchSubmissions } from "../components/logs/submissions";
@@ -26,9 +25,9 @@ import { ListScroll } from "./ListScroll";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { PalettePicker, useLook, usePalette } from "./Palette";
-import { PixelIcons, PixelSign } from "./PixelIcons";
+import { PixelIcons } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
-import { RunMetrics } from "./RunMetrics";
+import { MetricsSettings, RunMetrics, useMetricKeys } from "./RunMetrics";
 import { StreamImages } from "./StreamImages";
 import { useFullScreen } from "./useFullScreen";
 import "./simulation.css";
@@ -158,8 +157,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const stopped_after = shown_blocks[selected]?.after_stop ? shown_blocks.find(b => b.stops).name : null;
   const why_not = !user.is_logged ? 'Sign in to run it' : situation.blocked ? 'Nothing runs batches from here' : !catalog.available ? "The project's parameters aren't known yet"
     : loading ? 'Reading the parameters' : invalid.length ? `Not valid: ${invalid.join(', ')}` : undefined;
-  // the metrics of the runs' cards, then how long it took
-  const metric_keys = [...new Set([...card_metric_keys(metrics, shown.metrics ?? {}), 'compute_time'])].filter(key => shown.metrics?.[key] !== undefined);
+  const shown_metrics = useMetricKeys(project, metrics, shown.metrics ?? no_parameters);
 
   return <>
     <PixelIcons palette={palette} look={look}/>
@@ -179,22 +177,24 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           className="qa-sim-full-screen"
           size="small"
           variant="minimal"
-          icon={<PixelSign name={full_screen ? 'minimize' : 'maximize'} pixel={2}/>}
+          icon={full_screen ? 'minimize' : 'maximize'}
           aria-label={full_screen ? 'Exit full screen' : 'Full screen'}
           title={full_screen ? 'Exit full screen (Esc)' : 'Full screen'}
           onClick={toggleFullScreen}
         />
       </div>
       <div className="qa-sim-bar">
-        {flags.map(flag => <Checkbox
-          key={flag.key}
-          label={flag.label ?? flag.key}
-          title={flag.description}
-          checked={values[flag.key] === true}
-          disabled={flag.readonly}
-          onChange={event => edit(flag.key, event.target.checked)}
-        />)}
         <RunHistory simulations={simulations} opened={opened} onOpen={open} labelOf={(key, value) => change_label(chain, key, value)}/>
+        {flags.length > 0 && <div className="qa-sim-flags" role="group" aria-label="What to run">
+          {flags.map(flag => <Checkbox
+            key={flag.key}
+            label={flag.label ?? flag.key}
+            title={flag.description}
+            checked={values[flag.key] === true}
+            disabled={flag.readonly}
+            onChange={event => edit(flag.key, event.target.checked)}
+          />)}
+        </div>}
         <div className="qa-sim-end">
           {changed.length > 0 && <>
             <span className={Classes.TEXT_MUTED}>{changed.length} change{changed.length === 1 ? '' : 's'}</span>
@@ -203,7 +203,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           <Button
             size="small"
             intent={Intent.PRIMARY}
-            icon={<span className="qa-sim-play"><PixelSign name="play" pixel={2}/></span>}
+            icon="play"
             text="Run chain"
             loading={starting}
             disabled={!!why_not}
@@ -251,18 +251,19 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         </div>
       </div>
       <div className="qa-sim-status" aria-live="polite">
-        <span>{ready ? `Results of ${opened ? name : 'the original run'}` : name}</span>
+        {/* which run it is: the history's button says it */}
         {run_status(shown) === 'failed' && <Tag intent={Intent.DANGER} minimal>Failed</Tag>}
         {failed_to_start && <Tag intent={Intent.DANGER} minimal>It failed to start</Tag>}
         {(run_status(shown) === 'failed' || failed_to_start) && <Button size="small" variant="minimal" icon="console" text="Logs" onClick={() => updateSelected({ selected_views: 'logs', selected_batch_new: opened ? simulation_label(run) : undefined })}/>}
-        {ready && metric_keys.length > 0 && <RunMetrics
-          keys={metric_keys}
+        {ready && shown_metrics.keys.length > 0 && <RunMetrics
+          keys={shown_metrics.keys}
           available_metrics={metrics.available_metrics}
           metrics={shown.metrics ?? {}}
           original={opened ? run.metrics ?? {} : {}}
         />}
         {loading && blocks.length > 0 && <span><Spinner size={12} style={{ display: 'inline-flex' }}/> Reading the parameters…</span>}
         {error && blocks.length > 0 && <span style={{ color: 'var(--qa-text-danger)' }}>Could not read the parameters: {error}</span>}
+        {ready && shown_metrics.choices.length > 0 && <MetricsSettings project={project} available_metrics={metrics.available_metrics} {...shown_metrics}/>}
       </div>
     </div>
   </>;

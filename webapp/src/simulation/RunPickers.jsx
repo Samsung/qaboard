@@ -21,7 +21,7 @@ const commits_limit = 30;
 const since_ever = '2000-01-01T00:00:00.000Z';
 // more runs than people read: they search
 const runs_limit = 200;
-const search_from = 8;
+export const search_from = 8;
 
 const first_line = text => (text ?? '').split('\n')[0];
 const short = id => id.slice(0, 7);
@@ -36,8 +36,8 @@ const Where = ({ label, title, testid, text, menu }) => <span className="qa-sim-
   </PopoverNext>
 </span>;
 
-const Search = ({ value, onChange, placeholder }) => <InputGroup autoFocus size="small" leftIcon="search" value={value} onValueChange={onChange} placeholder={placeholder} aria-label={placeholder}/>;
-const matches = (search, ...texts) => search.toLowerCase().split(/\s+/).every(word => texts.join(' ').toLowerCase().includes(word));
+export const Search = ({ value, onChange, placeholder }) => <InputGroup autoFocus size="small" leftIcon="search" value={value} onValueChange={onChange} placeholder={placeholder} aria-label={placeholder}/>;
+export const matches = (search, ...texts) => search.toLowerCase().split(/\s+/).every(word => texts.join(' ').toLowerCase().includes(word));
 
 const RunMenu = ({ commit, run }) => {
   const [search, setSearch] = useState('');
