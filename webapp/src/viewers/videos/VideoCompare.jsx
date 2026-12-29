@@ -452,7 +452,7 @@ export const VideoCompare = ({
     const times = fitInterval({ start: what.pending !== null ? Math.min(what.pending, at) : at, end: frames_in_time.next(now) }, { duration, frames: frames_in_time });
     picked.current = true;
     const id = what.create({ ...box, ...times });
-    if (!told_end.current) what.say('On this frame. Play, or step with , and . then O where it ends');
+    if (!told_end.current) what.say('On this frame only. Play or step to where it ends, then press O');
     told_end.current = true;
     return id;
   };

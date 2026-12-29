@@ -78,10 +78,12 @@ On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>.
 Double-click a recording on the Inputs page to open it. Its regions are on the track under the waveform, or under the video.
 
 - **While it plays**, press <kbd>I</kbd> where something starts, and <kbd>O</kbd> where it ends. Label it with a number, or <kbd>Enter</kbd>.
+  Paused inside a region you selected, <kbd>I</kbd> and <kbd>O</kbd> trim it.
 - **Or press <kbd>R</kbd>** and drag on the track or the waveform. Drag the ends of a region to adjust it.
 - **To mark where in the picture** of a video, press <kbd>R</kbd> and drag on the picture. The region is about that frame: play or step to where it ends, and
   press <kbd>O</kbd>. The box doesn't follow what moves: draw another one when it moved too much.
-- **To check a region**, select it: <kbd>Shift</kbd>+<kbd>Space</kbd> plays it once, <kbd>L</kbd> loops it.
+- **To check a region**, select it: <kbd>Shift</kbd>+<kbd>Space</kbd> plays it once, <kbd>L</kbd> loops it. The first also works while you type its label.
+- **The arrows go through time**, or move the region selected. <kbd>Page Down</kbd> opens the next input.
 
 Times are in seconds from the start of the file, e.g. `0:12.4–0:15`. Type them in the panel to be exact.
 
@@ -138,6 +140,8 @@ it, or **Layers** above an open image, and tick those you want:
 | **Used by this run**: the regions [the run is about](#crops), dotted | Yes |
 | **Presets**: the [regions of interest](/docs/user-guide/image-viewer#presets) your project set | When the run has none of the above |
 | Sets of annotations, like **noise/flat-areas**, dotted | No |
+
+On a run's sounds and videos, **Annotations** in the toolbar shows the sets the run didn't use.
 
 <Shot
   id="commit/image-layers-menu"
