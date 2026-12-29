@@ -12,7 +12,7 @@ exchange, MTF50 (+52%) and Noise (-53%) improved."
 - **In the browser, and in Python**: the page has all it takes, so it computes the sentence itself (`webapp/src/pointOfView/`): it
   follows filters without a request, and is there with the runs. `qa gate` asks the server for Python's
   (`GET /api/v1/commit/<sha>/point-of-view`). Twice the code, kept the same by the recorded cases: after a change,
-  `scripts/point_of_view/evaluate.py --write` saves Python's answers in `tests/fixtures/point-of-view.json`, and both test suites
+  `tests/scripts/point_of_view/evaluate.py --write` saves Python's answers in `tests/fixtures/point-of-view.json`, and both test suites
   read them. Only exact ties round differently (85.625 → 85.62 or 85.63).
 - **Fast**: a pass over the runs per metric, at most 50 metrics. 1000 runs and 12 metrics take 40 ms in the browser on a slow
   machine, less than matching them with their reference runs. No loop over runs inside another.
@@ -38,7 +38,7 @@ exchange, MTF50 (+52%) and Noise (-53%) improved."
 - **Access**: the server reads the facts through its own API with the viewer's credentials (`backend/backend/caller_api.py`).
 
 ## Evaluation
-`uv run scripts/point_of_view/evaluate.py`, on `scripts/point_of_view/cases/`: recorded from real runs of the stories in `examples/`
+`uv run tests/scripts/point_of_view/evaluate.py`, on `tests/scripts/point_of_view/cases/`: recorded from real runs of the stories in `examples/`
 (`record_stories.py`, `record_cases.py`), or constructed (`construct_cases.py`). The right answers are in `expected.yaml`. The rules were
 written while looking at most of them, so the score says little. On 5 cases they had never seen, they first named what matters
 in 3, and said nothing false. Real commits, with what people said of them, are what's missing.

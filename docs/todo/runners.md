@@ -73,7 +73,7 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   stopping batches on kind, installed with the Helm chart, for a project without a shared storage
   (`.github/scripts/helm_e2e.py --kubernetes`, CI job `helm-e2e`).
 - Dask's workers on small real clusters of Slurm, OpenPBS, Grid Engine, HTCondor and OAR, in containers, with the real
-  server: `realworld/schedulers/` (by hand, not in CI; what we learnt: its `FACTS.md`). Not there: cgroup v2, a real GPU, other versions
+  server: `tests/realworld/schedulers/` (by hand, not in CI; what we learnt: its `FACTS.md`). Not there: cgroup v2, a real GPU, other versions
   or forks (Torque, Open Cluster Scheduler), accounting, preemption.
 - Only with fakes/mocks: LSF and Moab commands (submit, cancel; they need a license), Jenkins, Dask on
   Kubernetes (`KubeCluster`), the server starting batches on a cluster with a shared storage. Try them on a real cluster before
@@ -132,7 +132,7 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   one online can't take the project's repository or is busy for hours; we don't follow the job (its run isn't
   linked from the batch: GitHub's dispatch doesn't say which run it started), so a job that fails before asking
   shows as "waiting" until the request expires (`agents.wait_minutes`); the project's GitHub token isn't checked again after it is
-  saved (expired tokens are found at the next batch). GitLab CI is tried on a real GitLab (`realworld/gitlab`, by hand), GitHub Actions against a fake only. [M]
+  saved (expired tokens are found at the next batch). GitLab CI is tried on a real GitLab (`tests/realworld/gitlab`, by hand), GitHub Actions against a fake only. [M]
 
 ### Kubernetes
 - Without a shared filesystem, `qa batch` needs an image per commit (`{commit}` in `image`, with `workdir`) and

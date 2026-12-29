@@ -1,4 +1,4 @@
-// What the page has in memory, from the server's comparison of the recorded cases (scripts/point_of_view/cases): both batches are
+// What the page has in memory, from the server's comparison of the recorded cases (tests/scripts/point_of_view/cases): both batches are
 // made again from it, and runs matched like the page does.
 import { normalize_metrics, normalize_output } from "../../api/normalize";
 import { with_key_metrics } from "../../metrics/keyMetrics";

@@ -11,14 +11,14 @@ need to its own module, or import inside the function. Migrations are the except
 `sign_in/`, `git_hosts/`, `notifications/`, `export_destinations/`. Other features have their own module here.
 
 ## Running and testing
-- Run it: `uv run scripts/dev.py up` (skill `dev-server`), or docker compose (`README.md`).
+- Run it: `uv run tests/scripts/dev.py up` (skill `dev-server`), or docker compose (`README.md`).
 - Unit tests, here: `uv run python -m pytest -q -p no:cacheprovider tests` (`-n 4`: in parallel). `tests/TESTING.md`: the
   C headers `uv sync` needs, and the mock strategy (call handlers directly in `dummy_app.test_request_context()`, no
   `test_client()`, no global `@patch`). Tests of SQL are skipped without `QABOARD_TEST_DATABASE_URL`.
 - `integration_tests/` run the real app on a database they create. CI runs them all, and they are what fails there
   most often: run the files your change touches. The dev server gives them PostgreSQL and Redis:
   ```bash
-  eval "$(uv run scripts/dev.py env)"    # from the repo root, once `up` ran
+  eval "$(uv run tests/scripts/dev.py env)"    # from the repo root, once `up` ran
   cd backend && uv run python -m pytest -q -p no:cacheprovider integration_tests/test_<area>.py
   ```
   Without a Redis that answers at `REDIS_HOST`:`REDIS_PORT`, each test waits tens of seconds. In CI the parallel tests
@@ -34,7 +34,7 @@ need to its own module, or import inside the function. Migrations are the except
   - a **route**: the tables of `integration_tests/test_access_matrix.py` (who may call it; its generic request must reach
     the access check), `tests/test_security.py` when it touches a project, `NOT_AUDITED` or an audit event,
     `openapi.yaml` for the prefixes of `DOCUMENTED_PREFIXES` in `tests/test_openapi.py`
-  - a **field** of an answer: its schema in `openapi.yaml`, then `uv run scripts/api_types.py` for the web app's types
+  - a **field** of an answer: its schema in `openapi.yaml`, then `uv run tests/scripts/api_types.py` for the web app's types
   - a **metric**: `website/docs/backend-admin/monitoring.mdx` (renamed: the alerts and dashboard in `charts/qaboard/files/`)
   - code that **starts a process, a task or an HTTP request**: `server_actions.py` (below)
 - SQL and migrations must work on PostgreSQL 12: some sites still run it, and CI tests it next to the current version.

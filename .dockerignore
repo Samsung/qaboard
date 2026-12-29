@@ -1,4 +1,7 @@
 services/
+# what developers run by hand, not in the images
+tests/scripts/
+tests/realworld/
 
 build/
 dist/

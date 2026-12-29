@@ -1,5 +1,5 @@
 """
-What the commit page says at a glance (qaboard/point_of_view/), on the recorded cases of scripts/point_of_view/cases
+What the commit page says at a glance (qaboard/point_of_view/), on the recorded cases of tests/scripts/point_of_view/cases
 """
 import json
 import sys
@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-SCRIPTS = Path(__file__).resolve().parent.parent / 'scripts' / 'point_of_view'
+SCRIPTS = Path(__file__).resolve().parent / 'scripts' / 'point_of_view'
 sys.path.insert(0, str(SCRIPTS))
 from evaluate import ANSWERS, answer, judge  # noqa: E402
 from replay import CASES, ReplayApi, case_names, facts_of_case  # noqa: E402
@@ -32,7 +32,7 @@ class TestRules(unittest.TestCase):
           self.assertEqual(missing, [])
 
   def test_the_web_app_says_the_same(self):
-    # webapp/src/pointOfView/__tests__/parity.test.js reads this file. To update it: scripts/point_of_view/evaluate.py --write
+    # webapp/src/pointOfView/__tests__/parity.test.js reads this file. To update it: tests/scripts/point_of_view/evaluate.py --write
     self.assertEqual(json.loads(ANSWERS.read_text()), {name: answer(name) for name in case_names()})
 
   def test_it_stays_short(self):
