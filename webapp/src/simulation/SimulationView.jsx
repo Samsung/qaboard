@@ -26,7 +26,7 @@ import { ListScroll } from "./ListScroll";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { PalettePicker, useLook, usePalette } from "./Palette";
-import { PixelIcons } from "./PixelIcons";
+import { PixelIcons, PixelSign } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
 import { RunMetrics } from "./RunMetrics";
 import { StreamImages } from "./StreamImages";
@@ -179,7 +179,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           className="qa-sim-full-screen"
           size="small"
           variant="minimal"
-          icon={full_screen ? 'minimize' : 'maximize'}
+          icon={<PixelSign name={full_screen ? 'minimize' : 'maximize'} pixel={2}/>}
           aria-label={full_screen ? 'Exit full screen' : 'Full screen'}
           title={full_screen ? 'Exit full screen (Esc)' : 'Full screen'}
           onClick={toggleFullScreen}
@@ -203,7 +203,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           <Button
             size="small"
             intent={Intent.PRIMARY}
-            icon="play"
+            icon={<span className="qa-sim-play"><PixelSign name="play" pixel={2}/></span>}
             text="Run chain"
             loading={starting}
             disabled={!!why_not}

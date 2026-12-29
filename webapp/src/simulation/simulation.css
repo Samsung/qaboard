@@ -95,7 +95,7 @@ html.bp6-dark[data-sim-palette] .qa-sim { text-shadow: var(--sim-glow); }
 /* filled: what's open, the main button, and the row selected */
 html.bp6-dark[data-sim-palette] :is(.qa-sim-status > :first-child, .qa-sim-bar .bp6-button.bp6-intent-primary, .qa-sim-blocks tr[data-selected], .qa-sim-image h4 button[aria-pressed="true"]) { color: var(--sim-select-text); background: var(--sim-select); text-shadow: none; }
 html.bp6-dark[data-sim-palette] :is(.qa-sim-bar:first-child, .qa-sim-panel > h3) { border-bottom: 1px solid var(--sim-edge); }
-html.bp6-dark[data-sim-palette] .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: inherit; }
+html.bp6-dark[data-sim-palette] .qa-sim-bar .bp6-button.bp6-intent-primary .qa-sim-play { color: inherit; }
 html.bp6-dark[data-sim-palette] .qa-sim-panel { border-color: var(--sim-edge); }
 html.bp6-dark[data-sim-palette] .qa-sim-status > .qa-sim-metrics { border: 1px solid var(--sim-edge); }
 html.bp6-dark[data-sim-palette] .qa-sim :is(.bp6-control, .qa-sim-param .bp6-button, .bp6-button .bp6-icon) { color: inherit; }
@@ -134,7 +134,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim :is(.qa-sim-bar, .qa-sim-status) .bp6-button:is(:active, .bp6-active, [aria-expanded="true"]):not(:disabled) { box-shadow: var(--sim-sunken); }
 .qa-sim :is(.qa-sim-bar, .qa-sim-status) .bp6-button:disabled { color: var(--sim-muted); opacity: 0.65; }
 .qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary { font-weight: 700; outline: 1px solid var(--sim-edge); }
-.qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: var(--sim-select); }
+.qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary .qa-sim-play { display: flex; color: var(--sim-select); }
 .qa-sim .bp6-button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
 /* the window's button, at the end of its caption */
 .qa-sim .qa-sim-bar .bp6-button.qa-sim-full-screen { min-width: 24px; padding: 1px 3px; }

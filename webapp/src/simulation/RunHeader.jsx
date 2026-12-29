@@ -1,5 +1,5 @@
-// The page's header while a simulation is open: which run it is, on which commit, and how to go to another one.
-// Both are menus (RunPickers.jsx). The simulation is about one run: what compares and filters groups of runs
+// The page's header while a simulation is open: which run it is, on which branch and commit, and how to go to another one.
+// Each is a menu (RunPickers.jsx). The simulation is about one run: what compares and filters groups of runs
 // (ComparisonHeader.jsx) is not here, and its batch only sorts the runs in the menu.
 import styled from "styled-components";
 import { Button } from "@blueprintjs/core";
@@ -11,7 +11,8 @@ import { Ledger } from "../commitPage/ComparisonHeader";
 import { CopyLinkButton } from "../components/CopyLinkButton";
 import { ledger_padding, ledger_row_height } from "../components/layout";
 import { close_simulation, find_run } from "./request";
-import { CommitPicker, RunPicker } from "./RunPickers";
+import { PixelSign } from "./PixelIcons";
+import { BranchPicker, CommitPicker, RunPicker } from "./RunPickers";
 
 const Bar = styled(Ledger)`
   && {
@@ -24,6 +25,7 @@ const Bar = styled(Ledger)`
   .qa-sim-where { display: flex; align-items: center; gap: 6px; min-width: 0; }
   /* the run keeps its room: the commit's message is cut first */
   .qa-sim-where:has([data-testid="simulation-commit"]) { flex: 0 4 auto; }
+  .qa-sim-where:has([data-testid="simulation-branch"]) { flex: 0 2 auto; }
   .qa-sim-where .bp6-button { min-width: 0; }
   .qa-sim-where .bp6-button-text { overflow: hidden; text-overflow: ellipsis; }
   > :first-child, > :last-child { flex: none; }
@@ -31,7 +33,7 @@ const Bar = styled(Ledger)`
   /* phones: the run is what counts */
   @media (max-width: 640px) {
     gap: 8px;
-    .qa-sim-where:has([data-testid="simulation-commit"]), .qa-sim-where > span:first-child { display: none; }
+    .qa-sim-where:has([data-testid="simulation-commit"], [data-testid="simulation-branch"]), .qa-sim-where > span:first-child { display: none; }
   }
 `;
 
@@ -42,8 +44,9 @@ export const RunHeader = () => {
   const { run, batch } = find_run(commit, query.simulation) ?? {};
   return <Bar className="qa-comparison-header" role="region" aria-label="The run simulated">
     <Button size="small" variant="outlined" icon="arrow-left" text="All runs" title="Close the simulation, back to the commit's runs" onClick={close_simulation}/>
+    {!!commit?.id && <BranchPicker project={new_project ?? project} commit={commit} run={run} batch={batch}/>}
     {!!commit?.id && <CommitPicker project={new_project ?? project} commit={commit} run={run} batch={batch}/>}
     {!!commit?.id && <RunPicker commit={commit} run={run}/>}
-    <CopyLinkButton size="small" text={run ? `${run.test_input_path}, ${title}` : title}>Copy link</CopyLinkButton>
+    <CopyLinkButton size="small" text={run ? `${run.test_input_path}, ${title}` : title} icon={<PixelSign name="copy"/>} className="qa-sim-copy"/>
   </Bar>;
 };

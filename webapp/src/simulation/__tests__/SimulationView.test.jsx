@@ -274,13 +274,19 @@ describe('SimulationView', () => {
     commit.batches.default.outputs[12] = other;
     const batches = { default: { valid_outputs: 1, outputs: { 51: { ...run, id: 51 } } } };
     const older = { id: 'fedcba98', message: 'Before', branch: 'main', batches };
-    fetch.mockImplementation(url => json(String(url).includes('/commits/') ? [{ ...commit, batches }, older] : String(url).includes('/commit/fedcba98') ? older : {}));
+    fetch.mockImplementation(url => json(String(url).includes('/project/branches') ? ['origin/main', 'origin/feat/new'] : String(url).includes('/commits/feat') ? [{ id: 'aaaa1111', batches: {} }, older] : String(url).includes('/commits/') ? [{ ...commit, batches }, older] : String(url).includes('/commit/fedcba98') ? older : {}));
     renderWithProviders(<HistoryRouter history={history}><RouteMatch match={{ path: route_paths.commit, params: { project_id: 'p', name: 'abcdef12' } }}>
       <ComparisonContext.Provider value={{ new_commit: commit, selected: {} }}><RunHeader/></ComparisonContext.Provider>
     </RouteMatch></HistoryRouter>);
     const simulation = () => new URLSearchParams(history.location.search).get('simulation');
     fireEvent.click(screen.getByTestId('simulation-commit'));
     fireEvent.click(await screen.findByRole('menuitem', { name: /Before/ }));
+    await waitFor(() => expect(history.location.pathname).toBe('/p/commit/fedcba98'));
+    expect(simulation()).toBe('51');
+    act(() => history.replace(`/p/commit/abcdef12?selected_views=simulation&simulation=${run_ref(run)}`));
+    // a branch: its latest commit that has runs
+    fireEvent.click(screen.getByTestId('simulation-branch'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'feat/new' }));
     await waitFor(() => expect(history.location.pathname).toBe('/p/commit/fedcba98'));
     expect(simulation()).toBe('51');
     act(() => history.replace(`/p/commit/abcdef12?selected_views=simulation&simulation=${run_ref(run)}`));

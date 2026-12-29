@@ -1,15 +1,17 @@
-// The menus of the simulation's header: another run of the commit, or the same run on another commit.
+// The menus of the simulation's header: another run of the commit, or the same run on another
+// commit or branch.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Classes, InputGroup, Intent, Menu, MenuDivider, MenuItem, PopoverNext, Spinner } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
-import { commitQuery, commitsQuery } from "../api/queries";
+import { branchesQuery, commitQuery, commitsQuery } from "../api/queries";
 import { commit_counts } from "../commitPage/pickerLogic";
 import { configs_label } from "../components/tuning/params";
 import { toaster } from "../toaster";
 import { batch_name } from "../utils/batchName";
 import { is_placeholder_commit } from "../utils/commits";
+import { useDebounced } from "../utils/useDebounced";
 import { time_ago } from "../utils/dates";
 import { run_status } from "../runs/runStatus";
 import { runs_by_batch, same_run, show_run, values_label } from "./request";
@@ -72,38 +74,86 @@ export const RunPicker = ({ commit, run }) => <Where
   menu={<RunMenu commit={commit} run={run}/>}
 />;
 
-const CommitMenu = ({ project, commit, run, batch }) => {
-  const [search, setSearch] = useState('');
+const has_runs = commit => {
+  const { valid, failed, pending } = commit_counts(commit);
+  return valid + failed + pending > 0;
+};
+const latest_commits = (project, branch) => commitsQuery({ project, branch, from: since_ever, limit: commits_limit });
+
+// Opens a commit on the same run: the same input and configuration
+const useOpenCommit = ({ project, run, batch }) => {
   const queryClient = useQueryClient();
-  const { data, isLoading, error } = useQuery(commitsQuery({ project, branch: commit.branch, from: since_ever, limit: commits_limit }));
-  const commits = data ?? [];
-  const shown = commits.filter(c => matches(search, c.message, c.id, c.committer_name ?? ''));
-  // the same input and configuration there
-  const open = async ({ id }) => {
+  return async id => {
     try {
-      const other = await queryClient.fetchQuery(commitQuery({ project, id }));
-      const found = run && same_run(other, run, batch);
+      const commit = await queryClient.fetchQuery(commitQuery({ project, id }));
+      const found = run && same_run(commit, run, batch);
       if (run && !found) toaster.show({ message: `${run.test_input_path} did not run with ${variant(run)} on ${short(id)}: choose another run`, intent: Intent.WARNING, timeout: 8000 }, 'simulation');
       show_run(found?.run, found?.batch, id);
     } catch (error) {
       toaster.show({ message: `Could not open ${short(id)}: ${errorMessage(error)}`, intent: Intent.DANGER, timeout: 10000 }, 'simulation');
     }
   };
+};
+
+const branch_name = branch => (branch ?? '').replace(/^origin\//, '');
+
+const BranchMenu = ({ project, commit, run, batch }) => {
+  const [search, setSearch] = useState('');
+  const typed = useDebounced(search, 200);
+  const queryClient = useQueryClient();
+  const openCommit = useOpenCommit({ project, run, batch });
+  // the server searches: it lists the 50 most recent
+  const { data: branches, isLoading, error } = useQuery(branchesQuery(project, typed));
+  // its latest commit with runs
+  const open = async branch => {
+    try {
+      const latest = (await queryClient.fetchQuery(latest_commits(project, branch))).find(has_runs);
+      if (latest) return await openCommit(latest.id);
+      toaster.show({ message: `The latest commits of ${branch} have no runs`, intent: Intent.WARNING, timeout: 8000 }, 'simulation');
+    } catch (error) {
+      toaster.show({ message: `Could not open ${branch}: ${errorMessage(error)}`, intent: Intent.DANGER, timeout: 10000 }, 'simulation');
+    }
+  };
+  const current = branch_name(commit.branch);
+  return <div className="qa-sim-picker">
+    {(!!search || (branches ?? []).length > search_from) && <Search value={search} onChange={setSearch} placeholder="Find a branch"/>}
+    <Menu>
+      {(branches ?? []).map(branch => <MenuItem key={branch} icon="blank" text={branch} active={branch === current} onClick={() => branch !== current && open(branch)}/>)}
+      {isLoading && <MenuItem disabled icon={<Spinner size={12}/>} text="Loading the branches…"/>}
+      {!!error && <MenuItem disabled text={`Could not list the branches: ${errorMessage(error)}`}/>}
+      {!!branches && branches.length === 0 && <MenuItem disabled text="No branch matches"/>}
+    </Menu>
+  </div>;
+};
+
+export const BranchPicker = ({ project, commit, run, batch }) => <Where
+  label="Branch"
+  testid="simulation-branch"
+  title="Open the same run on another branch: its latest commit with runs"
+  text={branch_name(commit.branch) || 'Choose a branch'}
+  menu={<BranchMenu project={project} commit={commit} run={run} batch={batch}/>}
+/>;
+
+const CommitMenu = ({ project, commit, run, batch }) => {
+  const [search, setSearch] = useState('');
+  const openCommit = useOpenCommit({ project, run, batch });
+  const { data, isLoading, error } = useQuery(latest_commits(project, commit.branch));
+  const commits = data ?? [];
+  const shown = commits.filter(c => matches(search, c.message, c.id, c.committer_name ?? ''));
   return <div className="qa-sim-picker">
     {commits.length > search_from && <Search value={search} onChange={setSearch} placeholder="Find a commit"/>}
     <Menu>
-      {!!commit.branch && <MenuDivider title={`Latest on ${commit.branch.replace(/^origin\//, '')}`}/>}
+      {!!commit.branch && <MenuDivider title={`Latest on ${branch_name(commit.branch)}`}/>}
       {shown.map(c => {
-        const { valid, failed, pending } = commit_counts(c);
-        const has_runs = valid + failed + pending > 0;
+        const runs = has_runs(c);
         return <MenuItem
           key={c.id}
           icon="blank"
           text={commit_name(c)}
-          label={[short(c.id), has_runs ? time_ago(c.authored_datetime) : 'no runs'].filter(Boolean).join(' · ')}
-          disabled={!has_runs}
+          label={[short(c.id), runs ? time_ago(c.authored_datetime) : 'no runs'].filter(Boolean).join(' · ')}
+          disabled={!runs}
           active={c.id === commit.id}
-          onClick={() => c.id !== commit.id && open(c)}
+          onClick={() => c.id !== commit.id && openCommit(c.id)}
         />;
       })}
       {isLoading && <MenuItem disabled icon={<Spinner size={12}/>} text="Loading the commits…"/>}
