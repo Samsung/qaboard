@@ -93,6 +93,7 @@ SELF = {
   'get_device': "the caller's", 'approve_device': "the caller's", 'send_feedback': "written by the caller",
   'directory': "member pickers: users.directory says whom the caller finds",
   'get_projects': "the projects the caller can see",
+  'get_commit_projects': "the projects the caller can see, with a commit's runs",
   'create_project': "anyone the namespace lets create one (projects.create): their own project",
   'check_new_project': "the New project dialog: says what the caller may know about a name",
   'storage_overview': "the caller's storage usage", 'storage_users': "storage usage of those the caller may see (storage.others_visible_to)",
@@ -132,7 +133,7 @@ ADMIN_ENDPOINTS = {'admin_buckets'}
 SKIPPED: dict = {}
 
 # self routes that anonymous visitors may call: they answer what a visitor can see
-SELF_FOR_ANONYMOUS = {'get_projects', 'directory', 'check_new_project', 'audit_actions'}
+SELF_FOR_ANONYMOUS = {'get_projects', 'get_commit_projects', 'directory', 'check_new_project', 'audit_actions'}
 # Objects found by their id: sequential ids must not list private projects, so outsiders get the 404 of ids that don't exist,
 # without the project's name or its owners, even when the server doesn't hide projects (access/__init__.py hidden_refusal)
 OBJECT_IDS = {'output_id', 'batch_id', 'collection_id', 'milestone_id', 'request_id', 'account_id', 'grant_id', 'set_id', 'fact_id'}

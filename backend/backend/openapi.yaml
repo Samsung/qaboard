@@ -389,6 +389,34 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
+  /commit-projects:
+    get:
+      tags: [Commits]
+      operationId: listCommitProjects
+      summary: List the projects with runs of a commit
+      description: |
+        Among the projects you can read, those with runs of this commit, the latest runs first: the projects of a
+        repository, and its forks, share their commits. Without the archived ones.
+      parameters:
+        - name: commit
+          in: query
+          required: true
+          description: The commit's id, or its start (at least 7 characters).
+          schema: {type: string}
+          example: 7e3b91c2d4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9
+      responses:
+        "200":
+          description: The projects, `[]` without any.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/CommitProject"}
+              example:
+                - {project: kitefin/detector, commit: 7e3b91c2d4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9, batches: 2, latest_output_datetime: "2026-11-05T14:02:11.391000+00:00"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
   /commit/{commit}:
     get:
       tags: [Commits]
@@ -9786,6 +9814,14 @@ components:
           description: Whom to ask (the namespace's owners, or admins).
           items: {type: object, additionalProperties: true}
 
+    CommitProject:
+      type: object
+      required: [project, commit, batches, latest_output_datetime]
+      properties:
+        project: {type: string, description: The project's id.}
+        commit: {type: string, description: The commit's full id.}
+        batches: {type: integer, description: "How many batches of this commit it has: 0 when they were deleted."}
+        latest_output_datetime: {type: [string, "null"], description: When it last got a run of this commit.}
     ProjectSummary:
       type: object
       properties:

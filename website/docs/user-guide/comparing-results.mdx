@@ -49,9 +49,11 @@ To compare with a release, another branch or a colleague's commit, click the com
 - <kbd>Enter</kbd> puts what you pick in the row, <kbd>Shift</kbd>+<kbd>Enter</kbd> in the other one, and
   <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on a Mac) [adds one more reference](#several-references).
 
-Then pick which of its batches, and filter its runs if you want. The **new** row works the same way, and **⇅** swaps the two. To
-compare with another project, e.g. a fork, paste a link to its commit, or pick **Show the commit in another project…** in the
-row's **⋯**.
+Then pick which of its batches, and filter its runs if you want. The **new** row works the same way, and **⇅** swaps the two.
+
+Projects of the same repository, and its forks, share their commits. To compare what they gave, pick **Show runs of this commit
+from another project…** in a row's **⋯**: it lists the projects you can see with runs of the commit, and you can type to find one.
+For another commit of another project, paste a link to it in the picker.
 
 <Shot
   id="commit/results-picker"
@@ -69,11 +71,10 @@ A tuning experiment runs on the same commit as CI. To see what it changed, compa
 batch:
 
 1. In the **new** row's batch selector, pick the experiment, e.g. `tune-denoise`.
-2. In the row's **⋯**, click **Compare with these results**. The reference's row now shows the same commit and
-   batch.
-3. In the reference's batch selector, pick **default**, the CI's. Its row says it's the same commit, and it's called by its batch.
+2. Open it again, hover **default**, the CI's, and click **as ref**. The reference's row now shows this batch: it says it's the
+   same commit, and it's called by its batch.
 
-To compare more of them, open the batch selector again and click **+ ref** next to each: they become
+To compare more of them, click **+ ref** next to each instead: they become
 [references too](#several-references).
 
 Each run of the experiment is now shown against the CI run of the same input.
@@ -109,7 +110,8 @@ fix a name for everyone who opens your link, name it yourself.
 ## Name what you compare {/* #naming-what-you-compare */}
 Click a row's name to rename it, for example `ISP v2` and `ISP v1`. The whole page then uses these names: in the images'
 labels, the plots' legends, the **Summary** and the **Metrics diff** (`ISP v2 − ISP v1`). The link keeps them, so people you
-share it with see them too.
+share it with see them too. The branches and the batches keep their names. It's also **Name these results…** in the row's **⋯**, or
+<kbd>F2</kbd>.
 
 <Anchor id="metric-diffs-and-colors" />
 
@@ -118,7 +120,8 @@ say what got better or worse (see [what the colors mean](/docs/user-guide/metric
 
 ## Compare with several references {/* #several-references */}
 To compare with the last release, a tuning experiment and the latest `main` on one page, click **+ Reference** at the end of
-the last row. Add a commit, a branch, a milestone, or a copy of a row, to compare it with another batch or filter.
+the last row, and add a commit, a branch or a milestone. To compare a row's results with those of another batch or filter, pick
+**Add as another reference** in its **⋯**, then change the new row.
 
 <Shot
   id="commit/add-reference"

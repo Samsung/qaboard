@@ -33,13 +33,14 @@ import { Button, Classes, Icon, InputGroup, Menu, MenuDivider, MenuItem, Navbar,
 import { DateTime } from "luxon";
 
 import { CommitNavbar } from "./CommitNavbar";
+import { RowMenuItems } from "./RowMenu";
 import { CommitId, CopyCommitItems } from "../components/CommitId";
 import { SideLabel, reference_hint } from "../components/SideLabel";
 import { CommitAvatar } from "../components/avatars";
 import { CopyLinkButton } from "../components/CopyLinkButton";
 import { link_with_layers } from "../viewers/images/layerChoices";
 import { removeReference, usePrefetchNeighbors } from "./AddReference";
-import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, focus_after_menu, openAddReference, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
+import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, focus_after_menu, openAddReference, other_row_batch, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
 import { is_typing } from "../components/HelpSheet";
 import { SelectBatchesNav } from "../components/tuning/SelectBatches";
 import {
@@ -847,7 +848,7 @@ const useRowFocus = () => {
   return { header, focusAfter, keepFocus };
 };
 
-// Keyboard on a row (not while typing): F2 renames it, Delete removes it, Alt+↑ / Alt+↓ move it
+// Keyboard on a row (not while typing): F2 names it, Delete removes it, Alt+↑ / Alt+↓ move it
 const row_keys = actions => event => {
   // (React also gives us the keys of what the row opened: its picker, its menu)
   if (is_typing(event.target) || event.defaultPrevented || !event.currentTarget.contains(event.target)) return;
@@ -939,14 +940,15 @@ const MatchTag = ({ counts, name, new_label, onClick }) => {
 };
 
 // A reference that isn't the one compared: what it is, its batch and filter, and actions
-const OtherReference = ({ reference, new_label, fields, actions, together_mode, shown, baseline_button, row, handle, add_button, match, page_project }) => {
+const OtherReference = ({ reference, new_side, fields, actions, together_mode, shown, baseline_button, row, handle, add_button, match, page_project }) => {
+  const new_label = new_side.label;
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) ? reference.label : '';
   // phones, without "+ Reference": its picker, once the menu has closed
   const menu_picker = usePickerFromMenu();
   const picker_row = usePickerRow();
-  // "Rename": its name field opens once the menu has closed
+  // "Name these results…": its name field opens once the menu has closed
   const [rename_after_close, setRenameAfterClose] = useState(false);
   const [menu_open, setMenuOpen] = useState(false);
   const element = useRef(null);
@@ -977,7 +979,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
     <span className="qa-row-who">{who_of(reference, reference.commit, fields)}</span>
     <CommitId commit={reference.commit} id={is_new_commit(reference) ? null : reference.commit?.id ?? reference.commit_id}/>
     <span className="qa-row-batch">
-      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} onAdd={add_batch(picker_row)} shown={batches_shown(picker_row)} compact/>
+      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} onAdd={add_batch(picker_row)} other={other_row_batch(picker_row)} shown={batches_shown(picker_row)} compact/>
       {match}
     </span>
     <span className={`qa-row-filter ${reference.filter ? 'is-filtering' : ''}`}>
@@ -996,23 +998,26 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         }
         focus_after_menu(node, menu_button.current);
       }} content={<Menu>
-        <MenuItem className="qa-phones-only" icon="plus" text="Add another reference…" onClick={() => menu_picker.open('add')}/>
-        <MenuItem icon="alignment-bottom" text="Make it the baseline" onClick={actions.setBase}/>
-        {/* when a reference is the baseline, it's the one compared: the same as above */}
-        {!!actions.select && <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>}
-        <MenuItem icon="swap-vertical" text={`Swap with ${new_label}`} disabled={!actions.swap} onClick={actions.swap}/>
-        <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={actions.duplicate}/>
-        <MenuItem icon="edit" text="Rename on this page…" label="F2" onClick={() => {
-          setRenameAfterClose(true);
-          setMenuOpen(false);
-        }}/>
-        <MenuItem icon="arrow-up" text="Move up" label="Alt ↑" disabled={!actions.canMove(-1)} onClick={() => actions.move(-1)} shouldDismissPopover={false}/>
-        <MenuItem icon="arrow-down" text="Move down" label="Alt ↓" disabled={!actions.canMove(1)} onClick={() => actions.move(1)} shouldDismissPopover={false}/>
-        <MenuDivider/>
+        <RowMenuItems
+          new_side={new_side}
+          ref_side={{ label: reference.display_label, color: reference.color }}
+          menu_picker={menu_picker}
+          onBaseline={actions.setBase}
+          onSelect={actions.select}
+          onSwap={actions.swap ?? null}
+          onAdd={actions.duplicate}
+          onRename={() => {
+            setRenameAfterClose(true);
+            setMenuOpen(false);
+          }}
+          onMove={actions.move}
+          canMove={actions.canMove}
+          onRemove={actions.remove}
+          several
+        />
         <CopyCommitItems commit={reference.commit}/>
         {!!reference.commit?.id && <MenuDivider/>}
         <MenuItem icon={together_mode === 'all' ? 'layers' : 'grid-view'} text={together_mode === 'all' ? 'Show one reference at a time' : 'Show the references together'} onClick={actions.toggleMode}/>
-        <MenuItem icon="cross" text="Remove from comparison" label="Del" onClick={actions.remove}/>
       </Menu>}>
         <Button ref={menu_button} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label={`Actions on ${reference.display_label}`}/>
       </PopoverNext>
@@ -1354,7 +1359,7 @@ export const ComparisonHeader = () => {
     if (!reference.is_shown) return <PickerRow key={index} value={picker_row(index)}><OtherReference
       reference={reference}
       page_project={project}
-      new_label={new_label}
+      new_side={new_side}
       fields={fields}
       together_mode={together_mode}
       shown={!!side_of(index)}
@@ -1402,7 +1407,8 @@ export const ComparisonHeader = () => {
         badge={baseline === index ? <BaselineBadge/> : versus && <ComparedBadge name={ref_side.label} new_label={new_label}/>}
         // none has one: the page says it (matching/UnrelatedReference.jsx)
         match={!comparison.unrelated_reference && <MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
-        onCopy={() => duplicate(index)}
+        onBaseline={baseline !== null && baseline !== index ? () => setBaseline(index) : undefined}
+        onAdd={() => duplicate(index)}
         onMove={several ? by => move(index, by) : undefined}
         canMove={by => can_move(index, by)}
         // people removed it: '', not undefined, that waits for the default one
@@ -1411,13 +1417,15 @@ export const ComparisonHeader = () => {
         shows_id={!is_new_commit(reference)}
         extra={<span className="qa-row-end">{add_here}</span>}
         reference_label={ref_side.label}
+        reference_color={ref_side.color}
+        new_color={new_side.color}
         new_label={new_label}
       /></PickerRow>
     </div>;
   });
 
   return <Ledger ref={header} className="qa-comparison-header" role="region" aria-label="What we compare">
-    <div className={`qa-row ${baseline === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} data-index="new" role="group" aria-label={`New results${baseline === 'new' ? ', the baseline' : ''}`} {...row_props('new')}>
+    <div className={`qa-row ${baseline === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} data-index="new" role="group" aria-label={`New results${baseline === 'new' ? ', the baseline' : ''}`} {...row('new', {}).props}>
       <PickerRow value={picker_row('new')}><CommitNavbar
         update={update}
         commit={new_commit}
@@ -1433,11 +1441,14 @@ export const ComparisonHeader = () => {
         slot={show_refs && <>{swap_button}{several && baseline_button('new', new_label)}</>}
         badge={baseline === 'new' && <BaselineBadge/>}
         // the same results, as one more reference: to compare them with another of their batches, or another filter
-        onCopy={show_refs && resolved.new_commit_id ? () => add({ project: selected.new_project ?? project, commit_id: resolved.new_commit_id, batch: selected.selected_batch_new || 'default', filter: selected.filter_batch_new ?? '', copy: true }) : undefined}
+        onBaseline={several && show_refs && baseline !== null && baseline !== 'new' ? () => setBaseline('new') : undefined}
+        onAdd={show_refs && resolved.new_commit_id ? () => add({ project: selected.new_project ?? project, commit_id: resolved.new_commit_id, batch: selected.selected_batch_new || 'default', filter: selected.filter_batch_new ?? '', copy: true }) : undefined}
         context={new_text(new_commit)}
         who={!is_placeholder_commit(new_commit?.id) && <WhoWhen commit={new_commit}/>}
         extra={page_actions}
         reference_label={ref_side.label}
+        reference_color={ref_side.color}
+        new_color={new_side.color}
       /></PickerRow>
     </div>
     {/* what's compared, said when it changes. Once, with names: nothing while we don't know them */}

@@ -15,6 +15,7 @@
 // Shift+Enter (or the option's "as ref" / "as new" button) in the other row: from new, the reference compared; from a
 // reference, new. From new, Alt+Enter also keeps what new showed, as the reference compared. Ctrl+Enter (⌘ on a Mac) adds
 // it to the references, like "+ Reference", and leaves the picker open to add others.
+// Another project's runs of the row's commit: from the row's ⋯ menu (RowMenu.jsx), the same picker lists projects (ProjectsPanel).
 // "+ Reference" (AddReferencePick) opens the same picker: what's picked is added to the references.
 // Phones don't have room for "+ Reference": the reference's ⋯ menu opens its picker (usePickerFromMenu).
 // Logic: pickerLogic.js. The rows give their context with <PickerRow>: without it the field is plain text.
@@ -26,9 +27,11 @@ import { Button, Classes, Icon, InputGroup, PopoverNext, SegmentedControl, Switc
 import { DateTime } from "luxon";
 
 import { http, errorMessage } from "../api/http";
-import { branchesQuery, commitQuery, commitsQuery, sameInputsQuery } from "../api/queries";
+import { branchesQuery, commitProjectsQuery, commitQuery, commitsQuery, sameInputsQuery } from "../api/queries";
 import { nb_inputs } from "../comparison/sameInputs";
 import { useSiteConfig, useUser } from "../hooks/server";
+import { useProjects } from "../hooks/projects";
+import { fuzzy_match, rank_projects } from "../palette/logic";
 import { toaster } from "../toaster";
 import { changeWithUndo } from "../routing/selectionUndo";
 import { usePrefsStore } from "../stores/prefs";
@@ -44,19 +47,20 @@ import { useDebounced } from "../utils/useDebounced";
 
 
 // Whose picker is open: 'new', a reference's index, 'add' ("+ Reference"), or null
-// `view`: what it lists ({text, chosen, branch, scope, show_ci}), until it opens again. Not in the components: Ctrl+Enter adds
+// `view`: what it lists ({text, chosen, branch, scope, show_ci}, or {projects_of}: a commit's projects), until it opens again. Not in the components: Ctrl+Enter adds
 // references without closing it, and "+ Reference" goes to the last row then
 export const usePickerStore = create(set => ({
   open: null,
   view: {},
-  setOpen: open => set({ open, view: {} }),
+  // closing keeps it: what it lists doesn't change while it fades out
+  setOpen: (open, view = {}) => set(open === null ? { open } : { open, view }),
   setView: changes => set(state => ({ view: { ...state.view, ...changes } })),
 }));
 export const openAddReference = () => usePickerStore.getState().setOpen('add');
 
 // When a row's ⋯ menu has closed (PopoverNext's onClosed, with shouldReturnFocusOnClose={false}). It fades out for 300 ms:
 // its button takes the focus back only if the menu still has it. Else a name field opened meanwhile, e.g. right after
-// "Compare with a copy", would lose the focus and close.
+// "Add as another reference", would lose the focus and close.
 export const focus_after_menu = (node, button) => {
   const focused = document.activeElement;
   if (!focused || focused === document.body || node?.contains(focused)) button?.focus();
@@ -71,6 +75,11 @@ export const PickerRow = PickerRowContext.Provider;
 export const usePickerRow = () => useContext(PickerRowContext);
 // For a row's batch selector: adds another batch of its commit to the references
 export const add_batch = row => row?.pickAdding ? batch => row.pickAdding({ project: row.project, commit_id: row.commit_id, batch }) : undefined;
+// ...or puts it in the other row, like the picker's "as ref" and "as new"
+export const other_row_batch = row => row?.other_row ? {
+  key: row.other_row.key, label: row.other_row.label, color: row.other_row.color,
+  pick: batch => placer(row, () => {})({ project: row.project, commit_id: row.commit_id, batch }, 'other'),
+} : undefined;
 // ...and those of its commit that are compared already: {label of the batch: {label, color} of its row}
 export const batches_shown = row => Object.fromEntries((row?.rows ?? [])
   .filter(other => other.key !== row.key && other.project === row.project && other.commit_id === row.commit_id && !other.filter)
@@ -80,12 +89,12 @@ export const batches_shown = row => Object.fromEntries((row?.rows ?? [])
 export const usePickerFromMenu = () => {
   const pending = useRef(null);
   return {
-    open: key => { pending.current = key; },
+    open: (key, view) => { pending.current = { key, view }; },
     onClosed: () => {
-      const key = pending.current;
+      if (!pending.current) return false;
+      const { key, view } = pending.current;
       pending.current = null;
-      if (key === null || key === undefined) return false;
-      usePickerStore.getState().setOpen(key);
+      usePickerStore.getState().setOpen(key, view);
       return true;
     },
   };
@@ -111,7 +120,7 @@ const placer = (row, close) => (side, mode = 'here') => {
   // the new row says it, and can be removed
   if (row.adds) return row.pick(side);
   const target = mode === 'other' && row.other_row ? row.other_row : row;
-  const what = side.milestone ? milestone_name(side.milestone) : [short(side.commit_id), side.batch && side.batch !== 'default' ? side.batch : null].filter(Boolean).join(' · ');
+  const what = side.milestone ? milestone_name(side.milestone) : [short(side.commit_id), side.batch && side.batch !== 'default' ? side.batch : null, side.project && side.project !== row.project ? `from ${side.project}` : null].filter(Boolean).join(' · ');
   return changeWithUndo(() => {
     if (mode === 'other' && row.other_row) return row.other_row.pick(side);
     if (mode === 'keep' && row.pickKeeping) return row.pickKeeping(side);
@@ -323,6 +332,10 @@ const Panel = styled.div`
   .qa-option[aria-selected="true"] {
     background: color-mix(in srgb, var(--qa-intent-primary) 13%, transparent);
   }
+  .qa-option[aria-disabled] {
+    cursor: default;
+    color: var(--picker-muted);
+  }
   .qa-option.is-current::before {
     content: "";
     position: absolute;
@@ -512,6 +525,7 @@ const Panel = styled.div`
 
 
 // A combobox: the input, then options (in groups). `groups`: [{id, label, title, options: [{id, render, onPick, single}]}].
+// Without `onPick`, an option only says something, e.g. a project without runs of the commit.
 // The option highlighted follows the keys and the mouse; Enter picks it: onPick(mode), see pick_mode. A new list
 // highlights the row's `current` option, else the first. `loading`: skeleton options after those there are.
 // `row`: the row they opened from. With another row, each option has a button that puts it there.
@@ -530,7 +544,7 @@ const Combobox = ({ input, groups, empty, label, current, row, text = '', loadin
   // Enter was pressed before the results came: {text, mode}. Any other key cancels it
   const [waiting, setWaiting] = useState(null);
   const pickWaiting = useEffectEvent(() => {
-    if (waiting?.text === text) options[active]?.onPick(waiting.mode);
+    if (waiting?.text === text) options[active]?.onPick?.(waiting.mode);
   });
   useEffect(() => {
     if (!loading) pickWaiting();
@@ -546,7 +560,7 @@ const Combobox = ({ input, groups, empty, label, current, row, text = '', loadin
       if (event.nativeEvent?.isComposing) return;
       event.preventDefault();
       if (loading && text && found < 0) setWaiting({ text, mode: pick_mode(event, row) });
-      else options[active]?.onPick(pick_mode(event, row));
+      else options[active]?.onPick?.(pick_mode(event, row));
       return;
     }
     if (waiting) setWaiting(null);
@@ -589,15 +603,16 @@ const Combobox = ({ input, groups, empty, label, current, row, text = '', loadin
             tabIndex={-1}
             aria-selected={i === active}
             aria-current={option.id === current || undefined}
+            aria-disabled={!option.onPick || undefined}
             className={`qa-option ${option.single ? 'is-single' : ''} ${option.id === current ? 'is-current' : ''} ${alt ? 'has-alt' : ''}`}
             onMouseMove={() => i !== active && setActive(i)}
             onMouseEnter={option.onHover}
             onMouseLeave={option.onLeave}
             // the input keeps the focus
             onMouseDown={event => event.preventDefault()}
-            onClick={event => option.onPick(event.target.closest?.('.qa-option-add') ? 'add' : event.target.closest?.('.qa-option-alt') ? 'other' : pick_mode(event, row))}
-            onKeyDown={event => event.key === 'Enter' && option.onPick(pick_mode(event, row))}
-          >{option.render}{alt}</div>;
+            onClick={event => option.onPick?.(event.target.closest?.('.qa-option-add') ? 'add' : event.target.closest?.('.qa-option-alt') ? 'other' : pick_mode(event, row))}
+            onKeyDown={event => event.key === 'Enter' && option.onPick?.(pick_mode(event, row))}
+          >{option.render}{!!option.onPick && alt}</div>;
         })}
       </div>)}
       {loading && <LoadingOptions n={options.length ? 6 : 7}/>}
@@ -1044,6 +1059,95 @@ const useMilestoneOptions = ({ row, put, close, pickBranch, search }) => {
 };
 
 
+// "Show runs of this commit from another project…", in the rows' ⋯ menu: the projects of a repository, and its forks, share
+// their commits. First the projects with runs of it. The search finds the others too, among those people can see: they say they have none
+const ProjectsPanel = ({ row, close, commit_id }) => {
+  const user = useUser();
+  const text = usePickerStore(state => state.view.text) ?? '';
+  const setView = usePickerStore(state => state.setView);
+  const favorites = usePrefsStore(state => state.favorites);
+  const with_runs = useQuery(commitProjectsQuery(commit_id));
+  const projects = useProjects();
+  const put = placer(row, close);
+  const searching = !!text.trim();
+  const known = with_runs.data ?? [];
+  const id = <span className="qa-mono">{short(commit_id)}</span>;
+  // the row shows this one already
+  const listed = known.filter(({ project }) => (row.adds || project !== row.project) && fuzzy_match(text, project));
+  const others = searching && with_runs.data
+    ? rank_projects(projects.data, text, { favorites }).filter(({ project }) => !known.some(other => other.project === project))
+    : [];
+  const name = project => <span className="qa-ellipsis" title={project}>{project.slice(0, project.lastIndexOf('/') + 1)}<b>{project.slice(project.lastIndexOf('/') + 1)}</b></span>;
+  const project_option = ({ project, commit, batches, latest_output_datetime }) => ({
+    id: `project-${project}-${commit}`,
+    // the same batch: when they don't have it, the page shows the CI's. An added row has the same filter too
+    onPick: mode => put({ project, commit_id: commit, ...(row.adds || !row.batch ? {} : { batch: row.batch }), ...(mode === 'add' && row.filter ? { filter: row.filter } : {}) }, mode),
+    render: <>
+      <span className="qa-option-icon"><Icon icon="git-repo" size={14}/></span>
+      <span className="qa-option-main">
+        <span className="qa-line">{name(project)}</span>
+        <span className="qa-line is-muted"><span className="qa-none">{batches === 0 ? 'its runs were deleted' : `${batches} batch${batches === 1 ? '' : 'es'}`}</span></span>
+      </span>
+      <span className="qa-option-side">
+        <span className="qa-line">
+          {row.rows.filter(other => other.project === project && other.commit_id === commit).map(place => <Place key={place.key} place={place}/>)}
+          {!!latest_output_datetime && <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(latest_output_datetime)}>{time_ago(latest_output_datetime)}</span>}
+        </span>
+      </span>
+    </>,
+  });
+  const other_option = ({ project }) => ({
+    id: `project-${project}`,
+    single: true,
+    render: <>
+      <span className="qa-option-icon"><Icon icon="git-repo" size={14}/></span>
+      <span className="qa-option-main"><span className="qa-line">{name(project)}</span></span>
+      <span className="qa-option-side" style={{ fontSize: 12 }}>no runs of this commit</span>
+    </>,
+  });
+  const error = with_runs.error ?? (searching ? projects.error : null);
+  return <Picker
+    row={row}
+    label={`Other projects with runs of ${short(commit_id)}`}
+    title={row.adds ? <span>Also compare with {id} from…</span> : <InsteadOf row={row}>{row.key === 'new' ? ', look at ' : ', compare with '}{id} from…</InsteadOf>}
+    text={text}
+    loading={with_runs.isPending || (searching && projects.isPending)}
+    groups={[
+      { id: 'projects', label: 'With runs of this commit', title: 'With runs of this commit', options: listed.map(project_option) },
+      { id: 'other-projects', label: 'Other projects', title: 'Other projects', options: others.map(other_option) },
+    ]}
+    empty={<div className="qa-empty">
+      {error ? <>Could not load the projects: {errorMessage(error)}</>
+        : searching ? <>No project you can see matches <b>{text.trim()}</b>.</>
+        : <>No other project you can see has runs of {id}.<br/>Projects of the same repository, and its forks, share their commits.</>}
+      {!error && !user.is_logged && <><br/>Sign in to see yours.</>}
+    </div>}
+    input={props => <InputGroup
+      autoFocus
+      size="small"
+      leftIcon="search"
+      placeholder="Find a project…"
+      aria-label="Find a project"
+      value={text}
+      onChange={event => setView({ text: event.target.value, chosen: null })}
+      {...props}
+    />}
+  />;
+};
+
+// "Instead of ● main, compare with…"
+const InsteadOf = ({ row, children }) => <><span>Instead of</span><span className="qa-dot"/><b>{row.label}</b><span className="qa-none" style={{ marginLeft: -6, whiteSpace: 'pre' }}>{children}</span></>;
+
+// What the row's panels share: whose row it is, a box, a list, where picks go. children: between the box and the list
+const Picker = ({ row, title, label, children, ...list }) => <Panel className="qa-picker" style={{ '--row-color': row.color }} role="dialog" aria-label={row.adds ? 'Compare with another reference too' : `Show other results in ${row.label}`}>
+  <div className="qa-picker-title">
+    {title}
+    <span className="qa-picker-hint">Only changes what you see</span>
+  </div>
+  <Combobox row={row} label={label} {...list}>{children}</Combobox>
+  <Footer row={row}/>
+</Panel>;
+
 const tabs = [
   // the icons they have in the commits list and the sidebar
   { value: 'commits', label: 'Commits', icon: 'git-commit' },
@@ -1051,7 +1155,7 @@ const tabs = [
   { value: 'milestones', label: 'Milestones', icon: 'star' },
 ];
 
-export const ResultsPanel = ({ row, close }) => {
+const ResultsPanel = ({ row, close }) => {
   // new and references don't come from the same places: each has its tab
   const side = row.key === 'new' ? 'new' : 'reference';
   const saved_tab = usePrefsStore(state => state.pickerTab?.[side]);
@@ -1092,43 +1196,39 @@ export const ResultsPanel = ({ row, close }) => {
     loading: text !== typed || Object.values(sources).some(({ found }) => found.loading),
     empty: <div className="qa-empty">
       {go?.sha
-        ? <>No commit of <b>{go.project ?? row.project}</b> starts with <code>{go.sha}</code>{go.project ? '' : ', and nothing else matches'}.{!go.project && <><br/>If its runs are in another project, paste a link to its page.</>}</>
+        ? <>No commit of <b>{go.project ?? row.project}</b> starts with <code>{go.sha}</code>{go.project ? '' : ', and nothing else matches'}.{!go.project && <>
+          <br/>Its runs may be in another project. {go.sha.length >= 7 && <Button size="small" variant="outlined" text="Look in other projects" onMouseDown={event => event.preventDefault()} onClick={() => usePickerStore.setState({ view: { projects_of: go.sha } })}/>}
+        </>}</>
         : <>No commit, branch, person, batch or milestone of <b>{row.project}</b> matches <b>{typed.trim()}</b>.</>}
     </div>,
   };
-  return <Panel className="qa-picker" style={{ '--row-color': row.color }} role="dialog" aria-label={row.adds ? 'Compare with another reference too' : `Show other results in ${row.label}`}>
-    <div className="qa-picker-title">
-      {row.adds ? <span>Also compare with…</span> : <><span>Instead of</span><span className="qa-dot"/><b>{row.label}</b><span style={{ marginLeft: -6 }}>{row.key === 'new' ? ', look at…' : ', compare with…'}</span></>}
-      <span className="qa-picker-hint">Only changes what you see</span>
+  return <Picker
+    row={row}
+    title={row.adds ? <span>Also compare with…</span> : <InsteadOf row={row}>{row.key === 'new' ? ', look at…' : ', compare with…'}</InsteadOf>}
+    text={text}
+    label={shown.label}
+    loading={shown.loading}
+    current={shown.current}
+    groups={shown.groups}
+    empty={shown.empty}
+    input={props => <InputGroup
+      autoFocus
+      size="small"
+      leftIcon="search"
+      inputClassName={go?.sha && searching ? Classes.MONOSPACE_TEXT : undefined}
+      placeholder="Find a commit id, branch, person, batch or milestone, or paste a link…"
+      aria-label="Find a commit, a branch, a person, a batch or a milestone"
+      value={text}
+      onChange={event => setView({ text: event.target.value, chosen: null })}
+      {...props}
+    />}
+  >
+    {/* clicks on the tabs, and on what narrows the list, leave the focus in the box: people can type right after */}
+    <div className="qa-picker-tabs" role="presentation" onMouseDown={event => event.preventDefault()}>
+      <SegmentedControl fill size="small" value={tab} onValueChange={value => setPickerTab(side, value)} options={tabs} aria-label="Where to look"/>
     </div>
-    <Combobox
-      row={row}
-      text={text}
-      label={shown.label}
-      loading={shown.loading}
-      current={shown.current}
-      groups={shown.groups}
-      empty={shown.empty}
-      input={props => <InputGroup
-        autoFocus
-        size="small"
-        leftIcon="search"
-        inputClassName={go?.sha && searching ? Classes.MONOSPACE_TEXT : undefined}
-        placeholder="Find a commit id, branch, person, batch or milestone, or paste a link…"
-        aria-label="Find a commit, a branch, a person, a batch or a milestone"
-        value={text}
-        onChange={event => setView({ text: event.target.value, chosen: null })}
-        {...props}
-      />}
-    >
-      {/* clicks on the tabs, and on what narrows the list, leave the focus in the box: people can type right after */}
-      <div className="qa-picker-tabs" role="presentation" onMouseDown={event => event.preventDefault()}>
-        <SegmentedControl fill size="small" value={tab} onValueChange={value => setPickerTab(side, value)} options={tabs} aria-label="Where to look"/>
-      </div>
-      {!searching && !!browse.controls && <div className="qa-picker-head" role="presentation" onMouseDown={event => event.preventDefault()}>{browse.controls}</div>}
-    </Combobox>
-    <Footer row={row}/>
-  </Panel>;
+    {!searching && !!browse.controls && <div className="qa-picker-head" role="presentation" onMouseDown={event => event.preventDefault()}>{browse.controls}</div>}
+  </Picker>;
 };
 
 // Where a commit already is on the page, whatever the batch
@@ -1139,6 +1239,7 @@ const places_of_commit = (commit, project, rows) => rows.filter(row => row.proje
 const ResultsPicker = ({ row, placement = 'bottom-start', renderTarget }) => {
   const is_open = usePickerStore(state => state.open === row.key);
   const setOpen = usePickerStore(state => state.setOpen);
+  const projects_of = usePickerStore(state => state.view.projects_of);
   const close = () => setOpen(null);
   // after a pick, the focus goes back to what opened it, unless people moved on: else the keyboard starts from the page's top
   const id = useId();
@@ -1148,11 +1249,12 @@ const ResultsPicker = ({ row, placement = 'bottom-start', renderTarget }) => {
   };
   return <PopoverNext
     isOpen={is_open}
-    onInteraction={next => next ? setOpen(row.key) : close()}
+    // it also says "open" when a menu has just opened it: what it lists stays
+    onInteraction={next => { if (!next) close(); else if (!is_open) setOpen(row.key); }}
     placement={placement}
     autoFocus={false}
     lazy
-    content={<ResultsPanel row={row} close={close}/>}
+    content={projects_of ? <ProjectsPanel row={row} close={close} commit_id={projects_of}/> : <ResultsPanel row={row} close={close}/>}
     onClosed={onClosed}
     renderTarget={props => renderTarget({ ...props, id })}
   />;

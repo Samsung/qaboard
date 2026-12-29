@@ -364,6 +364,15 @@ export const sameInputsQuery = ({ project, batch_id }) => queryOptions({
   staleTime: 60 * 1000,
 });
 
+// The projects with runs of a commit (its id, or its start), among those people can read, the latest runs first
+/** @param {Text} commit_id */
+export const commitProjectsQuery = commit_id => queryOptions({
+  queryKey: ['commit-projects', commit_id ?? null],
+  queryFn: async ({ signal }) => /** @type {{ data: api.CommitProject[] }} */ (await http.get('/api/v1/commit-projects', { params: { commit: commit_id }, signal, background: true })).data,
+  enabled: !!commit_id,
+  staleTime: 60 * 1000,
+});
+
 // Whether people ran something in a project, deleted batches included: at most one batch, any will do. It chooses what
 // lists show first, so they wait for it. Once true it stays true: queryClient.js keeps it for the next visits.
 /** @param {{ project: Text } & Pick<Whose, "scope" | "origin" | "viewer">} filters */

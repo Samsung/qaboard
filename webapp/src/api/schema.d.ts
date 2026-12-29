@@ -384,6 +384,17 @@ export type CreateRefusal = {
   ask?: Array<Record<string, any>>;
 };
 
+export type CommitProject = {
+  /** The project's id. */
+  project: string;
+  /** The commit's full id. */
+  commit: string;
+  /** How many batches of this commit it has: 0 when they were deleted. */
+  batches: number;
+  /** When it last got a run of this commit. */
+  latest_output_datetime: string | null;
+};
+
 export type ProjectSummary = {
   /**
    * The project's data: with `summary=true`, only `git` (name, description, web URL, avatar, default branch...) and
