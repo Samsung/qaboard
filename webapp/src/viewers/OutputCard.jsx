@@ -1,3 +1,5 @@
+import classNames from "classnames";
+import { shallow } from "zustand/shallow";
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { is_running, why_failed } from "../runs/runStatus";
 import { useInView } from 'react-intersection-observer'
@@ -13,6 +15,7 @@ import {
   Button,
 } from "@blueprintjs/core";
 
+import { PutAwayContext } from "./putAway";
 import { OutputViewer } from "./OutputViewer";
 import { LoadingRoom } from "./loadingRoom";
 import DynamicOptionControl from "../components/DynamicOptionControl";
@@ -329,7 +332,8 @@ const card_style = ({ config, style, full_width }) => {
   return result;
 };
 
-const OutputCard = memo(function OutputCard(props) {
+// put_away: its run isn't shown now (its section is folded, a filter leaves it out). If people saw the card it stays, hidden
+const OutputCard = memo(function OutputCard({ put_away = false, ...props }) {
   const { project, config, output_new, in_pane } = props;
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
   const cards_full_width = useCardsFullWidth(project);
@@ -337,7 +341,7 @@ const OutputCard = memo(function OutputCard(props) {
   const is_current = useIsCurrentRun(run);
 
   // We wait until the card comes into view to fetch the output manifest and render the viewers
-  const { ref: in_view_ref, inView } = useInView({ triggerOnce: true, rootMargin: '100%', skip: !!props.viewable, fallbackInView: true });
+  const { ref: in_view_ref, inView } = useInView({ triggerOnce: true, rootMargin: '100%', skip: !!props.viewable || put_away, fallbackInView: true });
   // Once seen it stays, on the screen or not, also when it's no longer among the first: people zoomed, scrolled, picked options in it
   const [seen, setSeen] = useState(false);
   if (!seen && (props.viewable || inView)) setSeen(true);
@@ -357,6 +361,9 @@ const OutputCard = memo(function OutputCard(props) {
   if (!output_new || (output_new.is_pending && !is_running(output_new)))
     return <span key="loading" />
 
+  if (put_away && !seen)
+    return null;
+
   // the run pane has its own width, and shows the run's name above the card
   const style = card_style({ config, style: props.style, full_width: cards_full_width || in_pane });
   const container_style = {
@@ -369,12 +376,17 @@ const OutputCard = memo(function OutputCard(props) {
   }
   // among the others, people go to it with j and k (runCards.js). In the run pane, the run is the table's row
   const run_props = in_pane ? undefined : { 'data-run': run, 'aria-current': is_current || undefined, role: 'group', 'aria-label': runName(output_new), tabIndex: -1 };
-  return <div style={container_style} className={seen ? "output-card" : "output-card qa-unseen"} data-output-id={output_new.id} {...run_props} ref={in_view_ref}>
-    {seen ? <SeenCard {...props} style={style} local_selected={local_selected} setLocalSelected={setLocalSelected}/> : <UnseenCard {...props}/>}
+  // put away, nobody finds it: neither the keyboard, nor what looks for the run on the page
+  const shown_props = put_away ? { inert: true } : { 'data-output-id': output_new.id, ...run_props };
+  return <div style={container_style} className={classNames('output-card', { 'qa-unseen': !seen, 'qa-put-away': put_away })} {...shown_props} ref={in_view_ref}>
+    {seen
+      ? <PutAwayContext value={put_away}><SeenCard {...props} put_away={put_away} style={style} local_selected={local_selected} setLocalSelected={setLocalSelected}/></PutAwayContext>
+      : <UnseenCard {...props}/>}
   </div>
 });
 
-const SeenCard = props => {
+// Put away, a card doesn't render: nobody sees it, and measuring what's hidden is slow. Shown again, for what changed since
+const SeenCard = memo(function SeenCard(props) {
   const {
     project, config, metrics, type, output_new, output_ref, files_filter, no_header,
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
@@ -755,7 +767,7 @@ const SeenCard = props => {
         so that the cards above don't move people on the page */}
     <HeadingLevel><KeepHeight id={references_shown} settled={references_loaded}>{content}</KeepHeight></HeadingLevel>
   </SlimCard>;
-};
+}, (previous, next) => next.put_away || shallow(previous, next));
 
 
 export { OutputCard };

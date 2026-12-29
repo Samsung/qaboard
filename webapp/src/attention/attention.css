@@ -121,6 +121,15 @@
   padding-top: 1px;
 }
 .qa-runs-section .qa-runs-cards { --qa-sticky-top: calc(var(--qa-section-top) + 38px); }
+/* The cards of all the sections, in one list with their headers. The header of the section people are in covers the ones before */
+.qa-runs-cards[data-sections] { --qa-section-top: var(--qa-sticky-top, 0px); padding-top: 0; }
+.qa-runs-cards[data-sections] > .output-card { --qa-sticky-top: calc(var(--qa-section-top) + 38px); }
+.qa-runs-cards[data-sections] > .qa-runs-section-start { flex: 0 0 100%; }
+.qa-runs-cards[data-sections] > .qa-runs-section-start:not(:first-child, [data-joined]) { margin-top: 12px; }
+.qa-runs-cards[data-sections] > .qa-runs-section-header { box-sizing: border-box; flex: 0 0 calc(100% + 8px); min-width: 0; margin-bottom: 1px; }
+.qa-runs-cards[data-sections] > .qa-runs-section-header[data-folded] { margin-bottom: 0; border-top: 1px solid var(--qa-border-subtle); }
+/* Cards people saw whose run isn't shown now (a folded section, a filter): they keep their size and state, without room */
+.qa-runs-cards > .output-card.qa-put-away { height: 0; content-visibility: hidden; overflow: hidden; }
 /* going to a run (scrollIntoView) leaves room for what's fixed above it */
 .qa-runs-cards > .output-card { scroll-margin-top: calc(var(--qa-sticky-top, 0px) + 8px); }
 /* the run people went to (j, k, a link) */

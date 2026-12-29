@@ -310,10 +310,9 @@ What each section means: [README.md](README.md).
   chat client, only on the tests' fake one. [S, Backend]
 
 ### Performance
-- **What still renders on a commit's page** (December 2026, 300 runs, `npm run bench` counts them): sorting runs that were in sections (*Regressed*,
-  *Same metrics*...) mounts all the cards again, 5,600 renders, because the sections that held them are gone: the cards would need
-  one flat list, with the sections' titles among them. People lose what they did in these cards (zoom, options picked), and in those of a section they fold. Elsewhere rendering is no longer the cost: `j` spends most of its time on
-  layout, paint and scrolling, so fewer renders won't make it faster.
+- **Sorting a commit's runs moves their cards** (December 2026): they keep what people did in them, but browsers reload the frames they move (HTML reports,
+  Rerun...) and forget how far one scrolled in what they move. `Element.moveBefore()` would keep both, once React uses it.
+- **`j` on run cards** spends most of its time on layout, paint and scrolling: fewer renders won't make it faster.
 - **What run cards still cost** (December 2026, 300 runs with a text diff each): Monaco, about 35 ms per card seen, and most of what `j` paints. Its
   options don't help (no minimap, rulers nor scrollbars: a third of the GPU layers, the same time). Cards that people scroll away from can't drop
   their editors: they'd lose their place in them. Nor can CSS skip them (`content-visibility`): it doesn't save time, and their viewers, told they

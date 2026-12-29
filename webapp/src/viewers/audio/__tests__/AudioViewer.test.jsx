@@ -213,6 +213,41 @@ describe('the audio viewer', () => {
   });
 });
 
+describe('when the app pauses it', () => {
+  const card = (paused, src) => <AudioViewer src={src} labels={labels} paused={paused}/>;
+
+  it('stops, and stays where it was', async () => {
+    const node = () => ({ gain: { value: 1, setTargetAtTime() {} }, connect() {}, disconnect() {}, start() {}, stop: vi.fn() });
+    const sources = [];
+    vi.stubGlobal('AudioContext', class {
+      state = 'running';
+      currentTime = 0;
+      createGain = node;
+      createBuffer = () => ({ duration: 2, copyToChannel() {} });
+      createBufferSource = () => { sources.push(node()); return sources.at(-1); };
+    });
+    const { rerender } = render(card(false, '/new.wav'));
+    await screen.findByText(/8 kHz · stereo/);
+    fireEvent.click(screen.getByRole('button', { name: /^Play/ }));
+    expect(screen.getByRole('button', { name: /^Pause/ })).toBeInTheDocument();
+    expect(sources[0].stop).not.toHaveBeenCalled();
+    rerender(card(true, '/new.wav'));
+    expect(sources[0].stop).toHaveBeenCalled();
+    rerender(card(false, '/new.wav'));
+    expect(await screen.findByRole('button', { name: /^Play/ })).toBeInTheDocument();
+  });
+
+  it("also with the browser's player", async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const { rerender } = render(card(false, '/song.mp3'));
+    await screen.findByText(/This browser can't decode the file/);
+    expect(pause).not.toHaveBeenCalled();
+    rerender(card(true, '/song.mp3'));
+    expect(pause).toHaveBeenCalledTimes(1);
+    pause.mockRestore();
+  });
+});
+
 describe('the compact audio viewer', () => {
   it('is a row with play and A/B, that expands into the full viewer', async () => {
     render(<CompactAudioViewer src="/new.wav" src_ref="/quiet.wav" labels={labels} caption="sample 3" onExpand={() => {}}/>);

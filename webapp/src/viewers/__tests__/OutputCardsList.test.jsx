@@ -212,6 +212,52 @@ describe('OutputCardsList', () => {
     expect(select).toHaveValue('a');
   });
 
+  it('keeps the cards people used when they sort the runs, fold their section or filter them', async () => {
+    two_scenes();
+    const controls = { ...props.controls, dynamic_options: { scene: ['b'] }, dynamic_options_sync: { scene: false } };
+    const list = data => <MemoryRouter><OutputCardsList {...props} {...data} config={scene_config} controls={controls} onRegisterOutputOptions={vi.fn()}/></MemoryRouter>;
+    const data = batches(4);
+    const sections = [{ key: 'attention:improved', label: 'Improved', kind: 'improved', ids: [2, 0] }, { key: 'attention:same', label: 'Same metrics', kind: 'same', ids: [1, 3] }];
+    const { container, rerender } = renderWithProviders(list({ ...data, sections }));
+    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2));
+    const [select] = screen.getAllByRole('combobox');
+    fireEvent.change(select, { target: { value: 'a' } });
+    const card = select.closest('[data-run]');
+    const ids = () => [...container.querySelectorAll('.output-card[data-run]')].map(card => card.dataset.outputId);
+    expect(ids()).toEqual(['2', '0']);
+
+    // sorted: no sections
+    rerender(list({ ...data, new_batch: { ...data.new_batch, filtered: { outputs: [3, 1, 0, 2] } } }));
+    expect(ids()).toEqual(['3', '1', '0', '2']);
+    expect(card).toContainElement(select);
+    expect(select).toHaveValue('a');
+    rerender(list({ ...data, sections }));
+    expect(ids()).toEqual(['2', '0']);
+
+    // put away, nobody finds it: the keyboard, screen readers, what looks for its run on the page
+    fireEvent.click(screen.getByRole('button', { name: /^Improved/ }));
+    expect(ids()).toEqual([]);
+    expect(card).toHaveAttribute('inert');
+    fireEvent.click(screen.getByRole('button', { name: /^Improved/ }));
+    expect(ids()).toEqual(['2', '0']);
+    expect(card).not.toHaveAttribute('inert');
+
+    // left out by a filter, and by one that leaves none
+    for (const outputs of [[0], []]) {
+      rerender(list({ ...data, sections: null, new_batch: { ...data.new_batch, filtered: { outputs } } }));
+      expect(ids()).toEqual(outputs.map(String));
+    }
+    rerender(list({ ...data, sections }));
+    expect(ids()).toEqual(['2', '0']);
+    expect(screen.getAllByRole('combobox')[0]).toBe(select);
+    expect(select).toHaveValue('a');
+
+    // another batch: gone
+    rerender(list({ ...data, new_batch: { outputs: { 9: make_output(9) }, filtered: { outputs: [9] } } }));
+    expect(ids()).toEqual(['9']);
+    expect(card).not.toBeInTheDocument();
+  });
+
   it("gives the cards' header its actions, each named, and leaves the run's time, storage and date to its menu", async () => {
     const outputs = { 1: make_output(1, { configurations: ['base'], metrics: { compute_time: 125 }, data: { storage: 15_000 } }) };
     render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1] } }, ref_batch: { outputs: {} } });
