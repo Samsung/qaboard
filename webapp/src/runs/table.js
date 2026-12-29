@@ -13,6 +13,7 @@ import { changes_sentence, is_dirty, local_changes_of, patch_id, short_sha, stat
 import { by_relevance } from "../components/LocalChanges/patch";
 import { MAX_DAYS } from "./state";
 import { plural } from "../utils/plural";
+import { is_number } from "../utils/types";
 
 // Run statuses and bookkeeping, not metrics to show
 const NOT_METRICS = new Set(['is_failed', 'compute_time', 'params']);
@@ -21,7 +22,6 @@ const DEFAULT_METRIC_COLUMNS = 4;
 const PROGRESS = /(^|[/_])(lr|learning_rate|step|global_step|iteration|epoch)$/i;
 export const MAX_PARAM_COLUMNS = 8;
 
-const is_number = value => typeof value === 'number' && Number.isFinite(value);
 
 // What people look at first: the project's metrics, those declared, then validation, then training, then the rest (learning
 // rates, system metrics last). Plots and columns use the same order.

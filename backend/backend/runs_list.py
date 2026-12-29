@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .mine import Identity
+from .search import escape_like
 
 
 # Batches people run outside the CI: "@alice| name" (see qaboard/active_run.py, `qa --share`)
@@ -47,10 +48,6 @@ def normalized(experiment: Optional[str]) -> str:
 
 def experiment_of(label: Optional[str]) -> str:
   return normalized(re.sub(USER_PREFIX, '', label or 'default'))
-
-
-def escape_like(text: str) -> str:
-  return text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
 
 
 @dataclass

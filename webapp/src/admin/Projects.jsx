@@ -21,9 +21,9 @@ import { JobDialog } from "./JobForm";
 import { formatBytes, jobUrl, number } from "./jobs";
 import { Status, paramsFor } from "./Usage";
 import { Meter, NumberCell, Tile, Tiles } from "./tiles";
+import { plural_number } from "../utils/plural";
 
 
-const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
 const percent = value => value === null || value === undefined ? '—' : `${value > 0 && value < 1 ? '<1' : value > 99 && value < 100 ? '>99' : Math.round(value)}%`;
 
 // The pattern that selects only this project (jobs/params.py `exactly`): ids can have the characters of patterns
@@ -93,7 +93,7 @@ export const CleanupDialog = ({ kind, projects, onClose }) => {
         {errorMessage(error)} {busy_job && <Link to={jobUrl(busy_job)}>See job #{ref(busy_job)}</Link>}
       </Callout>}
       <p>{cleanup.description}</p>
-      <p style={{ overflowWrap: 'anywhere', maxHeight: 120, overflowY: 'auto' }}><strong>{plural(names.length, 'project')}:</strong> {names.join(', ')}</p>
+      <p style={{ overflowWrap: 'anywhere', maxHeight: 120, overflowY: 'auto' }}><strong>{plural_number(names.length, 'project')}:</strong> {names.join(', ')}</p>
       <FormGroup label={cleanup.age} labelFor="cleanup-age" inline>
         <HTMLSelect id="cleanup-age" value={age} onChange={event => setAge(event.target.value)} options={cleanup.ages}/>
         {kind === 'hard_delete' && age && ' ago'}
@@ -102,12 +102,12 @@ export const CleanupDialog = ({ kind, projects, onClose }) => {
         {estimate.isPending ? 'Counting…'
           : estimate.error ? <span className={Classes.INTENT_DANGER}>{errorMessage(estimate.error)}</span>
             : count === undefined ? 'Too many to count quickly: a dry run says how many.'
-              : <><strong>{plural(count, 'deleted run')}</strong> to purge, before leaving out the milestones.</>}
+              : <><strong>{plural_number(count, 'deleted run')}</strong> to purge, before leaving out the milestones.</>}
       </p>}
     </DialogBody>
     <DialogFooter actions={<>
       <Button text="Dry run" onClick={() => start(true)} loading={busy === 'dry'} disabled={!!busy || count === 0}/>
-      <Button intent={Intent.DANGER} icon={cleanup.icon} text={kind === 'hard_delete' ? (count ? `Purge ${plural(count, 'run')}` : 'Purge') : 'Delete old results'} onClick={() => start(false)} loading={busy === 'real'} disabled={!!busy || count === 0}/>
+      <Button intent={Intent.DANGER} icon={cleanup.icon} text={kind === 'hard_delete' ? (count ? `Purge ${plural_number(count, 'run')}` : 'Purge') : 'Delete old results'} onClick={() => start(false)} loading={busy === 'real'} disabled={!!busy || count === 0}/>
     </>}>
       <Button variant="minimal" text="More options…" onClick={() => setOptions(true)}/>
     </DialogFooter>
@@ -130,9 +130,9 @@ const SelectionBar = ({ picked, clear }) => {
   };
   return <>
     <section aria-label="Selected projects" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} style={{ position: 'sticky', bottom: 12, zIndex: 10, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginTop: 16, padding: '10px 16px' }}>
-      <span><strong>{plural(picked.length, 'project')}</strong>: {plural(sum(picked, 'runs'), 'run')} ({formatBytes(sum(picked, 'bytes'))}), {number(deleted)} deleted ({formatBytes(sum(picked, 'deleted_bytes'))} left)</span>
+      <span><strong>{plural_number(picked.length, 'project')}</strong>: {plural_number(sum(picked, 'runs'), 'run')} ({formatBytes(sum(picked, 'bytes'))}), {number(deleted)} deleted ({formatBytes(sum(picked, 'deleted_bytes'))} left)</span>
       <span style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {unmeasured > 0 && <Button icon="calculator" variant="minimal" text="Measure what's left" title={`What ${plural(unmeasured, 'deleted run')} left on disk was never measured`} loading={busy} onClick={measure}/>}
+        {unmeasured > 0 && <Button icon="calculator" variant="minimal" text="Measure what's left" title={`What ${plural_number(unmeasured, 'deleted run')} left on disk was never measured`} loading={busy} onClick={measure}/>}
         <Button icon="clean" text="Delete old results…" onClick={() => setKind('garbage_collect')}/>
         <Button icon="trash" intent={Intent.DANGER} text="Purge deleted runs…" disabled={!deleted} onClick={() => setKind('hard_delete')}/>
         <Button icon="cross" variant="minimal" aria-label="Clear the selection" onClick={clear}/>
@@ -196,16 +196,16 @@ export const Projects = () => {
   return <section aria-label="Projects">
     <Tiles>
       <Tile label="Projects" value={number(projects.length)} detail={archived ? `${number(archived)} archived` : undefined}/>
-      <Tile label="Runs" value={number(totals.runs)} detail={`${number(totals.batches)} batches, ${plural(totals.commits, 'commit')}`}/>
+      <Tile label="Runs" value={number(totals.runs)} detail={`${number(totals.batches)} batches, ${plural_number(totals.commits, 'commit')}`}/>
       <Tile label="Deleted runs" value={number(totals.deleted_runs)} detail={totals.deleted_percent === null ? undefined : `${percent(totals.deleted_percent)} of all runs, still in the database`}/>
       <Tile label="Runs' files" value={formatBytes(totals.bytes)}/>
-      <Tile label="Left by deleted runs" value={formatBytes(totals.deleted_bytes)} detail={totals.deleted_unmeasured ? `without ${plural(totals.deleted_unmeasured, 'run')} never measured` : undefined}/>
+      <Tile label="Left by deleted runs" value={formatBytes(totals.deleted_bytes)} detail={totals.deleted_unmeasured ? `without ${plural_number(totals.deleted_unmeasured, 'run')} never measured` : undefined}/>
       <Tile label="Inputs" value={number(totals.inputs)}/>
     </Tiles>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 12 }}>
       <InputGroup type="search" leftIcon="search" placeholder="Find projects…" aria-label="Find projects" value={q} onChange={event => setSearch({ q: event.target.value })} style={{ width: 260 }}/>
       <HTMLSelect aria-label="Which projects" value={show} onChange={event => setSearch({ show: event.target.value })} options={Object.entries(filters).map(([value, { label }]) => ({ value, label }))}/>
-      <span className={Classes.TEXT_MUTED}>{plural(listed.length, 'project')}</span>
+      <span className={Classes.TEXT_MUTED}>{plural_number(listed.length, 'project')}</span>
       <AnchorButton size="small" variant="minimal" icon="download" text="CSV" href={projects_csv_url} download/>
       {data.updated_at && <span className={Classes.TEXT_MUTED} style={{ marginLeft: 'auto', fontSize: 12 }}>Runs counted <Time iso={data.updated_at}/></span>}
     </div>
@@ -239,7 +239,7 @@ export const Projects = () => {
               ? <Meter value={project.deleted_percent / 100}>{percent(project.deleted_percent)} <span className={Classes.TEXT_MUTED}>({number(project.deleted_runs)})</span></Meter>
               : <span className={Classes.TEXT_MUTED}>—</span>}</td>
             <NumberCell>{project.deleted_runs > 0
-              ? <span title={project.deleted_unmeasured ? `${plural(project.deleted_unmeasured, 'deleted run')} never measured` : undefined}>{project.deleted_unmeasured === project.deleted_runs ? 'Not measured' : `${project.deleted_unmeasured ? '≥ ' : ''}${formatBytes(project.deleted_bytes)}`}</span>
+              ? <span title={project.deleted_unmeasured ? `${plural_number(project.deleted_unmeasured, 'deleted run')} never measured` : undefined}>{project.deleted_unmeasured === project.deleted_runs ? 'Not measured' : `${project.deleted_unmeasured ? '≥ ' : ''}${formatBytes(project.deleted_bytes)}`}</span>
               : <span className={Classes.TEXT_MUTED}>—</span>}</NumberCell>
             <td><Meter value={project.bytes / max_bytes}>{formatBytes(project.bytes)}</Meter></td>
             <NumberCell>{number(project.inputs)}</NumberCell>

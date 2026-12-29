@@ -15,6 +15,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from qaboard.key_metrics import chosen_metrics, key_metrics
 from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregate as aggregate_numbers, aggregation_of
+from qaboard.words import plural_number
 
 
 MAX_FAILED_RUNS = 8
@@ -239,10 +240,6 @@ def status_of(summary) -> str:
   return 'warning' if summary['failed'] or summary['missed'] else 'success'
 
 
-def plural(n, word, words=None) -> str:
-  return f"{n:,} {word if n == 1 else (words or word + 's')}"
-
-
 def email_content(summary, info) -> dict:
   """
   The texts and links of the email. info: {qaboard_url, project_id, project_name, hexsha, branch, commit_message,
@@ -273,24 +270,24 @@ def email_content(summary, info) -> dict:
     subject = f"{label}: out of disk space"
   elif not failed:
     headline = f"{label} is done"
-    verdict = f"All {plural(total, 'run')} succeeded" if total > 1 else "The run succeeded"
+    verdict = f"All {plural_number(total, 'run')} succeeded" if total > 1 else "The run succeeded"
     if not missed:
-      outcome = f"{'all ' if total > 1 else ''}{plural(total, 'run')} succeeded"
+      outcome = f"{'all ' if total > 1 else ''}{plural_number(total, 'run')} succeeded"
     elif missed == total:
-      outcome = f"all {plural(total, 'run')} miss their targets" if total > 1 else "the run misses its targets"
+      outcome = f"all {plural_number(total, 'run')} miss their targets" if total > 1 else "the run misses its targets"
     else:
-      outcome = f"{missed:,} of {plural(total, 'run')} {'misses its targets' if missed == 1 else 'miss their targets'}"
+      outcome = f"{missed:,} of {plural_number(total, 'run')} {'misses its targets' if missed == 1 else 'miss their targets'}"
     # they worked, and some results aren't good enough
     badge = missed_text(missed) if missed and total > 1 else "Misses its targets" if missed else None
     subject = f"{label}: {outcome}"
   elif status == 'danger':
     headline = f"{label} failed"
-    verdict = f"All {plural(total, 'run')} failed" if total > 1 else "The run failed"
-    subject = f"{label}: {'all ' if total > 1 else ''}{plural(total, 'run')} failed"
+    verdict = f"All {plural_number(total, 'run')} failed" if total > 1 else "The run failed"
+    subject = f"{label}: {'all ' if total > 1 else ''}{plural_number(total, 'run')} failed"
   else:
     badge = f"{failed:,} failed"
     headline = f"{label} is done, with failures"
-    verdict = f"{failed:,} of {plural(total, 'run')} failed"
+    verdict = f"{failed:,} of {plural_number(total, 'run')} failed"
     subject = f"{label}: {verdict}"
     if missed:
       badge, subject = f"{badge}, {missed_text(missed)}", f"{subject}, {missed_text(missed)}"
@@ -335,7 +332,7 @@ def email_content(summary, info) -> dict:
   if info.get('platform'):
     details.append(('Platform', info['platform'], None))
   if summary['combinations'] > 1:
-    details.append(('Tuning', f"{plural(summary['combinations'], 'combination')} of parameters", links['tuning']))
+    details.append(('Tuning', f"{plural_number(summary['combinations'], 'combination')} of parameters", links['tuning']))
   details.append(('Started', ' · '.join(x for x in (info.get('started_at'), f"from {source}", f"as {info['user_name']}" if info.get('user_name') else None) if x), None))
 
   if failure and failure.get('reason') != NO_AGENT:

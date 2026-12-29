@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from qaboard import events, recordings
+from qaboard.events import format_time
 from qaboard.recordings import EventLog, RecordingError
 from qaboard.upload import Uploader
 from tests.test_upload_command import QaTestCase, ROOT
@@ -139,7 +140,7 @@ class TestEventsFile(Case):
     self.assertEqual(recordings.kept_events(found[:1000]), found[:1000])
 
   def test_clock(self):
-    self.assertEqual([recordings.clock(t) for t in (0, 12.44, 59.96, 3600 + 125.5)], ['00:00.0', '00:12.4', '01:00.0', '1:02:05.5'])
+    self.assertEqual([format_time(t) for t in (0, 12.44, 59.96, 3600 + 125.5)], ['00:00.0', '00:12.4', '01:00.0', '1:02:05.5'])
 
 
 class TestEventLog(unittest.TestCase):
@@ -295,7 +296,7 @@ class TestReading(Case):
     self.assertIn(len(recording.values('error')[0]) - int(recording.duration), (0, 1))
     self.assertEqual([(event['time'], event['severity'], event['name']) for event in recording.events], [(recording.duration, 'info', 'recording')])
     self.assertEqual(float(recording.metrics['events/errors']), 0)
-    self.assertEqual(recording.warnings, [f"cut.mcap is damaged or cut short: read until {recordings.clock(recording.duration)}"])
+    self.assertEqual(recording.warnings, [f"cut.mcap is damaged or cut short: read until {format_time(recording.duration)}"])
 
   def test_a_file_damaged_in_its_middle(self):
     self.drive(seconds=60)

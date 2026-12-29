@@ -90,7 +90,7 @@ def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapp
   if default_branch:
     payload['project_default_branch'] = default_branch
   if config is not None:
-    payload['qaboard_config'] = serialize_paths(_plain(config))
+    payload['qaboard_config'] = serialize_paths(plain(config))
     payload['qaboard_metrics'] = metrics_file
   return payload
 
@@ -104,10 +104,10 @@ def sent_input_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
   return {key: value for key, value in metadata.items() if not str(key).startswith('_') and key not in ('input_path', 'rel_input_path')}
 
 
-def _plain(value: Any) -> Any:
+def plain(value: Any) -> Any:
   """A copy with plain dicts and lists: configurations are read-only for us"""
   if isinstance(value, Mapping):
-    return {key: _plain(v) for key, v in value.items()}
+    return {key: plain(v) for key, v in value.items()}
   if isinstance(value, (list, tuple)):
-    return [_plain(v) for v in value]
+    return [plain(v) for v in value]
   return value

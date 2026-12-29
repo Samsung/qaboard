@@ -37,8 +37,9 @@ import { useMilestones } from "../milestones/hooks";
 import { openManageMilestones } from "../milestones/ManageMilestones";
 import { batch_counts, branches_of, commit_counts, filter_batches, is_batch_of, is_ci, is_user, next_index, parse_go, parse_person, picker_groups, places_of } from "./pickerLogic";
 import { batch_name, match_query, pretty_label } from "../utils";
-import { toRelative, formatDateTime } from '../utils/dates';
+import { formatDateTime, time_ago } from '../utils/dates';
 import { missed_text } from "../missed";
+import { useDebounced } from "../utils/useDebounced";
 
 
 // Whose picker is open: 'new', a reference's index, 'add' ("+ Reference"), or null
@@ -120,7 +121,6 @@ const placer = (row, close) => (side, mode = 'here') => {
 };
 
 
-const ago = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
 const full_date = date => date ? formatDateTime(DateTime.fromISO(date, { zone: 'utc' }).toLocal(), DateTime.DATETIME_MED) : undefined;
 const first_line = text => (text ?? '').split('\n')[0];
 const short = id => (id ?? '').slice(0, 8);
@@ -177,15 +177,6 @@ const commitsByAuthorQuery = (project, name) => queryOptions({
   staleTime: 60 * 1000,
 });
 
-// What users type, once they pause
-const useDebounced = (value, delay = 200) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-};
 
 
 const Panel = styled.div`
@@ -743,7 +734,7 @@ const useCommitOptions = ({ row, put, close, search, active }) => {
         <span className="qa-option-side">
           <span className="qa-line">
             {places.map(place => <Place key={place.key} place={place}/>)}
-            <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(commit.authored_datetime)}>{ago(commit.authored_datetime)}</span>
+            <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(commit.authored_datetime)}>{time_ago(commit.authored_datetime)}</span>
           </span>
           <Counts counts={counts}/>
         </span>
@@ -833,7 +824,7 @@ const batch_options = ({ row, put }) => (batch, { show_who, inputs = null }) => 
       <span className="qa-option-side">
         <span className="qa-line">
           {places.map(place => <Place key={place.key} place={place}/>)}
-          <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(batch.latest_output_datetime)}>{ago(batch.latest_output_datetime)}</span>
+          <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(batch.latest_output_datetime)}>{time_ago(batch.latest_output_datetime)}</span>
         </span>
         {inputs
           ? <span className="qa-counts" title={`It ran ${inputs.shared} of the ${nb_inputs(inputs.total)} of the new results`}>{inputs.shared}/{inputs.total} inputs</span>
@@ -983,7 +974,7 @@ const useMilestoneOptions = ({ row, put, close, pickBranch, search }) => {
         <span className="qa-option-side">
           <span className="qa-line">
             {places.map(place => <Place key={place.key} place={place}/>)}
-            <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(m.updated_at)}>{ago(m.updated_at)}</span>
+            <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }} title={full_date(m.updated_at)}>{time_ago(m.updated_at)}</span>
           </span>
           <span className="qa-counts">{[!m.is_mine && owner, runs].filter(Boolean).join(' · ')}</span>
         </span>
@@ -1067,7 +1058,7 @@ export const ResultsPanel = ({ row, close }) => {
   const tab = tabs.some(({ value }) => value === saved_tab) ? saved_tab : 'commits';
   const text = usePickerStore(state => state.view.text) ?? '';
   const setView = usePickerStore(state => state.setView);
-  const typed = useDebounced(text);
+  const typed = useDebounced(text, 200);
   const searching = !!text.trim();
   // an author's name, e.g. "ada" or "author:ada": looked up next to branches, unless they said it's an author
   const person = parse_person(typed);

@@ -104,7 +104,7 @@ def _plain(value: Any) -> Any:
   return value
 
 
-def _is_number(value: Any) -> bool:
+def is_number(value: Any) -> bool:
   return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
@@ -129,7 +129,7 @@ def _clean_field(field: str, value: Any) -> tuple[bool, Any]:
       return True, value.lower() == 'true'
     return False, None
   if field in ('target', 'scale'):
-    return _is_number(value), value
+    return is_number(value), value
   if field == 'tolerance':
     tolerance = clean_tolerance(value)
     return tolerance is not None, tolerance

@@ -1,7 +1,7 @@
 // "New project": creates a project before its first results, with you as its owner (design/user-management.md,
 // Appendix G). The server says, as people type, whether they may create the id, else whom to ask or where to go.
 // The first `qa run` creates projects too: the dialog says so, with the commands.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent } from "@blueprintjs/core";
 
@@ -12,17 +12,9 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { newProjectCheckQuery, createProject, projectIdProblem } from "./api";
 import { Callout } from "../components/headings";
+import { useDebounced } from "../utils/useDebounced";
 
 
-// what people type, checked once they pause
-const useDebounced = (value, delay = 300) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-};
 
 const CheckResult = ({ check, onUse }) => {
   if (!check) return null;
@@ -54,7 +46,7 @@ export const NewProjectDialog = ({ isOpen, onClose }) => {
   // "alice/", as the dialog opens: the name comes next, it isn't a mistake
   const unfinished = /^[^/\s]+\/$/.test(typed);
   const problem = unfinished ? null : projectIdProblem(typed);
-  const checked = useDebounced(problem || unfinished ? '' : typed);
+  const checked = useDebounced(problem || unfinished ? '' : typed, 300);
   const { data: check, isFetching } = useQuery(newProjectCheckQuery(checked));
   const current = check && check.project === typed ? check : null;
 

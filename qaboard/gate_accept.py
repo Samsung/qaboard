@@ -23,7 +23,7 @@ from fractions import Fraction
 from typing import Any
 
 from .gate_config import ABSOLUTE_KINDS, ACCEPT, CHANGE_KINDS, EPSILON, FLOOR_KINDS, PER_TEST_KINDS, GateConfig, section_label
-from .gate_report import plural
+from .words import plural
 
 # ---------------------------------------------------------------------------------------------------------------- names
 

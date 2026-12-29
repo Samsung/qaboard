@@ -69,6 +69,8 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Views of the commit page**: ids, names and icons in `src/views.js`. Write the new ids only (`visualizations`,
   `output-files`...); `normalize_view` reads the older ones, that `qa` and the backend still put in links.
 - **Which metrics show** where there isn't room for all: `src/keyMetrics.js`, never a list of its own.
+- **Small helpers** (`plural`, `is_number`, `time_ago`, `useDebounced`, `useMediaQuery`...) and the messages after an action (`showSuccess`,
+  `showError`) are in `src/utils/`: look there before you write one. Only the standalone viewers have their own copies.
 - **Batch names**: `batch_name()` in `utils.js`. The CI's batch is called `default`, its label, never "CI batch".
 - **Who is compared**: which results are shown, which one is the baseline and which run of a reference matches come from
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "baseline"

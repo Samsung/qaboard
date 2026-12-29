@@ -12,6 +12,7 @@ import { toaster } from "../../toaster";
 import { BatchDefinitions, BatchWarnings } from "./BatchReport";
 import { openInAvailableTests } from "./availableTests";
 import { is_pattern, pattern_matches, match_name, highlight_parts, closest_name } from "./batchSearch";
+import { plural } from "../../utils/plural";
 
 // Monaco and the YAML checks: only when people edit batches
 const BatchesEditor = lazy(() => import("./BatchesEditor").then(module => ({ default: module.BatchesEditor })));
@@ -119,7 +120,6 @@ const Layout = styled.div`
   .qa-batches-test-input { overflow-wrap: anywhere; margin-right: 4px; }
 `;
 
-const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
 // The batches people can run on the commit: {batches, files, warnings}
 // `run_on`: an agent runs it ('agent', 'agent:<name>'), where the server runs batches too: the batches are the commit's then

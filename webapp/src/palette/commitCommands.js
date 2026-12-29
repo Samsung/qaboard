@@ -4,8 +4,8 @@ import { attention_kinds } from "../selectors/attention";
 import { VIEWS, results_views } from "../views";
 import { only_failed_filter, shows_only_failed, without_failed_filter } from "../utils";
 import { ref } from "../publicIds";
+import { plural } from "../utils/plural";
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // The kinds of runs people go through, one after the other. `suggested`: the first of them that has runs
 const steps = {

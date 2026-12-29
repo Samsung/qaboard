@@ -2,33 +2,23 @@
 // On wide windows, people choose (`siderCollapsed` in the prefs, kept). On narrow windows (narrowWindow.js) it starts
 // collapsed, and expanded it covers the page instead of squeezing it, until a click outside it, a link or Esc: that
 // doesn't change what people chose for wide windows, and crossing the width in either direction collapses it again.
-import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { usePrefsStore } from "./stores/prefs";
 import { sidebar } from "./design/tokens";
 import { narrow_window_query, phone_window_query } from "./narrowWindow";
+import { matches_media, subscribe_media, useMediaQuery } from "./utils/useMediaQuery";
 
 export const expanded_width = sidebar.width.default;
 export const collapsed_width = '48px';
 
-const narrowQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(narrow_window_query) : null;
-export const subscribeNarrow = callback => {
-  const query = narrowQuery();
-  query?.addEventListener?.('change', callback);
-  return () => query?.removeEventListener?.('change', callback);
-};
-export const isNarrow = () => !!narrowQuery()?.matches;
-export const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
+export const subscribeNarrow = callback => subscribe_media(narrow_window_query, callback);
+export const isNarrow = () => matches_media(narrow_window_query);
+export const useIsNarrow = () => useMediaQuery(narrow_window_query);
 
 // Phones: the sidebar takes no room, and shows only when opened (expanded, over the page)
-const phoneQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(phone_window_query) : null;
-export const subscribePhone = callback => {
-  const query = phoneQuery();
-  query?.addEventListener?.('change', callback);
-  return () => query?.removeEventListener?.('change', callback);
-};
-export const isPhone = () => !!phoneQuery()?.matches;
-export const useIsPhone = () => useSyncExternalStore(subscribePhone, isPhone, () => false);
+export const subscribePhone = callback => subscribe_media(phone_window_query, callback);
+export const isPhone = () => matches_media(phone_window_query);
+export const useIsPhone = () => useMediaQuery(phone_window_query);
 
 // expanded on a narrow window, over the page: not kept
 export const useNarrowSider = create(() => ({ expanded: false }));

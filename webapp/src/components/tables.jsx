@@ -14,7 +14,7 @@ import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } fr
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
 import { metric_formatter, percent_formatter, format_metric, from_text, delta_text, tolerance_text, BaselineDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
-import { diff_cell, is_number, is_same_value, reads_as_percent, is_absolute } from "../utils/compare"
+import { diff_cell, is_same_value, reads_as_percent, is_absolute } from "../utils/compare"
 import { metric_info } from "../utils"
 import { useLabels, useSides, updateSelected } from "../hooks"
 import { metric_cells, several_shown, side_runs } from "../comparison/sides"
@@ -32,6 +32,7 @@ import { OpenRunButton, useOpenRuns, useRunRow } from "./metricsTable/openRuns";
 import { misses_targets, missed_text } from "../missed";
 import { MissedTag } from "./MissedTags";
 import { key_metrics } from "../keyMetrics";
+import { is_number } from "../utils/types";
 
 
 // How values rank among those of a column: 0 for the smallest, 1 for the largest. null if they're all the same.

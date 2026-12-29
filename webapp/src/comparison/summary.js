@@ -4,8 +4,9 @@
 // run of a sweep equals its reference, nothing changed. Once in the totals, that add up (compared_values in utils/compare.js).
 // People can count all the runs of the references instead (counts_all): e.g. to know a release's own average. What's said
 // of runs one by one, like how many got worse, is always of the runs matched.
-import { change_direction, diff_cell, finished_runs, is_number, metric_values, misses_target, summary_aggregation, summary_stats } from "../utils/compare";
+import { change_direction, diff_cell, finished_runs, metric_values, misses_target, summary_aggregation, summary_stats } from "../utils/compare";
 import { metric_cells, side_runs } from "./sides";
+import { is_number } from "../utils/types";
 
 // outputs_new: the finished runs the Summary aggregates (summary_outputs)
 // => [{ ...side, runs, counted, nb_matched, nb_others }], runs: for each new run, the side's finished run or undefined.

@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .benchmarks import Benchmark, Benchmarks, DISPLAY_UNITS, is_benchmarks, parse_benchmarks
-from .events import Event, compare_events as paired_events, is_changed, is_events, parse_events, words_of
+from .events import Event, compare_events as paired_events, is_changed, is_events, parse_events, words_of, format_time
 from .flamegraphs import Profile, detect_format, is_flame_graph, read_profile
 from .junit import FAILING
 from .test_reports import is_test_report, parse_test_report
@@ -41,6 +41,7 @@ from .trajectories import Trajectory, at_times, from_start, is_trajectory, parse
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, EPSILON, IMAGES, TEXTS, MAX_ITEMS, code, consistency, extension, files_line, format_bytes,
                             format_change, format_number, one_line, verdict, run_ref)
 from .http_client import ResultsError
+from .metrics import is_number
 
 
 # Formats are read whole (a cut file doesn't parse), up to this size, compressed or not: one server answers everyone
@@ -328,10 +329,6 @@ def relative_change(new: Optional[float], ref: Optional[float]) -> Optional[floa
   if ref == 0:
     return 0.0 if new == 0 else None
   return (new - ref) / abs(ref)
-
-
-def is_number(value: Any) -> bool:
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def by_change(change: Optional[float]) -> float:
@@ -718,14 +715,6 @@ def parse_events_file(content: bytes, context: Context) -> List[Event]:
 MAX_REPEATS = 3
 
 
-def clock(seconds: float) -> str:
-  """00:12.4, like the web app's list (format_time, webapp/src/viewers/events/events.js)"""
-  tenths = math.floor(abs(seconds) * 10 + 0.5)
-  minutes, rest = divmod(tenths, 600)
-  hours, minutes = divmod(minutes, 60)
-  return ('-' if seconds < 0 and tenths else '') + (f"{hours}:" if hours else '') + f"{minutes:02}:{rest // 10:02}.{rest % 10}"
-
-
 # Of the texts of the events that share a row
 MAX_TEXTS = 3
 
@@ -752,10 +741,10 @@ def event_rows(events: Sequence[Tuple[Event, Optional[str], Optional[Event]]]) -
       first = part[0]
       text = event_texts(part)
       if before:
-        text = ', '.join(filter(None, [text, f"was {event_texts(before) or 'without a text'}" + (f" at {clock(before[0]['time'])}" if len(before) == 1 else '')]))
+        text = ', '.join(filter(None, [text, f"was {event_texts(before) or 'without a text'}" + (f" at {format_time(before[0]['time'])}" if len(before) == 1 else '')]))
       facts = [f"×{sum(e.get('count', 1) for e in part)}" if len(part) > 1 or 'count' in first else '',
-               f"until {clock(part[-1]['time'])}" if len(part) > 1 else f"{first['duration']:.3g} s" if 'duration' in first else '']
-      cells = [name, clock(first['time']), severity, *([change] if change else []),
+               f"until {format_time(part[-1]['time'])}" if len(part) > 1 else f"{first['duration']:.3g} s" if 'duration' in first else '']
+      cells = [name, format_time(first['time']), severity, *([change] if change else []),
                text, ', '.join(filter(None, facts))]
       color = {'new': 'worse', 'gone': 'better'}.get(change or '', 'changed') if severity != 'info' else 'changed' if change else None
       timed.append((first['time'], Row(cells, color)))

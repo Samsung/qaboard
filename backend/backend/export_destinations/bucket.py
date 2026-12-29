@@ -119,9 +119,9 @@ class ProjectBucket(Destination):
 
   @staticmethod
   def email(export, serialized):
-    from ..notifications.batch_email import plural
+    from qaboard.words import plural_number
     from .archive import human_size
-    return "is in the project's bucket", f"{plural(export.files or 0, 'file')}, {human_size(export.bytes)}, in {export.path}"
+    return "is in the project's bucket", f"{plural_number(export.files or 0, 'file')}, {human_size(export.bytes)}, in {export.path}"
 
   @staticmethod
   def discard(export):

@@ -17,14 +17,13 @@ from typing import Any, Dict, Optional
 
 from qaboard.attempts import attempt_of, forget
 
+
+from .clock import iso
+
 MAX_PREVIOUS_ATTEMPTS = 10
 # What we keep of an earlier attempt's metrics: plain values, not too many
 MAX_METRICS = 300
 MAX_TEXT = 200
-
-
-def iso_utc(date) -> Optional[str]:
-  return f"{date.isoformat()}Z" if date else None
 
 
 def kept_metrics(metrics) -> Dict[str, Any]:
@@ -77,8 +76,8 @@ def attempt_summary(output) -> Dict[str, Any]:
   summary = {
     "attempt": attempt_of(output.output_dir_override) if getattr(output, 'output_dir_override', None) else 1,
     "status": status,
-    "started_at": iso_utc(started_at),
-    "finished_at": iso_utc(getattr(output, 'finished_at', None)) if status != 'unfinished' else None,
+    "started_at": iso(started_at),
+    "finished_at": iso(getattr(output, 'finished_at', None)) if status != 'unfinished' else None,
     "user": data.get('user'),
     # a run that didn't finish has the metrics of the attempt before it, if any: they're not its own
     "metrics": (kept_metrics(getattr(output, 'metrics', None)) or None) if status != 'unfinished' else None,

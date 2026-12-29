@@ -24,6 +24,7 @@ import { prefill_form } from "../components/tuning/prefill";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { model_from_values } from "../components/tuning/model";
 import { run_tokens, reference_tokens, diff_tokens, count_changes, string_change, change_key, format_value, value_separator, is_hidden } from "./tokens";
+import { plural } from "../utils/plural";
 
 
 // What all the runs on the page share (see shared_configuration), null when we show a single run
@@ -58,7 +59,6 @@ export const qa_options = (configurations, tuning) => [
 ].join(' ');
 
 const has_tuning = tuning => !!tuning && Object.keys(tuning).length > 0;
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // How much of long settings we show (see can_shorten)
 const max_text_length = 60;
 // a changed string shows this much around the change, and a changed value a little less: its key comes first

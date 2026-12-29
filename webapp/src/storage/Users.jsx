@@ -10,7 +10,8 @@ import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { usersQuery, projectsLabel } from "./api";
 import { SortHeader, sortRows, useSort } from "../components/sortable";
-import { formatBytes, formatNumber, plural, SizeBar, Ellipsis } from "./format";
+import { formatBytes, formatNumber, SizeBar, Ellipsis } from "./format";
+import { plural_number } from "../utils/plural";
 
 
 export const UsersView = ({ me, filters, storageUrl, openUser }) => {
@@ -32,7 +33,7 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 12 }}>
       <InputGroup leftIcon="search" placeholder="Find someone" aria-label="Find someone" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 220 }}/>
       <span className={Classes.TEXT_MUTED}>
-        {plural(data.total, 'person', 'people')} use {formatBytes(total)}{projectsLabel(filters) ? ` in ${projectsLabel(filters)}` : data.can_see_others === 'some' ? ' in the projects where you are a developer or an owner' : ''}.
+        {plural_number(data.total, 'person', 'people')} use {formatBytes(total)}{projectsLabel(filters) ? ` in ${projectsLabel(filters)}` : data.can_see_others === 'some' ? ' in the projects where you are a developer or an owner' : ''}.
         {' '}{me.is_admin ? "Open someone's runs to delete them." : "Open someone's runs to see them: they, or an admin, delete them."}
       </span>
     </div>
@@ -77,7 +78,7 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
                     &lrm;<Link to={storageUrl('batches', { ...filters, scope: 'user', user: user.user_name, project: user.top_project.project_id, page: '' })}>{user.top_project.project_id}</Link>&lrm;
                   </Ellipsis>
                   <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
-                    {formatBytes(user.top_project.bytes)}{user.projects > 1 ? ` · ${plural(user.projects, 'project')} in all` : ''}
+                    {formatBytes(user.top_project.bytes)}{user.projects > 1 ? ` · ${plural_number(user.projects, 'project')} in all` : ''}
                   </div>
                 </>}
               </td>

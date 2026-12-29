@@ -9,6 +9,7 @@ import { path_segment, stringify_query } from "../selection";
 import { ref, is_ref } from '../publicIds';
 import { is_audio } from "../viewers/fileTypes";
 import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
+import { is_number } from "../utils/types";
 
 
 // -- Inputs
@@ -50,15 +51,14 @@ export const sort_label = sort => {
 const is_sort = sort => inputs_sorts.some(s => s.value === sort) || !!parse_meta_sort(sort);
 
 const text = value => typeof value === 'string' ? value : '';
-const finite = value => typeof value === 'number' && Number.isFinite(value);
 // a metadata filter that leaves values out: {not: [values]}
 export const is_excluded = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && 'not' in filter;
 // a metadata filter that is a range, {min, max}, not a list of values
 export const is_range = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && !is_excluded(filter);
 // {min: 200} => {min: 200, max: null}; null without any bound
 const clean_range = range => {
-  const min = finite(range.min) ? range.min : null;
-  const max = finite(range.max) ? range.max : null;
+  const min = is_number(range.min) ? range.min : null;
+  const max = is_number(range.max) ? range.max : null;
   return min === null && max === null ? null : { min, max };
 };
 // '{"weather":["rain"]}' => {weather: ["rain"]}: values as text, like the server compares them; ranges as they are
@@ -103,7 +103,7 @@ export const invert_meta = (meta, key) => {
 export const set_meta_range = (meta, key, range) => clean_meta({ ...meta, [key]: range ? { min: range.min ?? null, max: range.max ?? null } : [] });
 
 // 2545.123 => "2,545.12", 0.000123 => "0.000123": numbers short enough for the sidebar
-export const format_number = n => !finite(n) ? '' : Math.abs(n) >= 1 || n === 0
+export const format_number = n => !is_number(n) ? '' : Math.abs(n) >= 1 || n === 0
   ? n.toLocaleString('en-US', { maximumFractionDigits: 2 })
   : Number(n.toPrecision(3)).toString();
 // a key's filter in words: "weather rain or snow", "weather not rain or snow", "iso 200 to 800", "iso ≥ 200"

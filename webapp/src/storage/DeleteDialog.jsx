@@ -7,13 +7,14 @@ import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { previewDeletion, deleteSelection } from "./api";
-import { formatBytes, formatNumber, plural } from "./format";
+import { formatBytes, formatNumber } from "./format";
 import { Callout, Heading } from "../components/headings";
+import { plural_number } from "../utils/plural";
 
 
 const Kept = ({ icon, title, kept, children }) => kept.runs > 0 && <li style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
   <Icon icon={icon} className={Classes.TEXT_MUTED} style={{ marginTop: 2 }}/>
-  <span><strong>{title}</strong>: {plural(kept.runs, 'run')} ({formatBytes(kept.bytes)}) in {plural(kept.batches, 'batch', 'batches')}. {children}</span>
+  <span><strong>{title}</strong>: {plural_number(kept.runs, 'run')} ({formatBytes(kept.bytes)}) in {plural_number(kept.batches, 'batch', 'batches')}. {children}</span>
 </li>;
 
 // `selection`: {group, keys (null for everything matching the filters), filters, label}
@@ -38,7 +39,7 @@ export const DeleteDialog = ({ selection, onClose, onDeleted }) => {
     setError(null);
     deleteSelection(queryClient, selection, confirm)
       .then(({ job }) => {
-        toaster.show({ message: `Deleting the files of ${plural(preview.runs, 'run')}: follow it in "Your deletions"`, intent: Intent.SUCCESS, icon: 'trash', timeout: 4000 });
+        toaster.show({ message: `Deleting the files of ${plural_number(preview.runs, 'run')}: follow it in "Your deletions"`, intent: Intent.SUCCESS, icon: 'trash', timeout: 4000 });
         onDeleted?.(job);
         onClose();
       })
@@ -60,7 +61,7 @@ export const DeleteDialog = ({ selection, onClose, onDeleted }) => {
             : <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
               <span style={{ fontSize: 28, fontWeight: 600 }} data-testid="freed">{preview.partial_batches ? 'Up to ' : ''}{formatBytes(preview.bytes)}</span>
               <span className={Classes.TEXT_MUTED}>
-                freed: the files of {plural(preview.runs, 'run')} in {plural(preview.batches, 'batch', 'batches')}
+                freed: the files of {plural_number(preview.runs, 'run')} in {plural_number(preview.batches, 'batch', 'batches')}
                 {preview.commits > 1 ? `, ${formatNumber(preview.commits)} commits` : ''}
                 {preview.owner ? `, run by ${preview.owner}` : ', whoever ran them'}
               </span>
@@ -72,7 +73,7 @@ export const DeleteDialog = ({ selection, onClose, onDeleted }) => {
             </tbody>
           </HTMLTable>}
           {preview.partial_batches > 0 && <p className={Classes.TEXT_MUTED}>
-            {plural(preview.partial_batches, 'batch is', 'batches are')} only partly in <code>{preview.folder}</code>: only their runs in it are deleted.
+            {plural_number(preview.partial_batches, 'batch is', 'batches are')} only partly in <code>{preview.folder}</code>: only their runs in it are deleted.
           </p>}
           {(preview.kept.milestones.runs > 0 || preview.kept.others.runs > 0) && <>
             <Heading look={6} level={3}>Kept</Heading>
@@ -102,7 +103,7 @@ export const DeleteDialog = ({ selection, onClose, onDeleted }) => {
           type="submit"
           intent={Intent.DANGER}
           icon="trash"
-          text={preview ? `Delete the files of ${plural(preview.runs, 'run')}` : 'Delete'}
+          text={preview ? `Delete the files of ${plural_number(preview.runs, 'run')}` : 'Delete'}
           disabled={!preview || !confirmed}
           loading={busy}
         />}

@@ -14,6 +14,7 @@ import { has_runs_page } from "../runs/state";
 import { ProjectViews, useProjectView } from "./ProjectViews";
 import { usePageCommands } from "../palette/pageCommands";
 import { useCommitListDensity, usePrefsStore } from "../stores/prefs";
+import { plural } from "../utils/plural";
 
 
 const Toolbar = styled.div`
@@ -26,7 +27,6 @@ const Toolbar = styled.div`
   .${Classes.CONTROL} { margin-bottom: 0; }
 `;
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // How many commits the list has in the dates picked. Switching to the other scope is the Yours / Everyone toggle's job.
 const Counts = ({ counts, scope, hide_ci, someone }) => {

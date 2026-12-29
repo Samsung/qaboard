@@ -599,7 +599,7 @@ def run(params: dict, report: Reporter):
   scan.totals = totals
   db_session.commit()
   untracked = sum(size for kind, size in (totals.get('by_kind') or {}).items() if kind in UNTRACKED)
-  report.log(f"Done: {_human(totals.get('bytes', 0))} in {totals.get('files', 0)} files, {_human(untracked)} QA-Board doesn't track")
+  report.log(f"Done: {human_size(totals.get('bytes', 0))} in {totals.get('files', 0)} files, {human_size(untracked)} QA-Board doesn't track")
 
 
 def scan_roots(roots: list, scan_id: int, scanner: Scanner, params: dict, report: Reporter) -> bool:
@@ -686,7 +686,7 @@ def scan_roots(roots: list, scan_id: int, scanner: Scanner, params: dict, report
   return True
 
 
-def _human(size) -> str:
+def human_size(size) -> str:
   for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
     if size < 1000:
       return f"{size:.1f} {unit}"

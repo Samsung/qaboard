@@ -18,8 +18,8 @@ import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_record
 import { is_series } from "./series/series";
 import { recording_name } from "./moment";
 import { suggest_views } from "./addedViews";
+import { is_object } from "../utils/types";
 
-const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // `view` is also a plausible name for a project's own parameter (view: left): only mappings are hints
 export const is_view_hint = value => is_object(value);

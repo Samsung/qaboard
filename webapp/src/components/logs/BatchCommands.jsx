@@ -15,6 +15,7 @@ import { batchSubmissions } from "./submissions";
 import { RunAgainButton, SnapshotSummary } from "./RunAgain";
 import { commandText } from "./reproduce";
 import { toRelative, formatDateTime } from '../../utils/dates';
+import { plural } from "../../utils/plural";
 
 
 /**
@@ -104,7 +105,6 @@ const NotSaved = ({ text = "Logs not saved", why }) => <Tooltip content={<div st
 </Tooltip>
 
 const relative = date => date.isValid ? toRelative(date) : ''
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 const ORIGINS = {
   ci: { icon: 'build', text: 'CI' },

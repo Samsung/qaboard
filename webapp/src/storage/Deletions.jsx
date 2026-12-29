@@ -8,9 +8,10 @@ import { toaster } from "../toaster";
 import { Time } from "../settings/format";
 import { JobStatus, nbErrors, errorKindLabel, error_kinds } from "../admin/jobs";
 import { deletionsQuery, deletionErrorsQuery, cancelDeletion, isActiveDeletion, refreshUsage } from "./api";
-import { formatBytes, plural } from "./format";
+import { formatBytes } from "./format";
 import { ref } from '../publicIds';
 import { Heading } from "../components/headings";
+import { plural_number } from "../utils/plural";
 
 
 const Errors = ({ job }) => {
@@ -63,13 +64,13 @@ const Deletion = ({ job }) => {
     <div className={Classes.TEXT_MUTED} style={{ fontSize: 13, marginTop: 6 }}>
       {job.status === 'queued' ? 'Waiting to start…' : <>
         {job.kind === 'delete_exports'
-          ? <>{plural(progress.exports_deleted ?? 0, 'export')} deleted, {formatBytes(Math.max(0, (progress.bytes_deleted ?? 0) - (progress.linked_bytes ?? 0)))} freed{progress.linked_bytes ? `, ${formatBytes(progress.linked_bytes)} more once the runs are deleted` : ''}</>
+          ? <>{plural_number(progress.exports_deleted ?? 0, 'export')} deleted, {formatBytes(Math.max(0, (progress.bytes_deleted ?? 0) - (progress.linked_bytes ?? 0)))} freed{progress.linked_bytes ? `, ${formatBytes(progress.linked_bytes)} more once the runs are deleted` : ''}</>
           : job.kind === 'delete_paths'
-            ? <>{formatBytes(progress.bytes_deleted ?? 0)} freed, {plural(progress.paths_deleted ?? 0, 'folder')} deleted</>
-            : <>{formatBytes(progress.bytes_deleted ?? 0)} freed, {plural(progress.runs_deleted ?? 0, 'run')} deleted</>}
-        {kept > 0 && `, ${plural(kept, 'run')} kept (milestones, running, or with other runs' files in their folder)`}
+            ? <>{formatBytes(progress.bytes_deleted ?? 0)} freed, {plural_number(progress.paths_deleted ?? 0, 'folder')} deleted</>
+            : <>{formatBytes(progress.bytes_deleted ?? 0)} freed, {plural_number(progress.runs_deleted ?? 0, 'run')} deleted</>}
+        {kept > 0 && `, ${plural_number(kept, 'run')} kept (milestones, running, or with other runs' files in their folder)`}
       </>}
-      {errors > 0 && <Button variant="minimal" size="small" intent={Intent.DANGER} text={`${plural(errors, 'error')}`} rightIcon={open ? 'chevron-up' : 'chevron-down'} onClick={() => setOpen(!open)}/>}
+      {errors > 0 && <Button variant="minimal" size="small" intent={Intent.DANGER} text={`${plural_number(errors, 'error')}`} rightIcon={open ? 'chevron-up' : 'chevron-down'} onClick={() => setOpen(!open)}/>}
     </div>
     <Collapse isOpen={open}>{open && <Errors job={job}/>}</Collapse>
   </Card>;

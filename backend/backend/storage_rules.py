@@ -13,8 +13,7 @@ from .jobs.cron import describe as describe_cron
 from .jobs.params import in_words, matches
 
 
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
+from backend.clock import iso
 
 
 def applies(schedule: JobSchedule, project_id: Optional[str]) -> bool:

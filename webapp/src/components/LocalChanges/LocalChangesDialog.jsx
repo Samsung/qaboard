@@ -18,6 +18,7 @@ import { ComparedCode } from "./CodeDiff";
 import { by_relevance } from "./patch";
 import "./LocalChanges.css";
 import { Callout } from "../headings";
+import { plural } from "../../utils/plural";
 
 
 const editor_options = {
@@ -37,7 +38,6 @@ const editor_height = lines => `min(${18 * Math.max(lines, 3) + 10}px, max(240px
 const status_intent = { A: Intent.SUCCESS, New: Intent.SUCCESS, D: Intent.DANGER };
 
 const count = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // The files, each scrolls the patch to its changes
 const FileList = ({ files, total, onReveal, revealable }) => {

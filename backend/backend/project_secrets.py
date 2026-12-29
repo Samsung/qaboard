@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import quote, quote_plus
 
 from . import encryption
-from .clock import utcnow
+from .clock import utcnow, iso
 
 logger = logging.getLogger(__name__)
 
@@ -94,16 +94,12 @@ def _user_name(user_id) -> Optional[str]:
   return user.user_name if user else None
 
 
-def _iso(date) -> Optional[str]:
-  return f"{date.isoformat()}Z" if date else None
-
-
 def describe(row) -> Dict[str, Any]:
   return {
     "name": row.name, "scope": row.scope, "hosts": list(row.hosts or []), "note": row.note,
-    "created_at": _iso(row.created_at), "created_by": _user_name(row.created_by_id),
-    "updated_at": _iso(row.updated_at), "updated_by": _user_name(row.updated_by_id),
-    "last_used_at": _iso(row.last_used_at), "last_used_by": _user_name(row.last_used_by_id),
+    "created_at": iso(row.created_at), "created_by": _user_name(row.created_by_id),
+    "updated_at": iso(row.updated_at), "updated_by": _user_name(row.updated_by_id),
+    "last_used_at": iso(row.last_used_at), "last_used_by": _user_name(row.last_used_by_id),
   }
 
 

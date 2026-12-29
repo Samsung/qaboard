@@ -18,15 +18,11 @@ from .access import project_param
 from .auth import login_required, reads_only
 from ..public_ids import resolves
 from ..models import Bucket
+from .storage import is_admin
 
 
 def refused(e: BucketError):
   return jsonify({"error": str(e), "reason": e.reason}), e.status
-
-
-def is_admin() -> bool:
-  actor = g.get('actor')
-  return bool(actor is not None and actor.acts_as_admin)
 
 
 def scope_param(value, write=True):

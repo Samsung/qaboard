@@ -1,6 +1,6 @@
 // Admin → Storage and Jobs: what a job does (the projects, the dates...), to start it now or on a schedule.
 // The server checks everything again: its errors are shown at the top of the form.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent, Radio, RadioGroup,
@@ -17,6 +17,7 @@ import { startJob, saveSchedule, estimateJob, matchingProjectsQuery, nextRunsQue
 import { kind_labels, number, jobUrl } from "./jobs";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
+import { useDebounced } from "../utils/useDebounced";
 
 
 // "a*, b" => ["a*", "b"]
@@ -93,18 +94,9 @@ export const validateParams = (kind, form) => {
   return errors;
 };
 
-// Patterns are applied a moment after admins stop typing
-const useDebounced = (value, delay = 400) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-};
 
 const MatchingProjects = ({ projects, exclude_projects }) => {
-  const patterns = useDebounced({ projects: splitPatterns(projects).join(','), exclude_projects: splitPatterns(exclude_projects).join(',') });
+  const patterns = useDebounced({ projects: splitPatterns(projects).join(','), exclude_projects: splitPatterns(exclude_projects).join(',') }, 400);
   const { data, isPending, error } = useQuery({ ...matchingProjectsQuery(patterns), enabled: !!patterns.projects });
   const [open, setOpen] = useState(false);
   if (!patterns.projects || isPending) return null;
@@ -344,7 +336,7 @@ const browser_timezone = () => {
 };
 
 const NextRuns = ({ cron, timezone }) => {
-  const debounced = useDebounced({ cron, timezone });
+  const debounced = useDebounced({ cron, timezone }, 400);
   const { data, error, isPending } = useQuery(nextRunsQuery(debounced.cron, debounced.timezone));
   if (!debounced.cron?.trim() || isPending) return null;
   if (error) return <span className={Classes.INTENT_DANGER} role="alert">{errorMessage(error)}</span>;

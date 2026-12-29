@@ -4,6 +4,7 @@
 // The recording date is what the clock said there, without a time zone. Inputs that don't say when they were recorded
 // have the date their file was created, else their first run's: in the viewer's time zone, like modification times.
 import { DateTime } from "luxon";
+import { formatDateTime, toRelative } from "../utils/dates";
 
 export const date_kinds = [
   { kind: 'recorded', label: 'Recorded', words: 'recorded', title: 'When it was recorded: from its metadata, or what the camera wrote in the image (EXIF). Else when its file was created, else its first run' },
@@ -103,3 +104,7 @@ export const time_zone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return zone && !/^Etc\/|^UTC$/.test(zone) ? zone : undefined;
 };
+
+// The server's dates: "3 days ago", and "Dec 10, 2026, 3:04 PM"; '' without one
+export const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
+export const full_date = date => date ? formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED) : '';

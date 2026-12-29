@@ -16,16 +16,14 @@ import { usePrefsStore } from "../../stores/prefs";
 import { analyze, against, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, place_names, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
-import {
-  plot_config, num, value_text, category_labels, distinct_label, distinct_labels, hover_lines, ParamValue, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
-  ImportanceBar, useTryParameters, CopyMenu, InsightList, intents, untried_tests_content,
-} from "./report";
+import { plot_config, num, value_text, category_labels, distinct_label, distinct_labels, hover_lines, ParamValue, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar, ImportanceBar, useTryParameters, CopyMenu, InsightList, intents, untried_tests_content,  } from "./report";
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
 import { Callout } from "../headings";
 import CouldBeChance from "../CouldBeChance";
 import { could_be_chance } from "../../utils/signTest";
+import { plural } from "../../utils/plural";
 
 const goal_options = [
   { value: 'max', label: 'Higher is better' },

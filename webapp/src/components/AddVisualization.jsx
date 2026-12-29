@@ -10,6 +10,7 @@ import { manifestQuery } from "../api/queries";
 import { added_view, preview_path, suggest_views, yaml_snippet } from "../viewers/addedViews";
 import { copyWithToast } from "../utils/clipboard";
 import { track } from "../analytics";
+import { plural } from "../utils/plural";
 
 // the files of this many runs are enough to suggest paths and preview them, and are already loaded by their cards
 const SAMPLED_RUNS = 8;
@@ -31,7 +32,6 @@ const Suggestion = styled.li`
   code { font-size: 11px; word-break: break-all; }
 `;
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export const AddVisualization = ({ project, views, runs, added = [], onChangeAdded, docs_root = '/' }) => {
   const [path, setPath] = useState('');

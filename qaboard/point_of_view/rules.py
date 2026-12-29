@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from .facts import Facts, MetricFacts, SliceFacts
+from ..words import plural
 
 # look: something got worse. mixed: worse and better. fine: better, or nothing notable. wait: not finished. unknown: no comparison
 TONES = ('look', 'mixed', 'fine', 'wait', 'unknown')
@@ -30,10 +31,6 @@ class View:
   start: Optional[str] = None
   # what the text doesn't say already
   details: List[str] = field(default_factory=list)
-
-
-def plural(count: int, noun: str, many: Optional[str] = None) -> str:
-  return f"{count} {noun if count == 1 else many or noun + 's'}"
 
 
 def runs_of(facts: Facts, m: MetricFacts, count: int) -> str:

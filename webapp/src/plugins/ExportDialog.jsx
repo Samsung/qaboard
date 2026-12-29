@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import styled from "styled-components";
 
@@ -57,6 +57,8 @@ import { watchExport } from "../export/watched";
 import { WHERE, where_of, refusal_title } from "../export/destinations";
 import { useAgents } from "../agents";
 import { export_targets } from "../export/agentTargets";
+import { plural } from "../utils/plural";
+import { useDebounced } from "../utils/useDebounced";
 
 
 // By default we export the files of the first visualization
@@ -124,14 +126,6 @@ const signature = text => {
   return `${text.length}-${(h >>> 0).toString(16)}`;
 };
 
-const useDebounced = (value, delay) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timeout = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timeout);
-  }, [value, delay]);
-  return debounced;
-};
 
 // the form, and what it does: side by side on wide screens
 const Columns = styled.div`
@@ -172,7 +166,6 @@ const Parts = styled.div`
   .part-action { margin-left: 4px; vertical-align: baseline; }
 `;
 
-const plural = (n, word, words) => `${n} ${n === 1 ? word : (words ?? `${word}s`)}`;
 // a few values, and how many more
 const Values = ({ values, max = 4, color }) => {
   const shown = values.slice(0, max);

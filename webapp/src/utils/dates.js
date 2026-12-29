@@ -17,3 +17,6 @@ export const formatDateTime = (date, format = DateTime.DATETIME_MED) => date.toL
 export const formatJSDate = (date, options) => date.toLocaleDateString(LOCALE, options);
 // A JavaScript Date with its time: "12/10/2026, 3:04:05 PM"
 export const formatJSDateTime = (date, options) => date.toLocaleString(LOCALE, options);
+
+// "3 days ago" (style 'short': "3 days ago", "2 hr. ago") for a date of the server, in UTC; null without one
+export const time_ago = (iso, style = 'long') => iso ? toRelative(DateTime.fromISO(iso, { zone: 'utc' }), { style }) : null;

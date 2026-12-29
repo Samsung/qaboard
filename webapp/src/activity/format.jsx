@@ -29,7 +29,6 @@ export const statuses = {
 export const status_order = ['running', 'waiting', 'failed', 'done'];
 
 export const formatNumber = value => (value ?? 0).toLocaleString('en-US');
-export const plural = (count, word, words = `${word}s`) => `${formatNumber(count)} ${count === 1 ? word : words}`;
 
 // Seconds since a date, from the server's clock if we have it
 export const secondsSince = (iso, now_iso) => {

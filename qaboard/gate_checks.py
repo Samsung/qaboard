@@ -14,11 +14,12 @@ from typing import Any
 
 from .gate_config import ACCEPT, BIT_ACCURACY, CHANGE_KINDS, EPSILON, FLOOR_KINDS, GATE_KEYS, PER_TEST_KINDS, RULE_SCOPES, \
   GateConfig, GateConfigError, Rule, batches_text, is_pattern, matches, names_of_label, parse_config, parse_percentile, runs_text, section_label
-from .gate_report import format_percent, format_value, names_text, plural, rule_label, rule_limit, rule_settings, runs_that, scope_text
+from .gate_report import format_percent, format_value, names_text, rule_label, rule_limit, rule_settings, runs_that, scope_text
 from .matching import settings_key
 from .metric_directions import guessed_direction
 from .targets import describe
 from .tolerance import in_own_unit, within_tolerance
+from .words import plural
 
 # The server's comparison, one of its `tests` (a run of the commit and its reference run), what we say of a rule, and
 # {'text', 'looser'}: how the gate differs from the reference's

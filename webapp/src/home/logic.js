@@ -2,6 +2,7 @@
 // Pure functions, tested in __tests__/logic.test.js.
 import { is_listed, last_activity, time } from "../explore/tree";
 import { attention_days } from "./api";
+import { metrics_fill_defaults } from "../utils";
 
 const day_ms = 24 * 3600 * 1000;
 export const my_projects_days = 90;
@@ -57,3 +58,9 @@ const learn_links = [
 
 // has_batches: any of theirs, has_webapp: one started from the web app, has_running: now
 export const learn = (usage, { max = 3 } = {}) => learn_links.filter(link => link.when(usage)).slice(0, max);
+
+// The server says how to show each batch's default metric: we don't fetch every project
+export const default_metric_of = batch => ({
+  default_metric: batch.default_metric,
+  available_metrics: batch.default_metric_info ? metrics_fill_defaults({ [batch.default_metric]: batch.default_metric_info }) : {},
+});

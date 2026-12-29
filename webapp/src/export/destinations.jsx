@@ -13,8 +13,8 @@ import { AnchorButton, Button, Classes, Tooltip } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
 import { human_size } from "./plan";
+import { plural } from "../utils/plural";
 
-export const plural = (n, word, words) => `${n} ${n === 1 ? word : (words ?? `${word}s`)}`;
 
 const What = ({ p }) => <><strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')}</>;
 const Mono = ({ children }) => <code style={{ wordBreak: 'break-all' }}>{children}</code>;

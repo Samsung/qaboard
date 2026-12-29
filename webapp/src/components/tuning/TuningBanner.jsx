@@ -7,8 +7,9 @@ import { is_from_code } from "../../comparison/sameInputs";
 import { updateSelected } from "../../hooks";
 import { metric_info } from "../../utils";
 import { best_of, tuning_kind } from "./analysis";
-import { metric_value, plural, value_text } from "./report";
+import { metric_value, value_text } from "./report";
 import { Callout } from "../headings";
+import { plural } from "../../utils/plural";
 
 const no_metrics = [];
 const goal_of = info => info?.smaller_is_better === true ? 'min' : info?.smaller_is_better === false ? 'max' : null;

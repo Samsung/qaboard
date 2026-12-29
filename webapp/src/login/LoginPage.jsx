@@ -9,7 +9,7 @@ import { AnchorButton, Button, Card, Classes, FormGroup, Icon, InputGroup, Inten
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
-import { history, Link } from "../router";
+import { Link } from "../router";
 import { errorMessage, reason_messages } from "../api/http";
 import { userQuery, logged_out_user } from "../api/queries";
 import { useAppName, useSiteConfig } from "../hooks";
@@ -23,6 +23,7 @@ import { Captcha } from "./Captcha";
 import { ForgotPasswordForm, ForgotPasswordLink } from "./ForgotPassword";
 import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp, resendVerificationEmail, continueSignUp } from "./api";
 import { Callout, Heading, HeadingLevel } from "../components/headings";
+import { continueTo } from "./continueTo";
 
 
 const Column = styled.div`
@@ -52,12 +53,6 @@ const Or = styled.div`
 const warning = {
   rightElement: <Icon icon="warning-sign" intent={Intent.DANGER} style={{ margin: 12 }}/>,
   intent: Intent.DANGER,
-};
-
-// After signing in. The server's own pages (e.g. shared files under /s/, pgAdmin, Flower) aren't the app's.
-const continueTo = next => {
-  if (next && /^\/(api|s|pgadmin4|flower)\//.test(next)) goTo(next);
-  else history.replace(next ?? '/');
 };
 
 // Signed-out users are checked again each time, like in PrivateContent

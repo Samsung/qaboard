@@ -7,19 +7,16 @@ from sqlalchemy import or_
 
 from backend.flask_app import app
 from backend.database import db_session
+from backend.clock import iso
 from ..models import StorageScan, StorageScanEntry, Job
 from ..audit import audit
 from .. import accounts, database_size
 from ..jobs import queue
 from ..jobs.clean_history import delete_scan
 from ..jobs.params import ParamsError
-from ..jobs.scan import UNTRACKED
+from ..jobs.scan import UNTRACKED, human_size
 from ..jobs.storage_actions import deletable
 from .auth import admin_required
-
-
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
 
 
 def serialize_scan(scan: StorageScan, job=None, size=None) -> dict:
@@ -184,7 +181,7 @@ def admin_scan_delete(scan_id):
   size = sum(e.bytes or 0 for e in entries)
   job = queue.create('delete_paths', {
     "scan_id": scan_id, "paths": [e.path for e in entries], "requested_by": g.user['user_name'],
-    "description": f"Delete {len(entries)} folders and files found by scan #{scan_id} ({_human(size)})",
+    "description": f"Delete {len(entries)} folders and files found by scan #{scan_id} ({human_size(size)})",
   }, user=g.actor.user)
   audit('storage.delete_paths', 'job', job.id, job.params['description'], meta={"scan_id": scan_id, "paths": [e.path for e in entries][:50], "bytes": size})
   db_session.commit()
@@ -224,10 +221,3 @@ def admin_delete_scan(scan_id):
   delete_scan(scan_id)
   return jsonify({"deleted": scan_id})
 
-
-def _human(size) -> str:
-  for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
-    if size < 1000:
-      return f"{size:.1f} {unit}"
-    size /= 1000
-  return f"{size:.1f} PB"

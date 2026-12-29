@@ -1,8 +1,9 @@
 // The metrics tables as tab-separated values, that paste into spreadsheets: the numbers in full, not rounded
-import { diff_cell, is_number } from "../../utils/compare";
+import { diff_cell } from "../../utils/compare";
 import { configurationSummary } from "../../configurations/tokens";
 import { misses_targets } from "../../missed";
 import { clean_number, raw_value, to_tsv } from "./stats";
+import { is_number } from "../../utils/types";
 
 
 // e.g. "PSNR [dB]"

@@ -8,6 +8,7 @@
 // Answers' contract: {error, reason, retry_after, message?} and Retry-After (qaboard/conventions.py Reason).
 import { create } from "zustand";
 import { resetAfterEachTest } from "./testState";
+import { is_object } from "./utils/types";
 
 export const outage_reasons = ['unavailable', 'maintenance'];
 const gateway_statuses = [502, 503, 504];
@@ -42,7 +43,6 @@ resetAfterEachTest(() => {
   outage_messages.clear();
 });
 
-const is_object = data => data !== null && typeof data === 'object' && !Array.isArray(data);
 const message_of = data => {
   if (!is_object(data)) return null;
   if (typeof data.message === 'string' && data.message) return data.message;
