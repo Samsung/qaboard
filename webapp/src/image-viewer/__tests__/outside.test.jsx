@@ -35,7 +35,7 @@ describe('outside', () => {
     const { container } = render(<ImageViewer image="/new.png" reference="/reference.png" outside={outside} defaultShowAnalysis/>);
     await act(async () => {});
     const tools = within(outside.tools);
-    expect(tools.getAllByRole('group').map(group => group.getAttribute('aria-label'))).toEqual(['Compare', 'With what', 'Inspect', 'View']);
+    expect(tools.getAllByRole('group').map(group => group.getAttribute('aria-label'))).toEqual(['Compare', 'With what', 'Inspect', 'Region', 'View']);
     expect(tools.getByTestId('own')).toBeTruthy();
     expect([...outside.values.querySelectorAll('dt')].map(name => name.textContent)).toEqual(['Pixel', 'new', 'reference', 'Change', 'Size']);
     expect(outside.analysis.querySelector('.qiv-analysis')).not.toBeNull();
@@ -102,10 +102,10 @@ describe('outside', () => {
     const { container } = render(<ImageViewer image="/new.png" reference="/reference.png" outside={outside} defaultShowAnalysis regionSets={regionSets} defaultRegionSet="presets"/>);
     await act(async () => {});
     expect(container.querySelector('.qiv-regions')).toBeNull();
-    fireEvent.click(within(outside.tools).getByText('Region presets'));
+    fireEvent.click(within(outside.tools).getByText('Presets'));
     expect(within(outside.analysis).getByText('Wall')).toBeTruthy();
     expect(within(outside.analysis).queryByText('Where they differ')).toBeNull();
-    fireEvent.click(within(outside.tools).getByText('Region diffs'));
+    fireEvent.click(within(outside.tools).getByText('Diffs'));
     expect(within(outside.analysis).getByText('#1')).toBeTruthy();
     expect(within(outside.analysis).queryByText('Wall')).toBeNull();
     expect(within(outside.analysis).queryByText('Statistics')).toBeNull();

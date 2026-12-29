@@ -554,6 +554,16 @@
   bottom: 3px;
   box-shadow: none;
 }
+.qiv-image-note {
+  position: absolute;
+  bottom: 3px;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.qiv-image-note > * {
+  pointer-events: auto;
+}
 .qiv-names-together {
   display: flex;
   align-items: flex-end;
@@ -2510,6 +2520,33 @@
   height: 42px;
   min-width: 52px;
   font-size: 12px;
+}
+/* tools that go together in a group: a dashed line around them, their name on it */
+.qiv-tool-subgroup {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  margin-top: 5px;
+  padding: 3px 3px 0;
+  border: 1px dashed var(--qiv-border);
+  border-radius: 4px;
+}
+.qiv-tool-subtitle {
+  position: absolute;
+  top: -7px;
+  left: 7px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 12px;
+  background: var(--qiv-surface);
+}
+.qiv-tool-subgroup > .qiv-button {
+  flex-direction: column;
+  gap: 1px;
+  height: 32px;
+  min-width: 44px;
+  padding: 0 5px;
+  font-size: 10px;
 }
 .qiv-tool-group .qiv-segmented-label {
   display: inline;

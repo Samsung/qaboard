@@ -856,6 +856,15 @@ export const ImageViewer = ({
     {blind ? names[name] : <ImageName image={images[name]} name={names[name]} files={files} />}{resolution(name)}
   </button>;
 
+  // what the app says of an image. Not in a blind test: it could tell which is which
+  const note_of = name => (!hidden && images[name]?.note) || null;
+  const own_notes = names_above && !diff_between && mode !== 'difference';
+  const image_notes = !out || n_way ? null
+    : side_by_side && names_above && !diff_between
+      ? [first, second].map(name => note_of(name) && <span key={`note-${name}`} className="qiv-image-note" style={{ left: paneStyle(name).left, width: pane_width }}>{note_of(name)}</span>)
+    : own_notes ? <span className="qiv-image-note" style={{ left: 0, width: '100%' }}>{note_of(first) ?? (mode === 'single' ? null : note_of(second))}</span>
+    : null;
+
   const diff_label = style => <span className="qiv-label qiv-label-left qiv-label-diff" style={style} title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>
     {versus ? 'which is further' : 'difference'}
     {!diff_between && <>{' '}<span className="qiv-label-detail">{versus ? `from ${target.label}` : `${names[first]} − ${names[second]}`}</span></>}
@@ -1084,8 +1093,8 @@ export const ImageViewer = ({
       </>;
   // outside: a button and a page for the places where the images differ, and for the others
   const region_pages = {
-    presets: { title: 'Region presets', icon: 'detection', about: 'the places to look at that the project prepared', sets: regionSets.filter(set => !set.difference), onCopy: copyRegion },
-    differences: { title: 'Region diffs', icon: 'region-diffs', about: 'the places where the images differ most', sets: regionSets.filter(set => set.difference), actions: regionActions },
+    presets: { title: 'Region presets', caption: 'Presets', icon: 'region-presets', about: 'the places to look at that the project prepared', sets: regionSets.filter(set => !set.difference), onCopy: copyRegion },
+    differences: { title: 'Region diffs', caption: 'Diffs', icon: 'region-diffs', about: 'the places where the images differ most', sets: regionSets.filter(set => set.difference), actions: regionActions },
   };
   const region_page = region_pages[show_regions] ?? null;
   const toggleRegions = name => {
@@ -1096,12 +1105,13 @@ export const ImageViewer = ({
     if (sets.length > 0 && !sets.includes(active_set)) selectSet(sets[0].id);
   };
   const region_page_button = name => {
-    const { title, icon, about, sets } = region_pages[name];
+    const { title, caption, icon, about, sets } = region_pages[name];
     const said = name === 'presets' && announced && !active_set;
     const none = name === 'differences' && sets.length === 0;
     return <Button
       icon={icon}
-      text={said ? `${announced_count} ${announced.noun ?? 'regions'}` : title}
+      text={said ? `${announced_count} ${announced.noun ?? 'regions'}` : caption}
+      label={said ? undefined : title}
       title={none ? 'Needs two images that differ' : `${show_regions === name ? 'Hide' : 'Show'} ${about}, under the images`}
       disabled={none}
       active={show_regions === name}
@@ -1121,7 +1131,10 @@ export const ImageViewer = ({
       onOutlinesChange={setOutlines}
       thumbnailHeight={out ? 90 : undefined}
     />;
-  const regions_button = out ? <>{region_page_button('presets')}{region_page_button('differences')}</> : <Popover align="end" button={props => <Button
+  const regions_button = out ? <span className="qiv-tool-subgroup" role="group" aria-label="Region">
+        <span className="qiv-tool-subtitle" aria-hidden="true">Region</span>
+        {region_page_button('differences')}{region_page_button('presets')}
+      </span> : <Popover align="end" button={props => <Button
         {...props}
         icon="detection"
         text={active_set ? active_set.label : announced ? `${announced_count} ${announced.noun ?? 'regions'}` : caption('Regions')}
@@ -1245,7 +1258,7 @@ export const ImageViewer = ({
     </svg>
     <div className="qiv-header" ref={header}>
     {out ? <>
-      <div className="qiv-notes"><span className="qiv-notice">{notice}</span>{messages}{toolbarExtra}</div>
+      <div className="qiv-notes"><span className="qiv-notice">{notice}{!own_notes && !n_way && (note_of('a') ?? note_of('b'))}</span>{messages}{toolbarExtra}</div>
       {mode === 'difference' && !n_way && <div className="qiv-toolbar">{with_images}{!numeric && diff_settings_picker}</div>}
     </> : <div className="qiv-toolbar">
       {(comparing || n_way) && mode_picker}
@@ -1312,6 +1325,7 @@ export const ImageViewer = ({
       </> : mode === 'difference' ? diff_label({ left: 0, maxWidth: pane_width })
         // in the same place: one next to the other. A single image is flipped with its tab
         : <div className="qiv-names-together">{(mode === 'single' ? ['a', 'b'] : [first, second]).map(name => <span key={name} data-shown={mode !== 'single' || name === first || undefined}>{label(name, 'left')}</span>)}</div>}
+      {image_notes}
     </div>}
     </div>
     <div

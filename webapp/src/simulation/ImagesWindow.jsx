@@ -65,7 +65,7 @@ const icons = Object.fromEntries(Object.entries({
   comparison: 'compare_with', document: 'compare_with', exchange: 'swap', 'eye-off': 'blind', 'eye-open': 'blind',
   detection: 'regions', flash: 'adjust', numerical: 'values', 'timeline-area-chart': 'histogram',
   search: 'zoom', 'actual-size': 'actual_size', duplicate: 'copy', 'key-command': 'keyboard', fullscreen: 'screen',
-  sensor: 'sensor', 'region-diffs': 'region_diffs', 'timeline-line-chart': 'profile', th: 'table',
+  sensor: 'sensor', 'region-diffs': 'region_diffs', 'region-presets': 'eye', 'timeline-line-chart': 'profile', th: 'table',
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
 const not_selected = { tools: null, values: null, analysis: null };
 // between the images compared: each lies on its own sheet, with a border (simulation.css)

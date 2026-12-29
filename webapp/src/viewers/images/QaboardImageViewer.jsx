@@ -587,11 +587,16 @@ const ImageViewerForRuns = ({
   const stale_ref = !!reference_shown && doneAgainInPlace(reference_shown);
   const maybe_stale = doneAgainInPlace(output_new) ? 'This run' : (stale_ref ? 'The reference run' : null);
 
+  const staleTag = whose => <Tag minimal icon="warning-sign" intent="warning" title={`${whose} ${STALE_WARNING}`}>may be stale</Tag>;
+  // with the tools outside, above each image it's about
+  const each_stale = !!outside && !together && has_reference;
+  const with_note = (shown, stale, whose) => each_stale && stale && shown ? { ...shown, note: staleTag(whose) } : shown;
+
   return <ImageViewer
     className="qaboard-image-viewer"
     style={{ width: fullscreen ? '100%' : at_most(style?.width), maxWidth: '100%' }}
-    image={image}
-    reference={together ? sides[0].image : reference}
+    image={with_note(image, doneAgainInPlace(output_new), 'This run')}
+    reference={together ? sides[0].image : with_note(reference, doneAgainInPlace(output_ref), 'The reference run')}
     more={sides.slice(1).map(side => side.image)}
     // the page's, else the viewer's own (an image next to new and the reference)
     anchor={together ? anchor : undefined}
@@ -660,7 +665,7 @@ const ImageViewerForRuns = ({
         : <Tag minimal icon="duplicate" title="The new and reference files have the same hash">same as the reference</Tag>)}
       {same_as_other && <Tag minimal icon="duplicate" title={`${path} and ${compareTag(other)} have the same hash`}>same data as {other.source.id === 'new' ? '' : `${other.source.label}'s `}{other.path.split('/').pop()}</Tag>}
       {/* runs done again in place keep their paths: the browser, the viewer and the image server cache images by path */}
-      {maybe_stale && <Tag minimal icon="warning-sign" intent="warning" title={`${maybe_stale} ${STALE_WARNING}`}>may be stale</Tag>}
+      {maybe_stale && !each_stale && staleTag(maybe_stale)}
       {triage && <RegionsTriage path={path} path_ref={path_ref} provider={triage} onProviderChange={setTriage} onShow={showRun} onClose={() => setTriage(null)} />}
     </>}
   />;

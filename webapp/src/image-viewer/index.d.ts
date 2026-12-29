@@ -30,6 +30,8 @@ export interface ImageDescriptor {
   key?: string;
   /** Shown on the image, e.g. "new" or "reference" */
   label?: string;
+  /** With `outside`: what you have to say about this image, at the right above it. Hidden in blind tests */
+  note?: ReactNode;
   /** Which file it is, e.g. "out.png": shown after its label when users also look at another file (compareWith) */
   name?: string;
   /** A link to the original file, offered in the copy menu */

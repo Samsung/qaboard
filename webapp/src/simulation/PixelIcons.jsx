@@ -792,7 +792,26 @@ export const small = {
     'ddddd......ddddd',
     'ddddd......ddddd',
   ],
-  // region_diffs: the same, its two halves differ
+  // eye: where to look
+  eye: [
+    '................',
+    '................',
+    '................',
+    '.....dddddd.....',
+    '...ddffffffdd...',
+    '..dffffddffffd..',
+    '.dffffddddffffd.',
+    'dffffddddddffffd',
+    'dffffddddddffffd',
+    '.dffffddddffffd.',
+    '..dffffddffffd..',
+    '...ddffffffdd...',
+    '.....dddddd.....',
+    '................',
+    '................',
+    '................',
+  ],
+  // region_diffs: a region, its two halves differ
   region_diffs: [
     'ddddd......ddddd',
     'ddddd......ddddd',
