@@ -239,10 +239,10 @@ COPY --from=site /opt/site-packages /opt/site-packages
 ENV PYTHONPATH="/opt/site-packages:${PYTHONPATH}"
 ARG QABOARD_EXTRA=""
 ARG CDE_PACKAGE=""
-# The site's plugins and cde import: else the image builds, and the server silently goes without them (e.g. raw
-# images read with Pillow, no thumbnails), when a dependency is missing
+# The site's plugins and cde import: else the image builds, and the server silently goes without them (e.g. no raw
+# images, no thumbnails), when a dependency is missing
 RUN if [ -n "$QABOARD_EXTRA" ]; then \
-      python -c "from importlib.metadata import entry_points; [ep.load() for group in ('qaboard.site', 'qaboard.hooks', 'qaboard.annotations', 'qaboard.thumbnails') for ep in entry_points(group=group)]"; \
+      python -c "from importlib.metadata import entry_points; [ep.load() for group in ('qaboard.site', 'qaboard.hooks', 'qaboard.annotations', 'qaboard.images', 'qaboard.thumbnails') for ep in entry_points(group=group)]"; \
     fi && \
     if [ -n "$CDE_PACKAGE" ]; then python -c "import cde.image"; fi
 # Useful if we need to dev...

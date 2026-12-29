@@ -28,7 +28,8 @@ from .. import buckets, thumbnails
 logger = logging.getLogger(__name__)
 
 # a new version of the rules: what older ones found isn't read anymore
-RULES = 1
+# 2: the frames of the site's own formats (qaboard/images.py)
+RULES = 2
 # the grid's, and the size of the pictures looked at
 SIZE = thumbnails.CACHED_MAX_SIZE
 # folders of a bucket have no modification time

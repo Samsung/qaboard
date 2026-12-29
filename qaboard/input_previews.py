@@ -2,8 +2,7 @@
 A small preview of a run's input, for servers that don't read the input's file (in the repository, on the machines
 that run only): QA-Board asks for one in its answer to the run's start, the Inputs page shows it.
 
-Made by the site's thumbnail decoders when they're installed here (thumbnails.py: the server's, for raw formats),
-else by Pillow for the images it reads; of a folder input (`use_parent_folder`), from the picture that shows it best, sent with
+Made by the site's image readers and thumbnail decoders when they're installed here (thumbnails.py: the server's), else by Pillow for the images it reads; of a folder input (`use_parent_folder`), from the picture that shows it best, sent with
 what the folder is, e.g. 240 frames (input_folders.py); nothing for other files. Never fails or delays a run:
 `qa run` and `start_run()` send it from a thread (reporting.RunReporter.send_input_preview).
 Turned off with `inputs.previews: false` in qaboard.yaml, or QA_INPUT_PREVIEWS=0.
