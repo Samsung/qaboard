@@ -379,8 +379,10 @@ export const FullAudioViewer = ({
       annotateSelection();
       return true;
     }
+    // the buttons above the tracks keep [ and ] until people select a region they marked
+    const steps_presets = ['[', ']'].includes(event.key) && regions.length > 0 && !what.selected;
     if (plain && seeks) what.flush();
-    else if (what.onKey(event)) return true;
+    else if (!steps_presets && what.onKey(event)) return true;
     if (!plain) return false;
     const seconds = event.shiftKey ? 5 : 1;
     const actions = {

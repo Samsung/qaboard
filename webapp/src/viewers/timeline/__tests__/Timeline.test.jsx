@@ -13,13 +13,13 @@ const player = { seek: vi.fn(), play: vi.fn(), playOnce: vi.fn(), setLoop: vi.fn
 let playing = false;
 
 const ALL = { start: 0, end: 10 };
-const Track = ({ shown = ALL, onPan, time: initial_time = 5, ...props }) => {
+const Track = ({ shown = ALL, onPan, time: initial_time = 5, duration = 10, loading, unavailable, ...props }) => {
   const [time, setTime] = useState(initial_time);
   const [guide, setGuide] = useState(null);
   const root = useRef(null);
   const [element, setElement] = useState(null);
   const what = useTimeRegions(props, {
-    ...player, duration: 10, time: () => time, isPlaying: () => playing,
+    ...player, duration, no_times: unavailable, time: () => time, isPlaying: () => playing,
     seek: t => { player.seek(t); setTime(t); },
     nudge: (region, key, { shift }) => {
       const by = { ArrowLeft: -1, ArrowRight: 1 }[key] * (shift ? 0.1 : 0.01);
@@ -28,12 +28,12 @@ const Track = ({ shown = ALL, onPan, time: initial_time = 5, ...props }) => {
       return { start, end };
     },
   });
-  const [drag, startDrag] = useIntervalDrag(what, { element, shown, duration: 10, time, onPan }, what.press);
+  const [drag, startDrag] = useIntervalDrag(what, { element, shown, duration, time, onPan }, what.press);
   const card = what.selected && !drag && props.renderSelectedRegion?.(what.selected);
   // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the viewer's keys
   return <div ref={root} data-testid="viewer" onKeyDown={event => { if (what.onKey(event)) event.preventDefault(); }}>
     <div ref={setElement} data-testid="axis">
-      <Timeline what={what} drag={drag} startDrag={startDrag} shown={shown} width={1000} time={time} guide={guide} onGuide={setGuide} ruler onSeek={setTime} empty="Drag here"/>
+      <Timeline what={what} drag={drag} startDrag={startDrag} shown={shown} width={1000} time={time} guide={guide} onGuide={setGuide} ruler onSeek={setTime} empty="Drag here" loading={loading} unavailable={unavailable}/>
     </div>
     <output aria-label="message">{what.message}</output>
     <output aria-label="status">{what.status}</output>
@@ -185,6 +185,36 @@ describe('the track', () => {
     expect(onPan).not.toHaveBeenCalled();
   });
 
+  it('follows the finger that started, not another one', () => {
+    const { onRegionChange, onRegionCreate } = track({ selectedRegion: 1 });
+    const first = { pointerId: 1, isPrimary: true }, second = { pointerId: 2, isPrimary: false };
+    drag(bar(/Siren/), 200, 250, { ...first, release: false });
+    drag(lanes(), 900, 950, second);
+    fireEvent.pointerMove(window, { clientX: 700, clientY: 5, ...second });
+    fireEvent.pointerCancel(window, second);
+    expect([onRegionChange.mock.calls, onRegionCreate.mock.calls]).toEqual([[], []]);
+    fireEvent.pointerUp(window, { clientX: 250, clientY: 5, ...first });
+    expect(onRegionChange.mock.calls).toEqual([[1, { start: 1.5, end: 3.5 }, { reason: 'move' }]]);
+    expect(onRegionCreate).not.toHaveBeenCalled();
+  });
+
+  it('marks nothing until the file says how long it is', () => {
+    const { onRegionCreate, onRegionChange, again } = track({ editableRegions: [], duration: 0, loading: true, drawing: true });
+    const tryAll = () => {
+      drag(lanes(), 100, 300);
+      click(lanes(), 100);
+      click(lanes(), 300);
+      return [key('r'), key('i'), key('o')];
+    };
+    expect(tryAll()).toEqual([false, false, false]);
+    // it never will: it says so
+    again({ loading: false, unavailable: "Times can't be marked" });
+    expect(tryAll()).toEqual([true, true, true]);
+    expect(screen.getByLabelText('message')).toHaveTextContent("Times can't be marked");
+    expect(screen.queryByText('Drag here')).not.toBeInTheDocument();
+    expect([onRegionCreate.mock.calls, onRegionChange.mock.calls]).toEqual([[], []]);
+  });
+
   it('shares what is pointed at', () => {
     const { onRegionHover, again } = track();
     fireEvent.pointerEnter(bar(/Horn/).parentElement);
@@ -292,6 +322,25 @@ describe('the keys', () => {
     expect(onRegionChange).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(700));
     expect(onRegionChange.mock.calls).toEqual([[1, { start: 1.12, end: 3.12 }, { reason: 'nudge' }]]);
+  });
+
+  it('nudge a region just made, whose id changes once it is saved', () => {
+    vi.useFakeTimers();
+    try {
+      const made = { start: 1, end: 3, label: 'Siren' };
+      const { onRegionChange, again } = track({ editableRegions: [{ id: 'new-1', ...made }], selectedRegion: 'new-1' });
+      key('ArrowRight');
+      again({ editableRegions: [{ id: 7, ...made }], selectedRegion: 7 });
+      expect(bar(/Siren, 0:01.01–0:03.01/)).toBeInTheDocument();
+      // from there, not from where it was saved
+      key('ArrowRight');
+      expect(bar(/Siren, 0:01.02–0:03.02/)).toBeInTheDocument();
+      expect(onRegionChange).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(onRegionChange.mock.calls).toEqual([[7, { start: 1.02, end: 3.02 }, { reason: 'nudge' }]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('play, loop, copy, delete, edit', () => {

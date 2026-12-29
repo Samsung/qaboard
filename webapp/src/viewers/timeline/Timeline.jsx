@@ -100,7 +100,7 @@ const Bars = memo(({ regions, lanes, lane_height, shown, width, selected, hovere
   });
 });
 
-const Ruler = ({ shown, width, onSeek }) => {
+const Ruler = ({ shown, width, disabled, onSeek }) => {
   const scrub = event => {
     const rect = event.currentTarget.getBoundingClientRect();
     onSeek(shown.start + Math.max(0, Math.min(1, (event.clientX - rect.left) / (rect.width || 1))) * (shown.end - shown.start));
@@ -109,7 +109,7 @@ const Ruler = ({ shown, width, onSeek }) => {
   return <div
     className="qa-timeline-ruler" aria-hidden="true"
     onPointerDown={event => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || disabled) return;
       event.currentTarget.setPointerCapture?.(event.pointerId);
       scrubbing.current = true;
       scrub(event);
@@ -128,7 +128,9 @@ const Ruler = ({ shown, width, onSeek }) => {
 // - ruler: with ticks, that seek with onSeek(time)
 // - describe({ start, end }): what the badge says of an interval, e.g. with its frames
 // - empty: what it says without intervals, loading: the file isn't there yet, it only keeps its place
-export const Timeline = ({ what, drag, startDrag, shown, width, time, guide = null, onGuide, ruler = false, onSeek, describe = describeRange, empty, loading = false }) => {
+// - unavailable: why it can't show times, instead of all the rest
+export const Timeline = ({ what, drag, startDrag, shown, width, time, guide = null, onGuide, ruler = false, onSeek, describe = describeRange, empty, loading: is_loading = false, unavailable }) => {
+  const loading = is_loading || !!unavailable;
   const touch = useTouch();
   const lane_height = touch ? LANE_TOUCH : LANE;
   const { selected_id, hovered, drawing, can_create, pending, drawing_label } = what;
@@ -189,7 +191,7 @@ export const Timeline = ({ what, drag, startDrag, shown, width, time, guide = nu
     onPointerMove={drawing && onGuide ? event => onGuide(timeAt(event)) : undefined}
     onPointerLeave={onGuide ? () => onGuide(null) : undefined}
   >
-    {ruler && <Ruler shown={shown} width={width} onSeek={onSeek}/>}
+    {ruler && !unavailable && <Ruler shown={shown} width={width} disabled={loading} onSeek={onSeek}/>}
     {/* the keys of the viewer do what the pointer does here */}
     {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- see above */}
     <div
@@ -197,7 +199,7 @@ export const Timeline = ({ what, drag, startDrag, shown, width, time, guide = nu
       onPointerDown={event => {
         // its scrollbar
         if (event.target === event.currentTarget && event.nativeEvent.offsetX > event.currentTarget.clientWidth) return;
-        startDrag(event, can_create ? 'draw' : null);
+        if (!loading) startDrag(event, can_create ? 'draw' : null);
       }}
     >
       {/* as wide as the window, whether there's a scrollbar or not */}
@@ -206,12 +208,13 @@ export const Timeline = ({ what, drag, startDrag, shown, width, time, guide = nu
           regions={intervals} lanes={lanes} lane_height={lane_height} shown={shown} width={width} selected={selected_id} hovered={hovered}
           editable={what.canEdit(what.selected)} drawing={drawing} dragged={dragged} tabbable={tabbable} describe={describe} act={act} startDrag={startDrag}
         />}
+        {unavailable && <span className="qa-timeline-empty">{unavailable}</span>}
         {intervals.length === 0 && pending === null && !loading && empty && <span className="qa-timeline-empty">{empty}</span>}
       </div>
     </div>
     <div className="qa-timeline-overlay">
       <Marks what={what} drag={drag} shown={shown} width={width} guide={guide}/>
-      {in_view(time) && <div className="qa-timeline-playhead" style={{ left: x(time) }}/>}
+      {!unavailable && in_view(time) && <div className="qa-timeline-playhead" style={{ left: x(time) }}/>}
     </div>
     {badge && <Badge {...badge} width={width}/>}
     {/* the cursor stays while it's dragged, wherever it goes */}

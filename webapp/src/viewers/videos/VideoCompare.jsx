@@ -26,7 +26,7 @@ import { regionShortcuts } from '../timeline/shortcuts';
 import { isForEditor, useTimeRegions } from '../timeline/useTimeRegions';
 
 import { SyncedPlayback } from './syncedPlayback';
-import { framesIn, framesOf, isAway, isBox, moveEnd, PictureRegions, resizeBox, VideoTrack, WholeRegions } from './annotations';
+import { endOfFrames, framesIn, framesOf, isAway, isBox, moveEnd, PictureRegions, resizeBox, VideoTrack, WholeRegions } from './annotations';
 import { videoSurface } from './surface';
 import { FIT, clampView, fitRegion, panBy, regionRect, transformOf, videoPointAt, zoomAt, zoomLimits, zoomTo } from './viewTransform';
 import { Transport, RATES } from './Transport';
@@ -373,13 +373,16 @@ export const VideoCompare = ({
   const frame_duration = useSyncExternalStore(controller.subscribe, () => controller.frameDuration);
   // the part of the video the track shows, null for everything
   const [track_window, setTrackWindow] = useState(null);
-  const duration = !animation && Number.isFinite(info_new?.duration) ? info_new.duration : 0;
+  // those that browsers record often don't say how long they are
+  const duration = animation || !info_new?.width ? 0 : info_new.duration > 0 ? info_new.duration : endOfFrames(times_new);
+  const no_times = !animation && !!info_new?.width && !duration && !infoLoading ? "The file doesn't say how long it is: times can't be marked" : undefined;
   const showTimes = (region, around) => {
     const next = around ? windowAround(region, duration) : track_window && windowWith(region, track_window, duration);
     if (next) setTrackWindow(next.end - next.start >= duration ? null : next);
   };
   const what = useTimeRegions(animation ? NO_ANNOTATIONS : annotations, {
     duration,
+    no_times,
     frames: frames_in_time,
     frames_key: times_new ?? frame_duration,
     frameAt: time => controller.frameAt(time),
@@ -447,6 +450,10 @@ export const VideoCompare = ({
   // A box drawn is on the frame shown, that people see now: then they play or step, and O sets its end
   const told_end = useRef(false);
   const createBox = box => {
+    if (!(duration > 0)) {
+      what.say(no_times ?? null);
+      return null;
+    }
     const now = controller.time;
     const at = frames_in_time.at(now);
     const times = fitInterval({ start: what.pending !== null ? Math.min(what.pending, at) : at, end: frames_in_time.next(now) }, { duration, frames: frames_in_time });
@@ -459,9 +466,7 @@ export const VideoCompare = ({
   const marks_frames = (what.can_create || what.can_edit) && duration > 0 && !infoLoading && !times_new;
   // Without the frames' timestamps, we need their rate to say which one people mark: it takes some seeks, once, before they start
   useEffect(() => {
-    if (!marks_frames || controller.frameDuration || controller.playing) return;
-    const at = controller.time;
-    controller.learnFrameDuration().then(() => { if (!controller.playing) controller.seek(at); });
+    if (marks_frames) controller.learnFrames();
   }, [controller, marks_frames, video_new]);
 
   // Gestures: click to pin a pixel (in Single, to show the other video), drag to pan (or move the wipe), pinch to zoom
@@ -734,7 +739,9 @@ export const VideoCompare = ({
       const { key, shiftKey } = event;
       // the arrows are the page's then, but to move a region
       if (around && !pageKeys && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key) && !what.canEdit(what.selected)) return false;
-      if (what.onKey(event)) return true;
+      // a set of regions people picked keeps [ and ] until they select one they marked, like on images
+      const steps_set = (key === '[' || key === ']') && !!active_set && !what.selected;
+      if (!steps_set && what.onKey(event)) return true;
       if (event.ctrlKey || event.metaKey || event.altKey) return false;
       switch (key) {
         case ' ':
@@ -1377,6 +1384,7 @@ export const VideoCompare = ({
       controller={controller}
       what={what}
       duration={duration}
+      no_times={no_times}
       frames={frames_in_time}
       zoomed={track_window}
       setZoomed={setTrackWindow}
