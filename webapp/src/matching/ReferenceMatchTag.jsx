@@ -8,6 +8,7 @@ import { usePage } from "../comparison/useComparison";
 import { useReferencePicker } from "./pickerStore";
 import { started_from_code } from "../viewers/runView";
 import { can_have_reference, is_new_area } from "./match";
+import { area_of } from "../utils/runArea";
 import { name_changes, paired_name, rule_of_change, similar_positions } from "./names";
 import { fact_text, run_facts } from "./rules";
 
@@ -23,7 +24,10 @@ export const describe_match = (output, match, reference, ref_lookup, rules) => {
   // Started from code, e.g. a sweep: other settings than the reference's are what people try, and the tags of its settings say
   // them. Its menu picks another reference run.
   if (started_from_code(output) && (!match || (match.by === 'input' && !match.preferred))) return null;
-  if (!match && ref_lookup && is_new_area(output, ref_lookup)) return {
+  if (!match && ref_lookup && is_new_area(output, ref_lookup)) return !area_of(output) ? {
+    text: 'not run whole', icon: 'widget', quiet: true, clickable: true,
+    title: 'The reference only ran areas of this input. Click to pick any reference run.',
+  } : {
     // never compared with another area of the input, however close
     text: 'new area', icon: 'widget', quiet: true, clickable: true,
     title: 'The reference has no run about this area: neither its annotation, nor the same box. Click to pick any reference run.',

@@ -10,9 +10,14 @@ import { ReferenceMatchTag } from '../ReferenceMatchTag';
 import { UnrelatedReference } from '../UnrelatedReference';
 
 const rules = { pairs: [], prefer: [], pins: {}, custom: false };
+const run_of = (id, input) => ({ id, test_input_path: input, input_path: `/${input}`, configurations: [], extra_parameters: {}, test_input_metadata: {}, platform: 'linux', metrics: {} });
+// an input, or [input, x]: a region of it
+const with_strings = output => ({ ...output, extra_parameters_str: JSON.stringify(output.extra_parameters) });
+const run = (id, input) => typeof input === 'string' ? with_strings(run_of(id, input))
+  : with_strings({ ...run_of(id, input[0]), extra_parameters: { input_region: { type: 'bbox', x: input[1], y: 0, w: 9, h: 9 } } });
 const commit = (id, label, inputs) => ({ id, is_loaded: true, batches: { [label]: {
   id: `${id}-1`, label, data: {},
-  outputs: Object.fromEntries(inputs.map((input, i) => [`${id}${i}`, { id: `${id}${i}`, test_input_path: input, input_path: `/${input}`, configurations: [], extra_parameters: {}, test_input_metadata: {}, platform: 'linux', metrics: {} }])),
+  outputs: Object.fromEntries(inputs.map((input, i) => [`${id}${i}`, run(`${id}${i}`, input)])),
 } } });
 
 const show = (new_inputs, ref_inputs, { same_inputs = [], selected: more = {} } = {}) => {
@@ -49,6 +54,37 @@ it('offers to pair the names of inputs that look renamed', async () => {
   expect(line()).toHaveTextContent('pairs 2 runs');
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Pair v2 → v1' })));
   await waitFor(() => expect(new URLSearchParams(history.location.search).get('pair')).toBe('v2|v1'));
+});
+
+describe('the reference ran these inputs, not these regions', () => {
+  const pairs = () => screen.queryByRole('button', { name: /^Pair/ });
+  it('says so, and offers no other photo to pair', () => {
+    show([['avenue.jpg', 1], ['avenue.jpg', 20], ['crosswalk.jpg', 5]], ['avenue.jpg', 'crosswalk.jpg', 'night.jpg']);
+    expect(line()).toHaveTextContent('main ran these 2 inputs whole, not these regions: there is nothing to compare. Run this batch on main to compare them.');
+    expect(line()).not.toHaveTextContent('Renamed');
+    expect(pairs()).toBeNull();
+  });
+  it('...or other regions of them', () => {
+    show([['avenue.jpg', 1]], [['avenue.jpg', 2], 'crosswalk.jpg']);
+    expect(line()).toHaveTextContent('main ran this input, not this region:');
+    expect(pairs()).toBeNull();
+  });
+  it('...or regions of them only', () => {
+    show(['avenue.jpg', 'crosswalk.jpg'], [['avenue.jpg', 2], ['crosswalk.jpg', 2]]);
+    expect(line()).toHaveTextContent('main only ran regions of these 2 inputs:');
+    expect(pairs()).toBeNull();
+  });
+  it('some of them: names are paired for the others only', () => {
+    show(['v2/street', 'v2/sun', ['night', 3]], ['v1/street', 'v1/sun', 'night']);
+    expect(line()).toHaveTextContent('main ran 1 of these 3 inputs whole, not this region');
+    expect(line()).toHaveTextContent('pairs 2 runs');
+  });
+  it('without the line, each run says it', () => {
+    show([['avenue.jpg', 1], 'crosswalk.jpg', 'night.jpg'], ['avenue.jpg', ['crosswalk.jpg', 4], 'night.jpg']);
+    expect(line()).toBeNull();
+    expect(screen.getByText('new area')).toBeInTheDocument();
+    expect(screen.getByText('not run whole')).toBeInTheDocument();
+  });
 });
 
 it('is for references that have none of them: else each run says it', () => {
