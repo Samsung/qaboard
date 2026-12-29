@@ -95,6 +95,14 @@ describe('what people choose', () => {
     const choices = { [FLAT]: { on: true, name: 'noise/flat' }, 'set:gone': { on: true, name: 'lens/dust' }, 'set:x': { on: false, name: 'x' }, 'ns:truth/': { on: true, name: 'truth/' }, used: on };
     expect(missing_layers(layers, choices).map(({ label, group, regions }) => [label, group, regions.length])).toEqual([['lens/dust', 'lens/', 0], ['truth/', undefined, 0]]);
   });
+
+  test('so does a set the run asks for: nothing on the image, or a wrong name', () => {
+    const [missing, ...others] = missing_layers(layers, {}, [{ set: 'review' }, { set: 'dana/truht' }]);
+    expect(missing).toMatchObject({ label: 'dana/truht', group: 'dana/', regions: [], by_default: true, description: expect.stringContaining('The run asks to show it') });
+    expect(others).toEqual([]);
+    expect(missing_layers(layers, {}, false)).toEqual([]);
+    expect(is_layer_on(missing, with_choice({}, [missing], { shown: false, layers: [missing.id] }))).toBe(false);
+  });
 });
 
 describe('colors that hold', () => {

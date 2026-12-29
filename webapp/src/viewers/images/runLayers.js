@@ -139,11 +139,18 @@ export const hidden_groups = choices => {
   return { hidden: off(false), hidden_ref: off(true) };
 };
 
-// The sets and namespaces people turned on that this image has nothing of: still in the list, with 0
-export const missing_layers = (layers, choices) => Object.entries(choices ?? {})
-  .filter(([key, { on }]) => on && (key.startsWith('set:') || key.startsWith('ns:')))
-  .filter(([key, { name }]) => !layers.some(layer => layer.id === key || (key.startsWith('ns:') && layer.group === name)))
-  .map(([key, { name }]) => ({ id: key, label: name, section: ANNOTATIONS, group: key.startsWith('set:') ? namespace_of(name) : undefined, line: 'dotted', regions: [], by_default: false }));
+// What people turned on, and the sets the run asks for, that this image has nothing of: still in the list, with 0. Else a set that has nothing here,
+// or a wrong name in `view`, would look like a set that doesn't show
+export const missing_layers = (layers, choices, asked = []) => {
+  const chosen_ones = Object.entries(choices ?? {})
+    .filter(([key, { on }]) => on && (key.startsWith('set:') || key.startsWith('ns:')))
+    .filter(([key, { name }]) => !layers.some(layer => layer.id === key || (key.startsWith('ns:') && layer.group === name)))
+    .map(([key, { name }]) => ({ id: key, label: name, group: key.startsWith('set:') ? namespace_of(name) : undefined, by_default: false }));
+  const listed = new Set([...layers, ...chosen_ones].map(layer => layer.label));
+  const asked_ones = (asked || []).filter(({ set }) => !listed.has(set))
+    .map(({ set }) => ({ id: `asked:${set}`, label: set, group: namespace_of(set), by_default: true, description: 'The run asks to show it. It has nothing on this image, or no set has this name' }));
+  return [...chosen_ones, ...asked_ones].map(layer => ({ ...layer, section: ANNOTATIONS, line: 'dotted', regions: [] }));
+};
 
 // The namespaces turned on
 export const shown_groups = choices => Object.entries(choices ?? {}).filter(([key, { on }]) => on && key.startsWith('ns:')).map(([, { name }]) => name);

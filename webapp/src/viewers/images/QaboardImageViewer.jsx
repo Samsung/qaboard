@@ -355,7 +355,7 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   const about_the_run = layers.some(layer => layer.by_default && layer.regions?.length);
   // what shows by default is what people look for: hidden, the viewer says it
   const listed = layers.map(layer => ({ ...layer, expected: layer.by_default, ...(layer.id === 'presets' ? { by_default: !about_the_run } : {}) }));
-  const all = [...with_distinct_colors(listed, Object.values(context.colors)), ...missing_layers(listed, choices), ...failed];
+  const all = [...with_distinct_colors(listed, Object.values(context.colors)), ...missing_layers(listed, choices, asked), ...failed];
   return {
     layers: all,
     sets,

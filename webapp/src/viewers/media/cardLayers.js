@@ -17,7 +17,7 @@ export const useCardLayers = ({ output_new, project, items, items_ref, names, co
   const annotations = useAnnotationLayers({ output_new, project }, asked);
   const logged = logged_layers({ boxes: items.flatMap(boxRegions), boxes_ref: items_ref.flatMap(boxRegions), names, colors });
   const of_input = with_distinct_colors([...logged, ...annotations.layers], [colors.new, colors.reference]);
-  const layers = [...of_input, ...missing_layers(of_input, choices)];
+  const layers = [...of_input, ...missing_layers(of_input, choices, asked)];
   const shown = layers.filter(layer => is_layer_on(layer, choices)).map(layer => layer.id);
   const filters = filters_of(choices);
   const drawn = of_input.slice(logged.length).filter(layer => shown.includes(layer.id));
