@@ -12,8 +12,9 @@ import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdj
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { NO_FILTERS, coloredLayers, hiddenRegions, layerRegions } from './layers';
 import { clipRegion, regionAsYaml } from './regions';
-import { NUDGE, nudgeRect, regionAt, regionFrame } from './regionEditing';
+import { NUDGE, nudgeRect, regionFrame } from './regionEditing';
 import { RegionEditor } from './regionEditor';
+import { imageSurface } from './surface';
 import { DEFAULT_MODE, MODES } from './modes';
 import { imageColors, imageKey, normalizeImage } from './sources';
 import { PixelTiles } from './pixelTiles';
@@ -655,6 +656,8 @@ export const ImageViewer = ({
   const drawing = can_draw && !!drawing_setting;
   // The editor shows on the first image, when it shows (not with more than two images, nor under the difference alone)
   const editor_shown = editing && !n_way && !(mode === 'single' && first !== 'a') && !(mode === 'difference' && diff_layout === 'alone');
+  const region_editor = useRef(null);
+  const [surface] = useState(() => imageSurface(controller));
   const setDrawing = value => {
     if (value === drawing) return;
     setDrawingSetting(value);
@@ -750,13 +753,7 @@ export const ImageViewer = ({
   useLayoutEffect(() => {
     controller.setOnClick((name, event, element) => {
       // editable regions: a click selects the region there, or unselects
-      if (editor_shown && name === 'a' && event && editable_regions.length > 0) {
-        const point = controller.pointAt(name, event.clientX, event.clientY, element);
-        const at = controller.imageCoordinates('a', point);
-        const index = at ? regionAt(editable_regions, at, size_a) : null;
-        if (index !== null) return selectEditable(editable_regions[index].id);
-        if (selected_region) return selectEditable(null);
-      }
+      if (editor_shown && name === 'a' && event && region_editor.current?.click(event)) return;
       if (single && !event?.shiftKey) return flip();
       if (event) {
         controller.pin(name, event.clientX, event.clientY, element);
@@ -1051,8 +1048,8 @@ export const ImageViewer = ({
     {pixelValues(name)}
     {shown(name) && regionOutlines(name)}
     {name === 'a' && editor_shown && shown('a') && <RegionEditor
-      controller={controller}
-      pane="a"
+      ref={region_editor}
+      surface={surface}
       regions={editable_regions}
       selected={selected_region?.id ?? null}
       draft={nudged}
