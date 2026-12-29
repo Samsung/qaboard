@@ -28,7 +28,7 @@ const useImageStatus = url => {
     if (!url) return;
     let alive = true;
     const image = new Image();
-    // like the image viewer asks for it: browsers keep the answers of the other mode apart
+    // like the image viewer asks for it: browsers ask the server or their disk again for the other mode
     image.crossOrigin = 'anonymous';
     const loaded = () => alive && setStatus({ url, status: 'ok' });
     const failed = () => alive && setStatus({ url, status: 'error' });

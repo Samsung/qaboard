@@ -54,7 +54,7 @@ export const is_preloaded = url => preloaded.has(url);
 const preload_image = (url, signal) => new Promise(resolve => {
   if (signal.aborted || is_preloaded(url)) return resolve();
   const image = new Image();
-  // like the image viewer asks for it: browsers keep the answers of the other mode apart
+  // like the image viewer asks for it: browsers ask the server or their disk again for the other mode
   image.crossOrigin = 'anonymous';
   image.fetchPriority = 'low';
   image.addEventListener('load', () => { preloaded.add(url); resolve(); });

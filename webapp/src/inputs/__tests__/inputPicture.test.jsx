@@ -110,7 +110,7 @@ describe('ahead', () => {
     await preload(11, undefined, { image_width: 100, image_height: 100 });
     await preload(12);
     await preload(13, undefined, { path: 'a.wav' });
-    // in the mode the viewer asks for it, or browsers download it again
+    // in the mode the viewer asks for it, or browsers ask for it again
     expect(asked).toEqual([{ url: '/s/data/11.png', crossOrigin: 'anonymous' }, { url: thumbnail(12, '&size=1024'), crossOrigin: 'anonymous' }]);
   });
 
