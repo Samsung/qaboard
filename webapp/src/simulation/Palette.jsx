@@ -27,12 +27,26 @@ export const usePalette = () => {
   return palette;
 };
 
-export const PalettePicker = ({ palette }) => {
+// By day, 'aged' (grey windows, engraved titles) or 'clean' (white with thin outlines, clean.css)
+export const useLook = () => {
+  const look = usePrefsStore(state => state.simulationLook) === 'clean' ? 'clean' : 'aged';
+  useEffect(() => {
+    const page = document.documentElement;
+    page.dataset.simLook = look;
+    return () => { delete page.dataset.simLook; };
+  }, [look]);
+  return look;
+};
+
+export const PalettePicker = ({ palette, look }) => {
   const setPalette = usePrefsStore(state => state.setSimulationPalette);
+  const setLook = usePrefsStore(state => state.setSimulationLook);
   const setTheme = usePrefsStore(state => state.setTheme);
   // the app's dark theme: it stays when people leave the simulation
   const night = useIsDark();
   return <span className="qa-sim-palette" role="group" aria-label="Colors">
+    {/* the night has one look */}
+    {!night && <button type="button" data-look={look} aria-label="Clean look" title={look === 'clean' ? 'Back to the old grey look' : 'Clean look: white, with thin lines'} aria-pressed={look === 'clean'} onClick={() => setLook(look === 'clean' ? 'aged' : 'clean')}/>}
     {palettes.map(([id, name]) => <button key={id} type="button" data-color={id} aria-label={name} title={`${name} colors`} aria-pressed={id === palette} onClick={() => setPalette(id)}/>)}
     <button type="button" aria-label="Night" title={night ? 'Back to the light theme' : 'Night: the dark theme'} aria-pressed={night} onClick={() => setTheme(night ? 'light' : 'dark')}>
       <Icon icon={night ? 'flash' : 'moon'} size={12}/>

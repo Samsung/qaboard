@@ -137,7 +137,9 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 /* the colors, squares of paint: the one in use is pushed in */
 .qa-sim-palette { display: flex; gap: 3px; margin-left: auto; }
 .qa-sim-palette button { color: var(--sim-text); width: 22px; height: 22px; padding: 0; background: var(--sim-face) content-box; border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
-.qa-sim-palette button[data-color]::before { content: ""; display: block; width: 12px; height: 12px; margin: auto; border-radius: calc(var(--sim-round) / 2); border: 1px solid var(--sim-edge); }
+.qa-sim-palette button:is([data-color], [data-look])::before { content: ""; display: block; width: 12px; height: 12px; margin: auto; border-radius: calc(var(--sim-round) / 2); border: 1px solid var(--sim-edge); }
+.qa-sim-palette button[data-look="aged"]::before { background: #bdbdba; }
+.qa-sim-palette button[data-look="clean"]::before { background: #ffffff; }
 .qa-sim-palette button[data-color="blue"]::before { background: #8fd0f7; }
 .qa-sim-palette button[data-color="pink"]::before { background: #f08cb9; }
 .qa-sim-palette button[aria-pressed="true"] { background: var(--sim-field); box-shadow: var(--sim-sunken); }

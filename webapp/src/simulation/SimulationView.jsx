@@ -22,7 +22,7 @@ import { chain_from, input_streams } from "./chain";
 import { close_simulation, find_run, same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
-import { PalettePicker, usePalette } from "./Palette";
+import { PalettePicker, useLook, usePalette } from "./Palette";
 import { PixelIcons } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
 import { RunMetrics } from "./RunMetrics";
@@ -30,6 +30,7 @@ import { StreamImages } from "./StreamImages";
 import { useFullScreen } from "./useFullScreen";
 import "./simulation.css";
 import "./chrome.css";
+import "./clean.css";
 
 const no_edits = {};
 const no_files = {};
@@ -55,6 +56,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const user = useUser();
   const refresh = useRefreshCommit();
   const palette = usePalette();
+  const look = useLook();
   const [full_screen, toggleFullScreen] = useFullScreen();
   // what is above and below the panels: the page's header and the simulation's own bars
   const around = full_screen ? 100 : header_height + 140;
@@ -150,7 +152,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const metric_keys = card_metric_keys(metrics?.main_metrics, metrics?.available_metrics ?? {}, shown.metrics ?? {});
 
   return <>
-    <PixelIcons palette={palette}/>
+    <PixelIcons palette={palette} look={look}/>
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
     <div className="qa-sim" data-full-screen={full_screen || undefined} style={{ '--qa-sim-height': `calc(100vh - ${around}px)` }} data-testid="simulation">
       <div className="qa-sim-bar">
@@ -162,7 +164,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
             <span className={Classes.TEXT_MUTED}>{catalog.configurations[0]?.label}</span>
           </> : <h2>Simulation</h2>}
         </div>
-        <PalettePicker palette={palette}/>
+        <PalettePicker palette={palette} look={look}/>
         <Button
           className="qa-sim-full-screen"
           size="small"

@@ -29,6 +29,8 @@ export const usePrefsStore = create()(persist(
     theme: 'system',
     // the colors of a run's simulation: 'blue' or 'pink' (src/simulation/Palette.jsx)
     simulationPalette: 'blue',
+    // and their look by day: 'aged' (grey windows, engraved) or 'clean' (white, thin outlines)
+    simulationLook: 'aged',
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
     // a branch's commit list shows its Trends (numbers and chart above the commits): closed until users open it
@@ -118,6 +120,7 @@ export const usePrefsStore = create()(persist(
     }),
     setTheme: theme => set({ theme }),
     setSimulationPalette: palette => set({ simulationPalette: palette }),
+    setSimulationLook: look => set({ simulationLook: look }),
     setFeedbackButton: shown => set({ feedbackButton: !!shown }),
     setSiderCollapsed: collapsed => set({ siderCollapsed: !!collapsed }),
     setImagePixelValues: values => set({ imagePixelValues: values }),

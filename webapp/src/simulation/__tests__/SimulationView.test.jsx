@@ -171,11 +171,20 @@ describe('SimulationView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pink' }));
     expect(document.documentElement).toHaveAttribute('data-sim-palette', 'pink');
     expect(screen.getByRole('button', { name: 'Pink' })).toHaveAttribute('aria-pressed', 'true');
+    const page = document.documentElement;
+    expect(page).toHaveAttribute('data-sim-look', 'aged');
+    fireEvent.click(screen.getByRole('button', { name: 'Clean look' }));
+    expect(page).toHaveAttribute('data-sim-look', 'clean');
+    fireEvent.click(screen.getByRole('button', { name: 'Clean look' }));
+    expect(page).toHaveAttribute('data-sim-look', 'aged');
     fireEvent.click(screen.getByRole('button', { name: 'Night' }));
+    // by day only
+    expect(screen.queryByRole('button', { name: 'Clean look' })).not.toBeInTheDocument();
     expect(usePrefsStore.getState().theme).toBe('dark');
     expect(screen.getByRole('button', { name: 'Night' })).toHaveAttribute('aria-pressed', 'true');
     unmount();
     expect(document.documentElement).not.toHaveAttribute('data-sim-palette');
+    expect(document.documentElement).not.toHaveAttribute('data-sim-look');
   });
 
   it('has a header about the run, not about its group of runs', () => {

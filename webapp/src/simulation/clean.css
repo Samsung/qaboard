@@ -1,0 +1,39 @@
+/* The clean look of the simulation, by day (Palette.jsx sets the attribute): the same windows, places and round corners
+   as simulation.css and chrome.css, all white with thin outlines. Only the page behind is tinted. */
+html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) {
+  --sim-desk: #e3f1fb;
+  --sim-face: #ffffff;
+  --sim-line: #e9ecee;
+  --sim-light: transparent;
+  --sim-shade: #b4bcc2;
+  --sim-edge: #b4bcc2;
+  --sim-caption: #ffffff;
+  --sim-caption-end: #eef7fd;   /* what's under the pointer */
+  --sim-caption-fill: #ffffff;
+  --sim-raised: 0 0 transparent;
+  --sim-sunken: 0 0 transparent;
+  --sim-outline: inset 0 0 0 1px var(--sim-edge);
+}
+html[data-sim-look="clean"][data-sim-palette="pink"]:not(.bp6-dark) {
+  --sim-desk: #ffe9f2;
+  --sim-line: #f0eaed;
+  --sim-shade: #c4b8bd;
+  --sim-edge: #c4b8bd;
+  --sim-caption-end: #fff2f8;
+}
+/* captions and bars: outlined where the other look fills them */
+html[data-sim-look="clean"]:not(.bp6-dark) :is(.qa-sim-bar:first-child, .qa-sim-panel > h3, .qa-sim-status > *) { box-shadow: var(--sim-outline); }
+html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) #qa-sider > :is(:first-child, :last-child) { box-shadow: var(--sim-outline); }
+/* fields: no shadow inside */
+html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim :is(.qa-sim-scroll, .qa-sim-control :is(input, select):not([type="range"]), dd) { box-shadow: none; }
+html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim :is(.qa-sim-control :is(input, select), .qa-sim-metrics dd) { border-right-color: var(--sim-edge); border-bottom-color: var(--sim-edge); }
+html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim-bar .bp6-control .bp6-control-indicator { box-shadow: none !important; }
+html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark { box-shadow: none; }
+/* the color in use has a dark frame: nothing is pushed in here */
+html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim-palette button[data-color][aria-pressed="true"] { border-color: var(--sim-text); }
+html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) :is(.qa-comparison-header, .qa-sim) .bp6-tag:is(.bp6-intent-success, .bp6-intent-warning, .bp6-intent-primary, .bp6-minimal) { background: var(--sim-face); box-shadow: var(--sim-outline); }
+/* the sidebar's titles and names: plain letters */
+html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) #qa-sider#qa-sider :is(.qa-brand, .project-name, .user-display, .qa-nav-button .bp6-fill, [id^="qa-sider-"]) { color: var(--sim-text); text-shadow: none; }
+/* initials: dark on white, in a ring. Real pictures stay as they are */
+html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) :is(#qa-sider, .qa-comparison-header) img[src^="data:image/svg"] { filter: grayscale(1) invert(1) brightness(1.8); }
+html[data-sim-look="clean"]:not(.bp6-dark) #qa-sider :has(> img) { border-radius: 50%; box-shadow: 0 0 0 1px var(--sim-edge); }

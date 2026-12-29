@@ -111,7 +111,7 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   batch of the commit (`sim-<input>-<run>`), whose runs are the history.
   The page's header is then about that run (`RunHeader.jsx`, not `ComparisonHeader.jsx`).
   Its look (`--sim-*` in `simulation.css`) also covers the sidebar and header while it's open: `chrome.css`, and by day
-  the sidebar's icons (`PixelIcons.jsx`: a new entry of the commit page needs its drawing).
+  the sidebar's icons (`PixelIcons.jsx`: a new entry of the commit page needs its drawing). `clean.css` is its second look by day.
 - **Run tests / tuning**: `components/tuning/forms.jsx`. The values to try have one model (`model.js`: rows
   `{key, mode, values}`, to and from the text and the server's `tuning_search`, run counts); `values.js` reads what
   people type (with a parameter's description, it checks the value: `check_value`); `ProjectParams.jsx` asks what the project's `params()` hook describes (`/api/v1/tests/params`, again while it's `pending`), `params.js` merges its configurations for suggestions and checks; `code.js` runs the JavaScript people

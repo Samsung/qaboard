@@ -9,6 +9,9 @@ export const ink = {
   pink: { d: '#1a1a1a', s: '#d1498e', m: '#e483b4', c: '#ffdbec', o: '#fff1f7', w: '#ffffff', g: '#cfcfcc' },
 };
 
+// the clean look: outlines only
+const outline = { d: '#1a1a1a', s: '#1a1a1a', m: '#ffffff', c: '#ffffff', o: '#ffffff', w: '#ffffff', g: '#ffffff' };
+
 export const pixel_icons = {
   // back: a key of a keyboard
   'arrow-left': [
@@ -480,4 +483,4 @@ const css = colors => [
     rules(`${menu} .bp6-icon-${name}`, `${image(rows, colors)}; background-repeat: no-repeat; background-position: center; background-size: ${2 * rows[0].length}px ${2 * rows.length}px;${rows[0].length > 8 ? ' width: 18px; height: 18px;' : ''}`)),
 ].join('\n');
 
-export const PixelIcons = ({ palette }) => <style>{css(ink[palette])}</style>;
+export const PixelIcons = ({ palette, look }) => <style>{css(look === 'clean' ? outline : ink[palette])}</style>;
