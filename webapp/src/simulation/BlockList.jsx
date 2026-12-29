@@ -137,7 +137,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
       </th>}
       <th scope="col" className="qa-sim-number">#</th>
       <th scope="col">Block</th>
-      {has_streams && <><th scope="col">Streams in</th><th scope="col">Streams out</th></>}
+      {has_streams && <><th scope="col" title="The streams it reads">In</th><th scope="col" title="The streams it writes">Out</th></>}
     </tr></thead>
     <tbody ref={body}>{shown.map((row, i) => (row.group ? group_row : block_row)({ ...row, is_last: row.depth > 0 && !(shown[i + 1]?.depth >= row.depth) }))}</tbody>
   </table>;
