@@ -2,19 +2,9 @@
 Thumbnails of inputs, for the Inputs tab and collections (docs/design/inputs-and-collections.md).
 
 Decoders are tried in order, the first that returns an image wins:
-1. the site's, from installed packages: an entry point in the group "qaboard.thumbnails", a callable
-
-       def thumbnail(abs_path: str, size: int) -> Optional[PIL.Image.Image]:
-           # None (or raising) when it doesn't read this file: the next decoder tries.
-           # The image can be bigger than `size`: we downscale it.
-
-       [project.entry-points."qaboard.thumbnails"]
-       raw = "my_site_package.thumbnails:thumbnail"
-
-   e.g. for raw formats only the site knows how to read. qaboard.thumbnails.from_pixels() turns a reader's values
-   (raw sensor data included, by its CFA) into the image to return: SIRC's decoder reads .raw and .hex with cde
-   (qaboard_site_sirc.thumbnails, in the qaboard-site-sirc repository). Runs use the same decoders for the previews they send
-   (qaboard/input_previews.py);
+1. the site's, from installed packages: the readers of its image formats (the group "qaboard.images": qaboard/images.py,
+   the ones that give the image viewer its pixel values), and decoders that draw files that aren't images (the group
+   "qaboard.thumbnails": qaboard/thumbnails.py). Runs use the same ones for the previews they send (qaboard/input_previews.py);
 2. Pillow, for the image formats it opens;
 3. the first frame of videos, or a later one when it's black, with PyAV.
 
@@ -51,7 +41,7 @@ from pathlib import Path
 from functools import lru_cache
 from typing import Callable, List, Optional, Tuple
 
-from qaboard.site_config import site_entry_points
+from qaboard.thumbnails import to_8bit_rgb, site_decoders, _stretch, from_pixels  # noqa: F401 (site decoders may import them from here)
 
 from . import decode_slots
 from .decode_slots import Busy
@@ -88,18 +78,6 @@ def describe_error(e: BaseException) -> str:
   message = str(e).strip().splitlines()[0] if str(e).strip() else ''
   text = f"{type(e).__name__}: {message}" if message else type(e).__name__
   return text[:300]
-
-
-@lru_cache(maxsize=None)
-def site_decoders() -> Tuple[Tuple[str, Callable], ...]:
-  """The decoders installed: ((name, callable), ...)"""
-  decoders = []
-  for entry_point in site_entry_points("qaboard.thumbnails"):
-    try:
-      decoders.append((entry_point.name, entry_point.load()))
-    except Exception as e:
-      print(f"WARNING: could not load the thumbnail decoder {entry_point.name}: {e}")
-  return tuple(decoders)
 
 
 def extension(path: str) -> str:
@@ -205,10 +183,6 @@ def image_size(path: str) -> Optional[Tuple[int, int]]:
 
 def decoders() -> List[Tuple[str, Callable]]:
   return [*site_decoders(), ('pillow', with_pillow), ('av', with_av)]
-
-
-# For site decoders written before these moved to qaboard (they run where runs run too): the same functions
-from qaboard.thumbnails import to_8bit_rgb, _stretch, from_pixels  # noqa: E402,F401
 
 
 def is_big(path: str) -> bool:

@@ -95,6 +95,15 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   (not "anchor", its name until December 2026: still the image viewer's props; the URL says `base=`).
 - **What shows over runs' images** (the annotations they used, the boxes they logged, sets of annotations...), and what people turned on:
   `src/viewers/images/runLayers.js`. How layers are drawn: `src/image-viewer/layers.js`.
+- **What renders again**: pages show hundreds of run cards, that must only render for what they show. In cards and viewers, never
+  `useComparison()` nor `useSelected()`, that change with any option of the URL: `usePage()`, `useSides()`, `useLabels()`, or
+  `useComparisonStore()` in handlers (top of `src/comparison/useComparison.js`). `?run=` isn't in the selection: read it from
+  `currentRun.js`. Data keeps the same objects when it didn't change (`shared_selection`, TanStack Query's sharing): build no
+  new ones in props or context values. Tested in `ComparisonProvider.test.jsx`; `npm run bench` counts the renders.
+- **What a run card costs**: one that people haven't scrolled to is `UnseenCard` (`viewers/OutputCard.jsx`), without queries, effects nor
+  listeners, and CSS skips its layout and paint (`App.css`). Once seen a card is never unmounted, nor skipped: people zoomed, scrolled,
+  picked options in it, and its viewers follow the others'. Image viewers get frames only while something happens
+  (`image-viewer/frames.js`): what draws in one by itself calls `wake()`.
 - **What a page compares with when nobody chose**: `src/comparison/defaultReference.js`, and `sameInputs.js` for the batches that ran
   the same inputs. A reference that ran none of them is `unrelated_reference` (`compute_batches`): the page says it once
   (`matching/UnrelatedReference.jsx`), so what warns about each run stays quiet.

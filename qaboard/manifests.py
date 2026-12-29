@@ -1,11 +1,67 @@
-"""The files of a run, with their sizes and hashes: manifest.outputs.json. How two are compared: same_content.py"""
+"""
+The files of a run, with their sizes and hashes: manifest.outputs.json. How two are compared: same_content.py
+
+A site package can say more about its own formats, and has rules for its projects: an entry point in the group
+"qaboard.manifests", a module installed on the server and where runs run, with any of
+
+    EXTENSIONS = {".raw", ".hex"}
+
+    def file_info(path: pathlib.Path) -> dict:             # for files with these extensions, added to their entry
+        return {"width": 640, "height": 480, "format": "BAYER10", "md5_data": md5_hex(path, end_of_the_pixels)}
+
+    def leaves_out(path: pathlib.Path, config: dict) -> bool:    # files that aren't listed as outputs
+        ...
+
+    def normalizes_line_endings(config: dict) -> bool:     # False: text files are hashed as they are
+        ...
+
+    [project.entry-points."qaboard.manifests"]
+    my_raws = "my_site.manifests"
+
+Changing what it returns changes what runs are compared with: bit accuracy then sees differences with older runs.
+Import what is slow in the functions: `qa` loads the module to know its extensions.
+"""
 import os
 import json
 import shutil
 import hashlib
 import threading
+from functools import lru_cache
 from pathlib import Path
 from fnmatch import fnmatch
+from typing import Any, Callable, NamedTuple
+
+from .images import clean_extension
+from .site_config import ignores_site, site_entry_points
+
+
+class SiteManifests(NamedTuple):
+  """What a site package adds to manifests: see the module"""
+  name: str
+  extensions: frozenset[str] = frozenset()
+  file_info: Callable[[Path], dict[str, Any]] | None = None
+  leaves_out: Callable[[Path, dict], bool] | None = None
+  normalizes_line_endings: Callable[[dict], bool] | None = None
+
+
+@lru_cache(maxsize=None) # reset by reset_process_state() in _testing.py
+def site_manifests() -> tuple[SiteManifests, ...]:
+  """Those installed here, none with QABOARD_IGNORE_SITE. Those that don't load are skipped, with a warning."""
+  if ignores_site():
+    return ()
+  loaded = []
+  for entry_point in site_entry_points("qaboard.manifests"):
+    try:
+      module = entry_point.load()
+      loaded.append(SiteManifests(
+        entry_point.name,
+        frozenset(map(clean_extension, getattr(module, 'EXTENSIONS', ()))),
+        *(getattr(module, name, None) for name in ('file_info', 'leaves_out', 'normalizes_line_endings')),
+      ))
+    except Exception as e:
+      from .ui import warning
+      warning(f"Could not load your site package's manifests ({entry_point.name}), files have only their md5: {type(e).__name__}: {e}")
+  return tuple(loaded)
 
 
 default_plaintext = set(['.txt', '.cde', '.hex', '.iir', '.dvs'])
@@ -15,7 +71,7 @@ def is_plaintext(path, config=None):
   if not config:
     config = {}
   binary_patterns = config.get('bit_accuracy', {}).get('binary')
-  if binary_patterns: # remove when everybody updates HW_ALG...
+  if binary_patterns:
     # don't append to the config's list: this is called for each file
     binary_patterns = [*binary_patterns, '.exe', '.dll']
     binary_patterns = ['*' + b if b.startswith('.') else b for b in binary_patterns]
@@ -63,9 +119,8 @@ def file_info(path, normalize_eof=True, config=None, compute_hashes=True, has_fo
   """Return metadata about a file."""
   path = Path(path)
 
-  # plaintext EOLs are normalized before hashing on every platform; HW_ALG records raw until it opts in with QA_RECORD_EOL_NORMALIZED=1 (RDI-2127)
-  is_hw_alg = (config or {}).get('project', {}).get('name', '').startswith('CDE-Users/HW_ALG')
-  normalize_eol = os.environ.get('QA_RECORD_EOL_NORMALIZED') == '1' if is_hw_alg else True
+  # plaintext EOLs are normalized before hashing on every platform, unless the site says otherwise for the project
+  normalize_eol = all(site.normalizes_line_endings(config or {}) for site in site_manifests() if site.normalizes_line_endings)
   # without hashes there is nothing to compare: skip the copy (the server refreshes running outputs' manifests this way)
   if compute_hashes and normalize_eol and normalize_eof and is_plaintext(path, config=config) and not looks_binary(path):
     normalized_file = eol_normalized_copy(path)
@@ -78,6 +133,7 @@ def file_info(path, normalize_eof=True, config=None, compute_hashes=True, has_fo
 
 
 def md5_hex(path, length=None):
+  """The md5 of the file, or of its first `length` bytes: site packages hash pixels with it, without what follows them"""
   md5 = hashlib.md5()
   block_size = 4**10
   bytes_read = 0
@@ -104,63 +160,26 @@ def _warn_image_metadata(path: Path, e: Exception):
   warning(f"Could not read the image metadata of {path}, its manifest has only its md5: {type(e).__name__}: {e}")
 
 
-# we want to allow new hex attributes, but some are critical 
-checked_cde_attrs = ("width", "height", "format", "md5_data")
+def _site_file_info(path: Path) -> dict[str, Any]:
+  """What the site packages say of the file, e.g. a hash of its pixels"""
+  info: dict[str, Any] = {}
+  for site in site_manifests():
+    if site.file_info and path.suffix.lower() in site.extensions:
+      try:
+        info.update(site.file_info(path) or {})
+      except Exception as e:
+        # e.g. a metadata file next to a RAW that isn't valid JSON: the file still gets its md5
+        _warn_image_metadata(path, e)
+  return info
 
 
-def _file_info(path : Path, compute_hashes=True):
-    info: dict[str, int | str] = {
-      "st_size": os.stat(path).st_size
-    }
-    if compute_hashes:
-        info['md5'] = md5_hex(path)
-        image_meta = None
-
-        # At SIRC we compute hash that only depend
-        # on pixel values, not metadata. It needs internal packages (cde, idb_client),
-        # without them we only have the md5 of the whole file.
-        if path.suffix == '.hex':
-          try:
-            from cde.image.read import hex_attributes
-          except ImportError:
-            pass
-          else:
-            try:
-              hex_attr = hex_attributes(path)
-            except Exception as e:
-              _warn_image_metadata(path, e)
-            else:
-              hash_length = hex_attr.get('footer_start_pos')
-              info['md5_data'] = md5_hex(path, hash_length)
-              image_meta = hex_attr
-        if path.suffix.lower() in [".png", ".bmp", ".jpg", ".jpeg"]:
-          try: # can fail for corrupted/empty images
-            from idb_client.v2.utils import Md5HashCalculator
-            info['md5_data'] = Md5HashCalculator.from_image(str(path))
-          except Exception:
-            pass
-
-        if path.suffix == '.raw':
-          try:
-            from cde.image.read import read_imgprops
-          except ImportError:
-            pass
-          else:
-            # the .imgprops next to a RAW is written by capture tools, some write invalid JSON,
-            # e.g. Windows paths with unescaped backslashes: the file still gets its md5
-            try:
-              image_meta = read_imgprops(path)
-            except Exception as e:
-              _warn_image_metadata(path, e)
-
-        if image_meta:
-          for attr in checked_cde_attrs:
-            if attr in image_meta:
-              info[attr] = image_meta[attr]
-          # patch to create consistency in the manifests
-          if image_meta.get('imageType') and not info.get('format'):
-            info['format'] = image_meta['imageType']
-    return info
+def _file_info(path: Path, compute_hashes=True) -> dict[str, Any]:
+  info: dict[str, Any] = {"st_size": os.stat(path).st_size}
+  if compute_hashes:
+    info['md5'] = md5_hex(path)
+    # its size and hash are never the site's
+    info = {**_site_file_info(path), **info}
+  return info
 
 
 # The manifest while it's written, before it replaces the previous one: never listed
@@ -172,23 +191,13 @@ def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -
   # the server won't have them
   not_sent = left_out.paths(output_directory)
   def should_be_in_manifest(path):
-    # backward-compat with manifests created by run_tv.py,
-    # which doesn't copy the TV folder in the output directory
-    if config is not None and config.get("project", {}).get("name", "").startswith("CDE-Users/HW_ALG"):
-      if path.name in ("run.json", "metrics.json", "manifest.outputs.json", "runme_csg.bat") or "Config" in path.parts:
-        return False
     # avoid logs with timestamps and temporary NFS files
     # nor which attempt of the run is the latest (qaboard/attempts.py): it's not an output
     illegal_file = path.name in ('log.txt', 'latest_attempt.txt') or path.name.startswith(('.nfs00000', TEMPORARY_MANIFEST))
     # what qa saves about the run, e.g. its local changes (qaboard/local_changes.py): not outputs, not compared
     illegal_file = illegal_file or path.relative_to(output_directory).parts[0] == '.qaboard'
     illegal_file = illegal_file or path.relative_to(output_directory).as_posix() in not_sent
-    # avoid source-controled files and logs in HW_ALG
-    if config is not None and config.get("project", {}).get("name", "").startswith("CDE-Users/HW_ALG"):
-      illegal_file = illegal_file or \
-                      path.name in ("run.json", "metrics.json", "manifest.outputs.json", "manifest.inputs.json",  "runme_csg.bat", "cde.log") \
-                      or "Config" in path.parts \
-                      or path.parent.name == "outputs"
+    illegal_file = illegal_file or any(site.leaves_out(path, config or {}) for site in site_manifests() if site.leaves_out)
     return path.is_file() and not illegal_file
 
   return {

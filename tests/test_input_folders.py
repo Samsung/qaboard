@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from qaboard import input_folders as rules
 from qaboard.input_folders import Listing, describe
@@ -53,6 +54,17 @@ class TestKinds(unittest.TestCase):
     self.assertEqual(folder.candidates[0], ('frame_120.png', 'frame_121.png'))
     self.assertNotIn('frame_0.png', [path for path, _ in folder.candidates])
     self.assertEqual(folder.mosaic(), [])
+
+  def test_the_sites_formats_are_images(self):
+    """Raws nobody but the site knows, each with files of its own next to it: as many as frames, and listed first"""
+    names = [f'{i:04d}' for i in range(6)]
+    beside = [f'{name}{suffix}' for name in names for suffix in ('.imgprops', '.hex')]
+    inside = [f'{name}/{name}.config' for name in names]
+    with mock.patch('qaboard.images.site_extensions', return_value=frozenset({'.hex'})):
+      for paths in (beside, beside + inside, [*beside, 'reference.png']):
+        self.check(paths, 'sequence', 6, format='.hex', unsure=False, first='0000.hex')
+      # what nobody knows below doesn't hide the only frame
+      self.check(['a.hex', 'a.imgprops', 'a/a.config'], 'images', 1, format='.hex')
 
   def test_sequences_have_steps_and_timestamps(self):
     self.check([f'img_{i:05d}.jpg' for i in range(0, 400, 5)], 'sequence', 80)

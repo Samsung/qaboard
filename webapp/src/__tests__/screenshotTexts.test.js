@@ -17,6 +17,7 @@ const plain = text => text.replace(/\s+/g, ' ').toLowerCase();
 const elsewhere = {
   '0.900000000000': "a value of the demo's metrics, computed",
   'TotalCount': 'the name of a counter in a file of the demo, made by a benchmark',
+  "doesn't know their Unix account": "the server's answer to an export (api/export_files.py)",
   'build-linux': "the shot's own GitLab job, in the answer it gives the page",
 };
 

@@ -16,7 +16,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 import { RouteMatch, history } from '../../routing/router';
 import { comparison_path, milestone_search_text, runs_matches, summarize_loaded_runs, dataset_label, milestone_selection_changes, stack_milestone_changes } from '../api';
 import { selection_from_url } from '../../routing/selection';
-import { ComparisonContext } from '../../comparison/useComparison';
+import { ProvideComparison } from '../../comparison/useComparison';
 
 // What useComparison() says about a commit page: new results f..., the reference shown SHA, and SHA's sweep-3 batch stacked
 const commit_page_comparison = () => {
@@ -237,9 +237,9 @@ describe('MilestonesPanel', () => {
   });
 
   test('with several references: says which milestones are on the page', () => {
-    renderWithProviders(<ComparisonContext.Provider value={commit_page_comparison()}>
+    renderWithProviders(<ProvideComparison value={commit_page_comparison()}>
       <MilestonesPanel project="p" onSelect={() => {}} selected={{ project: 'p', commit: SHA, batch: 'default', filter: '' }}/>
-    </ComparisonContext.Provider>, { user: alice, milestones: { p: milestones } });
+    </ProvideComparison>, { user: alice, milestones: { p: milestones } });
     const item = name => screen.getAllByText(name)[0].closest('.bp6-menu-item');
     // first, in the order of the page
     expect(headers()[0]).toBe('On this page');
@@ -561,7 +561,7 @@ describe('managing milestones', () => {
     comparison.references = comparison.references.slice(0, 1);
     renderWithProviders(
       <HistoryRouter history={history}><RouteMatch match={{ path: '/:project_id+/commit/:name+', params: { project_id: 'p', name: 'f'.repeat(40) } }}>
-        <ComparisonContext.Provider value={comparison}><ManageMilestones isOpen project="p" onClose={() => {}}/></ComparisonContext.Provider>
+        <ProvideComparison value={comparison}><ManageMilestones isOpen project="p" onClose={() => {}}/></ProvideComparison>
       </RouteMatch></HistoryRouter>,
       { user: alice, milestones: { p: milestones } },
     );

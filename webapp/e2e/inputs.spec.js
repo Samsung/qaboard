@@ -87,6 +87,17 @@ test('inputs: filter by date, in the timeline and the calendar', async ({ page }
   await page.getByRole('button', { name: 'March 2025: 20 inputs' }).click();
   await expect(page).toHaveURL(/recorded=2025-03-01\.\.2025-03-31/);
   await expect(page.getByText('recorded March 2025', { exact: true })).toBeVisible();
+  // the slider under it: dragged from March's start to its end, it starts in April
+  await page.getByRole('button', { name: 'Clear the days recorded' }).click();
+  const start = page.getByRole('slider', { name: 'Start of the days recorded' });
+  await expect(start).toHaveAttribute('aria-valuetext', 'no limit');
+  const [handle, bar] = [await start.boundingBox(), await page.getByRole('button', { name: 'March 2025: 20 inputs' }).boundingBox()];
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + bar.width, handle.y, { steps: 5 });
+  await expect(page.getByText('since Apr 1, 2025', { exact: true })).toBeVisible();
+  await page.mouse.up();
+  await expect(page).toHaveURL(/recorded=2025-04-01\.\.(&|$)/);
   // only a first day, once the calendar closes, is "since"
   await page.getByRole('button', { name: 'Clear the days recorded' }).click();
   await page.getByLabel('First day recorded').click();

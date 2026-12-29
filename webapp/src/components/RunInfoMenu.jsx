@@ -17,7 +17,7 @@ import { usePrefsStore, useRunNameOrigin } from "../stores/prefs"
 import { toRelative } from '../utils/dates';
 import { OpensRunsContext, openRun } from '../routing/currentRun';
 import { RanOnMenuItem } from '../inputs/RanOn';
-import { input_link } from '../inputs/runInput';
+import { input_page_of } from '../inputs/runInput';
 import { ref } from '../publicIds';
 
 
@@ -105,7 +105,7 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
   const resources = resourcesOf(output);
   const memory = peakMemory(resources);
   const gpus = (Array.isArray(resources?.gpus) ? resources.gpus : []).filter(gpu => gpu && typeof gpu === 'object');
-  const input = input_link(output, project);
+  const input = input_page_of(output, project);
   return <>
     {/* where runs open next to the page: the metrics tables */}
     {opens && <MenuItem icon="drawer-right" text="Open outputs" label="next to the table" onClick={() => openRun(ref(output))} />}

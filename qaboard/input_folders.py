@@ -11,8 +11,8 @@ pictures looked at, and 1 to 3 more to tell a sequence from numbered photos. A f
 
 - Pictures beside the images aren't what to show: masks, depth, labels, calibration... (ASIDE), unless there's nothing else.
 - `cover.jpg`, `thumbnail.png`, `preview.png`...: somebody chose, it wins.
-- Raw frames count like images (RAW): the site's decoders may read them. So do files of formats nobody knows
-  (`unsure`), when there's nothing else: the folder is "files" if no decoder reads them.
+- Raw frames count like images: RAW, and the site's own formats (images.site_extensions: those its readers read or its
+  image servers show). So do files of formats nobody knows (`unsure`), when there's nothing else: the folder is "files" if no decoder reads them.
 """
 from __future__ import annotations
 
@@ -259,6 +259,8 @@ def _look(path: str, here: Listing, listing: Callable[[str], Listing | None], de
   below = _folders(path, [f for f in folders if not is_aside(f)], listing, depth)
   if below is None and not found.files:
     below = _folders(path, [f for f in folders if is_aside(f)], listing, depth)
+  if below is not None and found.files and (below.unsure or (below.parts and all(part.unsure for _, part in below.parts))):
+    return found  # 0001.raw, and 0001/0001.cfg: nobody knows the format of what's below
   if below is None or not (below.files or below.parts):
     if not found.files and below is not None:
       found.other_files += below.other_files
@@ -319,7 +321,9 @@ def _same_files(parts: list[_Found]) -> bool:
 
 def _files(path: str, here: Listing) -> _Found:
   """What the files right in a folder are, its folders aside"""
+  from .images import site_extensions
   by_kind: dict[str, list[str]] = {'picture': [], 'raw': [], 'video': [], 'unknown': []}
+  raw = RAW | site_extensions()
   cover = None
   for name in here.files:
     suffix = extension(name)
@@ -328,7 +332,7 @@ def _files(path: str, here: Listing) -> _Found:
         cover = name if cover is None else min(cover, name)
         continue
       by_kind['picture'].append(name)
-    elif suffix in RAW:
+    elif suffix in raw:
       by_kind['raw'].append(name)
     elif suffix in VIDEO_FILES:
       by_kind['video'].append(name)

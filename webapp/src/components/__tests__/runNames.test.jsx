@@ -158,7 +158,7 @@ test("a run's menu goes to its input, where people annotate it", () => {
   const items = output => renderWithProviders(<MemoryRouter><Menu><RunInfoMenuItems project="p" commit={{ id: 'abc' }} output={output}/></Menu></MemoryRouter>);
   const { unmount } = items(run('night', '/data', 'a.jpg', { test_input_public_id: 'streetstreetstre' }));
   const link = screen.getByRole('menuitem', { name: /Annotate this input/ });
-  expect(link).toHaveAttribute('href', '/p/inputs?input=streetstreetstre');
+  expect(link).toHaveAttribute('href', '/p/inputs?input=a.jpg&in=/data');
   fireEvent.click(link);
   expect(history.location.pathname).toBe('/p/inputs');
   unmount();

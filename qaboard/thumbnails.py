@@ -1,22 +1,25 @@
 """
 Images for thumbnails and previews of inputs, shared by the server (backend/backend/thumbnails.py) and by runs
-(input_previews.py): the decoders a site installs, and what they use to turn pixel values into an image.
+(input_previews.py): what a site installs for its own formats, and how pixel values become an image.
 
-A site decoder is an entry point in the group "qaboard.thumbnails", in a package installed next to qaboard (your site
-package), on the server and where runs run:
+Images need nothing here: the site's readers (images.py, the group "qaboard.images") give their values, and `from_pixels`
+makes the picture. For files that aren't images (point clouds, meshes...), a site draws them with a decoder: an entry
+point in the group "qaboard.thumbnails", in a package installed next to qaboard, on the server and where runs run:
 
     def thumbnail(abs_path: str, size: int) -> Optional[PIL.Image.Image]:
         # None (or raising) when it doesn't read this file: the next decoder tries.
 
     [project.entry-points."qaboard.thumbnails"]
-    raw = "my_site_package.thumbnails:thumbnail"
+    clouds = "my_site_package.thumbnails:thumbnail"
 """
 from __future__ import annotations
 
 import logging
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Callable
 
+from .images import Reader, site_readers
 from .site_config import site_entry_points
 
 logger = logging.getLogger(__name__)
@@ -24,14 +27,22 @@ logger = logging.getLogger(__name__)
 
 @lru_cache(maxsize=None)
 def site_decoders() -> tuple[tuple[str, Callable[..., Any]], ...]:
-  """The decoders installed here: ((name, callable), ...). Those that don't load are skipped."""
+  """((name, callable), ...): the decoders installed here, then the images' readers. Those that don't load are skipped."""
   decoders = []
   for entry_point in site_entry_points("qaboard.thumbnails"):
     try:
       decoders.append((entry_point.name, entry_point.load()))
     except Exception as e:
       logger.warning("could not load the thumbnail decoder %s: %s", entry_point.name, e)
-  return tuple(decoders)
+  return (*decoders, *((reader.name, _decoder_of(reader)) for reader in site_readers()))
+
+
+def _decoder_of(reader: Reader) -> Callable[..., Any]:
+  def decoder(path: str, size: int):
+    if Path(path).suffix.lower() not in reader.extensions:
+      return None
+    return from_pixels(*reader.read(Path(path)), size)
+  return decoder
 
 
 def to_8bit_rgb(image):
@@ -70,9 +81,9 @@ def _stretch(values, low=None, gamma: float = 1.0):
 
 def from_pixels(pixels, meta=None, size: int = 256):
   """
-  An 8-bit PIL image, about 2*size pixels wide, from pixel values (numpy-like) and their reader's metadata: for site
-  decoders of raw formats. None when the values aren't an image. Its `info['qaboard_size']` is the values' size
-  (width, height): the server records it as the input's size, which annotations are drawn in.
+  An 8-bit PIL image, about 2*size pixels wide, from pixel values (numpy-like) and their reader's metadata (images.py). None
+  when the values aren't an image. Its `info['qaboard_size']` is the values' size (width, height): the server records it as
+  the input's size, which annotations are drawn in.
   - 8-bit values are shown as they are (gray, RGB or RGBA).
   - Other 3-channel values are stretched to their range.
   - Other 2D values are raw sensor data: averaged over each period of their color filter array (CFA), so the mosaic

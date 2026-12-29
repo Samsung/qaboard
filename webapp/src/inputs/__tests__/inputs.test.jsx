@@ -13,7 +13,7 @@ import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
+  is_text, set_meta_text, checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
@@ -313,6 +313,7 @@ describe('helpers', () => {
     expect(toggle_meta({ iso: { min: 200, max: 800 } }, 'iso', '100')).toEqual({ iso: ['100'] });
     expect(stringify_meta({ iso: { min: 200, max: null } })).toBe('{"iso":{"min":200,"max":null}}');
     expect(describe_meta('iso', { min: 200, max: 800 })).toBe('iso 200 to 800');
+    expect(describe_meta('scene', { text: 'tunnel -rain' })).toBe('scene contains "tunnel -rain"');
     expect(describe_meta('iso', { min: 200, max: null })).toBe('iso ≥ 200');
     expect(describe_meta('iso', { min: null, max: 1600 })).toBe('iso ≤ 1,600');
     expect(describe_meta('iso', { min: 800, max: 800 })).toBe('iso 800');
@@ -775,6 +776,57 @@ describe('the Inputs page', () => {
     expect(search.url).toContain('search=tunnel');
     expect(search.url).toContain(`meta=${encodeURIComponent('{"iso":{"min":200,"max":null}}')}`);
     await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 200, max: null }, scene: ['tunnel-015'] }));
+  });
+
+  test('metadata: a filter on text in the URL, none without a word', () => {
+    expect(parse_meta('{"scene":{"text":" tunnel -rain "}}')).toEqual({ scene: { text: 'tunnel -rain' } });
+    // while people type: no filter yet, like on the server
+    for (const text of ['', ' - ', '"', '""', '-"', 3]) expect(parse_meta({ scene: { text } })).toEqual({});
+    expect(parse_meta({ scene: { text: '-r' }, sensor: { text: 'a-' } })).toEqual({ scene: { text: '-r' }, sensor: { text: 'a-' } });
+    expect([is_text({ text: 'a' }), is_range({ text: 'a' }), is_text(['a']), is_text({ min: 1 })]).toEqual([true, false, false, false]);
+    expect(set_meta_text({ scene: ['a'], iso: ['1'] }, 'scene', 'b')).toEqual({ scene: { text: 'b' }, iso: ['1'] });
+    expect(set_meta_text({ scene: { text: 'b' } }, 'scene', '')).toEqual({});
+  });
+
+  test('metadata: typing keeps the inputs whose value has the words, ticking values replaces it', async () => {
+    const scenes = names => names.map(value => ({ value, count: 2 }));
+    const metadata = [
+      { key: 'scene', count: 16, distinct: 8, type: 'string', values: scenes(['street', 'tunnel', 'tunnel exit', 'park', 'beach', 'indoor', 'snow', 'fog']) },
+      { key: 'weather', count: 16, distinct: 3, type: 'string', values: scenes(['rain', 'snow', 'sun']) },
+    ];
+    const calls = stubApi({
+      'GET /api/v1/inputs/metadata-values': { key: 'scene', count: 4, distinct: 2, type: 'string', values: scenes(['tunnel', 'tunnel exit']) },
+      'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }),
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const meta = () => query_of().meta && JSON.parse(query_of().meta);
+    const box = await screen.findByRole('searchbox', { name: 'Search the values of scene' });
+    // a few values: ticking them is enough
+    expect(screen.queryByRole('searchbox', { name: 'Search the values of weather' })).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'tunnel ' } });
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    expect(await screen.findByText('scene contains "tunnel"')).toBeInTheDocument();
+    expect(calls.some(c => c.url.includes(`meta=${encodeURIComponent('{"scene":{"text":"tunnel"}}')}`))).toBe(true);
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /park/ })).not.toBeInTheDocument());
+    // a value it found: the filter is the value, the box keeps its text to tick others
+    fireEvent.click(screen.getByRole('checkbox', { name: /tunnel exit/ }));
+    await waitFor(() => expect(meta()).toEqual({ scene: ['tunnel exit'] }));
+    expect(box).toHaveValue('tunnel ');
+    // none ticked anymore: the text again
+    fireEvent.click(await screen.findByRole('checkbox', { name: /tunnel exit/, checked: true }));
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    // the ticked value's tag, removed above the grid: the box doesn't keep a text that filters nothing
+    fireEvent.click(await screen.findByRole('checkbox', { name: /tunnel exit/ }));
+    fireEvent.click(within((await screen.findByText('scene tunnel exit')).closest('.bp6-tag')).getByRole('button'));
+    await waitFor(() => expect(box).toHaveValue(''));
+    expect(meta()).toBeUndefined();
+    fireEvent.change(box, { target: { value: 'tunnel' } });
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    // cleared from the tag above the grid
+    fireEvent.click(within((await screen.findByText('scene contains "tunnel"')).closest('.bp6-tag')).getByRole('button'));
+    await waitFor(() => expect(meta()).toBeUndefined());
+    await waitFor(() => expect(box).toHaveValue(''));
   });
 
   test('metadata: a value per input (capture ids) is only searched, the values ticked stay to be removed', async () => {

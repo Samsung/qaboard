@@ -140,7 +140,7 @@ them, and with older versions of QA-Board, opening a run just as it ended could 
 To get the hashes, run the test again.
 
 The footer of *.hex* images can change without failing the checks when both manifests have a hash of their pixels
-(`md5_data`). Without it, the whole files are compared.
+(`md5_data`), which your [site package](#site-manifests) gives. Without it, the whole files are compared.
 
 ## Which reference {/* #which-reference */}
 `qa check-bit-accuracy --batch <batch>` compares the results of `qa batch <batch>` with:
@@ -234,6 +234,38 @@ those manifests, use `qa batch my-batch --save-manifests-in-database` (the flag 
 works for inputs that are folders.
 
 </details>
+
+### Describe your own formats {/* #site-manifests */}
+Manifests have each file's size and `md5`. Your [site package](/docs/installation#with-your-organizations-site-package)
+can add what it knows of your formats, like a hash of an image's pixels without its metadata:
+
+```python title="my_site/manifests.py"
+from qaboard.manifests import md5_hex
+
+EXTENSIONS = {".hex"}
+
+def file_info(path):                          # a pathlib.Path
+  import my_raw_library                       # here, not above: `qa` loads this module each time
+  info = my_raw_library.read_header(path)
+  return {
+    "md5_data": md5_hex(path, info.footer_start),   # of the bytes before the footer
+    "width": info.width, "height": info.height, "format": info.format,
+  }
+```
+
+```toml title="pyproject.toml"
+[project.entry-points."qaboard.manifests"]
+my_formats = "my_site.manifests"
+```
+
+- For *.hex* images, `md5_data`, `width`, `height` and `format` are compared instead of the file's `md5`. For *.raw* images,
+  they are compared too. For other files, `qa` and the quality gate compare `md5`, and the web app `md5_data`.
+- When `file_info` raises an exception, `qa` prints a warning and the file only has its `md5`.
+- The module can also define `leaves_out(path, config)`, true for files that aren't outputs, and
+  `normalizes_line_endings(config)`, false to hash a project's text files [as they are](#line-endings). `config` is the
+  project's *qaboard.yaml*.
+
+Install it where runs run and on the server, at the same time: a run with other hashes than its reference's looks different.
 
 ## Custom output comparisons {/* #custom-output-comparisons */}
 Bit accuracy checks compare the hashes of your output files, computed once and stored in the manifests. To compare

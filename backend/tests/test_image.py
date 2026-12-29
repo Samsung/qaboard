@@ -4,6 +4,7 @@ Tests for the backend API image endpoints.
 Uses Flask's test client for fast, isolated tests without requiring a running server.
 Mocks the image cache directory to use a temp directory for clean test runs.
 """
+import io
 import json
 import shutil
 import tempfile
@@ -337,25 +338,8 @@ def _png16(path, values):
   path.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 16, color_type, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
 
-def _cde_like(path):
-  """Like cde's read_image, for PNGs and TIFFs: Pillow's values"""
-  import numpy as np
-  from PIL import Image
-  with Image.open(path) as image:
-    return np.asarray(image), ('cde',)
-
-
-@pytest.fixture(params=['pillow', 'cde'])
-def reader(request):
-  """Images read without cde, or with a cde that reads PNGs and TIFFs with Pillow (it does)"""
-  import backend.api.image as image_api
-  from backend.images import reader
-  with patch.object(image_api, 'read_image', reader(_cde_like if request.param == 'cde' else None)):
-    yield request.param
-
-
 @pytest.mark.parametrize('channels', [2, 3, 4])
-def test_16_bit_color_pngs_keep_their_bits(tmp_path, get_pixels, channels, reader):
+def test_16_bit_color_pngs_keep_their_bits(tmp_path, get_pixels, channels):
   """Pillow cuts them to 8 bits: the viewer's values looked clipped at 255"""
   import numpy as np
   values = (np.arange(4 * 5 * channels).reshape(4, 5, channels) * 1000).astype(np.uint16)
@@ -367,7 +351,7 @@ def test_16_bit_color_pngs_keep_their_bits(tmp_path, get_pixels, channels, reade
   assert data['meta']['mode'] == {2: 'LA;16', 3: 'RGB;16', 4: 'RGBA;16'}[channels]
 
 
-def test_16_bit_color_tiffs_keep_their_bits(tmp_path, get_pixels, reader):
+def test_16_bit_color_tiffs_keep_their_bits(tmp_path, get_pixels):
   import numpy as np
   import tifffile
   values = (np.arange(4 * 5 * 3).reshape(4, 5, 3) * 1000).astype(np.uint16)
@@ -384,7 +368,7 @@ def test_16_bit_color_tiffs_keep_their_bits(tmp_path, get_pixels, reader):
 
 
 @pytest.mark.parametrize('kind', ['png16', 'tiff16', 'png8'])
-def test_big_images_are_read_before_any_thumbnail(tmp_path, get_pixels, reader, kind, monkeypatch):
+def test_big_images_are_read_before_any_thumbnail(tmp_path, get_pixels, kind, monkeypatch):
   """Pillow refuses images over twice MAX_IMAGE_PIXELS (~179 megapixels by default): 200-megapixel images failed in
   the processes that hadn't made a thumbnail yet"""
   import numpy as np
@@ -409,14 +393,30 @@ def test_8_bit_images_are_still_read_by_pillow(test_image, get_pixels):
   assert data['meta'] == {'mode': 'RGB'}
 
 
-def test_cde_still_reads_the_images_pillow_doesnt_cut(test_image, tmp_path):
-  from backend.images import reader
-  read = reader(_cde_like)
-  assert read(test_image)[1] == ('cde',)
-  # raw formats: cde's
-  raw = tmp_path / 'image.raw'
-  raw.write_bytes(b'')
-  assert reader(lambda path: ('raw', path))(raw) == ('raw', raw)
+def test_a_sites_reader_reads_its_formats(test_image, tmp_path, get_pixels, monkeypatch):
+  """The "qaboard.images" entry points: the viewer's values, and the thumbnails, from one function"""
+  import numpy as np
+  from backend import images, thumbnails
+  from qaboard import images as site_images, thumbnails as site_thumbnails
+  values = np.arange(64 * 48).reshape(48, 64).astype(np.uint16)
+  path = tmp_path / 'image.RAW'
+  values.tofile(path)
+  asked = []
+  def read(path):
+    asked.append(path)
+    return np.fromfile(path, dtype=np.uint16).reshape(48, 64), {'pattern': 'GRBG'}
+  monkeypatch.setattr(site_images, 'site_readers', lambda: (site_images.Reader('raws', frozenset({'.raw'}), read),))
+  monkeypatch.setattr(site_thumbnails, 'site_readers', site_images.site_readers)
+  monkeypatch.setattr(thumbnails, 'site_decoders', site_thumbnails.site_decoders.__wrapped__)
+  status, data = get_pixels(path, x=0, y=0, w=64, h=48)
+  assert status == 200, data
+  assert np.array_equal(np.array(data['values']), values)
+  assert Image.open(io.BytesIO(thumbnails.decode_thumbnail(str(path), 32))).size == (32, 24)
+  assert asked == [path, path]
+  # the others aren't its
+  assert images.read_image(test_image)[1] == {'mode': 'RGB'}
+  assert thumbnails.decode_thumbnail(str(test_image), 32)
+  assert len(asked) == 2
 
 
 def test_images_decoded_before_a_decoder_change_arent_served(tmp_path, cache_dir):

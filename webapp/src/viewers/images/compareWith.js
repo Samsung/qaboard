@@ -2,10 +2,9 @@
 // input (runInput), then its other files, e.g. the ground truth next to an output. The likeliest come first: the same
 // name in another folder (gt/0001.png for out/0001.png), names that start alike in the same folder (0001_gt.png)...
 // The video viewer offers the run's other videos the same way (isVideoFile), and shares what's picked (useComparedStore).
-import { useLocation } from 'react-router';
 import { create } from 'zustand';
 
-import { useComparison } from '../../comparison/useComparison';
+import { usePage } from '../../comparison/useComparison';
 import { is_image } from './utils';
 import { is_video } from '../fileTypes';
 import { input_file_path, is_bucket_url } from '../../utils/paths';
@@ -215,7 +214,4 @@ export const useComparedStore = create(set => ({
 }));
 
 // The page a pick is for: its commit and batch. Switching references keeps it.
-export const useNewPageKey = () => {
-  const comparison = useComparison();
-  return [useLocation().pathname, comparison?.new_batch?.id].join(' ');
-};
+export const useNewPageKey = () => usePage()?.new_key ?? window.location.pathname;

@@ -349,7 +349,8 @@ def normalize_folder(folder) -> str:
 
 
 # metadata filters: {key: [values]}, values compared as text (what jsonb ->> answers: 3, true, rain),
-# or {key: {"min": 200, "max": 800}}: JSON numbers in the range, inclusive (either bound can be left out)
+# {key: {"min": 200, "max": 800}}: JSON numbers in the range, inclusive (either bound can be left out),
+# or {key: {"text": "tunnel -rain"}}: values that contain the words (text_terms)
 MAX_METADATA_FILTERS = 10
 MAX_METADATA_VALUES = 100
 MAX_METADATA_TEXT = 200
@@ -371,11 +372,44 @@ def clean_range(key: str, bounds: dict) -> dict:
   return cleaned
 
 
+TEXT_TERM = re.compile(r'(-?)"([^"]*)(?:"|$)|(\S+)')
+
+
+def text_terms(text) -> List[Tuple[bool, str]]:
+  """
+  The words of a search in a metadata key's values, [(kept, words)]: 'night "wet road" -rain' => (True, 'night'),
+  (True, 'wet road'), (False, 'rain'). Values contain all those kept and none of the others, in any case and order;
+  `*` stands for any text. A quote that isn't closed yet goes to the end, a "-" alone is nothing: people are typing.
+  """
+  terms = []
+  for match in TEXT_TERM.finditer(text if isinstance(text, str) else ''):
+    minus, phrase, word = match.groups()
+    kept = not minus
+    if word is not None:
+      kept = not word.startswith('-')
+      phrase = word if kept else word[1:]
+    if phrase.strip():
+      terms.append((kept, phrase))
+  return terms[:MAX_TOKENS]
+
+
+def text_sql(value: str, terms: List[Tuple[bool, str]], name: str) -> Tuple[str, dict]:
+  """
+  (SQL, its parameters, `name`_0...): whether `value`, an SQL text, has the terms of text_terms. Without a value (NULL),
+  only when no word is needed: leaving values out keeps the inputs without the key, like {not: [values]}.
+  """
+  from ..search import escape_like
+  params = {f"{name}_{i}": f"%{escape_like(words).replace('*', '%')}%" for i, (_, words) in enumerate(terms)}
+  clauses = [f"coalesce({value} {'ILIKE' if kept else 'NOT ILIKE'} :{name}_{i} ESCAPE '\\', {'FALSE' if kept else 'TRUE'})"
+             for i, (kept, _) in enumerate(terms)]
+  return " AND ".join(clauses) or "TRUE", params
+
+
 def clean_metadata_filters(meta) -> dict:
   """
-  `meta`, JSON {key: value or [values] or {min, max} or {not: [values]}} => {key: [values as text] or {min, max} or
-  {not: [values as text]}}: inputs whose data.metadata[key] is one of the values, a number in the range, or none of
-  the values (the inputs without the key too)
+  `meta`, JSON {key: value or [values] or {min, max} or {not: [values]} or {text: words}} => {key: [values as text] or
+  {min, max} or {not: [values as text]} or {text: words}}: inputs whose data.metadata[key] is one of the values, a
+  number in the range, none of the values (the inputs without the key too), or has the words (text_terms)
   """
   import json
   if meta in (None, ''):
@@ -401,6 +435,12 @@ def clean_metadata_filters(meta) -> dict:
         as_text = [v if isinstance(v, str) else json.dumps(v) for v in excluded if v is not None]
         if as_text:
           cleaned[key] = {'not': as_text}
+        continue
+      if 'text' in values:
+        if set(values) != {'text'} or not isinstance(values['text'], str) or len(values['text']) > MAX_METADATA_TEXT:
+          raise CollectionError(f'To search the values of `{key}`: {{"text": "words"}}, at most {MAX_METADATA_TEXT} characters')
+        if text_terms(values['text']):
+          cleaned[key] = {'text': values['text'].strip()}
         continue
       cleaned[key] = clean_range(key, values)
       continue

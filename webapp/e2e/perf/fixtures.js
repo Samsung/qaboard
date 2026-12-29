@@ -27,7 +27,7 @@ export const make_commit = ({ id, nb_outputs, seed, with_outputs = true, authore
   const rand = random(seed);
   const outputs = {};
   if (with_outputs)
-    for (let i = 0; i < nb_outputs; i++) outputs[`${seed}${i}`] = make_output(`${seed}${i}`, i, rand, 'default');
+    for (let i = 0; i < nb_outputs; i++) outputs[`${seed}${i}`] = make_output(Number(`${seed}${i}`), i, rand, 'default');
   return {
     id, hexsha: id, project_id: project, branch: 'master', committer_name: 'Alice', message: `Commit ${id}`,
     authored_datetime, committed_datetime: authored_datetime, latest_output_datetime: authored_datetime,

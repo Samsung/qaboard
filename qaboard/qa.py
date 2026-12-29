@@ -206,8 +206,8 @@ def use_project(ctx, platform, configurations, label, tuning, tuning_filepath, d
 
   ctx.obj['outputs_commit'] = outputs_commit
   ctx.obj['artifacts_commit'] = artifacts_commit
-  ctx.obj['ci_commit_dir'] = artifacts_commit # backward compat for some HW_ALG tests...
-  ctx.obj['commit_ci_dir'] = artifacts_commit # backward compat for some HW_ALG tests...
+  ctx.obj['ci_commit_dir'] = artifacts_commit # backward compat for some projects' tests
+  ctx.obj['commit_ci_dir'] = artifacts_commit # backward compat for some projects' tests
   # Note: to support multiple databases per project,
   # either use / as database, or somehow we need to hash the db in the output path. 
   ctx.obj['raw_batch_label'] = label
@@ -338,7 +338,7 @@ def get(ctx, input_path, output_path, as_json, variable):
 
 # What `qa run` and `qa batch` only use once the project's code ran, maybe hours after they started
 USED_AT_THE_END = ('active_run', 'api', 'filters', 'git_hosts', 'heartbeat', 'http_client', 'media', 'notify', 'process_exit',
-                   'reporting', 'results', 'series', 'site_config', 'system_metrics', 'targets', 'unsent', 'upload')
+                   'reporting', 'results', 'series', 'site_config', 'site_hooks', 'system_metrics', 'targets', 'unsent', 'upload')
 
 def load_what_the_end_uses() -> None:
   """
@@ -349,6 +349,10 @@ def load_what_the_end_uses() -> None:
   from importlib import import_module
   for name in USED_AT_THE_END:
     import_module(f'.{name}', __package__)
+  # and the site package's, that it calls
+  from . import manifests, site_hooks
+  manifests.site_manifests()
+  site_hooks.after_run_hooks()
 
 
 @qa.command(context_settings=dict(
@@ -1032,8 +1036,8 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
   `print_summary`: print the metrics, and whether the run failed, before the results are sent: runs that send their
   files to the server send their log with them, and a finished run's files don't change.
   """
-  from . import system_metrics
-  from .config import config, project, commit_id, available_metrics
+  from . import site_hooks, system_metrics
+  from .config import config, available_metrics
   from .manifests import file_info
   from .compat import windows_to_linux_path
 
@@ -1167,50 +1171,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
     send_results(run_context, metrics=metrics, metrics_definitions=metrics_definitions, data=output_data)
 
 
-  ###### SIRC-specific ########################################################
-  # Track output images in IDB, only if the (internal) idb_client package is installed
-  try:
-    import idb_client  # noqa: F401
-    has_idb = True
-  except ImportError:
-    has_idb = False
-  try:
-    if has_idb and input_files:
-      from .idb import update_idb
-      update_idb(run_context, input_files, outputs_manifest, manifest_path_str)
-  except Exception as e:
-    from sentry_sdk import capture_exception
-    capture_exception(e)
-    ui.warning(f"idb raised {e}")
-    from .site_config import site_config
-    backlog_dir = site_config('QABOARD_IDB_BACKLOG_DIR')
-    if backlog_dir:
-      import random
-      hex_string = ''.join(random.choices('0123456789abcdef', k=8))
-      task_path = Path(backlog_dir) / f"{hex_string}.pickle"
-      try:
-        json.dump(
-          {
-            "id": run_context.id,
-            "public_id": run_context.public_id,
-            "input_path": str(run_context.input_path),
-            "output_dir": str(run_context.output_dir),
-            "batch_label": run_context.obj['batch_label'],
-            "project": str(project.name),
-            "commit_id": commit_id,
-            "input_files": input_files,
-            "outputs_manifest": outputs_manifest,
-          },
-          task_path.open("w")
-        )
-      except Exception as e_backlog:
-        ui.warning(f"Could not save the idb task in the backlog: {e_backlog}")
-      ### Then to tackle the backlog...
-      # for task in backlog_dir.glob("*.pickle"):
-      #   args = pickle.load(task.open())
-      #   from qaboard.idb import idb_update
-      #   idb_update(*args)
-      #   task.unlink() # delete the file
+  site_hooks.after_run(run_context, input_files, outputs_manifest)
 
   if os.name == "nt" and not run_context.obj.get('dryrun') and (run_context.obj.get('share') or is_ci):
     from qaboard.compat import fix_linux_permissions
@@ -2104,7 +2065,7 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
   else:
     if 'artifacts' not in config:
       config['artifacts'] = {}
-    # We support both qaboard.yaml and qaboard.yaml for backward compatibility with SIRC's projects
+    # We support both qaboard.yaml and qaboard.yaml for backward compatibility
     # Default artifacts
     config['artifacts']['__qaboard.yaml'] = {"glob": ['qaboard.yaml', 'qatools.yaml']}
     config['artifacts']['__qatools'] = {"glob": ['qatools/*', 'qa/*']}

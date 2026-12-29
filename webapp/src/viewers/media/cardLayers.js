@@ -1,7 +1,7 @@
 // The layers of a card's logged images, for its thumbnails: the same as in the image viewer (../images/runLayers.js). The thumbnails draw the
 // boxes themselves, by label (media.js); of the layers, they draw the sets of annotations.
 import { layerRegions } from "../../image-viewer/layers";
-import { input_link } from "../../inputs/runInput";
+import { input_page_of } from "../../inputs/runInput";
 import { useAnnotationLayers } from "../images/annotationLayers";
 import { asked_images } from "../images/askedView";
 import { OWN_LAYERS, changeLayerChoices, useLayerChoices, useLayersOfLink } from "../images/layerChoices";
@@ -24,7 +24,7 @@ export const useCardLayers = ({ output_new, project, items, items_ref, names, co
   const filters = filters_of(choices);
   const drawn = of_input.slice(logged.length).filter(layer => shown.includes(layer.id));
   const sets = of_input.slice(logged.length).filter(layer => layer.section !== 'This run' && layer.regions.length > 0);
-  const input_page = input_link(output_new, project);
+  const input_page = input_page_of(output_new, project);
   return {
     menu: {
       actions: input_page ? [{ id: 'input', icon: 'draw-rectangle', label: input_page.text, title: input_page.title, onClick: input_page.open }] : [],

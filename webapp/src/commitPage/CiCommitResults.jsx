@@ -76,7 +76,7 @@ import { usePointOfView } from "../pointOfView/PointOfView";
 import { usePrefsStore } from "../stores/prefs";
 import { CannotShow, ViewLoading, NonIdealState } from "../components/states";
 import { HeadingLevel } from "../components/headings";
-import { path_segment, url_for_selection, useSelected, updateSelected } from "../routing/selection";
+import { path_segment, url_for_selection, updateSelected } from "../routing/selection";
 import { chosen_metrics } from "../metrics/keyMetrics";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
@@ -183,7 +183,7 @@ const CiCommitResults = () => {
     project, selected, project_data, git, config, metrics, selected_metrics: selected_metrics_keys,
     new_commit, ref_commit, new_batch, ref_batch, selected_views, selected_batch_new, selected_batch_ref,
   } = comparison;
-  const { new_project, ref_project, new_commit_id, ref_commit_id, filter_batch_new, filter_batch_ref } = selected;
+  const { query, new_project, ref_project, new_commit_id, ref_commit_id, filter_batch_new, filter_batch_ref } = selected;
   const { available_metrics } = metrics;
   const { docs_root } = useSiteConfig();
   const { has_agents } = useAgents(project);
@@ -196,7 +196,7 @@ const CiCommitResults = () => {
   // the tab's title and icon: what the page shows, and the status of its runs
   const page_title = useCommitTab();
   // ?prefill=: a link that fills Run tests / tuning (components/tuning/prefill_link.js)
-  usePrefillLink(project);
+  usePrefillLink(project, query.prefill);
 
   const [controls, setControls] = useViewerControls(config);
   // the project's visualizations and those people added from the View options (viewers/addedViews.js)
@@ -210,7 +210,6 @@ const CiCommitResults = () => {
     files_key: filter_batch_new,
   });
   // How Visualizations shows the runs: cards, a contact sheet, tiles or rows
-  const { query } = useSelected();
   const runs_layouts = { has_images: config_visualizations(views_config.outputs).some(is_image), by_parameters: query.by_parameters === '1' };
   const runs_layout = resolve_layout(useLayoutWanted(query.layout), runs_layouts);
   // Docked on the right: the view options, open or collapsed, and the run opened from a table, a tile or a row
