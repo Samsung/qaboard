@@ -69,7 +69,8 @@ const icons = Object.fromEntries(Object.entries({
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
 const not_selected = { tools: null, values: null, analysis: null };
 // between the images compared: each lies on its own sheet, with a border (simulation.css)
-const gap = 26;
+// (as wide as at the sides of a page, --around, with the borders of two sheets)
+const gap = 27;
 const sheet_tabs_height = 33;
 
 // The room there is for the images in a frame: what its tabs and its page's edges leave. Its content doesn't change it
@@ -97,7 +98,7 @@ const useRoom = () => {
 const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, ...streams }) => {
   const [room, height] = useRoom();
   const [width, onStageWidth] = useState(null);
-  const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, onStageWidth }), [selected, outside]);
+  const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, evenly: true, onStageWidth }), [selected, outside]);
   const select = event => { if (!event.target.closest('.qa-sim-folds')) onSelect(); };
   return <section ref={room} className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={streams.shown && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
     <h3><strong className={on_sheet ? 'qa-sim-page-tab' : undefined}>{title}</strong>{!on_sheet && <StreamTabs {...streams}/>}{after}</h3>

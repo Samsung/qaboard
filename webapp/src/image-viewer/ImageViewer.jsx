@@ -129,7 +129,8 @@ export const ImageViewer = ({
   valuesBelow = false,
   // { tools, values, analysis, icons }: elements of the app where the toolbar (in groups, with captions), the values under
   // the pointer and the analysis show, instead of around the images. null: not now, e.g. another viewer of the page has them.
-  // `gap`: between the images, for apps that frame them; `onStageWidth(width)`: how wide they all are
+  // `gap`: between the images, for apps that frame them, at least when `evenly`: then the room left at the sides of the
+  // images is also between them; `onStageWidth(width)`: how wide they all are
   outside = null,
   compareWith = [],
   compared: compared_prop,
@@ -425,7 +426,7 @@ export const ImageViewer = ({
   }, []);
   // in full screen, only the viewer shows: its tools are around the images
   const out = fullscreen ? null : outside;
-  const gap = out?.gap ?? GAP;
+  const min_gap = out?.gap ?? GAP;
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
   // On touch screens, one finger scrolls the page, two move the images; in full screen, one moves them
   const [touch_first] = useState(touchFirst);
@@ -441,8 +442,8 @@ export const ImageViewer = ({
     : (typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight) - (out ? header_height : 0));
   const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen && !out, reveal_analysis);
   const fit = (columns, rows) => Math.floor(Math.max(0, Math.min(
-    (available - (columns - 1) * gap) / columns,
-    (max_height - (rows - 1) * gap) / rows / aspect,
+    (available - (columns - 1) * min_gap) / columns,
+    (max_height - (rows - 1) * min_gap) / rows / aspect,
   )));
   // The difference between the images: in a row, or in full screen, under them when the images are larger so
   const stacked = diff_between && fullscreen && fit(2, 2) > fit(3, 1);
@@ -450,10 +451,13 @@ export const ImageViewer = ({
   // compact: in one row, e.g. for a contact sheet where the rows of the page are runs
   // the values of every image show above them: the images take what's left, so that they stay in view
   const details_height = !fullscreen && show_details && !(compact && !chrome) ? 20 * (list.length + 1) + 32 : 0;
-  const grid = n_way ? gridLayout({ count: mode === 'single' ? 1 : list.length, available, maxHeight: Math.max(200, max_height - details_height), aspect, gap, columns: compact && !fullscreen ? list.length : null }) : null;
+  const grid = n_way ? gridLayout({ count: mode === 'single' ? 1 : list.length, available, maxHeight: Math.max(200, max_height - details_height), aspect, gap: min_gap, columns: compact && !fullscreen ? list.length : null }) : null;
   const slot = index => grid.slot(mode === 'single' ? 0 : index);
   const pane_width = grid ? grid.width : stacked ? fit(2, 2) : fit(columns, 1);
   const pane_height = grid ? grid.height : Math.floor(pane_width * aspect);
+  // evenly: the room left is shared between the images and on both sides of them
+  const n_columns = stacked ? 2 : columns;
+  const gap = min_gap + (out?.evenly && !grid ? Math.max(0, Math.floor((available - n_columns * pane_width - (n_columns - 1) * min_gap) / (n_columns + 1))) : 0);
   const stage_width = grid ? grid.stageWidth : stacked ? 2 * pane_width + gap : columns * pane_width + (columns - 1) * gap;
   const stage_height = grid ? grid.stageHeight : stacked ? 2 * pane_height + gap : pane_height;
   const onStageWidth = out?.onStageWidth;
