@@ -182,7 +182,7 @@ export const useTimeRegions = (props, player) => {
     if (isTimed(next)) player.reveal?.(next);
     const index = [...regions].sort(byStart).indexOf(next) + 1;
     say(null);
-    setAnnounced({ id: next.id, text: `${[next.label || 'Region', isTimed(next) && shortRange(next)].filter(Boolean).join(', ')}, ${index} of ${regions.length}` });
+    setAnnounced({ id: next.id, text: `${[next.label || 'No label', isTimed(next) && shortRange(next)].filter(Boolean).join(', ')}, ${index} of ${regions.length}` });
   };
   const setDrawing = on => {
     if (on === drawing) return;

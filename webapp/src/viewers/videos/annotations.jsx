@@ -53,7 +53,7 @@ export const useRegionsNow = (controller, { regions, selected }) => {
     return regions.flatMap((region, i) => isDuring(region, time) ? [i] : []).join();
   });
   const shown = key === '' ? [] : key.split(',').map(i => regions[Number(i)]).filter(Boolean);
-  const away = isBox(selected) && !shown.includes(selected) ? { ...selected, label: `${selected.label || 'Region'} · at ${shortRange(selected)}` } : null;
+  const away = isBox(selected) && !shown.includes(selected) ? { ...selected, label: `${selected.label || 'No label'} · at ${shortRange(selected)}` } : null;
   return { boxes: [...shown.filter(isBox), ...(away ? [away] : [])], whole: shown.filter(region => isTimed(region) && !isBox(region)), away };
 };
 
@@ -99,7 +99,7 @@ export const WholeRegions = ({ controller, what, view, pane, media }) => {
     style={{ left, top, width: Math.min(pane.width, t.x + t.width * t.scale) - left, height: Math.min(pane.height, t.y + t.height * t.scale) - top, borderColor: framed.color ?? undefined }}
   >
     {whole.slice(0, MAX_NAMES).map(region => <span key={region.id} className={region.id === hovered || region.id === selected_id ? 'video-whole-active' : undefined} style={{ borderColor: region.color ?? undefined }}>
-      {region.label || 'Region'}
+      {region.label || 'No label'}
     </span>)}
     {whole.length > MAX_NAMES && <span>+{whole.length - MAX_NAMES}</span>}
   </div>;

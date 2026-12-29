@@ -745,7 +745,7 @@ const GroupTags = ({ group }) => <>
 </>;
 
 // On sounds and videos, as they come: what [ and ] follow too
-const in_order = list => list.some(has_time) ? list.toSorted((a, b) => (a.start ?? 0) - (b.start ?? 0)) : list;
+const in_order = list => list.some(has_time) ? list.toSorted((a, b) => (a.start ?? -1) - (b.start ?? -1)) : list;
 
 // Whether a set's regions show on the picture: an eye, as the boxes to tick are for what to do with regions
 const Shows = ({ shown, onChange, name, title, children }) => <label className="qa-shows" title={`${shown ? 'Hide' : 'Show'} its regions${title ? `\n${title}` : ''}`}>

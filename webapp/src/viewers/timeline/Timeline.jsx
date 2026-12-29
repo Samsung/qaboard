@@ -25,7 +25,7 @@ const useTouch = () => {
   const [touch] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
   return touch;
 };
-const nameOf = region => region.label || 'Region';
+const nameOf = region => region.label || 'No label';
 const describeRange = range => `${shortRange(range)} · ${formatLength(range.end - range.start)}`;
 
 // memo: the playhead moves at each frame, and there can be hundreds of bars.
