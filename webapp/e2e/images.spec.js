@@ -581,6 +581,25 @@ test('keeps the zoom of the cards that people scroll away from', async ({ page }
   expect(await viewer.evaluate(element => element.is_the_same)).toBe(true);
 });
 
+test('the cards follow the width of the window, also those that nobody scrolled to', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await setup(page, { runs: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] });
+  const cards = page.locator('.output-card[data-run]');
+  await expect(loadedLabel(cards.first(), 'new')).toBeVisible();
+  await expect(page.locator('.output-card.qa-unseen').first()).toBeAttached();
+  // browsers draw a bit further than what we load: once back at the top, they skip cards whose width they know
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  const widths = () => cards.evaluateAll(elements => elements.map(e => Math.round(e.getBoundingClientRect().width)));
+  const [wide] = await widths();
+  await page.setViewportSize({ width: 1000, height: 1000 });
+  await expect.poll(async () => Math.max(...await widths())).toBeLessThan(wide - 150);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await expect.poll(async () => Math.min(...await widths())).toBe(wide);
+});
+
 test('keeps the zoom when the file shown changes', async ({ page }) => {
   const files = { 'stages/denoise.png': { st_size: 1000, md5: 'a' }, 'stages/sharpen.png': { st_size: 1000, md5: 'b' } };
   await setup(page, {

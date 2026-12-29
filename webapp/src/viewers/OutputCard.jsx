@@ -304,7 +304,7 @@ const UnseenCard = props => {
   const shows_nothing = output_new.is_failed && !output_new.is_pending;
   return <SlimCard
     compact
-    className="output-card qa-unseen-card"
+    className="output-card"
     style={{
       ...is_running(output_new) ? style_skeleton : {},
       paddingBottom: 100,
@@ -369,7 +369,7 @@ const OutputCard = memo(function OutputCard(props) {
   }
   // among the others, people go to it with j and k (runCards.js). In the run pane, the run is the table's row
   const run_props = in_pane ? undefined : { 'data-run': run, 'aria-current': is_current || undefined, role: 'group', 'aria-label': runName(output_new), tabIndex: -1 };
-  return <div style={container_style} className="output-card" data-output-id={output_new.id} {...run_props} ref={in_view_ref}>
+  return <div style={container_style} className={seen ? "output-card" : "output-card qa-unseen"} data-output-id={output_new.id} {...run_props} ref={in_view_ref}>
     {seen ? <SeenCard {...props} style={style} local_selected={local_selected} setLocalSelected={setLocalSelected}/> : <UnseenCard {...props}/>}
   </div>
 });
