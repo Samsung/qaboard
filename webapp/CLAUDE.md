@@ -98,6 +98,10 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   `useComparisonStore()` in handlers (top of `src/comparison/useComparison.js`). `?run=` isn't in the selection: read it from
   `currentRun.js`. Data keeps the same objects when it didn't change (`shared_selection`, TanStack Query's sharing): build no
   new ones in props or context values. Tested in `ComparisonProvider.test.jsx`; `npm run bench` counts the renders.
+- **What a run card costs**: one that people haven't scrolled to is `UnseenCard` (`viewers/OutputCard.jsx`), without queries, effects nor
+  listeners, and CSS skips its layout and paint (`App.css`). Once seen a card is never unmounted, nor skipped: people zoomed, scrolled,
+  picked options in it, and its viewers follow the others'. Image viewers get frames only while something happens
+  (`image-viewer/frames.js`): what draws in one by itself calls `wake()`.
 - **What a page compares with when nobody chose**: `src/comparison/defaultReference.js`, and `sameInputs.js` for the batches that ran
   the same inputs. A reference that ran none of them is `unrelated_reference` (`compute_batches`): the page says it once
   (`matching/UnrelatedReference.jsx`), so what warns about each run stays quiet.

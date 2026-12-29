@@ -159,6 +159,12 @@ span.bp6-popover-target {
   padding: 5px;
   margin-bottom: 15px;
 }
+/* Cards people haven't scrolled to aren't laid out nor painted. Ctrl+F still finds them. Not those they saw: browsers tell
+   what's in a skipped card that it isn't visible, and its viewers would stop following the others' zoom and options */
+.output-card.qa-unseen-card {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 30px;
+}
 /* Dark theme: the cards stand out from the page (see the colors above) */
 .bp6-dark .bp6-card {
   background-color: var(--qa-surface);

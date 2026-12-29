@@ -555,6 +555,32 @@ test('shows one set of values for 8-bit images', async ({ page }) => {
   await expect(readout).not.toContainText('RGB');
 });
 
+test('keeps the zoom of the cards that people scroll away from', async ({ page }) => {
+  await setup(page, { runs: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] });
+  const card = page.locator('.output-card[data-run]').first();
+  await expect(loadedLabel(card, 'new')).toBeVisible();
+  const zoom_of_card = async () => parseFloat(await card.locator('.qiv-zoom').textContent());
+  const before = await zoom_of_card();
+  const viewer = card.locator('.openseadragon-container').first();
+  await viewer.hover();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+  await expect.poll(zoom_of_card).toBeGreaterThan(before * 1.5);
+  // its animation is over
+  let zoomed = 0;
+  await expect.poll(async () => { const last = zoomed; zoomed = await zoom_of_card(); return last === zoomed; }, { intervals: [250] }).toBe(true);
+  // the same viewer, not one like it
+  await viewer.evaluate(element => { element.is_the_same = true; });
+
+  const last = page.locator('.output-card[data-run]').last();
+  await last.scrollIntoViewIfNeeded();
+  await page.mouse.move(5, 300);
+  await expect(loadedLabel(last, 'new')).toBeInViewport();
+  await expect(card).not.toBeInViewport();
+  await card.scrollIntoViewIfNeeded();
+  expect(await zoom_of_card()).toBe(zoomed);
+  expect(await viewer.evaluate(element => element.is_the_same)).toBe(true);
+});
+
 test('keeps the zoom when the file shown changes', async ({ page }) => {
   const files = { 'stages/denoise.png': { st_size: 1000, md5: 'a' }, 'stages/sharpen.png': { st_size: 1000, md5: 'b' } };
   await setup(page, {
