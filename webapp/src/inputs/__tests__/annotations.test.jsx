@@ -118,15 +118,17 @@ describe('the Annotations panel', () => {
     expect(editor.current.viewer.selectedRegion).toBe(9);
   });
 
-  test('scrolls to the details of a region picked in the list: it can be far below them', async () => {
+  test('the list scrolls to the region selected in the viewer', async () => {
     const scrolled = vi.fn();
     const before = Element.prototype.scrollIntoView;
     // like Chrome, that returns a promise: it isn't what the effect cleans up
-    Element.prototype.scrollIntoView = function (options) { scrolled(this.getAttribute('aria-label'), options); return Promise.resolve(); };
+    Element.prototype.scrollIntoView = function (options) { scrolled(this.textContent, options); return Promise.resolve(); };
     try {
       renderPanel();
-      fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
-      expect(scrolled).toHaveBeenCalledWith('Selected annotation', { block: 'nearest' });
+      await screen.findByRole('button', { name: /^day/ });
+      expect(scrolled).not.toHaveBeenCalled();
+      act(() => editor.current.viewer.onRegionSelect(9));
+      expect(scrolled).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^day/), { block: 'nearest' });
       fireEvent.click(screen.getByRole('button', { name: 'Unselect (Esc)' }));
       expect(screen.queryByRole('region', { name: 'Selected annotation' })).not.toBeInTheDocument();
     } finally {
