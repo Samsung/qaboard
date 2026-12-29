@@ -1152,6 +1152,32 @@
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1142
     },
+    "commit/attempt-tag": {
+      "alt": "A run card of the gateway's steady-high profile, tagged \"attempt 3\". The tag's tooltip: these are its latest attempt's results; attempt 1 failed; attempt 2 succeeded, with its metrics; the logs of earlier attempts are in the Logs view.",
+      "app_version": "2.2.0+691bf5f",
+      "caption": "A run done again shows its latest attempt; the tag says how the earlier ones ended and what they measured.",
+      "captured": "2026-12-29",
+      "files": {
+        "avif": {
+          "bytes": 34186,
+          "key": "shots/commit/attempt-tag/89200ea3ac03003a.avif"
+        },
+        "png": {
+          "bytes": 115176,
+          "key": "shots/commit/attempt-tag/63daa6eba58fa398.png"
+        },
+        "webp": {
+          "bytes": 64792,
+          "key": "shots/commit/attempt-tag/56b05f0a3c54afca.webp"
+        }
+      },
+      "height": 417,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAACwAQCdASoQAAoAA4BaJZwAAqzHJIOgAP70/rMJNfPP7FFNM/qO3mi3Zj1MmqjFUOAAAA==",
+      "project": "serving-latency",
+      "source_spec": "docs-media/shots/reruns.spec.ts",
+      "width": 725
+    },
     "commit/auto-roi": {
       "alt": "The Layers menu open over the facade run: the input's 3 Presets, then Find regions, where the images differ most, searched by the server; above the images, thumbnails of the regions it found, labeled with how much the images differ there.",
       "app_version": "2.2.0+64c60dd",
@@ -3046,6 +3072,75 @@
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1106
     },
+    "commit/pipeline-failed": {
+      "alt": "A pipeline whose fifth step, publish_profile, is red after four that succeeded. Its details: Failed, Allowed to fail, the command exited with the code 1, the command, and a button to open the pipeline's log.",
+      "app_version": "2.2.0+691bf5f",
+      "caption": "A failed step is red. Its details have its exit code and its command, and link to the pipeline's log.",
+      "captured": "2026-12-29",
+      "files": {
+        "avif": {
+          "bytes": 19061,
+          "key": "shots/commit/pipeline-failed/dfa59926d26bf0b7.avif"
+        },
+        "png": {
+          "bytes": 57164,
+          "key": "shots/commit/pipeline-failed/43ab637885eab761.png"
+        },
+        "webp": {
+          "bytes": 36942,
+          "key": "shots/commit/pipeline-failed/443255f1f1893aed.webp"
+        }
+      },
+      "height": 170,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAACQAQCdASoQAAMAA4BaJaQAAudVS1YA/vYqKc1QwAAAAA==",
+      "project": "image-quality",
+      "source_spec": "docs-media/shots/pipelines.spec.ts",
+      "width": 1106
+    },
+    "commit/pipeline-running": {
+      "alt": "The calibration pipeline's steps while it runs: calibration-images and calibrate succeeded, evaluation-images has a spinner, and report is grayed out, not started.",
+      "app_version": "2.2.0+691bf5f",
+      "caption": "While the pipeline runs, its card follows it, one step after the other.",
+      "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 5818,
+            "key": "shots/commit/pipeline-running/135c362d68ec1d40.avif"
+          },
+          "png": {
+            "bytes": 20975,
+            "key": "shots/commit/pipeline-running/a8a696d8162bbe0e.png"
+          },
+          "webp": {
+            "bytes": 11324,
+            "key": "shots/commit/pipeline-running/232f8e8339c7479c.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRigAAABXRUJQVlA4IBwAAABwAQCdASoQAAIAA4BaJZwCdAFAAAD+7tuIjcAA"
+      },
+      "files": {
+        "avif": {
+          "bytes": 6152,
+          "key": "shots/commit/pipeline-running/af48ee4989071211.avif"
+        },
+        "png": {
+          "bytes": 20655,
+          "key": "shots/commit/pipeline-running/bb2d2adac11b9418.png"
+        },
+        "webp": {
+          "bytes": 11976,
+          "key": "shots/commit/pipeline-running/4142180665426aee.webp"
+        }
+      },
+      "height": 83,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRigAAABXRUJQVlA4IBwAAABQAQCdASoQAAIABIBaJaQABAAAAP7yFrmW4oAA",
+      "project": "image-quality",
+      "source_spec": "docs-media/shots/pipelines.spec.ts",
+      "width": 1106
+    },
     "commit/pixel-tooltip": {
       "alt": "The center of a Siemens star, new and reference: above the images, the hovered pixel's coordinates, its values in both images and their difference; a crosshair marks the pixel on both images.",
       "app_version": "2.2.0+64c60dd",
@@ -3217,6 +3312,49 @@
       "project": "robotics-3d",
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 846
+    },
+    "commit/recording": {
+      "alt": "Two recordings of the fast figure-8, new and the firmware before, paused at the end and seen from above. In the new one, the map the robot built is twisted away from the true walls, and its path leaves the true figure-8. In the other, both lie on the truth.",
+      "app_version": "2.2.0+691bf5f",
+      "caption": "The robot's recording, new and reference at the same time, seen from the same place: false loop closures twist the new map away from the true walls.",
+      "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 74276,
+            "key": "shots/commit/recording/d80ddc06c60176dd.avif"
+          },
+          "png": {
+            "bytes": 380947,
+            "key": "shots/commit/recording/beeff53f2da5d511.png"
+          },
+          "webp": {
+            "bytes": 120192,
+            "key": "shots/commit/recording/77cced028dfe1693.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAACQAQCdASoQAAwAA4BaJZwAAuUJ5RAA/vWg4P5D2Ukui+zNB9kgOwzGyy/W6fFGescScT3VKAA="
+      },
+      "files": {
+        "avif": {
+          "bytes": 69104,
+          "key": "shots/commit/recording/dbbdf5a0dd462230.avif"
+        },
+        "png": {
+          "bytes": 370577,
+          "key": "shots/commit/recording/dd876f1215ba6a75.png"
+        },
+        "webp": {
+          "bytes": 109406,
+          "key": "shots/commit/recording/ab5bd74dcf3134b5.webp"
+        }
+      },
+      "height": 590,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRlAAAABXRUJQVlA4IEQAAADwAQCdASoQAAwAA4BaJZwAAxeaMwFFNTAA/vcqgNFB5ZVGzCoGU1HlKkuMQEbdbLfs9L3s/LR+4dSmaNW0xDxR98gAAA==",
+      "project": "robotics-3d",
+      "source_spec": "docs-media/shots/commit.spec.ts",
+      "width": 831
     },
     "commit/reference-picker": {
       "alt": "The reference picker of the facade photo's run, set to All runs like this: under Same input, the linux run in use, the hardware model's run, hovered, and the low-light run, with their PSNR. The hint: prefer reference runs with platform = hw-model.",
@@ -5671,6 +5809,49 @@
       "project": "image-quality",
       "source_spec": "docs-media/shots/landing.spec.ts",
       "width": 1200
+    },
+    "logs/attempts": {
+      "alt": "The Logs view of a run of the gateway, cropped: three logs, log.txt, log.attempt2.txt and log.attempt1.txt. The first attempt's is open: the gateway-bench command, its first repeat, then the error that ended it: it was stopped.",
+      "app_version": "2.2.0+691bf5f",
+      "caption": "A run done again keeps its earlier attempts' logs, next to its own.",
+      "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 55243,
+            "key": "shots/logs/attempts/83875fabf7b344ab.avif"
+          },
+          "png": {
+            "bytes": 159765,
+            "key": "shots/logs/attempts/d0093f8bba56cba3.png"
+          },
+          "webp": {
+            "bytes": 132142,
+            "key": "shots/logs/attempts/54fefa102b7a2fd8.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACQAQCdASoQAAkAA4BaJZ2DrRgAiwAA/vAlTfPRHHwoBGA1BlGAAA=="
+      },
+      "files": {
+        "avif": {
+          "bytes": 58598,
+          "key": "shots/logs/attempts/96f405e3267131e6.avif"
+        },
+        "png": {
+          "bytes": 163197,
+          "key": "shots/logs/attempts/8170b31bb67fcb90.png"
+        },
+        "webp": {
+          "bytes": 136270,
+          "key": "shots/logs/attempts/37e63b18f2df2fc0.webp"
+        }
+      },
+      "height": 412,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAADQAQCdASoQAAkAA4BaJZwAAujfEGFEAAD+9go3GLCp7kVgAAA=",
+      "project": "serving-latency",
+      "source_spec": "docs-media/shots/reruns.spec.ts",
+      "width": 767
     },
     "logs/batch-commands": {
       "alt": "The Logs view of the tune-batching sweep: under \"Commands\", the qa batch command kaito's tuning request ran, from QA-Board, with Run again, the batches it ran, its grid of max batch and max delay and the end of its log; then the two runs left by the filter.",
