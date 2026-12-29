@@ -50,6 +50,10 @@ const OSD_OPTIONS = {
 export const touchFirst = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
+const FOCUS_SHARE = 0.6;
+const FOCUS_SCALE = 16;
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 const same_aspect = (a, b) => !!a?.width && !!b?.width && Math.abs(a.height / a.width - b.height / b.width) < 1e-3;
 // The viewport shows the whole image, as large as it fits
 const showsWholeImage = viewport => {
@@ -84,6 +88,7 @@ export class Comparison {
     this.onClick = null;
     this.listeners = new Set();
     this.drawListeners = new Set();
+    this.paneListeners = new Set();
     this.pointerListeners = new Set();
     this.snapshot = this.computeSnapshot();
     this.pointer = null;
@@ -129,6 +134,12 @@ export class Comparison {
   onDraw = listener => {
     this.drawListeners.add(listener);
     return () => this.drawListeners.delete(listener);
+  };
+  // ...and at once when a pane draws, in the same frame: what's over the image doesn't lag behind it
+  onPaneDraw = (name, listener) => {
+    const entry = { name, listener };
+    this.paneListeners.add(entry);
+    return () => this.paneListeners.delete(entry);
   };
   scheduleDraw() {
     if (this.drawFrame !== null) return;
@@ -185,6 +196,7 @@ export class Comparison {
     viewer.addHandler('update-viewport', () => {
       if (this.refit.delete(name)) viewport.goHome(true);
       this.scheduleDraw();
+      for (const entry of this.paneListeners) if (entry.name === name) entry.listener();
     });
     // Users lead with gestures, not by moving the mouse over another pane: it would stop the zoom of the other halfway
     for (const event of ['canvas-press', 'canvas-scroll', 'canvas-pinch', 'canvas-drag'])
@@ -502,6 +514,52 @@ export class Comparison {
     viewer.viewport.fitBounds(new OpenSeadragon.Rect(rect.x, rect.y, rect.width, rect.height), immediately);
     if (immediately) this.copyViewport('a', 'b');
     return true;
+  }
+
+  // Where to look to see a region with room around it: { rect, center, zoom } of the viewport, or null. It takes at most FOCUS_SHARE of
+  // the pane, and its pixels aren't larger than FOCUS_SCALE: a tiny one shows with what's around it
+  focusOf(region) {
+    const a = this.images.a;
+    const viewport = this.viewers.a?.viewport;
+    const rect = region && viewport && a?.width ? regionToViewport(region, a) : null;
+    if (!rect) return null;
+    const width = Math.max(rect.width, rect.height * viewport.getAspectRatio()) / FOCUS_SHARE;
+    const closest = FOCUS_SCALE * a.width / viewport.getContainerSize().x;
+    return { rect, zoom: Math.min(1 / width, closest), center: new OpenSeadragon.Point(rect.x + rect.width / 2, rect.y + rect.height / 2) };
+  }
+
+  // Goes there. Returns false when there's nothing to show yet
+  focusRegion(region, { immediately = reducedMotion() } = {}) {
+    const focus = this.focusOf(region);
+    if (!focus) return false;
+    this.lead('a');
+    const { viewport } = this.viewers.a;
+    const width = 1 / focus.zoom, height = width / viewport.getAspectRatio();
+    viewport.fitBoundsWithConstraints(new OpenSeadragon.Rect(focus.center.x - width / 2, focus.center.y - height / 2, width, height), immediately);
+    if (immediately) this.copyViewport('a', 'b');
+    return true;
+  }
+
+  // Whether the view is there, or on its way
+  isFocused(region) {
+    const focus = this.focusOf(region);
+    if (!focus) return false;
+    const { viewport } = this.viewers.a;
+    return Math.abs(viewport.getZoom(false) / Math.max(focus.zoom, viewport.getMinZoom()) - 1) < 0.02 && viewport.getBounds(false).containsPoint(focus.center);
+  }
+
+  // Moves only when the region isn't all in view: at the same zoom when it fits
+  revealRegion(region) {
+    const focus = this.focusOf(region);
+    if (!focus) return;
+    const { viewport } = this.viewers.a;
+    const { rect, center } = focus;
+    const bounds = viewport.getBounds(false);
+    if (rect.x >= bounds.x && rect.y >= bounds.y && rect.x + rect.width <= bounds.x + bounds.width && rect.y + rect.height <= bounds.y + bounds.height) return;
+    if (rect.width > 0.9 * bounds.width || rect.height > 0.9 * bounds.height) return void this.focusRegion(region);
+    this.lead('a');
+    viewport.panTo(center, reducedMotion());
+    viewport.applyConstraints(reducedMotion());
   }
 
   // Centers the view on an image point, e.g. from the minimap
