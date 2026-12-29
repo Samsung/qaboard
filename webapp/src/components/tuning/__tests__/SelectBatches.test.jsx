@@ -31,6 +31,17 @@ const activeLabel = () => listbox().querySelector('.bp6-active')?.textContent;
 
 
 describe('SelectBatchesNav', () => {
+  it('a long name can be cut in its middle, screen readers and the menu say it whole', () => {
+    const label = 'night-outdoor/guided-denoise-sweep-strength-0.75';
+    const commit = make_commit();
+    commit.batches[label] = {...commit.batches['batch-05'], label};
+    renderNav({commit, batch: {label}, compact: true});
+    expect(screen.getByRole('button', {name: `Batch: ${label} 1/1`})).toBeInTheDocument();
+    expect(document.querySelector('.qa-batch-name-end')).toHaveTextContent('-strength-0.75');
+    open();
+    expect(within(listbox()).getByText(label)).toBeInTheDocument();
+  });
+
   it('lists the batches, CI first', () => {
     renderNav();
     open();
@@ -136,7 +147,7 @@ describe('SelectBatchesNav', () => {
     const { rerenderNav } = renderNav({commit: {id: 'abc123', batches: {}, is_loaded: false}});
     expect(screen.queryByText(/no results/)).not.toBeInTheDocument();
     rerenderNav({commit: {id: 'abc123', batches: {}, is_loaded: true}});
-    expect(screen.getByText('batch-05 (no results)')).toBeInTheDocument();
+    expect(screen.getByRole('button')).toHaveTextContent('batch-05 (no results)');
   });
 
   it("doesn't show a select for a commit that failed to load", () => {
