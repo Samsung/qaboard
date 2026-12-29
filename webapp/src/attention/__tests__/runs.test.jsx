@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 
-import { ComparisonContext } from '../../comparison/useComparison';
+import { ProvideComparison } from '../../comparison/useComparison';
 import { history } from '../../routing/router';
 import { usePrefsStore } from '../../stores/prefs';
 import { RunsSection } from '../RunsSection';
@@ -23,7 +23,7 @@ const comparison = rest => ({
   metrics: { available_metrics: { psnr, time } },
   sides: [], moved: 0, reorder: vi.fn(), ...rest,
 });
-const toolbar = (rest, props) => renderWithProviders(<ComparisonContext.Provider value={comparison(rest)}><RunsToolbar groups {...props}/></ComparisonContext.Provider>);
+const toolbar = (rest, props) => renderWithProviders(<ProvideComparison value={comparison(rest)}><RunsToolbar groups {...props}/></ProvideComparison>);
 const select = name => screen.getByRole('combobox', { name });
 const query = () => Object.fromEntries(new URLSearchParams(history.location.search));
 

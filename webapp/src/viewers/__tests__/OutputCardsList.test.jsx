@@ -7,7 +7,7 @@ import { act } from 'react';
 import { setupIntersectionMocking, resetIntersectionMocking, mockAllIsIntersecting } from 'react-intersection-observer/test-utils';
 import { MemoryRouter } from 'react-router';
 import { renderWithProviders, test_labels } from '../../test-utils';
-import { ComparisonContext, TogetherContext } from '../../comparison/useComparison';
+import { ProvideComparison, TogetherContext } from '../../comparison/useComparison';
 import { side_color } from '../../design/sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
@@ -280,7 +280,7 @@ describe('OutputCardsList', () => {
       reference(5),
     ];
     const list = <MemoryRouter><OutputCardsList {...props} {...batches(1)} config={config} onRegisterOutputOptions={vi.fn()} /></MemoryRouter>;
-    const page = together => <ComparisonContext.Provider value={{ labels: test_labels, together }}><TogetherContext.Provider value={together}>{list}</TogetherContext.Provider></ComparisonContext.Provider>;
+    const page = together => <ProvideComparison value={{ labels: test_labels, together }}><TogetherContext.Provider value={together}>{list}</TogetherContext.Provider></ProvideComparison>;
     const { rerender } = renderWithProviders(page(together));
     act(() => mockAllIsIntersecting(true));
     await screen.findByTestId('image-viewer');
@@ -300,7 +300,7 @@ describe('OutputCardsList', () => {
     rerender(page([]));
     await waitFor(() => expect(image_viewer_props.others).toEqual([]));
     const none = image_viewer_props.others;
-    rerender(<ComparisonContext.Provider value={{ labels: test_labels }}>{list}</ComparisonContext.Provider>);
+    rerender(<ProvideComparison value={{ labels: test_labels }}>{list}</ProvideComparison>);
     expect(image_viewer_props.others).toBe(none);
   });
 

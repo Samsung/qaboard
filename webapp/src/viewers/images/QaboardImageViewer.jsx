@@ -4,18 +4,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Tag } from '@blueprintjs/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router';
-import { create } from 'zustand';
+import { create, useStore } from 'zustand';
 
 import { ImageViewer } from '../../image-viewer';
 import { compareTag } from '../../image-viewer/compareWith';
 import { run_view } from '../runView';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { track } from '../../telemetry/analytics';
-import { useComparison, useLabels } from '../../comparison/useComparison';
+import { useComparisonStore, useLabels, usePage, useSides } from '../../comparison/useComparison';
 import { useInputBuckets, useServerReadsFolders, useSiteConfig, useUser } from '../../hooks/server';
 import { resolved_selection, set_base } from '../../comparison/references';
-import { updateSelected, useSelected } from '../../routing/selection';
+import { updateSelected } from '../../routing/selection';
 import { usePrefsStore } from '../../stores/prefs';
 import { setRunsLayout, useContactSheet } from '../../layouts/layout';
 import { at_most } from '../../utils/atMost';
@@ -29,10 +28,10 @@ import {
 } from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
-import { regionsQuery, sizeKey } from './regionSearch';
+import { nb_pairs_with, regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
-import { differenceProviders, RegionsTriage, usePagePairs } from './RegionsTriage';
+import { differenceProviders, RegionsTriage } from './RegionsTriage';
 import { goToRun } from '../../routing/currentRun';
 import { ref as run_ref } from '../../publicIds';
 import './image-viewer-theme.css';
@@ -296,10 +295,7 @@ export const coin = (seed, key) => {
 };
 
 // The page, for the region sets: the commits, batches... it compares
-const usePageKey = () => {
-  const comparison = useComparison();
-  return [useLocation().pathname, comparison?.new_batch?.id, comparison?.ref_batch?.id].join(' ');
-};
+const usePageKey = () => usePage()?.key ?? window.location.pathname;
 
 // The server reads the images' values and compares them for signed-in users only
 const SIGN_IN_VALUES = "Sign in (in the sidebar) to read the images' own values: raw, 16-bit…";
@@ -407,7 +403,7 @@ const ImageViewerForRuns = ({
   const analysis_values = usePrefsStore(state => state.imageAnalysisValues);
   const setAnalysisValues = usePrefsStore(state => state.setImageAnalysisValues);
   // what users said of the sensor of the project's raw images
-  const { project } = useSelected();
+  const project = usePage()?.project;
   // Usage analytics: each feature once per viewer, so that holding a key doesn't send hundreds of events
   const used_features = useRef(new Set());
   const use = feature => {
@@ -441,11 +437,12 @@ const ImageViewerForRuns = ({
   // image. They keep their tile whatever happens (identical, missing, loading), so that the images keep their place.
   // Who is shown, in which order, and which is the anchor (the others are compared with it) are the page's sides
   // (useComparison().sides). Without a comparison (e.g. History's previews): the reference, then the others given.
-  const comparison = useComparison();
+  const page_sides = useSides();
+  const comparison_store = useComparisonStore();
   const sides = [];
   if (together) {
-    const tabs = comparison?.sides
-      ? comparison.sides.filter(side => !side.is_new).map(side => side.is_compared
+    const tabs = page_sides
+      ? page_sides.filter(side => !side.is_new).map(side => side.is_compared
         ? { id: side.id, index: side.index, label: labels.reference, primary: true, is_anchor: side.is_base }
         : { id: side.id, index: side.index, label: side.label, other: others.find(other => other.key === side.key) }
       ).filter(tab => tab.primary || tab.other)
@@ -477,7 +474,8 @@ const ImageViewerForRuns = ({
   // clicking an image's name makes it the anchor, like its row's ⚓ in the header does
   const selectSide = index => {
     // one reference: the anchor is this viewer's (an image next to them), not the page's
-    if (!together || !comparison?.sides) return;
+    const comparison = comparison_store.getState();
+    if (!together || !page_sides || !comparison) return;
     const key = index === 0 ? 'new' : sides[index - 1]?.index;
     if (key !== undefined) updateSelected(set_base(resolved_selection(comparison), key));
   };
@@ -559,14 +557,13 @@ const ImageViewerForRuns = ({
   const blind_test = page_blind ? { a: page_blind.swapped !== shuffled ? 'B' : 'A', revealed: page_blind.revealed } : null;
 
   // Where the images differ, for all the runs of the page: from the viewers of the page's runs
-  const pairs = usePagePairs();
+  const nb_pairs = useStore(comparison_store, comparison => nb_pairs_with(comparison, output_new.id));
   const [triage, setTriage] = useState(null);
-  const in_page = has_reference && !instead && pairs.some(pair => pair.output_new.id === output_new.id);
   const comparing = differenceProviders()[0];
-  const region_actions = signed_in && in_page && comparing && pairs.length > 1 ? [{
+  const region_actions = signed_in && has_reference && !instead && comparing && nb_pairs > 1 ? [{
     id: 'all-runs',
     icon: 'search',
-    label: `Where they differ, in all ${pairs.length} runs…`,
+    label: `Where they differ, in all ${nb_pairs} runs…`,
     title: 'Compare the images of every run of the page with their reference, and rank the runs by how much they differ',
     onClick: () => {
       // the dialog shows over the page
@@ -578,8 +575,8 @@ const ImageViewerForRuns = ({
   const showRun = id => {
     setRegionSet(triage);
     setTriage(null);
-    const found = pairs.find(pair => pair.output_new.id === id);
-    if (found) goToRun(run_ref(found.output_new));
+    const found = comparison_store.getState()?.new_batch?.outputs?.[id];
+    if (found) goToRun(run_ref(found));
   };
 
   const reference_shown = instead ? (instead.output?.id !== output_new.id ? instead.output : null) : has_reference ? output_ref : null;

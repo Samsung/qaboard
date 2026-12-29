@@ -93,6 +93,11 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Who is compared**: which results are shown, which one is the baseline and which run of a reference matches come from
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "baseline"
   (not "anchor", its name until December 2026: still the image viewer's props; the URL says `base=`).
+- **What renders again**: pages show hundreds of run cards, that must only render for what they show. In cards and viewers, never
+  `useComparison()` nor `useSelected()`, that change with any option of the URL: `usePage()`, `useSides()`, `useLabels()`, or
+  `useComparisonStore()` in handlers (top of `src/comparison/useComparison.js`). `?run=` isn't in the selection: read it from
+  `currentRun.js`. Data keeps the same objects when it didn't change (`shared_selection`, TanStack Query's sharing): build no
+  new ones in props or context values. Tested in `ComparisonProvider.test.jsx`; `npm run bench` counts the renders.
 - **What a page compares with when nobody chose**: `src/comparison/defaultReference.js`, and `sameInputs.js` for the batches that ran
   the same inputs. A reference that ran none of them is `unrelated_reference` (`compute_batches`): the page says it once
   (`matching/UnrelatedReference.jsx`), so what warns about each run stays quiet.
