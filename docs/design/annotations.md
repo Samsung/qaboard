@@ -221,6 +221,9 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
   found (by its name, `is_found`), the other groups have one per name. Automatic colors that look the same on an image are changed for the newest
   set's (`viewers/images/layerColors.js`), as long as there are enough: about 7. The swatch has the boxes' own color when they all have the same.
   **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
+- **On the run's own images**: boxes logged with an image also show on the run's output that is the same file, by its path or the hashes of the manifest
+  (`viewers/media/loggedBoxes.js`), e.g. `output.png` when the code logs `qaboard.Image("output.png", boxes=)`. Never by the size: a flipped image, or another
+  camera's, has the same. So an image logged from memory, that isn't the same bytes as the file, has its boxes in *Logged media* only.
 - **On the cards**, the thumbnails of logged images draw the sets that are on, and the card says how many its input has ("3 sets of annotations"), which
   opens the same menu (`viewers/media/cardLayers.js`). Both ask the server through `useAnnotationLayers`.
 - A set turned on doesn't ask the server for inputs that have none (`GET /inputs/annotated`).

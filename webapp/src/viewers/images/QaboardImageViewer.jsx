@@ -34,6 +34,7 @@ import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, w
 import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
+import { useLoggedBoxes } from '../media/loggedBoxes';
 import { differenceProviders, RegionsTriage, usePagePairs } from './RegionsTriage';
 import { goToRun } from '../../routing/currentRun';
 import { ref as run_ref } from '../../publicIds';
@@ -394,10 +395,13 @@ const ImageViewerForRuns = ({
   run_views,
   onControlsChange,
   // the regions the run logged with the image, e.g. a detector's boxes (../media/): shown outlined. boxes_ref: the
-  // reference's, with its image
-  boxes,
-  boxes_ref,
+  // reference's, with its image. By default those it logged on this very image (loggedBoxes.js)
+  boxes: given_boxes,
+  boxes_ref: given_boxes_ref,
 }) => {
+  const own_boxes = useLoggedBoxes(given_boxes ? undefined : output_new, path, manifests?.new);
+  const own_boxes_ref = useLoggedBoxes(given_boxes_ref || output_ref?.id === output_new.id ? undefined : output_ref, path_ref, manifests?.reference);
+  const boxes = given_boxes ?? own_boxes, boxes_ref = given_boxes_ref ?? own_boxes_ref;
   const labels = useLabels(labels_);
   // What the run asks for its images (its `view.images`, askedView.js): the comparison mode, the analysis panel, what
   // to compare with and how the difference shows. It's where the viewer starts: what people pick wins.
