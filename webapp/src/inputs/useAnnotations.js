@@ -235,7 +235,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
 
   // A region drawn: {group, x, y, w, h, image_width, image_height, start, end, labels?, description?, color?}, without what it doesn't
   // have. Resolves the saved annotation.
-  const create = fields => {
+  // `quiet`: one of several, that are said together
+  const create = (fields, { quiet = false } = {}) => {
     const id = temporary_id();
     const drawn = undos.remember({ input_id, undo: () => remove(id, { undoes: true }), redo: () => enqueue(id, async () => restore({ id: await savedId(id) })) });
     const now = new Date().toISOString();
@@ -261,7 +262,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       }
       show(saved.id, saved);
       onSaved?.(id, saved, made);
-      say(`Added ${annotation_label(fields) || 'a region'}`, drawn);
+      // who sees their set: the panel always says it, under "Draw into"
+      if (!quiet) say(`Added ${annotation_label(fields) || 'a region'}${made ? ` to your own set, ${made.name}` : ''}`, drawn);
       track('annotation_create', { method: fields.method ?? 'manual', labels: fields.labels?.length ?? 0 }, { project_id: project });
       recount();
       return saved;
@@ -464,10 +466,11 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     verb: 'Copied', icon: 'duplicate', undo: done => again(done.map(copied), delete_one), redo: done => again(done.map(copied), restore_one, 'Done again'),
   });
 
-  // Drawn together, e.g. pasted: one thing to undo. Their ids
-  const createMany = list => {
+  // Drawn together, e.g. pasted: one thing to undo, and to say (`words`). Their ids
+  const createMany = (list, words) => {
     let ids = [];
-    undos.together(input_id, () => { ids = list.map(fields => create(fields).id); });
+    const entry = undos.together(input_id, () => { ids = list.map(fields => create(fields, { quiet: true }).id); });
+    if (entry) say(words, entry);
     return ids;
   };
   // null: there was nothing to undo

@@ -655,7 +655,8 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).toMatchObject({ project: 'p', region: { x: 10 } });
     expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
     await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
-    expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your regions go to your own set, alice/annotations. Everyone who can open the input sees it. Only you edit it.']);
+    expect(editor.current.said.message).toMatch(/^Added a region( to your own set, alice\/annotations)?$/);
+    expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
   });
 

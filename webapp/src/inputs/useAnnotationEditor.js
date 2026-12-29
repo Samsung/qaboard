@@ -23,7 +23,7 @@ import { useLabelKeys } from "./labelKeys";
 import { thumbnail_url } from "./api";
 import {
   annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, own_group, to_input_pixels, same_aspect,
-  sharing_words, group_owner, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP, inputAnnotationsQuery,
+  group_owner, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP, inputAnnotationsQuery,
   annotation_label, clean_labels, has_box, has_time, is_saved_id, REGION_FIELDS,
 } from "./annotations";
 
@@ -120,7 +120,6 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
       if (!made) return;
       label_keys.move(made);
       pickGroup(made.id);
-      toaster.show({ message: `Your regions go to your own set, ${made.name}. ${sharing_words(made)}`, intent: Intent.SUCCESS, icon: 'draw', timeout: 8000 });
     },
   });
   // a box that isn't there anymore (undone, deleted by someone else) isn't selected
@@ -400,9 +399,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     const here = String(from) === String(input.id);
     if (here) useClipboard.setState({ pasted: pasted + 1 });
     remember_used(draw_group);
-    const ids = store.createMany(items.map(fields => placed({ ...fields, group: draw_group.id }, { shift: here ? pasted + 1 : 0, time: items.length === 1 ? time : undefined })));
+    const ids = store.createMany(items.map(fields => placed({ ...fields, group: draw_group.id }, { shift: here ? pasted + 1 : 0, time: items.length === 1 ? time : undefined })), `Pasted ${plural_number(items.length, 'region')}`);
     select(ids.length === 1 ? ids[0] : null);
-    store.say(`Pasted ${plural_number(ids.length, 'region')}`, null);
     return true;
   };
   // The regions of another input, the one before, in the set drawn into: for a camera that doesn't move
@@ -412,8 +410,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     const theirs = annotations.filter(a => String(a.group) === String(draw_group.id) && fits(plain_copy(a)));
     const missing = theirs.map(a => placed({ ...plain_copy(a), group: draw_group.id })).filter(fields => !store.annotations.some(a => a.group === draw_group.id && same_region(a, fields)));
     if (missing.length === 0) return store.say(theirs.length ? 'It already has the regions of the previous input' : `The previous input has no regions in ${draw_group.name}`);
-    store.createMany(missing);
-    store.say(`Copied ${plural_number(missing.length, 'region')} from the previous input`);
+    store.createMany(missing, `Copied ${plural_number(missing.length, 'region')} from the previous input`);
   };
   // Those ticked, on any image: the sets they can edit
   const can_change = ({ annotation: a }) => a.can_edit !== false && (group_of(a.group)?.can_edit ?? true);

@@ -372,6 +372,8 @@ export const change_done = (before, after, group) => {
   const words = resized ? `Resized ${name}`
     : moved ? `Moved ${name}`
     : labels && !before.labels?.length ? `Labeled ${annotation_label(after)}`
+    : labels && !after.labels?.length ? `Removed the label ${before.labels.join(', ')}`
+    : labels && before.labels.length === 1 && after.labels.length === 1 ? `Labeled ${after.labels[0]}, was ${before.labels[0]}`
     : labels ? `Labels of ${name}: ${labels}` : null;
   return words && group && !group.mine ? `${words}, in ${whose_set(group)}` : words;
 };

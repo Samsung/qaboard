@@ -199,7 +199,8 @@ const Panel = ({ region, render, box, pane, pad, hidden }) => {
     data-side={place.side}
     // the map of the picture is there: it makes room (image-viewer.css)
     data-corner={(pane.width && place.left + size.width > pane.width - 140 && place.top + size.height > pane.height - 110) || undefined}
-    style={{ left: place.left, top: place.top, visibility: hidden || !size.width ? 'hidden' : undefined }}
+    // not `visibility`: a field in it couldn't take the focus when it mounts, before it's measured
+    style={{ left: place.left, top: place.top, ...(hidden || !size.width ? { opacity: 0, pointerEvents: 'none' } : {}) }}
   ><PanelContent region={region} render={render} /></div>;
 };
 

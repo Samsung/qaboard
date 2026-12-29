@@ -417,8 +417,15 @@ const Said = ({ editor }) => {
 
 // The keys that matter now: what's selected, else drawing, else browsing. The others are in the viewers' help
 const Keys = ({ editor, is_image, can_annotate, has_frames }) => {
-  const { drawing, can_draw, selected, selected_editable, active_label, label_keys } = editor;
+  const { drawing, can_draw, selected, selected_editable, active_label, label_keys, labeling } = editor;
   const draws = can_annotate && can_draw;
+  if (labeling && selected !== null) return <div className="qa-viewer-keys">
+    <span><Key>Enter</Key> save</span>
+    <span><Key>Tab</Key> say why it’s there</span>
+    {label_keys.keys.length > 0 && <span><Key>1</Key>{label_keys.keys.length > 1 && <>–<Key>{label_keys.keys.length}</Key></>} labels</span>}
+    <span><Key>Page Down</Key> save, next input</span>
+    <span><Key>Esc</Key> skip</span>
+  </div>;
   return <div className="qa-viewer-keys">
     {selected_editable ? <>
       <span><Key>Enter</Key> label</span>
