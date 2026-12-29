@@ -49,7 +49,10 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
   input (`collection_members.region`, reserved since milestone 1). Collection pages show them cropped, scripts get
   `item.region`, batches give each crop's run its region (`RunContext.input_region`).
 
-Waits: annotating from code (`qaboard.inputs.annotate()`), per-set rules (snapping, fixed sizes, allowed labels),
+- **From Python**: `qaboard.annotations.find("dana/missed", label="car")` lists a set's regions, like a collection's items: read them, or save
+  them with `qaboard.collections.create()` or `save()`.
+
+Waits: annotating from code, per-set rules (snapping, fixed sizes, allowed labels),
 copying external annotations into a set, pins and favorites of sets (collections have them), exporting crops as files, `inputs.load()` and the training cache
 (milestone 3). Masks, polygons, points: not planned (see above).
 

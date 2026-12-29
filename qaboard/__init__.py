@@ -70,7 +70,7 @@ _LAZY = {
 # `from qaboard import collections`, `qaboard.inputs.add(...)`. The collections' module is input_collections.py: a qaboard/collections.py would shadow the
 # standard library's `collections` for scripts run from the qaboard/ folder. Not in __all__: `from qaboard import *`
 # must not replace `collections`.
-_LAZY_MODULES = {'collections': '.input_collections', 'inputs': '.inputs'}
+_LAZY_MODULES = {'collections': '.input_collections', 'inputs': '.inputs', 'annotations': '.annotations'}
 __all__ = ['__version__', *_LAZY]
 
 
