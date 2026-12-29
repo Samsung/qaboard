@@ -58,19 +58,26 @@ JOBS: Dict[str, List[str]] = {
   # vite bundles the release notes and the schemas, the viewers' tests read the shared fixtures; the job also runs the
   # app of `qa mcp` in an MCP Apps host, with the tools of `qa mcp` on the tests' fake QA-Board (tests/mcp_app/)
   "webapp": [
-    "webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**",
+    "webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**", ".github/scripts/install_chromium.sh",
     "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence/**",
     # recorded comparisons: Python and the web app must say the same of them (src/pointOfView/__tests__)
     "tests/scripts/point_of_view/cases/**",
     # its texts, that the screenshots look for (src/__tests__/screenshotTexts.test.js)
     "docs-media/shots/**",
   ],
-  # Builds every image (the backend's has qaboard/ and tests/, the frontend's the release notes), deploys them, tests
-  # the backend, uploads end to end, a rolling deploy. The website's pages are built by website.yml.
-  "docker": [
+  # The backend's tests, in its image, on two versions of PostgreSQL: what that image is built from
+  "backend": [
     "backend/**", "qaboard/**", "pyproject.toml", "uv.lock",
-    # not in the images (.dockerignore)
+    # not in the image (.dockerignore)
     "tests/**", "!tests/scripts/**", "!tests/realworld/**",
+    # docker-compose.yml and production.yml give its settings and the database's
+    "services/db/**", "deployments/deploy.py", "deployments/production.env", "production.yml",
+    "backend/Dockerfile", ".dockerignore", "docker-compose.yml",
+  ],
+  # Builds every image (the frontend's has the release notes), deploys them, uploads end to end, a rolling deploy. The
+  # website's pages are built by website.yml. The tests are in the backend's image, but the backend job runs them.
+  "docker": [
+    "backend/**", "!backend/tests/**", "!backend/integration_tests/**", "qaboard/**", "pyproject.toml", "uv.lock",
     "webapp/**", "website/release-notes/**", "website/package.json", "website/yarn.lock",
     "services/**", "deployments/*", "deployments/example/**", *DOCKERFILES,
     ".github/scripts/uploads_e2e.py", ".github/scripts/load.py",
@@ -84,10 +91,10 @@ JOBS: Dict[str, List[str]] = {
   ],
   "helm": ["charts/**", "deployments/example/values.yaml", ".github/scripts/validate_chart.py"],
   # E2E: the Docker Compose quickstart, with its demo data
-  "quickstart": ["deployments/quickstart/**", *DEMO_DATA, *DOCKERFILES],
+  "quickstart": ["deployments/quickstart/**", ".github/scripts/install_chromium.sh", *DEMO_DATA, *DOCKERFILES],
   # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes, smart search
   "helm-e2e": [
-    "charts/**", ".github/scripts/helm_e2e.py", *DEMO_DATA, *DOCKERFILES,
+    "charts/**", ".github/scripts/helm_e2e.py", ".github/scripts/install_chromium.sh", *DEMO_DATA, *DOCKERFILES,
     "services/embeddings/**", "backend/backend/embeddings.py", "backend/backend/jobs/index_inputs.py",
     "qaboard/runners/kubernetes.py", "qaboard/runners/registry.py", "qaboard/on_server.py", "qaboard/commit_artifacts.py",
     "backend/backend/server_runner.py", "backend/backend/runner_jobs.py", "backend/backend/local_jobs.py",
@@ -103,6 +110,13 @@ JOBS: Dict[str, List[str]] = {
   ],
 }
 E2E = {"quickstart", "helm-e2e", "kubernetes-runner-e2e"}
+
+# What the images' slow layers are built from (dependencies, compiled or downloaded). A branch that changes them saves its
+# layers in the cache, for its next pushes. Others find master's, and saving theirs would only make the docker job longer.
+IMAGE_CACHE = [
+  *DOCKERFILES, "pyproject.toml", "backend/pyproject.toml", "backend/uv.lock", "webapp/package.json", "webapp/package-lock.json",
+  "website/package.json", "website/yarn.lock", "services/cantaloupe/**", "services/embeddings/**",
+]
 
 # Not jobs of ci.yaml: what the sites' pipelines (qaboard-site-sirc, qaboard-site-dsk) ask with --check. Their
 # default branches run them all.
@@ -168,6 +182,12 @@ def decide(files: Optional[Iterable[str]], labels: Iterable[str] = (), full: str
   return "diff", why
 
 
+def saves_image_cache(files: Optional[Iterable[str]], full: str = "") -> bool:
+  """Whether the docker job saves the images' layers in the cache: on master (and events that run everything), and on
+  branches that change what the slow ones are built from"""
+  return bool(full) or files is None or any(matches(f, IMAGE_CACHE) for f in files)
+
+
 def needed(files: Optional[Iterable[str]], name: str, labels: Iterable[str] = ()) -> str:
   """Why the job of JOBS, or the check of SITE_CHECKS, `name` runs ("" if it doesn't). files=None: unknown, it runs."""
   if name in JOBS:
@@ -211,24 +231,25 @@ def pull_request_labels(repository: str, sha: str) -> List[str]:
   return [label["name"] for pull in pulls if pull.get("state") == "open" for label in pull.get("labels", [])]
 
 
-def from_github() -> Tuple[str, Dict[str, str]]:
+def from_github() -> Tuple[Optional[List[str]], List[str], str]:
+  """The arguments of decide(): the changed files, the labels, why everything runs"""
   event_name = os.environ["GITHUB_EVENT_NAME"]
   with open(os.environ["GITHUB_EVENT_PATH"]) as f:
     event = json.load(f)
   default = event.get("repository", {}).get("default_branch") or DEFAULT_BRANCH
   if event_name in ("release", "workflow_dispatch"):
-    return decide(None, full=f"a {event_name} runs every job")
+    return None, [], f"a {event_name} runs every job"
   if event_name == "push" and os.environ["GITHUB_REF"] == f"refs/heads/{default}":
     before = event.get("before") or ""
     files = None if set(before) <= {"0"} else changed_files(before, os.environ["GITHUB_SHA"])
-    return decide(files, full=f"a push to {default} runs every job")
+    return files, [], f"a push to {default} runs every job"
   if event_name == "pull_request":
     labels = [label["name"] for label in event["pull_request"].get("labels", [])]
-    return decide(changed_files(f"origin/{event['pull_request']['base']['ref']}", "HEAD"), labels)
+    return changed_files(f"origin/{event['pull_request']['base']['ref']}", "HEAD"), labels, ""
   if event_name == "push":
     labels = pull_request_labels(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])
-    return decide(changed_files(f"origin/{default}", os.environ["GITHUB_SHA"]), labels)
-  return decide(None, full=f"a {event_name} runs every job")
+    return changed_files(f"origin/{default}", os.environ["GITHUB_SHA"]), labels, ""
+  return None, [], f"a {event_name} runs every job"
 
 
 def main() -> int:
@@ -248,11 +269,12 @@ def main() -> int:
     return 0 if reason else 1
 
   if args.github:
-    mode, why = from_github()
+    files, labels, full = from_github()
+    mode, why = decide(files, labels, full)
   else:
     if args.files:
       with (open(0) if args.files == "-" else open(args.files)) as f:
-        files: Optional[List[str]] = f.read().split()
+        files = f.read().split()
     else:
       files = changed_files(args.base, args.head)
     mode, why = decide(files, [label for label in args.labels.split(",") if label])
@@ -266,6 +288,7 @@ def main() -> int:
   if args.github:
     with open(os.environ["GITHUB_OUTPUT"], "a") as f:
       f.write(f"mode={mode}\n")
+      f.write(f"image-cache={'true' if saves_image_cache(files, full) else 'false'}\n")
       for job, reason in why.items():
         f.write(f"{job}={'true' if reason else 'false'}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:

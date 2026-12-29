@@ -45,28 +45,28 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["webapp/src/components/tables.jsx"])[1], {"webapp", "docker"})
 
   def test_shared_fixtures(self):
-    self.assertEqual(runs(["tests/fixtures/series/a.json"])[1], {"python", "webapp", "docker"})
+    self.assertEqual(runs(["tests/fixtures/series/a.json"])[1], {"python", "webapp", "backend"})
     # generated: a Python test checks it is up to date
     self.assertEqual(runs(["webapp/src/api/schema.d.ts"])[1] & {"python", "webapp"}, {"python", "webapp"})
-    self.assertEqual(runs(["qaboard/schemas/batches.schema.json"])[1], {"python", "webapp", "docker", "site-directory"})
+    self.assertEqual(runs(["qaboard/schemas/batches.schema.json"])[1], {"python", "webapp", "backend", "docker", "site-directory"})
     # the app of `qa mcp` is checked with its tools, in the web app's job
     for path in ("qaboard/evidence/answers.py", "qaboard/mcp_server.py", "tests/fake_qaboard.py", "tests/mcp_app/check.js"):
       self.assertIn("webapp", runs([path])[1], path)
 
   def test_qaboard_package(self):
-    self.assertEqual(runs(["qaboard/config.py"])[1], {"python", "docker", "site-directory"})
-    self.assertEqual(runs(["qaboard/runners/kubernetes.py"])[1], {"python", "docker", "site-directory", "helm-e2e", "kubernetes-runner-e2e"})
+    self.assertEqual(runs(["qaboard/config.py"])[1], {"python", "backend", "docker", "site-directory"})
+    self.assertEqual(runs(["qaboard/runners/kubernetes.py"])[1], {"python", "backend", "docker", "site-directory", "helm-e2e", "kubernetes-runner-e2e"})
     # the kubernetes runner doesn't import the other runners
-    self.assertEqual(runs(["qaboard/runners/lsf.py"])[1], {"python", "docker", "site-directory"})
-    self.assertEqual(runs(["qaboard/runners/celery_app.py", "qaboard/runners/dask_runner.py"])[1], {"python", "docker", "site-directory"})
-    self.assertEqual(runs(["qaboard/runners/base.py"])[1], {"python", "docker", "site-directory", "kubernetes-runner-e2e"})
+    self.assertEqual(runs(["qaboard/runners/lsf.py"])[1], {"python", "backend", "docker", "site-directory"})
+    self.assertEqual(runs(["qaboard/runners/celery_app.py", "qaboard/runners/dask_runner.py"])[1], {"python", "backend", "docker", "site-directory"})
+    self.assertEqual(runs(["qaboard/runners/base.py"])[1], {"python", "backend", "docker", "site-directory", "kubernetes-runner-e2e"})
     # what the pods send results and artifacts with
     for path in ("qaboard/upload.py", "qaboard/http_client.py", "qaboard/reporting.py"):
-      self.assertEqual(runs([path])[1], {"python", "docker", "site-directory", "kubernetes-runner-e2e"}, path)
-    self.assertEqual(runs(["qaboard/commit_artifacts.py"])[1], {"python", "docker", "site-directory", "helm-e2e", "kubernetes-runner-e2e"})
+      self.assertEqual(runs([path])[1], {"python", "backend", "docker", "site-directory", "kubernetes-runner-e2e"}, path)
+    self.assertEqual(runs(["qaboard/commit_artifacts.py"])[1], {"python", "backend", "docker", "site-directory", "helm-e2e", "kubernetes-runner-e2e"})
 
   def test_dependencies(self):
-    self.assertEqual(runs(["uv.lock"])[1], {"python", "docker", "site-directory"})
+    self.assertEqual(runs(["uv.lock"])[1], {"python", "backend", "docker", "site-directory"})
     self.assertEqual(runs(["webapp/package-lock.json"])[1], {"webapp", "docker"})
 
   def test_example_site(self):
@@ -81,7 +81,7 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["charts/qaboard/values.yaml"])[1], {"python", "helm", "helm-e2e"})
 
   def test_dockerfiles_run_the_deploys(self):
-    self.assertEqual(runs(["backend/Dockerfile"])[1], {"python", "docker", "site-directory", "quickstart", "helm-e2e"})
+    self.assertEqual(runs(["backend/Dockerfile"])[1], {"python", "backend", "docker", "site-directory", "quickstart", "helm-e2e"})
     self.assertEqual(runs(["services/nginx/nginx.conf.template"])[1], {"python", "docker"})
     self.assertEqual(runs(["deployments/quickstart/compose.yml"])[1], {"python", "quickstart"})
 
@@ -89,14 +89,23 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs([".github/workflows/ci.yaml"]), ("full", ALL))
     self.assertEqual(runs([".github/scripts/ci_changes.py"]), ("full", ALL))
     self.assertEqual(runs([".github/scripts/helm_e2e.py"])[1], {"helm-e2e"})
+    self.assertEqual(runs([".github/scripts/install_chromium.sh"])[1], {"webapp", "quickstart", "helm-e2e"})
     self.assertEqual(runs([".github/scripts/shuffled_tests.py"])[1], {"python"})  # the python job runs it
     self.assertEqual(runs([".github/workflows/website.yml"])[1], set())
 
   def test_tools_of_developers_are_not_in_the_images(self):
     self.assertEqual(runs(["tests/scripts/dev.py", "tests/realworld/s3/run.py"])[1], {"python"})
-    self.assertEqual(runs(["tests/test_config.py"])[1], {"python", "docker"})
+    self.assertEqual(runs(["tests/test_config.py"])[1], {"python", "backend"})
     # the web app's tests read these
     self.assertEqual(runs(["tests/scripts/point_of_view/cases/tuning.json"])[1], {"python", "webapp"})
+
+  def test_backend(self):
+    self.assertEqual(runs(["backend/backend/compare.py"])[1], {"python", "backend", "docker", "site-directory"})
+    # the docker job deploys the images, the backend job runs the tests
+    self.assertEqual(runs(["backend/integration_tests/test_jobs.py"])[1] & {"backend", "docker"}, {"backend"})
+    # the database's settings, for the tests on PostgreSQL
+    self.assertEqual(runs(["services/db/qaboard.conf"])[1], {"python", "backend", "docker"})
+    self.assertEqual(runs(["services/nginx/nginx.conf.template"])[1] & {"backend", "docker"}, {"docker"})
 
   def test_unknown_files_run_the_python_tests(self):
     self.assertEqual(runs(["some-new-folder/thing.toml"])[1], {"python"})
@@ -104,6 +113,16 @@ class TestDecide(unittest.TestCase):
   def test_label_runs_the_end_to_end_jobs(self):
     self.assertEqual(runs(["webapp/src/a.jsx"], ["run-e2e"])[1], {"webapp", "docker", *E2E})
     self.assertEqual(runs(["webapp/src/a.jsx"], ["docs-media"])[1], {"webapp", "docker"})
+
+  def test_image_cache(self):
+    saves = ci_changes.saves_image_cache
+    # saving the layers makes the docker job longer: only when the slow ones are new
+    self.assertFalse(saves(["webapp/src/a.jsx", "backend/backend/compare.py", "qaboard/config.py", ".github/workflows/ci.yaml"]))
+    for path in ("webapp/package-lock.json", "backend/uv.lock", "website/yarn.lock", "backend/Dockerfile", "services/embeddings/server.py"):
+      self.assertTrue(saves(["webapp/src/a.jsx", path]), path)
+    # master's are those branches read
+    self.assertTrue(saves(["webapp/src/a.jsx"], full="push to master"))
+    self.assertTrue(saves(None))
 
   def test_events_that_run_everything(self):
     self.assertEqual(runs(None, full="release"), ("full", ALL))
@@ -171,6 +190,7 @@ class TestWorkflow(unittest.TestCase):
     for job in ci_changes.JOBS:
       self.assertIn(job, outputs)
       self.assertEqual(jobs[job]["if"], f"needs.changes.outputs.{job} == 'true'")
+    self.assertIn("image-cache", outputs)
     self.assertEqual(set(jobs["ci-ok"]["needs"]), {"changes", *ci_changes.JOBS})
     self.assertEqual(jobs["ci-ok"]["if"], "always()")
     # the publish waits for jobs that run on master

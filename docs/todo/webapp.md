@@ -9,6 +9,12 @@ What each section means: [README.md](README.md).
 
 ## To fix
 
+### Tests
+- **jsdom 30 and later** (we have 29.1): faster still, but 16 tests fail with 31.3. It has `matchMedia`, so the sidebar's tests
+  see a narrow window (1024 px), and `toHaveStyle` reads CSS variables and `style` differently. [S]
+- **Each test file loads Blueprint again**, 3,500 small files: setup and imports take more of the suite's time than the tests.
+  Bundling it once (`test.deps.optimizer.client`) needs React in the bundle too, without two copies of it. [M]
+
 ### Pages and viewers
 - **Trends squeezes the plots of the commit under the chart** (`src/commitLists/CommitsEvolution.jsx`): with one test shown, its card is
   as wide as the page, but its plots and their legend get about 100 px. Seen in the demo's `history/find-regression` clip: retake it

@@ -106,6 +106,49 @@ def app():
   admin_sql(f'DROP DATABASE IF EXISTS "{test_database}"')
 
 
+def empty_tables():
+  """
+  Empties the tables, and restarts their ids. TRUNCATE ... RESTART IDENTITY on all of them does, but it makes new files
+  for each table and index, used or not: 100 ms per test (240 ms on PostgreSQL 12), a third of the suite's time.
+  Here, only on the tables the test wrote to. It must leave what TRUNCATE leaves, tables without any page: in pages with
+  room, PostgreSQL puts new rows before older ones, and tests that read rows without an ORDER BY fail now and then.
+  """
+  from backend.database import Base, engine
+  names = [t.name for t in Base.metadata.sorted_tables]
+  every_table = ', '.join(f'"{name}"' for name in names)
+  with_pages = "SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND relname = ANY (%s) AND pg_relation_size(oid) > 0"
+  connection = engine.raw_connection()
+  try:
+    cursor = connection.cursor()
+    # TRUNCATE's lock: it waits for the transactions that other threads still have open, whose rows would stay
+    cursor.execute(f'LOCK TABLE {every_table} IN ACCESS EXCLUSIVE MODE')
+    cursor.execute(with_pages, [names])
+    used = [name for name, in cursor.fetchall()]
+    # all the tables are emptied: without checking the foreign keys, whatever their order
+    cursor.execute('SET LOCAL session_replication_role = replica')
+    for name in used:
+      cursor.execute(f'DELETE FROM "{name}"')
+    # the sequences of the tables' columns. Those that gave ids to rows that were rolled back, too
+    cursor.execute("""
+      SELECT setval(s.seqrelid, s.seqstart, false) FROM pg_sequence s
+      JOIN pg_depend d ON d.objid = s.seqrelid AND d.classid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')
+      JOIN pg_class t ON t.oid = d.refobjid AND t.relname = ANY (%s)
+      WHERE pg_sequence_last_value(s.seqrelid) IS NOT NULL""", [names])
+    connection.commit()
+    if used:
+      connection.driver_connection.autocommit = True  # VACUUM can't run in a transaction
+      try:
+        cursor.execute('VACUUM (INDEX_CLEANUP ON, TRUNCATE ON) ' + ', '.join(f'"{name}"' for name in used))
+        cursor.execute(with_pages, [names])
+        if cursor.fetchall():
+          # another connection could still see the rows
+          cursor.execute(f'TRUNCATE {every_table} RESTART IDENTITY CASCADE')
+      finally:
+        connection.driver_connection.autocommit = False
+  finally:
+    connection.close()
+
+
 @pytest.fixture(autouse=True)
 def empty_database(app, monkeypatch, request):
   """Every test starts with empty tables and the default settings"""
@@ -117,14 +160,11 @@ def empty_database(app, monkeypatch, request):
   if not request.node.get_closest_marker('real_ingest_default'):
     monkeypatch.setitem(settings.DEFINITIONS, 'ingest.auth', settings.DEFINITIONS['ingest.auth']._replace(default='off'))
   yield
-  from sqlalchemy import text
-  from backend.database import db_session, Base
+  from backend.database import db_session
   from backend import settings
   db_session.rollback()
-  tables = ', '.join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
-  db_session.execute(text(f'TRUNCATE {tables} RESTART IDENTITY CASCADE'))
-  db_session.commit()
   db_session.remove()
+  empty_tables()
   settings.invalidate_cache()
   # /api/v1/projects keeps everyone's usage for a minute
   from backend.api import project_lists, admin, usage
