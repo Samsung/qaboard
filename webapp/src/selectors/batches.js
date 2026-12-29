@@ -3,7 +3,7 @@
 // so the cached server data stays intact and React sees changes.
 import { describes_input } from "../utils/runArea";
 import { filter_batch } from "../utils/runFilters";
-import { can_have_reference, matching_output, index_outputs } from "../matching/match";
+import { can_have_reference, matching_output, index_outputs, is_new_area } from "../matching/match";
 import { suggest_pairs } from "../matching/names";
 import { empty_batch } from "../defaults";
 import { default_sort_by, effective_sort_order, sorted_by_attention, sorted_ids } from "./sorting";
@@ -180,7 +180,16 @@ export const is_unrelated = (new_batch, raw_ref) => {
 /** @type {(new_batch: AnyBatch, ref_batch: AnyBatch, index?: RunIndex) => { rule: PairRule, pairs: number } | undefined} */
 export const likely_rename = (new_batch, ref_batch, index = reference_runs(ref_batch).index) => {
   const outputs = Object.values(new_batch.outputs).filter(can_have_reference);
-  return suggest_pairs({ unmatched: outputs, outputs, index, labels: { new: new_batch.label, reference: ref_batch.label } }).find(({ pairs }) => pairs > 1);
+  // those on inputs that the reference ran, about other areas, aren't renamed: we'd compare two inputs
+  const unmatched = outputs.filter(output => !is_new_area(output, index));
+  return suggest_pairs({ unmatched, outputs, index, labels: { new: new_batch.label, reference: ref_batch.label } }).find(({ pairs }) => pairs > 1);
+};
+
+// ...or the reference ran them, but not the same areas: some of the new runs' inputs
+/** @type {(new_batch: AnyBatch, ref_batch: AnyBatch) => boolean} */
+export const ran_other_areas = (new_batch, ref_batch) => {
+  const { index } = reference_runs(ref_batch);
+  return Object.values(new_batch.outputs).some(output => can_have_reference(output) && is_new_area(output, index));
 };
 
 // A reference shown together with the one compared: { batch, match, find }. `batch` is its selected batch, filtered,

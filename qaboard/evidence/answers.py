@@ -593,7 +593,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   if others:
     lines.append(f"{len(others)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
   if redrawn:
-    lines.append(f"{len(redrawn)} test(s) are about an annotation whose box was redrawn since the reference ran: their numbers are about two areas, and aren't compared.")
+    lines.append(f"{len(redrawn)} test(s) aren't about the same area as their reference run (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
   lines.append('')
   lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")

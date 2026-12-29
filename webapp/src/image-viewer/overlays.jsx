@@ -440,8 +440,10 @@ export const Minimap = ({ controller, image, size }) => {
 
 // Where the regions are drawn in a pane, in CSS pixels: [{ index, x, y, w, h }], without those outside the image.
 // Regions are in the pixels of the first image (size), the pane's image may have another resolution (pane_size).
+// None on an image of another shape, e.g. a crop next to the whole image: nothing says where they are in it.
+const same_shape = (a, b) => !a?.width || !b?.width || Math.abs(a.height / a.width - b.height / b.width) * Math.min(a.width, b.width) <= 2;
 export const regionBoxes = (regions, size, pane_size, transform) => {
-  if (!transform?.scale || !size?.width) return [];
+  if (!transform?.scale || !size?.width || !same_shape(size, pane_size)) return [];
   const k = (pane_size?.width ? pane_size.width / size.width : 1) * transform.scale;
   return regions.flatMap((region, index) => {
     const clipped = clipRegion(region, size);

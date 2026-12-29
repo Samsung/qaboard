@@ -1215,7 +1215,7 @@ export const ImageViewer = ({
       {missing && <span className="qiv-warning-text" title={`${missing} isn't available here: ${reference ? `comparing with ${the_reference}` : 'the image shows alone'}`}>
         <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} {chosen?.source ? `in ${chosen.source.label}` : 'here'}
       </span>}
-      {different_aspect && <span className="qiv-warning-text" title="The images are compared at the same width: their bottoms don't match.">
+      {different_aspect && <span className="qiv-warning-text" title="The images are compared at the same width: their bottoms don't match. Regions only show on the first image, and those of its shape.">
         <Icon icon="warning-sign" size={12} /> different aspect ratios
       </span>}
       {toolbarExtra}

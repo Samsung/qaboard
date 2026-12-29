@@ -10,7 +10,7 @@ import { previousBatchesQuery, sameInputsQuery } from "../api/queries";
 import { isStarting } from "../components/logs/submissions";
 import { ref } from "../publicIds";
 import { experiment_of } from "../runs/tree";
-import { available_batch, is_unrelated, likely_rename } from "../selectors/batches";
+import { available_batch, is_unrelated, likely_rename, ran_other_areas } from "../selectors/batches";
 import { updateSelected } from "../routing/selection";
 import { is_from_code, related_batch, remember_picked } from "./sameInputs";
 
@@ -104,8 +104,10 @@ export function useDefaultReference({ selected, new_commit, ref_commit, enabled 
     if (!asks_related || related_failed || related === null) return usual;
     if (related === undefined) return undefined;
     if (picked) return { ref_commit_id: picked.commit.id, selected_batch_ref: picked.label };
-    // the page offers to pair their names
-    return has_other_inputs && likely_rename(/** @type {Batch} */ (batch), /** @type {Batch} */ (usual_batch)) ? usual : no_reference;
+    if (!has_other_inputs) return no_reference;
+    // the page offers to pair their names, or says that the reference ran other areas of these inputs
+    const [ours, theirs] = [/** @type {Batch} */ (batch), /** @type {Batch} */ (usual_batch)];
+    return likely_rename(ours, theirs) || ran_other_areas(ours, theirs) ? usual : no_reference;
   }, [asks_related, related_failed, related, usual, picked, has_other_inputs, batch, usual_batch]);
   // in the URL, like the default reference's id: people share what they see
   const new_id = new_commit?.id;

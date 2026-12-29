@@ -21,7 +21,6 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Two crops of a redrawn area are still compared pixel by pixel**: the viewer offers Difference and Wipe on two places of the input. Say "another area", and open side by side. [S, behaviour]
 - **The strip of regions above an image** lists the layers one after the other: with four on, the last ones are out of sight. A chip per layer first, that hides or shows it. [M, behaviour]
 - **Thumbnails don't say what an annotation is** (`webapp/src/viewers/media/ImageGrid.jsx`): no label nor description on hover, only the large image has them. [S, behaviour]
-- **An automatic color can differ between two images**, when a set with a close color is only on one (`with_distinct_colors`). [S, behaviour]
 - **Boxes logged on the run's input** (`qaboard.Image(context.input_path, boxes=)`) only show in *Logged media*: compare its hash with `manifest.inputs.json`'s, which the viewer doesn't read. [S, behaviour]
 - **Links copied from the file browser or the Runs page** don't have the layers. [S, behaviour]
 - **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
@@ -89,7 +88,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 
 ## Known limits
 - **The warning that `run()` never read its region stays silent when unsure**, e.g. for code that passes all its parameters on (`qaboard/region_use.py`). A false alarm would be worse.
-- **About 7 automatic colors can be told apart as thin lines**: with more sets on an image, choose their colors. Labels are written for up to 60 regions on an image.
+- **There are ten automatic colors for sets**, one per set everywhere: two sets of an image can have the same, choose one's. Labels are written for up to 60 regions on an image.
 - **What was copied by a run or a collection doesn't follow the annotation**: a collection says what changed since, and updates in one click.
 - **Regions saved in collections before December 2026** only say if they moved or were deleted.
 - **Names are unique among the sets the same people see**: one restricted to a project and one that everyone sees can have the same. `view.images.annotations` then shows both.

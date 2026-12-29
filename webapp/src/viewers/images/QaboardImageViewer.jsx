@@ -29,7 +29,7 @@ import {
 import { useAnnotationLayers } from './annotationLayers';
 import { regionProviders, regions_on_image } from './regionProviders';
 import { OWN_LAYERS, changeLayerChoices, useLayerChoices, useLayersOfLink } from './layerChoices';
-import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_distinct_colors, with_filters } from './runLayers';
+import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters } from './runLayers';
 import { nb_pairs_with, regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
@@ -353,7 +353,7 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   const about_the_run = layers.some(layer => layer.by_default && layer.regions?.length);
   // what shows by default is what people look for: hidden, the viewer says it
   const listed = layers.map(layer => ({ ...layer, expected: layer.by_default, ...(layer.id === 'presets' ? { by_default: !about_the_run } : {}) }));
-  const all = [...with_distinct_colors(listed, Object.values(context.colors)), ...missing_layers(listed, choices, asked), ...failed];
+  const all = [...listed, ...missing_layers(listed, choices, asked), ...failed];
   return {
     layers: all,
     sets,
