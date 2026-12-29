@@ -1,6 +1,8 @@
 // 16px icons from Blueprint (https://blueprintjs.com, Apache-2.0): SVG paths, so that the viewer doesn't depend on it
 export const ICONS = {
   // ours, drawn like Blueprint's
+  // the corners of a region, half full
+  "region-diffs": ["M1 0h4a1 1 0 0 1 0 2H2v3a1 1 0 0 1-2 0V1a1 1 0 0 1 1-1M0 15v-4a1 1 0 1 1 2 0v3h3a1 1 0 1 1 0 2H1a1 1 0 0 1-1-1m16 0a1 1 0 0 1-1 1h-4a1 1 0 1 1 0-2h3v-3a1 1 0 1 1 2 0zM15 0a1 1 0 0 1 1 1v4a1 1 0 1 1-2 0V2h-3a1 1 0 1 1 0-2zM4 4h8v8H4zm4 1v6h3V5z"],
   // a color filter array: two of its four cells full
   "sensor": ["M1 0h14c.55 0 1 .45 1 1v14c0 .55-.45 1-1 1H1c-.55 0-1-.45-1-1V1c0-.55.45-1 1-1m1 2v6h6v6h6V8H8V2z"],
   "grid-view": ["M1 0h5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1H1c-.55 0-1-.45-1-1V1c0-.55.45-1 1-1m9 0h5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1h-5c-.55 0-1-.45-1-1V1c0-.55.45-1 1-1M1 9h5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1H1c-.55 0-1-.45-1-1v-5c0-.55.45-1 1-1m9 0h5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1h-5c-.55 0-1-.45-1-1v-5c0-.55.45-1 1-1"],

@@ -167,6 +167,8 @@ export interface RegionSet {
   section?: string;
   /** Picking it shows the whole image with all its regions outlined, not its first region, e.g. annotations */
   overview?: boolean;
+  /** Where the images differ: with `outside`, these sets have their own button and page */
+  difference?: boolean;
   /** The regions button says when it has regions, e.g. "4 annotations" (noun, default "regions") */
   announce?: boolean;
   noun?: string;
@@ -378,7 +380,7 @@ export interface ImageViewerProps {
    * Elements of the app where the viewer puts its tools (in groups, with captions), the values under the pointer and the analysis
    * panel, instead of around its images, e.g. one toolbar for the viewer selected. null: they don't show. Not in full screen
    */
-  outside?: { tools: Element | null; values: Element | null; analysis: Element | null; icons?: Record<string, ReactNode>; gap?: number; evenly?: boolean; onStageWidth?: (width: number) => void; showRegions?: boolean; onShowRegionsChange?: (show: boolean) => void } | null;
+  outside?: { tools: Element | null; values: Element | null; analysis: Element | null; icons?: Record<string, ReactNode>; gap?: number; evenly?: boolean; onStageWidth?: (width: number) => void; showRegions?: false | 'presets' | 'differences'; onShowRegionsChange?: (show: false | 'presets' | 'differences') => void } | null;
 
   /** Other images users can compare the image with instead of the reference, e.g. its ground truth: picked in the "vs" menu */
   compareWith?: CompareWithItem[];

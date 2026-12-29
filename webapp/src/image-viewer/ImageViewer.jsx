@@ -320,9 +320,9 @@ export const ImageViewer = ({
   const [fullscreen, setFullscreen] = useState(false);
   const [show_analysis_setting, setShowAnalysis] = useControllable(show_analysis_prop, !!defaultShowAnalysis, onShowAnalysisChange);
   // not for the viewers whose tools don't show
-  // Outside, the regions have a page in the place of the analysis: one or the other. Not in full screen
+  // Outside, the regions have pages in the place of the analysis, 'presets' and 'differences': one or the other. Not in full screen
   const [show_regions_setting, setShowRegions] = useControllable(outside?.showRegions, false, outside?.onShowRegionsChange);
-  const show_regions = show_regions_setting && !!outside?.analysis && !fullscreen;
+  const show_regions = !!outside?.analysis && !fullscreen && show_regions_setting;
   const show_analysis = show_analysis_setting && !(outside && !outside.analysis) && !show_regions;
   const [analysis_setting, setAnalysisSetting] = useControllable(analysis_prop, defaultAnalysis ?? last_analysis, onAnalysisChange);
   const analysis = normalizeAnalysis(analysis_setting);
@@ -1082,6 +1082,33 @@ export const ImageViewer = ({
         <Icon icon="warning-sign" size={12} /> different aspect ratios
       </span>}
       </>;
+  // outside: a button and a page for the places where the images differ, and for the others
+  const region_pages = {
+    presets: { title: 'Region presets', icon: 'detection', about: 'the places to look at that the project prepared', sets: regionSets.filter(set => !set.difference), onCopy: copyRegion },
+    differences: { title: 'Region diffs', icon: 'region-diffs', about: 'the places where the images differ most', sets: regionSets.filter(set => set.difference), actions: regionActions },
+  };
+  const region_page = region_pages[show_regions] ?? null;
+  const toggleRegions = name => {
+    if (show_regions === name) return setShowRegions(false);
+    const { sets } = region_pages[name];
+    setShowRegions(name);
+    // it opens on its regions
+    if (sets.length > 0 && !sets.includes(active_set)) selectSet(sets[0].id);
+  };
+  const region_page_button = name => {
+    const { title, icon, about, sets } = region_pages[name];
+    const said = name === 'presets' && announced && !active_set;
+    const none = name === 'differences' && sets.length === 0;
+    return <Button
+      icon={icon}
+      text={said ? `${announced_count} ${announced.noun ?? 'regions'}` : title}
+      title={none ? 'Needs two images that differ' : `${show_regions === name ? 'Hide' : 'Show'} ${about}, under the images`}
+      disabled={none}
+      active={show_regions === name}
+      aria-pressed={show_regions === name}
+      onClick={() => toggleRegions(name)}
+    />;
+  };
   const regions_menu = close => <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />;
   const regions_strip = active_set && <RegionsStrip
       set={active_set}
@@ -1094,14 +1121,7 @@ export const ImageViewer = ({
       onOutlinesChange={setOutlines}
       thumbnailHeight={out ? 90 : undefined}
     />;
-  const regions_button = out ? <Button
-        icon="detection"
-        text={announced && !active_set ? `${announced_count} ${announced.noun ?? 'regions'}` : 'Regions'}
-        title={`${show_regions ? 'Hide' : 'Show'} the regions of interest, under the images`}
-        active={show_regions}
-        aria-pressed={show_regions}
-        onClick={() => setShowRegions(!show_regions)}
-      /> : <Popover align="end" button={props => <Button
+  const regions_button = out ? <>{region_page_button('presets')}{region_page_button('differences')}</> : <Popover align="end" button={props => <Button
         {...props}
         icon="detection"
         text={active_set ? active_set.label : announced ? `${announced_count} ${announced.noun ?? 'regions'}` : caption('Regions')}
@@ -1501,7 +1521,15 @@ export const ImageViewer = ({
         onClick={() => revealAnalysis(analysis_panel.current)}
       ><Icon icon="chevron-down" size={14} />{ANALYSIS_BELOW[analysis]}</button>
     </div>}
-    {show_regions && place(out.analysis, 'qiv-outside-analysis', <OwnIcons value={out.icons ?? null}><RegionsPage menu={<OwnIcons value={null}>{regions_menu(() => {})}</OwnIcons>} strip={regions_strip && <OwnIcons value={null}>{regions_strip}</OwnIcons>} /></OwnIcons>)}
+    {region_page && place(out.analysis, 'qiv-outside-analysis', <OwnIcons value={out.icons ?? null}><RegionsPage
+        icon={region_page.icon}
+        title={region_page.title}
+        menu={<OwnIcons value={null}><RegionsMenu sets={region_page.sets} selected={active_set?.id ?? null} actions={region_page.actions} onSelect={selectSet} onCopy={region_page.onCopy} close={() => {}} /></OwnIcons>}
+        strip={region_page.sets.includes(active_set) ? <OwnIcons value={null}>{regions_strip}</OwnIcons> : null}
+        hint={region_page.sets.length > 0 ? 'The whole image shows. Pick regions on the left to zoom on them.'
+          : show_regions === 'presets' ? "The project didn't prepare regions for this image. To add one: zoom on it, then copy the view as a region, for the input's metadata (roi)."
+          : 'There are no two images to compare here.'}
+      /></OwnIcons>)}
     {show_analysis && (out ? place(out.analysis, 'qiv-outside-analysis', <OwnIcons value={out.icons ?? null}>{analysis_content}</OwnIcons>) : <div ref={analysis_panel} className="qiv-analysis-wrap">{analysis_content}</div>)}
   </div>;
 };

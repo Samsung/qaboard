@@ -97,12 +97,17 @@ describe('outside', () => {
 
   it('has the regions in the place of the analysis, not above the images', async () => {
     const outside = place();
-    const regionSets = [{ id: 'presets', label: 'Presets', regions: [{ x: 0, y: 0, w: 10, h: 10, label: 'Sky' }, { x: 5, y: 5, w: 10, h: 10, label: 'Wall' }] }];
-    const { container } = render(<ImageViewer image="/new.png" reference="/reference.png" outside={outside} defaultShowAnalysis regionSets={regionSets} regionSet="presets"/>);
+    const regionSets = [{ id: 'presets', label: 'Presets', regions: [{ x: 0, y: 0, w: 10, h: 10, label: 'Sky' }, { x: 5, y: 5, w: 10, h: 10, label: 'Wall' }] },
+      { id: 'auto', label: 'Where they differ', difference: true, regions: [{ x: 0, y: 5, w: 10, h: 10, label: '#1' }] }];
+    const { container } = render(<ImageViewer image="/new.png" reference="/reference.png" outside={outside} defaultShowAnalysis regionSets={regionSets} defaultRegionSet="presets"/>);
     await act(async () => {});
     expect(container.querySelector('.qiv-regions')).toBeNull();
-    fireEvent.click(within(outside.tools).getByText('Regions'));
+    fireEvent.click(within(outside.tools).getByText('Region presets'));
     expect(within(outside.analysis).getByText('Wall')).toBeTruthy();
+    expect(within(outside.analysis).queryByText('Where they differ')).toBeNull();
+    fireEvent.click(within(outside.tools).getByText('Region diffs'));
+    expect(within(outside.analysis).getByText('#1')).toBeTruthy();
+    expect(within(outside.analysis).queryByText('Wall')).toBeNull();
     expect(within(outside.analysis).queryByText('Statistics')).toBeNull();
     fireEvent.click(within(outside.tools).getByText('Histogram'));
     expect(within(outside.analysis).queryByText('Wall')).toBeNull();

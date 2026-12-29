@@ -792,6 +792,25 @@ export const small = {
     'ddddd......ddddd',
     'ddddd......ddddd',
   ],
+  // region_diffs: the same, its two halves differ
+  region_diffs: [
+    'ddddd......ddddd',
+    'ddddd......ddddd',
+    'dd............dd',
+    'dd............dd',
+    'dd............dd',
+    '...dddddddddd...',
+    '...dffffddddd...',
+    '...dffffddddd...',
+    '...dffffddddd...',
+    '...dffffddddd...',
+    '...dddddddddd...',
+    'dd............dd',
+    'dd............dd',
+    'dd............dd',
+    'ddddd......ddddd',
+    'ddddd......ddddd',
+  ],
   // adjust: sliders
   adjust: [
     '................',

@@ -846,8 +846,10 @@ export const RegionsMenu = ({ sets, selected, actions = [], onSelect, onCopy, cl
       icon={action.icon}
       onClick={() => { action.onClick(); close(); }}
     />)}
-    <MenuDivider />
-    <MenuItem text="Copy the view as a region" icon="clipboard" onClick={() => { onCopy(); close(); }} />
+    {onCopy && <>
+      <MenuDivider />
+      <MenuItem text="Copy the view as a region" icon="clipboard" onClick={() => { onCopy(); close(); }} />
+    </>}
   </div>;
 };
 
@@ -868,10 +870,10 @@ export const RegionDetails = ({ region }) => {
 };
 
 // The regions on a page of their own, for apps that have room for it: the sets on the left, the regions of the one shown
-export const RegionsPage = ({ menu, strip }) => <div className="qiv-analysis qiv-regions-page">
-  <span className="qiv-analysis-views"><Button icon="detection" text="Regions" active /></span>
+export const RegionsPage = ({ icon, title, menu, strip, hint }) => <div className="qiv-analysis qiv-regions-page">
+  <span className="qiv-analysis-views"><Button icon={icon} text={title} active /></span>
   <div className="qiv-regions-sets">{menu}</div>
-  <div className="qiv-regions-shown">{strip ?? <span className="qiv-muted">The whole image shows. Pick a set of regions to zoom on them.</span>}</div>
+  <div className="qiv-regions-shown">{strip ?? <span className="qiv-muted">{hint}</span>}</div>
 </div>;
 
 // index: the region shown, null: all of them, on the whole image (sets with `overview`)
