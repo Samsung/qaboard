@@ -46,6 +46,9 @@ Each run draws its detections; the ground truth it missed shows in red.
 
 <Shot id="commit/detections" />
 
+To show and hide those boxes, over the ground truth and next to the release's, log them with the image:
+[compare a detector with the ground truth](/docs/user-guide/annotations#compare).
+
 ### Your report, in the run's card
 Your code writes any HTML: here AP per class and object size, and the images where the most objects were missed.
 
@@ -93,8 +96,8 @@ reference's curves on the same axes, dashed and faded.
 <RepoFile path="examples/detection-eval/qaboard.yaml" title="qaboard.yaml" section="inputs,outputs,gate" />
 
 The variants are configurations (`fp32`, `int8`, `size-320`...), so each run shows them as tags. To compare int8
-with fp32 on the same commit, select the commit as the reference too (**Compare with these results**, in the new results' **Change** menu), then filter each
-row's runs by configuration. See [choose another reference](/docs/user-guide/comparing-results#picking-a-reference).
+with fp32 on the same commit, make the commit the reference too: click it in the **new** row, then **as ref** next to it in the
+list. Then filter each row's runs by configuration. See [choose another reference](/docs/user-guide/comparing-results#picking-a-reference).
 
 ## Try it on the demo {/* #run-this-example */}
 [`examples/detection-eval`](https://github.com/Samsung/qaboard/tree/master/examples/detection-eval) runs an

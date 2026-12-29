@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from click.testing import CliRunner
 
 from qaboard._testing import reset_process_state
+from tests.environment import outside_ci
 from tests.sample_project import forget_runs, lsf_tests, sample_project_class_fixture
 
 os.environ['QA_TESTING'] = 'true'
@@ -454,7 +455,7 @@ def run(context):
 def postprocess(metrics, context):
   return {{**metrics, "score": 1}}
 """)
-        env = {k: v for k, v in os.environ.items() if not k.startswith('QA')}
+        env = outside_ci(prefixes=['QA'])
         env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent)
         done = subprocess.run([sys.executable, '-m', 'qaboard', '--offline', 'run', '-i', 'a.txt'], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
         late = [line for line in done.stderr.splitlines() if line.startswith('LATE')]

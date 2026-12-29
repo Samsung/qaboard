@@ -190,6 +190,22 @@ def test_the_summary_compares_a_sweep_input_by_input(aggregation):
   assert compare_outputs(outputs('new'), [], {'m': {}})['metrics']['m']['new']['value'] == 46
 
 
+def test_the_summary_leaves_out_areas_redrawn_since():
+  redrawn = FIXTURE['expected']['redrawn']
+  outputs = lambda side: [{
+    'id': i, 'test_input_path': 'street.png', 'metrics': {'m': value},
+    'extra_parameters': {'input_region': dict(zip(('type', 'x', 'y', 'w', 'h'), ('bbox', *box)))}, 'data': {'annotations': [{'id': 'ab'[i]}]},
+  } for i, (box, value) in enumerate(zip(redrawn[f'boxes_{side}'], redrawn[side]))]
+  for aggregation in ('average', 'sum'):
+    comparison = compare_outputs(outputs('new'), outputs('ref'), {'m': {'aggregation': aggregation}})
+    metric = comparison['metrics']['m']
+    assert {side: metric[side]['value'] for side in ('new', 'ref')} == redrawn[aggregation]
+    assert metric['compared'] == redrawn['compared']
+  # the run still says which run it was, and how it differs: the gate decides
+  assert comparison['tests'][1]['reference_mismatch']['region']['x'] == 80
+  assert comparison['tests'][1]['metrics']['m']['ref'] == 30
+
+
 def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():
   run = lambda id, config, value: {'id': id, 'test_input_path': 'a', 'configurations': [config], 'metrics': {'m': value}}
   # int8 only, against a reference that ran fp32 too
@@ -323,6 +339,21 @@ def test_matching_like_the_web_app(case):
     [test] = compare_outputs([output(**case['run'])], [output(**r) for r in case['references']][::order])['tests']
     assert test['reference_id'] == case['reference_id']
     assert [key for key, value in (test['reference_mismatch'] or {}).items() if value is not None] == case['differs']
+
+
+def test_tests_say_which_region_of_their_input_they_are_about():
+  def area(id, x, labels):
+    return run(id, 'a', ['base'], 1.0, extra_parameters={'input_region': {'type': 'bbox', 'x': x, 'y': 0, 'w': 8, 'h': 8}},
+               data={'annotations': [{'id': f'box{x}', 'labels': labels}]})
+  comparison = compare_outputs([area(1, 0, ['flat', 'sky']), area(2, 50, ['road']), area(3, 90, ['road']), run(4, 'a', ['base'], 1.0)], [area(5, 20, ['tree'])])
+  assert [t.get('area') for t in comparison['tests']] == ['flat, sky', 'road 8×8 at (50, 0)', 'road 8×8 at (90, 0)', None]
+  assert 'area' not in comparison['tests'][3]
+  # new areas, and the reference's that nobody ran
+  assert [t['reference_id'] for t in comparison['tests']] == [None] * 4
+  assert [(o['id'], o['area']) for o in comparison['reference_only']] == [(5, 'tree')]
+  # each area is a test, whose annotation can have been redrawn between two runs of the reference
+  redrawn = {**area(7, 0, ['flat', 'sky']), 'data': {'annotations': [{'id': 'box5'}]}}
+  assert missing([area(1, 5, ['flat', 'sky'])], [area(5, 5, ['flat', 'sky']), redrawn, area(8, 30, ['tree']), run(9, 'a', ['base'], 1.0)]) == [8, 9]
 
 
 def test_the_references_tests_that_did_not_run():

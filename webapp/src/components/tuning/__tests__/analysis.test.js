@@ -81,6 +81,10 @@ describe('analyze', () => {
     expect(Object.values(with_roi.names)).toContain('a.jpg · base · [5,5,10,10]');
     // even on a single image
     expect(analyze([run('a.jpg', { crop: { x: 0 } }, {}), run('a.jpg', { crop: { x: 9 } }, {})]).inputs).toEqual([{ name: 'crop.x', reason: 'region' }]);
+    // a collection's crops: `qa batch` gives each run its region (RunContext.input_region)
+    expect(analyze([run('a.jpg', { input_region: { x: 0, y: 0, w: 5, h: 5 } }, {}), run('a.jpg', { input_region: { x: 9, y: 0, w: 5, h: 5 } }, {})]).inputs).toEqual([{ name: 'input_region.x', reason: 'region' }]);
+    const crop = (x, labels, threshold) => ({ ...run('a.jpg', { input_region: { x, y: 0, w: 5, h: 5 }, threshold }, {}), extra_parameters: { input_region: { x, y: 0, w: 5, h: 5 }, threshold }, data: { annotations: [{ id: `${x}`, labels }] } });
+    expect(Object.values(analyze([crop(0, ['sky'], 1), crop(9, [], 1), crop(0, ['sky'], 2), crop(9, [], 2)]).names)).toEqual(['a.jpg · sky · base', 'a.jpg · 5×5 at (9, 0) · base']);
     // coordinates as their own settings, numbers or not
     const corners = analyze([run('a.jpg', { crop_x: 0, roi_width: 8, threshold: 1 }, {}), run('a.jpg', { crop_x: 9, roi_width: 4, threshold: 1 }, {}),
       run('a.jpg', { crop_x: 0, roi_width: 8, threshold: 2 }, {}), run('a.jpg', { crop_x: 9, roi_width: 4, threshold: 2 }, {})]);

@@ -42,8 +42,9 @@ shows, even for the 113 MP test wall of the camera ISP example.
 - **Write lossless images when you compare values.** JPEG changes the values your code computed. The
   [camera ISP example](/docs/use-cases/image-quality) saves its output as PNG, for the difference of the images, and its intermediate
   stages as JPEG, which are smaller.
-- **Draw your debug information in the images**, like detection boxes or what a model missed: the viewer compares them
-  like any other image.
+- **Log boxes with the image instead of drawing them in it**: a detector's boxes then show and hide, over the ground truth and next to
+  the reference's ([how](/docs/user-guide/annotations#compare)). Draw in the image what boxes can't say, like a mask's outline: the
+  viewer compares it like any other image.
 - **Raw formats:** admins send some extensions to another IIIF server, one that reads them, with
   `QABOARD_IMAGE_SERVERS` (see [environment variables](/docs/deploy#optional-environment-variables)).
 - **Pixel values:** for signed-in users, the server reads the images' own values, e.g. 16-bit ones, with Pillow. For
@@ -544,6 +545,25 @@ Programs in any language can write the same files: the media in the run's folder
 {"_step": 1200, "_time": 1731500000.6, "key": "weights/fc1", "kind": "histogram", "index": 0, "bins": [-1, 0, 1], "counts": [12, 30]}
 ```
 
+### Boxes from `run()` {/* #media-from-run */}
+When QA-Board starts your code with `qa run` or `qa batch`, write that file in the run's folder, and list it in `outputs.visualizations`
+as above:
+
+```python title="qa/main.py"
+import json
+from PIL import Image
+
+def run(context):
+    image = Image.open(context.input_path).convert("RGB")
+    # yours. It gives, for example: [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}]
+    boxes = detect(image)
+    image.save(context.output_dir / "photo.jpg")
+    line = {"_step": 0, "key": "detections", "kind": "image", "index": 0, "path": "photo.jpg",
+            "width": image.width, "height": image.height, "boxes": boxes}
+    (context.output_dir / "media.jsonl").write_text(json.dumps(line) + "\n")
+    return {"detections": len(boxes)}
+```
+
 <details>
 <summary>The fields of each kind</summary>
 
@@ -552,7 +572,8 @@ Programs in any language can write the same files: the media in the run's folder
   across steps and runs, else the caption, else the index do. `path` is the file, relative to the run's
   folder, with `/`.
 - `image`: `width` and `height` when known; `boxes` in pixels from the top left, with an optional `label`, `score`
-  and `group`. Boxes with `"units": "fraction"` are fractions of the image's size.
+  (0 to 1), `description`, `color` (as in CSS) and `group`: each group, e.g. `prediction`, is a
+  [layer](/docs/user-guide/annotations#layers). Boxes with `"units": "fraction"` are fractions of the image's size.
 - `audio`: `sample_rate`, `channels`, `duration` in seconds. `video`: `fps`.
 - `table`: `columns` and `rows` (how many). The file, *.table.json*, is `{"columns": [...], "data": [[...], ...]}`;
   a cell that is a file is `{"kind": "image", "path": "media/..."}`.

@@ -51,8 +51,8 @@ describe('run cards', () => {
 });
 
 test('Shift+j and k go to the next and previous section, and focus its header', () => {
-  document.body.innerHTML = [1, 2, 3].map(i => `<section class="qa-runs-section"><button class="qa-runs-section-toggle" id="s${i}"></button></section>`).join('');
-  [-500, 80, 600].forEach((top, i) => at(document.querySelectorAll('section')[i], top));
+  document.body.innerHTML = [1, 2, 3].map(i => `<div class="start"></div><h3 class="qa-runs-section-header"><button class="qa-runs-section-toggle" id="s${i}"></button></h3>`).join('');
+  [-500, 80, 600].forEach((top, i) => at(document.querySelectorAll('.start')[i], top));
   window.scrollBy = vi.fn();
   stepSection(1, 80);
   expect(window.scrollBy).toHaveBeenLastCalledWith({ top: 520, behavior: 'instant' });

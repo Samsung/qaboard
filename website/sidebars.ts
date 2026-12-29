@@ -71,9 +71,21 @@ const sidebars: SidebarsConfig = {
           items: ['user-guide/reference-runs'],
         },
         'user-guide/milestones',
-        'user-guide/inputs-and-collections',
         'user-guide/trends',
         'user-guide/local-changes',
+      ],
+    },
+    {
+      // Data in the project's sidebar: what's possible, from images to a test set, then a page per tool. The scripts' page
+      // is in Project integration
+      type: 'category',
+      label: 'Data',
+      collapsed: false,
+      items: [
+        'user-guide/data',
+        'user-guide/inputs-and-collections',
+        'user-guide/annotations',
+        {type: 'link', label: 'Data from scripts', href: '/docs/data-lifecycle'},
       ],
     },
     {

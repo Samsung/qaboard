@@ -65,8 +65,8 @@ def test_run_spec():
   }
   assert redo.run_spec(make_output(data={}))["job_options"] == {}
   # runs of a collection's inputs are redone as such
-  spec = redo.run_spec(make_output(data={"collection": "night@2", "collection_version": 2, "collection_id": 7, "batch": "b"}))
-  assert (spec["collection"], spec["collection_version"], spec["collection_id"]) == ("night@2", 2, 7)
+  spec = redo.run_spec(make_output(data={"collection": "night@2", "collection_version": 2, "collection_id": 7, "annotations": [{"id": "abcdefghijklmnop"}], "batch": "b"}))
+  assert (spec["collection"], spec["collection_version"], spec["collection_id"], spec["annotations"]) == ("night@2", 2, 7, [{"id": "abcdefghijklmnop"}])
 
 
 FAKE_QA = """#!/bin/bash

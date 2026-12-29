@@ -116,8 +116,8 @@ different readers.
     registration and by whatever extracts file metadata, not by runs.
   - **project sets**: a project's facts (`isp/tuning:calibration`, `ml/detector:labels/pedestrians-v2`). Each
     project has a default one, where its runs' `metadata()` goes.
-  - **personal sets**: one person's, in a project. Personal by default, shared when they choose, exactly like
-    collections and milestones (`shared`, pins for a group or everyone, favorites). No new permission model.
+  - **personal sets**: one person's, in a project. Shared when they choose.
+  - **Annotations' sets** are shared like the inputs, seen from every project by default (`docs/design/annotations.md`).
 - **Reads go through a view: an ordered list of sets.** The default view from project P for user U is: base, then
   P's ancestors' default sets, then P's, then U's personal ones that are turned on. This is what run code gets as
   `context.input_metadata` and `item.metadata`: flat, merged, so code doesn't care where a fact came from.

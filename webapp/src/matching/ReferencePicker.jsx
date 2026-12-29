@@ -9,6 +9,7 @@ import styled from "styled-components";
 
 import { useComparison } from "../comparison/useComparison";
 import { useSiteConfig } from "../hooks/server";
+import { area_label, with_area } from "../utils/runArea";
 import { runName } from "../utils/runName";
 import { metric_formatter } from "../metrics/metricFormat";
 import { TextChange } from "../configurations/ConfigurationsTags";
@@ -26,7 +27,7 @@ const search_texts = new WeakMap();
 const search_text = o => {
   let text = search_texts.get(o);
   if (text === undefined) {
-    text = `${o.test_input_path ?? ''} ${Object.entries(run_facts(o)).map(([key, value]) => fact_text({ key, value })).join(' ')}`.toLowerCase();
+    text = `${with_area(o.test_input_path ?? '', o)} ${Object.entries(run_facts(o)).map(([key, value]) => fact_text({ key, value })).join(' ')}`.toLowerCase();
     search_texts.set(o, text);
   }
   return text;
@@ -170,7 +171,7 @@ export default function ReferencePicker({ output, onClose }) {
             type="button"
             role="option"
             aria-selected={c.o === current}
-            aria-label={c.o.test_input_path}
+            aria-label={with_area(c.o.test_input_path, c.o)}
             className={`picker-item${i === index ? ' active' : ''}`}
             onMouseEnter={() => setActive(i)}
             onClick={() => pick(c)}
@@ -179,7 +180,7 @@ export default function ReferencePicker({ output, onClose }) {
             {/* names paired or alike: what changes from the run's name, like settings' changes */}
             <span className="picker-name">{c.kind === 'pair' || c.kind === 'similar' || c.kind === 'other'
               ? <TextChange before={output.test_input_path ?? ''} after={c.o.test_input_path ?? ''}/>
-              : c.o.test_input_path}</span>
+              : c.o.test_input_path}{area_label(c.o) && ` · ${area_label(c.o)}`}</span>
             <span className={`picker-metric ${Classes.TEXT_MUTED}`}>{metric_line}</span>
             <span className={`picker-why ${Classes.TEXT_MUTED}`}>
               {c.o === current && <span className="picker-in-use">in use</span>}

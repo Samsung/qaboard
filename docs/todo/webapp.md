@@ -9,7 +9,14 @@ What each section means: [README.md](README.md).
 
 ## To fix
 
+### Tests
+- **jsdom 30 and later** (we have 29.1): faster still, but 16 tests fail with 31.3. It has `matchMedia`, so the sidebar's tests
+  see a narrow window (1024 px), and `toHaveStyle` reads CSS variables and `style` differently. [S]
+- **Each test file loads Blueprint again**, 3,500 small files: setup and imports take more of the suite's time than the tests.
+  Bundling it once (`test.deps.optimizer.client`) needs React in the bundle too, without two copies of it. [M]
+
 ### Pages and viewers
+- **Crops open the whole input** (`src/inputs/CollectionPage.jsx`): a collection member about a region opens the input in the viewer without outlining the region; show it there as a read-only region. [S, behaviour]
 - **The home of a project that doesn't exist, or that people can't see, stays blank** (`/dev/nope`): its requests answer 403, and nothing says so.
   Its other pages do ("You don't have access to dev/nope", `NoProjectAccess`): `src/runs/ProjectHome.jsx` should too. Seen in the three browsers. [S, behaviour]
 - **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit
@@ -74,7 +81,7 @@ What each section means: [README.md](README.md).
   manifests with the commit would save a round trip. [M, no change]
 - **First load, next** (December 2026, `npm run bench -- startup`): the entry is 10 files instead of 71, but the commit and commits pages still add ~15 each, half of them under 5 kB (they're asked for early, together, so they cost less). Then the API: `index.html` asks early for what doesn't depend on another answer (`earlyLoad.js`). Lists of commits still wait for the app to ask for the commits: their URL has the dates and the project's metrics. A page starts with 6-8 requests, and over HTTP/1.1 browsers send 6 at a time. HTTP/2 needs TLS: where a proxy in front of nginx serves it, both matter less.
 - **Commit page polling**: refreshes send back the commit's ETag and keep their data on a `304` (`get_unless_unchanged` in `src/api/queries.js`): nothing is downloaded when nothing changed (2.3 MB per refresh for 5000 outputs before). The main-thread cost of a refresh didn't change measurably (55-70 ms in `npm run bench`, "commit page: refresh, nothing changed"), and the server still serializes the whole commit to hash it (`conditional_json` in `backend/backend/api/commit.py`). Next, if servers are busy: a cheap fingerprint from SQL, or the summary first (`with_outputs=false`), to answer `304` without serializing. The intervals (`pendingRefetchInterval`) could then be shorter for big commits.
-- `src/api/queryClient.js`: TanStack's persister dehydrates the whole cache on every cache event (we skip writing when nothing persisted changed, not the dehydration). Each output card adds 2 manifest queries, so it grows with the Visualizations.
+- `src/api/queryClient.js`: TanStack's persister dehydrates the whole cache on every cache event (we skip writing when nothing persisted changed, not the dehydration). Each output card people have seen adds 2 manifest queries (those not seen yet add none), so it grows as they scroll through the Visualizations.
 - **Blueprint's icons** (`blueprintIcons.js`): both sizes are registered for every name (`blueprint-icons` 55 kB gzip, of which ~20 kB is Blueprint's own code); only icons drawn at 20px or more need the 20px paths, about half of it.
 
 ### Accessibility
@@ -310,10 +317,13 @@ What each section means: [README.md](README.md).
   chat client, only on the tests' fake one. [S, Backend]
 
 ### Performance
-- **What still renders on a commit's page** (December 2026, 300 runs, `npm run bench` counts them): sorting runs that were in sections (*Regressed*,
-  *Same metrics*...) mounts all the cards again, 5,600 renders, because the sections that held them are gone: the cards would need
-  one flat list, with the sections' titles among them. Elsewhere rendering is no longer the cost: `j` spends most of its time on
-  layout, paint and scrolling, so fewer renders won't make it faster.
+- **Sorting a commit's runs moves their cards** (December 2026): they keep what people did in them, but browsers reload the frames they move (HTML reports,
+  Rerun...) and forget how far one scrolled in what they move. `Element.moveBefore()` would keep both, once React uses it.
+- **`j` on run cards** spends most of its time on layout, paint and scrolling: fewer renders won't make it faster.
+- **What run cards still cost** (December 2026, 300 runs with a text diff each): Monaco, about 35 ms per card seen, and most of what `j` paints. Its
+  options don't help (no minimap, rulers nor scrollbars: a third of the GPU layers, the same time). Cards that people scroll away from can't drop
+  their editors: they'd lose their place in them. Nor can CSS skip them (`content-visibility`): it doesn't save time, and their viewers, told they
+  aren't visible, stop following the others. Left: draw short texts and diffs without an editor.
 - **In-app clicks** (December 2026; `npm run bench` only measures page loads). React shows what a `lazy()` component loads 300 ms after its `Suspense` placeholder at the earliest, even when the code arrives in 30 ms. So pages, the run cards' viewers and Monaco load with `loadable()` (`src/utils/loadable.tsx`: our placeholder, shown until the code is there; the two main pages are fetched when idle), and the commit page's views share one boundary that stays (`CiCommitResults.jsx`). First open, 50 Mbit/s: Logs 400 -> 250 ms, Tuning analysis 390 -> 190 ms, Test lists 330 -> 80 ms, a card's text viewer 300 -> 30 ms after its placeholder. Use `loadable()` rather than `lazy()` wherever a new `Suspense` boundary would show: other `lazy()` left are behind a click (dialogs, popovers, the batches editor) or in views (`Plot`, logged media's tables). Left: a commit already in the cache takes 220-300 ms to show from the list, all of it rendering (1000 runs; 120-150 ms the second time), with no single hot spot in a profile.
 - Measured in October 2026, not worth changing: the IndexedDB restore (4-13 ms with 600 projects; restoring before the first render delayed the first paint), lazy-loading the command palette (Rolldown splits the modules it shares into chunks that are still preloaded), lazy Home/Explore (`/` shows 200-500 ms later), `@popperjs/core` (Blueprint's `Tooltip` needs it), debouncing `TuningForm`'s saves to localStorage (under 0.1 ms per keystroke with 50 kB of preferences, 30 ms with 2 MB). `qs` stays: `src/routing/selection.js` relies on nested keys (`compare[1][commit]=b`).
 - The commit page's chunk (`CiCommitResults`, 59 kB gzip in late November 2026), if it needs to shrink again: `ViewOptionsPanel` + `SidePanel` (30 kB raw, shown on results views), `LegacyExportPlugin` (9 kB, until it's removed).

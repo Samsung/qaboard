@@ -4,11 +4,13 @@
 //   compare: gt/{name}         # what they are compared with instead of the reference: `input`, or a file of the run
 //   target: input              # ...or what the image and its reference are both compared with. It wins over `compare`.
 //   diff: {method: deltaE, max: 3, scale: log, aggregation: rms}   # the difference's settings
+//   annotations: [noise/flat]  # the sets of annotations shown besides those the run used, or false: none
 // These are where the viewer starts: what people pick in the page wins. Values that mean nothing are ignored.
 import { ANALYSES } from '../../image-viewer/analysis';
 import { AGGREGATIONS, DIFF_METHODS } from '../../image-viewer/metrics';
 import { MODES } from '../../image-viewer/modes';
 import { INPUT } from './compareWith';
+import { is_object } from '../../utils/types';
 
 const basename = path => path.slice(path.lastIndexOf('/') + 1);
 
@@ -42,11 +44,20 @@ const asked_diff = diff => {
   return Object.keys(settings).length > 0 ? settings : undefined;
 };
 
+// false: open on no annotation. [{ set: name }]: these sets too. An entry is a mapping, a text is short for {set: text}. Those we
+// don't know (a newer version's), and the keys we don't know, are ignored one by one: the others still show.
+const asked_annotations = value => {
+  if (value === false) return false;
+  if (!Array.isArray(value)) return undefined;
+  const sets = value.map(entry => is_object(entry) ? entry.set : entry).filter(set => typeof set === 'string' && set.trim());
+  return sets.length > 0 ? sets.map(set => ({ set: set.trim() })) : undefined;
+};
+
 const nothing = Object.freeze({});
 // the same answer for the same `view.images` (run_view keeps one per run): the viewer's settings keep their identity
 const cache = new WeakMap();
 
-// { mode?, analysis?, diff?, file?: what `target` or `compare` names (see asked_file), as?: 'target' | 'image' }
+// { mode?, analysis?, diff?, annotations?, file?: what `target` or `compare` names (see asked_file), as?: 'target' | 'image' }
 export const asked_images = images => {
   if (images === null || typeof images !== 'object') return nothing;
   let asked = cache.get(images);
@@ -57,6 +68,7 @@ export const asked_images = images => {
       mode: MODES.some(m => m.value === images.mode) ? images.mode : undefined,
       analysis: ANALYSES.some(a => a.value === images.analysis) ? images.analysis : undefined,
       diff: asked_diff(images.diff),
+      annotations: asked_annotations(images.annotations),
       ...(typeof file === 'string' && file.trim() ? { file, as: is_target ? 'target' : 'image' } : {}),
     };
     cache.set(images, asked);

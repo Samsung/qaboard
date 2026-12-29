@@ -51,6 +51,14 @@ What each section means: [README.md](README.md).
 
 ## To decide
 
+### Collections from runs, lineage
+- Exported files saved as a collection (`backend/export_collections.py`) live in the export's folder: deleting the
+  export (Storage usage → Exports, or by hand) leaves the collection with missing files, found by thumbnails and
+  "Check files". Storage usage doesn't say that an export backs a collection, nor refuses to delete it. [S, behaviour]
+- Lineage (`input_edges`) is written only by "Save as a collection" in the Export dialog: `qaboard.inputs.add(...,
+  derived_from=)` (`docs/data-plan.md`) isn't built, so scripts that make derived data can't record where it came
+  from yet. [M, API]
+
 ### Inputs and collections
 - The roadmap calls inputs and collections experimental, but `user-guide/inputs-and-collections.mdx` and `inputs.mdx`
   have no `:::caution[Experimental]` (STYLE.md). Decide which is right. [S, docs]
@@ -94,6 +102,8 @@ What each section means: [README.md](README.md).
 - **A bucket name is one storage per server** for inputs: the first scope to connect a name keeps it, which on a
   multi-tenant server lets a tenant squat a name (admins disconnect it). `s3://` only: no `gs://`, `az://`.
 
+## To check
+
 ## Waiting
 
 ### Inputs and collections
@@ -103,6 +113,11 @@ What each section means: [README.md](README.md).
 ## Known limits
 
 ### Inputs and collections
+- Every thumbnail is decoded again once after the upgrade: thumbnails now apply the EXIF orientation, and the disk
+  cache's keys and the ETags carry `thumbnails.THUMBNAILS_VERSION` so that unrotated ones don't mix with rotated ones.
+- Inputs only a site decoder reads, without `image.info['qaboard_size']`: their size stays unknown, and nobody draws on
+  their preview. The viewer's preview is decoded once more per process to learn it (`sizes_unknown`); header reads that
+  said nothing aren't tried again for the same file version (`probes_failed`, per process).
 - Inputs' metadata has two filter forms, both SQL in one query (`input_catalog.InputFilters`): `only`/`exclude`,
   batch files' filters (`input_collections.match_sql`, checked against `iterators.match` by
   `backend/integration_tests/test_input_filters.py`), that scripts send; and the web app's `meta` (exact values to

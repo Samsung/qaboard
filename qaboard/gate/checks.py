@@ -17,7 +17,7 @@ from .config import (
   is_pattern, matches, names_of_label, parse_config, parse_percentile, runs_text, section_label
 )
 from .report import format_percent, format_value, names_text, rule_label, rule_limit, rule_settings, runs_that, scope_text
-from ..matching import settings_key
+from ..matching import settings_key, with_area
 from ..metric_directions import guessed_direction
 from ..targets import describe
 from ..tolerance import in_own_unit, within_tolerance
@@ -224,7 +224,7 @@ def counted_tests(tests: list[Test], metric: str, data: Data) -> list[Test]:
 def with_names(tests: list[Test], among: list[Test] | None = None) -> list[Test]:
   """The runs with their `name`, for people: the input's, and the settings when several runs have it, in `tests` or else `among` those"""
   def input_name(test: Test) -> str:
-    return str(test.get('label') or test.get('test_input_path') or '')
+    return with_area(str(test.get('label') or test.get('test_input_path') or ''), test)
   same_input = Counter(input_name(test) for test in (tests if among is None else among))
   def name_of(test: Test) -> str:
     name = input_name(test) or str(test.get('id'))

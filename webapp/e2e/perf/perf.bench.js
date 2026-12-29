@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { test } from '@playwright/test';
 import { countRenders } from './countRenders';
+import { info, tile } from '../fixtures/iiif';
 import { make_api, project } from './fixtures';
 
 const nb_outputs = Number(process.env.BENCH_OUTPUTS ?? 1000);
@@ -79,6 +80,57 @@ const measure = async (page, cdp, action) => {
     renders: await page.evaluate(() => window.__renders),
     heap_mb: Math.round(after.JSHeapUsedSize / 1e6),
   };
+};
+
+// A commit whose runs have an image, on inputs with 3 sets of 10 annotations each
+const image_size = { width: 512, height: 384, pixel: (x, y) => [x >> 1, y >> 1, 128] };
+const with_images = commit => {
+  const copy = structuredClone(commit);
+  copy.data.qatools_config.outputs.visualizations = [{ name: 'Output', path: 'image.png' }];
+  for (const run of Object.values(copy.batches.default.outputs)) run.test_input_public_id = `input${run.id}`.padEnd(16, 'x');
+  return copy;
+};
+const image_commits = Object.fromEntries(['c0000', 'c0001'].map(id => [id, with_images(api[`/api/v1/commit/${id}`])]));
+const sets = [1, 2, 3].map(id => ({ id, public_id: `set${id}`.padEnd(16, 'x'), name: ['truth/objects', 'noise/flat', 'review'][id - 1], color_index: id, created_by: { id: 2, user_name: 'bob' } }));
+const facts = sets.flatMap(set => Array.from({ length: 10 }, (_, i) => ({
+  id: 100 * set.id + i, set_id: set.id, key: 'car', value: null, version: 1,
+  region: { type: 'bbox', x: 45 * i + 5, y: 80 * set.id, w: 40, h: 30, image_width: 512, image_height: 384 },
+})));
+const images_page = async (page, { annotated, turn_on }) => {
+  const cdp = await setup(page);
+  await page.route(url => /^\/api\/v1\/commit\/c000[01]$/.test(url.pathname), route => route.fulfill({ json: image_commits[new URL(route.request().url()).pathname.slice(-5)] }));
+  const inputs = annotated ? Object.values(image_commits.c0000.batches.default.outputs).map(run => run.test_input_public_id) : [];
+  await page.route('**/api/v1/inputs/annotated*', route => route.fulfill({ json: { inputs } }));
+  await page.route('**/api/v1/inputs/*/facts*', route => route.fulfill({ json: { sets, facts, image_width: 512, image_height: 384 } }));
+  await page.route('**/s/**/manifest.outputs.json', route => route.fulfill({ json: { 'image.png': { st_size: 1000, md5: route.request().url() } } }));
+  await page.route('**/iiif/2/**', route => {
+    const [identifier, ...request] = new URL(route.request().url()).pathname.replace(/^\/iiif\/2\//, '').split('/');
+    if (request.join('/') === 'info.json') return route.fulfill({ json: info(identifier, image_size) });
+    return route.fulfill({ body: tile(request.join('/'), image_size), contentType: 'image/png' });
+  });
+  const load = async () => {
+    await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=visualizations`);
+    // people scrolled to these cards
+    await page.locator('.output-card .openseadragon-container').first().waitFor({ timeout: 60_000 });
+    for (let i = 0; i < 10; i++) {
+      await page.locator('.output-card[data-run]').nth(i).scrollIntoViewIfNeeded();
+      await page.locator('.output-card[data-run]').nth(i).locator('.openseadragon-container').first().waitFor({ timeout: 60_000 });
+    }
+  };
+  if (!turn_on) {
+    await page.goto('/');
+    return measure(page, cdp, load);
+  }
+  await load();
+  const card = page.locator('.output-card[data-run]').nth(9);
+  await card.getByRole('button', { name: /^Layers/ }).click();
+  const viewers = await page.locator('.qiv').count();
+  const result = await measure(page, cdp, async () => {
+    await card.getByRole('checkbox', { name: /^truth\/objects/ }).click();
+    // in all of them
+    await page.waitForFunction(viewers => [...document.querySelectorAll('.qiv')].filter(viewer => viewer.querySelector('.qiv-outline-line')).length >= viewers, viewers, { timeout: 30_000 });
+  });
+  return { ...result, viewers };
 };
 
 const scenarios = {
@@ -182,6 +234,11 @@ const scenarios = {
       }
     });
   },
+  // images with the annotations of their inputs: one click, for all the runs. The viewers people scrolled to draw it, the page doesn't
+  // render. Before it: what the images cost, without and with annotations
+  'images: load a page of them': page => images_page(page, { annotated: false, turn_on: false }),
+  'images: load, inputs with annotations': page => images_page(page, { annotated: true, turn_on: false }),
+  'images: turn on a set of annotations': page => images_page(page, { annotated: true, turn_on: true }),
   'commits list: search': async page => {
     const cdp = await setup(page);
     await page.goto(`/${project}/commits`);

@@ -81,8 +81,40 @@ describe('matching_output', () => {
       return normalize_commit({ batches: { default: { outputs: Object.fromEntries(outputs.map(o => [o.id, o])) } } }).batches.default;
     };
     const { output_ref, mismatch } = matching_output({ output: normalized([new_run]).outputs[100], batch: normalized(references) });
-    expect(output_ref.id).toBe(reference_id);
+    expect(output_ref.id ?? null).toBe(reference_id);
     expect(Object.keys(mismatch ?? {}).filter(key => mismatch[key] !== null && key !== 'alternatives')).toEqual(differs);
+  });
+
+  describe('runs about a region of their input', () => {
+    const area = (id, x, fact, more = {}) => {
+      const extra_parameters = { input_region: { type: 'bbox', x, y: 0, w: 10, h: 10 }, ...more.extra_parameters };
+      return run(id, { ...more, extra_parameters, data: { annotations: [{ id: fact }] } });
+    };
+
+    it('says that the annotation was redrawn', () => {
+      const { mismatch, match } = matching_output({ output: area(1, 0, 'sky'), batch: batch([area(2, 1, 'road'), area(3, 50, 'sky')]) });
+      expect(mismatch).toEqual({ test_input_path: null, configurations: null, platform: null, extra_parameters: null, region: { type: 'bbox', x: 50, y: 0, w: 10, h: 10, redrawn: true } });
+      // the other annotation's run couldn't do
+      expect(match).toMatchObject({ by: 'input', others: 0 });
+    });
+
+    it('keeps what people picked, and says it is another area', () => {
+      const outputs = [area(2, 0, 'sky'), area(3, 50, 'road'), run(4)];
+      const pinned = id => matching_output({ output: area(1, 0, 'sky'), batch: batch(outputs), rules: { pairs: [], prefer: [], pins: { 1: id } } });
+      expect(pinned('3').output_ref.id).toBe(3);
+      expect(pinned('3').mismatch).toMatchObject({ extra_parameters: null, region: { x: 50, redrawn: false } });
+      expect(pinned('4').output_ref.id).toBe(4);
+      expect(pinned('4').mismatch).toMatchObject({ extra_parameters: null, region: { redrawn: false } });
+    });
+
+    it('goes with the runs of an input paired by name: the same box first, else any of its areas', () => {
+      const rules = { pairs: [{ from: 'v1', to: 'v2' }], prefer: [], pins: {} };
+      const on = (path, o) => ({ ...o, input_path: path, test_input_path: path });
+      const output = on('v1.png', area(1, 0, 'sky'));
+      const paired = outputs => matching_output({ output, batch: batch(outputs.map(o => on('v2.png', o))), rules }).output_ref.id;
+      expect(paired([area(2, 1, 'a'), area(3, 0, 'b')])).toBe(3);
+      expect(paired([area(2, 1, 'a')])).toBe(2);
+    });
   });
 
   it('keeps what users prefer before the database', () => {

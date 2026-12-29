@@ -1,0 +1,107 @@
+"""
+Annotations are shared like the inputs they're on (docs/design/annotations.md, "Permissions"): two people in unrelated
+projects whose runs used the same file, through the API and the database. The rules alone: tests/test_facts_api.py.
+"""
+import pytest
+
+REGION = {"x": 1, "y": 2, "w": 3, "h": 4, "image_width": 100, "image_height": 80}
+
+
+@pytest.fixture
+def world(logged_in):
+  """alice works in optics/denoise, bob in mobile/night; both ran on /data/x.png, only optics/denoise on /data/y.png. root is an admin"""
+  from backend.database import db_session
+  from backend.models import ProjectVisibility, RoleGrant, TestInput, User
+  from sqlalchemy import text
+  from .conftest import make_projects
+  make_projects('optics/denoise', 'mobile/night')
+  people = {name: logged_in(name, **({"is_admin": True} if name == 'root' else {})) for name in ('alice', 'bob', 'root')}
+  for project, user_name in (('optics/denoise', 'alice'), ('mobile/night', 'bob')):
+    db_session.add(ProjectVisibility(path=project, visibility='private'))
+    db_session.add(RoleGrant(subject_type='user', subject_id=User.query.filter_by(user_name=user_name).one().id, resource_type='project', resource_id=project, role='viewer'))
+  inputs = {name: TestInput(database='/data', path=name) for name in ('x.png', 'y.png')}
+  for name, row in inputs.items():
+    row.public_id = name[0] * 16
+  db_session.add_all(inputs.values())
+  db_session.flush()
+  ids = {name: i.id for name, i in inputs.items()}
+  for project, name in (('optics/denoise', 'x.png'), ('optics/denoise', 'y.png'), ('mobile/night', 'x.png')):
+    db_session.execute(text("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES (:p, :i, 1, now(), now())"), {"p": project, "i": ids[name]})
+  db_session.commit()
+  return {**people, **ids}
+
+
+def seen(client, project, input_id):
+  answer = client.get(f'/api/v1/inputs/{input_id}/facts?project={project}').get_json()
+  return [(s['name'], s['mine'], s['can_edit'], s['count']) for s in answer['sets']]
+
+
+def test_two_people_in_unrelated_projects(world):
+  alice, bob, x, y = world['alice'], world['bob'], world['x.png'], world['y.png']
+  # no set to make first: alice's box goes to her own, that everyone who opens the input sees
+  box = alice.post(f'/api/v1/inputs/{x}/facts', json={"project": "optics/denoise", "region": REGION, "key": "flat"})
+  assert box.status_code == 201, box.get_json()
+  other = alice.post(f'/api/v1/inputs/{y}/facts', json={"project": "optics/denoise", "region": REGION})
+  set_id = box.get_json()['set_id']
+  assert other.get_json()['set_id'] == set_id
+  assert seen(bob, 'mobile/night', x) == [('alice/annotations', False, False, 1)]
+  assert [s['name'] for s in bob.get('/api/v1/fact-sets?project=mobile/night').get_json()['sets']] == ['alice/annotations']
+  # only on the inputs his project has, and from projects he reads
+  assert bob.get('/api/v1/inputs/annotated?project=mobile/night').get_json() == {"inputs": ["x" * 16]}
+  assert bob.get(f'/api/v1/inputs/{y}/facts?project=mobile/night').status_code == 404
+  assert bob.get(f'/api/v1/facts/{other.get_json()["id"]}/history?project=mobile/night').status_code == 404
+  assert bob.get(f'/api/v1/inputs/{x}/facts?project=optics/denoise').status_code in (403, 404)
+  assert [s['count'] for s in bob.get('/api/v1/inputs?project=mobile/night&live=0').get_json()['fact_sets']] == [1]
+
+  # he can't edit it, until she lets others
+  mine = {"set": set_id, "project": "mobile/night", "region": REGION, "key": "sign"}
+  edit = {"version": 1, "key": "dark", "project": "mobile/night"}
+  assert bob.post(f'/api/v1/inputs/{x}/facts', json=mine).get_json()['reason'] == 'not_allowed'
+  assert bob.patch(f'/api/v1/facts/{box.get_json()["id"]}', json=edit).get_json()['reason'] == 'not_allowed'
+  assert bob.patch(f'/api/v1/fact-sets/{set_id}', json={"others_can_edit": True, "project": "mobile/night"}).status_code == 403
+  assert alice.patch(f'/api/v1/fact-sets/{set_id}', json={"others_can_edit": True, "project": "optics/denoise"}).status_code == 200
+  assert bob.post(f'/api/v1/inputs/{x}/facts', json=mine).status_code == 201
+  assert bob.patch(f'/api/v1/facts/{box.get_json()["id"]}', json=edit).status_code == 200
+  # its boxes, not the set
+  for fields in ({"kind": "project"}, {"archived": True}, {"name": "bob/mine"}, {"color": "red"}):
+    assert bob.patch(f'/api/v1/fact-sets/{set_id}', json={**fields, "project": "mobile/night"}).get_json()['reason'] == 'not_the_owner', fields
+
+  # a name everyone sees is taken for him too, and the answer says by whom
+  taken = bob.post('/api/v1/fact-sets', json={"project": "mobile/night", "name": "alice/annotations"})
+  assert taken.status_code == 409 and taken.get_json()['set']['created_by']['user_name'] == 'alice'
+  assert bob.post('/api/v1/fact-sets', json={"project": "mobile/night", "name": "alice/annotations", "kind": "personal"}).status_code == 201
+
+  # she restricts it to her project: bob's page changes, his box too. An admin still helps
+  annotators = alice.get(f'/api/v1/fact-sets/{set_id}?project=optics/denoise').get_json()['annotators']
+  assert sorted((a['user']['user_name'], a['count']) for a in annotators) == [('alice', 2), ('bob', 1)]
+  assert alice.patch(f'/api/v1/fact-sets/{set_id}', json={"kind": "project", "project": "optics/denoise"}).get_json()['project'] == 'optics/denoise'
+  assert seen(bob, 'mobile/night', x) == [] and bob.get('/api/v1/inputs/annotated?project=mobile/night').get_json() == {"inputs": []}
+  assert bob.get('/api/v1/inputs?project=mobile/night&live=0').get_json()['fact_sets'] == []
+  assert seen(alice, 'optics/denoise', x) == [('alice/annotations', True, True, 2)]
+  assert world['root'].patch(f'/api/v1/fact-sets/{set_id}', json={"kind": "everyone", "project": "optics/denoise"}).status_code == 200
+  assert seen(bob, 'mobile/night', x) == [('alice/annotations', False, True, 2)]
+
+
+def test_a_collections_regions_follow_their_annotations(world):
+  """A set of regions says which were corrected since, and takes them as they are in a new version"""
+  alice, x = world['alice'], world['x.png']
+  boxes = [alice.post(f'/api/v1/inputs/{x}/facts', json={"project": "optics/denoise", "region": {**REGION, "x": n}, "key": "truk"}).get_json() for n in (1, 10, 20)]
+  crop = lambda box: {"input": x, "region": {**{k: box['region'][k] for k in ('x', 'y', 'w', 'h', 'image_width', 'image_height')}, "fact": box['public_id']}}
+  made = alice.post('/api/v1/collections', json={"project": "optics/denoise", "name": "cars", "inputs": [crop(box) for box in boxes], "shared": False})
+  assert made.status_code == 201, made.get_json()
+  url = f"/api/v1/collections/{made.get_json()['public_id']}"
+  assert alice.get(f'{url}/changed-regions').get_json() == {"version": 1, "total": 0, "counts": {}, "regions": []}
+
+  edit = lambda box, **fields: alice.patch(f"/api/v1/facts/{box['id']}", json={"version": 1, "project": "optics/denoise", **fields})
+  assert edit(boxes[0], key='car').status_code == 200 and edit(boxes[1], region={"x": 12}, key='car').status_code == 200
+  assert alice.delete(f"/api/v1/facts/{boxes[2]['id']}?version=1&project=optics/denoise").status_code == 200
+  assert alice.get(f'{url}/changed-regions').get_json()['counts'] == {"relabeled": 2, "moved": 1, "deleted": 1}
+  saved = alice.post(f'{url}/versions', json={"base_version": 1, "update_regions": True})
+  assert saved.status_code == 201, saved.get_json()
+  members = lambda version: [(i['region']['x'], i['region']['annotation']['labels']) for i in alice.get(f'{url}/inputs?version={version}').get_json()['inputs']]
+  # the version before is as it was
+  assert (members(1), members(2)) == ([(1, ['truk']), (10, ['truk']), (20, ['truk'])], [(1, ['car']), (12, ['car'])])
+  assert alice.get(f'{url}/changed-regions').get_json()['total'] == 0 and alice.get(f'{url}/changed-regions?version=1').get_json()['total'] == 3
+  versions = alice.get(url).get_json()['versions']
+  assert versions[0]['notes'] == 'Regions updated as their annotations are now: 1 moved, 2 relabeled, 1 deleted'
+  assert [versions[0][key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 2, 1, 1, 2, 1]

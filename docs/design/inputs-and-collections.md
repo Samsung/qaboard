@@ -491,6 +491,10 @@ them, as runs send it (`--no-metadata`: without calling it). `qa --dryrun inputs
 
 - Routes `/<project>/inputs` ("Inputs" in the project's navigation), `/<project>/collections` ("Collections", right
   after it, active on the list and on a collection's page) and `/<project>/collections/<id>`.
+- An opened input's address says its path, not its id: `?input=night/street.png`, with its database when several of the project's
+  have this path (`&in=/data/street`: `database` is the page's filter) and, in a collection, the region (`&region=x,y,w,h`). Without its
+  database, and with several, people choose. Older links' ids still open. The rules, one place: `webapp/src/inputs/address.js`. An input that
+  isn't in the list shown is one request, `GET /inputs/by-path`, on the index of paths.
 - Inputs page: search box, folder breadcrumb + folder list (next level, with counts), database select, "Only inputs with
   runs" switch (on by default), sort; a virtualized thumbnail grid (TanStack Virtual if present, else windowing by
   rows) with the name under each thumbnail; click selects, shift/ctrl-click ranges, double-click or Enter opens the

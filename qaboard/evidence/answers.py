@@ -32,6 +32,7 @@ from .base import (
 from .base import sign_test  # noqa: F401 (imported from here)
 from ..metric_directions import undeclared_definition
 from ..key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
+from ..matching import area_label, is_other_area, with_area, without_region
 from ..metrics import DEFAULT_AGGREGATION, aggregation_of
 from ..results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from ..targets import count_text, describe as describe_missed, missed_targets
@@ -143,7 +144,9 @@ def has_results(api: Api, project: str, commit: str, label: str) -> bool:
 
 
 def test_key(test: Dict[str, Any]) -> Any:
-  return test.get('label') or test.get('test_input_path')
+  name = test.get('label') or test.get('test_input_path')
+  # two regions of an input are two tests
+  return with_area(str(name), test) if area_label(test) else name
 
 
 def tests_by_name(tests: Sequence[Dict[str, Any]]) -> Dict[Any, List[Dict[str, Any]]]:
@@ -155,8 +158,9 @@ def tests_by_name(tests: Sequence[Dict[str, Any]]) -> Dict[Any, List[Dict[str, A
 
 
 def without_badges(settings: Any) -> Any:
-  """Links shown on the run's card, that runs send as settings: they don't change what runs"""
-  return {k: v for k, v in settings.items() if k != 'badges'} if isinstance(settings, dict) else settings
+  """Without the links shown on the run's card, that runs send as settings: they don't change what runs. Nor the region of the
+  input the run is about: it's in the test's name"""
+  return {k: v for k, v in without_region(settings).items() if k != 'badges'} if isinstance(settings, dict) else settings
 
 
 def leaf_settings(settings: Any, path: str = '') -> Dict[str, Any]:
@@ -195,7 +199,7 @@ def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   A test's name: its input (or label), with its configurations when other tests have the same input.
   `tests`: the other tests, as tests_by_name() indexes them (or a list, for a few calls).
   """
-  name = test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"
+  name = with_area(str(test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"), test)
   same = tests.get(test_key(test), []) if isinstance(tests, dict) else [t for t in tests if test_key(t) == test_key(test)]
   if len(same) > 1:
     details = settings_texts(test)
@@ -380,7 +384,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None]) or 1
   # failed runs are left out of the averages by the server, unless the project counts them. Older servers don't say, and count them
   counts_failed = data.get('count_failed_runs') is not False
-  counted = [t for t in tests if counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))]
+  counted = [t for t in tests if (counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))) and not is_other_area(t)]
   rows: List[Dict[str, Any]] = []
   for name in order:
     info = infos[name]
@@ -584,8 +588,12 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"Reruns: {passed_after} run(s) only passed after an attempt that failed or didn't finish: say so when you report them.")
   if unmatched:
     lines.append(f"{len(unmatched)} test(s) have no run in the reference.")
-  if mismatched:
-    lines.append(f"{len(mismatched)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
+  redrawn = [t for t in mismatched if is_other_area(t)]
+  others = [t for t in mismatched if any(value is not None for key, value in t['reference_mismatch'].items() if key != 'region')]
+  if others:
+    lines.append(f"{len(others)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
+  if redrawn:
+    lines.append(f"{len(redrawn)} test(s) aren't about the same area as their reference run (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
   lines.append('')
   lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")

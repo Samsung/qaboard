@@ -156,14 +156,13 @@ shot('commit/roi-histograms', {
 shot('commit/auto-roi', {
   project: IQ,
   url: d => halos(d, 'photos/facade base'),
-  alt: 'The regions of interest menu open over the facade run: Full image, the input\'s Presets, and the regions where '
-    + 'the images differ most, found by the server; above the images, thumbnails of the regions it found, labelled with '
-    + 'how much the images differ there.',
-  caption: 'Jump between the regions of interest preset for the input, or let QA-Board find where the images differ most.',
+  alt: 'The Layers menu open over the facade run: the input\'s 3 Presets, then Find regions, where the images differ most, searched by '
+    + 'the server; above the images, thumbnails of the regions it found, labeled with how much the images differ there.',
+  caption: 'Show the regions preset for the input, or let QA-Board find where the images differ most.',
   actions: async ui => {
     const scope = viewer(ui.page);
     await showCard(ui);
-    const menu = scope.getByRole('button', { name: 'Regions of interest' });
+    const menu = scope.getByRole('button', { name: /^Layers/ });
     await ui.click(menu);
     await ui.click(ui.page.getByRole('menuitem', { name: /^Where they differ: perceptual/ }));
     await scope.locator('.qiv-regions .qiv-region').nth(1).waitFor({ state: 'visible', timeout: 60_000 });
@@ -191,7 +190,7 @@ shot('commit/regions-all-runs', {
   actions: async ui => {
     const scope = viewer(ui.page);
     await showCard(ui);
-    await ui.click(scope.getByRole('button', { name: 'Regions of interest' }));
+    await ui.click(scope.getByRole('button', { name: /^Layers/ }));
     await ui.click(ui.page.getByRole('menuitem', { name: /^Where they differ, in all \d+ runs/ }));
     // the server reads each image once: the test wall (113 MP) takes a few seconds
     await ui.page.waitForFunction(() => {
@@ -1000,10 +999,6 @@ shot('commit/image-raw-values', {
     const panel = await stableBox(analysisPanel(viewer(page, 2)));
     const top = stage.y + stage.height - 200;
     return { x: panel.x - 4, y: top, width: panel.width + 8, height: panel.y + panel.height + 4 - top };
-  },
-});
-
-   await ui.settle();
   },
 });
 

@@ -103,11 +103,51 @@ def _chunks(items: List[Dict[str, Any]]) -> Iterator[List[Dict[str, Any]]]:
     yield chunk
 
 
+def _databases_of(project: str, server: Optional[str], token: Optional[str]) -> List[Path]:
+  """Where the project's inputs are: the databases of those QA-Board has, the most used first, then the one of the qaboard.yaml here"""
+  from .input_collections import _call
+  databases = []
+  try:
+    answer, _ = _call(f"list the inputs of {project}", 'inputs', params={"project": project, "limit": 1}, project=project, server=server, token=token)
+    databases = [str(d['database']) for d in answer.get('databases') or [] if isinstance(d, dict) and d.get('database')]
+  except CollectionError as e:
+    if e.status is None:
+      raise
+    # adding them says why it's refused
+  if project == current_project():
+    from .config import config, default_input_type, get_default_database
+    from .conventions import get_settings
+    databases.append(str(get_default_database(get_settings(default_input_type, config))))
+  return [Path(d) for d in databases if d != '/' and Path(d).is_absolute()]
+
+
+def _in_their_databases(items: List[Dict[str, Any]], project: str, server: Optional[str], token: Optional[str]) -> None:
+  """
+  Absolute paths given without a database: in the project's, like its runs', else they would be other inputs than theirs, under "/".
+  Changes `items` ({"database": "/", "path"...}), and says on stderr what it chose.
+  """
+  databases = _databases_of(project, server, token)
+  counts: Dict[str, int] = {}
+  for item in items:
+    path = Path('/') / item['path']
+    # as given, or as it is once the links to its folder are followed
+    found = next((d for d in databases for p in (path, path.parent.resolve() / path.name) if p.is_relative_to(d)), None)
+    if found is not None:
+      inside = path if path.is_relative_to(found) else path.parent.resolve() / path.name
+      item.update(database=found.as_posix(), path=inside.relative_to(found).as_posix())
+    counts[item['database']] = counts.get(item['database'], 0) + 1
+  for database, count in counts.items():
+    inputs = f"{count} input{'s' if count != 1 else ''}"
+    click.echo(f"qaboard: {inputs} in {database}, a database of {project}" if database != '/' else
+               f"qaboard: {inputs} in the database /, as no database of {project} has {'it' if count == 1 else 'them'}. If its runs use another, give it: database=\"/folder\"", err=True)
+
+
 def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = None, project: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None, server: Optional[str] = None, token: Optional[str] = None) -> AddedInputs:
   """
   Adds inputs to the project, before any run: its Inputs page lists them, collections can have them.
   `inputs`: paths relative to `database` (or absolute), (database, path) pairs, or {path, database?, metadata?}.
+  Absolute paths without a database are found in those the project uses, so that they're the inputs of its runs.
   `metadata`: for every input, merged into theirs, like runs' input metadata (qaboard.yaml inputs.metadata).
   `project`: by default the project of the current directory's qaboard.yaml. `server`/`token`: by default those `qa` uses.
   Inputs the project already has stay as they are (their metadata is merged). Raises CollectionError when it can't.
@@ -116,10 +156,15 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   if not project:
     raise CollectionError("To add inputs, give the project: qaboard.inputs.add(paths, project=\"group/repo\"), "
                           "or run from the folder of a project's qaboard.yaml.")
+  inputs = list(inputs)
   items = [as_input(item, database, metadata) for item in inputs]
   result = AddedInputs(project=project)
   if not items:
     return result
+  # those as_input() put under "/", which nobody asked for
+  asked = (item[0] if isinstance(item, tuple) else item.get('database', database) if isinstance(item, dict) else database for item in inputs)
+  if elsewhere := [made for made, asked_for in zip(items, asked, strict=True) if made['database'] == '/' and str(asked_for) != '/']:
+    _in_their_databases(elsewhere, project, server, token)
   from .credentials import default_server
   from .results import _request, ResultsError
   server = (server or default_server()[0]).rstrip('/')

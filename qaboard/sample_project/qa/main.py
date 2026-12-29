@@ -18,6 +18,7 @@ def run(context):
     'input_path',         # .database / .rel_input_path
     # 'type',             # Useful if you need to handle different input types.. Read the docs!
     # 'input_metadata',   # Read the docs to enable this!
+    # 'input_region',     # The region of the input to run on, {x, y, w, h}, when a collection has regions. Else None
     'configs',          # List of configurations, the meaning is 100% on your side!
     'params',             # Merge of all the dicts in `configurations` and extra_parameters
     'platform',

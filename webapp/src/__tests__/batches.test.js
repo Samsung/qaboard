@@ -2,6 +2,8 @@
 import { compute_batches, compute_config, available_batch } from '../selectors/batches';
 import { normalize_commit, normalize_metrics } from '../api/normalize';
 import { matching_output, index_outputs } from '../matching/match';
+import { distinctSettings } from '../configurations/tokens';
+import { varying_params } from '../viewers/series/comparison';
 import { used_metrics_signature, with_used_metrics } from '../comparison/useComparison';
 
 const deep_freeze = o => {
@@ -133,6 +135,18 @@ describe('compute_batches', () => {
     expect([...new_batch.used_metrics]).toEqual(['psnr']);
     expect([...new_batch.metrics_with_refs]).toEqual(['psnr']);
     expect(new_batch.sorted_extra_parameters[0]).toBe('iso');
+  });
+
+  test("a tuning on crops: the crops aren't parameters, nor how runs differ, the parameter tuned is", () => {
+    const crop = (id, x, gain) => output(id, 'street.raw', { configurations: ['base'], extra_parameters: { input_region: { type: 'bbox', x, y: 0, w: 8, h: 8 }, gain } });
+    const crops = commit('c', [crop(1, 0, 1), crop(2, 0, 2), crop(3, 50, 1), crop(4, 50, 2)]);
+    const { new_batch } = compute_batches({ new_commit: crops, ref_commit: null, selected, metrics: {} });
+    expect(new_batch.sorted_extra_parameters).toEqual(['gain']);
+    const runs = Object.values(new_batch.outputs);
+    expect(distinctSettings(runs[0], null)).toEqual(['gain=1', 'base']);
+    expect(varying_params(runs)).toEqual(['gain']);
+    // the hash and context.input_region need it
+    expect(runs[0].extra_parameters.input_region).toMatchObject({ x: 0 });
   });
 
   test('keeps outputs identical when only the filter changes, so cards do not re-render', () => {

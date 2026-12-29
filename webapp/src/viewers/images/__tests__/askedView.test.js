@@ -56,6 +56,20 @@ describe("what a run asks of its images (view.images)", () => {
     expect(normalizeDiff(asked_images({ diff: { method: 'exact', max: 3, scale: 'log' } }).diff)).toEqual({ method: 'exact' });
   });
 
+  it('reads the sets of annotations, or none', () => {
+    const asked = annotations => asked_images({ annotations }).annotations;
+    expect(asked(false)).toBe(false);
+    // a text is short for a mapping
+    expect(asked(['noise/flat-areas', { set: 'review' }])).toEqual([{ set: 'noise/flat-areas' }, { set: 'review' }]);
+    // what a newer version may know: the other entries still show
+    expect(asked([{ type: 'mask', path: 'mask.png' }, { set: 'review', opacity: 0.5 }, 3, null, ' '])).toEqual([{ set: 'review' }]);
+    // nothing we know: as if the run said nothing
+    for (const value of [undefined, null, true, 'review', { set: 'review' }, [], [{ type: 'mask' }]]) expect(asked(value)).toBeUndefined();
+    // the last hint wins, like the other keys
+    const images = run_view({ test_input_metadata: { view: { images: { annotations: false, mode: 'wipe' } } }, configurations: [{ view: { images: { annotations: ['review'] } } }] }).images;
+    expect(asked_images(images)).toMatchObject({ mode: 'wipe', annotations: [{ set: 'review' }] });
+  });
+
   it('answers the same object for a run, so the viewer keeps its settings', () => {
     const run = { configurations: ['base', { view: { images: { mode: 'difference', target: 'input', diff: { method: 'deltaE', max: 3, scale: 'log' } } } }] };
     const asked = asked_images(run_view(run).images);

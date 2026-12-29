@@ -1,0 +1,35 @@
+{
+  "_comment": [
+    "What to call the region of its input a run is about, after the input's name: its annotation's labels, else its size and position.",
+    "Two areas of an input with the same labels are told apart. Tested by tests/test_matching.py (area_labels in qaboard/matching.py) and",
+    "webapp/src/utils/__tests__/runArea.test.js. Runs are on `path`, else street.png."
+  ],
+  "cases": [
+    {
+      "name": "its labels, the main one first; its size and position without labels, or from older collections; nothing for the whole input",
+      "runs": [
+        {"region": {"type": "bbox", "x": 0, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "a", "labels": ["flat-dark", "sky"]}]},
+        {"region": {"type": "bbox", "x": 120, "y": 64, "w": 256, "h": 128}, "annotations": [{"id": "b", "labels": []}]},
+        {"region": {"x": 1, "y": 2, "w": 3, "h": 4}, "annotations": [{"id": "c"}]},
+        {"region": {"x": 5, "y": 6, "w": 7, "h": 8}},
+        {}
+      ],
+      "labels": ["flat-dark, sky", "256×128 at (120, 64)", "3×4 at (1, 2)", "7×8 at (5, 6)", null]
+    },
+    {
+      "name": "two areas of an input with the same labels are told apart, the same area on another input or with other settings isn't",
+      "runs": [
+        {"region": {"x": 0, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "a", "labels": ["sky"]}]},
+        {"region": {"x": 9, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "b", "labels": ["sky"]}]},
+        {"path": "park.png", "region": {"x": 0, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "c", "labels": ["sky"]}]},
+        {"path": "park.png", "region": {"x": 0, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "c", "labels": ["sky"]}]}
+      ],
+      "labels": ["sky 64×32 at (0, 0)", "sky 64×32 at (9, 0)", "sky", "sky"]
+    },
+    {
+      "name": "a project's own input_region isn't an area",
+      "runs": [{"region": "left"}],
+      "labels": [null]
+    }
+  ]
+}

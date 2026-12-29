@@ -1,0 +1,275 @@
+# Annotations, and crops in collections (milestone 2 of 5)
+
+User stories, and what is still missing: `annotations-user-stories.md`.
+
+Milestone 1 (`inputs-and-collections.md`) shipped the Inputs page, collections, their pages, the `collections:` key in
+batch files and `qaboard.collections.get()`; the SDK then saved collections from code (`create`, `save`). This page is
+the contract for milestone 2: rectangles on inputs, and collections of their regions (crops). What ships, the data
+model, the API, and what waits.
+
+## Where it fits: boxes are the first facts about inputs, in sets
+`docs/data-plan.md` ("sets and views") decides that every fact about an input is written to exactly one **set**, with a
+scope and a name, and read through views. `docs/rfcs/input-facts.md` fixes the store's shape, and this milestone is
+its step 1: **boxes are facts with a region**, in `fact_sets`, so that metadata (step 2) moves into the same store
+without moving the annotations again. Annotations are shared like the inputs they're about, not like collections. A set's
+`kind` says who sees it:
+- **everyone** (the default): who can open the input, from any project (`project_id` null);
+- **project**: only seen from its project and those under it;
+- **personal** (`shared` false): its creator's only;
+- **base**: step 2, for the project's runs' metadata, not created yet.
+
+Writes go to one set (no "edit the merged value"): the one they name, else the user's own; reads list the sets seen from a project,
+like the default view of the plan. Facts about the whole input have a null `region`: none is written in step 1.
+
+The web app says "annotations" and "boxes", and "sets" where it names the container ("Draw into: review/flare").
+
+**QA-Board is not a labeling tool.** It keeps what a review needs: boxes, labels, a description and a color. No
+polygons, masks, keypoints, tracking, model-assisted labeling or labelers' queues: those stay in CVAT, Label Studio or
+FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebuild them").
+
+## What ships
+- **Rectangles on inputs**, drawn and labelled in the Inputs viewer, saved in QA-Board's database, in **the input's own
+  pixels, as the image is shown (EXIF orientation applied)**: `x, y, w, h`, integers, `w, h > 0`, inside the image.
+  Regions are typed (`type: bbox`, the only one for now): others, for sounds, videos or texts, need no migration.
+  They show on the input and on every image made from it (runs' outputs), scaled from the input's size.
+- **Sets**: every box is in one set, named like a path (`noise/flat-areas`). By default everyone who can open the input
+  sees it, and only its creator edits it. The first box needs no set: it makes one, `<user name>/annotations`.
+- **Editing with history**: move, resize, relabel, delete (hidden, never lost), restore. Every change is kept (who,
+  when, before, after) and shown per annotation. Edits send the version they saw: 409 when someone changed it.
+- **Labels, a description, a color**: one fact per box: its main label in `key` (`''` for a box without labels), the other labels
+  in `value` (`{labels, description, color, attributes}`, null without any; the description says why the box is there and what to look at; `attributes`: what tools and scripts say, any JSON), because people draw, move and delete boxes as one
+  thing. Labels are autocompleted from the set's. How it was made: `manual`, `script`, `model:<name>`, `import`.
+- **Search**: the Inputs page filters by set, label (a key or a value's label) and "has annotations", with counts;
+  thumbnails show how many boxes an input has in the sets shown.
+- **External annotations alongside**: the read-only sources sites install (`backend/annotations.py`) show in the same
+  panel, below QA-Board's sets.
+- **In run viewers**: QA-Board's sets are layers over the run's input and outputs (read-only there), offered when
+  the input has some the user sees (`GET /inputs/annotated` lists those inputs: one request per project, not one per run's viewer).
+- **Crops in collections**: regions ticked in the panel are saved as a collection's members about a region of their
+  input (`collection_members.region`, reserved since milestone 1). Collection pages show them cropped, scripts get
+  `item.region`, batches give each crop's run its region (`RunContext.input_region`).
+
+- **From Python**: `qaboard.annotations.find("dana/missed", label="car")` lists a set's regions, like a collection's items: read them, or save
+  them with `qaboard.collections.create()` or `save()`.
+
+Waits: annotating from code, per-set rules (snapping, fixed sizes, allowed labels),
+copying external annotations into a set, pins and favorites of sets (collections have them), exporting crops as files, `inputs.load()` and the training cache
+(milestone 3). Masks, polygons, points: not planned (see above).
+
+## The input's size
+Annotations are in the input's pixels, but the Inputs viewer shows the server's preview (at most 1024 px) of formats
+browsers don't decode (raws). An earlier version saved rectangles drawn on a raw's preview in the preview's pixels. Now:
+- **The server records each input's size** (`test_inputs.image_width`, `image_height`, nullable, no default) when it
+  decodes the input for a thumbnail (`backend/thumbnails.py`, `on_size`): Pillow's header size before `draft()`, with
+  the EXIF orientation applied (and the thumbnail transposed the same way); a video's frame size; site decoders say it
+  with `image.info['qaboard_size'] = (width, height)` (`qaboard.thumbnails.from_pixels` sets it from the values).
+  Missing (inputs decoded before): `GET /inputs/<id>/facts` reads the header (`thumbnails.image_size`, no decode) when
+  the user sees sets on it, or can draw (else it reads nothing), and a header that said nothing isn't read again for the same file version
+  (`probes_failed`); for formats only a site decoder reads, the viewer's preview (≥ 512 px) is decoded once more, once
+  per process and file version. `GET /inputs/<id>` answers what's recorded: it doesn't read the file nor commit. Not
+  audited: like missing files' marks, it records what the file is.
+- Thumbnails now apply the EXIF orientation: `thumbnails.THUMBNAILS_VERSION` is in the disk cache's keys and the
+  ETags, so that thumbnails made before don't mix with rotated ones.
+- `Input` answers have `image_width`, `image_height`.
+- **The web app converts** rectangles drawn on a preview to the input's pixels (`to_input_pixels`), and never takes the
+  preview's frame for the input's: without the input's size it doesn't draw or move on a preview, doesn't place
+  annotations that don't say their size, and says why (`annotation_frame` in `useAnnotationEditor.js`). A preview of
+  another shape than the input (a rotated photo's old cached thumbnail) is refused the same way. The panel states the
+  frame: *In the input's pixels, 4000×3000: shown on its 1024×768 preview, scaled*.
+- **The server refuses** a box (or a crop's region) sent with another size than the one it recorded
+  (`image_size_mismatch`), and gives one sent without a size the input's. A moved box is checked the same way.
+
+## Data model (migrations a6c8e0f2b4d6, b8d0f2a4c6e8, d2f4b6c8e0a3)
+```
+fact_sets
+  id serial, public_id varchar(32) unique
+  project_id    str null FK projects.id ON DELETE CASCADE   what it's restricted to; null: seen from every project
+  name          str             "noise/flat-areas" (normalized like collections)
+  kind          str             everyone | project | personal (| base, step 2): CHECK that shared and project_id agree
+  shared        bool            false: personal, only created_by sees it
+  others_can_edit bool          everyone who sees it edits its facts, not the set; else only created_by (the default)
+  description   text
+  color         str null        its boxes', when they don't have their own: "#e5484d" or a CSS name; null: automatic
+  created_by    int FK users.id ON DELETE SET NULL, created_at, updated_at
+  archived_at   timestamp null  hidden from lists and pickers; its facts stay readable
+  unique (name) among everyone's, (project_id, name) among the projects', (created_by, project_id, name) among personal ones
+
+facts
+  id bigserial, public_id varchar(32) unique
+  set_id        int FK fact_sets.id ON DELETE CASCADE
+  input_id      int FK test_inputs.id ON DELETE CASCADE
+  region        jsonb null      null: the whole input; a box: {type: bbox, x, y, w, h, image_width?, image_height?}, integers in
+                                the input's pixels as shown (the API checks them)
+  key           text            a box's main label, '' without labels
+  value         jsonb null      a box: {labels: [the others], description, color}, null without any
+  method str, output_id FK outputs ON DELETE SET NULL (script/model)
+  created_by, created_at, updated_by, updated_at
+  deleted_at    timestamp null  deleted: hidden, kept with its history
+  version       int             +1 per change
+  index (input_id) WHERE deleted_at IS NULL, (set_id, input_id), (set_id, key), (output_id) WHERE NOT NULL
+
+fact_changes              the history: one row per change, never updated, no public id (never in a route)
+  fact_id FK ON DELETE CASCADE, version, action create|update|delete|restore, changed_by, changed_at,
+  before, after: {region, key, value, method}
+
+test_inputs.image_width, image_height   int null   the input's size as shown (above)
+collection_members.region               jsonb null (milestone 1's) {type: bbox, x, y, w, h, image_width, image_height, fact?}
+```
+New tables, empty: no backfill. Public ids like every other object (`backend/public_ids.py` `TABLES`): sets and facts
+get theirs on insert; `fact_set_id`, `set_id`, `fact_id` are in `integer_ids.FOREIGN_KEYS`.
+
+## Permissions
+Annotations are shared like the inputs they're about. No new role. The rules are `sees`, `can_edit` and `can_share` in
+`backend/inputs/facts.py` (`VISIBLE` in `fact_catalog.py` is the same in SQL):
+- **See** a set: `project.read` on the project looked from, and the set is everyone's, or restricted to that project or a
+  parent, or one's own. An input's facts: only for inputs seen from that project (its runs, its collections).
+- **Create a set**: anyone signed in who reads the project.
+- **Edit its boxes** (add, move, relabel, delete, restore): its creator, everyone who sees it with `others_can_edit`, and server
+  admins (e.g. when its creator left).
+- **Change the set** (rename, describe, color, archive it, say who sees it and who edits its boxes): its creator, and server admins:
+  letting others correct boxes isn't letting them archive the set for everybody. Only its creator makes it personal. Restricting a set doesn't
+  change runs and collections that used its boxes: they have their copy. The web app says it, and who else annotated in it, before.
+- **Names** are unique among the sets the same people see. A taken one answers 409 with the set that has it.
+- Names of sets, their projects and authors aren't hidden from who can open the input (`docs/todo/inputs.md`).
+- Every request takes `project`, the project looked from (default: the one the set is restricted to; required for the
+  others): a set of a parent project is written from a subproject without reading the parent. Projects the caller can't read answer like missing sets.
+- Tokens change facts with the `act` scope. Every change is audited (`fact.create|update|delete|restore`,
+  `fact_set.create|update`), besides the history.
+
+## API (under `/api/v1`, `backend/backend/openapi.yaml`)
+Ids are integer or public ids.
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/fact-sets?project=&archived=0` | `{sets: [Set], can_create, own_set_name}`: one's own, the project's, and everyone's that have facts on its inputs, not all the server's. No counts: counting every fact of every set per list was a scan |
+| POST | `/fact-sets` `{project, name, description?, kind?, others_can_edit?}` | 201 `Set`, 409 with the `set` that has the name |
+| GET | `/fact-sets/<id>?project=` | the set, with `annotators: [{user, count}]` |
+| PATCH | `/fact-sets/<id>` `{name?, description?, kind?, others_can_edit?, archived?, project?}` | `kind: project` restricts it to `project` |
+| GET | `/fact-sets/<id>/labels?q=&project=` | `{labels: [{label, count}]}`: keys and value's labels |
+| GET | `/inputs/annotated?project=` | `{inputs: [public id]}` that have facts, null over 10,000 |
+| GET | `/inputs/<id>/facts?project=&sets=` | `{facts, sets (those with facts, and their count, on this input), image_width, image_height}` |
+| POST | `/inputs/<id>/facts` `{set?, region, key?, value?, method?, project?}` | 201 `Fact` |
+| PATCH | `/facts/<id>` `{version, region?, key?, value?, project?}` | 409 `stale_version` with the current `fact` |
+| DELETE | `/facts/<id>?version=&project=` | soft delete; `POST /facts/<id>/restore` undoes it |
+| GET | `/facts/<id>/history?project=` | `{changes: [{version, action, changed_by, changed_at, before, after}]}` |
+| GET | `/inputs?...&fact_set=&label=&has_facts=1` | filters; the metadata facets add `fact_sets: [{id, public_id, name, count}]`, `labels`; Inputs have `facts` |
+| POST | `/collections`, `/collections/<id>/versions` `{inputs: [id or {input, region}], update_regions?}` | members about a region (crops) |
+| GET | `/collections/<id>/changed-regions?version=` | its regions whose annotation changed since they were saved |
+
+`Set`: `{id, public_id, project, name, kind, shared, others_can_edit, mine, description, color, color_index, created_by, created_at, archived, can_edit,
+can_share, inherited, count?}`. `color_index`: which of the web app's colors the set has without one, the same everywhere. `Fact`: `{id, public_id, set_id, set_public_id, input_id, input_public_id, region, key, value,
+method, output_id, created_by, created_at, updated_by, updated_at, version, can_edit}`: with `api.hide_integer_ids`,
+`set_id` is the set's public id, like the set's `id`, so clients match them either way.
+Limits: 10,000 facts per input and set, 50 labels (the key included) of ≤ 100 characters, descriptions of ≤ 10,000
+characters, names ≤ 200. Colors: `#rgb`, `#rrggbb` or a CSS name.
+Facets: the facts' facets (`fact_sets`, `labels`) are counted apart from the metadata's, each ignoring its own filter,
+and cached by the facts' generation (`facts_changed`, one for the server: sets are seen from every project): a box drawn recounts
+them when a project's page is opened next (55 ms for 30,000 inputs and 5,000 annotations), not the metadata facets. The metadata facets' cache key and version name the sets only when a facts filter is
+active (the sets seen are per user).
+
+## Crops in collections
+- A member is `(input, region)`; `region` null is the whole input. The same input with two regions is two members;
+  duplicates (same input, same x, y, w, h: the web app's `member_key`) are kept once. `clean_members`
+  (`backend/inputs/collections.py`) validates regions (integers, inside the image when its size is known: the input's
+  recorded size wins, as for boxes). A new version checks the crops it adds only: those of the version it starts from
+  are kept as they were saved, so an input whose size changed since doesn't block new versions.
+- A crop's `fact` (the box it came from) must be a box on that input in a set the user sees from the project: it's
+  stored by its public id. The region is a copy: versions stay immutable when the box later moves. So is what the box
+  was: the server saves its labels, description, color (its own, else its set's), set and version with the region (`region.annotation`),
+  from the box, never from the client. Members saved before only have `fact`.
+- **Regions that changed since**: the collection's page says which regions' annotations were moved, relabeled, described
+  again or deleted (`GET /collections/<id>/changed-regions`, `changes_since` in `backend/inputs/facts.py`), and saves them as they are
+  now in one click, as a new version: `POST /collections/<id>/versions` with `update_regions: true`. Adding a region that's already there in an
+  older state replaces it (`update_regions: [its annotation]`), instead of testing both places. Older versions never change.
+- **What a version changed** of the one before (+1 −1, 2 changed) is counted when a collection's page asks (`catalog.version_changes`), for
+  its latest versions when it's big: nothing is stored. The list of which is compared in the browser (`compare_members`).
+- These are regions of an existing input (no new file). Crops cut out of runs' images by the commit page's export to a
+  collection are new files, registered as new inputs with their lineage (`docs/rfcs/input-facts.md`, "Two kinds of
+  crops"): they have no `region`.
+- `GET /collections/<id>/inputs` and `/collections/resolve` return `region`; the SDK's `CollectionInput.region` has it.
+- The web app keys members by `member_key` (`<id>@x,y,w,h`) for selection and editing, sends them back with
+  `member_of` (`{input, region}`), and shows a crop by an SVG viewBox over the input's thumbnail (the 1024 px one when
+  the region is small), clipped to the region: no server work, no new endpoint.
+- **Runs**: `qa batch` gives a crop's run its region as the extra parameter `input_region` (`{type: 'bbox', x, y, w, h}`), read with
+  `RunContext.input_region`. Being a parameter, it makes another run (folder, identity on the server) than the whole
+  input's or another region's, survives redo and runners. But it says what ran on, not how: it's left out of the settings
+  that tell runs apart or that are tuned, like `roi` and `view` (`is_hidden` in `webapp/src/configurations/tokens.js`, `HIDDEN_KEYS` in
+  `qaboard/matching.py`). The lists of tuning parameters also leave out regions by their usual names, like the Tuning page (`describes_input`
+  in `webapp/src/utils/runArea.js`).
+- **From Python**, `qaboard.start_run(item)` with an item of a collection, or `start_run(input, region={x, y, w, h})`, makes the same run
+  as `qa batch`: same parameter, same annotation. `run.region` has the region.
+- **Code that never reads its region** runs on the whole input, under the region's name: `qa` says it, once per batch, in the run's log, and
+  the web app on its card and page (`data.region_not_read`). `qaboard/region_use.py` says how it knows, and when it stays silent: when unsure.
+- **Which annotations a run is about**: `qa batch` sends them with the collection (`RUN_DATA_FIELDS` in `qaboard/payloads.py`), and
+  the run's answer has them: `data.annotations`, `[{id, set, project, labels, description, color, version, region: {type, ...}}]`, as the collection saved them, not as
+  they are now. `set` is a name alone, `project` the set's, if it has one. One for a crop, a list for runs that use several later. Clients skip the types of regions they don't know.
+  Not a parameter, and `run()` doesn't get it: everything
+  `run()` can read is in the hash of the run's folder, and relabeling a box doesn't change its results.
+- **Which version of a collection**: a batch's row on the commit page says `street-release@3`, linked, and "latest: @4" when there's a later one, for new and the
+  reference (`webapp/src/inputs/RanOn.jsx`). The run's menu too.
+- **What it's called**: its input, then its area: the labels, else the size and position (`area_label` in the same two files as
+  `area_rank` below, tested on `tests/fixtures/area-labels.json`). Two areas of an input with the same labels get their size and position too.
+- **On its images**, regions given in the input's pixels (sets, sites' annotations, `roi`) are moved by the crop's corner:
+  `place_on_image` in `webapp/src/viewers/images/regionPlacement.js`. Code can also write the whole image: the image's size says which.
+- **What its images show**: see "Layers" below. `view.images.annotations` in its configurations, its input's metadata or its `params` adds sets,
+  or says `false` (`asked_images` in `viewers/images/askedView.js`, like the other keys of `view.images`). Room to grow: regions have a `type`,
+  entries are mappings (a name is short for `{set: name}`), and web apps skip the types and entries they don't know, one by one.
+- **Its reference run** is the same annotation's, even redrawn since: the comparison then says *area redrawn*, as the numbers
+  are about two areas: they aren't compared. The run is neither worse nor better (its own section, *Not the same area*), its metrics show no change, and
+  averages and counts of runs leave the pair out (`compared_run` in the web app, `is_other_area` in `qa mcp`, `compare_outputs`), like the gate. The same when one of the two runs never read its region (`data.region_not_read`):
+  it ran on the whole input. Else (older collections, a set drawn again) the same box's, else none: it's a new area. Never the closest
+  coordinates, nor the whole input's run. `area_rank` in `qaboard/matching.py` and `webapp/src/utils/runArea.js`, tested
+  on `tests/fixtures/matching.json`.
+
+## Layers: what run viewers show over images
+Several at once, each on or off, in the image viewer's **Layers** menu (`webapp/src/image-viewer/layers.js`, its `layers` prop). What they are for a
+run, and which show, is `webapp/src/viewers/images/runLayers.js`:
+- **By default, what's about the run**: the annotations it used (`data.annotations`, without a request), the boxes it logged and its
+  reference's (`qaboard.Image(boxes=)`, a layer per `group`). When it has none, `roi`. Sets of annotations and sites' sources are listed, off.
+- **People's choices win**, over `view` too. They're for all the runs of the project at once, and stay (the preference `imageLayers`, by project,
+  synced with the account). Kept by what the layer is (`used`, `logged:<group>`, `set:<public id>`, `ns:noise/`...), never by run or image, so a
+  choice that shows nothing on an image does no harm: the list says 0. A namespace's choice covers the sets it gets later. The Inputs viewer,
+  where people annotate, has its own choices (`annotationGroups`): everything shows there by default.
+- **Links**: the page's copied link has the choices (`?layers=set:<id>~truth/objects,-logged-ref,-label:person`). Who opens it sees them, and what they change
+  stays in the address: their own choices come back on any page without it, or with *Back to my own layers* (`viewers/images/layerChoices.js`).
+- **Labels and scores** hidden (`label:person`, `score`) are in the same memory: the legend of the thumbnails and the Layers menu change the same thing, for
+  all the runs, also in full screen. They filter every layer: a class hidden in the boxes and not in the ground truth reads as "missed".
+- **Hidden is said, where the boxes would be**: what shows by default and that people turned off, and what the filters hide, over the thumbnails, on each one
+  and over the image, with a click to show it (`hiddenRegions` in `image-viewer/layers.js`). A set that's off isn't "hidden": it's listed.
+- **Colors hold**: a region's own; else its layer's; else, for an image with logged boxes in one group and nothing else, their label's. They depend on what the
+  image has, never on what shows or is filtered. The new run's and the reference's boxes have the page's colors of sides: those of the group that is what the run
+  found (by its name, `is_found`), the other groups have one per name. An automatic color only depends on the
+  set (`color_index`), never on the others of the image, the project or those people see: one color everywhere, for everyone. Ten sets made in a row have ten
+  colors that are easy to tell apart (`set_color` in `regionProviders.js`). Two sets can have the same: the line and the name remain, and people can choose one's. The swatch has the boxes' own color when they all have the same.
+  **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
+- **On the run's own images**: boxes logged with an image also show on the run's output that is the same file, by its path or the hashes of the manifest
+  (`viewers/media/loggedBoxes.js`), e.g. `output.png` when the code logs `qaboard.Image("output.png", boxes=)`. Never by the size: a flipped image, or another
+  camera's, has the same. So an image logged from memory, that isn't the same bytes as the file, has its boxes in *Logged media* only.
+- **On the cards**, the thumbnails of logged images draw the sets that are on, and the card says how many its input has ("3 sets of annotations"), which
+  opens the same menu (`viewers/media/cardLayers.js`). Both ask the server through `useAnnotationLayers`.
+- A set turned on doesn't ask the server for inputs that have none (`GET /inputs/annotated`).
+- **Searches** (where the images differ) aren't layers: they find places to go to, one at a time, over the layers.
+- Later, masks and other types: a region has a `type`, one place reads them (`drawn_region` in `regionProviders.js`), one draws them (`RegionOutlines`).
+
+## Web app
+- **Inputs viewer, Annotations panel**: sets (QA-Board's, then external sources' groups), toggles (theirs first, then
+  the others', with who made them), "Draw into" with who sees and edits the set, "New set…", Draw (`R`: a drag draws wherever it starts), Add region, the selected box's rectangle, labels, description, color, history, delete with Undo, a copy of a
+  box they can't edit into their set. The
+  app's annotation (`src/inputs/annotations.js`) is a box with its labels, description and color, converted from and to facts there;
+  sets are "groups" in the code, like the image viewer's groups of regions.
+  "Draw into" starts on the set drawn into last (the preference `annotationDrawInto`, by project, synced with the account).
+- **Undo**: a drawing, a move, a new size, labels, a delete are undone by their message's Undo, or Ctrl+Z from the last one on the
+  image shown (`useUndos` in `useAnnotations.js`). It's another change for the server: the history has both.
+- **Ticked regions** (`picked.js`, `PickedRegions.jsx`) stay from image to image until they're cleared: saved as a collection or added
+  to one, copied to the set drawn into, relabeled or deleted together, one Undo for all. A copy says what it's a copy of, in
+  `value.attributes.copied_from` (`{id, set, by}`).
+- **Archived sets** aren't drawn nor counted until people show them; creating a set with the name of one of theirs that's archived offers to bring it back.
+- **Save as collection on the Inputs page**, filtered by a set or a label, asks what to save: the images, or their regions
+  (`GET /inputs?fields=regions`, `ImagesOrRegions.jsx`).
+- **The image viewer** (`src/image-viewer/`, standalone) has editable regions as an opt-in: `editableRegions`,
+  `onRegionCreate/Change/Delete/Select`. Arrows nudge the selected editable region (saved after a pause); a drag saves a
+  pending nudge first (`onDragStart`), so the nudge's save can't overwrite the drag. Its shortcuts help lists the
+  editing keys only where regions can be edited.
+- In the Inputs viewer, the arrows change inputs unless an *editable* annotation is selected.
+- Optimistic changes (`useAnnotations.js`): one chain of requests per annotation; deleted annotations stay hidden
+  even when an earlier change's answer arrives after the delete.

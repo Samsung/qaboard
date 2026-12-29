@@ -7,6 +7,8 @@ from typing import Any
 
 import click
 
+# INPUT_REGION: the extra parameter that gives a run the region of its input it's about (RunContext.input_region)
+from .matching import INPUT_REGION
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
 from .payloads import sent_input_metadata
@@ -88,6 +90,20 @@ class RunContext:
     collection: str | None = None
     collection_version: int | None = None
     collection_id: int | str | None = None
+    # The annotations it's about (payloads.py RUN_DATA_FIELDS). Like the collection, None in `qa run`, on purpose: run()
+    # reads only what is in the hash of its folder, and labels aren't
+    annotations: list[dict[str, Any]] | None = None
+
+    @property
+    def input_region(self) -> dict | None:
+        """
+        The region of the input the run is about, {type: 'bbox', x, y, w, h} in the input's pixels (as shown: EXIF orientation
+        applied), when the batch ran on a collection's member about a region of its input (a crop), else None.
+        `qa batch` gives it in the run's extra parameters, `input_region` (INPUT_REGION): it's in `params` too, and
+        makes it another run than the whole input's, or another region's.
+        """
+        region = (self.extra_parameters or {}).get(INPUT_REGION)
+        return dict(region) if isinstance(region, dict) else None
 
     @property
     def rel_input_path(self):

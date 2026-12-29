@@ -132,10 +132,13 @@ whose namespaces belong to different organizations can already keep each namespa
 ([who shares inputs](/docs/backend-admin/project-access#who-shares-inputs)).
 </RoadmapItem>
 
-<RoadmapItem status="next" title="Annotations and crops">
-Regions, labels and tags on inputs, made in QA-Board and given to runs: a collection can point to a crop of an
-input, with no new file. Today the image viewer shows the regions people mark in another app, read-only
-([annotations](/docs/backend-admin/annotations)).
+<RoadmapItem status="shipped" title="Annotations and regions">
+Draw regions on inputs, with a label and a description, seen from every project ([annotations](/docs/user-guide/annotations)). See several sets at
+once on runs' images, with the boxes a detector logged. A collection can hold regions of inputs, with no new file, and batches run on each.
+</RoadmapItem>
+
+<RoadmapItem status="next" title="Annotations in batches and scripts">
+Pick annotations by set and label in a batch file, without saving a collection first, and import labels from Python in one call.
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="Collections of runs">
@@ -144,8 +147,8 @@ retention rules.
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="Lineage">
-Record that an input was made from another, by which code and parameters, and which collection version a run read,
-so you can follow results back to the data, and data forward to the results.
+Record that an input was made from another, by which code and parameters, so you can follow results back to the data. Today, inputs saved from
+[runs' files](/docs/user-guide/sharing#export-to-collection) remember their run, and runs the collection they ran on.
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="Imports">

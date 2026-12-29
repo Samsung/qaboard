@@ -74,7 +74,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - Checked: `src/image-viewer/` (its `core.test.js`), `src/viewers/{benchmarks,events,flamegraph,parallel,audio,transcript,rerun}/`
   (`src/viewers/__tests__/isolation.test.js`: add a new viewer there), `src/trends/`. Also `viewers/junit/JunitReport.jsx`.
 - **Playgrounds**: each shows one with generated data. `npm start`, then open `/<name>.html` for the `*.html` files here (e.g.
-  `/image-viewer.html?images=5`, `/metrics-table.html?runs=2000&metrics=30`); the parameters are at the top of its `playground.jsx`.
+  `/image-viewer.html?images=5`, `/image-viewer.html?edit` (editable regions), `/metrics-table.html?runs=2000&metrics=30`); the parameters are at the top of its `playground.jsx`.
 - `rerun/`: the package is pinned, its JS API changes between versions. Its WebAssembly is 75 MB. Headless Chromium needs
   SwiftShader for it (`e2e/recordings.spec.js`), and Playwright's emulated device scale factor breaks its UI: screenshots at
   2x need a real one (`docs-media/standins/make.py`).
@@ -93,11 +93,19 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Who is compared**: which results are shown, which one is the baseline and which run of a reference matches come from
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "baseline"
   (not "anchor", its name until December 2026: still the image viewer's props; the URL says `base=`).
+- **What shows over runs' images** (the annotations they used, the boxes they logged, sets of annotations...), and what people turned on:
+  `src/viewers/images/runLayers.js`. How layers are drawn: `src/image-viewer/layers.js`.
 - **What renders again**: pages show hundreds of run cards, that must only render for what they show. In cards and viewers, never
   `useComparison()` nor `useSelected()`, that change with any option of the URL: `usePage()`, `useSides()`, `useLabels()`, or
   `useComparisonStore()` in handlers (top of `src/comparison/useComparison.js`). `?run=` isn't in the selection: read it from
   `currentRun.js`. Data keeps the same objects when it didn't change (`shared_selection`, TanStack Query's sharing): build no
   new ones in props or context values. Tested in `ComparisonProvider.test.jsx`; `npm run bench` counts the renders.
+- **What a run card costs**: one that people haven't scrolled to is `UnseenCard` (`viewers/OutputCard.jsx`), without queries, effects nor
+  listeners, and CSS skips its layout and paint (`App.css`). Once seen a card is never unmounted, nor skipped: people zoomed, scrolled,
+  picked options in it, and its viewers follow the others'. So all the cards are in one keyed list, with the sections' headers among
+  them, and those of a folded section or left out by a filter are *put away*, hidden (`OutputCardsList.jsx`). What reads the sections
+  on the page: `attention/sectionElements.js`. Image viewers get frames only while something happens (`image-viewer/frames.js`): what
+  draws in one by itself calls `wake()`.
 - **What a page compares with when nobody chose**: `src/comparison/defaultReference.js`, and `sameInputs.js` for the batches that ran
   the same inputs. A reference that ran none of them is `unrelated_reference` (`compute_batches`): the page says it once
   (`matching/UnrelatedReference.jsx`), so what warns about each run stays quiet.
@@ -132,7 +140,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   they're `pending`), `params.js` merges its configurations for suggestions and checks (`check_value` in `values.js`).
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
-  elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`.
+  elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`, `describes_input` in `utils/runArea.js`.
   `LegacyTuningForm.jsx` is the previous form: don't add features to it.
 
 ## Release notes ("What's new")

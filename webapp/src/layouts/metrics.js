@@ -5,6 +5,7 @@ import { metric_change, misses_target } from "../selectors/attention";
 import { shown_metric_keys } from "../metrics/keyMetrics";
 import { metric_info } from "../metrics/metricDefinitions";
 import { change_direction, is_absolute } from "../utils/compare";
+import { compared_run } from "../utils/runArea";
 import { is_number } from "../utils/types";
 
 // The metrics worth a column: those the project chose, else the first few, that these runs have
@@ -22,7 +23,7 @@ export const metric_cell = (output, output_ref, metric, reference = 'reference')
   const text = format_metric(value, metric);
   const title = `${metric.label ?? metric.key}: ${text}`;
   const cell = { value: text, misses: misses_target(value, metric), change: null, tone: null, title };
-  const compared = output_ref && output_ref.id !== output.id ? metric_change(metric.key, value, output_ref.metrics?.[metric.key], metric) : null;
+  const compared = compared_run(output, output_ref) && output_ref.id !== output.id ? metric_change(metric.key, value, output_ref.metrics?.[metric.key], metric) : null;
   if (!compared) return cell;
   const { delta, tolerated } = compared;
   const direction = change_direction(compared, metric);

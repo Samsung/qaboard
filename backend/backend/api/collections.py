@@ -5,9 +5,11 @@ The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalo
 GET          /api/v1/collections?project=&archived=0     the project's and its ancestors'
 POST         /api/v1/collections                          create one, with its version 1
 GET          /api/v1/collections/resolve?project=&ref=    for the CLI: night/hard@2 => its inputs
+GET          /api/v1/collections/name-check?project=&name=   whether a name is free (the export dialog)
 GET          /api/v1/collections/<id>?version=&project=   one, with a version and the list of versions
 PATCH        /api/v1/collections/<id>                     rename, describe, archive (POST works too)
 GET          /api/v1/collections/<id>/inputs              a version's inputs, in their order
+GET          /api/v1/collections/<id>/changed-regions     its regions whose annotation changed since they were saved
 POST         /api/v1/collections/<id>/versions            save a new version
 PUT, DELETE  /api/v1/collections/<id>/favorite
 PUT, DELETE  /api/v1/collections/<id>/pins                {group: id | null (everyone)}
@@ -27,15 +29,15 @@ from backend.flask_app import app
 from backend.database import db_session
 from ..inputs import catalog
 from ..inputs.collections import (
-  CollectionError, clean_project, normalize_name, clean_text, clean_input_ids, clean_version, clean_group_id, parse_ref, lookup_projects,
+  CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref, lookup_projects,
   is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
-  is_shared, is_owner, is_visible_to, MAX_DESCRIPTION, MAX_NOTES
+  is_shared, is_owner, is_visible_to, name_taken_message, region_key, MAX_DESCRIPTION, MAX_NOTES, SAVED_WITH_REGION,
 )
 from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes
 from .auth import login_required, require_project_access, hidden_refusal
-from .inputs import error_response, current_user_info, readable_scope
+from .inputs import error_response, current_user_info, readable_scope, shown_fact_sets, with_fact_counts
 from ..public_ids import resolves
 from ..models import Collection
 
@@ -129,12 +131,135 @@ def json_body() -> dict:
 
 def check_inputs(project_id: str, input_ids, allowed=frozenset()):
   """The inputs must be inputs of the project's runs (or of its subprojects the user can read), or in `allowed`"""
+  input_ids = list(dict.fromkeys(input_ids))
   outside = [i for i in catalog.inputs_outside(input_ids, readable_scope(project_id)) if i not in allowed]
   if outside:
     raise CollectionError(
       f"{len(outside)} input{'s are' if len(outside) > 1 else ' is'} not among the inputs of {project_id}'s runs: {', '.join(map(str, outside[:20]))}"
       + ('...' if len(outside) > 20 else ''),
       reason='unknown_inputs')
+
+
+def check_regions(members, project_id: str, user_id: Optional[int], kept: Optional[dict] = None):
+  """
+  Members about a region of their input (crops) are in the input's pixels: when the server knows the input's size, a
+  region of another size is refused (a client that sent a preview's pixels), and one without a size gets the input's.
+  The box a region came from (`fact`) must be one the user sees from the project, on that input: it is stored by its
+  public id, with its labels, description, color, set and version as they are now (`annotation`): the version of the collection
+  keeps them, whatever the box becomes. `kept`: {(input id, region_key): region} of the version the new one starts
+  from: those members are kept as they were saved, unchecked (an input whose size changed since doesn't block new versions).
+  The members, with their regions' sizes. Raises CollectionError.
+  """
+  from ..inputs.facts import said_of_box
+  kept = kept or {}
+  added = [(index, input_id, region) for index, (input_id, region) in enumerate(members)
+           if region is not None and (input_id, region_key(region)) not in kept]
+  if not added and not kept:
+    return members
+  sizes = {row['id']: (row['image_width'], row['image_height']) for row in catalog.image_sizes_of([i for _, i, _ in added])} if added else {}
+  facts = boxes_of([region['fact'] for _, _, region in added if region.get('fact') is not None], project_id, user_id)
+  checked = {}
+  for index, input_id, region in added:
+    width, height = sizes.get(input_id, (None, None))
+    if width is not None and height is not None:
+      sent = (region.get('image_width'), region.get('image_height'))
+      if sent != (None, None) and sent != (width, height):
+        raise CollectionError(f"inputs[{index}].region is in a {sent[0]}x{sent[1]} image, the input is {width}x{height}:"
+                              " send regions in the input's own pixels", reason='image_size_mismatch')
+      region = {**region, 'image_width': width, 'image_height': height}
+      if region['x'] + region['w'] > width or region['y'] + region['h'] > height:
+        raise CollectionError(f"inputs[{index}].region goes out of the image ({width}x{height})", reason='invalid_region')
+    if region.get('fact') is not None:
+      fact = facts.get(region['fact'])
+      if fact is None or fact['input_id'] != input_id:
+        raise CollectionError(f"inputs[{index}].region.fact: no box {region['fact']} on this input", reason='fact_not_found')
+      region = {**region, 'fact': fact.get('public_id') or fact['id'],
+                SAVED_WITH_REGION: {**said_of_box(fact, fact['set']), 'set': fact['set']['name'],
+                                   **({'project': fact['set']['project_id']} if fact['set']['project_id'] else {})}}
+    checked[index] = region
+  def saved(index, input_id, region):
+    if region is None:
+      return None
+    return checked[index] if index in checked else kept[(input_id, region_key(region))]
+  return [(input_id, saved(index, input_id, region)) for index, (input_id, region) in enumerate(members)]
+
+
+def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
+  """{ref: fact, with its `set`} of the facts named by `refs` (integer or public ids) whose set the user sees from the project"""
+  if not refs:
+    return {}
+  from ..inputs import fact_catalog
+  from ..inputs.facts import sees
+  sets: dict = {}
+  found = {}
+  for fact in fact_catalog.facts_by_ref(refs):
+    if fact['set_id'] not in sets:
+      fact_set = fact_catalog.set_by_id(fact['set_id'])
+      seen = fact_set is not None and sees(fact_set, project_id, user_id)
+      sets[fact['set_id']] = fact_set if seen else None
+    if fact_set := sets[fact['set_id']]:
+      fact = {**fact, 'set': fact_set}
+      found[fact['id']] = fact
+      if fact.get('public_id'):
+        found[fact['public_id']] = fact
+  return found
+
+
+def regions_as_they_are(members, kept: dict, only: Optional[set], project_id: str, user_id: Optional[int]):
+  """
+  (members, kept, counts): the members whose box changed since their region was saved (facts.changes_since), with the box as it is
+  now, without those whose box was deleted. `only`: the public ids of the boxes to look at, None for all. `kept` without
+  them: check_regions saves what's said of these boxes now. `counts`: {moved: 1, relabeled: 2...}, of regions `kept` had.
+  Two members that become the same are one.
+  """
+  from ..inputs.facts import changes_since
+  refs = [region['fact'] for _, region in members if region is not None and region.get('fact') is not None]
+  boxes = {ref: fact for ref, fact in boxes_of(refs, project_id, user_id).items() if only is None or fact.get('public_id') in only}
+  counts: dict = {}
+  updated, seen, kept = [], set(), dict(kept)
+  for input_id, region in members:
+    fact = boxes.get(region.get('fact')) if region is not None else None
+    if fact is not None and fact['input_id'] == input_id:
+      saved = kept.get((input_id, region_key(region)))
+      changes = changes_since(saved or region, fact)
+      if saved is not None:
+        for change in changes:
+          counts[change] = counts.get(change, 0) + 1
+      if 'deleted' in changes:
+        continue
+      if changes:
+        kept.pop((input_id, region_key(region)), None)
+        region = {**fact['region'], 'fact': fact.get('public_id') or fact['id']}
+    if (input_id, region_key(region)) not in seen:
+      seen.add((input_id, region_key(region)))
+      updated.append((input_id, region))
+  return updated, kept, counts
+
+
+CHANGES_IN_WORDS = {'moved': 'moved', 'relabeled': 'relabeled', 'described': 'with a new description', 'deleted': 'deleted'}
+
+
+def updated_notes(counts: dict) -> str:
+  """The notes of a version that updates regions, when people write none: "Regions updated as their annotations are now: 2 moved, 1 deleted\""""
+  return "Regions updated as their annotations are now: " + ", ".join(f"{counts[key]} {words}" for key, words in CHANGES_IN_WORDS.items() if counts.get(key))
+
+
+def clean_update_regions(value) -> Optional[set]:
+  """`update_regions`: true for every region (None), or the ids of the annotations to look at, a set of public ids"""
+  from ..inputs.facts import clean_refs
+  from ..inputs import fact_catalog
+  if value is True:
+    return None
+  if not isinstance(value, list) or not value:
+    raise CollectionError("`update_regions` is true, or a list of annotations' ids")
+  return {fact['public_id'] for fact in fact_catalog.facts_by_ref(clean_refs(value, 'update_regions') or [])}
+
+
+def kept_regions(version_id: Optional[int]) -> dict:
+  """{(input id, region_key): region} of a version's crops"""
+  if version_id is None:
+    return {}
+  return {(row['test_input_id'], region_key(row['region'])): row['region'] for row in catalog.member_regions(version_id)}
 
 
 @app.route("/api/v1/collections", methods=['GET'])
@@ -179,8 +304,9 @@ def list_collections():
 @login_required
 def create_collection():
   """
-  {project, name, description?, inputs: [id], notes?, shared?} => the Collection, 201. 409 if the name is taken.
-  `shared` (default true): with the project, needs collections.write. false: personal, anyone who reads the project.
+  {project, name, description?, inputs: [id or {input, region}], notes?, shared?} => the Collection, 201. 409 if the
+  name is taken. `shared` (default true): with the project, needs collections.write. false: personal, anyone who
+  reads the project. A `region` ({x, y, w, h}, in the input's pixels): the member is about that region of the input.
   """
   _, user_id = current_user_info()
   if not user_id:
@@ -201,17 +327,19 @@ def create_collection():
     name = normalize_name(body.get('name'))
     description = clean_text(body.get('description'), MAX_DESCRIPTION, 'description')
     notes = clean_text(body.get('notes'), MAX_NOTES, 'notes')
-    input_ids = clean_input_ids(body.get('inputs', []))
+    members = clean_members(body.get('inputs', []))
     taken = catalog.name_taken(project_id, name)
     if taken is None:
-      check_inputs(project_id, input_ids)
+      check_inputs(project_id, [input_id for input_id, _ in members])
+      members = check_regions(members, project_id, user_id)
   except CollectionError as e:
     return error_response(e)
   if taken is not None:
     return name_taken_response(project_id, name, taken, user_id)
   try:
-    collection_id = catalog.create_collection(project_id, name, description, input_ids, notes, user_id, shared=shared)
-    audit('collection.create', 'collection', collection_id, name, project_id=project_id, meta={"version": 1, "size": len(input_ids), "shared": shared})
+    collection_id = catalog.create_collection(project_id, name, description, members, notes, user_id, shared=shared)
+    audit('collection.create', 'collection', collection_id, name, project_id=project_id,
+          meta={"version": 1, "size": len(members), "shared": shared, **regions_meta(members)})
     db_session.commit()
   except IntegrityError:
     # saved by someone else meanwhile
@@ -221,15 +349,41 @@ def create_collection():
   return jsonify(answer(row, project_id, user_id)), 201
 
 
+def regions_meta(members) -> dict:
+  """For the audit log: how many members are regions of their input (crops), when some are"""
+  regions = sum(1 for _, region in members if region is not None)
+  return {"regions": regions} if regions else {}
+
+
 def name_taken_response(project_id: str, name: str, taken_id: Optional[int], user_id: Optional[int]):
   """
   409: names are unique per project, personal collections included. Someone else's personal one: we don't say
   which (no id: the web app then only asks for another name).
   """
   taken = catalog.collection_by_id(taken_id) if taken_id is not None else None
-  if taken is not None and not is_visible_to(taken, user_id):
-    return jsonify({"error": f"The name {name} is taken in {project_id}, by a collection you don't see (someone's personal one): pick another.", "reason": "name_taken"}), 409
-  return jsonify({"error": f"{project_id} already has a collection named {name}.", "reason": "name_taken", "id": taken_id}), 409
+  message, visible = name_taken_message(project_id, name, taken, user_id)
+  return jsonify({"error": message, "reason": "name_taken", **({"id": taken_id} if visible else {})}), 409
+
+
+@app.route("/api/v1/collections/name-check", methods=['GET'])
+def check_collection_name():
+  """
+  ?project=&name= => {name, ref, available, error, reason}: whether the name is free, as the export dialog's
+  "Save as a collection" asks while people type it (POST /exports/preview plans the export, and doesn't check it).
+  Someone else's personal collection: taken, without saying which.
+  """
+  try:
+    project_id = clean_project(request.args.get('project'))
+    name = normalize_name(request.args.get('name'))
+  except CollectionError as e:
+    return error_response(e)
+  if forbidden := require_project_access(None, project_id, 'project.read'):
+    return forbidden
+  _, user_id = current_user_info()
+  taken_id = catalog.name_taken(project_id, name)
+  error = name_taken_message(project_id, name, catalog.collection_by_id(taken_id), user_id)[0] if taken_id is not None else None
+  return jsonify({"name": name, "ref": ref_of(name, project_id, project_id), "available": taken_id is None, "error": error,
+                  "reason": "name_taken" if error else None})
 
 
 def resolved(ref_text, project_id, with_metadata=False):
@@ -267,7 +421,10 @@ def resolved(ref_text, project_id, with_metadata=False):
     "version": version['version'],
     "project": row['project_id'],
     "inputs": [
-      {"id": r['id'], "public_id": r.get('public_id'), "database": r['database'], "path": r['path'], **({"metadata": r.get('metadata') or {}} if with_metadata else {})}
+      {"id": r['id'], "public_id": r.get('public_id'), "database": r['database'], "path": r['path'],
+       # a member about a region of its input (a crop): `qa batch` gives it to the run (RunContext.input_region)
+       **({"region": r['region']} if r.get('region') is not None else {}),
+       **({"metadata": r.get('metadata') or {}} if with_metadata else {})}
       for r in (catalog.member_refs(version['id'], with_metadata=True) if with_metadata else catalog.member_refs(version['id']))
     ],
   }, None
@@ -313,9 +470,10 @@ def read_collection(collection_id):
   if error:
     return error
   _, user_id = current_user_info()
+  changes = catalog.version_changes(collection_id)
   return jsonify(answer(row, project_id, user_id,
-                        version=serialize_version(version),
-                        versions=[serialize_version(v) for v in catalog.versions_of(collection_id)]))
+                        version=serialize_version(version, changes),
+                        versions=[serialize_version(v, changes) for v in catalog.versions_of(collection_id)]))
 
 
 # Edits also take POST: some proxies drop the body of other methods
@@ -375,7 +533,10 @@ def edit_collection(collection_id):
 @app.route("/api/v1/collections/<ref:collection_id>/inputs", methods=['GET'])
 @resolves(Collection, 'collection_id')
 def collection_inputs(collection_id):
-  """{inputs: [Input with position], total, version, limit, offset}: a version's inputs, in their order. ?q= filters by path."""
+  """
+  {inputs: [Input with position], total, version, limit, offset}: a version's inputs, in their order. ?q= filters by
+  path. Members about a region of their input (crops) have its `region`. Inputs have `facts` like on the Inputs page.
+  """
   row, project_id, error = get_collection(collection_id)
   if error:
     return error
@@ -387,12 +548,57 @@ def collection_inputs(collection_id):
   except CollectionError as e:
     return error_response(e)
   found = catalog.members(version['id'], readable_scope(project_id), search_tokens(request.args.get('q')), limit, offset)
+  # how many facts each has, in the sets seen from the project, like on the Inputs page
+  sets = shown_fact_sets(project_id, current_user_info()[1]) or []
+  inputs = with_fact_counts([serialize_input(r, project_id) for r in found['inputs']], [s['id'] for s in sets])
   return jsonify({
-    "inputs": [serialize_input(r, project_id) for r in found['inputs']], "total": found['total'],
+    "inputs": inputs, "total": found['total'],
     # how many of its inputs have a missing file: batches on it would fail on them (first page only)
     "missing": found.get('missing'),
     "version": version['version'], "limit": limit, "offset": offset,
   })
+
+
+# regions listed with what changed of them: the others are counted
+MAX_CHANGED_LISTED = 200
+
+
+@app.route("/api/v1/collections/<ref:collection_id>/changed-regions", methods=['GET'])
+@resolves(Collection, 'collection_id')
+def changed_regions(collection_id):
+  """
+  {total, counts: {moved, relabeled, described, deleted}, regions: [{input: {id, public_id, database, path}, region, changes, now}]}: the regions
+  of a version (the latest by default) whose annotation changed since they were saved, as saved and as it is `now` ({region, labels,
+  description}, null when it was deleted). The versions never change: POST /versions with `update_regions` saves a new one.
+  """
+  from ..inputs.facts import changes_since, said_of_box
+  row, project_id, error = get_collection(collection_id)
+  if error:
+    return error
+  version, error = version_param(row)
+  if error:
+    return error
+  members = [m for m in catalog.member_refs(version['id']) if (m.get('region') or {}).get('fact') is not None]
+  # like a new version: what the collection's project sees
+  boxes = boxes_of([m['region']['fact'] for m in members], row['project_id'], current_user_info()[1])
+  counts: dict = {}
+  regions = []
+  total = 0
+  for member in members:
+    fact = boxes.get(member['region']['fact'])
+    if fact is None or not (changes := changes_since(member['region'], fact)):
+      continue
+    total += 1
+    for change in changes:
+      counts[change] = counts.get(change, 0) + 1
+    if len(regions) < MAX_CHANGED_LISTED:
+      said = said_of_box(fact, {})
+      regions.append({
+        "input": {"id": member['id'], "public_id": member.get('public_id'), "database": member['database'], "path": member['path']},
+        "region": member['region'], "changes": changes,
+        "now": None if 'deleted' in changes else {"region": fact['region'], "labels": said['labels'], "description": said.get('description') or ''},
+      })
+  return jsonify({"version": version['version'], "total": total, "counts": counts, "regions": regions})
 
 
 @app.route("/api/v1/collections/<ref:collection_id>/versions", methods=['POST'])
@@ -400,7 +606,12 @@ def collection_inputs(collection_id):
 @login_required
 @resolves(Collection, 'collection_id')
 def save_version(collection_id):
-  """{inputs: [id], base_version, notes?} => the Collection with its new `version`, 201. 409 if base_version isn't the latest."""
+  """
+  {inputs: [id or {input, region}], base_version, notes?, update_regions?} => the Collection with its new `version`, 201. 409 if
+  base_version isn't the latest. Members are given in full, regions included: a member left out is removed.
+  `update_regions`: the regions whose annotation changed since they were saved are saved as it is now, those whose annotation was
+  deleted leave: true for all of them (`inputs` can then be left out: the latest version's), or a list of annotations' ids.
+  """
   _, user_id = current_user_info()
   if not user_id:
     return sign_in_error()
@@ -413,17 +624,30 @@ def save_version(collection_id):
     if base_version is None:
       raise CollectionError("`base_version` is required: the version your changes start from")
     notes = clean_text(body.get('notes'), MAX_NOTES, 'notes')
-    input_ids = clean_input_ids(body.get('inputs'))
+    updates = body.get('update_regions') not in (None, False)
+    only = clean_update_regions(body['update_regions']) if updates else None
+    members = None if updates and 'inputs' not in body else clean_members(body.get('inputs'))
     if base_version != row['latest_version']:
       return jsonify(stale_error(base_version, row['latest_version'])), 409
     # inputs already in the collection stay allowed, e.g. if their runs were deleted with their project
     latest = catalog.version_of(collection_id, row['latest_version'])
-    check_inputs(row['project_id'], input_ids, allowed=catalog.member_ids(latest['id']) if latest else frozenset())
+    kept = kept_regions(latest['id'] if latest else None)
+    if members is None:
+      members = [(m['id'], m.get('region')) for m in catalog.member_refs(latest['id'])] if latest else []
+    counts: dict = {}
+    if updates:
+      members, kept, counts = regions_as_they_are(members, kept, only, row['project_id'], user_id)
+      if 'inputs' not in body and not counts:
+        raise CollectionError("No region changed since this version was saved.", reason='nothing_changed')
+      notes = notes or (updated_notes(counts) if counts else notes)
+    check_inputs(row['project_id'], [input_id for input_id, _ in members], allowed=catalog.member_ids(latest['id']) if latest else frozenset())
+    members = check_regions(members, row['project_id'], user_id, kept=kept)
   except CollectionError as e:
     return error_response(e)
   try:
-    number = catalog.add_version(collection_id, base_version, input_ids, notes, user_id)
-    audit('collection.version', 'collection', collection_id, f"{row['name']}@{number}", project_id=row['project_id'], meta={"version": number, "size": len(input_ids)})
+    number = catalog.add_version(collection_id, base_version, members, notes, user_id)
+    audit('collection.version', 'collection', collection_id, f"{row['name']}@{number}", project_id=row['project_id'],
+          meta={"version": number, "size": len(members), **regions_meta(members), **({"updated": counts} if counts else {})})
     db_session.commit()
   except catalog.StaleVersion as e:
     db_session.rollback()

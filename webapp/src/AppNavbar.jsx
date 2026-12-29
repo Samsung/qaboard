@@ -145,6 +145,10 @@ const StyledNavbar = styled(Navbar)`
      gap: 8px;
      --batch-select-max-width: clamp(150px, 26cqi, 360px);
    }
+   /* a long batch's name is cut, instead of going over what's around the button */
+   > .${Classes.NAVBAR_GROUP}:last-child .${Classes.BUTTON}-text {
+     min-width: 0;
+   }
    /* phones: one row that fits. The dates are shorter, without "From" and "to" (still their names); the link button
       goes (the browser shares pages), on Trends the refresh button too; the batch is cut; the search and the filter
       are an icon, over the whole bar once focused. On the narrowest screens, what's left scrolls in the bar, never

@@ -6,6 +6,29 @@
 }
 
 /* the labels of boxes: chips of a fixed size, those that would overlap show on hover */
+/* What people hid: an image without boxes isn't one where nothing was found */
+.qa-media-hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--qa-text-warning);
+}
+.qa-media-hidden-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 2px;
+  background: #fbb360;
+  color: #111418;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.qa-media-hidden-badge:hover {
+  background: #fbd065;
+}
 .qa-box-chip {
   position: absolute;
   padding: 0 3px;
@@ -21,6 +44,13 @@
 }
 .qa-box-chip[data-overlaps] {
   display: none;
+}
+.qa-media-annotations {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 .qa-media-thumbnail:hover .qa-box-chip[data-overlaps],
 .qa-media-thumbnail:focus-visible .qa-box-chip[data-overlaps] {

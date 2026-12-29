@@ -140,9 +140,10 @@ export const FilterPrimitive = ({ primitive }) => {
 export const useControllable = (value, initial, onChange) => {
   const [state, setState] = useState(initial);
   const current = value !== undefined ? value : state;
-  const set = next => {
+  const set = (next, details) => {
     if (value === undefined) setState(next);
-    onChange?.(next);
+    if (details === undefined) onChange?.(next);
+    else onChange?.(next, details);
   };
   return [current, set];
 };

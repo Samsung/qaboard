@@ -20,7 +20,7 @@ a list logged at that step, 0 for a single value):
 - `id`: optional, the sample's name, e.g. "img_0042": the web app matches items across steps and runs by it, else by
   caption, else by index. Give it when the samples aren't logged in the same order at each step (shuffled loaders).
 - image: `width` and `height` when known; `boxes`, regions in pixels from the top left, with an optional `label`,
-  `score` and `group` (e.g. "predictions", "ground_truth"). Boxes given as fractions of the image's size, when its
+  `score`, `group` (e.g. "predictions", "ground_truth"), `description` (why it's there, what to look at) and `color`. Boxes given as fractions of the image's size, when its
   size isn't known, have `"units": "fraction"`.
 - audio: `sample_rate`, `channels` and `duration` (seconds) when known
 - video: `fps` when known
@@ -203,7 +203,9 @@ class Image(Media):
   """
   An image: a file's path, bytes (PNG, JPEG...), a Pillow image, a matplotlib figure, or an array: HxW, HxWxC or
   CxHxW (like PyTorch), uint8 or floats in [0, 1].
-  `boxes`: regions to outline, [{"x", "y", "w", "h", "label"?, "score"?, "group"?}] in pixels from the top left.
+  `boxes`: regions to outline, [{"x", "y", "w", "h", "label"?, "score"?, "group"?, "description"?, "color"?}] in pixels
+  from the top left. "group" (prediction, ground truth...): people show and hide each. "description": why it's there, what
+  to look at. "color": "#e5484d" or a CSS name, else the web app picks one.
   """
   kind = 'image'
 
@@ -256,7 +258,7 @@ def _boxes(boxes: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
       raise MediaError(f"Image(boxes=...): each box has numbers x, y, w and h, and a number as score, not {dict(box)!r}") from None
     if not all(math.isfinite(v) for v in region.values()) or (score is not None and not math.isfinite(score)):
       raise MediaError(f"Image(boxes=...): NaN or infinite numbers in {dict(box)!r}")
-    for name in ('label', 'group', 'units'):
+    for name in ('label', 'group', 'units', 'description', 'color'):
       if box.get(name) is not None:
         region[name] = str(box[name])
     if score is not None:

@@ -1,7 +1,7 @@
 // Compares an image with a reference: side by side, with a wipe, one at a time (single), or as their difference.
 // With more images (`more`), each shows in a tile, compared with the anchor: see tiles.jsx.
 // See README.md for the props.
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Comparison, touchFirst } from './comparison';
@@ -11,7 +11,10 @@ import { Tile } from './tiles';
 import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
+import { NO_FILTERS, coloredLayers, hiddenRegions, layerRegions } from './layers';
 import { clipRegion, regionAsYaml } from './regions';
+import { NUDGE, nudgeRect, regionAt, regionFrame } from './regionEditing';
+import { RegionEditor } from './regionEditor';
 import { DEFAULT_MODE, MODES } from './modes';
 import { imageColors, imageKey, normalizeImage } from './sources';
 import { PixelTiles } from './pixelTiles';
@@ -20,12 +23,15 @@ import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel, SensorTool } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
-import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsPage, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
+import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, HiddenRegions, LayersMenu, RegionDetails, RegionsMenu, RegionsPage, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
 import { DiffValuesLayer, LevelsLayer, levelsCandidates, NumericDifferenceLayer } from './serverLayers';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, OwnIcons, Popover, Segmented, Spinner, useControllable } from './ui';
 import './image-viewer.css';
 
 const GAP = 4;
+const NO_LAYERS = [];
+// the layers' regions, among the lists of regions users step through
+const LAYERS = Symbol('layers');
 const ZOOM_STEP = 1.5;
 // With quietToolbar: the tools that show only when the pointer is over the viewer or it has the focus (image-viewer.css).
 // Not the ones that say what's on, e.g. a blind test or adjusted colors
@@ -40,6 +46,8 @@ const viewers_with_tools = new Set();
 let hovered_viewer = null;
 let last_viewer = null;
 const in_view = element => {
+  // e.g. in the card of a run that isn't shown now
+  if (element.closest('[inert]')) return false;
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
 };
@@ -73,6 +81,7 @@ const N_WAY_MODES = MODES.map(m => ({ ...m, label: m.value === 'side-by-side' ? 
 let last_analysis;
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
+const NUDGE_KEYS = new Set(Object.keys(NUDGE));
 
 // the toolbars of the page stay in view
 const DEFAULT_MAX_HEIGHT = window_height => window_height - 160;
@@ -184,6 +193,32 @@ export const ImageViewer = ({
   defaultRegionSet = null,
   onRegionSetChange,
   regionActions = [],
+  // Layers: regions that show together, each layer on or off (layers.js). See README.md.
+  layers: given_layers = NO_LAYERS,
+  shownLayers: shown_layers_prop,
+  defaultShownLayers = NO_LAYERS,
+  onShownLayersChange,
+  layerGroupsKept,
+  onLayersReset,
+  layersResetText,
+  // the labels and the scores users hide, in all the layers
+  layerFilters: layer_filters_prop,
+  defaultLayerFilters = NO_FILTERS,
+  onLayerFiltersChange,
+  // Editable regions (opt-in): drawn, selected, moved and resized on the first image. See README.md.
+  editableRegions,
+  selectedRegion: selected_region_prop,
+  defaultSelectedRegion = null,
+  onRegionSelect,
+  drawing: drawing_prop,
+  defaultDrawing = false,
+  onDrawingChange,
+  keepDrawing = false,
+  onRegionCreate,
+  onRegionChange,
+  onRegionDelete,
+  onUndo,
+  onImageSize,
   swapped: swapped_prop,
   defaultSwapped = false,
   onSwappedChange,
@@ -243,10 +278,10 @@ export const ImageViewer = ({
   const target = alternative && compared_as === 'target' && sources[1] ? pickedImage(alternative) : null;
   const several = sources.filter(Boolean).length > 2;
   const beside = !!alternative && !target && (several || (compared_as === 'beside' && !!sources[1]));
-  const picked = (!alternative || target ? sources
+  const compared_images = (!alternative || target ? sources
     : beside ? [...sources, otherColor(pickedImage(alternative))]
     : [sources[0], pickedImage(alternative)]).filter(Boolean);
-  const given = [...picked, ...added.slice(0, Math.max(0, (maxImages ?? 0) - picked.length)).map((candidate, i) => addedColor(pickedImage(candidate), i))];
+  const given = [...compared_images, ...added.slice(0, Math.max(0, (maxImages ?? 0) - compared_images.length)).map((candidate, i) => addedColor(pickedImage(candidate), i))];
   // the images aren't all the same file: each says which it is
   const files = (!!alternative && !target) || added.length > 0;
   // more than two: each has its name and its color, also when two of them show alone
@@ -567,13 +602,42 @@ export const ImageViewer = ({
   // regions outlined: no region is active (index null) until users pick one.
   const [selected_set, setSelectedSet] = useControllable(region_set_prop, defaultRegionSet, onRegionSetChange);
   const active_set = selected_set ? regionSets.find(set => set.id === selected_set) ?? null : null;
+  // Layers show whatever the set: together, and under a search
+  const layers = useMemo(() => coloredLayers(given_layers), [given_layers]);
+  const [shown_layers, setShownLayers] = useControllable(shown_layers_prop, defaultShownLayers, onShownLayersChange);
+  const [layer_filters, setLayerFilters] = useControllable(layer_filters_prop, defaultLayerFilters, onLayerFiltersChange);
+  const layer_regions = useMemo(() => layerRegions(layers, shown_layers, layer_filters), [layers, shown_layers, layer_filters]);
+  const hidden_regions = useMemo(() => hiddenRegions(layers, shown_layers, layer_filters), [layers, shown_layers, layer_filters]);
+  const showLayers = (value, { layer, group }) => {
+    const ids = group !== undefined ? layers.filter(l => l.group === group).map(l => l.id) : [layer];
+    setShownLayers(value ? [...new Set([...shown_layers, ...ids])] : shown_layers.filter(id => !ids.includes(id)), { shown: value, layers: ids, group });
+  };
+  const showHidden = () => {
+    const ids = hidden_regions.flatMap(({ layer }) => layer !== undefined ? [layer] : []);
+    if (ids.length) setShownLayers([...shown_layers, ...ids], { shown: true, layers: ids, group: undefined });
+    // also those that hide regions of these layers
+    if (layer_filters !== NO_FILTERS) setLayerFilters(NO_FILTERS);
+  };
+  // The region users are on: { list: a set's id or LAYERS, index }, or { list: LAYERS, layer, index } in a layer, which other
+  // layers don't move when they come and go. index null: all of them. By default a set's first, and a layer's with `focus` when it's alone
+  const [picked, setPicked] = useState(null);
   const first_index = set => set?.overview ? null : 0;
-  const [region_index, setRegionIndex] = useState({ set: selected_set, index: first_index(active_set) });
-  const index = region_index.set === selected_set ? region_index.index : first_index(active_set);
-  const active_region = index !== null ? active_set?.regions?.[index] ?? null : null;
-  // the regions are outlined on the images (o)
+  const only_layer = layer_regions.length > 0 && layer_regions[0].layer === layer_regions.at(-1).layer ? layer_regions[0].layer : null;
+  const at = picked && (picked.list === LAYERS || picked.list === selected_set) ? picked
+    : active_set ? { list: selected_set, index: first_index(active_set) }
+    : { list: LAYERS, layer: only_layer?.id, index: only_layer?.focus ? 0 : null };
+  const in_layers = at.list === LAYERS;
+  const layer_index = in_layers && at.index !== null ? layer_regions.findIndex(region => region.layer.id === at.layer && region.layer_index === at.index) : -1;
+  // the place in the list users step through: the set's when there's one, else the layers'
+  const index = active_set ? (in_layers ? null : at.index) : layer_index === -1 ? null : layer_index;
+  const listed = active_set ? active_set.regions : layer_regions;
+  const active_region = in_layers ? layer_regions[layer_index] ?? null : active_set?.regions?.[at.index] ?? null;
+  // the regions are outlined on the images (o): the layers', and the set's over them
   const [outlines, setOutlines] = useState(true);
-  const region_key = active_region ? JSON.stringify([active_set.id, index, active_region]) : null;
+  const set_regions = active_set?.regions;
+  const outlined = useMemo(() => set_regions?.length ? [...layer_regions, ...set_regions] : layer_regions, [layer_regions, set_regions]);
+  const outlined_index = in_layers ? (layer_index === -1 ? null : layer_index) : at.index === null ? null : layer_regions.length + at.index;
+  const region_key = active_region ? JSON.stringify([active_region.x, active_region.y, active_region.w, active_region.h, active_region.label, in_layers ? at.layer : at.list, at.index]) : null;
   useEffect(() => {
     controller.setRegion(active_region);
     if (active_region) controller.fitRegion(active_region);
@@ -592,20 +656,27 @@ export const ImageViewer = ({
   const selectSet = id => {
     const set = regionSets.find(s => s.id === id);
     setSelectedSet(id);
-    setRegionIndex({ set: id, index: first_index(set) });
+    setPicked(id === null ? null : { list: id, index: first_index(set) });
     if (set?.overview) return controller.fit();
     const first_region = set?.regions?.[0];
     if (first_region) controller.fitRegion(first_region);
   };
-  // null: all the regions, on the whole image
+  // In the list users step through. null: all the regions, on the whole image
   const selectRegion = next => {
-    setRegionIndex({ set: selected_set, index: next });
+    const region = next === null ? null : listed?.[next];
+    setPicked(active_set ? { list: selected_set, index: next } : { list: LAYERS, layer: region?.layer.id, index: region?.layer_index ?? null });
     if (next === null) return controller.fit();
-    const region = active_set?.regions?.[next];
     if (region) controller.fitRegion(region);
   };
+  // On the images: the layers' regions, then the set's
+  const selectOutlined = next => {
+    if (active_set && next >= layer_regions.length) return selectRegion(next - layer_regions.length);
+    const region = layer_regions[next];
+    setPicked({ list: LAYERS, layer: region.layer.id, index: region.layer_index });
+    controller.fitRegion(region);
+  };
   const stepRegion = step => {
-    const count = active_set?.regions?.length ?? 0;
+    const count = listed?.length ?? 0;
     if (count === 0) return;
     selectRegion(index === null ? (step > 0 ? 0 : count - 1) : (index + step + count) % count);
   };
@@ -614,6 +685,64 @@ export const ImageViewer = ({
     setMessage(text);
     setTimeout(() => setMessage(m => m === text ? null : m), 2500);
   };
+
+  // Editable regions, on the first image (regionEditor.jsx): with editableRegions, or onRegionCreate to draw new ones.
+  // They're in the pixels of their image (imageWidth x imageHeight, else the image shown), like regionSets'.
+  const editing = editableRegions !== undefined || !!onRegionCreate;
+  const editable_regions = editableRegions ?? [];
+  const [selected_region_setting, setSelectedRegionSetting] = useControllable(selected_region_prop, defaultSelectedRegion, onRegionSelect);
+  const selected_region = editable_regions.find(region => region.id === selected_region_setting) ?? null;
+  const can_edit = region => !!region && !region.readOnly && !!onRegionChange;
+  const [drawing_setting, setDrawingSetting] = useControllable(drawing_prop, defaultDrawing, onDrawingChange);
+  const can_draw = !!onRegionCreate;
+  const drawing = can_draw && !!drawing_setting;
+  // The editor shows on the first image, when it shows (not with more than two images, nor under the difference alone)
+  const editor_shown = editing && !n_way && !(mode === 'single' && first !== 'a') && !(mode === 'difference' && diff_layout === 'alone');
+  const setDrawing = value => {
+    if (value === drawing) return;
+    setDrawingSetting(value);
+    if (value) notify('Drag on the image to draw a region (Esc stops)');
+  };
+  // Moved with the arrows: shown at once, saved once users stop for a moment (one change, not one per key)
+  const [nudged, setNudged] = useState(null);
+  const nudged_ref = useRef(null);
+  const nudge_timer = useRef(null);
+  const flushNudge = () => {
+    clearTimeout(nudge_timer.current);
+    const pending = nudged_ref.current;
+    nudged_ref.current = null;
+    setNudged(null);
+    if (pending) onRegionChange?.(pending.id, pending.rect, { reason: 'nudge' });
+  };
+  // A drag (move, resize, draw) starts from the nudged rectangle: the nudge is saved first, never after the drag's change
+  const flush_nudge = useRef(flushNudge);
+  useLayoutEffect(() => { flush_nudge.current = flushNudge; });
+  useEffect(() => () => flush_nudge.current(), []);
+  const selectEditable = id => {
+    if (nudged_ref.current && nudged_ref.current.id !== id) flushNudge();
+    setSelectedRegionSetting(id);
+  };
+  const nudge = (key, shift) => {
+    const region = selected_region;
+    const current = nudged_ref.current?.id === region.id ? nudged_ref.current.rect : region;
+    const rect = nudgeRect(current, key, { shift }, regionFrame(region, size_a));
+    if (!rect) return;
+    nudged_ref.current = { id: region.id, rect };
+    setNudged(nudged_ref.current);
+    clearTimeout(nudge_timer.current);
+    nudge_timer.current = setTimeout(() => flush_nudge.current(), 600);
+  };
+  const createRegion = rect => {
+    if (!keepDrawing) setDrawingSetting(false);
+    onRegionCreate?.(rect);
+  };
+  // The size of the first image, for the app, e.g. to make regions in its pixels
+  const image_width = size_a?.width ?? null;
+  const image_height = size_a?.height ?? null;
+  useEffect(() => {
+    if (image_width && image_height) onImageSize?.({ width: image_width, height: image_height });
+    // oxlint-disable-next-line react/exhaustive-deps -- when the size changes
+  }, [image_width, image_height]);
   // Picking what to compare with. c goes back to the reference, then to the image picked last.
   const [picker_open, setPickerOpen] = useState(false);
   // Where a pick applies, e.g. every run of the page or this one: the app's options ({ value, label, title?, phrase? })
@@ -675,6 +804,14 @@ export const ImageViewer = ({
   // shown alone shows the other: there, Shift+click pins.
   useLayoutEffect(() => {
     controller.setOnClick((name, event, element) => {
+      // editable regions: a click selects the region there, or unselects
+      if (editor_shown && name === 'a' && event && editable_regions.length > 0) {
+        const point = controller.pointAt(name, event.clientX, event.clientY, element);
+        const at = controller.imageCoordinates('a', point);
+        const index = at ? regionAt(editable_regions, at, size_a) : null;
+        if (index !== null) return selectEditable(editable_regions[index].id);
+        if (selected_region) return selectEditable(null);
+      }
       if (single && !event?.shiftKey) return flip();
       if (event) {
         controller.pin(name, event.clientX, event.clientY, element);
@@ -773,6 +910,13 @@ export const ImageViewer = ({
   const on_key = useRef(null);
   useLayoutEffect(() => {
     on_key.current = event => {
+      if (event.ctrlKey || event.metaKey) {
+        // Ctrl+Z, the only shortcut with it: the app undoes the last change of the regions
+        if (!editing || !onUndo || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return false;
+        flushNudge();
+        onUndo();
+        return true;
+      }
       // Shift+1 to 9: that image alone
       // (not where digits are typed with Shift, e.g. French keyboards: there the keys 1 to 4 pick the mode)
       const digit = n_way && event.shiftKey && !/^[1-9]$/.test(event.key) ? /^Digit([1-9])$/.exec(event.code ?? '') : null;
@@ -782,6 +926,30 @@ export const ImageViewer = ({
         setShown(index);
         if (!single) setMode('single');
         return true;
+      }
+      // Editable regions: r draws, Delete deletes the selected region, the arrows move it, Esc stops drawing, then unselects
+      if (editing) {
+        if ((event.key === 'r' || event.key === 'R') && can_draw && editor_shown) {
+          setDrawing(!drawing);
+          return true;
+        }
+        if ((event.key === 'Delete' || event.key === 'Backspace') && can_edit(selected_region) && onRegionDelete) {
+          flushNudge();
+          onRegionDelete(selected_region.id);
+          return true;
+        }
+        if (NUDGE_KEYS.has(event.key) && can_edit(selected_region) && editor_shown) {
+          nudge(event.key, event.shiftKey);
+          return true;
+        }
+        if (event.key === 'Escape' && drawing) {
+          setDrawingSetting(false);
+          return true;
+        }
+        if (event.key === 'Escape' && selected_region) {
+          selectEditable(null);
+          return true;
+        }
       }
       switch (event.key) {
         case '1': case '2': case '3': case '4':
@@ -829,11 +997,11 @@ export const ImageViewer = ({
           controller.fit();
           return true;
         case '[': case ']':
-          if (!active_set?.regions?.length) return false;
+          if (!listed?.length) return false;
           stepRegion(event.key === '[' ? -1 : 1);
           return true;
         case 'o':
-          if (!active_set?.regions?.length) return false;
+          if (!outlined.length) return false;
           setOutlines(!outlines);
           notify(outlines ? 'Outlines hidden (o)' : 'Regions outlined (o)');
           return true;
@@ -844,7 +1012,7 @@ export const ImageViewer = ({
   });
   useEffect(() => {
     const onKeyDown = event => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input:not([type="range"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
       if (keyboardViewerOf(event) !== root.current || !on_key.current(event)) return;
@@ -955,14 +1123,14 @@ export const ImageViewer = ({
     onDrawn={pane === values_pane ? setValuesDrawn : undefined}
   />;
 
-  const regionOutlines = name => outlines && active_set?.regions?.length > 0 && <RegionOutlines
+  const regionOutlines = name => outlines && outlined.length > 0 && <RegionOutlines
     controller={controller}
     pane={name}
-    regions={active_set.regions}
-    active={index}
+    regions={outlined}
+    active={outlined_index}
     size={size_a}
     paneSize={name === 'b' ? size_b : size_a}
-    onSelect={selectRegion}
+    onSelect={selectOutlined}
   />;
 
   // Whether a pane's image shows
@@ -996,6 +1164,20 @@ export const ImageViewer = ({
     <ImageHighlightLayer controller={controller} pane={name} mask={show_analysis && !clipped ? image_masks?.[name] : null} active={visible && shown(name)} width={pane_width} height={pane_height} />
     {pixelValues(name)}
     {shown(name) && regionOutlines(name)}
+    {name === 'a' && editor_shown && shown('a') && <RegionEditor
+      controller={controller}
+      pane="a"
+      regions={editable_regions}
+      selected={selected_region?.id ?? null}
+      draft={nudged}
+      size={size_a}
+      drawing={drawing}
+      canEdit={can_edit}
+      onSelect={selectEditable}
+      onCreate={createRegion}
+      onDragStart={flushNudge}
+      onChange={(id, rect, details) => onRegionChange?.(id, rect, details)}
+    />}
     <Crosshair controller={controller} pane={name} />
     {show_analysis && <GuideLine controller={controller} guide={guide} />}
     {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title={`The baseline: the other images are compared with it. Click another image's name to make it the baseline. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.${sizeTitle('a')}`}>
@@ -1041,6 +1223,8 @@ export const ImageViewer = ({
   // sets that say when they have regions, e.g. annotations: the regions button tells users
   const announced = regionSets.find(set => set.announce && (set.total ?? set.regions?.length) > 0) ?? null;
   const announced_count = announced ? announced.total ?? announced.regions.length : 0;
+  const with_regions = layers.filter(layer => layer.regions?.length > 0).length;
+  const layers_drawn = new Set(layer_regions.map(region => region.layer.id)).size;
   const adjusted = changedAdjustments(adjustments).length > 0;
 
   const size_text = sizes_differ ? [first, second].map(name => `${names[name]} ${formatSize(snapshot[name]) ?? '…'}`).join(' · ') : formatSize(main_size);
@@ -1078,7 +1262,7 @@ export const ImageViewer = ({
             : several ? 'Show another image too, e.g. another file of a run (c: the image picked last)'
             : `Compare with ${alternative_name ?? (reference ? the_reference : 'another image')}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
         >
-          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}{added.length > 0 && picked.length > 1 && <span className="qiv-compare-note">+{added.length}</span>}</> : 'Compare with…'}
+          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}{added.length > 0 && compared_images.length > 1 && <span className="qiv-compare-note">+{added.length}</span>}</> : 'Compare with…'}
           <Icon icon="chevron-down" size={12} />
         </Button>}>
           {({ close }) => <CompareWithMenu
@@ -1156,21 +1340,22 @@ export const ImageViewer = ({
       {missing && <span className="qiv-warning-text" title={`${missing} isn't available here: ${reference ? `comparing with ${the_reference}` : 'the image shows alone'}`}>
         <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} {chosen?.source ? `in ${chosen.source.label}` : 'here'}
       </span>}
-      {different_aspect && <span className="qiv-warning-text" title="The images are compared at the same width: their bottoms don't match.">
+      {different_aspect && <span className="qiv-warning-text" title="The images are compared at the same width: their bottoms don't match. Regions only show on the first image, and those of its shape.">
         <Icon icon="warning-sign" size={12} /> different aspect ratios
       </span>}
       </>;
   // outside: a button and a page for the places where the images differ, and for the others
   const region_pages = {
-    presets: { title: 'Region presets', caption: 'Presets', icon: 'region-presets', about: 'the places to look at that the project prepared', sets: regionSets.filter(set => !set.difference), onCopy: copyRegion },
-    differences: { title: 'Region diffs', caption: 'Diffs', icon: 'region-diffs', about: 'the places where the images differ most', sets: regionSets.filter(set => set.difference), actions: regionActions },
+    presets: { title: 'Region presets', caption: 'Presets', icon: 'region-presets', about: 'the places to look at that the project prepared', sets: regionSets.filter(set => !set.difference), layers, onCopy: copyRegion },
+    differences: { title: 'Region diffs', caption: 'Diffs', icon: 'region-diffs', about: 'the places where the images differ most', sets: regionSets.filter(set => set.difference), layers: [], actions: regionActions },
   };
   const region_page = region_pages[show_regions] ?? null;
   const toggleRegions = name => {
     if (show_regions === name) return setShowRegions(false);
-    const { sets } = region_pages[name];
+    const { sets, layers: page_layers } = region_pages[name];
     setShowRegions(name);
     // it opens on its regions
+    if (page_layers.length > 0) return active_set?.difference ? selectSet(null) : undefined;
     if (sets.length > 0 && !sets.includes(active_set)) selectSet(sets[0].id);
   };
   const region_page_button = name => {
@@ -1188,14 +1373,23 @@ export const ImageViewer = ({
       onClick={() => toggleRegions(name)}
     />;
   };
-  const regions_menu = close => <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />;
-  const regions_strip = active_set && <RegionsStrip
-      set={active_set}
+  // the layers, each on or off, and the searches; without layers, the sets
+  const regions_menu = ({ sets, layers: menu_layers, actions, onCopy, close }) => {
+    const selected = sets.includes(active_set) ? active_set.id : null;
+    return menu_layers.length > 0 ? <LayersMenu
+      layers={menu_layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset} resetText={layersResetText} filters={layer_filters} onFiltersChange={setLayerFilters}
+      sets={sets} selected={selected} actions={actions} onSelect={selectSet} onCopy={onCopy} close={close}
+    /> : <RegionsMenu sets={sets} selected={selected} actions={actions} onSelect={selectSet} onCopy={onCopy} close={close} />;
+  };
+  const hidden_note = hidden_regions.length > 0 && <HiddenRegions hidden={hidden_regions} onShow={showHidden} />;
+  const regions_strip = (active_set || (layer_regions.length > 0 && !(compact && !fullscreen && !chrome))) && <RegionsStrip
+      set={active_set ?? { regions: layer_regions }}
+      layers={!active_set}
       index={index}
       image={hidden ? images[first] : images.a}
       size={size_a}
       onSelect={selectRegion}
-      onRetry={() => active_set.load?.()}
+      onRetry={() => active_set?.load?.()}
       outlines={outlines}
       onOutlinesChange={setOutlines}
       thumbnailHeight={out ? 90 : undefined}
@@ -1206,13 +1400,30 @@ export const ImageViewer = ({
       </span> : <Popover align="end" button={props => <Button
         {...props}
         icon="detection"
-        text={active_set ? active_set.label : announced ? `${announced_count} ${announced.noun ?? 'regions'}` : caption('Regions')}
-        label="Regions of interest"
-        title={announced && !active_set ? `${announced_count} ${announced.noun ?? 'regions'} in ${announced.label}: click to show them` : 'Regions of interest'}
-        className={active_set ? 'qiv-intent' : announced ? 'qiv-announce' : SECONDARY}
+        {...(layers.length > 0 ? {
+          text: active_set ? active_set.label : with_regions ? `Layers ${layers_drawn}/${with_regions}` : undefined,
+          label: `Layers: ${layers_drawn} of ${with_regions} shown`,
+          title: 'Layers: the regions shown on the images, and where to look',
+          className: active_set || layers_drawn ? 'qiv-intent' : with_regions ? 'qiv-announce' : SECONDARY,
+        } : {
+          text: active_set ? active_set.label : announced ? `${announced_count} ${announced.noun ?? 'regions'}` : undefined,
+          label: 'Regions of interest',
+          title: announced && !active_set ? `${announced_count} ${announced.noun ?? 'regions'} in ${announced.label}: click to show them` : 'Regions of interest',
+          className: active_set ? 'qiv-intent' : announced ? 'qiv-announce' : SECONDARY,
+        })}
       />}>
-        {({ close }) => regions_menu(close)}
+        {({ close }) => regions_menu({ sets: regionSets, layers, actions: regionActions, onCopy: copyRegion, close })}
       </Popover>;
+  const draw_button = can_draw && editor_shown && <Button
+        icon="draw-rectangle"
+        text="Draw"
+        title={drawing ? 'Stop drawing (r or Esc)' : 'Draw a region: drag on the image (r)'}
+        className={drawing ? 'qiv-intent' : ''}
+        active={drawing}
+        aria-pressed={drawing}
+        aria-keyshortcuts="r"
+        onClick={() => setDrawing(!drawing)}
+      />;
   const adjust_button = <Popover align="end" button={props => <Button {...props} icon="flash" text={caption('Adjust')} title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
           <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
         </Popover>;
@@ -1250,7 +1461,7 @@ export const ImageViewer = ({
         {export_menu}
       </Popover>;
   const keys_button = <Popover align="end" button={props => <Button {...props} icon="key-command" text={caption('Keys')} title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
-        <Shortcuts />
+        <Shortcuts editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} undo={!!onUndo} />
       </Popover>;
   const fullscreen_button = <Button
         icon={fullscreen ? 'minimize' : 'fullscreen'}
@@ -1264,7 +1475,7 @@ export const ImageViewer = ({
   const tool_groups = [
     ['Compare', mode_picker],
     ['With what', <>{all_button}{compareWith.length > 0 && compare_with_picker}{n_way ? flip_through_button : swap_button}{blind_button}</>],
-    ['Inspect', numeric ? regions_button : <>{regions_button}{adjust_button}{clipped_button}{values_button}{analysis_button}</>],
+    ['Inspect', numeric ? regions_button : <>{draw_button}{regions_button}{adjust_button}{clipped_button}{values_button}{analysis_button}</>],
     ['View', <>{zoom_button}{actual_size_button}{copy_button}{keys_button}{can_fullscreen && fullscreen_button}</>],
   ];
 
@@ -1371,6 +1582,7 @@ export const ImageViewer = ({
       <span className="qiv-tools">
       {messages}
       {toolbarExtra}
+      {draw_button}
       {regions_button}
       {numeric ? <Button
         icon="numerical"
@@ -1403,7 +1615,11 @@ export const ImageViewer = ({
       {can_fullscreen && fullscreen_button}
       </span>
     </div>}
-    {!out && regions_strip}
+    {!out && <>
+      {regions_strip}
+      {hidden_note}
+      {active_set && in_layers && active_region && <RegionDetails region={active_region} />}
+    </>}
     {n_way && !out && show_details && compare_panel}
     {numeric && numeric.renderHeader?.({ controller, tiles, images, sizes, names, order: [first, second], comparing, mode, neutral: hidden, active: visible })}
     {!valuesBelow && !out && readout}
@@ -1451,9 +1667,9 @@ export const ImageViewer = ({
         showLabel={!single}
         files={files}
         note={single ? null : versus ? `− ${target.label}` : tileNote(place)}
-        regions={outlines ? active_set?.regions : null}
-        activeRegion={index}
-        onSelectRegion={selectRegion}
+        regions={outlines ? outlined : null}
+        activeRegion={outlined_index}
+        onSelectRegion={selectOutlined}
         highlight={clipped ? CLIPPED : null}
         pixelSource={pixel_source}
         pixelTiles={tiles}
@@ -1486,9 +1702,9 @@ export const ImageViewer = ({
         filter={filter}
         diff={diff}
         note={`− ${target.label}`}
-        regions={outlines ? active_set?.regions : null}
-        activeRegion={index}
-        onSelectRegion={selectRegion}
+        regions={outlines ? outlined : null}
+        activeRegion={outlined_index}
+        onSelectRegion={selectOutlined}
         onClick={n_way ? onTileClick : undefined}
         onController={value => registerTile(`versus-${name}`, value)}
       />)}
@@ -1628,9 +1844,9 @@ export const ImageViewer = ({
     {region_page && place(out.analysis, 'qiv-outside-analysis', <OwnIcons value={out.icons ?? null}><RegionsPage
         icon={region_page.icon}
         title={region_page.title}
-        menu={<OwnIcons value={null}><RegionsMenu sets={region_page.sets} selected={active_set?.id ?? null} actions={region_page.actions} onSelect={selectSet} onCopy={region_page.onCopy} close={() => {}} /></OwnIcons>}
-        strip={region_page.sets.includes(active_set) ? <OwnIcons value={null}>{regions_strip}</OwnIcons> : null}
-        hint={region_page.sets.length > 0 ? 'The whole image shows. Pick regions on the left to zoom on them.'
+        menu={<OwnIcons value={null}>{regions_menu({ ...region_page, close: () => {} })}</OwnIcons>}
+        strip={region_page.sets.includes(active_set) || (region_page.layers.length > 0 && !active_set && (layer_regions.length > 0 || hidden_note)) ? <OwnIcons value={null}>{regions_strip}{hidden_note}</OwnIcons> : null}
+        hint={region_page.sets.length + region_page.layers.length > 0 ? 'The whole image shows. Pick regions on the left to zoom on them.'
           : show_regions === 'presets' ? "The project didn't prepare regions for this image. To add one: zoom on it, then copy the view as a region, for the input's metadata (roi)."
           : 'There are no two images to compare here.'}
       /></OwnIcons>)}

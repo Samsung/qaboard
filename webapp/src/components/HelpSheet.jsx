@@ -97,10 +97,10 @@ const shortcuts = [
     [<Kbd key="space">Space</Kbd>, "Tiles: hold it to see the reference's image, on the tile under the pointer or with the focus"],
     [<><Kbd>r</Kbd> <Kbd>Shift</Kbd> <Kbd>r</Kbd></>, "Compare with the next or previous reference, when you stacked several"],
     [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>Enter</Kbd></>, "In a row's results or batches: add them to the references. The list stays open, to add several"],
-    [<><Kbd>Shift</Kbd> <Kbd>Enter</Kbd></>, "In a row's results: put them in the other row (new's: the reference)"],
+    [<><Kbd>Shift</Kbd> <Kbd>Enter</Kbd></>, "In a row's results or batches: put them in the other row (new's: the reference)"],
     [<><Kbd>{is_mac ? '⌥' : 'Alt'}</Kbd> <Kbd>Enter</Kbd></>, "In new's results: show them as new, keep the current ones as the reference"],
     [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>Z</Kbd></>, "Undo the last change to what's compared, while its message shows"],
-    [<><Kbd>F2</Kbd> <Kbd>Del</Kbd></>, "On a reference's row: rename it on this page, or remove it when there are several"],
+    [<><Kbd>F2</Kbd> <Kbd>Del</Kbd></>, "On a row: name its results, in this page and its link. On a reference's: remove it when there are several"],
     [<><Kbd>{is_mac ? '⌥' : 'Alt'}</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "On a reference's row: move it up or down"],
   ]},
   { title: "Image and text viewers", keys: [

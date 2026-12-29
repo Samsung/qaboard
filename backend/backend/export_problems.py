@@ -58,6 +58,10 @@ class DownloadError(Exception):
     return (type(self), (str(self), self.code), self.__dict__)
 
 
+class NotACopyError(Exception):
+  """A copy asked where a link to the run's file already is, in a folder QA-Board doesn't replace files in"""
+
+
 @dataclass
 class Problem:
   step: str
@@ -130,8 +134,13 @@ def explain(problem: Problem, folder) -> dict:
     message, hint = "Some runs' files are gone, e.g. deleted while exporting.", "Refresh the page and export again."
   elif code == 'ENAMETOOLONG':
     message, hint = "Some names are too long for the storage.", "Shorten the names, e.g. with fewer fields in the template."
+  elif code == 'EEXIST':
+    message, hint = "Some files are there already: QA-Board doesn't replace them.", "Export into a new folder."
   elif code == 'EXDEV':
     message, hint = "Links only work on the same storage as the runs.", "Export copies, or into a new folder."
+  elif code == 'NotACopyError':
+    message, hint = ("Some files are already links to the runs' files: QA-Board doesn't replace them with copies in a folder it didn't create.",
+                     "Export into a new folder.")
   elif problem.step == 'crop' and code == 'ValueError':
     message, hint = "Some regions can't be cropped.", "Their crops are skipped, e.g. regions outside the image."
   elif code in ('UnknownAccountError', 'UnsafePathError'):

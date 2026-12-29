@@ -159,7 +159,7 @@ Every viewer and tool has more:
 | <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>F</kbd> | Logs | Search the log. <kbd>Enter</kbd> and <kbd>Shift</kbd> + <kbd>Enter</kbd> go to the next or previous match, <kbd>Esc</kbd> clears the search. |
 | <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd> | Test lists | Save the batches file. |
 | ↑ ↓ <kbd>Enter</kbd> | Batch selector, search suggestions | Pick an item without the mouse. |
-| <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> | A reference's row, when something in it has the focus | Rename it, remove it (with an undo), move it up or down. |
+| <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> | A row of the commit page's header, when something in it has the focus | Name its results. For a reference: remove it (with an undo), move it up or down. |
 
 </details>
 
@@ -176,9 +176,9 @@ Every viewer and tool has more:
 - **Full screen**: image viewers have a [full screen](/docs/user-guide/image-viewer#full-screen) button (or
   <kbd>f</kbd>). So do videos, logged images and robotics recordings. For a plot or a report, use your browser's
   (<kbd>F11</kbd>).
-- **Compare two batches of the same commit**: in the new results' **⋯** menu, **Compare with these results**, then
-  pick another batch in the reference's row.
-- **Compare across projects**: pick **Show the commit in another project…** in the same menu, e.g. to compare
+- **Compare two batches of the same commit**: in the new results' batch selector, hover the other batch and click
+  **as ref**, or press <kbd>Shift</kbd> + <kbd>Enter</kbd> on it.
+- **Compare across projects**: pick **Show runs of this commit from another project…** in a row's **⋯**, e.g. to compare
   two sub-projects of a monorepo.
 - **See the worst regressions first**: it's the [default order](/docs/user-guide/commit-page#order). Sort by one metric, or group by
   scene, next to the view's title.

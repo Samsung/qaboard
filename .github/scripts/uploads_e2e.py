@@ -368,8 +368,8 @@ time.sleep(3600)
 """
 
 
-def check_killed_run(server, env, workdir, minutes):
-    """A run killed without a chance to say so is failed once it has been silent for QABOARD_SILENT_RUN_TIMEOUT_MINUTES"""
+def kill_run(server, env, workdir):
+    """Starts a run and kills it without a chance to say so. check_killed_run() waits for the server to fail it"""
     (workdir / "killed.py").write_text(KILLED_SCRIPT)
     process = subprocess.Popen([sys.executable, "killed.py", PROJECT, COMMIT], env=env, cwd=workdir, stdout=subprocess.PIPE, text=True)
     try:
@@ -382,7 +382,12 @@ def check_killed_run(server, env, workdir, minutes):
     finally:
         process.send_signal(signal.SIGKILL)
         process.wait()
-    log(f"Killed run {run_id}: waiting for the server to fail it (silent for {minutes} minutes)")
+    log(f"Killed run {run_id}")
+
+
+def check_killed_run(server, minutes):
+    """The run of kill_run() is failed once it has been silent for QABOARD_SILENT_RUN_TIMEOUT_MINUTES"""
+    log(f"Waiting for the server to fail the killed run (silent for {minutes} minutes)")
     # the jobs worker looks every 30 seconds
     deadline = time.time() + minutes * 60 + 120
     while time.time() < deadline:
@@ -393,7 +398,7 @@ def check_killed_run(server, env, workdir, minutes):
                 fail(f"The killed run failed, but not for being silent: {json.dumps(data)[:500]}")
             log(f"The killed run was failed: {data.get('failed_reason')}")
             return
-        time.sleep(10)
+        time.sleep(3)
     fail(f"The killed run is still {'running' if output.get('is_running') else 'not failed'} after {minutes} minutes and 2 more: "
          f"is the server's QABOARD_SILENT_RUN_TIMEOUT_MINUTES {minutes}?")
 
@@ -512,6 +517,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="qaboard-uploads-e2e-") as tmp:
         workdir = Path(tmp)
         env = qa_env(server, token)
+        if args.silent_runs_after:
+            # first: it's silent during the other checks
+            kill_run(server, env, workdir)
         url = check_upload(server, env, workdir, proxy, config)
         check_token_required(server)
         check_reupload(server, env, workdir, proxy, url)
@@ -519,7 +527,7 @@ def main():
         check_qa_run(server, env, workdir, proxy)
         check_artifacts(server, env, workdir, proxy)
         if args.silent_runs_after:
-            check_killed_run(server, env, workdir, args.silent_runs_after)
+            check_killed_run(server, args.silent_runs_after)
         else:
             log("Not checked: a killed run is failed (--silent-runs-after)")
     log("All checks passed")

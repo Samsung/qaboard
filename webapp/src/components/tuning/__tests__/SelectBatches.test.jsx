@@ -31,6 +31,17 @@ const activeLabel = () => listbox().querySelector('.bp6-active')?.textContent;
 
 
 describe('SelectBatchesNav', () => {
+  it('a long name can be cut in its middle, screen readers and the menu say it whole', () => {
+    const label = 'night-outdoor/guided-denoise-sweep-strength-0.75';
+    const commit = make_commit();
+    commit.batches[label] = {...commit.batches['batch-05'], label};
+    renderNav({commit, batch: {label}, compact: true});
+    expect(screen.getByRole('button', {name: `Batch: ${label} 1/1`})).toBeInTheDocument();
+    expect(document.querySelector('.qa-batch-name-end')).toHaveTextContent('-strength-0.75');
+    open();
+    expect(within(listbox()).getByText(label)).toBeInTheDocument();
+  });
+
   it('lists the batches, CI first', () => {
     renderNav();
     open();
@@ -125,6 +136,19 @@ describe('SelectBatchesNav', () => {
     expect(onChange).toHaveBeenCalledWith({target: {value: 'batch-10'}});
   });
 
+  it("puts a batch in the other row, with its button or Shift", () => {
+    const onChange = vi.fn(), pick = vi.fn();
+    renderNav({onChange, other: {key: 0, label: 'main', color: 'purple', pick}});
+    open();
+    const option = screen.getByText('batch-10').closest('[role="option"]');
+    fireEvent.click(option.querySelector('.qa-batch-other'));
+    expect(pick).toHaveBeenLastCalledWith('batch-10');
+    open();
+    fireEvent.click(screen.getByText('batch-11'), {shiftKey: true});
+    expect(pick).toHaveBeenLastCalledWith('batch-11');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('filters by user and status', () => {
     renderNav();
     open();
@@ -136,7 +160,7 @@ describe('SelectBatchesNav', () => {
     const { rerenderNav } = renderNav({commit: {id: 'abc123', batches: {}, is_loaded: false}});
     expect(screen.queryByText(/no results/)).not.toBeInTheDocument();
     rerenderNav({commit: {id: 'abc123', batches: {}, is_loaded: true}});
-    expect(screen.getByText('batch-05 (no results)')).toBeInTheDocument();
+    expect(screen.getByRole('button')).toHaveTextContent('batch-05 (no results)');
   });
 
   it("doesn't show a select for a commit that failed to load", () => {

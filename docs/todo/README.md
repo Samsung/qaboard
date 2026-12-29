@@ -18,6 +18,7 @@ What's left to do, by area. Each file has the same sections, in this order. An e
 | [backend.md](backend.md) | The server and its API, the settings API |
 | [cli-sdk.md](cli-sdk.md) | `qa`, runs created from code, logged media, the W&B and MLflow shims, local changes |
 | [inputs.md](inputs.md) | Inputs, collections, metadata, thumbnails, inputs in buckets |
+| [annotations.md](annotations.md) | Annotations, layers over images, collections of regions and their runs |
 | [storage.md](storage.md) | Results sent over HTTP, projects' buckets, exports, quotas |
 | [runners.md](runners.md) | Agents, Kubernetes, Dask, LSF, Celery, system metrics, `qa doctor` |
 | [webapp.md](webapp.md) | Pages, viewers, the app of `qa mcp`, performance, accessibility, dependencies |

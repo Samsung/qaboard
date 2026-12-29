@@ -94,9 +94,14 @@ export const usePrefsStore = create()(persist(
     imageSensor: {},
     // project => the size of the differences users look for in "Where they differ": { min, max } in pixels, or null
     imageDiffSize: {},
-    // annotation source => { [group id]: shown }: the groups of annotations users picked to see, e.g. IQE workspaces.
-    // Groups they didn't pick show if they're theirs.
+    // annotation source => { [group id]: shown }: the groups of annotations users picked to see in the Inputs viewer, where they
+    // annotate. Those they didn't pick: QA-Board's show, an app's if they're theirs.
     annotationGroups: {},
+    // project => the id of the set of annotations people drew into last there ('': in any project)
+    annotationDrawInto: {},
+    // project => { [layer]: { on, name } }: the layers people turned on or off over its runs' images: a set of annotations, a
+    // whole namespace, the boxes runs log... (viewers/images/runLayers.js). Nothing for those they didn't touch
+    imageLayers: {},
     // runs show only the settings of their configuration that not all runs share
     hide_shared_settings: true,
     // runs' long settings (paths, commands, lists) are shortened with "…": click one to see them all in full
@@ -211,6 +216,12 @@ export const usePrefsStore = create()(persist(
     setImageSensor: (project, sensor) => set(state => ({ imageSensor: { ...state.imageSensor, [project]: sensor } })),
     // choices: { [group id]: shown }, merged
     setAnnotationGroups: (source, choices) => set(state => ({ annotationGroups: { ...state.annotationGroups, [source]: { ...state.annotationGroups[source], ...choices } } })),
+    setAnnotationDrawInto: (project, id) => set(state => ({ annotationDrawInto: { ...state.annotationDrawInto, [project ?? '']: String(id), '': String(id) } })),
+    // choices: null to go back to the default
+    setImageLayers: (project, choices) => set(state => {
+      const { [project ?? '']: _previous, ...others } = state.imageLayers ?? {};
+      return { imageLayers: choices ? { ...others, [project ?? '']: choices } : others };
+    }),
     setImageDiffSize: (project, size) => set(state => ({ imageDiffSize: { ...state.imageDiffSize, [project]: size } })),
     setCommitListDensity: density => set({ commitListDensity: density === 'compact' ? 'compact' : 'comfortable' }),
     setBranchTrendsOpen: open => set({ branchTrendsOpen: !!open }),

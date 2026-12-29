@@ -4,6 +4,7 @@
 // both are tested against tests/fixtures/metrics-compare.json. Change one, change the other.
 import { median } from "./numbers";
 import { has_tolerance, within_tolerance } from "./tolerance";
+import { compared_run } from "./runArea";
 import { is_number } from "./types";
 
 /** @import { MetricDefinition } from "../api/schema" */
@@ -44,7 +45,7 @@ export const finished_runs = batch => (batch?.filtered?.outputs ?? [])
   .filter(o => !o.is_pending && o.output_type !== "optim_iteration");
 
 // The runs the Summary aggregates: the finished runs, and the reference runs they are matched with (`reference_id`, see
-// src/matching/match.js), like the Metrics diff. refs: for each new run, its own, or undefined. outputs_ref: those, each once.
+// src/matching/match.js), like the Metrics diff. refs: for each new run, its own, or undefined (also when it's about another area). outputs_ref: those, each once.
 // The numbers are over them input by input: compared_values.
 // Runs that failed are left out, on both sides, unless count_failed: their metrics are what they sent before. failed_new,
 // failed_ref: those runs, each once, counted or not.
@@ -61,7 +62,7 @@ export const summary_outputs = (new_batch, ref_batch, { count_failed = false } =
   /** @param {Run} o */
   const counts = o => count_failed || !o.is_failed;
   const outputs_new = finished.filter(counts);
-  const refs = outputs_new.map(reference_of).map(o => o && counts(o) ? o : undefined);
+  const refs = outputs_new.map(o => compared_run(o, reference_of(o))).map(o => o && counts(o) ? o : undefined);
   return {
     outputs_new, outputs_ref: /** @type {Run[]} */ ([...new Set(refs)].filter(Boolean)), refs,
     failed_new: finished.filter(o => o.is_failed),

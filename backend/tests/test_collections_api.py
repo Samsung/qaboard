@@ -72,7 +72,8 @@ def apis(monkeypatch):
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
                'input_runs', 'input_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
-               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values'):
+               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes', 'list_regions',
+               'image_sizes_of', 'image_size_of', 'record_image_size', 'member_regions'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(catalog, name, mock)
     setattr(fake, name, mock)
@@ -82,11 +83,26 @@ def apis(monkeypatch):
   fake.group_ids_of.return_value = []
   fake.groups_of.return_value = []
   fake.archived_count.return_value = 0
+  fake.inputs_at.return_value = []
+  fake.version_changes.return_value = {}
   fake.inputs_outside.return_value = []
   fake.name_taken.return_value = None
   fake.collection_by_id.return_value = collection_row()
   fake.version_of.side_effect = lambda collection_id, version: version_row(version) if version <= 2 else None
   fake.project_exists.return_value = True
+  fake.image_sizes_of.return_value = []
+  fake.image_size_of.return_value = (None, None)
+  fake.record_image_size.return_value = True
+  fake.member_regions.return_value = []
+  # the sets the Inputs page and collections count facts in (backend/inputs/fact_catalog.py)
+  from backend.inputs import fact_catalog
+  for name in ('sets_of', 'fact_counts', 'set_by_id', 'facts_by_ref'):
+    mock = MagicMock(name=f"facts.{name}")
+    monkeypatch.setattr(fact_catalog, name, mock)
+    setattr(fake, f"facts_{name}", mock)
+  fake.facts_sets_of.return_value = []
+  fake.facts_fact_counts.return_value = {}
+  fake.facts_facts_by_ref.return_value = []
   yield SimpleNamespace(inputs=inputs, collections=collections, sql=fake, permissions=permissions, user=user, db=db_session, audited=audited)
 
 
@@ -175,6 +191,16 @@ def test_ids_of_every_matching_input(apis, dummy_app):
   assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=other&fields=id').status_code == 403
 
 
+def test_regions_of_every_matching_input(apis, dummy_app):
+  region = {'input': 3, 'region': {'type': 'bbox', 'x': 0, 'y': 0, 'w': 1, 'h': 1, 'fact': 'abcdefghijklmnop'}}
+  apis.sql.list_regions.return_value = {"regions": [region], "too_many": False}
+  response = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&label=car&fields=regions')
+  assert response.get_json() == {"regions": [region], "too_many": False, "max": 50_000}
+  projects, filters, _ = apis.sql.list_regions.call_args[0]
+  assert (projects, filters.label) == (['a', 'a/b'], 'car')
+  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=other&fields=regions').status_code == 403
+
+
 def test_inputs_need_a_readable_project(apis, dummy_app):
   assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs').status_code == 400
   assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a/../x').status_code == 400
@@ -248,6 +274,27 @@ def test_an_input_with_its_runs(apis, dummy_app):
     'input_git': 'untracked',
   }]
   assert apis.sql.input_runs.call_args[0] == (1, ['a', 'a/b'])
+
+
+def test_inputs_by_their_path(apis, dummy_app):
+  get = lambda query: call(dummy_app, apis.inputs.get_inputs_by_path, url=f'/api/v1/inputs/by-path?{query}')
+  street, other = ({'id': i, 'public_id': None, 'database': database, 'path': 'night/a.png', 'data': {}, 'runs': 1} for i, database in ((1, '/d'), (2, 's3://frames')))
+  apis.sql.inputs_at.return_value = [street, other]
+  # several databases have the path: all of them, never one of them
+  assert [i['database'] for i in get('project=a&path=night/a.png').get_json()['inputs']] == ['/d', 's3://frames']
+  assert apis.sql.inputs_at.call_args[0] == ('night/a.png', None, ['a', 'a/b'], ['a'], 2)
+  get('project=a/b&path=1&database=s3://frames')
+  assert apis.sql.inputs_at.call_args[0] == ('1', 's3://frames', ['a/b'], ['a/b', 'a'], 2)
+  # an input says which others have its path
+  apis.sql.input_in_scope.return_value = street
+  for name in ('input_runs', 'input_batches', 'input_collections'):
+    getattr(apis.sql, name).return_value = []
+  assert call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()['same_path'] == [{'id': 2, 'public_id': None, 'database': 's3://frames'}]
+  # none: like an unknown id
+  apis.sql.inputs_at.return_value = []
+  assert (get('project=a&path=x').status_code, get('project=a&path=x').get_json()['reason']) == (404, 'input_not_found')
+  assert get('project=a&path=%00').status_code == 404 and get('project=a').status_code == 400
+  assert get('project=other&path=x').status_code == 403
 
 
 def test_inputs_of_other_projects_are_not_found(apis, dummy_app):
@@ -367,7 +414,7 @@ def test_big_thumbnails_stay_longer_in_browsers(apis, image, dummy_app):
 
 def test_thumbnails_when_busy(apis, image, dummy_app, monkeypatch):
   from backend import thumbnails
-  def busy(path, size):
+  def busy(path, size, **kwargs):
     raise thumbnails.Busy()
   monkeypatch.setattr(thumbnails, 'make_thumbnail', busy)
   response = call(dummy_app, apis.inputs.input_thumbnail, 1, url='/api/v1/inputs/1/thumbnail?project=a&size=1024')
@@ -492,7 +539,8 @@ def test_create(apis, dummy_app):
   body = {'project': 'a', 'name': ' night / hard ', 'description': 'Hard', 'inputs': [5, 6, 5], 'notes': 'first'}
   response = call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST', json=body)
   assert response.status_code == 201
-  assert apis.sql.create_collection.call_args[0] == ('a', 'night/hard', 'Hard', [5, 6], 'first', 2)
+  # members: (input, region), None for a whole input
+  assert apis.sql.create_collection.call_args[0] == ('a', 'night/hard', 'Hard', [(5, None), (6, None)], 'first', 2)
   assert apis.sql.inputs_outside.call_args[0] == ([5, 6], ['a', 'a/b'])
   apis.db.commit.assert_called_once()
   assert response.get_json()['id'] == 3
@@ -620,7 +668,7 @@ def test_save_a_version(apis, dummy_app):
   response = call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST', json=body)
   assert response.status_code == 201
   # 9 was already in the collection
-  assert apis.sql.add_version.call_args[0] == (3, 2, [9, 5], 'more', 2)
+  assert apis.sql.add_version.call_args[0] == (3, 2, [(9, None), (5, None)], 'more', 2)
   assert response.get_json()['version']['version'] == 3
 
 
@@ -718,6 +766,205 @@ def test_resolve(apis, dummy_app):
   apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png'}]
   # latest
   assert call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a&ref=night/hard').get_json()['version'] == 2
+  # a crop: its region as saved
+  region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['sky'], 'set': 'review', 'project': 'a', 'version': 1}}
+  apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png', 'region': region}]
+  data = call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a/b&ref=night/hard@1').get_json()
+  assert data['inputs'][0]['region'] == region
+
+
+def test_crops_are_members_with_a_region(apis, dummy_app):
+  """A member is an input, or a region of it (a crop): the same input with two regions is two members"""
+  apis.sql.create_collection.return_value = 3
+  left, right = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}, {'type': 'bbox', 'x': 20, 'y': 5, 'w': 10, 'h': 10, 'image_width': 100, 'image_height': 80}
+  def create(inputs, name='crops'):
+    return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST', json={'project': 'a', 'name': name, 'inputs': inputs})
+  response = create([{'input': 5, 'region': left}, {'input': 5, 'region': right}, 5, {'input': 5, 'region': dict(left)}, 6,
+                     {'input': 5, 'region': {**left, 'image_width': 100, 'image_height': 80}}])
+  assert response.status_code == 201
+  # duplicates (the same input, the same x, y, w, h: the web app's member_key) once
+  assert apis.sql.create_collection.call_args[0][3] == [(5, left), (5, right), (5, None), (6, None)]
+  assert apis.sql.inputs_outside.call_args[0] == ([5, 6], ['a', 'a/b'])
+  assert apis.audited[-1][1]['meta']['regions'] == 2
+  # the server knows the input's size: regions are in its pixels, and get it
+  apis.sql.image_sizes_of.return_value = [{'id': 5, 'image_width': 100, 'image_height': 80}]
+  assert create([{'input': 5, 'region': left}]).status_code == 201
+  assert apis.sql.create_collection.call_args[0][3] == [(5, {**left, 'image_width': 100, 'image_height': 80})]
+  response = create([{'input': 5, 'region': {**left, 'image_width': 1024, 'image_height': 768}}])
+  assert (response.status_code, response.get_json()['reason']) == (400, 'image_size_mismatch')
+  response = create([{'input': 5, 'region': {'x': 95, 'y': 0, 'w': 10, 'h': 10}}])
+  assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
+  # what a region can't be
+  for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': 0, 'y': 0, 'w': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'color': 'red'},
+                 {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 5}, {'x': 4, 'y': 0, 'w': 2, 'h': 1, 'image_width': 5, 'image_height': 5},
+                 {'x': True, 'y': 0, 'w': 1, 'h': 1}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'fact': 'not an id'},
+                 {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'annotation': 1}, 'x'):
+    response = create([{'input': 5, 'region': region}])
+    assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region'), region
+  assert create([{'region': left}]).status_code == 400
+  # new versions keep them, in full
+  apis.sql.add_version.return_value = 3
+  apis.sql.version_of.side_effect = lambda collection_id, version: version_row(min(version, 2))
+  response = call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST',
+                  json={'base_version': 2, 'inputs': [{'input': 6, 'region': right}, 5]})
+  assert response.status_code == 201
+  assert apis.sql.add_version.call_args[0][2] == [(6, right), (5, None)]
+
+
+def test_crops_in_a_collections_pages_and_for_batches(apis, dummy_app):
+  apis.sql.members.return_value = {"inputs": [
+    {'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}, 'position': 0, 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}, 'image_width': 100, 'image_height': 80},
+    {'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}, 'position': 1, 'region': None, 'image_width': 100, 'image_height': 80},
+  ], "total": 2, "missing": 0}
+  apis.sql.facts_sets_of.return_value = [{'id': 7}]
+  apis.sql.facts_fact_counts.return_value = {5: 2}
+  data = call(dummy_app, apis.collections.collection_inputs, 3, url='/api/v1/collections/3/inputs?project=a').get_json()
+  assert [(i['position'], i.get('region'), i['image_width'], i['facts']) for i in data['inputs']] == [(0, {'x': 1, 'y': 2, 'w': 3, 'h': 4}, 100, 2), (1, None, 100, 2)]
+  # qa batch and scripts get the regions
+  apis.sql.find_collection.return_value = collection_row()
+  apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png', 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}}, {'id': 5, 'database': '/d', 'path': 'x.png', 'region': None}]
+  data = call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a&ref=night/hard').get_json()
+  assert [i.get('region') for i in data['inputs']] == [{'x': 1, 'y': 2, 'w': 3, 'h': 4}, None]
+  assert 'region' not in data['inputs'][1]
+
+
+def test_new_versions_check_the_crops_they_add_only(apis, dummy_app):
+  """Crops already in the version saved before are kept as they were: an input whose size changed since doesn't block new versions"""
+  apis.sql.add_version.return_value = 3
+  apis.sql.version_of.side_effect = lambda collection_id, version: version_row(min(version, 2))
+  old = {'x': 50, 'y': 50, 'w': 40, 'h': 40, 'image_width': 100, 'image_height': 100, 'fact': 'abcdefghijklmnop'}
+  apis.sql.member_regions.return_value = [{'test_input_id': 5, 'region': old}]
+  # the input is now smaller: the old crop goes out of it
+  apis.sql.image_sizes_of.return_value = [{'id': 5, 'image_width': 60, 'image_height': 60}]
+  new = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}
+  # sent back as the page shows it (maybe without its size), and a new crop
+  response = call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST',
+                  json={'base_version': 2, 'inputs': [{'input': 5, 'region': {k: old[k] for k in 'xywh'}}, {'input': 5, 'region': new}]})
+  assert response.status_code == 201, response.get_json()
+  assert apis.sql.add_version.call_args[0][2] == [(5, old), (5, {**new, 'image_width': 60, 'image_height': 60})]
+  assert apis.sql.image_sizes_of.call_args[0] == ([5],)
+  # a new crop out of the input is still refused
+  response = call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST',
+                  json={'base_version': 2, 'inputs': [{'input': 5, 'region': {'x': 55, 'y': 0, 'w': 10, 'h': 10}}]})
+  assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
+
+
+def test_crops_say_which_box_they_came_from(apis, dummy_app):
+  """A crop's `fact`: a box the user sees from the project, on that input, stored by its public id"""
+  apis.sql.create_collection.return_value = 3
+  def create(region, input_id=5):
+    return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST',
+                json={'project': 'a', 'name': 'crops', 'inputs': [{'input': input_id, 'region': region}]})
+  box = {'id': 40, 'public_id': 'abcdefghijklmnop', 'set_id': 7, 'input_id': 5, 'key': 'flat-dark', 'value': {'labels': ['sky']}, 'version': 3, 'deleted_at': None}
+  apis.sql.facts_facts_by_ref.return_value = [box]
+  apis.sql.facts_set_by_id.return_value = {'id': 7, 'name': 'noise/flat', 'project_id': 'a', 'shared': True, 'created_by_id': 1}
+  region = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}
+  # by its integer or public id: stored by its public id, with what the box is now. Not what the client says of it
+  saved = {**region, 'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'a', 'version': 3}}
+  for ref in (40, 'abcdefghijklmnop'):
+    for claim in ({}, {'annotation': {'labels': ['mine'], 'set': 'other', 'version': 99}}):
+      assert create({**region, 'fact': ref, **claim}).status_code == 201
+      assert apis.sql.create_collection.call_args[0][3] == [(5, saved)]
+  # someone else's set, seen from every project: it has none to name
+  restricted = apis.sql.facts_set_by_id.return_value
+  apis.sql.facts_set_by_id.return_value = {**restricted, 'project_id': None, 'created_by_id': 3}
+  assert create({**region, 'fact': 40}).status_code == 201
+  assert apis.sql.create_collection.call_args[0][3][0][1]['annotation'] == {'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'version': 3}
+  apis.sql.facts_set_by_id.return_value = restricted
+  # a region that isn't a box's says nothing of one
+  assert create({**region, 'annotation': {'labels': ['mine']}}).status_code == 201
+  assert apis.sql.create_collection.call_args[0][3] == [(5, region)]
+  # another input's box, a box that doesn't exist
+  for input_id, ref in ((6, 40), (5, 41)):
+    response = create({**region, 'fact': ref}, input_id)
+    assert (response.status_code, response.get_json()['reason']) == (400, 'fact_not_found'), (input_id, ref)
+  # a box of someone else's personal set, of a project not seen from here
+  for fact_set in ({'id': 7, 'project_id': 'a', 'shared': False, 'created_by_id': 1}, {'id': 7, 'project_id': 'z', 'shared': True, 'created_by_id': 2}):
+    apis.sql.facts_set_by_id.return_value = fact_set
+    response = create({**region, 'fact': 40})
+    assert (response.status_code, response.get_json()['reason']) == (400, 'fact_not_found'), fact_set
+
+
+def test_regions_whose_annotation_changed(apis, dummy_app):
+  """A version keeps regions as they were saved: it says which changed since, and a new version takes them as they are"""
+  import datetime
+  fact = lambda n, **kwargs: {'id': n, 'public_id': 'abcdefgh'[n] * 16, 'set_id': 7, 'input_id': 5, 'key': 'car', 'value': None, 'version': 1, 'deleted_at': None,
+                              'region': {'type': 'bbox', 'x': n, 'y': 0, 'w': 10, 'h': 10}, **kwargs}
+  saved = lambda n, **said: {'type': 'bbox', 'x': n, 'y': 0, 'w': 10, 'h': 10, 'fact': 'abcdefgh'[n] * 16, 'annotation': {'labels': ['car'], 'set': 's', 'version': 1, **said}}
+  now = {n: fact(n) for n in range(2, 8)}
+  now[3] = fact(3, region={'type': 'bbox', 'x': 33, 'y': 0, 'w': 10, 'h': 10}, version=2)
+  now[4] = fact(4, key='truck', value={'description': 'red'}, version=3)
+  now[5] = fact(5, deleted_at=datetime.datetime(2026, 11, 1), version=2)
+  # only its color, or moved and put back
+  now[6] = fact(6, value={'color': 'red'}, version=4)
+  # saved before what's said of a box was kept: it can't be compared
+  old = {k: v for k, v in saved(7).items() if k != 'annotation'}
+  now[7] = fact(7, key='truck')
+  apis.sql.facts_facts_by_ref.side_effect = lambda refs: [f for f in now.values() if f['public_id'] in refs]
+  apis.sql.facts_set_by_id.return_value = {'id': 7, 'name': 's', 'project_id': None, 'shared': True, 'created_by_id': 1}
+  regions = [saved(2), saved(3), saved(4), saved(5), saved(6), old]
+  apis.sql.member_refs.return_value = [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'a.png', 'region': region} for region in regions] + [{'id': 9, 'public_id': None, 'database': '/d', 'path': 'b.png', 'region': None}]
+  apis.sql.member_regions.return_value = [{'test_input_id': 5, 'region': region} for region in regions]
+  data = call(dummy_app, apis.collections.changed_regions, 3, url='/api/v1/collections/3/changed-regions').get_json()
+  assert (data['total'], data['counts']) == (3, {'moved': 1, 'relabeled': 1, 'described': 1, 'deleted': 1})
+  assert [(r['region']['x'], r['changes'], r['now'] and (r['now']['region']['x'], r['now']['labels'], r['now']['description'])) for r in data['regions']] == [
+    (3, ['moved'], (33, ['car'], '')), (4, ['relabeled', 'described'], (4, ['truck'], 'red')), (5, ['deleted'], None)]
+
+  apis.sql.add_version.return_value = 3
+  apis.sql.version_of.side_effect = lambda collection_id, version: version_row(min(version, 2))
+  save = lambda **body: call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST', json={'base_version': 2, **body})
+  assert save(update_regions=True).status_code == 201
+  members, notes = apis.sql.add_version.call_args[0][2:4]
+  assert notes == 'Regions updated as their annotations are now: 1 moved, 1 relabeled, 1 with a new description, 1 deleted'
+  # in their places, the others untouched
+  assert [(i, r and (r['x'], (r.get('annotation') or {}).get('labels'), (r.get('annotation') or {}).get('version'))) for i, r in members] == [
+    (5, (2, ['car'], 1)), (5, (33, ['car'], 2)), (5, (4, ['truck'], 3)), (5, (6, ['car'], 1)), (5, (7, None, None)), (9, None)]
+  assert apis.audited[-1][1]['meta']['updated'] == {'moved': 1, 'relabeled': 1, 'described': 1, 'deleted': 1}
+
+  # adding a region that's there in an older state: it's replaced, only that one
+  sent = [{'input': 5, 'region': region} for region in regions]
+  added = {'input': 5, 'region': {**now[3]['region'], 'fact': 'd' * 16}}
+  assert save(inputs=[*sent, added], update_regions=['d' * 16], notes='Mine').status_code == 201
+  members, notes = apis.sql.add_version.call_args[0][2:4]
+  assert [r['x'] for _, r in members] == [2, 33, 4, 5, 6, 7] and notes == 'Mine'
+  assert members[2][1]['annotation']['labels'] == ['car']
+
+  # nothing to update; what isn't a list of ids
+  apis.sql.member_refs.return_value, apis.sql.member_regions.return_value = [{'id': 9, 'region': None}], []
+  assert (save(update_regions=True).status_code, save(update_regions=True).get_json()['reason']) == (400, 'nothing_changed')
+  assert save(update_regions='all').status_code == 400 and save(update_regions=[]).status_code == 400
+  assert save().status_code == 400
+
+
+def test_inputs_sizes_are_recorded(apis, image, dummy_app, monkeypatch):
+  """Boxes are in the input's pixels: the server records its size when it decodes it, or reads its header"""
+  from PIL import Image
+  # a photo taken in portrait: 600x300 pixels, shown 300x600 (EXIF orientation 6)
+  photo = Image.new('RGB', (600, 300), (20, 200, 20))
+  exif = photo.getexif()
+  exif[0x0112] = 6
+  photo.save(image / 'portrait.jpg', exif=exif)
+  apis.sql.input_in_scope.side_effect = lambda input_id, scope: {'id': input_id, 'database': str(image), 'path': 'portrait.jpg' if input_id == 6 else 'red.png', 'data': {}, 'runs': 1}
+  apis.sql.input_runs.return_value = []
+  # the input's page doesn't read the file (GET /inputs/<id>/facts does, when there are sets: test_facts_api.py)
+  data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
+  assert (data['image_width'], data['image_height']) == (None, None)
+  apis.sql.record_image_size.assert_not_called()
+  # a thumbnail records it when it decodes the input (it's shown as browsers show it: rotated)
+  apis.sql.record_image_size.reset_mock()
+  response = call(dummy_app, apis.inputs.input_thumbnail, 1, url='/api/v1/inputs/1/thumbnail?project=a&size=1024')
+  assert response.status_code == 200
+  assert apis.sql.record_image_size.call_args[0] == (1, 600, 300)
+  response = call(dummy_app, apis.inputs.input_thumbnail, 6, url='/api/v1/inputs/6/thumbnail?project=a&size=1024')
+  assert apis.sql.record_image_size.call_args[0] == (6, 300, 600)
+  response = call(dummy_app, apis.inputs.input_thumbnail, 6, url='/api/v1/inputs/6/thumbnail?project=a&size=128')
+  import io
+  assert Image.open(io.BytesIO(response.get_data())).size == (64, 128)
+  # known: not again
+  apis.sql.record_image_size.reset_mock()
+  apis.sql.input_in_scope.side_effect = lambda input_id, scope: {'id': input_id, 'database': str(image), 'path': 'red.png', 'data': {}, 'runs': 1, 'image_width': 600, 'image_height': 300}
+  call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a')
+  apis.sql.record_image_size.assert_not_called()
 
 
 def test_resolve_errors(apis, dummy_app):

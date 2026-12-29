@@ -1,0 +1,99 @@
+# To do: annotations, layers and collections of regions
+
+What's left of this set of features, in one place to resume from. The sections: [README.md](README.md). Bugs and ideas about
+inputs and collections in general are in [inputs.md](inputs.md).
+
+**Start here**
+- What it does: the user guide's *Work with your data* and *Annotations* (`website/docs/user-guide/`).
+- Why it's like this: `docs/design/annotations.md`, `docs/design/annotations-user-stories.md`, `docs/rfcs/input-facts.md` (facts, sets, typed regions),
+  `docs/design/export-to-collection.md`.
+- Where it is: `backend/backend/inputs/facts.py` and `fact_catalog.py` (rules, SQL), `backend/backend/api/input_facts.py`; `webapp/src/inputs/` (drawing, sets, collections),
+  `webapp/src/viewers/images/runLayers.js` (what shows over runs' images), `webapp/src/image-viewer/layers.js` (how); `qaboard/matching.py` and `webapp/src/utils/runArea.js`
+  (runs about a region).
+- What shaped it: four people played by agents tried the whole flow in December 2026 (an algorithm engineer, a newcomer, a detector's developer, a data manager).
+  Looking at results was the strong part; keeping large sets in order is the weakest now. **Next, in this order**: the page of the sets, labels from a script in one call, who edits a shared set.
+
+## To fix
+
+### Results' pages
+- **A batch on another project's collection only says `@3`**: no name, no link, nor that a newer version exists. A test set shared by several teams is the case that matters. [S, behaviour]
+- **On a crowded image, pointing at a region gives its set and author, not its label**, which isn't drawn either. Say it first. And when a run's box and an annotation are at the same place, only the box's shows. [S, behaviour]
+- **Two crops of a redrawn area are still compared pixel by pixel**: the viewer offers Difference and Wipe on two places of the input. Say "another area", and open side by side. [S, behaviour]
+- **The strip of regions above an image** lists the layers one after the other: with four on, the last ones are out of sight. A chip per layer first, that hides or shows it. [M, behaviour]
+- **Thumbnails don't say what an annotation is** (`webapp/src/viewers/media/ImageGrid.jsx`): no label nor description on hover, only the large image has them. [S, behaviour]
+- **Boxes logged on the run's input** (`qaboard.Image(context.input_path, boxes=)`) only show in *Logged media*: compare its hash with `manifest.inputs.json`'s, which the viewer doesn't read. [S, behaviour]
+- **Links copied from the file browser or the Runs page** don't have the layers. [S, behaviour]
+- **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
+
+### Inputs page and collections
+- **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
+- **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image, "Undone" what was undone. [S, behaviour]
+- **Lists of collections say "3 inputs" for three regions** (their page, the sidebar's panel, *Add to a collection*): keep the count of regions with the version. [S, behaviour]
+- **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
+
+### Python and `qa`
+- **A new project can't start with its labels**: adding inputs or annotations needs a project that had a run. [S, behaviour]
+- **`start_run(item)` doesn't say when the code never crops**, as `qa batch` does: code may crop from `item.region`, which it can't see. [S, behaviour]
+- **`qa --json batch` and `qa mcp` don't say which runs never read their region** (`region_not_read`): an agent sees "passed". [S, API]
+- **`qaboard.annotations.find()` sends a request per annotated image**: an endpoint that lists a set's facts, by page, would make it one. [S, no change]
+- **`start_run(input="/abs/path")` and `qa batch /abs/path` register the input under `/`**, unlike `qaboard.inputs.add()`. The database is part of a run's identity: warn first. [S, behaviour]
+
+## To decide
+
+### Keeping sets in order
+- **A page that lists the sets of annotations**: whose, what for, how many regions on how many images, last change, archived ones; relabel, delete and save as a collection from there. The
+  first thing the data manager missed. [M, behaviour]
+- **Labels from a script or a COCO file, in one call**: `qaboard.annotations.save("labels/road-users", boxes)` and `from_coco("labels.json", images=...)`, on one endpoint, `POST /fact-sets/<id>/import`, some
+  thousands at a time, that answers `{added, updated, deleted, kept}`. It must leave alone what people changed since, and not bring back what they deleted: today's script of the docs can't know that.
+  Matching by the labeling tool's id, else by the same rectangle and label. To choose: the mark of what was imported goes in `value.attributes` (no migration, visible) or in a column. [M, API]
+- **Who edits a shared set**: only its creator, or everyone who sees it. A team in between (members of a project, a group)? [M, behaviour]
+- **Giving a set to someone**, e.g. when its creator leaves: only server admins can change it then. [S, behaviour]
+- **Merging sets, renaming a label in a whole set, moving a region to another set** (now: copy, then delete). [M, behaviour]
+- **A set's list of labels**: anyone types what they want, and `truk` next to `truck`. [M, behaviour]
+- **Which set is the project's ground truth**: Layers shows all sets as equals. [M, behaviour]
+- **Set names are like paths, but nobody owns a prefix**: anyone can make `alice/annotations` before alice does (hers is then `alice/annotations-2`). [S, behaviour]
+- **Someone who can open an input but not a project** can learn the names of its sets, their authors, and the project's when a run used a set restricted to it (`data.annotations`). Accepted for
+  on-premise servers, whose people read the same storage. For servers where they don't: hide them like `made_from` hides runs (`backend/inputs/lineage.py`), or share by namespace like
+  `inputs.shared_by`. [S, behaviour]
+
+### From results to marking
+- **Drawing on the results' pages.** Today a link opens the input's page (*Annotate this input*), on purpose: ask people who review results first. Look too at the tools that teams already have: some
+  built theirs on the Annotorious library, and stay on its version 2. Reading and writing their annotations may be better than a second editor. The server already reads other apps' annotations
+  (`backend/backend/annotations.py`). [L, behaviour]
+- **Telling a set's author that a region is wrong**, when one can't edit it: a comment, or a suggestion. [M, behaviour]
+
+### Tests on regions
+- **Choosing annotations in a batch file**, without a collection: `annotations: {sets, labels, one_run_per}`, `context.annotations`. The user stories have the syntax to settle, and how a run on a whole
+  image reports a number per region. [L, API]
+- **What `run()` knows of its region**: its rectangle only. With its labels, they would have to be in the hash of the run's folder. [M, API]
+- **After a region is redrawn, the old run stays in its batch**, and counts. The server can't tell that it isn't wanted (a collection can have both), and has no state for a run that's kept but not
+  counted. `qa batch` knows all the regions of the batch: it could say which runs they replace. [M, behaviour]
+- **Boxes logged from memory** don't show on the run's saved output, whose bytes differ. `qaboard.Image(..., of="output.png")` could say which file they're about: never a guess. [S, API]
+- **Logging images with boxes from `qa run`** means writing `media.jsonl`: `context.log()`, like `start_run()`'s? [M, API]
+- **Matching detections with the ground truth** (found, missed, false alarms). Today, the code says it by logging its boxes in groups. [L, behaviour]
+- **Saving exports as a collection, without a Unix account on the server**: refused, as copies are made as the person (`check_can_copy` in `backend/backend/api/export_files.py`). For runs that sent
+  their files, the server could copy them itself. [M, behaviour]
+
+### More kinds of annotations
+- **Masks, polygons, seconds of a sound, frames of a video**: every region has a `type`, clients skip those they don't know, and `view.images.annotations` takes mappings, for that. Snapping to
+  a rule (a color filter's pattern) too. [L, behaviour]
+
+## To check
+- **"Made from"**, for files exported as a collection, on a server that knows people's Unix accounts: none of the testers could try it.
+- **A real touch screen, Firefox, Safari, a screen reader**: only tried in Chromium, and with a phone emulated.
+- **100,000 annotated inputs**: the counts by set and label were measured with 50,000 annotations (125 ms).
+- **The score's slider with hundreds of viewers on the page**: each step draws them all again.
+- **The warning about regions never read, with remote runners** (LSF, Kubernetes): tried with the local one.
+- **Very old databases**: opening an input by its path uses the index `ix_test_inputs_path`, that the models create and no migration does.
+
+## Known limits
+- **The warning that `run()` never read its region stays silent when unsure**, e.g. for code that passes all its parameters on (`qaboard/region_use.py`). A false alarm would be worse.
+- **There are ten automatic colors for sets**, one per set everywhere: two sets of an image can have the same, choose one's. Labels are written for up to 60 regions on an image.
+- **What was copied by a run or a collection doesn't follow the annotation**: a collection says what changed since, and updates in one click.
+- **Regions saved in collections before December 2026** only say if they moved or were deleted.
+- **Names are unique among the sets the same people see**: one restricted to a project and one that everyone sees can have the same. `view.images.annotations` then shows both.
+- **The list of sets of a project** has those that everyone sees only once they have a region on one of its inputs. To draw in someone else's before, type its name in **New set…**.
+- **Nobody draws on a folder's pictures** (which file would a region be on?), nor on the preview of an input whose size the server doesn't know, e.g. from a site's decoder that doesn't say
+  `image.info['qaboard_size']`.
+- **Facts of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
+- **Undo is for the image shown**, without redo. Ticked regions are forgotten when the page is reloaded.

@@ -34,6 +34,7 @@ import { OpenRunButton, useOpenRuns, useRunRow } from "./metricsTable/openRuns";
 import { misses_targets, missed_text } from "./missed";
 import { MissedTag } from "../components/MissedTags";
 import { key_metrics } from "./keyMetrics";
+import { compared_run } from "../utils/runArea";
 import { is_number } from "../utils/types";
 
 
@@ -268,7 +269,7 @@ const CompareRow = memo(({ output, output_ref, metrics, index, measure, labels, 
         key={m.key}
         metric={m}
         metrics_new={output.metrics}
-        metrics_ref={output_ref?.metrics}
+        metrics_ref={compared_run(output, output_ref)?.metrics}
         labels={labels}
         added_new={output.added_metrics?.[m.key]}
         added_ref={output_ref?.added_metrics?.[m.key]}

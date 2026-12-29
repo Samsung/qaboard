@@ -106,6 +106,16 @@ class TestHelpers(unittest.TestCase):
     self.assertEqual(evidence.test_name(nested, [nested, *tests]), 'a (empty: {}, isp.awb: auto, isp.nr.gain: 4, layers[0].type: conv, lr=[1, 2])')
     self.assertEqual(evidence.test_name(tests[2], tests), 'b')
 
+  def test_test_names_say_the_region_of_the_input(self):
+    area = lambda x, labels, **more: {'test_input_path': 'a', 'extra_parameters': {'input_region': {'x': x, 'y': 0, 'w': 8, 'h': 8}}, 'data': {'annotations': [{'id': f'{x}', 'labels': labels}]}, **more}
+    tests = [area(0, ['flat', 'sky']), area(9, []), {'test_input_path': 'a'}]
+    # three tests, not one with three settings
+    self.assertEqual([evidence.test_name(t, evidence.tests_by_name(tests)) for t in tests], ['a · flat, sky', 'a · 8×8 at (9, 0)', 'a'])
+    # its region is in its name, not one of its settings
+    self.assertEqual(evidence.settings_texts({**tests[0], 'extra_parameters': {**tests[0]['extra_parameters'], 'gain': 2}}), ['gain=2'])
+    # a comparison's, named by the server
+    self.assertEqual(evidence.test_name({'test_input_path': 'a', 'area': 'sky'}), 'a · sky')
+
   def test_reference_regions_get_context(self):
     self.assertEqual(evidence.padded({'x': 10, 'y': 20, 'w': 30, 'h': 40}, (640, 480)), (0, 0, 96, 96))
     self.assertEqual(evidence.padded({'x': 600, 'y': 400, 'w': 100, 'h': 100}, (640, 480)), (480, 320, 160, 160))
@@ -169,6 +179,17 @@ class TestCompare(FakeServer):
     self.assertIn(f"reference={fake.REF}", data['links']['metrics_diff'])
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
+
+  def test_runs_whose_area_was_redrawn_arent_compared(self):
+    compared = fake.compare_answer()
+    worst = next(t for t in compared['tests'] if t['id'] == 2)
+    worst['reference_mismatch'] = {'region': {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}}
+    with mock.patch.object(fake, 'compare_answer', return_value=compared):
+      answer = evidence.compare(self.api, self.selection())
+    # run 2 is the one that got worse
+    self.assertEqual(answer.data['movers'][0]['regressions'], [])
+    self.assertEqual(answer.data['metrics'][0]['tests'], {'better': 3, 'worse': 0, 'same': 0})
+    self.assertIn("1 test(s) aren't about the same area as their reference run", answer.text)
 
   def test_directions_guessed_from_names(self):
     compared = fake.compare_answer()
@@ -367,6 +388,14 @@ class TestRuns(FakeServer):
     changes = {f['path']: f['change'] for f in data['files']}
     self.assertEqual((changes['same.txt'], changes['output.png'], data['files'][0]['change']), ('identical', 'changed', 'changed'))
     self.assertEqual({f['path']: f['type'] for f in data['files']}['timings.txt'], 'benchmarks')
+
+  def test_a_run_whose_area_was_redrawn_isnt_worse(self):
+    def about(x):
+      return {'extra_parameters': {'input_region': {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9}}, 'data': {'annotations': [{'id': 'sky'}]}}
+    with mock.patch.dict(fake.NEW_OUTPUTS, {2: {**fake.NEW_OUTPUTS[2], **about(0)}}), mock.patch.dict(fake.REF_OUTPUTS, {12: {**fake.REF_OUTPUTS[12], **about(50)}}):
+      answer = evidence_runs.look_at_run(self.api, 2, 12)
+    self.assertIn('| `psnr` | higher | 28 dB | 25 dB | - | - |', answer.text.replace('.00', ''))
+    self.assertIn("aren't about the same area", answer.text)
 
   def test_why_a_run_failed(self):
     answer = evidence_runs.look_at_run(self.api, 5)

@@ -90,7 +90,8 @@ change one side, run `uv run green tests.test_same_names tests.test_same_answers
   | Which way is better, guessed from names, always with `direction_guessed` | `qaboard/metric_directions.py` | `metricDirections.js` | `metric-directions.json` |
   | Changes too small to matter | `qaboard/tolerance.py` | `utils/tolerance.js` | `tolerance.json` |
   | Comparisons; how runs make one number (the gate's default is the median: `aggregate_of`, `qaboard/gate/checks.py`) | `backend/backend/compare.py`, `aggregation_of` in `qaboard/metrics.py` | `utils/compare.js`, `trends/model.js` | `metrics-compare.json` |
-  | Which reference run a run is compared with; also `api/export_to_folder.py`, `qaboard/bit_accuracy.py` | `matching_output` in `backend/backend/compare.py` | `matching/match.js` | `matching.json` |
+  | Which reference run a run is compared with; also `api/export_to_folder.py`, `qaboard/bit_accuracy.py` | `matching_output` in `backend/backend/compare.py`, `area_rank` in `qaboard/matching.py` | `matching/match.js`, `utils/runArea.js` | `matching.json` |
+  | What to call the region of its input a run is about | `area_labels` in `qaboard/matching.py` | `utils/runArea.js` | `area-labels.json` |
   | What a gate rule says, its keys. A new key also goes in `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx`, `skills/`. Design: `docs/rfcs/gate-like-with-like.md` | `qaboard/gate/config.py`, `gate_sentences.py` | `projectAdmin/rules.js` | `gate-sentences.json` |
   | Which runs a filter keeps | `qaboard/filters.py` | `filter_batch` | `filters.json` |
   | The reference branch | `reference_branch()` in `qaboard/config.py`, `backend/backend/reference_branch.py` | `reference_branch_of` in `defaults.js` | `reference-branch.json` |

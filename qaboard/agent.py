@@ -433,7 +433,7 @@ def request_folder(request: dict[str, Any], settings: Settings) -> Path:
 
 # the keys of a run to redo that `qa batch --runs-file` reads, and that we pass on
 RUN_KEYS = ('input_path', 'database', 'type', 'platform', 'configurations', 'extra_parameters', 'batch', 'job_options',
-            'collection', 'collection_version', 'collection_id')
+            'collection', 'collection_version', 'collection_id', 'annotations')
 # job options a request may set for the runs it redoes: how much they get, never where they go or as whom
 RUN_JOB_OPTIONS = ('concurrency', 'timeout', 'max_memory', 'max_threads')
 MAX_RUNS = 5000

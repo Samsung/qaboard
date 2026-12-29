@@ -6,6 +6,7 @@ import { useLabels } from "../comparison/useComparison";
 import { AudioViewer } from "./audio/AudioViewer";
 import { isRegion } from "./audio/regions";
 import { file_state, state_of_file } from "./fileState";
+import { usePutAway } from "./putAway";
 import { usePrefsStore } from "../stores/prefs";
 import { run_file_url } from "../utils/paths";
 import { is_time_region, run_view } from "./runView";
@@ -55,13 +56,14 @@ const AudioFileViewer = ({
   };
   const resolved_labels = useLabels(labels);
   const prefs = useAudioPrefs();
+  const paused = usePutAway();
   const src = run_file_url(output_new, path);
   // without the reference's file, we show the new one alone
   const has_ref = !!src && !!output_ref && !output_ref.deleted && output_ref.id !== output_new.id;
   const src_ref = has_ref ? run_file_url(output_ref, path_ref ?? path) : undefined;
   if (!src) return null;
   return <AudioViewer
-    {...prefs}
+    {...prefs} paused={paused}
     src={src} src_ref={src_ref} labels={resolved_labels} caption={caption} caption_ref={caption_ref}
     height={height ? parseInt(height, 10) || undefined : undefined} compact={compact} onExpand={onExpand}
     version={version_of(manifests?.new?.[path])} version_ref={has_ref ? version_of(manifests?.reference?.[path_ref ?? path]) : undefined}

@@ -33,12 +33,14 @@ import { Button, Classes, Icon, InputGroup, Menu, MenuDivider, MenuItem, Navbar,
 import { DateTime } from "luxon";
 
 import { CommitNavbar } from "./CommitNavbar";
+import { RowMenuItems } from "./RowMenu";
 import { CommitId, CopyCommitItems } from "../components/CommitId";
 import { SideLabel, reference_hint } from "../components/SideLabel";
 import { CommitAvatar } from "../components/avatars";
 import { CopyLinkButton } from "../components/CopyLinkButton";
+import { link_with_layers } from "../viewers/images/layerChoices";
 import { removeReference, usePrefetchNeighbors } from "./AddReference";
-import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, focus_after_menu, openAddReference, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
+import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, focus_after_menu, openAddReference, other_row_batch, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
 import { is_typing } from "../components/HelpSheet";
 import { SelectBatchesNav } from "../components/tuning/SelectBatches";
 import {
@@ -77,8 +79,10 @@ export const Ledger = styled(Navbar)`
   height: auto !important;
   padding: ${ledger_padding}px 12px ${ledger_padding}px calc(${sider_width} + var(--qa-menu-room) + 8px) !important;
   display: grid;
-  /* slot, name, context (why, message), who and when, commit id, batch, filter, actions */
-  grid-template-columns: minmax(30px, max-content) minmax(60px, max-content) minmax(0, 1fr) max-content max-content minmax(110px, max-content) max-content max-content;
+  /* slot, name, context (why, message), who and when, commit id, batch, filter, actions.
+     The batches are as wide as the longest name shown: the messages, that open the picker and are cut anyway, give them
+     their room, down to a width that depends on the header's */
+  grid-template-columns: max-content max-content minmax(max(0px, 20% - 65px), 1fr) max-content max-content minmax(110px, max-content) max-content max-content;
   column-gap: 10px;
   align-items: center;
   container: commit-header / inline-size;
@@ -148,6 +152,7 @@ export const Ledger = styled(Navbar)`
     box-shadow: inset 0 -2px 0 var(--qa-intent-primary);
   }
   .qa-row-slot {
+    min-width: 30px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -157,7 +162,7 @@ export const Ledger = styled(Navbar)`
   }
   .qa-row-label {
     display: flex;
-    min-width: 0;
+    min-width: 60px;
   }
   .qa-row-label[draggable="true"] {
     cursor: grab;
@@ -328,12 +333,25 @@ export const Ledger = styled(Navbar)`
     min-width: 0;
     text-align: left;
   }
-  /* a long name is cut, never how its runs did */
+  /* a name is cut, in its middle, when there's no room left or it's really long. Never how its runs did */
   .qa-row-batch .qa-batch-name {
-    max-width: 200px;
+    max-width: 440px;
   }
   .qa-match-short {
     display: none;
+  }
+  .qa-ran-on {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+    margin-left: 4px;
+  }
+  .qa-ran-on-name {
+    display: inline-block;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
   }
   .qa-match-short::before {
     content: "≠";
@@ -525,6 +543,25 @@ export const Ledger = styled(Navbar)`
     .qa-row-filter .bp6-input-group {
       width: 160px;
     }
+    /* how the batch's runs matched is in the tag's tooltip: its name needs the room */
+    .qa-match-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .qa-match-short {
+      display: inline;
+    }
+  }
+  @container commit-header (max-width: 1250px) {
+    .qa-row-filter .bp6-input-group {
+      width: 110px;
+    }
+    .qa-row-filter.is-filtering .bp6-input-group, .qa-row-filter .bp6-input-group:focus-within {
+      width: 160px;
+    }
   }
   @container commit-header (max-width: 1150px) {
     .qa-row-filter .bp6-input-group {
@@ -552,23 +589,18 @@ export const Ledger = styled(Navbar)`
       }
     }
   }
+  @container commit-header (max-width: 1400px) {
+    .qa-ran-on-name {
+      max-width: 90px;
+    }
+  }
   @container commit-header (max-width: 1250px) {
     .qa-hide-medium {
       display: none;
     }
-    /* what a commit is says more than its batch's full name, and how its runs matched is in the tag's tooltip */
-    .qa-row-batch .qa-batch-name {
-      max-width: 110px;
-    }
-    .qa-match-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-    .qa-match-short {
-      display: inline;
+    /* its icon and the version stay */
+    .qa-ran-on-name {
+      display: none;
     }
     /* the avatar says who. Screen readers still read the name */
     .qa-who-name {
@@ -635,7 +667,11 @@ export const Ledger = styled(Navbar)`
     .qa-row-context b ~ .qa-sep, .qa-row-context b ~ .qa-text {
       display: none;
     }
+    .qa-row-slot {
+      min-width: 24px;
+    }
     .qa-row-label {
+      min-width: 0;
       overflow: hidden;
     }
     .qa-row-label > *, .qa-row-label .commit-header-side {
@@ -668,7 +704,7 @@ export const Ledger = styled(Navbar)`
       overflow: hidden;
       visibility: hidden;
     }
-    .qa-row-milestone, .qa-runs-total, .qa-runs-left, .qa-row-batch .qa-match {
+    .qa-row-milestone, .qa-runs-total, .qa-runs-left, .qa-row-batch .qa-match, .qa-ran-on {
       display: none;
     }
     /* the filter: an icon, or its text when there is one. Focused, it takes the whole row (the row's name, batch and
@@ -812,7 +848,7 @@ const useRowFocus = () => {
   return { header, focusAfter, keepFocus };
 };
 
-// Keyboard on a row (not while typing): F2 renames it, Delete removes it, Alt+↑ / Alt+↓ move it
+// Keyboard on a row (not while typing): F2 names it, Delete removes it, Alt+↑ / Alt+↓ move it
 const row_keys = actions => event => {
   // (React also gives us the keys of what the row opened: its picker, its menu)
   if (is_typing(event.target) || event.defaultPrevented || !event.currentTarget.contains(event.target)) return;
@@ -904,14 +940,15 @@ const MatchTag = ({ counts, name, new_label, onClick }) => {
 };
 
 // A reference that isn't the one compared: what it is, its batch and filter, and actions
-const OtherReference = ({ reference, new_label, fields, actions, together_mode, shown, baseline_button, row, handle, add_button, match, page_project }) => {
+const OtherReference = ({ reference, new_side, fields, actions, together_mode, shown, baseline_button, row, handle, add_button, match, page_project }) => {
+  const new_label = new_side.label;
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) ? reference.label : '';
   // phones, without "+ Reference": its picker, once the menu has closed
   const menu_picker = usePickerFromMenu();
   const picker_row = usePickerRow();
-  // "Rename": its name field opens once the menu has closed
+  // "Name these results…": its name field opens once the menu has closed
   const [rename_after_close, setRenameAfterClose] = useState(false);
   const [menu_open, setMenuOpen] = useState(false);
   const element = useRef(null);
@@ -942,7 +979,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
     <span className="qa-row-who">{who_of(reference, reference.commit, fields)}</span>
     <CommitId commit={reference.commit} id={is_new_commit(reference) ? null : reference.commit?.id ?? reference.commit_id}/>
     <span className="qa-row-batch">
-      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} onAdd={add_batch(picker_row)} shown={batches_shown(picker_row)} compact/>
+      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} onAdd={add_batch(picker_row)} other={other_row_batch(picker_row)} shown={batches_shown(picker_row)} compact/>
       {match}
     </span>
     <span className={`qa-row-filter ${reference.filter ? 'is-filtering' : ''}`}>
@@ -961,23 +998,26 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         }
         focus_after_menu(node, menu_button.current);
       }} content={<Menu>
-        <MenuItem className="qa-phones-only" icon="plus" text="Add another reference…" onClick={() => menu_picker.open('add')}/>
-        <MenuItem icon="alignment-bottom" text="Make it the baseline" onClick={actions.setBase}/>
-        {/* when a reference is the baseline, it's the one compared: the same as above */}
-        {!!actions.select && <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>}
-        <MenuItem icon="swap-vertical" text={`Swap with ${new_label}`} disabled={!actions.swap} onClick={actions.swap}/>
-        <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={actions.duplicate}/>
-        <MenuItem icon="edit" text="Rename on this page…" label="F2" onClick={() => {
-          setRenameAfterClose(true);
-          setMenuOpen(false);
-        }}/>
-        <MenuItem icon="arrow-up" text="Move up" label="Alt ↑" disabled={!actions.canMove(-1)} onClick={() => actions.move(-1)} shouldDismissPopover={false}/>
-        <MenuItem icon="arrow-down" text="Move down" label="Alt ↓" disabled={!actions.canMove(1)} onClick={() => actions.move(1)} shouldDismissPopover={false}/>
-        <MenuDivider/>
+        <RowMenuItems
+          new_side={new_side}
+          ref_side={{ label: reference.display_label, color: reference.color }}
+          menu_picker={menu_picker}
+          onBaseline={actions.setBase}
+          onSelect={actions.select}
+          onSwap={actions.swap ?? null}
+          onAdd={actions.duplicate}
+          onRename={() => {
+            setRenameAfterClose(true);
+            setMenuOpen(false);
+          }}
+          onMove={actions.move}
+          canMove={actions.canMove}
+          onRemove={actions.remove}
+          several
+        />
         <CopyCommitItems commit={reference.commit}/>
         {!!reference.commit?.id && <MenuDivider/>}
         <MenuItem icon={together_mode === 'all' ? 'layers' : 'grid-view'} text={together_mode === 'all' ? 'Show one reference at a time' : 'Show the references together'} onClick={actions.toggleMode}/>
-        <MenuItem icon="cross" text="Remove from comparison" label="Del" onClick={actions.remove}/>
       </Menu>}>
         <Button ref={menu_button} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label={`Actions on ${reference.display_label}`}/>
       </PopoverNext>
@@ -1222,7 +1262,7 @@ export const ComparisonHeader = () => {
   // in the command palette
   const can_compare = show_refs && references.length > 0;
   usePageCommands(() => [
-    { key: 'copy-link', title: 'Copy a link to this page', icon: 'link', keywords: 'share url', run: () => copyLink(link, { what: 'the link to this page' }) },
+    { key: 'copy-link', title: 'Copy a link to this page', icon: 'link', keywords: 'share url', run: () => copyLink({ ...link, url: link_with_layers(project) }, { what: 'the link to this page' }) },
     can_compare && several && { key: 'next-reference', title: 'Compare with the next reference', icon: 'comparison', shortcut: 'r', keywords: 'other', run: () => step(1) },
     can_compare && { key: 'swap', title: `Swap ${compared[0].label} and ${compared[1].label}`, icon: 'swap-vertical', keywords: 'new reference switch exchange', run: () => swap(selected.ref_index ?? 0) },
     can_compare && { key: 'add-reference', title: 'Add a reference', icon: 'add', keywords: 'compare with another commit branch milestone', run: openAddReference },
@@ -1301,7 +1341,7 @@ export const ComparisonHeader = () => {
   </Tooltip>;
   // the page's link and refresh: once, at the end of the new results' row
   const page_actions = <span className="qa-row-end has-actions">
-    <CopyLinkButton size="small" {...link}/>
+    <CopyLinkButton size="small" {...link} url={() => link_with_layers(project)}/>
     <Tooltip content={several ? 'Reload the results compared: new and the references' : 'Reload the results compared: new and the reference'} hoverOpenDelay={300}>
       <Button size="small" variant="minimal" icon="refresh" className={Classes.TEXT_MUTED} aria-label="Reload the results compared" disabled={!new_commit?.is_loaded} onClick={refreshAll}/>
     </Tooltip>
@@ -1319,7 +1359,7 @@ export const ComparisonHeader = () => {
     if (!reference.is_shown) return <PickerRow key={index} value={picker_row(index)}><OtherReference
       reference={reference}
       page_project={project}
-      new_label={new_label}
+      new_side={new_side}
       fields={fields}
       together_mode={together_mode}
       shown={!!side_of(index)}
@@ -1367,7 +1407,8 @@ export const ComparisonHeader = () => {
         badge={baseline === index ? <BaselineBadge/> : versus && <ComparedBadge name={ref_side.label} new_label={new_label}/>}
         // none has one: the page says it (matching/UnrelatedReference.jsx)
         match={!comparison.unrelated_reference && <MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
-        onCopy={() => duplicate(index)}
+        onBaseline={baseline !== null && baseline !== index ? () => setBaseline(index) : undefined}
+        onAdd={() => duplicate(index)}
         onMove={several ? by => move(index, by) : undefined}
         canMove={by => can_move(index, by)}
         // people removed it: '', not undefined, that waits for the default one
@@ -1376,13 +1417,15 @@ export const ComparisonHeader = () => {
         shows_id={!is_new_commit(reference)}
         extra={<span className="qa-row-end">{add_here}</span>}
         reference_label={ref_side.label}
+        reference_color={ref_side.color}
+        new_color={new_side.color}
         new_label={new_label}
       /></PickerRow>
     </div>;
   });
 
   return <Ledger ref={header} className="qa-comparison-header" role="region" aria-label="What we compare">
-    <div className={`qa-row ${baseline === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} data-index="new" role="group" aria-label={`New results${baseline === 'new' ? ', the baseline' : ''}`} {...row_props('new')}>
+    <div className={`qa-row ${baseline === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} data-index="new" role="group" aria-label={`New results${baseline === 'new' ? ', the baseline' : ''}`} {...row('new', {}).props}>
       <PickerRow value={picker_row('new')}><CommitNavbar
         update={update}
         commit={new_commit}
@@ -1398,11 +1441,14 @@ export const ComparisonHeader = () => {
         slot={show_refs && <>{swap_button}{several && baseline_button('new', new_label)}</>}
         badge={baseline === 'new' && <BaselineBadge/>}
         // the same results, as one more reference: to compare them with another of their batches, or another filter
-        onCopy={show_refs && resolved.new_commit_id ? () => add({ project: selected.new_project ?? project, commit_id: resolved.new_commit_id, batch: selected.selected_batch_new || 'default', filter: selected.filter_batch_new ?? '', copy: true }) : undefined}
+        onBaseline={several && show_refs && baseline !== null && baseline !== 'new' ? () => setBaseline('new') : undefined}
+        onAdd={show_refs && resolved.new_commit_id ? () => add({ project: selected.new_project ?? project, commit_id: resolved.new_commit_id, batch: selected.selected_batch_new || 'default', filter: selected.filter_batch_new ?? '', copy: true }) : undefined}
         context={new_text(new_commit)}
         who={!is_placeholder_commit(new_commit?.id) && <WhoWhen commit={new_commit}/>}
         extra={page_actions}
         reference_label={ref_side.label}
+        reference_color={ref_side.color}
+        new_color={new_side.color}
       /></PickerRow>
     </div>
     {/* what's compared, said when it changes. Once, with names: nothing while we don't know them */}

@@ -2,7 +2,7 @@
  * Tests for the list of output cards: incremental rendering and shared manifests.
  * Run with: cd webapp && npm test -- OutputCardsList
  */
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { act } from 'react';
 import { setupIntersectionMocking, resetIntersectionMocking, mockAllIsIntersecting } from 'react-intersection-observer/test-utils';
 import { MemoryRouter } from 'react-router';
@@ -174,6 +174,88 @@ describe('OutputCardsList', () => {
     act(() => mockAllIsIntersecting(true));
     expect(screen.getAllByLabelText('Run actions')).toHaveLength(4);
     expect(cards(container)).toHaveLength(4);
+  });
+
+  it("keeps what people chose in a card they saw, off the screen or once its run was redone", async () => {
+    two_scenes();
+    const controls = { ...props.controls, dynamic_options: { scene: ['b'] }, dynamic_options_sync: { scene: false } };
+    const list = data => <MemoryRouter><OutputCardsList {...props} {...data} config={scene_config} controls={controls} onRegisterOutputOptions={vi.fn()}/></MemoryRouter>;
+    const data = batches(1);
+    const { rerender } = renderWithProviders(list(data));
+    act(() => mockAllIsIntersecting(true));
+    const select = await screen.findByRole('combobox');
+    fireEvent.change(select, { target: { value: 'a' } });
+    act(() => mockAllIsIntersecting(false));
+    expect(screen.getByRole('combobox')).toBe(select);
+    expect(select).toHaveValue('a');
+
+    const with_run = extra => ({ ...data, new_batch: { ...data.new_batch, outputs: { 0: { ...data.new_batch.outputs[0], ...extra } } } });
+    rerender(list(with_run({ is_pending: true })));
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    rerender(list(with_run({ is_pending: false })));
+    expect(await screen.findByRole('combobox')).toHaveValue('a');
+  });
+
+  it('keeps the viewers of the first cards when the runs are in another order', async () => {
+    two_scenes();
+    const controls = { ...props.controls, dynamic_options: { scene: ['b'] }, dynamic_options_sync: { scene: false } };
+    const list = data => <MemoryRouter><OutputCardsList {...props} {...data} config={scene_config} controls={controls} onRegisterOutputOptions={vi.fn()}/></MemoryRouter>;
+    const data = batches(4);
+    const { container, rerender } = renderWithProviders(list(data));
+    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2));
+    const [select] = screen.getAllByRole('combobox');
+    fireEvent.change(select, { target: { value: 'a' } });
+    rerender(list({ ...data, new_batch: { ...data.new_batch, filtered: { outputs: [3, 2, 1, 0] } } }));
+    // both that were first, below, and both that are now
+    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(4));
+    expect(within(cards(container)[3]).getByRole('combobox')).toBe(select);
+    expect(select).toHaveValue('a');
+  });
+
+  it('keeps the cards people used when they sort the runs, fold their section or filter them', async () => {
+    two_scenes();
+    const controls = { ...props.controls, dynamic_options: { scene: ['b'] }, dynamic_options_sync: { scene: false } };
+    const list = data => <MemoryRouter><OutputCardsList {...props} {...data} config={scene_config} controls={controls} onRegisterOutputOptions={vi.fn()}/></MemoryRouter>;
+    const data = batches(4);
+    const sections = [{ key: 'attention:improved', label: 'Improved', kind: 'improved', ids: [2, 0] }, { key: 'attention:same', label: 'Same metrics', kind: 'same', ids: [1, 3] }];
+    const { container, rerender } = renderWithProviders(list({ ...data, sections }));
+    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2));
+    const [select] = screen.getAllByRole('combobox');
+    fireEvent.change(select, { target: { value: 'a' } });
+    const card = select.closest('[data-run]');
+    const ids = () => [...container.querySelectorAll('.output-card[data-run]')].map(card => card.dataset.outputId);
+    expect(ids()).toEqual(['2', '0']);
+
+    // sorted: no sections
+    rerender(list({ ...data, new_batch: { ...data.new_batch, filtered: { outputs: [3, 1, 0, 2] } } }));
+    expect(ids()).toEqual(['3', '1', '0', '2']);
+    expect(card).toContainElement(select);
+    expect(select).toHaveValue('a');
+    rerender(list({ ...data, sections }));
+    expect(ids()).toEqual(['2', '0']);
+
+    // put away, nobody finds it: the keyboard, screen readers, what looks for its run on the page
+    fireEvent.click(screen.getByRole('button', { name: /^Improved/ }));
+    expect(ids()).toEqual([]);
+    expect(card).toHaveAttribute('inert');
+    fireEvent.click(screen.getByRole('button', { name: /^Improved/ }));
+    expect(ids()).toEqual(['2', '0']);
+    expect(card).not.toHaveAttribute('inert');
+
+    // left out by a filter, and by one that leaves none
+    for (const outputs of [[0], []]) {
+      rerender(list({ ...data, sections: null, new_batch: { ...data.new_batch, filtered: { outputs } } }));
+      expect(ids()).toEqual(outputs.map(String));
+    }
+    rerender(list({ ...data, sections }));
+    expect(ids()).toEqual(['2', '0']);
+    expect(screen.getAllByRole('combobox')[0]).toBe(select);
+    expect(select).toHaveValue('a');
+
+    // another batch: gone
+    rerender(list({ ...data, new_batch: { outputs: { 9: make_output(9) }, filtered: { outputs: [9] } } }));
+    expect(ids()).toEqual(['9']);
+    expect(card).not.toBeInTheDocument();
   });
 
   it("gives the cards' header its actions, each named, and leaves the run's time, storage and date to its menu", async () => {

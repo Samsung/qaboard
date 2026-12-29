@@ -8,13 +8,14 @@
 import { change_direction, diff_cell } from "../utils/compare";
 import { format_value, is_hidden } from "../configurations/tokens";
 import { started_from_code } from "../viewers/runView";
+import { area_change, area_label } from "../utils/runArea";
 import { is_number } from "../utils/types";
 
 
 /** @import { ComparedRun, FilteredBatch, MetricInfo, Mismatch, NewBatch, Run, ShownSide, SideColor, SideRun, TogetherReference } from "../api/types" */
-/** @typedef {"configurations" | "platform" | "test_input_path" | "extra_parameters"} DifferenceKind */
+/** @typedef {"configurations" | "platform" | "test_input_path" | "extra_parameters" | "region"} DifferenceKind */
 /** @typedef {{ total: number, same: number, differ: number, missing: number, differences: Record<DifferenceKind, number> }} MatchCounts */
-/** The run of a side, or the Summary's numbers as if they were a run's @typedef {{ is_base: boolean, output?: { metrics?: Record<string, any> } }} HasMetrics */
+/** The run of a side, or the Summary's numbers as if they were a run's @typedef {{ is_base: boolean, mismatch?: Mismatch | null, output?: { metrics?: Record<string, any> } }} HasMetrics */
 /**
  * @typedef {{
  *   value: any, is_best: boolean, delta?: number, delta_relative?: number | null, tolerated?: boolean,
@@ -76,10 +77,10 @@ export const side_runs = (sides, output_new, output_ref) => sides.map(shown => {
 
 
 // How the new runs shown found their run in a side: { total, same, differ, missing, differences: { configurations,
-// platform, test_input_path, extra_parameters } (how many runs differ by each) }. The same runs as the cards compare.
+// platform, test_input_path, extra_parameters, region } (how many runs differ by each) }. The same runs as the cards compare.
 /** @type {(side: ShownSide, new_batch: NewBatch, ref_batch: FilteredBatch) => MatchCounts} */
 export const match_counts = (side, new_batch, ref_batch) => {
-  const counts = { total: 0, same: 0, differ: 0, missing: 0, differences: { configurations: 0, platform: 0, test_input_path: 0, extra_parameters: 0 } };
+  const counts = { total: 0, same: 0, differ: 0, missing: 0, differences: { configurations: 0, platform: 0, test_input_path: 0, extra_parameters: 0, region: 0 } };
   for (const id of new_batch?.filtered?.outputs ?? []) {
     const output = new_batch.outputs[id];
     if (!output || output.output_type === 'optim_iteration') continue;
@@ -98,12 +99,18 @@ export const match_counts = (side, new_batch, ref_batch) => {
 
 // How a run differs from the new run, in a word: "config", or "settings" when several things differ
 /** @type {Record<DifferenceKind, string>} */
-export const difference_names = { configurations: 'config', platform: 'platform', test_input_path: 'input', extra_parameters: 'parameters' };
+export const difference_names = { configurations: 'config', platform: 'platform', test_input_path: 'input', extra_parameters: 'parameters', region: 'area' };
 /** @type {(mismatch: Mismatch | null | undefined) => DifferenceKind[]} */
 export const mismatch_kinds = mismatch => /** @type {DifferenceKind[]} */ (Object.keys(difference_names)).filter(field => mismatch?.[field] !== null && mismatch?.[field] !== undefined);
 // ...of those, what deserves a warning: runs started from code try other settings, it's their point
 /** @param {SideRun} run */
 const warned_kinds = run => mismatch_kinds(run.mismatch).filter(field => !run.from_code || !['configurations', 'extra_parameters'].includes(field));
+// What a line says of a run whose reference run isn't the same test, null when it is
+/** @type {(mismatch: Mismatch | null | undefined) => string | null} */
+export const mismatch_words = mismatch => {
+  const kinds = mismatch_kinds(mismatch);
+  return kinds.length === 0 ? null : kinds.length === 1 && kinds[0] === 'region' ? area_change(mismatch) : 'other settings';
+};
 // What a card's line warns about for a side: "no run", "≠ config"... null when its run is the new run's match
 /** @type {(run: SideRun) => string | null} */
 export const side_warning = run => {
@@ -111,6 +118,7 @@ export const side_warning = run => {
   if (!run.output) return run.loading ? null : 'no run';
   const kinds = warned_kinds(run);
   if (kinds.length === 0) return null;
+  if (kinds.length === 1 && kinds[0] === 'region') return area_change(run.mismatch);
   return `≠ ${kinds.length === 1 ? difference_names[kinds[0]] : 'settings'}`;
 };
 
@@ -123,7 +131,8 @@ export const side_warning = run => {
 /** @type {(runs: HasMetrics[], metric: MetricInfo) => MetricCell[]} */
 export const metric_cells = (runs, metric) => {
   const values = runs.map(run => run.output?.metrics?.[metric.key]);
-  const numbers = values.filter(is_number);
+  // those about another area aren't compared with the others
+  const numbers = values.filter((value, i) => is_number(value) && !runs[i].mismatch?.region);
   const known = metric.smaller_is_better !== null && metric.smaller_is_better !== undefined;
   const best = known && numbers.length > 1 && new Set(numbers).size > 1
     ? (metric.smaller_is_better ? Math.min(...numbers) : Math.max(...numbers))
@@ -131,8 +140,9 @@ export const metric_cells = (runs, metric) => {
   const base_index = runs.findIndex(run => run.is_base);
   const base_value = values[base_index];
   return values.map((value, index) => {
-    const cell = { value, is_best: best !== undefined && value === best };
-    if (index === base_index || !is_number(value) || !is_number(base_value)) return cell;
+    const other_area = !!runs[index].mismatch?.region;
+    const cell = { value, is_best: best !== undefined && value === best && !other_area };
+    if (index === base_index || other_area !== !!runs[base_index]?.mismatch?.region || !is_number(value) || !is_number(base_value)) return cell;
     const change = diff_cell(value, base_value, metric);
     return { ...cell, ...change, change: change_direction(change, metric) };
   });
@@ -160,7 +170,7 @@ export const delta_words = (label, delta_relative, baseline_label) => {
 // How far apart the sides' values of a metric are: max − min. Nothing with less than two numbers.
 /** @type {(runs: HasMetrics[], key: string) => number | undefined} */
 export const spread = (runs, key) => {
-  const numbers = runs.map(run => run.output?.metrics?.[key]).filter(is_number);
+  const numbers = runs.filter(run => !run.mismatch?.region).map(run => run.output?.metrics?.[key]).filter(is_number);
   return numbers.length < 2 ? undefined : Math.max(...numbers) - Math.min(...numbers);
 };
 
@@ -196,6 +206,7 @@ const configuration_text = configurations => (configurations ?? []).map(item => 
 const run_settings = output => {
   const settings = new Map([
     ['input', output.test_input_path ?? ''],
+    ['area', area_label(output) ?? ''],
     ['configuration', configuration_text(output.configurations)],
   ]);
   for (const [key, value] of Object.entries(output.extra_parameters ?? {}))

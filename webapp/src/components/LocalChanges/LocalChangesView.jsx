@@ -11,11 +11,12 @@ import "./LocalChanges.css";
 import { ref as run_ref, is_ref } from "../../publicIds";
 import { NonIdealState } from "../states";
 import { plural } from "../../utils/plural";
+import { with_area } from "../../utils/runArea";
 
 const max_runs_listed = 50;
 // "Show only these runs" sets the filter to their ids: up to this many
 const max_runs_filtered = 100;
-const run_name = output => output.test_input_path || `run ${run_ref(output)}`;
+const run_name = output => output.test_input_path ? with_area(output.test_input_path, output) : `run ${run_ref(output)}`;
 
 // id:(1|2)(?![0-9a-z]) keeps runs 1 and 2, not 12: by their public id when they have one (publicIds.js)
 const ids_filter = outputs => `id:(${outputs.map(run_ref).join('|')})(?![0-9a-z])`;

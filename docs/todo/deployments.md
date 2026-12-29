@@ -69,7 +69,7 @@ triggers on a site's project names, paths or files), but could become settings.
   `cantaloupe.properties` is still needed (keep Java2d for JPEG: the pixel tooltip and diffs need exact values).
 - PostgreSQL 12 is EOL (Nov 2024). docker-compose.yml defaults to 19 since December 2026; SIRC's production and staging,
   and DSK, pin 12 (`QABOARD_POSTGRES_VERSION`) until their dump/restore upgrade (a site's runbooks: SIRC's `sirc/runbooks/database.md`).
-  CI's docker job tests on 12 too until then. The chart still defaults to 16 (CloudNativePG, the embedded pod, backups):
+  CI's backend job tests on 12 too until then. The chart still defaults to 16 (CloudNativePG, the embedded pod, backups):
   moving it changes existing releases' databases.
 
 ## Known limits

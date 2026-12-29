@@ -31,7 +31,7 @@ def folder(apis, image, dummy_app, monkeypatch, tmp_path_factory):  # noqa: F811
   input_folders.reset_caches()
   decoded = []
   decode_thumbnail = thumbnails.decode_thumbnail
-  monkeypatch.setattr(thumbnails, 'decode_thumbnail', lambda path, size: decoded.append(os.path.relpath(path, image)) or decode_thumbnail(path, size))
+  monkeypatch.setattr(thumbnails, 'decode_thumbnail', lambda path, size, *args: decoded.append(os.path.relpath(path, image)) or decode_thumbnail(path, size, *args))
 
   class Folder:
     root = image
@@ -196,7 +196,7 @@ def test_a_decoder_that_fails_is_not_no_image(folder, monkeypatch):
   for i in range(5):
     picture(root / f'{i}.png')
 
-  def fails(path, size):
+  def fails(path, size, **kwargs):
     raise thumbnails.DecodeFailed('raw', 'out of memory')
   monkeypatch.setattr(thumbnails, 'make_thumbnail', fails)
   response = folder.thumbnail()

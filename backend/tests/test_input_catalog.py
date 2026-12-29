@@ -1,7 +1,7 @@
 """
 The SQL of inputs and collections (backend/inputs/catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
 (postgresql://user:password@host/db). It works in temporary tables, in a transaction that is rolled back: nothing is
-written. The tables are those of the migration b8d0f2a4c6e1, and the columns of the others that the SQL reads.
+written. The tables are those of the migrations b8d0f2a4c6e1 and a6c8e0f2b4d6, and the columns of the others that the SQL reads.
 """
 import os
 import re
@@ -44,7 +44,7 @@ def db(request, monkeypatch):
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
-        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp, file_owner text
+        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp, file_owner text, image_width integer, image_height integer
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
@@ -90,6 +90,11 @@ def db(request, monkeypatch):
         UNIQUE (collection_id, group_id)
       ) ON COMMIT DROP;
       CREATE UNIQUE INDEX ON collection_pins (collection_id) WHERE group_id IS NULL;
+      CREATE TEMPORARY TABLE input_edges (
+        id serial PRIMARY KEY, child_input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,
+        parent_input_id integer REFERENCES test_inputs (id) ON DELETE SET NULL, output_id integer,
+        producer jsonb NOT NULL DEFAULT '{}', created_by integer, created_at timestamp NOT NULL
+      ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE metadata_keys (id serial PRIMARY KEY, key text NOT NULL UNIQUE) ON COMMIT DROP;
       CREATE TEMPORARY TABLE metadata_values (
         id serial PRIMARY KEY, key_id integer NOT NULL, value text NOT NULL, number numeric, UNIQUE (key_id, value)
@@ -98,6 +103,37 @@ def db(request, monkeypatch):
         test_input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE, key_id integer NOT NULL,
         value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
       ) ON COMMIT DROP;
+
+      -- the migrations a6c8e0f2b4d6 and b8d0f2a4c6e8 (docs/rfcs/input-facts.md)
+      CREATE TEMPORARY TABLE fact_sets (
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
+        kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, others_can_edit boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '', color text,
+        created_by integer REFERENCES users (id) ON DELETE SET NULL,
+        created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
+        CONSTRAINT ck_fact_sets_kind CHECK (kind IN ('base', 'project', 'everyone', 'personal') AND (kind = 'personal') = (NOT shared)
+          AND (kind = 'everyone') = (shared AND project_id IS NULL))
+      ) ON COMMIT DROP;
+      CREATE UNIQUE INDEX ON fact_sets (name) WHERE shared AND project_id IS NULL;
+      CREATE UNIQUE INDEX ON fact_sets (project_id, name) WHERE shared AND project_id IS NOT NULL;
+      CREATE UNIQUE INDEX ON fact_sets (created_by, (coalesce(project_id, '')), name) WHERE NOT shared;
+      CREATE TEMPORARY TABLE facts (
+        id bigserial PRIMARY KEY, public_id varchar(32) UNIQUE, set_id integer NOT NULL REFERENCES fact_sets (id) ON DELETE CASCADE,
+        input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,
+        region jsonb, key text NOT NULL DEFAULT '', value jsonb, method text NOT NULL DEFAULT 'manual',
+        output_id integer REFERENCES outputs (id) ON DELETE SET NULL,
+        created_by integer REFERENCES users (id) ON DELETE SET NULL, created_at timestamp NOT NULL,
+        updated_by integer REFERENCES users (id) ON DELETE SET NULL, updated_at timestamp NOT NULL,
+        deleted_at timestamp, version integer NOT NULL DEFAULT 1
+      ) ON COMMIT DROP;
+      CREATE INDEX ON facts (input_id) WHERE deleted_at IS NULL;
+      CREATE INDEX ON facts (set_id, input_id);
+      CREATE INDEX ON facts (set_id, key);
+      CREATE TEMPORARY TABLE fact_changes (
+        id bigserial PRIMARY KEY, fact_id bigint NOT NULL REFERENCES facts (id) ON DELETE CASCADE,
+        version integer NOT NULL, action text NOT NULL, changed_by integer REFERENCES users (id) ON DELETE SET NULL,
+        changed_at timestamp NOT NULL, before jsonb, after jsonb NOT NULL
+      ) ON COMMIT DROP;
+      CREATE INDEX ON fact_changes (fact_id, version);
     """)
     # the triggers that fill input_metadata (backend/inputs/metadata_sync.py), on the temporary test_inputs
     cursor.execute(sync_sql('pg_temp.'))
@@ -187,6 +223,46 @@ def inputs(db):
   add_run(c, 'a/b', ids.b_only, days_ago=0)
   add_run(c, 'ab', ids.ab, days_ago=0)
   return ids
+
+
+def test_what_versions_changed(db, inputs, people):
+  region = lambda x, label='car', **said: {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9, 'annotation': {'labels': [label], 'version': 1, **said}}
+  a, b = inputs.street, inputs.rain1
+  collection = catalog.create_collection('a', 'x', '', [a, (b, region(1)), (b, region(2)), (a, region(1))], '', 1)
+  def save(*members):
+    return catalog.add_version(collection, len(catalog.versions_of(collection)), list(members), '', 1)
+  save(a, (b, region(1)), (a, region(1)))                       # one region less
+  save((b, region(1, 'truck')), (b, region(5)), (a, region(1, version=7, color='red')))  # one input less, one region more, one relabeled. Not a color
+  save()
+  save((b, region(2)), (b, region(1, 'truck')))                  # as in version 1: it wasn't in the one before
+  keys = ('regions', 'region_inputs', 'added', 'removed', 'changed')
+  changes = catalog.version_changes(collection)
+  assert {version: tuple(row[key] for key in keys) for version, row in changes.items()} == {
+    1: (3, 2, None, None, None), 2: (2, 2, 0, 1, 0), 3: (3, 2, 1, 1, 1), 4: (0, 0, 0, 3, 0), 5: (2, 1, 2, 0, 0)}
+
+
+def test_what_versions_changed_in_a_big_collection(db, inputs, people, monkeypatch):
+  collection = catalog.create_collection('a', 'x', '', [inputs.street, inputs.rain1], '', 1)
+  for version in (1, 2):
+    catalog.add_version(collection, version, [inputs.street, inputs.rain1, inputs.rain2], '', 1)
+  monkeypatch.setattr(catalog, 'MAX_COMPARED_MEMBERS', 6)
+  assert {version: row['added'] for version, row in catalog.version_changes(collection).items()} == {3: 0, 2: None}
+
+
+def test_inputs_at_a_path(db, inputs, people):
+  c = db.cursor
+  at = lambda path, database=None, scope=('a', 'a/b'), collections=('a',), user_id=None: [
+    (row['id'], row['database'], row['runs']) for row in catalog.inputs_at(path, database, scope, collections, user_id)]
+  # both databases, the latest used first; or the one said
+  assert at('night/street.png') == [(inputs.street, '/data', 2), (inputs.other, '/other', 1)]
+  assert at('night/street.png', '/other') == [(inputs.other, '/other', 1)]
+  assert at('night/street.png', '/nowhere') == [] == at('street.png') == at('night/%')
+  # only those the project sees: its runs', or in a collection of the project
+  assert at('ab_100%.png') == [] and at('b-only.png', scope=['a'], collections=['a']) == []
+  shared = catalog.create_collection('a', 'x', '', [inputs.ab], '', 1)
+  assert at('ab_100%.png') == [(inputs.ab, '/data', 0)] and at('ab_100%.png', collections=['c']) == []
+  c.execute("UPDATE collections SET shared = false WHERE id = %s", (shared,))
+  assert at('ab_100%.png') == [] and at('ab_100%.png', user_id=1) == [(inputs.ab, '/data', 0)]
 
 
 # Runs
@@ -694,6 +770,32 @@ def test_the_missing_filter(db):
   with pytest.raises(ValueError):
     InputFilters(missing='maybe')
   assert InputFilters.from_key(InputFilters(missing='only').key()).missing == 'only'
+
+
+def test_inputs_made_from_runs(db, inputs):
+  """The Origin filter (input_edges, backend/inputs/lineage.py): inputs made from runs, and how many"""
+  from backend.inputs import lineage as input_lineage
+  c = db.cursor
+  output = add_run(c, 'a', inputs.rain1, days_ago=1)
+  made = catalog.add_inputs('a', [{"database": "/exports/x", "path": "rain1_gt.png"}, {"database": "/exports/x", "path": "rain1.png"}])
+  assert input_lineage.record_edges([
+    {"child_input_id": made[0]['id'], "parent_input_id": inputs.rain1, "output_id": output, "producer": {"file": "gt.png"}},
+    {"child_input_id": made[1]['id'], "parent_input_id": inputs.rain1, "output_id": None, "producer": {"tool": "denoise"}},
+  ], None) == 2
+  # written once
+  assert input_lineage.record_edges([{"child_input_id": made[0]['id'], "parent_input_id": inputs.rain1, "output_id": output, "producer": {"file": "gt.png"}}], None) == 0
+  found = catalog.list_inputs(['a'], InputFilters(origin='runs'))
+  assert paths(found) == [('/exports/x', 'rain1_gt.png')] and found['total'] == 1 and found['from_runs'] == 1
+  assert catalog.list_inputs(['a'], InputFilters())['from_runs'] == 1
+  # the other filters narrow the count
+  assert catalog.list_inputs(['a'], InputFilters(folder='/data'))['from_runs'] == 0
+  assert catalog.list_input_ids(['a'], InputFilters(origin='runs'))['ids'] == [made[0]['id']]
+  used = input_lineage.used_to_make(inputs.rain1, ['a'])
+  assert used['count'] == 2 and {i['path'] for i in used['inputs']} == {'rain1_gt.png', 'rain1.png'}
+  assert input_lineage.used_to_make(inputs.rain1, ['ab']) == {"count": 0, "inputs": []}
+  with pytest.raises(ValueError):
+    InputFilters(origin='somewhere')
+  assert InputFilters.from_key(InputFilters(origin='runs').key()).origin == 'runs'
 
 
 def test_filters_are_a_key(db, inputs):

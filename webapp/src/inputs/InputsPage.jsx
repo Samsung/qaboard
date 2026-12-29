@@ -4,16 +4,17 @@
 //   whose runs were all deleted)&recorded=<days>&modified=<days> (2025-03-01..2025-03-31, dates.js)&missing=show|only (inputs whose file the server found missing: hidden by default)
 //   &unreachable=show|only (inputs in folders the server doesn't see, "not on the server": hidden by default, but those
 //   in the viewer's home folder)
-//   &sort=path&input=<id> (the viewer)
+//   &sort=path&input=<path> (the viewer: address.js)
 //   &ask=<text> or &similar=<input id>: smart search, the inputs that match ranked by what they show (servers with an
 //   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py; and on for the project: `smart_search` in
 //   the inputs' answer, Admin → Settings → Smart search)
+//   &fact_set=<id>&label=<label>&has_facts=1: by their annotations, in sets (docs/rfcs/input-facts.md)
 // Users see full paths (database/path joined): the folders start at the deepest one every input is in.
 //   &add_to=<collection id>: users came from a collection to add inputs to it
 // Selecting: by hand in the grid, "Select all loaded", or "Select all N matching" (the ids of every match, up to what a
 // collection holds, from GET /inputs?fields=id: the dialogs work from ids, without every Input loaded).
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
   AnchorButton, Button, Classes, Colors, HTMLSelect, Icon, InputGroup, Intent,
@@ -30,7 +31,7 @@ import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
-  database_label, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
+  database_label, input_name, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
 } from "./api";
 import { Metadata } from "./Metadata";
@@ -42,6 +43,10 @@ import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
 import { InputViewer } from "./InputViewer";
+import { input_address, no_input } from "./address";
+import { usePicked } from "./picked";
+import { PickedRegions } from "./PickedRegions";
+import { useOpenedInput, SamePathDialog, NoSuchInput } from "./opened";
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
 import { CollectionsPanel } from "./CollectionsPanel";
 import { collections_icon } from "./icons";
@@ -49,7 +54,7 @@ import { useCollections } from "./hooks";
 import { empty_selection, toggle_selection, select_matching, selected_inputs } from "./gridSelection";
 import { toaster } from "../toaster";
 import { ViewError, NonIdealState } from "../components/states";
-import { ref, parse_ref, is_named } from '../publicIds';
+import { ref, parse_ref } from '../publicIds';
 import { Callout } from "../components/headings";
 import { plural_number } from "../utils/plural";
 
@@ -419,6 +424,15 @@ const HowItWorks = ({ onDismiss }) => <Guide aria-label="How collections work">
   <Button variant="minimal" icon="cross" aria-label="Hide how collections work" onClick={onDismiss} style={{ alignSelf: 'flex-start', marginLeft: 'auto' }}/>
 </Guide>;
 
+// The badges of the Inputs page's tiles: its annotations (in the sets shown, or the set filtered by), its file missing
+const input_badges = input => {
+  const badges = [annotations_badge(input), missing_badge(input)].filter(Boolean);
+  return badges.length ? <>{badges.map((badge, i) => <span key={i} style={{ marginLeft: i ? 4 : 0 }}>{badge}</span>)}</> : null;
+};
+export const annotations_badge = input => input?.facts > 0
+  ? <Tag round intent={Intent.PRIMARY} icon="draw" title={`${plural_number(input.facts, 'annotation')} in the sets shown`}>{input.facts.toLocaleString('en')}</Tag>
+  : null;
+
 // Where the inputs are: a tree of the folders of their full paths, from the folder every input is in. The arrow opens a
 // folder to look at what's inside (its subfolders are asked for then, counted with the page's other filters); its name
 // filters the inputs to it. Neither moves the tree: users stay where they are. Chains of single folders are skipped
@@ -501,29 +515,78 @@ const Folders = ({ project, filters, setFilters }) => {
   </nav>;
 };
 
-// The input to show in the viewer when it's not in the list (e.g. a shared link with other filters)
-const useViewed = (project, id, items) => {
-  // links name it by its public id, or integer id
-  const index = id === null ? -1 : items.findIndex(i => is_named(i, id));
-  const alone = useQuery({ ...inputQuery(project, id), enabled: id !== null && index < 0 && !!project });
-  return { index, alone: alone.data, alone_error: alone.error };
+// Annotations: the sets (with how many inputs have annotations in each), their labels, and "with annotations"
+const MAX_LABELS = 30;
+const FacetRow = ({ name, count, pressed, onClick, icon, title }) => <li>
+  <button type="button" className="qa-facet-row" aria-pressed={pressed} onClick={onClick} title={title}>
+    {icon && <Icon icon={icon} size={12} className={Classes.TEXT_MUTED}/>}
+    <span className="qa-facet-name">{name}</span>
+    {count !== undefined && <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{count.toLocaleString('en')}</span>}
+  </button>
+</li>;
+
+const AnnotationFacets = ({ filters, setFilters, sets, labels }) => {
+  const active = !!(filters.fact_set || filters.label || filters.has_facts);
+  if (!active && sets.length === 0 && labels.length === 0) return null;
+  // sets by their public id (their integer id in older links)
+  const key = s => String(s.public_id ?? s.id);
+  const is_filtered = s => filters.fact_set === key(s) || filters.fact_set === String(s.id);
+  const set_listed = sets.some(is_filtered);
+  const label_listed = labels.some(l => l.label === filters.label);
+  return <section aria-label="Annotations" className="qa-annotation-facet">
+    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Annotations</h2>
+    <ul className="qa-facet-list">
+      <FacetRow
+        icon="draw"
+        name="With annotations"
+        pressed={filters.has_facts}
+        title="Inputs with annotations in the sets shown"
+        onClick={() => setFilters({ has_facts: filters.has_facts ? '' : '1' })}
+      />
+      {sets.map(s => <FacetRow
+        key={key(s)}
+        icon="folder-close"
+        name={s.name}
+        title={`Inputs with annotations in the set ${s.name}`}
+        count={s.count}
+        pressed={is_filtered(s)}
+        onClick={() => setFilters({ fact_set: is_filtered(s) ? '' : key(s) })}
+      />)}
+      {filters.fact_set && !set_listed && <FacetRow icon="folder-close" name={`Set ${filters.fact_set}`} pressed onClick={() => setFilters({ fact_set: '' })}/>}
+    </ul>
+    {(labels.length > 0 || filters.label) && <>
+      <h3 className={`qa-facet-title ${Classes.TEXT_MUTED}`} style={{ marginTop: 8, fontSize: 11 }}>Labels</h3>
+      <ul className="qa-facet-list" aria-label="Labels">
+        {labels.slice(0, MAX_LABELS).map(l => <FacetRow
+          key={l.label}
+          icon="tag"
+          name={l.label}
+          title={`Inputs with an annotation labelled ${l.label}`}
+          count={l.count}
+          pressed={filters.label === l.label}
+          onClick={() => setFilters({ label: filters.label === l.label ? '' : l.label })}
+        />)}
+        {filters.label && !label_listed && <FacetRow icon="tag" name={filters.label} pressed onClick={() => setFilters({ label: '' })}/>}
+      </ul>
+    </>}
+  </section>;
 };
 
 
 const InputsPage = () => {
   const { project, query } = useSelected();
   const { docs_root, smart_search: smart_on_server } = useSiteConfig();
-  usePageTitle(join_title('Inputs', project_name(project)));
   // where people don't open the server's folders, it reaches none of their inputs: no "not on the server" filter, and
   // no "Check files", which looks for them on the server's disk
   const shared_paths = useSharedPaths();
   const filters = inputs_filters_from_query(query, { shared_paths });
   const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, {
     replace,
-    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', input: '', ask: '', similar: '' },
+    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_facts: '' },
   });
   const setMissing = missing => setFilters({ missing });
   const setUnreachable = unreachable => setFilters({ unreachable });
+  const setOrigin = origin => setFilters({ origin });
   // the switch: live=0 when off
   const setLive = live => setFilters({ live: live ? '1' : '0' });
   const [search, onSearch] = useUrlText(filters.q, q => setFilters({ q }, { replace: true }), 300);
@@ -543,7 +606,7 @@ const InputsPage = () => {
     setFilters({ ask: '', q: asked.trim() });
     onAsk('');
   };
-  const findSimilar = input => setFilters({ similar: String(ref(input)), ask: '', input: '' });
+  const findSimilar = input => setFilters({ similar: String(ref(input)), ask: '', ...no_input });
   const search_box = useRef(null);
   useEffect(() => {
     const onKeyDown = event => {
@@ -564,6 +627,10 @@ const InputsPage = () => {
   const metadata = facets.data?.metadata ?? [];
   // the folder shown: the server's, deeper than the filter when it skipped single folders
   const location = counted?.location ?? filters.folder;
+  // the annotation facets come with the metadata's (facets=metadata)
+  const fact_sets = facets.data?.fact_sets ?? [];
+  const labels = facets.data?.labels ?? [];
+  const fact_set_name = fact_sets.find(s => String(s.id) === filters.fact_set || s.public_id === filters.fact_set)?.name;
   const collections = useCollections(project);
 
   const [selection, setSelection] = useState(empty_selection);
@@ -575,7 +642,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, ask: filters.ask, similar: filters.similar } };
+  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, origin: filters.origin, fact_set: filters.fact_set, fact_set_name, label: filters.label, has_facts: filters.has_facts, ask: filters.ask, similar: filters.similar } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -617,27 +684,34 @@ const InputsPage = () => {
   const add_to = query.add_to !== undefined ? parse_ref(String(query.add_to)) : null;
   const add_to_collection = useQuery({ ...collectionQuery(add_to, null, project), enabled: add_to !== null });
 
-  // the viewer: ?input=<id>
-  const viewed_id = query.input !== undefined && query.input !== '' ? String(query.input) : null;
-  const { index: viewed_index, alone } = useViewed(project, viewed_id, items);
+  // the viewer: ?input=<path>
+  const opened = useOpenedInput({ project, query, items, write: setFilters });
+  const viewed_index = opened.index;
+  const ticks = usePicked(project);
+  // annotated in the viewer: new sets and labels are in the filters once it's closed
+  const queryClient = useQueryClient();
+  const viewer_open = opened.is_open;
+  useEffect(() => {
+    if (!viewer_open) queryClient.refetchQueries({ queryKey: ['inputs', project], type: 'active', predicate: query => query.state.isInvalidated });
+  }, [viewer_open, project, queryClient]);
+  usePageTitle(join_title(opened.input && input_name(opened.input), 'Inputs', project_name(project)));
   const openViewer = index => {
     const input = item_at(index);
-    if (input) setFilters({ input: String(ref(input)) }, { replace: true });
+    if (input) setFilters(input_address(input), { replace: true });
   };
   const closeViewer = () => {
-    const id = viewed_id;
-    setFilters({ input: '' }, { replace: true });
+    setFilters(no_input, { replace: true });
     // back to where users were in the grid
-    requestAnimationFrame(() => document.querySelector(`[role="gridcell"][data-index="${items.findIndex(i => String(i.id) === id)}"]`)?.focus());
+    requestAnimationFrame(() => document.querySelector(`[role="gridcell"][data-index="${viewed_index}"]`)?.focus());
   };
 
   const meta_filters = Object.entries(filters.meta);
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || smart);
+  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.fact_set || filters.label || filters.has_facts || smart);
   const clearFilters = () => setFilters({
-    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', ask: '', similar: '',
+    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', fact_set: '', label: '', has_facts: '', ask: '', similar: '',
     missing: filters.missing === 'only' ? 'hide' : filters.missing,
     unreachable: filters.unreachable === 'only' ? 'hide' : filters.unreachable,
   });
@@ -645,6 +719,8 @@ const InputsPage = () => {
   const missing_count = counted?.missing ?? 0;
   // inputs in folders the server doesn't see (hidden by default, but the viewer's home): older servers don't count them
   const offline_count = counted?.offline ?? 0;
+  // inputs made from runs (exported files saved as a collection), that match the other filters: older servers don't count them
+  const from_runs_count = counted?.from_runs ?? 0;
   const hidden_count = (filters.missing === 'hide' ? missing_count : 0) + (filters.unreachable === 'hide' ? offline_count : 0);
   const check = useCheckFiles(project, filters);
   // on the tiles: where the input is, from the folder shown
@@ -681,6 +757,7 @@ const InputsPage = () => {
       {add_to_collection.data && <Link to={collection_path(project, add_to_collection.data)}>Back to the collection</Link>}
     </Callout>}
 
+    {opened.missing && <NoSuchInput query={query} onClose={closeViewer}/>}
     {show_guide && <HowItWorks onDismiss={() => setGuideHidden(true)}/>}
 
     <Layout>
@@ -699,6 +776,7 @@ const InputsPage = () => {
         <Folders project={project} filters={filters} setFilters={setFilters}/>
         <Dates dates={facets.data?.dates} filters={filters} setFilters={setFilters}/>
         <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={facets.isPending} docs_root={docs_root}/>
+        <AnnotationFacets filters={filters} setFilters={setFilters} sets={fact_sets} labels={labels}/>
       </aside>
 
       <div className="qa-inputs-main">
@@ -746,6 +824,9 @@ const InputsPage = () => {
           {smart && <SmartNote smart={counted?.smart}/>}
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
+          {filters.fact_set && <Tag minimal icon="draw" onRemove={() => setFilters({ fact_set: '' })} title="Inputs with annotations in this set">{fact_set_name ?? `set #${filters.fact_set}`}</Tag>}
+          {filters.label && <Tag minimal icon="tag" onRemove={() => setFilters({ label: '' })} title="Inputs with an annotation with this label">{filters.label}</Tag>}
+          {filters.has_facts && <Tag minimal icon="draw" onRemove={() => setFilters({ has_facts: '' })} title="Inputs with annotations in the sets shown">with annotations</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
           {date_kinds.filter(({ kind }) => filters[kind]).map(({ kind, words }) => <Tag key={kind} minimal icon="calendar" onRemove={() => setFilters({ [kind]: '' })}>{words} {describe_days(filters[kind])}</Tag>)}
           {filters.missing === 'only' && <Tag minimal icon="search" intent={Intent.WARNING} onRemove={() => setMissing('hide')} title="Only the inputs whose file the server found missing">file missing</Tag>}
@@ -766,6 +847,12 @@ const InputsPage = () => {
           {filters.unreachable === 'show' && shared_paths && <Tag minimal icon="eye-open" onRemove={() => setUnreachable('hide')} title={not_on_server_why}>
             {offline_count > 0 ? `with ${offline_count.toLocaleString('en')} not on the server` : 'with those not on the server'}
           </Tag>}
+          {filters.origin === 'runs' && <Tag minimal icon="export" onRemove={() => setOrigin('')} title="Only the inputs made from runs: runs' files exported as a collection">from runs</Tag>}
+          {!filters.origin && from_runs_count > 0 && <Button
+            variant="minimal" size="small" icon="export" onClick={() => setOrigin('runs')}
+            text={`${from_runs_count.toLocaleString('en')} from runs`}
+            title="Show only the inputs made from runs: runs' files exported as a collection, each knows its run"
+          />}
           {filtered && <Button variant="minimal" size="small" icon="filter-remove" text="Clear filters" onClick={clearFilters}/>}
           {count > 0 && <Button variant="minimal" size="small" text={all_loaded ? 'Select all' : `Select the ${items.length.toLocaleString('en')} shown`} onClick={() => changeSelection({ selected: new Map(items.map(i => [i.id, i])), anchor: null })} title={all_loaded ? `Selects the ${count.toLocaleString('en')} inputs (Ctrl+A in the grid)` : `Selects the ${items.length.toLocaleString('en')} inputs loaded so far (Ctrl+A in the grid)`}/>}
           {count > 0 && !all_loaded && !isPending && !!counted && (too_many
@@ -826,7 +913,7 @@ const InputsPage = () => {
               onSelectionChange={changeSelection}
               onOpen={openViewer}
               meta={tile_meta}
-              badge={missing_badge}
+              badge={input_badges}
               onCheckFiles={check.running || !shared_paths ? undefined : check.start}
             />
           </>}
@@ -850,13 +937,16 @@ const InputsPage = () => {
                 <WriteButton allowed={collections.can_create !== false} who={who_can_create} intent={Intent.PRIMARY} icon="floppy-disk" text="Save as collection" onClick={() => setDialog('save')}/>
               </>}
         </SelectionBar>}
+        {/* ticked in the viewer: they stay when it's closed */}
+        {!opened.is_open && ticks.picked.length > 0 && <SelectionBar className={Classes.DARK}><PickedRegions project={project} ticks={ticks} style={{ display: 'contents' }}/></SelectionBar>}
       </div>
     </Layout>
 
-    {dialog === 'save' && <SaveCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
-    {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen initial={dialog === 'add-to' ? (add_to_collection.data?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
+    {dialog === 'save' && <SaveCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} filters={matching_now.filters} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
+    {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} filters={matching_now.filters} isOpen initial={dialog === 'add-to' ? (add_to_collection.data?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
 
-    {viewed_id !== null && (viewed_index >= 0
+    {opened.choices && <SamePathDialog choices={opened.choices} onPick={input => setFilters(input_address(input, opened.choices.filter(other => other.id !== input.id)), { replace: true })} onClose={closeViewer}/>}
+    {opened.is_open && !opened.choices && !opened.missing && (viewed_index >= 0
       ? <InputViewer
           project={project}
           count={count}
@@ -870,10 +960,10 @@ const InputsPage = () => {
           context={filters.folder || undefined}
           onFindSimilar={smart_search ? findSimilar : undefined}
         />
-      : (alone || isPending) && <InputViewer
+      : (opened.input || isPending) && <InputViewer
           project={project}
           count={1}
-          item_at={() => alone}
+          item_at={() => opened.input}
           index={0}
           onIndexChange={() => {}}
           onClose={closeViewer}

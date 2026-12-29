@@ -2,15 +2,19 @@
 The inputs of a project, that runs used or that were added before any run, for a project's Inputs tab (docs/design/inputs-and-collections.md).
 The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalog.py, thumbnails in backend/thumbnails.py.
 
-GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
+GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&origin=runs&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
+                  &fact_set=&label=&has_facts=1     filters by facts, e.g. boxes (docs/rfcs/input-facts.md)
 GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/embeddings.py): the inputs that match the
                                          filters, by what they show or by how much they look like an input, the most similar
                                          first, with their `score`; `smart: {model, ranked, matches}`
 GET /api/v1/inputs?...&fields=id         only the ids of every input that matches (up to MAX_INPUTS), for "Select all matching"
+GET /api/v1/inputs?...&fields=regions    the regions annotated on them, in the set and with the label filtered by, as members of a collection
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
-GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, its sidecar files, and where
-                                         the viewers read it (`file_url`; a folder input's `files`)
+GET /api/v1/inputs/by-path?project=&path=&database=   the inputs with this path: several databases can have it
+GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, its sidecar files, its lineage
+                                         (what it was made from, what was made from it), and where the viewers read it
+                                         (`file_url`; a folder input's `files`)
 GET /api/v1/inputs/<id>/thumbnail?project=&size=  a JPEG, 404 when no decoder reads the input, 422 when one failed on it
 GET /api/v1/inputs/<id>/thumbnail?...&frame=3     of a folder input: one of the few pictures its tile goes through. Without
                                          `frame`, the picture that shows it, or several side by side. What the folder is
@@ -35,22 +39,22 @@ from qaboard.api import dir_to_url
 
 from backend.flask_app import app
 from backend.database import db_session
-from ..inputs import catalog
+from ..inputs import catalog, fact_catalog
 from ..inputs.collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
-  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS, MAX_RUNS
+  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS, MAX_RUNS,
 )
 from ..access import can
 from ..access.policy import prefixes
 from .. import locations, projects, storage
 from ..audit import audit
 from .. import bucket_inputs, buckets
-from ..inputs import dates as input_dates, files as input_files, folders as input_folders, previews as input_previews
+from ..inputs import dates as input_dates, files as input_files, folders as input_folders, lineage as input_lineage, previews as input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
 from .files import readable_file, check_read_access
 from ..server_timing import timed
-from ..public_ids import resolves, ref_of
-from ..models import TestInput
+from ..public_ids import resolves, ref_of, id_of, MISSING
+from ..models import TestInput, FactSet
 
 
 logger = logging.getLogger(__name__)
@@ -103,6 +107,10 @@ def filters_from_args() -> catalog.InputFilters:
   reach = request.args.get('unreachable') or 'show'
   if reach not in catalog.REACH_FILTERS:
     raise CollectionError(f"`unreachable` is one of: {', '.join(catalog.REACH_FILTERS)}")
+  # where inputs come from: `runs`, those made from runs (exported files saved as a collection, backend/inputs/lineage.py)
+  origin = request.args.get('origin') or None
+  if origin is not None and origin not in input_lineage.ORIGINS:
+    raise CollectionError(f"`origin` is one of: {', '.join(input_lineage.ORIGINS)}")
   with timed('folders'):
     readable, unreachable = input_files.readable_folders(), input_files.unreachable_folders()
   return catalog.InputFilters(
@@ -118,9 +126,74 @@ def filters_from_args() -> catalog.InputFilters:
     readable=readable,
     unreachable=unreachable,
     own=own_folders(),
+    origin=origin,
     dates={kind: days for kind in input_dates.KINDS if (days := input_dates.clean_days(request.args.get(kind), kind))},
     tz=input_dates.clean_timezone(request.args.get('tz')),
   )
+
+
+def shown_fact_sets(project_id: str, user_id: Optional[int], selected: Optional[int] = None) -> Optional[List[dict]]:
+  """
+  The sets whose facts the Inputs page counts and filters by: those listed in the project (fact_catalog.sets_of), not
+  archived, and the set `selected` by a filter, even archived. None if `selected` isn't one the user sees from the project.
+  """
+  from ..inputs.facts import sees
+  sets = fact_catalog.sets_of(prefixes(project_id), readable_scope(project_id), user_id)
+  if selected is not None and selected not in {s['id'] for s in sets}:
+    fact_set = fact_catalog.set_by_id(selected) if selected != MISSING else None
+    if fact_set is None or not sees(fact_set, project_id, user_id):
+      return None
+    sets = [*sets, fact_set]
+  return sets
+
+
+def with_fact_counts(inputs: List[dict], set_ids: List[int]) -> List[dict]:
+  """Adds `facts` to each Input: how many it has in the sets, counted for the page in one query"""
+  counts = fact_catalog.fact_counts([i['id'] for i in inputs], set_ids)
+  for i in inputs:
+    i['facts'] = counts.get(i['id'], 0)
+  return inputs
+
+
+def with_fact_filters(filters: catalog.InputFilters, project_id: str):
+  """
+  (filters with the facts' filters of the query string, the sets shown, None), or (None, None, an error response):
+  ?fact_set= (an integer or public id), ?label=, ?has_facts=1, on the sets the user sees.
+  """
+  from ..inputs.facts import clean_ref, clean_label_filter
+  try:
+    set_ref = request.args.get('fact_set')
+    set_id = None
+    if set_ref:
+      set_id = id_of(FactSet, clean_ref(set_ref, 'fact_set'))
+      set_id = MISSING if set_id is None else set_id
+    label = clean_label_filter(request.args.get('label'))
+    has_facts = flag(request.args.get('has_facts'), False)
+  except CollectionError as e:
+    return None, None, error_response(e)
+  sets = shown_fact_sets(project_id, current_user_info()[1], set_id)
+  if sets is None:
+    return None, None, (jsonify({"error": f"No set {set_ref} in {project_id}.", "reason": "fact_set_not_found"}), 404)
+  filters = filters.but(fact_sets=[s['id'] for s in sets], fact_set=set_id, label=label, has_facts=has_facts)
+  return filters, sets, None
+
+
+def known_image_size(input_id: int) -> tuple:
+  """(width, height) of the input's image as the server recorded it, (None, None) when it doesn't know it"""
+  return catalog.image_size_of(input_id)
+
+
+def record_image_size(input_id: int, size, project_id: Optional[str] = None):
+  """
+  Records the size of the input's image (thumbnails.image_size, or a decoder's), when it changed. Not audited: what
+  the file is, like the missing files' marks; no data of users changes. Best effort, in its own transaction.
+  """
+  try:
+    if size and catalog.record_image_size(input_id, *size):
+      db_session.commit()
+  except Exception as e:
+    db_session.rollback()
+    logger.warning("could not record the size of input %s: %s", input_id, e)
 
 
 def clean_missing(value) -> str:
@@ -140,8 +213,8 @@ def list_inputs():
     filters = filters_from_args()
     sort = clean_sort(request.args.get('sort'))
     fields = request.args.get('fields') or None
-    if fields not in (None, 'id'):
-      raise CollectionError("`fields` can only be `id`")
+    if fields not in (None, 'id', 'regions'):
+      raise CollectionError("`fields` can only be `id` or `regions`")
     limit, offset = clean_page(request.args.get('limit'), request.args.get('offset'))
     # total, databases and folders: by default on the first page only (offset=0), null on the next ones
     # facets=folders: the folders only (the web app's tree of folders, for each folder it opens)
@@ -154,13 +227,19 @@ def list_inputs():
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
+  filters, sets, error = with_fact_filters(filters, project_id)
+  if error:
+    return error
   from .. import embeddings
   if (ask or similar is not None) and not embeddings.for_project(project_id):
     return jsonify({"error": "Smart search is off for this project: its admins chose others (Admin → Settings → Smart search).",
                     "reason": "smart_search_off"}), 409
+  if fields == 'regions':
+    # what's annotated on every match, to save them as a collection. Smart search ranks inputs, it doesn't choose them
+    return jsonify({**catalog.list_regions(readable_scope(project_id), filters, sort, cap=MAX_INPUTS), "max": MAX_INPUTS})
   # the metadata facets are those of every match: the web app asks for them apart, without ranking
   if (ask or similar is not None) and not only_metadata:
-    return smart_search(project_id, filters, ask, similar, limit, offset, with_facets, fields, only_folders)
+    return smart_search(project_id, filters, sets, ask, similar, limit, offset, with_facets, fields, only_folders)
   if fields == 'id':
     # Every match, not a page: as many as a collection's version can have. More: the web app asks to narrow the filters.
     found = catalog.list_input_ids(readable_scope(project_id), filters, sort, cap=MAX_INPUTS)
@@ -171,9 +250,22 @@ def list_inputs():
                               with_page=not (only_folders or only_metadata), cached=True)
   # which batch-file filters were applied: scripts check it, servers before them ignored `only`/`exclude` (qaboard.inputs.find)
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
-  return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched,
+  # how many facts each input has, in the sets shown (the one filtered by, else those the user sees)
+  inputs = with_fact_counts([serialize_input(row, project_id) for row in found['inputs']], filters.counted_sets())
+  return jsonify({**with_set_names(found, sets), "inputs": inputs, "limit": limit, "offset": offset, "matched": matched,
                   # the web app offers smart search where it's on: on the server, for this project (smart_search.projects)
                   "smart_search": embeddings.for_project(project_id)})
+
+
+def with_set_names(found: dict, sets: List[dict]) -> dict:
+  """`found` (catalog.list_inputs) with the names and public ids of the sets its facts' facet counts, sorted by name"""
+  if found.get('fact_sets') is None:
+    return found
+  by_id = {s['id']: s for s in sets}
+  return {**found, "fact_sets": sorted(
+    ({"id": s['id'], "public_id": by_id[s['id']].get('public_id'), "name": by_id[s['id']]['name'], "count": s['count']}
+     for s in found['fact_sets'] if s['id'] in by_id),
+    key=lambda s: (s['name'] or '', s['id']))}
 
 
 # smart search ranks at most this many inputs that match the filters (the latest run first): ~1 ms per 10k
@@ -201,7 +293,7 @@ def smart_query():
   return ask, similar
 
 
-def smart_search(project_id: str, filters, ask: str, similar: Optional[int], limit: int, offset: int, with_facets: bool,
+def smart_search(project_id: str, filters, sets: List[dict], ask: str, similar: Optional[int], limit: int, offset: int, with_facets: bool,
                  fields: Optional[str], only_folders: bool = False):
   """
   The inputs that match the filters, the most similar to `ask` (a text) or to the input `similar` first, those with an
@@ -238,7 +330,7 @@ def smart_search(project_id: str, filters, ask: str, similar: Optional[int], lim
     with timed('rank'):
       smart["ranked"] = embeddings.count(model, candidates)
     found = catalog.list_inputs(scope, filters, with_facets=True, with_metadata=False, with_page=False, cached=True)
-    return jsonify({**found, "total": smart["ranked"], "inputs": [], "limit": limit, "offset": offset, "smart": smart})
+    return jsonify({**with_set_names(found, sets), "total": smart["ranked"], "inputs": [], "limit": limit, "offset": offset, "smart": smart})
   assert query is not None  # unless only_folders
   with timed('rank') as span:
     ids, scores, span['desc'] = embeddings.rank(model, candidates, query)
@@ -255,16 +347,18 @@ def smart_search(project_id: str, filters, ask: str, similar: Optional[int], lim
   page_ids = ids[offset:offset + limit].tolist()
   score_of = dict(zip(page_ids, scores[offset:offset + limit].tolist()))
   rows = catalog.inputs_by_ids(scope, page_ids)
-  facets = {"total": None, "databases": None, "folders": None, "root": None, "location": None, "here": None, "metadata": None, "dates": None}
+  facets = {"total": None, "databases": None, "folders": None, "root": None, "location": None, "here": None, "metadata": None, "dates": None,
+                  "fact_sets": None, "labels": None}
   if with_facets:
     found = catalog.list_inputs(scope, filters, with_facets=True, with_page=False, cached=True)
-    facets = {key: value for key, value in found.items() if key != 'inputs'}
+    facets = {key: value for key, value in with_set_names(found, sets).items() if key != 'inputs'}
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
+  inputs = with_fact_counts([serialize_input(row, project_id) for row in rows], filters.counted_sets())
   return jsonify({
     **facets,
     # the ranked inputs, not every match: those without an embedding aren't in the list
     "total": int(len(ids)),
-    "inputs": [{**serialize_input(row, project_id), "score": round(float(score_of[int(row['id'])]), 4)} for row in rows],
+    "inputs": [{**i, "score": round(float(score_of[int(row['id'])]), 4)} for i, row in zip(inputs, rows)],
     "limit": limit, "offset": offset, "matched": matched, "smart": smart,
   })
 
@@ -287,6 +381,9 @@ def list_metadata_values():
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
+  filters, _, error = with_fact_filters(filters, project_id)
+  if error:
+    return error
   return jsonify(catalog.metadata_values(readable_scope(project_id), filters, key, search))
 
 
@@ -378,6 +475,37 @@ def serialize_run(row) -> dict:
   }
 
 
+@app.route("/api/v1/inputs/by-path", methods=['GET'])
+@app.route("/api/v1/inputs/by-path/", methods=['GET'])
+def get_inputs_by_path():
+  """
+  {inputs: [Input]}: the project's inputs with ?path= (in ?database=, if said), the latest used first: what the address of
+  an opened input names (webapp/src/inputs/address.js). Several databases can have the path. 404 without any, like for ids.
+  """
+  try:
+    project_id = clean_project(request.args.get('project'))
+  except CollectionError as e:
+    return error_response(e)
+  if forbidden := require_project_access(None, project_id, 'project.read'):
+    return forbidden
+  path, database = request.args.get('path'), request.args.get('database')
+  if path is None:
+    return error_response(CollectionError("`path` is required: an input's path in its database"))
+  if '\x00' in f"{path}{database}":
+    # no input has it, and PostgreSQL refuses it
+    return input_not_found(project_id)
+  rows = catalog.inputs_at(path, database, readable_scope(project_id), prefixes(project_id), current_user_info()[1])
+  if not rows:
+    return input_not_found(project_id)
+  return jsonify({"inputs": [serialize_input(row, project_id) for row in rows]})
+
+
+def same_path_of(row, project_id: str, scope: List[str], user_id: Optional[int]) -> List[dict]:
+  """The other inputs with its path that the project sees: its address then says its database too"""
+  return [{"id": other['id'], "public_id": other.get('public_id'), "database": other['database']}
+          for other in catalog.inputs_at(row['path'], None, scope, prefixes(project_id), user_id) if other['id'] != row['id']]
+
+
 @app.route("/api/v1/inputs/<ref:input_id>", methods=['GET'])
 @app.route("/api/v1/inputs/<ref:input_id>/", methods=['GET'])
 @resolves(TestInput, 'input_id')
@@ -406,6 +534,10 @@ def get_input(input_id):
   collections = [{"id": c['id'], "public_id": c.get('public_id'), "name": c['name'], "project": c['project'], "latest_version": c['latest_version'],
                   "versions": int(c['versions']), "in_latest": bool(c['in_latest'])}
                  for c in catalog.input_collections(input_id, prefixes(project_id), user_id)]
+  # lineage (backend/inputs/lineage.py): runs of projects the user doesn't read are hidden
+  made_from = input_lineage.made_from(input_id, lambda project: can('project.read', project),
+                                      lambda parent_id: input_seen_from(parent_id, project_id, scope)[0] is not None)
+  used_to_make = input_lineage.used_to_make(input_id, scope)
   file = file_of(row)
   not_read = not_read_of(row, file)
   file.pop('bucket_problem', None)
@@ -413,6 +545,8 @@ def get_input(input_id):
                   # `runs` is the list here: how many there are in all (Input's `runs`)
                   "runs_count": int(row.get('runs') or 0),
                   "batches": batches, "collections": collections, "sidecars": sidecars_of(row), **file,
+                  "same_path": same_path_of(row, project_id, scope, user_id),
+                  "made_from": made_from, "used_to_make": used_to_make,
                   # when the server can't read the file at all: the viewers say it, they show at most what runs sent
                   **({"not_read": not_read} if not_read else {})})
 
@@ -450,6 +584,37 @@ def not_read_of(row, file: dict) -> Optional[dict]:
   if storage.shared_paths() or (absolute and is_readable(absolute)):
     return None
   return {"reason": "on_runners", "message": f"This input is a file of the machines that run, not of QA-Board, which can't read it.{preview} {BUCKET_ADVICE}"}
+
+
+# (path, mtime) of files whose header said no size (formats only site decoders read): not read again for it, by
+# GET /inputs/<id>/facts nor by thumbnails (which then decode them once: sizes_unknown). Per process.
+probes_failed: set = set()
+
+
+def probe_image_size(row) -> Optional[tuple]:
+  """
+  The size of the input's image from its file's header (thumbnails.image_size), when the user reads the file. Files
+  whose header didn't say it are remembered (probes_failed), so that viewers asking again don't read them again.
+  """
+  from ..thumbnails import image_size
+  absolute = input_file(row['database'], row['path'])
+  if absolute is None:
+    return None
+  path, denied = readable_file(f"/s{quote(absolute)}")
+  if denied:
+    return None
+  try:
+    tried = (str(path), os.stat(path).st_mtime_ns)
+  except OSError:
+    return None
+  if tried in probes_failed:
+    return None
+  size = image_size(str(path))
+  if size is None:
+    if len(probes_failed) > 10_000:
+      probes_failed.clear()
+    probes_failed.add(tried)
+  return size
 
 
 def input_seen_from(input_id: int, project_id: str, scope: List[str]):
@@ -659,6 +824,9 @@ def check_files():
   # project's developers, who curate its inputs. Thumbnails still record what they find, one input at a time
   if forbidden := require_project_access(None, project_id, 'collections.write'):
     return forbidden
+  filters, _, error = with_fact_filters(filters, project_id)
+  if error:
+    return error
   import time
   deadline = time.monotonic() + CHECK_SECONDS
   # folders remembered as unreachable that are back: their inputs are shown again
@@ -725,6 +893,12 @@ def remember_file_state(row, project_id: str, state: str, folders=(), path: Opti
     logger.warning("could not record that the file of input %s is %s: %s", row['id'], state, e)
 
 
+# previews at least this big (the viewer's) are decoded again once when the input's size is unknown (input_thumbnail)
+SIZE_FROM_DECODE = 512
+# (path, mtime) of inputs decoded for their size, which the decoder didn't say: not decoded again for it
+sizes_unknown: set = set()
+
+
 def unreachable_inputs() -> str:
   """What happens to the inputs of a folder the server doesn't see: where people don't open its folders, that's all of
   them, and the list shows them all (storage.shared_paths); runs send their previews (input_previews)"""
@@ -744,7 +918,7 @@ def busy_response():
 @app.route("/api/v1/inputs/<ref:input_id>/thumbnail", methods=['GET'])
 @resolves(TestInput, 'input_id')
 def input_thumbnail(input_id):
-  from ..thumbnails import thumbnail_of
+  from ..thumbnails import thumbnail_of, THUMBNAILS_VERSION
   path, project_id, error, row = input_path(input_id)
   if error:
     # a file the server doesn't read (in the repository, not in the storage...): what the project's runs sent of it
@@ -774,17 +948,39 @@ def input_thumbnail(input_id):
   if Path(path).is_dir():
     return folder_thumbnail(input_id, input_folders.Disk(str(path)))
   size = thumbnail_size(request.args.get('size'))
-  etag = hashlib.sha1(f"{path}:{stat.st_mtime_ns}:{size}".encode()).hexdigest()
-  return send_thumbnail(etag, size, lambda: thumbnail_of(str(path), stat.st_mtime_ns, size))
+  # the input's full size, recorded when it's decoded: annotations drawn on this preview are saved in its pixels
+  sizes: list = []
+  # unknown, and the header says nothing (a format only a site decoder reads): the viewer's preview is decoded again
+  # once, even if it's kept, to learn it. Not the grid's sizes: scrolling would decode every input.
+  decode = False
+  tried = (str(path), stat.st_mtime_ns)
+  if row.get('image_width') is None and size >= SIZE_FROM_DECODE and tried not in sizes_unknown:
+    probed = probe_image_size(row)
+    if probed is not None:
+      record_image_size(input_id, probed)
+    else:
+      decode = True
+      # its decoder may not say it (site decoders without image.info['qaboard_size']): once per process and version
+      if len(sizes_unknown) > 10_000:
+        sizes_unknown.clear()
+      sizes_unknown.add(tried)
+  def make():
+    data = thumbnail_of(str(path), stat.st_mtime_ns, size, on_size=sizes.append, decode=decode)
+    if sizes and (row.get('image_width'), row.get('image_height')) != tuple(sizes[-1]):
+      record_image_size(input_id, sizes[-1])
+    return data
+  # thumbnails.THUMBNAILS_VERSION: browsers don't keep thumbnails made differently before (e.g. not rotated by EXIF)
+  etag = hashlib.sha1(f"{THUMBNAILS_VERSION}:{path}:{stat.st_mtime_ns}:{size}".encode()).hexdigest()
+  return send_thumbnail(etag, size, make, always=decode)
 
 
-def send_thumbnail(etag: str, size: int, make, or_else=lambda: None):
+def send_thumbnail(etag: str, size: int, make, or_else=lambda: None, always: bool = False):
   """
-  The answer to a thumbnail's request: `make()`'s JPEG, 304 when the browser has it, or why there is none.
-  `or_else()`: a response to give when no decoder reads the file, if any.
+  The answer to a thumbnail's request: `make()`'s JPEG, 304 when the browser has it (unless `always` made), or why
+  there is none. `or_else()`: a response to give when no decoder reads the file, if any.
   """
   from ..thumbnails import is_cached, Busy, DecodeFailed
-  if etag in request.if_none_match:
+  if etag in request.if_none_match and not always:
     response = make_response('', 304)
   else:
     try:
@@ -842,7 +1038,7 @@ def folder_thumbnail(input_id, source: input_folders.Disk):
   side for cameras and sets of images, or with ?frame= one of those its tile goes through (backend/inputs/folders.py).
   Every file served is one the server found in the folder, and is checked like any file: links lead anywhere.
   """
-  from ..thumbnails import Busy, DecodeFailed
+  from ..thumbnails import Busy, DecodeFailed, THUMBNAILS_VERSION
   size = thumbnail_size(request.args.get('size'))
   frame = frame_asked()
 
@@ -875,7 +1071,7 @@ def folder_thumbnail(input_id, source: input_folders.Disk):
     versions = [version for name in names if (version := source.version(name)) is not None]
     if len(versions) < len(names):
       return no_thumbnail("The folder's image doesn't exist (anymore?).", is_folder=True, folder=info)
-    etag = hashlib.sha1(":".join([source.root, *names, *map(str, versions), str(size), json.dumps(info)]).encode()).hexdigest()
+    etag = hashlib.sha1(":".join([str(THUMBNAILS_VERSION), source.root, *names, *map(str, versions), str(size), json.dumps(info)]).encode()).hexdigest()
     make = (lambda: source.thumbnail(names[0], size)) if len(names) == 1 else (lambda: input_folders.mosaic(source, names, versions, size))
     response = send_thumbnail(etag, size, make, or_else=lambda: no_thumbnail("QA-Board can't make a thumbnail of this folder's images.", is_folder=True, folder=info))
   except buckets.BucketError as e:
@@ -897,7 +1093,7 @@ def bucket_input_thumbnail(input_id, path: str, project_id: str, row):
   The thumbnail of an input in a bucket: made from a copy of it (of a folder: of its images), kept like the others.
   A file's version is its ETag: a HEAD answers 304 and cache hits, the file is only copied to make one.
   """
-  from ..thumbnails import thumbnail_of_copy
+  from ..thumbnails import thumbnail_of_copy, THUMBNAILS_VERSION
   from .. import bucket_files
   size = thumbnail_size(request.args.get('size'))
 
@@ -922,7 +1118,7 @@ def bucket_input_thumbnail(input_id, path: str, project_id: str, row):
   if info['is_folder']:
     return folder_thumbnail(input_id, input_folders.Bucket(path))
   version = input_folders.bucket_version(info)
-  etag = hashlib.sha1(f"{path}:{version}:{size}".encode()).hexdigest()
+  etag = hashlib.sha1(f"{THUMBNAILS_VERSION}:{path}:{version}:{size}".encode()).hexdigest()
   try:
     return send_thumbnail(etag, size, lambda: thumbnail_of_copy(path, version, size, lambda: bucket_files.local_copy(path)),
                           or_else=lambda: preview_response(input_id))

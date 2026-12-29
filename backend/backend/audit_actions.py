@@ -25,6 +25,7 @@ CATEGORIES = {
   'ci': Category("CI", 'build'),
   'milestones': Category("Milestones", 'flag'),
   'collections': Category("Collections", 'folder-close'),
+  'facts': Category("Annotations", 'annotation'),
   'projects': Category("Project settings", 'projects'),
   'storage': Category("Storage", 'database'),
   'jobs': Category("Jobs", 'time'),
@@ -153,6 +154,8 @@ ACTIONS = {
   'collection.create': Action("Saved a collection", 'collections', project=True),
   'collection.update': Action("Changed a collection", 'collections', project=True),
   'collection.version': Action("Saved a version of a collection", 'collections', project=True),
+  # the commit page's Export, saved as a collection: the files registered as inputs, with their lineage (backend/export_collections.py)
+  'collection.from_export': Action("Saved exported files of runs as a collection", 'collections', project=True),
   'collection.pin': Action("Pinned a collection", 'collections', project=True),
   'collection.unpin': Action("Unpinned a collection", 'collections', project=True),
   # Projects and namespaces (backend/projects.py)
@@ -160,6 +163,13 @@ ACTIONS = {
   'project.archive': Action("Archived a project", 'projects', project=True),
   'project.unarchive': Action("Unarchived a project", 'projects', project=True),
   'namespace.create': Action("Created a namespace", 'projects'),
+  # Facts about inputs, in sets (api/input_facts.py): boxes for now. Each change also has its history (fact_changes)
+  'fact_set.create': Action("Created a set of annotations", 'facts', project=True),
+  'fact_set.update': Action("Changed a set of annotations", 'facts', project=True),
+  'fact.create': Action("Added a box", 'facts', project=True),
+  'fact.update': Action("Changed a box", 'facts', project=True),
+  'fact.delete': Action("Deleted a box", 'facts', project=True),
+  'fact.restore': Action("Restored a box", 'facts', project=True),
   # Project settings
   'project_settings.update': Action("Changed the project's settings", 'projects', project=True),
   'project_secret.create': Action("Added a secret for the integrations", 'projects', project=True),
@@ -271,7 +281,7 @@ NOT_AUDITED = {
   'storage.py:storage_preview': "read-only: what a deletion would delete",
   'admin_jobs.py:admin_estimate_job': "read-only: what a job would do",
   'admin_sign_in.py:admin_test_provider': "read-only: tries a sign-in provider's configuration",
-  'export_files.py:export_runs': "a download of files the caller can already read",
+  'export_files.py:export_runs': "a download of files the caller can already read (saved as a collection: collection.from_export)",
   'export_zip.py:export_zip': "a download of files the caller can already read",
   'export_to_folder.py:export_to_folder': "copies runs the caller can read to a folder it shares",
   'integrations.py:gitlab_job': "read-only: a GitLab job's status",

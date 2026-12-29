@@ -9,6 +9,7 @@ import pytest
 
 from .test_jobs import World, storage  # noqa: F401 (fixtures)
 from .test_ingest import send, set_ingest_auth, PROJECT, SHA
+from .test_access import ingest, team, PROJECT as SECRET, SHA as SECRET_SHA  # noqa: F401 (fixture)
 
 
 SINCE = {"from": "2020-01-01T00:00:00.000Z"}
@@ -106,3 +107,30 @@ def test_deleted_batches_are_remembered(logged_in, world, monkeypatch):
   world.run(again, deleted=False, files=True)
   world.commit()
   assert batches(alice, scope='mine') == [('@alice| try', None, None)]
+
+
+def test_projects_with_runs_of_a_commit(client, team):
+  """?commit=: only the projects people can read, with runs of that commit, and not archived ones"""
+  # a fork everyone sees, one whose commit has no runs, and one with other commits
+  assert ingest(client, project='lin/fork').status_code == 200
+  assert send(client, 'commit', project='lin/no-runs', commit_sha=SECRET_SHA).status_code == 200
+  assert ingest(client, project='lin/other', commit_sha='e' * 40).status_code == 200
+
+  def projects(caller, commit=SECRET_SHA):
+    response = caller.get('/api/v1/commit-projects', query_string={"commit": commit})
+    assert response.status_code == 200, response.get_json()
+    return {row["project"]: row["batches"] for row in response.get_json()}
+
+  assert projects(team['carol']) == {SECRET: 1, 'lin/fork': 1}
+  assert projects(team['carol'], SECRET_SHA.upper()) == {SECRET: 1, 'lin/fork': 1}
+  # dave has no role on the private project: he isn't told it has this commit
+  assert projects(team['dave']) == {'lin/fork': 1} == projects(client)
+  assert projects(team['carol'], 'f' * 40) == {}
+  # the start of its id: the answer has all of it
+  assert {row["commit"] for row in client.get('/api/v1/commit-projects', query_string={"commit": SECRET_SHA[:8]}).get_json()} == {SECRET_SHA}
+  # too short to be one commit's, or runs outside git
+  for not_an_id in (SECRET_SHA[:4], '<local:alice>', 'cccccccc%', ''):
+    assert client.get('/api/v1/commit-projects', query_string={"commit": not_an_id}).status_code == 400
+
+  assert team['root'].post('/api/v1/project/archive', json={"project": 'lin/fork', "archived": True}).status_code == 200
+  assert projects(team['carol']) == {SECRET: 1}
