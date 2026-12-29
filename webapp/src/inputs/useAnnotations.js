@@ -158,13 +158,18 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   // `saved`: whether it's about a change, that the server has
   const say = (message, entry, { saved = !!entry } = {}) => {
     if (entry) entry.words = message;
-    setSaid({ input_id, message, saved, undo: entry ? () => say_after(undos.undo(entry), 'Undone', entry) : null });
+    setSaid({ input_id, message, saved, undo: entry ? () => over(undos.undo, entry, 'Undone') : null });
   };
-  // "Undone: labeled car". Nothing when there was nothing to undo
-  const say_after = async (promise, verb, entry) => {
-    const answer = await promise;
-    if (answer !== null && answer !== undefined) say(entry?.words ? `${verb}: ${entry.words[0].toLowerCase()}${entry.words.slice(1)}` : verb, undefined, { saved: true });
-    return answer;
+  // Said once saved, unless people did something else since: that's what is said then
+  const say_done = (message, entry) => {
+    entry.words = message;
+    if (undos.last(input_id) === entry) say(message, entry);
+  };
+  // "Undone: labeled car", at once. Nothing when there was nothing to undo
+  const over = (act, entry, verb) => {
+    if (!entry) return Promise.resolve(null);
+    say(entry.words ? `${verb}: ${entry.words[0].toLowerCase()}${entry.words.slice(1)}` : verb, undefined, { saved: true });
+    return act(entry);
   };
   const query = useQuery(inputAnnotationsQuery(input_id, project));
   const pending = pending_annotations(queryClient, project);
@@ -213,7 +218,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       drawings.current.set(saved.id, drawn);
       onSaved?.(id, saved, made);
       // who sees their set: the panel always says it, under "Draw into"
-      if (!quiet && !pending.is_deleted(id)) say(`Added ${annotation_label(fields) || 'a region'}${made ? ` to your own set, ${made.name}` : ''}`, drawn);
+      if (!quiet) say_done(`Added ${annotation_label(fields) || 'a region'}${made ? ` to your own set, ${made.name}` : ''}`, drawn);
       track('annotation_create', { method: fields.method ?? 'manual', labels: fields.labels?.length ?? 0 }, { project_id: project });
       recount();
       return saved;
@@ -262,7 +267,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     const group = set_of?.(before);
     const words = entry && (entry === drawn ? `Added ${annotation_label({ ...before, ...changes }) || 'a region'}` : change_done(before, { ...before, ...changes }, group));
     if (words && group && !group.mine) said_undo(words, entry);
-    else if (words) say(words, entry);
+    else if (words) say_done(words, entry);
     return saved;
   };
 
@@ -304,7 +309,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     const group = set_of?.(before);
     const words = `Deleted ${annotation_label(before) || 'the region'}`;
     if (group && !group.mine) said_undo(`${words}, in ${whose_set(group)}`, entry, 'trash');
-    else say(words, entry);
+    else say_done(words, entry);
     return gone;
   };
 
@@ -408,14 +413,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     undos,
     can_undo: undos.can_undo(input_id),
     can_redo: undos.can_redo(input_id),
-    undoLast: () => {
-      const entry = undos.last(input_id);
-      return say_after(undos.undo(entry), 'Undone', entry);
-    },
-    redoLast: () => {
-      const entry = undos.last_undone(input_id);
-      return say_after(undos.redo(entry), 'Done again', entry);
-    },
+    undoLast: () => over(undos.undo, undos.last(input_id), 'Undone'),
+    redoLast: () => over(undos.redo, undos.last_undone(input_id), 'Done again'),
     createMany,
     say,
     // says what made a region, in other words than "Added"
