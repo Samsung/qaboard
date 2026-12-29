@@ -310,6 +310,43 @@ test('narrow windows: the rows line up, their picker opens under them', async ({
   await page.waitForLoadState('networkidle');
 });
 
+// The batches' column is as wide as the longest name shown, while the commits' messages keep some room. Longer names lose
+// their middle: their end always shows.
+test("long batches' names: whole when there's room, else cut in their middle", async ({ page }) => {
+  const batches = ['0.50', '0.75'].map(n => `night-outdoor/guided-denoise-strength-${n}`);
+  const tuned = { ...commits[f], batches: Object.fromEntries(batches.map((label, i) => [label, { ...commits[c].batches.default, id: 10 + i, label }])) };
+  await page.route(url => url.pathname === `/api/v1/commit/${f}`, route => route.fulfill({ json: tuned }));
+  await page.setViewportSize({ width: 2200, height: 800 });
+  await page.goto(`/${project}/commit/${a}?reference=${f}&batch_ref=${batches[0]}&compare[0][commit]=${f}&compare[0][batch]=${batches[1]}`);
+  await expect(header(page).locator('.qa-batch-name-end')).toHaveText(['-strength-0.50', '-strength-0.75']);
+  // read whole at any width
+  await expect(header(page).getByRole('button', { name: `Batch: ${batches[0]}` })).toBeVisible();
+  const measure = () => header(page).locator('.qa-row').evaluateAll(rows => rows.map(row => {
+    const box = selector => row.querySelector(selector)?.getBoundingClientRect();
+    const start = row.querySelector('.qa-batch-name > [aria-hidden]');
+    const [name, end, batch] = ['.qa-batch-name', '.qa-batch-name-end', '.qa-row-batch'].map(box);
+    return {
+      x: Math.round(batch.x), message: box('.qa-row-context').width,
+      cut: !!start && start.scrollWidth > start.clientWidth, end_shown: !end || end.right <= name.right + 1,
+      inside: row.scrollWidth <= row.clientWidth,
+    };
+  }));
+  for (const [width, cut] of [[2200, false], [1440, true], [1000, true]]) {
+    await page.setViewportSize({ width, height: 800 });
+    // (the filters' width is animated)
+    await expect(async () => {
+      const rows = await measure();
+      expect(rows.some(row => row.cut), `cut at ${width}px`).toBe(cut);
+      expect(new Set(rows.map(row => row.x)).size, `the batches line up at ${width}px`).toBe(1);
+      for (const row of rows) {
+        expect(row.message, `the message keeps some room at ${width}px`).toBeGreaterThan(100);
+        expect(row, `at ${width}px`).toMatchObject({ end_shown: true, inside: true });
+      }
+    }).toPass({ timeout: 5000 });
+  }
+  await page.waitForLoadState('networkidle');
+});
+
 // Names are cut in the middle: a tuning's batches often differ by their end, in short pills too.
 test('the batches of a commit are told apart, on phones too', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });

@@ -203,13 +203,13 @@ export const branches_asked = (references, { project, reference_branch, mileston
 
 
 // Names longer than their pill are cut in the middle, "denoise str… 0.5": what tells them apart is often at the end.
-// => [start, end], the end stays whole. Short names aren't cut.
-/** @type {(name: string) => [string, string]} */
-export const name_ends = name => {
+// => [start, end], the end stays whole: its last words, up to `longest` characters. Short names aren't cut.
+/** @type {(name: string, longest?: number) => [string, string]} */
+export const name_ends = (name, longest = 8) => {
   if (name.length <= 12) return [name, ''];
   const last = name.lastIndexOf(separator);
   if (last > 0 && name.length - last <= 14) return [name.slice(0, last), name.slice(last)];
-  const [end] = name.slice(1).match(/[\s/_.:=-][^\s/_:=-]{1,8}$/) ?? [name.slice(-7)];
+  const [end] = name.slice(1).match(new RegExp(`[\\s/_.:=-].{1,${longest}}$`)) ?? [name.slice(-Math.min(longest - 1, name.length - 4))];
   return [name.slice(0, name.length - end.length), end];
 };
 
