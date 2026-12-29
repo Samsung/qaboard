@@ -122,6 +122,16 @@
       "webapp/src/components/tuning/prefill_link.js: checks, form_from_link, describe_link"
     ]
   },
+  "region_types": {
+    "value": ["bbox", "interval"],
+    "where": [
+      "qaboard/matching.py: REGION_TYPES, is_region",
+      "backend/backend/inputs/facts.py: REGION_KEYS",
+      "backend/backend/inputs/collections.py: REGION_KEYS",
+      "backend/backend/openapi.yaml: BoxRegion, IntervalRegion",
+      "webapp/src/utils/runArea.js: REGION_TYPES, is_region"
+    ]
+  },
   "value_tiles": {
     "value": {
       "tile": 256,

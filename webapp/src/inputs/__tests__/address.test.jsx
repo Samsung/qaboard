@@ -34,6 +34,7 @@ describe('the address', () => {
     expect(input_link('p', { public_id })).toBe(`/p/inputs?input=${public_id}`);
     // a region of it, in a collection
     expect(input_address({ ...street, region: { type: 'bbox', x: 1, y: 2, w: 3, h: 4 } }, [])).toEqual({ input: 'night/a.png', in: '', region: '1,2,3,4' });
+    expect(input_address({ ...street, region: { type: 'interval', start: 12.4, end: 15 } }, []).region).toBe('12.4-15s');
   });
 
   test("an id or a path: never the other one, whatever the path", () => {

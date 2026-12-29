@@ -112,10 +112,10 @@ describe('the audio viewer', () => {
   });
 
   it('opens on the view, the difference and the region it is given, and says what people change', async () => {
-    const onViewChange = vi.fn(), onDifferenceChange = vi.fn(), onRegionChange = vi.fn();
+    const onViewChange = vi.fn(), onDifferenceChange = vi.fn(), onSelectionChange = vi.fn();
     render(<AudioViewer
       src="/new.wav" src_ref="/same.wav" labels={labels} view="spectrogram" onViewChange={onViewChange}
-      difference onDifferenceChange={onDifferenceChange} region={{ start: 0.5, end: 1 }} onRegionChange={onRegionChange}
+      difference onDifferenceChange={onDifferenceChange} region={{ start: 0.5, end: 1 }} onSelectionChange={onSelectionChange}
     />);
     expect(await screen.findByText('identical samples')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Spectrogram' })).toHaveAttribute('aria-checked', 'true');
@@ -123,12 +123,12 @@ describe('the audio viewer', () => {
     const loop = screen.getByRole('button', { name: 'Loop the selection' });
     expect(loop).toHaveAttribute('aria-pressed', 'true');
     // nothing is said until people do something
-    expect(onRegionChange).not.toHaveBeenCalled();
+    expect(onSelectionChange).not.toHaveBeenCalled();
 
     fireEvent.click(loop);
-    expect(onRegionChange).toHaveBeenLastCalledWith({ start: 0.5, end: 1, loop: false });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 0.5, end: 1, loop: false });
     fireEvent.click(screen.getByRole('button', { name: 'Clear the selection' }));
-    expect(onRegionChange).toHaveBeenLastCalledWith(null);
+    expect(onSelectionChange).toHaveBeenLastCalledWith(null);
     // the page decides
     fireEvent.click(screen.getByRole('radio', { name: 'Waveform' }));
     expect(onViewChange).toHaveBeenCalledWith('waveform');
@@ -147,9 +147,9 @@ describe('the audio viewer', () => {
   });
 
   it('goes from one preset region to the next, and loops them', async () => {
-    const onRegionChange = vi.fn();
+    const onSelectionChange = vi.fn();
     render(<AudioViewer
-      src="/new.wav" labels={labels} onRegionChange={onRegionChange}
+      src="/new.wav" labels={labels} onSelectionChange={onSelectionChange}
       regions={[{ label: 'Double talk', start: 0.5, end: 1 }, { start: 1, end: 1.5 }, { label: 'Too late', start: 8, end: 9 }]}
     />);
     await screen.findByText(/8 kHz/);
@@ -157,16 +157,16 @@ describe('the audio viewer', () => {
     // those after the end of the file aren't offered, those without a label say their times
     expect(presets.getAllByRole('button').map(button => button.textContent)).toEqual(['Double talk', '0:01.000–0:01.500']);
     fireEvent.click(presets.getByRole('button', { name: 'Double talk' }));
-    expect(onRegionChange).toHaveBeenLastCalledWith({ start: 0.5, end: 1, loop: true });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 0.5, end: 1, loop: true });
     const position = screen.getByRole('slider', { name: 'Position' });
     expect(position).toHaveAttribute('aria-valuetext', '0:00.500 of 0:02.000');
     fireEvent.keyDown(position, { key: ']' });
-    expect(onRegionChange).toHaveBeenLastCalledWith({ start: 1, end: 1.5, loop: true });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 1, end: 1.5, loop: true });
     expect(position).toHaveAttribute('aria-valuetext', '0:01.000 of 0:02.000');
     fireEvent.keyDown(position, { key: ']' });
     expect(presets.getByRole('button', { name: 'Double talk' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(presets.getByRole('button', { name: 'Double talk' }));
-    expect(onRegionChange).toHaveBeenLastCalledWith(null);
+    expect(onSelectionChange).toHaveBeenLastCalledWith(null);
   });
 
   it('draws waveforms in dB, on demand, and tells the app that remembers it', async () => {

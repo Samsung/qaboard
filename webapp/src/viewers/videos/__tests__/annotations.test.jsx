@@ -1,0 +1,132 @@
+// The regions people mark on a video. Run with: cd webapp && npm test -- --run src/viewers/videos
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+import { VideoCompare } from '../VideoCompare';
+
+// 10 s at 25 fps. jsdom doesn't implement media playback, nor layout: the video's pixels are the page's
+const load = (video, { duration = 10, width = 400, height = 200 } = {}) => {
+  let paused = true, time = 0;
+  Object.defineProperties(video, {
+    readyState: { value: 4, configurable: true },
+    duration: { value: duration, configurable: true },
+    videoWidth: { value: width, configurable: true },
+    videoHeight: { value: height, configurable: true },
+    seeking: { value: false, configurable: true },
+    paused: { get: () => paused, configurable: true },
+    currentTime: { get: () => time, set: t => { time = t; act(() => { video.dispatchEvent(new Event('seeked')); }); }, configurable: true },
+    play: { value: vi.fn(() => { paused = false; return Promise.resolve(); }), configurable: true },
+    pause: { value: vi.fn(() => { paused = true; }), configurable: true },
+  });
+  act(() => { video.dispatchEvent(new Event('loadedmetadata')); });
+};
+const info = { frames: 250, fps: 25, times: Array.from({ length: 250 }, (_, i) => i / 25) };
+const regions = [
+  { id: 1, x: 10, y: 20, w: 100, h: 50, start: 1, end: 2, label: 'Car' },
+  { id: 2, start: 4, end: 6, label: 'Shaky' },
+  { id: 3, x: 200, y: 20, w: 50, h: 50, label: 'Logo' },
+];
+const open = async (props, { reference } = {}) => {
+  const calls = { onRegionSelect: vi.fn(), onRegionCreate: vi.fn(), onRegionChange: vi.fn(), onRegionDuplicate: vi.fn() };
+  const node = extra => <VideoCompare video={{ url: '/a.mp4', info }} reference={reference && { url: '/b.mp4', info }} {...calls} {...props} {...extra}/>;
+  const { container, rerender } = render(node());
+  container.querySelectorAll('video').forEach(video => load(video));
+  await act(async () => {});
+  return { ...calls, container, again: extra => rerender(node(extra)) };
+};
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400);
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
+});
+afterEach(() => vi.restoreAllMocks());
+const stage = () => document.querySelector('.video-stage');
+const key = (name, options) => !fireEvent.keyDown(stage(), { key: name, ...options });
+const boxes = () => [...document.querySelectorAll('.qiv-outline-label')].map(label => label.textContent);
+const whole = () => [...document.querySelectorAll('.video-whole-regions > span')].map(label => label.textContent);
+
+describe('annotations on a video', () => {
+  it('shows the regions of this time over the picture, and all on the track', async () => {
+    await open({ editableRegions: regions });
+    expect(screen.getByRole('button', { name: 'Car, 0:01–0:02 · 1 s · 25 frames' })).toBeInTheDocument();
+    expect([boxes(), whole()]).toEqual([['Logo'], []]);
+    // it goes to its start
+    key(']');
+    expect(boxes().sort()).toEqual(['Car', 'Logo']);
+  });
+
+  it('shows the one selected out of its time, with when it is', async () => {
+    const { container, again } = await open({ editableRegions: regions, selectedRegion: 1 });
+    expect(boxes().sort()).toEqual(['Car · at 0:01–0:02', 'Logo']);
+    expect(container.querySelector('.video-regions-away')).not.toBe(null);
+    key('I', { shiftKey: true });
+    expect(boxes().sort()).toEqual(['Car', 'Logo']);
+    expect(container.querySelector('.video-regions-away')).toBe(null);
+    again({ selectedRegion: 2 });
+    key('I', { shiftKey: true });
+    expect([boxes(), whole()]).toEqual([['Logo'], ['Shaky']]);
+  });
+
+  it('draws a box on the frame shown, until O says where it ends', async () => {
+    const { container, onRegionCreate, onRegionChange, again } = await open({ editableRegions: [], drawing: true });
+    const video = container.querySelector('video');
+    key(' ');
+    key('.');
+    const editor = container.querySelector('.qiv-editor');
+    fireEvent.pointerDown(editor, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(editor, { pointerId: 1, pointerType: 'mouse', clientX: 110, clientY: 70 });
+    fireEvent.pointerUp(editor, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 110, clientY: 70 });
+    expect(video.paused).toBe(true);
+    const made = { x: 10, y: 20, w: 100, h: 50, start: 0.04, end: 0.08 };
+    expect(onRegionCreate).toHaveBeenLastCalledWith({ ...made, imageWidth: 400, imageHeight: 200 });
+    again({ editableRegions: [{ id: 5, ...made }], selectedRegion: 5 });
+    key('.');
+    key('.');
+    key('o');
+    expect(onRegionChange).toHaveBeenLastCalledWith(5, { start: 0.04, end: 0.16 }, { reason: 'resize' });
+  });
+
+  it('marks the frames shown with I and O, the last one included', async () => {
+    const { onRegionCreate } = await open({ editableRegions: [] });
+    key('.');
+    key('i');
+    key('.');
+    key('.');
+    key('o');
+    expect(onRegionCreate).toHaveBeenLastCalledWith({ start: 0.04, end: 0.16, by: 'keys' });
+  });
+
+  it('moves a box with the arrows, the frames with , and .', async () => {
+    const { onRegionChange } = await open({ editableRegions: regions, selectedRegion: 1 });
+    key('ArrowRight');
+    key('ArrowDown', { shiftKey: true });
+    key('.');
+    expect(onRegionChange.mock.calls).toEqual([[1, { x: 11, y: 30, w: 100, h: 50 }, { reason: 'nudge' }]]);
+  });
+
+  it('copies in time what has one, else next to it', async () => {
+    const { onRegionDuplicate, again } = await open({ editableRegions: regions, selectedRegion: 1 });
+    key('d', { ctrlKey: true });
+    expect(onRegionDuplicate).toHaveBeenLastCalledWith(1, { start: 2, end: 3 });
+    again({ selectedRegion: 3 });
+    key('d', { ctrlKey: true });
+    expect(onRegionDuplicate).toHaveBeenLastCalledWith(3, expect.objectContaining({ x: 210, y: 30, w: 50, h: 50 }));
+  });
+
+  it("gives the app its own region, not with the label that says when it is", async () => {
+    await open({ editableRegions: regions, selectedRegion: 1, renderSelectedRegion: region => <input aria-label="Label" defaultValue={region.label}/> });
+    expect(screen.getByLabelText('Label')).toHaveValue('Car');
+  });
+
+  it('works while comparing, over the new video', async () => {
+    const { container } = await open({ editableRegions: regions }, { reference: true });
+    expect(container.querySelectorAll('.qa-timeline')).toHaveLength(1);
+    expect(container.querySelectorAll('.qiv-editor')).toHaveLength(1);
+  });
+
+  it('changes nothing without them', async () => {
+    const { container } = await open({ onRegionCreate: undefined, onRegionChange: undefined, onRegionDuplicate: undefined, onRegionSelect: undefined });
+    expect(container.querySelector('.qa-timeline')).toBe(null);
+    expect(container.querySelector('.qiv-editor')).toBe(null);
+    expect([key('r'), key('o'), key('d', { ctrlKey: true })]).toEqual([false, false, false]);
+  });
+});

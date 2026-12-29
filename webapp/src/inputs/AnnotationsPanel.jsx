@@ -1,6 +1,6 @@
-// The Annotations panel of the Inputs viewer (docs/design/annotations.md, "Web app"): the input's boxes by set,
-// QA-Board's first, then the site's external sources (read-only); which sets show; which set boxes are drawn into;
-// the selected box's rectangle, labels, description, color, how it was made and its history. Sets are "groups" in the code (see
+// The Annotations panel of the Inputs viewer (docs/design/annotations.md, "Web app"): the input's regions by set,
+// QA-Board's first, then the site's external sources (read-only); which sets show; which set regions are drawn into, and the labels
+// on the keys 1-9; the selected region's labels, description, color, place, how it was made and its history. Sets are "groups" in the code (see
 // annotations.js) and "sets" in what users read.
 // The state is useAnnotationEditor's: the image viewer edits the same annotations.
 //
@@ -27,8 +27,10 @@ import { isGroupShown } from "../viewers/images/regionProviders";
 import {
   annotationHistoryQuery, annotationGroupQuery, groupLabelsQuery, describe_change, made_words, person, clean_labels,
   group_name_problem, normalize_group_name, is_saved_id, annotation_label, from_set,
-  SEEN_BY, OWN_GROUP, sharing_words, is_narrower, group_owner, whose_set, other_annotators,
+  SEEN_BY, OWN_GROUP, place_words, sharing_words, is_narrower, group_owner, whose_set, other_annotators, has_box, has_time, size_words,
 } from "./annotations";
+import { max_keys } from "./labelKeys";
+import { time_text } from "../utils/runArea";
 
 
 const color_styles = css`
@@ -151,6 +153,63 @@ const Panel = styled.section`
     font-variant-numeric: tabular-nums;
     font-size: 12px;
   }
+  /* a shadow where there's more */
+  .qa-annotation-sets {
+    max-height: 44vh;
+    overflow: auto;
+    background:
+      linear-gradient(${Colors.DARK_GRAY1} 30%, transparent) top / 100% 24px no-repeat local,
+      linear-gradient(transparent, ${Colors.DARK_GRAY1} 70%) bottom / 100% 24px no-repeat local,
+      linear-gradient(rgba(255, 255, 255, 0.22), transparent) top / 100% 8px no-repeat scroll,
+      linear-gradient(transparent, rgba(255, 255, 255, 0.22)) bottom / 100% 8px no-repeat scroll;
+  }
+  .qa-shows {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+    cursor: pointer;
+  }
+  .qa-shows input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .qa-shows > .${Classes.ICON} {
+    flex: none;
+    border-radius: 2px;
+    color: ${Colors.GRAY4};
+  }
+  .qa-shows:hover > .${Classes.ICON} {
+    color: ${Colors.LIGHT_GRAY5};
+  }
+  .qa-shows input:focus-visible + .${Classes.ICON} {
+    outline: 2px solid ${Colors.BLUE4};
+    outline-offset: 2px;
+  }
+  .qa-annotations-colors {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+  }
+  @media (pointer: coarse) {
+    .qa-annotation-item, .qa-shows {
+      min-height: 36px;
+    }
+    .qa-pick {
+      padding: 10px 10px 10px 26px;
+    }
+    .qa-color {
+      width: 32px;
+      height: 32px;
+    }
+  }
+  .qa-annotation-sets:empty {
+    display: none;
+  }
   .qa-annotation-list {
     list-style: none;
     margin: 2px 0 6px 22px;
@@ -170,8 +229,8 @@ const Panel = styled.section`
     text-align: left;
     cursor: pointer;
   }
-  .qa-annotation-item:hover, .qa-annotation-item:focus-visible {
-    background: rgba(255, 255, 255, 0.06);
+  .qa-annotation-item:hover, .qa-annotation-item:focus-visible, .qa-annotation-item.qa-hovered {
+    background: rgba(255, 255, 255, 0.1);
   }
   .qa-annotation-item[aria-current="true"] {
     background: rgba(76, 144, 240, 0.25);
@@ -222,6 +281,24 @@ const Panel = styled.section`
   .qa-rect-fields input {
     font-variant-numeric: tabular-nums;
   }
+  .qa-rect-fields.qa-time-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .qa-label-keys {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .qa-label-keys .${Classes.BUTTON} {
+    max-width: 100%;
+  }
+  .qa-label-keys kbd {
+    margin-right: 5px;
+    color: ${Colors.GRAY4};
+    font: inherit;
+    font-size: 11px;
+  }
   .qa-field-row {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
@@ -256,6 +333,13 @@ const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // annotations listed under each group, then "and N more": an input can have thousands
 const MAX_LISTED = 50;
 
+
+// The keys are the viewer's again: on the page's body, its Esc wouldn't be heard
+const leave_field = field => {
+  const dialog = field.closest('[role="dialog"]');
+  if (dialog) dialog.focus({ preventScroll: true });
+  else field.blur();
+};
 
 // A value users type, saved on Enter or blur, and when the field goes away. Esc leaves the field: it puts back what was
 // there, or with `keep` saves like the blur.
@@ -313,7 +397,7 @@ const useDraft = (text, commit, { parse = value => ({ value }), what = 'your cha
           setDraft(null);
           setProblem(null);
         }
-        event.currentTarget.blur();
+        leave_field(event.currentTarget);
         cancelled.current = false;
       }
     },
@@ -329,6 +413,13 @@ const integer = (min, name) => text => {
 
 const NumberField = ({ name, label, value, min, onCommit, disabled }) => {
   const field = useDraft(String(value ?? ''), onCommit, { parse: integer(min, name), what: `The new ${name}` });
+  // typed, then saved together: held, they don't make a change each
+  const onKeyDown = event => {
+    const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+    if (!step || !/^-?\d+$/.test(field.value)) return field.onKeyDown(event);
+    event.preventDefault();
+    field.onChange({ target: { value: String(Math.max(min, Number(field.value) + step * (event.shiftKey ? 10 : 1))) } });
+  };
   return <label>
     {label}
     <input
@@ -341,9 +432,58 @@ const NumberField = ({ name, label, value, min, onCommit, disabled }) => {
       value={field.value}
       onChange={field.onChange}
       onBlur={field.onBlur}
-      onKeyDown={field.onKeyDown}
+      onKeyDown={onKeyDown}
     />
   </label>;
+};
+
+// "12.4", "1:02.5" or "1:02:03" => seconds
+const seconds = name => text => {
+  const parts = String(text).trim().replace(',', '.').split(':');
+  if (parts.length > 3 || !parts.every((part, i) => i === parts.length - 1 ? /^\d+(\.\d*)?$/.test(part) : /^\d+$/.test(part))) return { error: `The ${name} is a time: 12.4, or 1:02.5` };
+  return { value: Number(parts.reduce((total, part) => total * 60 + Number(part), 0).toFixed(6)) };
+};
+const TimeField = ({ name, value, onCommit, disabled }) => {
+  const id = useId();
+  const field = useDraft(time_text(value), onCommit, { parse: seconds(name), what: `The new ${name}` });
+  return <label>
+    {name}
+    <input
+      className={`${Classes.INPUT} ${Classes.SMALL} ${field.problem ? Classes.INTENT_DANGER : ''}`}
+      aria-label={`${name} (time)`}
+      aria-invalid={!!field.problem}
+      aria-describedby={field.problem ? `${id}-problem` : undefined}
+      disabled={disabled}
+      value={field.value}
+      onChange={field.onChange}
+      onBlur={field.onBlur}
+      onKeyDown={field.onKeyDown}
+    />
+    {field.problem && <span id={`${id}-problem`} className="qa-problem" role="status">{field.problem}</span>}
+  </label>;
+};
+const TimeFields = ({ editor, annotation, onChange, disabled }) => {
+  const [problem, setProblem] = useState(null);
+  const { playing, media } = editor;
+  // the frames it has, the last one included: what a video's counter says
+  const first = media === 'video' ? playing?.frameAt(annotation.start) ?? null : null, last = first === null ? null : Math.max(first, (playing.frameAt(annotation.end) ?? first) - 1);
+  const commit = key => value => {
+    const next = { start: annotation.start, end: annotation.end, [key]: value };
+    // in the file, and on a frame
+    const fit = editor.fit_time(next);
+    const valid = fit.start < fit.end;
+    setProblem(playing && value > playing.duration ? `The ${media === 'video' ? 'video' : 'sound'} ends at ${time_text(playing.duration)}` : valid ? null : 'The end is after the start');
+    if (valid && fit[key] !== annotation[key]) onChange({ [key]: fit[key] });
+  };
+  return <div>
+    <div className="qa-rect-fields qa-time-fields" role="group" aria-label="When">
+      <TimeField name="start" value={annotation.start} onCommit={commit('start')} disabled={disabled}/>
+      <TimeField name="end" value={annotation.end} onCommit={commit('end')} disabled={disabled}/>
+      <label>length<span style={{ lineHeight: '24px', color: Colors.LIGHT_GRAY5 }}>{Number((annotation.end - annotation.start).toFixed(3))} s</span></label>
+    </div>
+    {first !== null && <div className="qa-muted" style={{ fontSize: 11, marginTop: 2 }}>{first === last ? `Frame ${first}` : `Frames ${first} to ${last}`}</div>}
+    {problem && <div className="qa-problem" role="status">{problem}</div>}
+  </div>;
 };
 
 // x, y, w, h in the input's pixels: kept inside the image when its size is known
@@ -399,7 +539,7 @@ const LabelsField = ({ annotation, group, project, onChange, disabled }) => {
         if (event.key !== 'Enter' && event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
-        event.target.blur();
+        leave_field(event.target);
       }}
       tagProps={{ minimal: true }}
       fill
@@ -446,7 +586,7 @@ export const ColorField = ({ value, automatic, what, onChange, disabled }) => {
     key={name} type="button" className="qa-color" aria-label={name} title={name} aria-pressed={chosen} disabled={disabled} style={{ '--group-color': color }} onClick={onClick} {...props}
   />;
   return <div role="group" aria-labelledby={`${id}-color`}>
-    <div id={`${id}-color`} style={{ marginBottom: 5 }}>Color <span className="qa-muted" style={{ fontSize: 12 }}>{value ? '' : what}</span></div>
+    <div id={`${id}-color`} style={{ marginBottom: 5 }}>Color{!value && what ? ', ' : ''}<span className="qa-muted" style={{ fontSize: 12 }}>{value ? '' : what}</span></div>
     <div className="qa-colors">
       <Button size="small" variant={value ? 'minimal' : 'solid'} active={!value} aria-pressed={!value} disabled={disabled} icon={<span className="qa-swatch" style={{ '--group-color': automatic }}/>} text="Automatic" onClick={() => value && onChange(null)}/>
       {LABEL_COLORS.map((color, i) => swatch(color, COLOR_NAMES[i], value === color, () => onChange(color)))}
@@ -496,24 +636,16 @@ const read_only_reason = (group, user) => !group ? 'Its set is hidden.'
 // A box of a set they can't edit: whose it is, and what they can do
 const ReadOnlyNote = ({ editor, group, annotation }) => <div style={{ fontSize: 12 }}>
   <p className="qa-muted" style={{ margin: '0 0 6px' }}>
-    {read_only_reason(group, editor.user)}{!!group && !!editor.user?.is_logged && ' Copy the box to your set to change it, or ask them to let others edit theirs.'}
+    {read_only_reason(group, editor.user)}{!!group && !!editor.user?.is_logged && ' Copy the region to your set to change it, or ask them to let others edit theirs.'}
   </p>
   {!!editor.draw_group && editor.can_draw && <Button size="small" icon="duplicate" text={`Copy to ${editor.draw_group.name}`} onClick={() => editor.copy(annotation)}/>}
 </div>;
 
-// The details of a region picked far down a long list are above it, out of sight: we scroll to them
-const useInSight = () => {
-  const ref = useRef(null);
-  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
-  return ref;
-};
-
 const AnnotationDetails = ({ editor, annotation }) => {
-  const ref = useInSight();
   const group = editor.group_of(annotation.group);
   const can_edit = !!group?.can_edit && annotation.can_edit !== false;
   const update = changes => editor.update(annotation.id, changes);
-  return <div ref={ref} className="qa-details" role="region" aria-label="Selected annotation">
+  return <div className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
       <span className="qa-swatch" style={{ '--group-color': annotation.color ?? group?.shown_color }}/>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={group ? `In the set ${group.name}` : undefined}>{group?.name ?? 'Annotation'}</span>
@@ -526,12 +658,13 @@ const AnnotationDetails = ({ editor, annotation }) => {
     {can_edit && !group.mine && <p style={{ margin: 0, fontSize: 12 }}>
       <Icon icon="people" size={12}/> In {whose_set(group)}: your changes are for everyone who sees it.
     </p>}
-    <RectFields annotation={annotation} onChange={update} disabled={!can_edit}/>
-    <LabelsField annotation={annotation} group={group} project={editor.project} onChange={labels => update({ labels })} disabled={!can_edit}/>
+    <LabelsField annotation={annotation} group={group} project={editor.project} onChange={labels => editor.label(annotation.id, { labels })} disabled={!can_edit}/>
     {can_edit
       ? <DescriptionField description={annotation.description} onChange={description => update({ description })}/>
       : !!annotation.description && <p className="qa-description">{annotation.description}</p>}
-    {can_edit && <ColorField value={annotation.color} automatic={group?.shown_color} what="its set's" onChange={color => update({ color })}/>}
+    {has_time(annotation) && <TimeFields editor={editor} annotation={annotation} onChange={update} disabled={!can_edit}/>}
+    {has_box(annotation) && <RectFields annotation={annotation} onChange={update} disabled={!can_edit}/>}
+    {can_edit && <ColorField value={annotation.color} automatic={group?.shown_color} what="same as its set" onChange={color => update({ color })}/>}
     <dl>
       <dt>Made</dt><dd>{made_words(annotation)}</dd>
       {!!annotation.created_at && <><dt>Created</dt><dd title={full_date(annotation.created_at)}>{person(annotation.created_by) ?? 'someone'}, {relative(annotation.created_at)}</dd></>}
@@ -545,9 +678,8 @@ const AnnotationDetails = ({ editor, annotation }) => {
 };
 
 const ExternalDetails = ({ editor, selected }) => {
-  const ref = useInSight();
   const { source, region, group } = selected;
-  return <div ref={ref} className="qa-details" role="region" aria-label="Selected annotation">
+  return <div className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
       <span className="qa-swatch" style={{ '--group-color': region.color }}/>
       <span>{region.label ?? 'Annotation'}</span>
@@ -566,24 +698,41 @@ const ExternalDetails = ({ editor, selected }) => {
 };
 
 // `picking`: {has(id), toggle(id), can(id)}: the regions ticked, to do something with them together (PickedRegions.jsx)
-const AnnotationItem = ({ editor, id, label, detail, description, color, picking }) => <li className="qa-annotation-row">
+const AnnotationItem = ({ editor, id, label, detail, place, description, color, picking }) => {
+  const row = useRef(null);
+  const selected = editor.selected === id;
+  // selected in the viewer: seen in a long list
+  useEffect(() => { if (selected) row.current?.scrollIntoView?.({ block: 'nearest' }); }, [selected]);
+  return <li ref={row} className="qa-annotation-row">
   {picking && is_saved_id(id) && <Checkbox
     className="qa-pick"
     checked={picking.has(id)}
     disabled={!picking.can(id)}
     onChange={() => picking.toggle(id)}
-    aria-label={`Tick ${label || 'the region'}`}
-    title={picking.can(id) ? 'Tick regions, on several images if you want, to save them as a collection, copy, relabel or delete them' : "The input's size isn't known: its region can't be saved"}
+    aria-label={`Tick ${label || `the region ${place ?? ''}`.trim()}`}
+    title={picking.can(id) ? 'Tick regions, on several inputs if you want, to save them as a collection, copy, relabel or delete them' : "The input's size isn't known: its region can't be saved"}
   />}
-  <button type="button" className="qa-annotation-item" aria-current={editor.selected === id} onClick={() => editor.setSelected(editor.selected === id ? null : id)}>
-    <span className="qa-item-label" title={description || undefined}>
+  {/* pointing at it shows which one it is on the picture, and the other way round */}
+  <button
+    type="button" className={`qa-annotation-item ${editor.hovered === id ? 'qa-hovered' : ''}`} aria-current={selected}
+    title={`${description ? `${description}\n` : ''}Double-click: ${editor.media === 'image' ? 'zoom on it' : 'go to it'}`}
+    // a double-click's second one doesn't unselect it. With the keyboard, Enter on the one selected is for its label, as in the viewer
+    onClick={event => {
+      if (event.detail === 0 && selected) return editor.editLabel(id);
+      if (event.detail < 2) editor.setSelected(selected ? null : id);
+    }}
+    onDoubleClick={() => editor.focusOn(id)}
+    onMouseEnter={() => editor.setHovered(id)} onMouseLeave={() => editor.setHovered(null)}
+  >
+    <span className="qa-item-label">
       {color && <span className="qa-swatch" style={{ '--group-color': color, display: 'inline-block', marginRight: 6 }}/>}
-      {label || <span className="qa-muted">no label</span>}
+      {label || <span className="qa-muted">No label</span>}
       {description && <span className="qa-item-description">{description}</span>}
     </span>
-    <span className="qa-muted">{detail}</span>
+    <span className="qa-muted" title={place}>{detail}</span>
   </button>
 </li>;
+};
 
 // Who sees a set, unless everyone does, and whose it is
 const GroupTags = ({ group }) => <>
@@ -595,10 +744,20 @@ const GroupTags = ({ group }) => <>
   {!group.can_edit && <Icon icon="lock" size={12} title={`Only ${group_owner(group)} edits it`} className={Classes.TEXT_MUTED}/>}
 </>;
 
+// On sounds and videos, as they come: what [ and ] follow too
+const in_order = list => list.some(has_time) ? list.toSorted((a, b) => (a.start ?? 0) - (b.start ?? 0)) : list;
+
+// Whether a set's regions show on the picture: an eye, as the boxes to tick are for what to do with regions
+const Shows = ({ shown, onChange, name, title, children }) => <label className="qa-shows" title={`${shown ? 'Hide' : 'Show'} its regions${title ? `\n${title}` : ''}`}>
+  <input type="checkbox" checked={shown} onChange={onChange} aria-label={`Show ${name}`}/>
+  <Icon icon={shown ? 'eye-open' : 'eye-off'} size={14}/>
+  <span className="qa-group-name"><span className="qa-swatch"/>{name}{children}</span>
+</label>;
+
 const QaboardGroups = ({ editor }) => {
   const { ticks } = editor;
   const pick_of = a => ({ input: editor.input, annotation: a, frame: editor.frame, set_name: editor.group_of(a.group)?.name });
-  const can = a => !!a && is_saved_id(a.id) && !!(a.image_width || editor.frame);
+  const can = a => !!a && is_saved_id(a.id) && (!has_box(a) || !!(a.image_width || editor.frame));
   const find = id => editor.annotations.find(a => a.id === id);
   const picking = editor.user?.is_logged ? {
     has: ticks.has,
@@ -606,20 +765,16 @@ const QaboardGroups = ({ editor }) => {
     toggle: id => ticks.has(id) ? ticks.remove([id]) : ticks.add([pick_of(find(id))]),
   } : null;
   if (editor.groups.length === 0) return null;
-  const mine = editor.groups.filter(group => group.mine), others = editor.groups.filter(group => !group.mine);
+  // one's empty sets are in "Draw into"
+  const mine = editor.groups.filter(group => group.mine && (group.shown_count > 0 || group.id === editor.draw_group?.id)), others = editor.groups.filter(group => !group.mine);
   const others_shown = others.some(editor.visible);
   const list = (groups, label) => <ul className="qa-facet-list" style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label={label}>
     {groups.map(group => {
       const shown = editor.visible(group);
-      const items = editor.annotations.filter(a => a.group === group.id);
+      const items = in_order(editor.annotations.filter(a => a.group === group.id));
       return <li key={group.id} className="qa-group">
         <div className="qa-group-row" style={{ '--group-color': group.shown_color }}>
-          <Checkbox
-            checked={shown}
-            onChange={() => editor.setVisible(group, !shown)}
-            aria-label={`Show ${group.name}`}
-            labelElement={<span className="qa-group-name" title={group.description || group.name}><span className="qa-swatch"/>{group.name}</span>}
-          />
+          <Shows shown={shown} onChange={() => editor.setVisible(group, !shown)} name={group.name} title={group.description}/>
           <GroupTags group={group}/>
           <span className="qa-count" title={plural_number(items.length, 'annotation')}>{items.length}</span>
           {group.can_share && group.id !== OWN_GROUP && <Button size="small" variant="minimal" icon="cog" aria-label={`Edit the set ${group.name}`} title="Rename, describe, share, archive" onClick={() => editor.setDialog({ edit: group })}/>}
@@ -630,8 +785,8 @@ const QaboardGroups = ({ editor }) => {
             checked={items.filter(can).every(a => ticks.has(a.id))} indeterminate={items.some(a => ticks.has(a.id)) && !items.filter(can).every(a => ticks.has(a.id))}
             onChange={() => items.filter(can).every(a => ticks.has(a.id)) ? ticks.remove(items.map(a => a.id)) : ticks.add(items.filter(a => can(a) && !ticks.has(a.id)).map(pick_of))}
           /></li>}
-          {items.slice(0, MAX_LISTED).map(a => <AnnotationItem key={a.id} editor={editor} id={a.id} label={annotation_label(a)} detail={`${a.w}×${a.h}`} description={a.description} color={a.color} picking={picking}/>)}
-          {items.length > MAX_LISTED && <li className="qa-muted" style={{ fontSize: 12, padding: '2px 6px' }}>and {items.length - MAX_LISTED} more: click them on the image</li>}
+          {items.slice(0, MAX_LISTED).map(a => <AnnotationItem key={a.id} editor={editor} id={a.id} label={annotation_label(a)} detail={size_words(a)} place={place_words(a)} description={a.description} color={a.color} picking={picking}/>)}
+          {items.length > MAX_LISTED && <li className="qa-muted" style={{ fontSize: 12, padding: '2px 6px' }}>and {items.length - MAX_LISTED} more: click them in the viewer</li>}
         </ul>}
       </li>;
     })}
@@ -662,12 +817,7 @@ const ExternalSource = ({ editor, source }) => {
         const items = source.regions.filter(r => r.group === group.id);
         return <li key={group.id}>
           <div className="qa-group-row" style={{ '--group-color': group.color }}>
-            <Checkbox
-              checked={shown}
-              onChange={() => setChoices(source.source, { [group.id]: !shown })}
-              aria-label={`Show ${group.label}`}
-              labelElement={<span className="qa-group-name"><span className="qa-swatch"/>{group.label}{group.mine && <span className="qa-muted"> · yours</span>}</span>}
-            />
+            <Shows shown={shown} onChange={() => setChoices(source.source, { [group.id]: !shown })} name={group.label}>{group.mine && <span className="qa-muted"> · yours</span>}</Shows>
             <span className="qa-count">{items.length}</span>
             {group.url && <AnchorButton size="small" variant="minimal" icon="share" href={group.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${group.label} in ${source.label}`}/>}
           </div>
@@ -682,7 +832,7 @@ const ExternalSource = ({ editor, source }) => {
 
 const NEW_GROUP = '__new__';
 
-const run_copies = 'Runs and collections that used its boxes keep their copy.';
+const run_copies = 'Runs and collections that used its regions keep their copy.';
 
 // The set drawn into: who sees it, who edits it. Who made it changes both here, without leaving the drawing
 const Sharing = ({ editor, group }) => {
@@ -710,7 +860,7 @@ const Sharing = ({ editor, group }) => {
     </Menu>}>
       <Button size="small" variant="minimal" endIcon="caret-down" title="Change who sees it and who edits it" style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }} text={words}/>
     </PopoverNext>
-    {group.id === OWN_GROUP && <div style={{ padding: '0 4px' }}>Your first box makes this set.</div>}
+    {group.id === OWN_GROUP && <div style={{ padding: '0 4px' }}>Your first region makes this set.</div>}
   </div>;
 };
 
@@ -721,8 +871,8 @@ const NarrowingNote = ({ group, kind, project }) => {
   const names = others.slice(0, 3).map(a => person(a.user) ?? 'someone who left');
   return <>
     <p>{others.length > 3 ? `${names.join(', ')} and ${others.length - 3} more` : names.join(' and ')} made {plural_number(count, 'annotation')} in {group.name}. {kind === 'personal'
-      ? "They won't see it anymore, nor their boxes in it."
-      : `The set, and their boxes, will only be seen from ${project} and the projects under it.`}</p>
+      ? "They won't see it anymore, nor their regions in it."
+      : `The set, and their regions, will only be seen from ${project} and the projects under it.`}</p>
     <p style={{ marginBottom: 0 }}>{run_copies}</p>
   </>;
 };
@@ -738,6 +888,38 @@ const NarrowAlert = ({ editor }) => {
     <NarrowingNote group={group} kind={fields.kind} project={editor.project}/>
   </Alert>;
 };
+
+// The labels on the keys 1-9: a click does what the key does (editor.pickLabel)
+const LabelKeys = ({ editor }) => {
+  const { keys, setKeys } = editor.label_keys;
+  const { annotation, active_label } = editor;
+  const for_selected = editor.selected_editable && !active_label;
+  const [text, setText] = useState('');
+  return <div className="qa-label-keys" role="group" aria-label="Labels on the keys 1 to 9">
+    {keys.map((label, i) => {
+      const on = for_selected ? annotation?.labels[0] === label : active_label === label;
+      return <Button
+        key={label} size="small" variant={on ? 'solid' : 'minimal'} active={on} aria-pressed={on} aria-keyshortcuts={String(i + 1)} ellipsizeText
+        text={<><kbd style={editor.color_by === 'label' ? { borderBottom: `2px solid ${editor.label_color(label)}` } : undefined}>{i + 1}</kbd>{label}</>}
+        title={for_selected ? `Label the selected region ${label} (${i + 1})` : on ? `Stop labeling the next regions ${label} (${i + 1})` : `Draw regions labeled ${label} (${i + 1})`}
+        onClick={() => editor.pickLabel(label, { toggle: true })}
+      />;
+    })}
+    <PopoverNext placement="bottom-end" popoverClassName={Classes.DARK} content={<div style={{ padding: 12, width: 280 }}>
+      <FormGroup label="Labels on the keys 1 to 9" labelFor="qa-label-keys-input" helperText="In their order. Only yours, for this set: labels you use go on the free keys." style={{ margin: 0 }}>
+        <TagInput
+          values={keys.map((label, i) => <span key={label}>{i + 1} {label}</span>)} fill addOnBlur separator={/[,\n\r]/} inputValue={text} onInputChange={event => setText(event.target.value)}
+          onAdd={values => { setKeys([...keys, ...values]); setText(''); }} onRemove={(_, i) => setKeys(keys.filter((__, k) => k !== i))}
+          placeholder={keys.length < max_keys ? 'Add labels' : ''} inputProps={{ id: 'qa-label-keys-input', disabled: keys.length >= max_keys }} tagProps={{ minimal: true }}
+        />
+      </FormGroup>
+    </div>}>
+      <Button size="small" variant="minimal" icon={keys.length ? 'edit' : 'tag'} text={keys.length ? undefined : 'Put labels on the keys 1–9…'} aria-label="Choose the labels on the keys 1 to 9" title="Choose the labels on the keys 1 to 9"/>
+    </PopoverNext>
+  </div>;
+};
+
+const how_to_draw = { image: 'drag on the image', audio: 'drag on the waveform', video: 'drag on the picture, or on the track for a time' };
 
 // Draw into: <set> (or New set…), Draw (r), Add region
 const DrawTools = ({ editor }) => {
@@ -767,11 +949,12 @@ const DrawTools = ({ editor }) => {
       aria-pressed={editor.drawing}
       aria-keyshortcuts="r"
       intent={editor.drawing ? Intent.PRIMARY : undefined}
-      title={editor.drawing ? 'Stop drawing (R or Esc)' : 'Draw a region: drag on the image (R)'}
+      title={editor.drawing ? 'Stop drawing (R or Esc)' : `Draw regions: ${how_to_draw[editor.media]} (R)`}
       onClick={() => editor.setDrawing(!editor.drawing)}
     />
-    <Button size="small" icon="add" text="Add region" title="A region in the middle of the image: adjust it with its x, y, w, h, or the arrows" onClick={() => editor.addRectangle()}/>
+    {editor.media === 'image' && <Button size="small" icon="add" text="Add region" title="A region in the middle of the image: adjust it with its x, y, w, h, or the arrows" onClick={() => editor.addRectangle()}/>}
     <Sharing editor={editor} group={editor.draw_group}/>
+    <LabelKeys editor={editor}/>
   </div>;
 };
 
@@ -779,7 +962,7 @@ const DrawTools = ({ editor }) => {
 // Which pixels the annotations are in: the input's, whatever the image shown (the server's preview of a raw is smaller)
 const FrameNote = ({ editor }) => {
   const { frame, image_size, preview, unplaced } = editor;
-  if (!frame && !unplaced) return null;
+  if (editor.media !== 'image' || (!frame && !unplaced)) return null;
   return <p className="qa-muted" style={{ margin: 0, fontSize: 12 }} data-testid="annotations-frame">
     {frame && <>In the input's pixels, {frame.width}×{frame.height}{preview && image_size ? `: shown on its ${image_size.width}×${image_size.height} preview, scaled` : ''}.</>}
     {unplaced > 0 && <> {unplaced === 1 ? 'One annotation isn’t' : `${unplaced} annotations aren’t`} drawn: the input's size isn't known.</>}
@@ -794,18 +977,25 @@ export const AnnotationsPanel = ({ editor }) => {
     </h2>
     <FrameNote editor={editor}/>
     <DrawTools editor={editor}/>
-    {editor.annotation && <AnnotationDetails key={editor.annotation.id} editor={editor} annotation={editor.annotation}/>}
-    {editor.external_selected && <ExternalDetails key={editor.selected} editor={editor} selected={editor.external_selected}/>}
     {editor.isPending && <p className={Classes.SKELETON}>Loading the annotations</p>}
     {editor.error && <Callout intent={Intent.DANGER} icon="error" compact>
       Could not load the annotations: {errorMessage(editor.error)} <Button size="small" variant="minimal" text="Retry" onClick={() => editor.refetch()}/>
     </Callout>}
-    <QaboardGroups editor={editor}/>
+    {editor.annotations.length > 1 && <div className="qa-annotations-colors" role="group" aria-label="Color the regions by">
+      <span className="qa-muted">Color by</span>
+      {[['set', 'Set'], ['label', 'Label']].map(([value, text]) => <Button key={value} size="small" variant="minimal" text={text} active={editor.color_by === value} aria-pressed={editor.color_by === value} onClick={() => editor.setColorBy(value)}/>)}
+    </div>}
+    {/* the list doesn't move when one is selected: its details are under it, and a long list scrolls by itself */}
+    <div className="qa-annotation-sets">
+      <QaboardGroups editor={editor}/>
+      {editor.external.map(source => <ExternalSource key={source.source} editor={editor} source={source}/>)}
+    </div>
+    {editor.annotation && <AnnotationDetails key={editor.annotation.id} editor={editor} annotation={editor.annotation}/>}
+    {editor.external_selected && <ExternalDetails key={editor.selected} editor={editor} selected={editor.external_selected}/>}
     {/* at the bottom of what's seen of the panel: the list can be long */}
     <PickedRegions project={editor.project} ticks={editor.ticks} editor={editor} style={{ position: 'sticky', bottom: -16, zIndex: 1, margin: '0 -16px', padding: '10px 16px', background: Colors.DARK_GRAY3, borderTop: '1px solid rgba(255, 255, 255, 0.12)' }}/>
-    {editor.external.map(source => <ExternalSource key={source.source} editor={editor} source={source}/>)}
     {!editor.isPending && !editor.error && total === 0 && editor.groups.length === 0 && <p className="qa-muted" style={{ margin: 0 }}>
-      No annotations yet. {editor.can_draw ? <>Press <Key>R</Key> and drag on the image, or <strong>Add region</strong>.</> : null}
+      No annotations yet. {editor.can_draw ? <>Press <Key>R</Key> and {how_to_draw[editor.media]}{editor.media === 'image' ? <>, or <strong>Add region</strong></> : <>. While it plays, <Key>I</Key> and <Key>O</Key> mark the start and the end</>}.</> : null}
     </p>}
     {editor.dialog?.narrow ? <NarrowAlert editor={editor}/>
       : editor.dialog && <GroupDialog editor={editor} group={editor.dialog.edit ?? null} onClose={() => editor.setDialog(null)}/>}
@@ -854,7 +1044,7 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
       } else {
         const created = await group_info.create({ name: full_name, description, color: color ?? undefined, kind, others_can_edit: others_can_edit && kind !== 'personal' });
         if (created?.id !== undefined) editor.pickGroup(created.id);
-        toaster.show({ message: <>Created the set <strong>{created?.name ?? full_name}</strong>: press R and drag on the image to draw into it</>, intent: Intent.SUCCESS, icon: 'draw', timeout: 6000 });
+        toaster.show({ message: <>Created <strong>{created?.name ?? full_name}</strong>. Your next regions go in it.{!editor.drawing && ' Press R to draw.'}</>, intent: Intent.SUCCESS, icon: 'draw', timeout: 6000 });
       }
       onClose();
     } catch (err) {
@@ -898,10 +1088,10 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
             maxLength={250}
           />
         </FormGroup>
-        <FormGroup label="Description" labelFor={`${id}-description`} labelInfo="(optional)" helperText="What its boxes mark, how to label them.">
+        <FormGroup label="Description" labelFor={`${id}-description`} labelInfo="(optional)" helperText="What its regions mark, how to label them.">
           <TextArea id={`${id}-description`} fill rows={3} value={description} onChange={event => setDescription(event.target.value)} maxLength={20000}/>
         </FormGroup>
-        <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={editing ? group.shown_color : undefined} what="the boxes' that don't have their own" onChange={setColor}/></ColorStyles>
+        <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={editing ? group.shown_color : undefined} what="for regions without their own" onChange={setColor}/></ColorStyles>
         <RadioGroup label="Who sees it" selectedValue={kind} onChange={event => setKind(event.currentTarget.value)}>
           {SEEN_BY.filter(seen => seen.kind !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.kind} value={seen.kind} label={seen.label(group?.project ?? project)}/>)}
         </RadioGroup>

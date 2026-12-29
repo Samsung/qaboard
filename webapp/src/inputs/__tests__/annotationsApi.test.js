@@ -57,7 +57,7 @@ describe('the API', () => {
   test('queries: sets, an input\'s boxes, history, labels', async () => {
     const calls = stubApi({
       'GET /api/v1/fact-sets': { sets: [fact_set(1), fact_set(2, { shared: false, kind: 'personal' })], can_create: true, own_set_name: 'alice/annotations' },
-      'GET /api/v1/inputs/5/facts': { facts: [fact(9), { ...fact(10), region: null }, { ...fact(11), region: { type: 'interval', start: 1, end: 2 } }], sets: [fact_set(1)] },
+      'GET /api/v1/inputs/5/facts': { facts: [fact(9), { ...fact(10), region: null }, { ...fact(11), region: { type: 'interval', start: 1, end: 2 } }, { ...fact(12), region: { type: 'polygon', points: [] } }], sets: [fact_set(1)] },
       'GET /api/v1/facts/9/history': { changes: [{ version: 1, action: 'create', before: null, after: { region: { x: 1, y: 2, w: 3, h: 4 }, key: 'car', value: null } }] },
       'GET /api/v1/fact-sets/1/labels': { labels: [{ label: 'night', count: 3 }] },
     });
@@ -67,8 +67,12 @@ describe('the API', () => {
     expect((await groups.queryFn({})).groups.map(g => [g.id, g.personal])).toEqual([[1, false], [2, true]]);
     expect(calls[0].url).toBe('/api/v1/fact-sets?project=a%2Fb&archived=0');
     const of_input = inputAnnotationsQuery(5, 'a/b');
-    // boxes only: facts about the whole input, or about regions of a type this app doesn't know, aren't drawn
-    expect(await of_input.queryFn({})).toEqual({ annotations: [{ ...fact(9), ...annotation(9) }], groups: [group(1)], image_width: null, image_height: null });
+    // regions only: facts about the whole input, or about regions of a type this app doesn't know, aren't drawn
+    const { annotations, ...rest } = await of_input.queryFn({});
+    expect(annotations.map(a => a.id)).toEqual([9, 11]);
+    expect(annotations[0]).toMatchObject({ ...fact(9), ...annotation(9), start: null, end: null });
+    expect(annotations[1]).toMatchObject({ x: null, start: 1, end: 2 });
+    expect(rest).toEqual({ groups: [group(1)], image_width: null, image_height: null });
     expect(calls[1].url).toBe('/api/v1/inputs/5/facts?project=a%2Fb');
     expect(inputAnnotationsQuery(null, 'p').enabled).toBe(false);
     expect((await annotationHistoryQuery(9, 1).queryFn({}))[0]).toMatchObject({ version: 1, action: 'create', before: null, after: { x: 1, y: 2, w: 3, h: 4, labels: ['car'] } });
@@ -170,10 +174,10 @@ describe('helpers', () => {
   test('who sees and edits a set, in words', () => {
     const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
     const words = fields => sharing_words(group(1, { kind: 'everyone', others_can_edit: false, created_by: bob, ...fields }));
-    expect(words({ mine: true })).toBe('Everyone who can open the image sees it. Only you edit it.');
-    expect(words({})).toBe('Everyone who can open the image sees it. Only Bob B edits it.');
+    expect(words({ mine: true })).toBe('Everyone who can open the input sees it. Only you edit it.');
+    expect(words({})).toBe('Everyone who can open the input sees it. Only Bob B edits it.');
     expect(words({ kind: 'project', project: 'a/b', others_can_edit: true })).toBe('Only seen from a/b. Everyone who sees it can edit its annotations.');
-    expect(words({ others_can_edit: true })).toBe('Everyone who can open the image sees it, and can edit its annotations.');
+    expect(words({ others_can_edit: true })).toBe('Everyone who can open the input sees it, and can edit its annotations.');
     expect(words({ kind: 'personal', mine: true })).toBe('Only you see it.');
     expect(['everyone', 'project', 'personal'].map(kind => is_narrower(kind, group(1, { kind: 'project' })))).toEqual([false, false, true]);
     // who loses something when it's restricted: not who made it

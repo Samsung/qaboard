@@ -43,6 +43,16 @@ def test_inputs():
   assert f"{NAMES['folder_header']['value']}: {{description" in (BACKEND / 'openapi.yaml').read_text()
 
 
+def test_regions():
+  from backend.inputs import collections, facts
+  same(facts.REGION_TYPES, 'region_types')
+  same(facts.REGION_KEYS, 'region_types')
+  same(collections.REGION_KEYS, 'region_types')
+  spec = (BACKEND / 'openapi.yaml').read_text()
+  schemas = [re.search(rf"^    {name}:\n(.*?)\n\n", spec, re.S | re.M)[1] for name in ('BoxRegion', 'IntervalRegion')]
+  same([re.search(r"        type: \{type: string, enum: \[(\w+)\]", schema)[1] for schema in schemas], 'region_types')
+
+
 def test_peoples_pages():
   from backend.access.policy import is_valid_project_id
   prefix = NAMES['people_prefix']['value']

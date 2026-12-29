@@ -28,6 +28,7 @@ const imports = source => [
 //   hooks the app reuses, from code it loads lazily),
 // - lazy: where the viewer's code is split from the app's: the file that has the dynamic import(), and what it imports.
 //   OutputViewer.jsx loads the adapters of the viewers of output files; an adapter can also load its viewer itself.
+// - uses: the folders of other standalone viewers it imports from, hosts: the viewers of the app that use it, instead of an adapter.
 const viewers = {
   benchmarks: {
     sources: import.meta.glob(['../benchmarks/*.{js,jsx}', '!../benchmarks/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
@@ -51,10 +52,20 @@ const viewers = {
     css: stylesheets('audio'),
     packages: ['react', '@blueprintjs/core'],
     prefixes: ['qa-audio'],
+    // the track of the regions people mark
+    uses: ['timeline'],
     adapter: '../audio-viewer.jsx',
     // useWidth: the logged media (media/) and series plots measure themselves with it
     shared: ['audio/hooks'],
     lazy: { file: '../OutputViewer.jsx', specifier: './audio-viewer' },
+  },
+  // part of the audio and video viewers, that load it: no adapter
+  timeline: {
+    sources: import.meta.glob(['../timeline/*.{js,jsx}', '!../timeline/{playground,demo}.jsx'], { query: '?raw', import: 'default', eager: true }),
+    css: stylesheets('timeline'),
+    packages: ['react'],
+    prefixes: ['qa-timeline'],
+    hosts: ['../videos/'],
   },
   transcript: {
     sources: import.meta.glob(['../transcript/*.{js,jsx}', '!../transcript/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
@@ -103,23 +114,25 @@ const viewers = {
 };
 
 // Everything else in the app, but the viewers' own folders and the tests
-const app = import.meta.glob(['../../**/*.{js,jsx}', '!../../**/__tests__/**', '!../../**/*.test.{js,jsx}', '!../benchmarks/**', '!../flamegraph/**', '!../parallel/**', '!../audio/**', '!../transcript/**', '!../rerun/**', '!../csv/**', '!../events/**'], { query: '?raw', import: 'default', eager: true });
+const app = import.meta.glob(['../../**/*.{js,jsx}', '!../../**/__tests__/**', '!../../**/*.test.{js,jsx}', '!../benchmarks/**', '!../flamegraph/**', '!../parallel/**', '!../audio/**', '!../timeline/**', '!../transcript/**', '!../rerun/**', '!../csv/**', '!../events/**'], { query: '?raw', import: 'default', eager: true });
 
-describe.each(Object.entries(viewers))('the %s viewer', (folder, { sources, css, packages, prefixes, adapter, lazy, shared = [] }) => {
+describe.each(Object.entries(viewers))('the %s viewer', (folder, { sources, css, packages, prefixes, adapter, lazy, shared = [], uses = [], hosts = [] }) => {
+  const own = new RegExp(`^\\./[\\w.-]+$${uses.map(other => `|^\\.\\./${other}/[\\w.-]+$`).join('')}`);
   it("imports nothing from the app", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(1);
     for (const [file, source] of Object.entries(sources))
       for (const specifier of imports(source))
-        expect([file, specifier]).toEqual([file, expect.toSatisfy(s => /^\.\/[\w.-]+$/.test(s) || packages.includes(s))]);
+        expect([file, specifier]).toEqual([file, expect.toSatisfy(s => own.test(s) || packages.includes(s))]);
   });
 
   it('is reached by the app only through its adapter, loaded lazily', () => {
     for (const [file, source] of Object.entries(app)) {
       const inside = imports(source).filter(s => s.includes(`${folder}/`) && !shared.some(file => s.endsWith(file)));
       // ... and by the app of `qa mcp` (src/mcp-app/), another host of the viewers, built apart
-      if (file === adapter || file.startsWith('../../mcp-app/')) continue;
+      if (file === adapter || file.startsWith('../../mcp-app/') || hosts.some(host => file.startsWith(host))) continue;
       expect([file, inside]).toEqual([file, []]);
     }
+    if (!adapter) return;
     expect(app[adapter]).toBeDefined();
     // split from the app's code: imported with import(), and not statically, where the viewer says it is
     const loader = app[lazy.file];
@@ -135,7 +148,7 @@ describe.each(Object.entries(viewers))('the %s viewer', (folder, { sources, css,
     expect(Object.keys(css).length).toBeGreaterThan(0);
     for (const [file, source] of Object.entries(css)) {
       expect(source.length).toBeGreaterThan(100);
-      const rules = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@container[^{]*\{/g, '').match(/[^{}]+(?=\{)/g) ?? [];
+      const rules = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@(container|media)[^{]*\{/g, '').match(/[^{}]+(?=\{)/g) ?? [];
       for (const selectors of rules) {
         for (const selector of selectors.split(',').map(s => s.trim()).filter(Boolean)) {
           // a dark theme ancestor is fine; the selector must then be about the viewer's classes

@@ -16,6 +16,7 @@ import { useSharedPaths, useSiteConfig } from "../hooks/server";
 const InputImage = lazy(loadInputImage);
 // the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
 const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => ({ default: module.AudioUrlViewer })));
+const VideoViewer = lazy(() => import("../viewers/videos/VideoUrlViewer"));
 const TextViewer = lazy(() => import("../viewers/text"));
 
 export const format_bytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
@@ -75,23 +76,30 @@ const NoPreview = ({ input, url, attempt, onRetry }) => {
 export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
 const the_input = '';
 
+// Under the viewer's header, above its keys, with the video's own controls
+const video_height = window_height => window_height - 220;
+
 // Text files bigger than this open as a link: the text viewer loads all of it
 const max_text_bytes = 5 * 1024 ** 2;
 
 // A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
-const FileView = ({ name, url, size, syncKey }) => {
+// editing: the viewer's props for the annotations (useAnnotationEditor)
+const FileView = ({ name, url, size, syncKey, editing }) => {
   const kind = file_kind(name);
   const link = <a href={url} target="_blank" rel="noopener noreferrer">Open the file</a>;
   if (kind === 'image') return <Suspense fallback={<Spinner size={32}/>}>
     <InputImage key={syncKey ?? url} syncKey={syncKey} image={{ url, label: name, href: url }}/>
   </Suspense>;
-  if (kind === 'audio') return <div className="qa-viewer-file">
+  if (kind === 'audio') return <div className="qa-viewer-player">
     <Suspense fallback={<Spinner size={32}/>}>
-      <AudioViewer key={url} src={url} name={name} height={160}/>
+      <AudioViewer key={url} src={url} name={name} height={160} {...editing}/>
     </Suspense>
   </div>;
-  // oxlint-disable-next-line jsx-a11y/media-has-caption -- inputs come without captions
-  if (kind === 'video') return <video key={url} className="qa-viewer-video" src={url} controls preload="metadata" aria-label={name}/>;
+  if (kind === 'video') return <div className="qa-viewer-player">
+    <Suspense fallback={<Spinner size={32}/>}>
+      <VideoViewer key={url} src={url} maxHeight={video_height} {...editing}/>
+    </Suspense>
+  </div>;
   if (kind === 'text' && !(size > max_text_bytes)) return <div className="qa-viewer-file qa-viewer-text">
     <Suspense fallback={<Spinner size={32}/>}>
       <TextViewer key={url} text_url_new={url} filename={name} alone max_lines={60} word_wrap/>
@@ -112,10 +120,11 @@ export const InputPicture = ({ project, input, editing, onPreview }) => {
   if (data?.is_folder) return <FolderFiles project={project} input={input} data={data} FileView={FileView}/>;
   const kind = file_kind(input.path);
   if (kind && kind !== 'image') {
-    if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
+    if (isPending) return <Spinner size={32} aria-label="Loading"/>;
+    if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size} editing={editing}/>;
     // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
   }
-  return <InputImageOrSidecars project={project} input={input} data={data} pending={isPending} editing={editing} onPreview={onPreview}/>;
+  return <InputImageOrSidecars project={project} input={input} data={data} pending={isPending} editing={kind && kind !== 'image' ? undefined : editing} onPreview={onPreview}/>;
 };
 
 // QA-Board can't read the input's file at all (GET /inputs/<id> `not_read`: on the machines that run only, in a bucket

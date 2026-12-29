@@ -75,8 +75,10 @@ inputs and collections in general are in [inputs.md](inputs.md).
   their files, the server could copy them itself. [M, behaviour]
 
 ### More kinds of annotations
-- **Masks, polygons, seconds of a sound, frames of a video**: every region has a `type`, clients skip those they don't know, and `view.images.annotations` takes mappings, for that. Snapping to
-  a rule (a color filter's pattern) too. [L, behaviour]
+- **Masks, polygons**: every region has a `type`, and clients skip those they don't know. Snapping to a rule (a color filter's pattern) too. [L, behaviour]
+- **"Checked, nothing here"**: an image without regions looks the same whether nobody looked or nothing was found. Roboflow (*Mark null*) and labelImg (*verified*) have a key for it. It
+  would be a fact about the whole input, in a set. [M, behaviour]
+- **A box that moves with what it's on**, in a video: another region is needed each time. Positions at a few times, and lines between them (CVAT's tracks)? It's the start of a labeling tool. [L, behaviour]
 
 ## To check
 - **"Made from"**, for files exported as a collection, on a server that knows people's Unix accounts: none of the testers could try it.
@@ -96,4 +98,4 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Nobody draws on a folder's pictures** (which file would a region be on?), nor on the preview of an input whose size the server doesn't know, e.g. from a site's decoder that doesn't say
   `image.info['qaboard_size']`.
 - **Facts of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
-- **Undo is for the image shown**, without redo. Ticked regions are forgotten when the page is reloaded.
+- **Undo and redo are for the input shown**, and forgotten when the viewer closes. Ticked regions are forgotten when the page is reloaded.

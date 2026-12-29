@@ -16,6 +16,7 @@ import { presetRegions } from '../images/regionProviders';
 import { place_on_image } from '../images/regionPlacement';
 import { frame_moment_of } from '../moment';
 import { usePutAway } from '../putAway';
+import { useTimedAnnotations } from '../timedAnnotations';
 import { run_view } from '../runView';
 import '../images/image-viewer-theme.css';
 import { describeWhen } from './loops';
@@ -125,6 +126,8 @@ const VideoViewer = ({
   const signed_in = useUser().is_logged;
   const path_reference = path_ref ?? path;
   const animation = is_animated_image(path);
+  const project = usePage()?.project;
+  const annotations = useTimedAnnotations(output_new, project, { boxes: true, enabled: !animation });
   const same = !!output_ref && is_same_data(path, manifests?.new?.[path], manifests?.reference?.[path_reference]);
   const with_reference = !!output_ref && !same;
   const file_new = run_file_url(output_new, path);
@@ -132,7 +135,7 @@ const VideoViewer = ({
   // What it's compared with: the reference, or another video picked in the "vs" menu, the same for every run of the
   // page (or for this run only), like the image viewer's
   const reads_folders = useServerReadsFolders();
-  const input_buckets = useInputBuckets(usePage()?.project, output_new?.test_input_database);
+  const input_buckets = useInputBuckets(project, output_new?.test_input_database);
   const others = animation ? [] : otherVideos({ output_new, path, manifests, reads_folders, buckets: input_buckets, labels });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();
@@ -266,6 +269,7 @@ const VideoViewer = ({
     comparedNote={alone ? 'this run' : undefined}
     notice={same_as_other ? <span className="qiv-chip video-same" title={`${path} and ${other.path} have the same hash`}>same data as {other.path.split('/').pop()}</span> : undefined}
     fps={fps}
+    editableRegions={annotations}
     goTo={frame_moment_of(moment, output_new)}
     poster={manifests?.new?.[poster] ? run_file_url(output_new, poster) : undefined}
     posterReference={with_reference && !other && manifests?.reference?.[poster] ? run_file_url(output_ref, poster) : undefined}

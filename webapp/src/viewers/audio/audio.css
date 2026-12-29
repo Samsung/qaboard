@@ -67,6 +67,10 @@
 .qa-audio-track {
   margin-bottom: 6px;
 }
+/* the regions people mark: the focus ring goes around the track too, not over the times under it */
+.qa-audio-lanes > .qa-timeline {
+  margin-bottom: 5px;
+}
 .qa-audio-header {
   display: flex;
   flex-wrap: wrap;
@@ -105,6 +109,18 @@
   background: var(--qa-surface-alt, #f6f7f9);
   box-shadow: inset 0 0 0 1px var(--qa-border, rgba(17, 20, 24, 0.15));
   overflow: hidden;
+}
+.qa-audio-marking {
+  cursor: crosshair;
+}
+/* makes a region of the part selected */
+.qa-audio-annotate.bp6-button {
+  position: absolute;
+  top: 4px;
+  z-index: 2;
+  background: var(--qa-surface, #ffffff);
+  color: var(--qa-text, #1c2127);
+  box-shadow: 0 0 0 1px var(--qa-border, rgba(17, 20, 24, 0.15)), 0 1px 4px rgba(17, 20, 24, 0.3);
 }
 /* what's heard: a bar of its color on the left */
 .qa-audio-heard .qa-audio-lane::after {
@@ -264,6 +280,8 @@
   background: var(--qa-surface, #ffffff);
   box-shadow: 0 0 0 1px var(--qa-border, rgba(17, 20, 24, 0.15)), 0 4px 16px rgba(17, 20, 24, 0.2);
   font-size: 12px;
+  max-height: min(70vh, 520px);
+  overflow: auto;
 }
 .qa-audio-help-title {
   display: flex;
@@ -273,7 +291,7 @@
   font-weight: 600;
 }
 .qa-audio-help dl {
-  margin: 0;
+  margin: 0 0 8px;
 }
 .qa-audio-help dl > div {
   display: grid;

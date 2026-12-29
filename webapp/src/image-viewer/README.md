@@ -440,14 +440,24 @@ const [selected, setSelected] = useState(null);
 />
 ```
 
-- **Draw**: the Draw button or <kbd>r</kbd>, then drag on the image. Drawing stops after a rectangle (`keepDrawing` goes
-  on), or with <kbd>Esc</kbd>. Control it with `drawing` / `onDrawingChange`, e.g. to say where rectangles will go.
-- **Select**: click a region (a click elsewhere unselects it, so does <kbd>Esc</kbd>). Control it with `selectedRegion`
-  / `onRegionSelect`, e.g. to show its details next to the viewer.
-- **Change**: drag the selected region to move it, one of its 8 handles to resize it; the arrows move it by a pixel
-  (<kbd>Shift</kbd>: 10), <kbd>Delete</kbd> deletes it. `onRegionChange` is called once users release it, or stop
-  pressing the arrows for a moment (with `reason`: `'move'`, `'resize'` or `'nudge'`). <kbd>Ctrl</kbd>+<kbd>Z</kbd> calls
-  `onUndo`: the app has the regions, it knows what to put back.
+- **Draw**: the Draw button or <kbd>r</kbd>, then drag on the image, or click twice. <kbd>Shift</kbd> makes a square, <kbd>Alt</kbd> draws from the
+  center, <kbd>Space</kbd> moves the rectangle while you draw it, <kbd>Esc</kbd> drops it. A drag draws also over other regions; the handles of the
+  selected one still adjust it. The wheel zooms and the picture pans at its edges, also in the middle of a drag; <kbd>Space</kbd>+drag, the middle
+  button or two fingers pan. Drawing stops after a rectangle (`keepDrawing` goes on), or with <kbd>Esc</kbd>. Without it,
+  <kbd>Ctrl</kbd>+drag (<kbd>Cmd</kbd>) draws one. Control it with `drawing` / `onDrawingChange`; `drawingLabel` says next to the pointer what the
+  next one will be.
+- **Select**: click a region; where several are stacked, the smallest, then the next one at each click. A click elsewhere unselects it, so does
+  <kbd>Esc</kbd>. <kbd>[</kbd> <kbd>]</kbd> go to the previous and the next one, <kbd>z</kbd> zooms to it and back. Control it with `selectedRegion` /
+  `onRegionSelect`; `focusRegion` shows one, `hoveredRegion` / `onRegionHover` link the image with your list.
+- **Change**: drag the selected region to move it (<kbd>Shift</kbd>: along one direction), a handle or anywhere on a side to resize it (<kbd>Shift</kbd> keeps
+  its proportions, <kbd>Alt</kbd> its center); the arrows move it by a pixel (<kbd>Shift</kbd>: 10), <kbd>Delete</kbd> deletes it. `onRegionChange`
+  is called once users release it, stop pressing the arrows for a moment, or do something else (with `reason`: `'move'`, `'resize'` or `'nudge'`).
+  <kbd>Ctrl</kbd>+<kbd>Z</kbd> calls `onUndo`, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> `onRedo`: the app has the regions, it knows what to put back.
+- **Label**: `renderSelectedRegion(region)` shows next to the selected region, and follows it. <kbd>Enter</kbd> and double-clicks call `onRegionEdit`, the
+  digits `onRegionLabelKey`. Its content stays mounted from a region to another, and when a new region gets its real id: give it a `key` if it must start afresh.
+- **Many**: <kbd>Shift</kbd>+click calls `onRegionToggle` (give `ticked` back), <kbd>Ctrl</kbd>+<kbd>D</kbd> or <kbd>Alt</kbd>+drag `onRegionDuplicate`,
+  <kbd>Ctrl</kbd>+<kbd>C</kbd> and <kbd>V</kbd> `onRegionCopy` and `onRegionPaste`.
+- Every key works only when you give its callback: without `onRegionLabelKey`, <kbd>1</kbd>–<kbd>4</kbd> pick the mode.
 - Regions are in **whole pixels, inside the image**: of the image shown, or of an image of `imageWidth` x `imageHeight`
   (e.g. the full-size image an annotation was drawn on, shown here downscaled): they're scaled like `regionSets`', and
   edits stay in their own pixels. Drawn rectangles come in the pixels of the image shown, with its size.
@@ -536,11 +546,17 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `layerFilters`, `defaultLayerFilters`, `onLayerFiltersChange` | `{ hiddenLabels, minScore }` | none | The labels and scores hidden in all the layers |
 | `layerGroupsKept`, `onLayersReset`, `layersResetText` | `string[]`, `() => void`, `string` | | Groups shown even with one layer. The menu's **Back to the default** |
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
-| `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly? }]` | | [Regions users edit](#editable-regions) on the first image |
+| `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly?, ticked? }]` | | [Regions users edit](#editable-regions) on the first image |
 | `selectedRegion`, `defaultSelectedRegion`, `onRegionSelect` | id or `null` | `null` | The editable region selected |
 | `drawing`, `defaultDrawing`, `onDrawingChange`, `keepDrawing` | `boolean` | `false` | Whether users draw a rectangle by dragging (r) |
 | `onRegionCreate`, `onRegionChange`, `onRegionDelete` | `({ x, y, w, h, imageWidth, imageHeight })`, `(id, { x, y, w, h }, { reason })`, `(id)` | | Drawn, moved or resized, deleted |
-| `onUndo` | `() => void` | | Ctrl+Z (Cmd+Z): the app undoes the last change |
+| `drawingLabel` | `{ text, color? }` | | What the next rectangle will be, shown at the pointer |
+| `hoveredRegion`, `onRegionHover` | id or `null` | | The region pointed at, by your app, or on the image |
+| `focusRegion` | `{ id }` | | Zooms to a region. A new object does it again |
+| `renderSelectedRegion` | `(region) => ReactNode` | | Shown next to the selected region. Give a stable function |
+| `onRegionEdit`, `onRegionToggle`, `onRegionLabelKey` | `(id)`, `(id)`, `(digit) => boolean` | | Enter or double-click, Shift+click, the keys 1 to 9 (`true`: used) |
+| `onRegionDuplicate`, `onRegionCopy`, `onRegionPaste` | `(id, { x, y, w, h })`, `(id)`, `() => boolean` | | Ctrl+D or Alt+drag, Ctrl+C, Ctrl+V |
+| `onUndo`, `onRedo`, `canUndo`, `canRedo` | `() => void`, `boolean` | | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd), and their buttons: the app undoes the last change |
 | `onImageSize` | `({ width, height }) => void` | | The first image's size, once known |
 | `onImageError` | `({ message, url?, details? }) => void` | | Why the first image doesn't show, when it fails: e.g. to show another version of it |
 | `swapped`, `defaultSwapped`, `onSwappedChange` | `boolean` | `false` | The reference shows first. Control it to swap several viewers at once |
@@ -559,7 +575,7 @@ Anywhere on the page: for the viewer in full screen, else under the mouse, else 
 last if it's in view, else the first in view. <kbd>1</kbd>–<kbd>4</kbd> the mode, <kbd>t</kbd> toggle: in single mode
 the other image (like a click on the image), else swap the sides (or the order of the difference alone), <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom, <kbd>p</kbd> pixel values, <kbd>a</kbd> analysis panel,
 <kbd>h</kbd> blind test (then reveal, then end), <kbd>c</kbd> compare with the reference, or the image of `compareWith` picked last, <kbd>f</kbd> full screen (<kbd>Esc</kbd> leaves), <kbd>[</kbd> <kbd>]</kbd> previous / next region, <kbd>o</kbd> the regions' outlines. With editable regions:
-<kbd>r</kbd> draw, the arrows move the selected one, <kbd>Delete</kbd> deletes it, <kbd>Esc</kbd> stops drawing, then unselects. The wheel or a pinch zooms, a drag pans, a
+<kbd>r</kbd> draw, <kbd>[</kbd> <kbd>]</kbd> select the previous / next one, the arrows move it, <kbd>Enter</kbd> edits its label, <kbd>z</kbd> zooms to it, <kbd>Delete</kbd> deletes it, <kbd>Esc</kbd> drops what's being dragged, then unselects, then stops drawing. [All of them](#editable-regions). The wheel or a pinch zooms, a drag pans, a
 double-click zooms in.
 
 
@@ -632,7 +648,8 @@ The viewer inherits the font of the page.
 | `analysis.js`, `analysisPanel.jsx`, `profilePlot.jsx` | The analysis panel: histogram, row and column profiles, statistics of the view (displayed values) |
 | `cfa.js`, `imageAnalysis.js`, `regionValues.js`, `histogramScale.js`, `sensorPanel.jsx` | The analysis of the image's own values: CFAs and their guess, reading the view with `getPixels` (or asking `getImageAnalysis`), the histograms' bins and log scales, the sensor's card |
 | `adjustments.js` | Display adjustments, as an SVG filter: they don't touch the pixels we read |
-| `regionEditor.jsx`, `regionEditing.js` | Editable regions: the overlay that draws, moves and resizes them, and its geometry (pure functions) |
+| `regionEditor.jsx`, `regionEditing.js`, `regionLayout.js` | Editable regions: the overlay that draws, moves and resizes them, its geometry, and where handles, labels and the app's panel go (pure functions) |
+| `surface.js` | What the editor needs of a picture to edit regions over it: another viewer (e.g. a player) gives its own |
 | `layers.js` | Layers: which color and line each region has, the menu's groups |
 | `regions.js`, `pixels.js`, `colormaps.js` | Helpers |
 | `ui.jsx`, `icons.js`, `image-viewer.css` | Buttons, menus, icons (from Blueprint): the viewer doesn't need a UI kit |
@@ -646,6 +663,7 @@ Notes on OpenSeadragon 6: the viewer uses its canvas drawer, not the default Web
 ```bash
 cd webapp
 npm start                       # then open http://localhost:3000/image-viewer.html: the viewer alone, with generated images
+                                # ?edit: the editable regions, &regions=300: many of them
 npm test -- --run src/image-viewer
 npm run e2e -- e2e/images.spec.js   # after npm run build: the viewer in QA-Board, with a mocked IIIF server
 ```
