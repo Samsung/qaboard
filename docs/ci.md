@@ -121,6 +121,10 @@ pinact run --update   # latest versions
 A run takes as long as its longest job (`docker`, then `webapp`; on master, `helm-e2e`). What made it slow before:
 - **Steps one after the other in one job** that don't need each other: give them a job, with its files in `ci_changes.py`.
   Not too many: runners start a limited number of jobs at a time, for all the branches.
+- **Saving the images' layers in the cache**: 15 to 90 s at the end of the `docker` job's build. Branches read master's, and only
+  save theirs when they change the dependencies or a Dockerfile (`IMAGE_CACHE` in `ci_changes.py`).
+- **Ubuntu's mirror**, slow at times (18 minutes once for a few fonts): don't install packages the runners' image has
+  (`.github/scripts/install_chromium.sh`).
 - **The integration tests' cleanup**, after each of 1,500 tests: `empty_tables()` in `backend/integration_tests/conftest.py`.
 - **`*ByRole` queries** in the web app's tests: jsdom computes the style of each element. Its version matters: 29.1
   is about twice as fast as 28 on our biggest files (30 and later: `docs/todo/webapp.md`).
