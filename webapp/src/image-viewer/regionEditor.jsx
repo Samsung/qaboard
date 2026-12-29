@@ -201,8 +201,9 @@ const Panel = ({ region, render, box, pane, pad, hidden }) => {
     className="qiv-edit-panel"
     data-side={place.side}
     data-corner={inCorner(place.left + size.width, place.top + size.height, pane) || undefined}
-    // measured before it's painted. Not hidden until then: a field that takes the focus as it mounts couldn't
-    style={{ left: place.left, top: place.top, visibility: hidden ? 'hidden' : undefined }}
+    // transparent, not "visibility: hidden", until it's measured and during drags: browsers don't focus the fields of hidden elements, and the
+    // app's takes the focus as it mounts
+    style={{ left: place.left, top: place.top, ...(hidden || !size.width ? { opacity: 0, pointerEvents: 'none' } : {}) }}
   ><PanelContent region={region} render={render} /></div>;
 };
 
