@@ -54,7 +54,7 @@ export const KeyHeader = ({ name, kind, step, step_new, step_ref, ref_logs = tru
 
 // Images: a grid of thumbnails over the reference's, box controls, the evolution strip and the image viewer under the
 // sample's row
-const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, output_new, output_ref, names, colors, onStep, focus, setFocus, flip, width, viewer, box_choices, only_ref }) => {
+const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, output_new, output_ref, names, colors, onStep, focus, setFocus, flip, width, viewer, box_choices, annotations_on, only_ref }) => {
   const is_focused = focus.key === name;
   const opened = is_focused && focus.open && focus.sample ? matchItem(focus.sample, items_new).item : null;
   const evolving = !only_ref && is_focused && focus.evolution && focus.sample ? focus.sample : null;
@@ -67,7 +67,7 @@ const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, 
     evolving && <LoadableEvolutionStrip
       key="evolution"
       name={name} sample={evolving} model_new={model_new} model_ref={model_ref} output_new={output_new} output_ref={output_ref}
-      step={step_new} onStep={onStep} onClose={() => setFocus({ evolution: false })} names={names} colors={colors} filters={box_choices.filters} onShowHidden={box_choices.showHidden}
+      step={step_new} onStep={onStep} onClose={() => setFocus({ evolution: false })} names={names} colors={colors} filters={box_choices.filters} annotations_on={annotations_on} onShowHidden={box_choices.showHidden}
     />,
     opened && <div key="viewer" ref={opened_ref} data-media-opened={opened_sample} className="qa-media-opened" style={{ margin: '4px 0 8px', scrollMarginTop: STICKY_MARGIN }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 2 }}>
@@ -82,7 +82,7 @@ const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, 
     <BoxControls items_new={items_new} items_ref={items_ref} names={names} {...box_choices} counts={counts}/>
     <ImageGrid
       items_new={items_new} items_ref={items_ref} output_new={output_new} output_ref={output_ref} names={names} colors={colors}
-      size={size} width={width} side_by_side_room={side_by_side} filters={box_choices.filters} onShowHidden={box_choices.showHidden} badges={!counts.uniform}
+      size={size} width={width} side_by_side_room={side_by_side} filters={box_choices.filters} annotations_on={annotations_on} onShowHidden={box_choices.showHidden} badges={!counts.uniform}
       flip={flip?.key === name ? flip.side : null} focused={is_focused ? focus.sample : null}
       onOpen={sample => setFocus({ key: name, sample, open: !(is_focused && focus.open && focus.sample === sample) })}
       onEvolution={only_ref ? undefined : sample => setFocus({ key: name, sample, evolution: !(evolving === sample) })}
@@ -154,7 +154,7 @@ const OtherKey = ({ items_new, items_ref, names, viewer }) => items_new.map(item
 const RENDERERS = { image: ImageKey, text: TextKey, audio: AudioKey, table: TableKey, histogram: HistogramKey };
 
 // One key: what it logged at the step, and the reference's. The props are the section's (LoggedMedia).
-export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_ref, viewer_props, labels, names: names_, colors: colors_, onStep, focus, setFocus, flip, onFlip, pinned, onPin, width, project }) => {
+export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_ref, viewer_props, labels, names: names_, colors: colors_, onStep, focus, setFocus, flip, onFlip, pinned, onPin, width, project, annotations_on }) => {
   const { Viewer: CustomViewer, fileUrl } = useMediaContext();
   const Viewer = CustomViewer ?? OutputViewer;
   // which boxes show is what people chose for all the runs, in the image viewers too: groups of boxes are their layers
@@ -208,7 +208,7 @@ export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_
       step_new={shown.at.step} step_ref={shown.at_ref?.step} model_new={shown.model_new} model_ref={shown.model_ref}
       output_new={shown.output_new} output_ref={shown.output_ref} names={shown.names} colors={shown.colors} labels={only_ref ? undefined : labels}
       onStep={onStep} focus={focus} setFocus={setFocus} flip={flip} width={width} viewer={viewer} viewer_props={viewer_props}
-      box_choices={box_choices} only_ref={only_ref}
+      box_choices={box_choices} annotations_on={annotations_on} only_ref={only_ref}
     />;
   }
 

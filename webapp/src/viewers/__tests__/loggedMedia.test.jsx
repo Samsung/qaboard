@@ -345,6 +345,27 @@ describe('LoggedMedia: images and boxes', () => {
     expect(usePrefsStore.getState().imageLayers.p).toEqual({ 'label:cat': { on: false, name: 'cat' } });
   });
 
+  it('says how many sets of annotations the input has, and draws those people turn on', async () => {
+    const box = (id, set_id, x) => ({ id, set_id, key: 'car', region: { type: 'bbox', x, y: 0, w: 20, h: 10, image_width: 40, image_height: 40 } });
+    const annotated = { test_input_public_id: 'streetstreetstre' };
+    files['/api/v1/inputs/annotated'] = JSON.stringify({ inputs: [annotated.test_input_public_id] });
+    files[`/api/v1/inputs/${annotated.test_input_public_id}/facts`] = JSON.stringify({
+      sets: [{ id: 1, name: 'truth/objects', color: '#ff0000' }, { id: 2, name: 'review' }], facts: [box(1, 1, 0), box(2, 1, 20), box(3, 2, 0)],
+    });
+    // the images are 4x4: the annotations are in the pixels of the input
+    render({ output_new: { ...output_new, ...annotated }, output_ref: { ...output_ref, ...annotated } });
+    const drawn = () => [...key('val/samples').querySelectorAll('.qa-media-annotations rect')].map(e => ['x', 'width', 'stroke', 'stroke-dasharray'].map(name => e.getAttribute(name)));
+    fireEvent.click(await screen.findByRole('button', { name: '2 sets of annotations' }));
+    expect(drawn()).toEqual([]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /truth\/objects/ }));
+    expect(screen.getByRole('button', { name: '1 of 2 sets of annotations' })).toBeInTheDocument();
+    // on the 2 images, and the reference's
+    expect(drawn()).toHaveLength(8);
+    expect(drawn().slice(0, 2)).toEqual([['0', '2', '#ff0000', '3 2.5'], ['2', '2', '#ff0000', '3 2.5']]);
+    // for all the runs, in the image viewer too
+    expect(usePrefsStore.getState().imageLayers.p).toEqual({ 'set:1': { on: true, name: 'truth/objects' } });
+  });
+
   it('opens an image under the row of its sample, and brings it into view', async () => {
     const scrolled = [];
     Element.prototype.scrollIntoView = function () { scrolled.push(this); };

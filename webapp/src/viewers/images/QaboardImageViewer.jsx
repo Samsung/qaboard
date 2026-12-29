@@ -3,7 +3,7 @@
 // It maps runs, their files and the site's image servers to the viewer's props (src/image-viewer/README.md).
 import { useEffect, useRef, useState } from 'react';
 import { Tag } from '@blueprintjs/core';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { create } from 'zustand';
 
@@ -27,10 +27,10 @@ import {
   candidatesGroup, COMPARE_SCOPES, comparedChoice, compareCandidates, INPUT, inputChoice, notReadCandidate, parse_reference_file, REFERENCE,
   reference_file, resolve_reference_file, useComparedStore, useNewPageKey,
 } from './compareWith';
-import { annotationProvider, regionProviders, regions_on_image, QABOARD_ANNOTATIONS } from './regionProviders';
+import { useAnnotationLayers } from './annotationLayers';
+import { regionProviders, regions_on_image } from './regionProviders';
 import { changeLayerChoices, useLayerChoices } from './layerChoices';
-import { annotation_layers, filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, source_layers, with_choice, with_distinct_colors, with_filters } from './runLayers';
-import { annotatedInputsQuery } from '../../inputs/annotations';
+import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_distinct_colors, with_filters } from './runLayers';
 import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
@@ -314,24 +314,18 @@ const SIGN_IN_SEARCH = 'Sign in (in the sidebar) to find where the images differ
 const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   const queryClient = useQueryClient();
   const { project, output_new } = context;
-  // the site's annotations, e.g. from the app where people mark defects
-  const { annotation_sources } = useSiteConfig();
   const choices = useLayerChoices(project);
-  // QA-Board's annotations are asked for only for the inputs that have some: one request per project, not one per run's
-  // viewer for nothing
-  const { data: annotated_inputs } = useQuery(annotatedInputsQuery(project));
-  const with_inputs = { ...context, annotated_inputs };
-  const providers = [...regionProviders(), ...(annotation_sources ?? []).map(annotationProvider)];
-  const available = provider => !provider.available || provider.available(with_inputs);
-  const finders = providers.filter(provider => !provider.regions && provider.find && (available(provider) || provider.source === QABOARD_ANNOTATIONS));
-  // what's found, without searching: only when users pick the set. Annotations are fetched right away (auto).
-  const found = useQueries({ queries: finders.map(provider => ({ ...regionsQuery(provider, context), enabled: !!provider.auto && available(provider) })) });
+  const annotations = useAnnotationLayers(context, asked);
+  const providers = regionProviders().filter(provider => !provider.auto);
+  const available = provider => !provider.available || provider.available(context);
+  const finders = providers.filter(provider => !provider.regions && provider.find && available(provider));
+  // what's found, without searching: only when users pick the set
+  const found = useQueries({ queries: finders.map(provider => ({ ...regionsQuery(provider, context), enabled: false })) });
   const load = provider => queryClient.fetchQuery(regionsQuery(provider, context, 'high')).catch(() => {});
   const placed = (provider, regions) => regions_on_image(provider, regions, output_new, size) ?? [];
 
   const layers = logged_layers(context);
   const sets = [];
-  const failed = [];
   for (const provider of providers) {
     const i = finders.indexOf(provider);
     const label = typeof provider.label === 'function' ? provider.label(context) : provider.label;
@@ -343,12 +337,6 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
     if (i === -1) continue;
     const { data, error, fetchStatus } = found[i];
     const problem = error && !isAbort(error) ? errorMessage(error) : undefined;
-    if (provider.auto) {
-      const of_provider = provider.source === QABOARD_ANNOTATIONS ? annotation_layers(data, output_new, asked, choices) : source_layers(provider, data);
-      layers.push(...of_provider.map(layer => ({ ...layer, regions: placed(provider, layer.regions) })));
-      if (problem) failed.push({ id: `retry:${provider.id}`, section: 'Annotations', label, error: `${problem}. Check it to ask again`, retry: () => load(provider) });
-      continue;
-    }
     const sized = provider.sized && onDiffSizeChange;
     sets.push({
       id: provider.id, label, description: provider.description, section: provider.section, overview: provider.overview,
@@ -360,6 +348,8 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
       load: signed_in ? () => load(provider) : undefined,
     });
   }
+  layers.push(...annotations.layers.map(({ provider: _provider, ...layer }, i) => ({ ...layer, regions: annotations.on_image(annotations.layers[i], output_new, size) })));
+  const failed = annotations.failed.map(source => ({ ...source, section: 'Annotations', error: `${source.error}. Check it to ask again` }));
   // the regions the settings give show when there's nothing about the run itself
   const about_the_run = layers.some(layer => layer.by_default && layer.regions?.length);
   // what shows by default is what people look for: hidden, the viewer says it

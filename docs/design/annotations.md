@@ -221,6 +221,8 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
   found (by its name, `is_found`), the other groups have one per name. Automatic colors that look the same on an image are changed for the newest
   set's (`viewers/images/layerColors.js`), as long as there are enough: about 7. The swatch has the boxes' own color when they all have the same.
   **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
+- **On the cards**, the thumbnails of logged images draw the sets that are on, and the card says how many its input has ("3 sets of annotations"), which
+  opens the same menu (`viewers/media/cardLayers.js`). Both ask the server through `useAnnotationLayers`.
 - A set turned on doesn't ask the server for inputs that have none (`GET /inputs/annotated`).
 - **Searches** (where the images differ) aren't layers: they find places to go to, one at a time, over the layers.
 - Later, masks and other types: a region has a `type`, one place reads them (`drawn_region` in `regionProviders.js`), one draws them (`RegionOutlines`).

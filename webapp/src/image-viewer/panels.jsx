@@ -829,8 +829,8 @@ const MenuActions = ({ actions, onCopy, close }) => <>
     icon={action.icon}
     onClick={() => { action.onClick(); close(); }}
   />)}
-  <MenuDivider />
-  <MenuItem text="Copy the view as a region" icon="clipboard" onClick={() => { onCopy(); close(); }} />
+  {onCopy && <MenuDivider />}
+  {onCopy && <MenuItem text="Copy the view as a region" icon="clipboard" onClick={() => { onCopy(); close(); }} />}
 </>;
 
 export const RegionsMenu = ({ sets, selected, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu" role="menu">
@@ -901,7 +901,7 @@ export const HiddenRegions = ({ hidden, onShow }) => <div className="qiv-hidden-
 </div>;
 
 // The layers, each on or off, alone or with its group; then the searches, one at a time. It stays open while users check layers.
-export const LayersMenu = ({ layers, shown, groupsKept, onChange, onReset, filters = NO_FILTERS, onFiltersChange, sets, selected, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu qiv-layers-menu" role="group" aria-label="Layers">
+export const LayersMenu = ({ layers, shown, groupsKept, onChange, onReset, filters = NO_FILTERS, onFiltersChange, sets = [], selected = null, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu qiv-layers-menu" role="group" aria-label="Layers">
   {layerSections(layers, groupsKept).map(({ section, items }) => <Fragment key={section}>
     <MenuDivider title={section} />
     {items.map(item => item.layer ? <LayerItem key={item.layer.id} layer={item.layer} shown={shown} filters={filters} onChange={onChange} /> : <div key={`group ${item.group}`} role="group" aria-label={item.group}>
