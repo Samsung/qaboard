@@ -206,13 +206,18 @@ test('inputs: draw an annotation in the viewer', async ({ page }) => {
   expect(created[0]).toMatchObject({ set: 5, method: 'manual', key: '', value: null, region: { image_width: 400, image_height: 200 } });
   expect(created[0].region.w).toBeGreaterThan(10);
   expect(created[0].region.h).toBeGreaterThan(10);
-  // selected, to label it and adjust its rectangle; drawing stopped
+  // selected, to label it and adjust its rectangle; drawing goes on
   const details = panel.getByRole('region', { name: 'Selected annotation' });
   await expect(details.getByRole('textbox', { name: 'w (pixels)' })).toHaveValue(String(created[0].region.w));
-  await expect(viewer.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  // Esc unselects first, then closes the viewer
+  await expect(viewer.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // Esc leaves the label's field, unselects, stops drawing, then closes the viewer
+  await expect(viewer.locator('.qiv-edit-panel input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(details).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(details).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(viewer.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(viewer).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(viewer).toHaveCount(0);
