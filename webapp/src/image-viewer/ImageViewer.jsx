@@ -12,8 +12,8 @@ import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdj
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { NO_FILTERS, coloredLayers, hiddenRegions, layerRegions } from './layers';
 import { clipRegion, regionAsYaml } from './regions';
-import { NUDGE, nudgeRect, regionFrame } from './regionEditing';
-import { RegionEditor } from './regionEditor';
+import { NUDGE, copyRect, nudgeRect, regionFrame, sameRect } from './regionEditing';
+import { RegionEditor, useHeld } from './regionEditor';
 import { imageSurface } from './surface';
 import { DEFAULT_MODE, MODES } from './modes';
 import { imageColors, imageKey, normalizeImage } from './sources';
@@ -30,6 +30,7 @@ import './image-viewer.css';
 
 const GAP = 4;
 const NO_LAYERS = [];
+const NO_REGIONS = [];
 // the layers' regions, among the lists of regions users step through
 const LAYERS = Symbol('layers');
 const ZOOM_STEP = 1.5;
@@ -76,6 +77,18 @@ let last_analysis;
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const NUDGE_KEYS = new Set(Object.keys(NUDGE));
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+// Ctrl+C is for the text people selected
+const isTextSelected = () => {
+  const selection = window.getSelection?.();
+  return !!selection && !selection.isCollapsed && selection.toString() !== '';
+};
+// The letter or the digit of a key, wherever keyboards write others there, e.g. Cyrillic letters, or the French digits' row
+const plainKey = event => {
+  if (/^[a-z0-9]$/i.test(event.key)) return event.key.toLowerCase();
+  const code = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(event.code ?? '');
+  return code && !event.shiftKey && event.key.length === 1 ? (code[1] ?? code[2]).toLowerCase() : event.key.toLowerCase();
+};
 
 // the toolbars of the page stay in view
 const DEFAULT_MAX_HEIGHT = window_height => window_height - 160;
@@ -187,19 +200,33 @@ export const ImageViewer = ({
   layerFilters: layer_filters_prop,
   defaultLayerFilters = NO_FILTERS,
   onLayerFiltersChange,
-  // Editable regions (opt-in): drawn, selected, moved and resized on the first image. See README.md.
+  // Editable regions (opt-in): drawn, selected, moved and resized on the first image (regionEditor.jsx). See README.md.
   editableRegions,
   selectedRegion: selected_region_prop,
   defaultSelectedRegion = null,
   onRegionSelect,
+  hoveredRegion = null,
+  onRegionHover,
   drawing: drawing_prop,
   defaultDrawing = false,
   onDrawingChange,
   keepDrawing = false,
+  drawingLabel = null,
   onRegionCreate,
   onRegionChange,
   onRegionDelete,
+  onRegionDuplicate,
+  onRegionCopy,
+  onRegionPaste,
+  onRegionToggle,
+  onRegionEdit,
+  onRegionLabelKey,
+  renderSelectedRegion,
+  focusRegion = null,
   onUndo,
+  onRedo,
+  canUndo = true,
+  canRedo = true,
   onImageSize,
   swapped: swapped_prop,
   defaultSwapped = false,
@@ -647,7 +674,7 @@ export const ImageViewer = ({
   // Editable regions, on the first image (regionEditor.jsx): with editableRegions, or onRegionCreate to draw new ones.
   // They're in the pixels of their image (imageWidth x imageHeight, else the image shown), like regionSets'.
   const editing = editableRegions !== undefined || !!onRegionCreate;
-  const editable_regions = editableRegions ?? [];
+  const editable_regions = editableRegions ?? NO_REGIONS;
   const [selected_region_setting, setSelectedRegionSetting] = useControllable(selected_region_prop, defaultSelectedRegion, onRegionSelect);
   const selected_region = editable_regions.find(region => region.id === selected_region_setting) ?? null;
   const can_edit = region => !!region && !region.readOnly && !!onRegionChange;
@@ -659,12 +686,11 @@ export const ImageViewer = ({
   const region_editor = useRef(null);
   const [surface] = useState(() => imageSurface(controller));
   const setDrawing = value => {
-    if (value === drawing) return;
-    setDrawingSetting(value);
-    if (value) notify('Drag on the image to draw a region (Esc stops)');
+    if (value !== drawing) setDrawingSetting(value);
   };
   // Moved with the arrows: shown at once, saved once users stop for a moment (one change, not one per key)
   const [nudged, setNudged] = useState(null);
+  const [held_nudge, holdNudge] = useHeld(editable_regions);
   const nudged_ref = useRef(null);
   const nudge_timer = useRef(null);
   const flushNudge = () => {
@@ -672,12 +698,31 @@ export const ImageViewer = ({
     const pending = nudged_ref.current;
     nudged_ref.current = null;
     setNudged(null);
-    if (pending) onRegionChange?.(pending.id, pending.rect, { reason: 'nudge' });
+    if (!pending) return;
+    const region = editable_regions.find(r => r.id === pending.id);
+    if (region && sameRect(region, pending.rect)) return;
+    if (region) holdNudge(region, pending.rect);
+    onRegionChange?.(pending.id, pending.rect, { reason: 'nudge' });
   };
   // A drag (move, resize, draw) starts from the nudged rectangle: the nudge is saved first, never after the drag's change
   const flush_nudge = useRef(flushNudge);
   useLayoutEffect(() => { flush_nudge.current = flushNudge; });
   useEffect(() => () => flush_nudge.current(), []);
+  // ...and before anything else happens: another key, a press anywhere, another region selected, e.g. in the app's list
+  const is_nudged = !!nudged;
+  useEffect(() => {
+    if (!is_nudged) return undefined;
+    const onOther = event => {
+      if (event.type !== 'keydown' || (!NUDGE_KEYS.has(event.key) && !MODIFIERS.has(event.key))) flush_nudge.current();
+    };
+    window.addEventListener('keydown', onOther, true);
+    window.addEventListener('pointerdown', onOther, true);
+    return () => {
+      window.removeEventListener('keydown', onOther, true);
+      window.removeEventListener('pointerdown', onOther, true);
+    };
+  }, [is_nudged]);
+  useEffect(() => () => flush_nudge.current(), [selected_region_setting]);
   const selectEditable = id => {
     if (nudged_ref.current && nudged_ref.current.id !== id) flushNudge();
     setSelectedRegionSetting(id);
@@ -693,9 +738,40 @@ export const ImageViewer = ({
     nudge_timer.current = setTimeout(() => flush_nudge.current(), 600);
   };
   const createRegion = rect => {
-    if (!keepDrawing) setDrawingSetting(false);
-    onRegionCreate?.(rect);
+    if (!keepDrawing) setDrawing(false);
+    setOutlines(true);
+    const id = onRegionCreate?.(rect) ?? null;
+    // an app that controls what's selected decides
+    if (id !== null && selected_region_prop === undefined) setSelectedRegionSetting(id);
+    return id;
   };
+  // Another region selected, here or by the app: its outline shows, even when people had hidden them
+  const [outlined_region, setOutlinedRegion] = useState(null);
+  if (outlined_region !== (selected_region?.id ?? null)) {
+    setOutlinedRegion(selected_region?.id ?? null);
+    if (selected_region) setOutlines(true);
+  }
+  const duplicateRegion = () => {
+    const region = selected_region;
+    // as far on screen whatever the zoom
+    const frame = regionFrame(region, size_a);
+    const offset = 12 / ((controller.imageTransform('a')?.scale || 1) * frame.sx);
+    onRegionDuplicate(region.id, copyRect({ x: region.x, y: region.y, w: region.w, h: region.h }, offset, frame));
+  };
+  const stepEditable = step => {
+    const count = editable_regions.length;
+    const at_index = editable_regions.indexOf(selected_region);
+    const next = editable_regions[at_index === -1 ? (step > 0 ? 0 : count - 1) : (at_index + step + count) % count];
+    selectEditable(next.id);
+    controller.revealRegion(next);
+  };
+  // The app asks to show a region: once the image and the region are there
+  const asked_region = focusRegion ? editable_regions.find(region => region.id === focusRegion.id) ?? null : null;
+  const focused = useRef(null);
+  useEffect(() => {
+    if (!asked_region || !size_a || focused.current === focusRegion) return;
+    if (controller.focusRegion(asked_region)) focused.current = focusRegion;
+  }, [controller, focusRegion, asked_region, size_a]);
   // The size of the first image, for the app, e.g. to make regions in its pixels
   const image_width = size_a?.width ?? null;
   const image_height = size_a?.height ?? null;
@@ -811,17 +887,79 @@ export const ImageViewer = ({
   };
   const toggleValues = () => setValues(values_setting === 'off' ? last_values.current : 'off');
 
+  // The editable regions' keys. They return whether they used it: else it goes to the viewer's other shortcuts, or the browser
+  const onEditingCommand = event => {
+    if (event.altKey) return false;
+    const key = plainKey(event);
+    const again = event.shiftKey ? key === 'z' : key === 'y' && !event.metaKey;
+    if (again || (key === 'z' && !event.shiftKey)) {
+      const act = again ? onRedo : onUndo;
+      if (!act) return false;
+      act();
+      return true;
+    }
+    if (event.shiftKey || !editor_shown) return false;
+    if (key === 'd' && selected_region && onRegionDuplicate) {
+      // held, it doesn't make a pile of them
+      if (!event.repeat) duplicateRegion();
+      return true;
+    }
+    if (key === 'c' && selected_region && onRegionCopy && !isTextSelected()) {
+      onRegionCopy(selected_region.id);
+      return true;
+    }
+    if (key === 'v' && onRegionPaste) return onRegionPaste({}) === true;
+    return false;
+  };
+  const onEditingKey = event => {
+    if (event.key === 'Escape') {
+      if (selected_region) selectEditable(null);
+      else if (drawing) setDrawing(false);
+      else return false;
+      return true;
+    }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && can_edit(selected_region) && onRegionDelete) {
+      onRegionDelete(selected_region.id);
+      return true;
+    }
+    if (!editor_shown) return false;
+    if (NUDGE_KEYS.has(event.key) && can_edit(selected_region)) {
+      nudge(event.key, event.shiftKey);
+      return true;
+    }
+    if (event.key === '[' || event.key === ']') {
+      // a set of regions people picked keeps them, until they select one to edit
+      if (!editable_regions.length || (active_set && !selected_region)) return false;
+      stepEditable(event.key === '[' ? -1 : 1);
+      return true;
+    }
+    if (event.key === 'Enter') {
+      // on a button, it's the button's
+      if (!selected_region || !onRegionEdit || event.target.closest?.('button, a, summary, [role="button"], [role="radio"]')) return false;
+      if (!event.repeat) onRegionEdit(selected_region.id);
+      return true;
+    }
+    const key = plainKey(event);
+    if (/^[1-9]$/.test(key) && !event.repeat && onRegionLabelKey?.(Number(key)) === true) return true;
+    if (key === 'r' && can_draw) {
+      if (!event.repeat) setDrawing(!drawing);
+      return true;
+    }
+    if (key === 'z' && !event.shiftKey && selected_region) {
+      if (event.repeat) return true;
+      if (controller.isFocused(selected_region)) controller.fit();
+      else controller.focusRegion(selected_region);
+      return true;
+    }
+    return false;
+  };
+
   // Keyboard shortcuts, for the viewer under the mouse, else the one that has the focus
   const on_key = useRef(null);
   useLayoutEffect(() => {
     on_key.current = event => {
-      if (event.ctrlKey || event.metaKey) {
-        // Ctrl+Z, the only shortcut with it: the app undoes the last change of the regions
-        if (!editing || !onUndo || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return false;
-        flushNudge();
-        onUndo();
-        return true;
-      }
+      const alt_gr = event.getModifierState?.('AltGraph');
+      if ((event.ctrlKey || event.metaKey) && !alt_gr) return editing && onEditingCommand(event);
       // Shift+1 to 9: that image alone
       // (not where digits are typed with Shift, e.g. French keyboards: there the keys 1 to 4 pick the mode)
       const digit = n_way && event.shiftKey && !/^[1-9]$/.test(event.key) ? /^Digit([1-9])$/.exec(event.code ?? '') : null;
@@ -832,30 +970,7 @@ export const ImageViewer = ({
         if (!single) setMode('single');
         return true;
       }
-      // Editable regions: r draws, Delete deletes the selected region, the arrows move it, Esc stops drawing, then unselects
-      if (editing) {
-        if ((event.key === 'r' || event.key === 'R') && can_draw && editor_shown) {
-          setDrawing(!drawing);
-          return true;
-        }
-        if ((event.key === 'Delete' || event.key === 'Backspace') && can_edit(selected_region) && onRegionDelete) {
-          flushNudge();
-          onRegionDelete(selected_region.id);
-          return true;
-        }
-        if (NUDGE_KEYS.has(event.key) && can_edit(selected_region) && editor_shown) {
-          nudge(event.key, event.shiftKey);
-          return true;
-        }
-        if (event.key === 'Escape' && drawing) {
-          setDrawingSetting(false);
-          return true;
-        }
-        if (event.key === 'Escape' && selected_region) {
-          selectEditable(null);
-          return true;
-        }
-      }
+      if (editing && onEditingKey(event)) return true;
       switch (event.key) {
         case '1': case '2': case '3': case '4':
           if (!comparing && !n_way) return false;
@@ -906,7 +1021,7 @@ export const ImageViewer = ({
           stepRegion(event.key === '[' ? -1 : 1);
           return true;
         case 'o':
-          if (!outlined.length) return false;
+          if (!outlined.length && !(editor_shown && editable_regions.length)) return false;
           setOutlines(!outlines);
           notify(outlines ? 'Outlines hidden (o)' : 'Regions outlined (o)');
           return true;
@@ -917,7 +1032,8 @@ export const ImageViewer = ({
   });
   useEffect(() => {
     const onKeyDown = event => {
-      if (event.defaultPrevented || event.altKey) return;
+      // (AltGr writes some characters, e.g. [ on German keyboards)
+      if (event.defaultPrevented || (event.altKey && !event.getModifierState?.('AltGraph'))) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input:not([type="range"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
       if (keyboardViewerOf(event) !== root.current || !on_key.current(event)) return;
@@ -933,6 +1049,9 @@ export const ImageViewer = ({
       if (last_viewer === element) last_viewer = null;
     };
   }, []);
+
+  // A button clicked with the pointer gives the focus to the viewer: Space and Enter are for the regions, not for it again
+  const leaveButton = event => { if (event.detail > 0) root.current?.focus({ preventScroll: true }); };
 
   // The wipe's divider
   const wiping = useRef(false);
@@ -1026,7 +1145,11 @@ export const ImageViewer = ({
     key={name}
     className="qiv-pane"
     style={paneStyle(name)}
-    onPointerMove={event => controller.hover(name, event.clientX, event.clientY)}
+    onPointerMove={event => {
+      // over what the app shows next to a region, or what opens from it
+      if (!event.currentTarget.contains(event.target) || event.target.closest('.qiv-edit-panel')) controller.unhover();
+      else controller.hover(name, event.clientX, event.clientY);
+    }}
     onPointerLeave={() => controller.unhover()}
   >
     <div className="qiv-osd" ref={element => { if (element) controller.attach(name, element); }} style={{ filter }} />
@@ -1052,14 +1175,23 @@ export const ImageViewer = ({
       surface={surface}
       regions={editable_regions}
       selected={selected_region?.id ?? null}
-      draft={nudged}
+      hovered={hoveredRegion}
+      draft={nudged ?? held_nudge}
       size={size_a}
       drawing={drawing}
+      drawingLabel={drawingLabel}
+      hidden={!outlines}
+      panWithSpace
       canEdit={can_edit}
       onSelect={selectEditable}
-      onCreate={createRegion}
+      onHover={onRegionHover}
+      onToggle={onRegionToggle}
+      onEdit={onRegionEdit}
+      onCreate={can_draw ? createRegion : undefined}
       onDragStart={flushNudge}
       onChange={(id, rect, details) => onRegionChange?.(id, rect, details)}
+      onDuplicate={onRegionDuplicate}
+      renderSelected={renderSelectedRegion}
     />}
     <Crosshair controller={controller} pane={name} />
     {show_analysis && <GuideLine controller={controller} guide={guide} />}
@@ -1112,6 +1244,7 @@ export const ImageViewer = ({
 
   return <div
     ref={root}
+    tabIndex={-1}
     className={`qiv ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !target && !hidden ? 'qiv-vs-other' : ''} ${n_way ? 'qiv-n-way' : ''} ${compact && !fullscreen ? `qiv-compact ${chrome ? 'qiv-chrome-open' : ''}` : ''} ${quietToolbar && !fullscreen ? 'qiv-quiet' : ''} ${className}`}
     data-theme={theme}
     style={{ ...imageColors(images.a, images.b), ...style }}
@@ -1216,16 +1349,23 @@ export const ImageViewer = ({
         <Icon icon="warning-sign" size={12} /> different aspect ratios
       </span>}
       {toolbarExtra}
-      {can_draw && editor_shown && <Button
-        icon="draw-rectangle"
-        text="Draw"
-        title={drawing ? 'Stop drawing (r or Esc)' : 'Draw a region: drag on the image (r)'}
-        className={drawing ? 'qiv-intent' : ''}
-        active={drawing}
-        aria-pressed={drawing}
-        aria-keyshortcuts="r"
-        onClick={() => setDrawing(!drawing)}
-      />}
+      {editing && editor_shown && (can_draw || onUndo || onRedo) && <span className="qiv-group qiv-draw">
+        {can_draw && <Button
+          icon="draw-rectangle"
+          label="Draw"
+          title={drawing ? 'Stop drawing (R, or Esc)' : 'Draw regions: drag on the image (R). Ctrl+drag draws one'}
+          className={drawing ? 'qiv-intent' : ''}
+          active={drawing}
+          aria-pressed={drawing}
+          aria-keyshortcuts="r"
+          onClick={event => {
+            setDrawing(!drawing);
+            leaveButton(event);
+          }}
+        >Draw <kbd aria-hidden="true">R</kbd></Button>}
+        {onUndo && <Button icon="undo" title="Undo (Ctrl+Z)" label="Undo" disabled={!canUndo} onClick={event => { flushNudge(); onUndo(); leaveButton(event); }} />}
+        {onRedo && <Button icon="undo" title="Redo (Ctrl+Shift+Z)" label="Redo" className="qiv-redo" disabled={!canRedo} onClick={event => { onRedo(); leaveButton(event); }} />}
+      </span>}
       <Popover align="end" button={props => <Button
         {...props}
         icon="detection"
@@ -1293,7 +1433,10 @@ export const ImageViewer = ({
         {export_menu}
       </Popover>
       <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
-        <Shortcuts editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} undo={!!onUndo} />
+        <Shortcuts
+          editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} undo={!!onUndo} redo={!!onRedo}
+          labels={!!onRegionLabelKey} edit={!!onRegionEdit} copy={!!onRegionDuplicate} clipboard={!!onRegionCopy && !!onRegionPaste} toggle={!!onRegionToggle}
+        />
       </Popover>
       {can_fullscreen && <Button
         icon={fullscreen ? 'minimize' : 'fullscreen'}
