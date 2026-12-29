@@ -35,6 +35,8 @@ const viewers = new Set();
 let hovered_viewer = null;
 let last_viewer = null;
 const in_view = element => {
+  // e.g. in the card of a run that isn't shown now
+  if (element.closest('[inert]')) return false;
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
 };

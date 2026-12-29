@@ -5,15 +5,16 @@ import { useEffect, useRef } from 'react';
 import { Button, Classes, Intent } from '@blueprintjs/core';
 
 import './audio.css';
+import { BrowserAudio } from './BrowserAudio';
 import { useDark, usePlayback, useSeen, useTrack, useWidth } from './hooks';
 import { drawSplitWaveform } from './draw';
 import { formatGain, formatTime } from './format';
 import { colorOf, describe, nameOf } from './sides';
 
-// - src, src_ref, labels, caption, onError, version, version_ref, live: like the full viewer's
+// - src, src_ref, labels, caption, onError, version, version_ref, live, paused: like the full viewer's
 // - height: of the waveform, in pixels
 // - onExpand: what the expand button does
-export const CompactAudioViewer = ({ src, src_ref, labels, caption, height = 36, onError, onExpand, version, version_ref, live }) => {
+export const CompactAudioViewer = ({ src, src_ref, labels, caption, height = 36, onError, onExpand, version, version_ref, live, paused }) => {
   const root = useRef(null);
   const dark = useDark(root);
   const [row, seen] = useSeen();
@@ -21,7 +22,7 @@ export const CompactAudioViewer = ({ src, src_ref, labels, caption, height = 36,
   const loaded_new = useTrack(src, { onError, enabled: seen, version, live });
   const loaded_ref = useTrack(src_ref, { enabled: seen, version: version_ref, live });
   const track_new = loaded_new.track, track_ref = loaded_ref.track;
-  const playback = usePlayback({ new: track_new, reference: track_ref }, { match_loudness: true });
+  const playback = usePlayback({ new: track_new, reference: track_ref }, { match_loudness: true, paused });
   const { duration, time, heard, playing } = playback;
   const ready = !!track_new && loaded_ref.status !== 'loading';
 
@@ -91,8 +92,7 @@ export const CompactAudioViewer = ({ src, src_ref, labels, caption, height = 36,
         {track_new && <canvas ref={canvas} className="qa-audio-canvas" style={{ height }} aria-hidden="true"/>}
         {!track_new && loaded_new.status !== 'error' && <div className={`qa-audio-placeholder ${Classes.SKELETON}`}/>}
         {loaded_new.status === 'error' && <>
-          {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- files that runs wrote have no captions */}
-          <audio controls preload="none" src={src} aria-label={`Play ${name_new}`} className="qa-audio-compact-fallback"/>
+          <BrowserAudio paused={paused} preload="none" src={src} aria-label={`Play ${name_new}`} className="qa-audio-compact-fallback"/>
         </>}
         {track_new && <div className="qa-audio-playhead" style={{ left: `${duration ? time / duration * 100 : 0}%` }}/>}
       </div>
