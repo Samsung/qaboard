@@ -172,7 +172,10 @@ active (the sets seen are per user).
   the region is small), clipped to the region: no server work, no new endpoint.
 - **Runs**: `qa batch` gives a crop's run its region as the extra parameter `input_region` (`{type: 'bbox', x, y, w, h}`), read with
   `RunContext.input_region`. Being a parameter, it makes another run (folder, identity on the server) than the whole
-  input's or another region's, survives redo and runners, and the tuning analysis treats it as describing the input.
+  input's or another region's, survives redo and runners. But it says what ran on, not how: it's left out of the settings
+  that tell runs apart or that are tuned, like `roi` and `view` (`is_hidden` in `webapp/src/configurations/tokens.js`, `HIDDEN_KEYS` in
+  `qaboard/matching.py`). The lists of tuning parameters also leave out regions by their usual names, like the Tuning page (`describes_input`
+  in `webapp/src/utils/runArea.js`).
 - **Which annotations a run is about**: `qa batch` sends them with the collection (`RUN_DATA_FIELDS` in `qaboard/payloads.py`), and
   the run's answer has them: `data.annotations`, `[{id, set, project, labels, version, region: {type, ...}}]`, as the collection saved them, not as
   they are now. `set` is a name alone, `project` the set's, if it has one. One for a crop, a list for runs that use several later. Clients skip the types of regions they don't know.

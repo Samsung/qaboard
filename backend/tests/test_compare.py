@@ -335,6 +335,9 @@ def test_tests_say_which_region_of_their_input_they_are_about():
   # new areas, and the reference's that nobody ran
   assert [t['reference_id'] for t in comparison['tests']] == [None] * 4
   assert [(o['id'], o['area']) for o in comparison['reference_only']] == [(5, 'tree')]
+  # each area is a test, whose annotation can have been redrawn between two runs of the reference
+  redrawn = {**area(7, 0, ['flat', 'sky']), 'data': {'annotations': [{'id': 'box5'}]}}
+  assert missing([area(1, 5, ['flat', 'sky'])], [area(5, 5, ['flat', 'sky']), redrawn, area(8, 30, ['tree']), run(9, 'a', ['base'], 1.0)]) == [8, 9]
 
 
 def test_the_references_tests_that_did_not_run():

@@ -120,7 +120,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **The order of the visualizations** on the cards (people's, else the project's): `viewers/viewOrder.js`.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
-  elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`.
+  elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`, `describes_input` in `utils/runArea.js`.
   `LegacyTuningForm.jsx` is the previous form: don't add features to it.
 
 ## Release notes ("What's new")

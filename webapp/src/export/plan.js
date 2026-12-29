@@ -10,6 +10,7 @@
 import { output_tokens, format_value } from '../configurations/tokens';
 import { input_fields, file_name, parse_template } from './names';
 import { databaseLabels } from '../components/runNames';
+import { area_label } from '../utils/runArea';
 
 // How files are named. Each sets a template and how slashes in inputs' and files' paths become names.
 // Empty fields take their separator along: without a reference, settings that differ, crops or several files per run,
@@ -120,11 +121,14 @@ export const PLATFORM = 'platform';
 // the batch of qaboard.yaml the run comes from, and its input's database: when runs come from several
 export const BATCH = 'batch';
 export const DATABASE = 'database';
-const VALUE_ONLY = [CONFIGURATIONS, PLATFORM, BATCH, DATABASE];
+// ...and the region of the input it's about, when runs are about several: its labels, else its size and position
+export const AREA = 'area';
+export const VALUE_ONLY = [CONFIGURATIONS, PLATFORM, BATCH, DATABASE, AREA];
+const area_text = o => area_label(o)?.replaceAll('×', 'x') ?? null;
 const batch_of = o => o.data?.batch || null;
 const database_of = o => o.test_input_database && o.test_input_database !== '/' ? o.test_input_database : null;
 
-// What differs between runs, that names can say: [{key, kind: "batch" | "database" | "configurations" | "parameter" | "platform", needed, values}]
+// What differs between runs, that names can say: [{key, kind: "batch" | "database" | "area" | "configurations" | "parameter" | "platform", needed, values}]
 // - batch and database: when runs come from several batches of qaboard.yaml, or databases,
 // - configurations: the strings of their configurations (e.g. "conf/night.yaml") that not all runs have,
 // - parameters: from their configurations' objects and tuning parameters, by key ("isp.gain"), with different
@@ -152,6 +156,7 @@ export const settings_candidates = outputs => {
   const value_of = new Map();
   if (new Set(outputs.map(batch_of)).size > 1) value_of.set(BATCH, index => batch_of(outputs[index]));
   if (new Set(outputs.map(database_of)).size > 1) value_of.set(DATABASE, index => database_of(outputs[index]));
+  if (new Set(outputs.map(area_text)).size > 1) value_of.set(AREA, index => area_text(outputs[index]));
   if (varying_strings.size > 0)
     value_of.set(CONFIGURATIONS, index => lists[index].filter(t => t.kind === 'string' && varying_strings.has(t.full)).map(t => t.text).join('\u0000'));
   for (const [key, values] of params) {
@@ -241,6 +246,8 @@ export const settings_labels = (outputs, naming = default_naming, keys = null) =
       } else if (key === DATABASE) {
         const database = database_of(o);
         out.push([DATABASE, database ? databases.get(database) : ABSENT]);
+      } else if (key === AREA) {
+        out.push([AREA, area_text(o) ?? ABSENT]);
       } else if (key === CONFIGURATIONS) {
         const strings = tokens.filter(t => t.kind === 'string' && varying.has(t.text)).map(t => short_strings.get(t.text));
         out.push([CONFIGURATIONS, strings.length ? strings.join('+') : ABSENT]);

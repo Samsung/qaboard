@@ -5,7 +5,7 @@
 // The unit is the *parameter set*: the runs that share the same values of the parameters that change in the batch.
 // Each parameter set usually ran on several tests (an input with its configurations): its metrics are aggregated over
 // them, so that a set that ran on more tests doesn't weigh more.
-import { INPUT_REGION, with_area } from '../../utils/runArea';
+import { INPUT_REGION, describes_input, with_area } from '../../utils/runArea';
 import { is_number } from '../../utils/types';
 
 const is_plain = v => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -42,16 +42,6 @@ const test_key = (output, flat, is_varying) => {
   return { key: JSON.stringify([output.test_input_path, configurations, fixed]), configurations };
 };
 
-// Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`,
-// `crop_x`, `roi_width`)
-const REGION = /(^|\.)(input_region|rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)([._](x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
-
-// The settings of the annotation a run is about: a configuration `{"annotation": {...}}` (batches add it last), by
-// their flat names (`annotation.id`, `annotation.label`...)
-const is_annotation = c => is_plain(c) && Object.keys(c).length === 1 && 'annotation' in c;
-const annotation_names = runs => new Set(runs.flatMap(({ output }) =>
-  (output.configurations ?? []).filter(is_annotation).flatMap(c => Object.keys(flatten(c)))));
-
 // The parameters that change which describe the input rather than how it's processed: [{name, reason}]
 // - 'annotation': from the configuration that says which annotation the run is about
 // - 'region': named like a region of the input
@@ -61,15 +51,12 @@ const input_like = (runs, changing) => {
   const is_changing = new Set(changing.map(p => p.name));
   const tests = runs.map(({ output, flat }) => test_key(output, flat, is_changing).key);
   const nb_tests = new Set(tests).size;
-  const annotation = annotation_names(runs);
+  const describes = describes_input(runs.map(({ output }) => output));
   const found = [];
   for (const p of changing) {
-    if (annotation.has(p.name)) {
-      found.push({ name: p.name, reason: 'annotation' });
-      continue;
-    }
-    if (REGION.test(p.name)) {
-      found.push({ name: p.name, reason: 'region' });
+    const reason = describes(p.name);
+    if (reason) {
+      found.push({ name: p.name, reason });
       continue;
     }
     if (nb_tests < 2 || [...p.values.values()].every(is_number)) continue;

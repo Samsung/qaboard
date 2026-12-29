@@ -134,8 +134,8 @@ What each section means: [README.md](README.md).
   when browsers can't decode its format (the server doesn't record those files' sizes).
 - Personal sets' names are the project's, like personal collections': a name someone took for a personal set can't be
   used for another, and the 409 doesn't say whose it is.
-- A crop's run is a parameter (`input_region` in `extra_parameters`): the Runs and commit pages show it among the run's
-  parameters; the tuning analysis counts it as part of the test.
+- A crop's run is a parameter (`input_region` in `extra_parameters`), for its folder and its identity: the filter box searches it, not the
+  annotation's labels, and Trends draw one line per input and configurations, whichever its crop.
 - Facts of an input deleted (`test_inputs` row removed) go with it (ON DELETE CASCADE); crops of a collection keep the
   input, and the public id of the box they came from, which may be gone.
 

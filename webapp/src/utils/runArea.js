@@ -84,3 +84,20 @@ export const area_labels = runs => {
 // What a comparison says of a reference run about another area (`region` of matching_output's mismatch), null for the same one
 /** @type {(mismatch: Mismatch | null | undefined) => string | null} */
 export const area_change = mismatch => !mismatch?.region ? null : mismatch.region.redrawn ? 'area redrawn' : 'other area';
+
+// Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`,
+// `crop_x`, `roi_width`)
+const REGION = /(^|\.)(input_region|rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)([._](x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
+/** @type {(mapping: Record<string, any>, prefix?: string) => string[]} */
+const leaf_names = (mapping, prefix = '') => Object.entries(mapping).flatMap(([key, value]) => is_object(value) ? leaf_names(value, `${prefix}${key}.`) : [`${prefix}${key}`]);
+// Which parameters say what runs ran on rather than how, by their flat name ("input_region.x"): name => reason, or null.
+// Lists of tuning parameters leave them out. For the runs listed together:
+// - 'annotation': from a configuration that only says which annotation the run is about, `{"annotation": {...}}`, that some
+//   projects' batches add last
+// - 'region': named like a region of the input
+/** @type {(runs: Array<Pick<Run, "configurations">>) => (name: string) => "annotation" | "region" | null} */
+export const describes_input = runs => {
+  const annotation = new Set(runs.flatMap(run => (run.configurations ?? [])
+    .filter(c => is_object(c) && Object.keys(c).length === 1 && 'annotation' in c).flatMap(c => leaf_names(/** @type {Record<string, any>} */ (c)))));
+  return name => annotation.has(name) ? 'annotation' : REGION.test(name) || name.startsWith(`${INPUT_REGION}.`) ? 'region' : null;
+};

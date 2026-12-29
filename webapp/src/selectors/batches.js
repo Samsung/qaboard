@@ -1,6 +1,7 @@
 // @ts-check
 // Derived data about the batches we compare. Pure functions: they never modify their inputs,
 // so the cached server data stays intact and React sees changes.
+import { describes_input } from "../utils/runArea";
 import { filter_batch } from "../utils/runFilters";
 import { can_have_reference, matching_output, index_outputs } from "../matching/match";
 import { suggest_pairs } from "../matching/names";
@@ -85,7 +86,8 @@ const cached_attention = (output, output_ref, keys, available_metrics) => {
 };
 
 
-// Parameters that vary between outputs (e.g. when tuning), sorted by their number of values
+// Parameters that vary between outputs (e.g. when tuning), sorted by their number of values. Not those that describe the input
+// (a crop, a region), like in the Tuning page
 /** @param {Run[]} outputs */
 const tuning_parameters = outputs => {
   /** @type {Record<string, Set<any>>} */
@@ -104,7 +106,9 @@ const tuning_parameters = outputs => {
   outputs
     .filter(o => !has_optim_iterations || o.output_type === "optim_iteration")
     .forEach(o => add_params(o.params));
+  const describes = describes_input(outputs);
   const sorted_extra_parameters = Object.entries(extra_parameters)
+    .filter(([name]) => !describes(name))
     .sort(([, s1], [, s2]) => s2.size - s1.size)
     .map(([k]) => k);
   return { extra_parameters, sorted_extra_parameters };

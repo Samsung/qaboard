@@ -11,7 +11,7 @@ import { previousAttempts } from "../utils/attempts";
 import { metric_info } from "../metrics/metricDefinitions";
 import { run_ref } from "../utils/runFilters";
 import { small_change } from "../selectors/attention";
-import { with_area } from "../utils/runArea";
+import { INPUT_REGION, is_box, with_area } from "../utils/runArea";
 import { is_object, is_number } from "../utils/types";
 
 // Times measured once move by themselves: small up to this, when the project gives no tolerance
@@ -116,11 +116,11 @@ const short_setting = value => {
   const text = setting_text(value).trim().replace(/\s+/g, ' ');
   return text.length <= max_value ? text : `${text.slice(0, max_value - 1)}…`;
 };
-// Links shown on the run's card, that runs send as settings: they don't change what runs
+// Without the links shown on the run's card, that runs send as settings: they don't change what runs. Nor the region of the input
+// the run is about: it's in its name
 const without_badges = settings => {
   if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) return settings;
-  const { badges: _badges, ...others } = settings;
-  return others;
+  return Object.fromEntries(Object.entries(settings).filter(([key, value]) => key !== 'badges' && !(key === INPUT_REGION && is_box(value))));
 };
 // One entry per setting, by name, like the tags of the runs' cards: {"isp": {"gain": 4}} => {"isp.gain": 4}. A list of values is one
 // setting, a list of objects has theirs: "layers[0].type"

@@ -158,7 +158,7 @@ class ReferenceRuns:
 def reference_only_runs(new_outputs: List[Dict], matched: List[Dict], ref_outputs: List[Dict]) -> List[Dict]:
   """
   The tests of the reference that didn't run: its finished runs that worked, that no new run is matched with, and that aren't
-  the same test (input, configurations, tuning parameters, platform) as a matched one or as a new run. So neither the
+  the same test (input, area, configurations, tuning parameters, platform) as a matched one or as a new run. So neither the
   reference's other seeds or reruns of a test, nor tests whose new run failed or is still pending.
   All must have gone through prepare_output(). Tuning iterations are nobody's tests. In the order of `ref_outputs`.
   """
@@ -169,7 +169,8 @@ def reference_only_runs(new_outputs: List[Dict], matched: List[Dict], ref_output
       keys[text] = settings_key(value)
     return keys[text]
   def test_of(o: Dict) -> Tuple:
-    return (o['input_path'], key_of(o['configurations_str'], o.get('configurations')), key_of(o['extra_parameters_str'], o.get('extra_parameters')), o.get('platform'))
+    area = o['region_area'] and (o['region_area'].annotation or o['region_area'].box)
+    return (o['input_path'], area, key_of(o['configurations_str'], o.get('configurations')), key_of(o['extra_parameters_str'], o.get('extra_parameters')), o.get('platform'))
   ran = {test_of(o) for o in [*new_outputs, *matched]}
   matched_ids = {o['id'] for o in matched}
   return [o for o in finished_outputs(ref_outputs) if not o.get('is_failed') and o['id'] not in matched_ids and test_of(o) not in ran]

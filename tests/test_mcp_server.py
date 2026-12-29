@@ -111,6 +111,8 @@ class TestHelpers(unittest.TestCase):
     tests = [area(0, ['flat', 'sky']), area(9, []), {'test_input_path': 'a'}]
     # three tests, not one with three settings
     self.assertEqual([evidence.test_name(t, evidence.tests_by_name(tests)) for t in tests], ['a · flat, sky', 'a · 8×8 at (9, 0)', 'a'])
+    # its region is in its name, not one of its settings
+    self.assertEqual(evidence.settings_texts({**tests[0], 'extra_parameters': {**tests[0]['extra_parameters'], 'gain': 2}}), ['gain=2'])
     # a comparison's, named by the server
     self.assertEqual(evidence.test_name({'test_input_path': 'a', 'area': 'sky'}), 'a · sky')
 

@@ -38,7 +38,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { useSiteConfig, useSharedPaths, useExportDestinations } from "../hooks/server";
 import { parse_template, file_name_parts, render_parts, FIELDS } from "../export/names";
 import {
-  LAYOUTS, SEPARATORS, SETTINGS_FORMATS, SETTINGS_ASSIGN, SETTINGS_JOIN, CONFIGURATIONS, PLATFORM, BATCH, DATABASE, ABSENT,
+  LAYOUTS, SEPARATORS, SETTINGS_FORMATS, SETTINGS_ASSIGN, SETTINGS_JOIN, VALUE_ONLY, ABSENT,
   default_naming, layout_of, export_runs, request_runs, item_fields, example_file, guess_file_in_names, crop_template,
   saved_settings, presets_for, preset_fit, may_be_images, SIDE_SEPARATORS, side_separator, with_side_separator,
   bucket_downloads, human_size,
@@ -339,7 +339,7 @@ const SettingsPicker = ({ plan, naming, update, onToggle }) => <div style={{ mar
   <div role="group" aria-label="Settings in names" style={{ display: 'flex', flexWrap: 'wrap', gap: '0 16px' }}>
     {plan.candidates.map(c => <Checkbox key={c.key} inline style={{ margin: '2px 0' }} checked={plan.picked.includes(c.key)} onChange={() => onToggle(c.key)}
       labelElement={<Tooltip content={`${plural(c.values, 'value')}${c.needed ? ', tells runs on the same input apart' : c.on_input ? ', differs between runs on the same input, but the settings checked tell them apart already' : ', only differs between inputs'}`} placement="top" hoverOpenDelay={300}>
-        <span>{[CONFIGURATIONS, PLATFORM, BATCH, DATABASE].includes(c.key) ? c.key : <code>{c.key}</code>}{c.needed && <span className={Classes.TEXT_MUTED}> (needed)</span>}</span>
+        <span>{VALUE_ONLY.includes(c.key) ? c.key : <code>{c.key}</code>}{c.needed && <span className={Classes.TEXT_MUTED}> (needed)</span>}</span>
       </Tooltip>}/>)}
   </div>
   {plan.picked.length > 0 && <Row style={{ marginTop: 6 }}>

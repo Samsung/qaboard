@@ -32,7 +32,7 @@ from .base import (
 from .base import sign_test  # noqa: F401 (imported from here)
 from ..metric_directions import undeclared_definition
 from ..key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
-from ..matching import area_label, with_area
+from ..matching import area_label, with_area, without_region
 from ..metrics import DEFAULT_AGGREGATION, aggregation_of
 from ..results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from ..targets import count_text, describe as describe_missed, missed_targets
@@ -158,8 +158,9 @@ def tests_by_name(tests: Sequence[Dict[str, Any]]) -> Dict[Any, List[Dict[str, A
 
 
 def without_badges(settings: Any) -> Any:
-  """Links shown on the run's card, that runs send as settings: they don't change what runs"""
-  return {k: v for k, v in settings.items() if k != 'badges'} if isinstance(settings, dict) else settings
+  """Without the links shown on the run's card, that runs send as settings: they don't change what runs. Nor the region of the
+  input the run is about: it's in the test's name"""
+  return {k: v for k, v in without_region(settings).items() if k != 'badges'} if isinstance(settings, dict) else settings
 
 
 def leaf_settings(settings: Any, path: str = '') -> Dict[str, Any]:

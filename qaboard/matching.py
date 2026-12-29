@@ -64,11 +64,12 @@ def js_stringify(value) -> str:
 # ---------------------------------------------------------------------------- settings
 
 # Some configuration keys are used and shown by viewers: they're not settings
-HIDDEN_KEYS = ("badges", "roi", "auto_rois", "view")
+HIDDEN_KEYS = ("badges", "roi", "auto_rois", "view", "input_region")
 
 def _is_hidden(key, value) -> bool:
   # `view` is what a run asks the web app to show when it's a mapping: else it's a project's own parameter
-  return key in HIDDEN_KEYS and (key != "view" or isinstance(value, dict))
+  # and `input_region` is the region of its input a run is about (area_of): it says what ran on, not with which settings
+  return key in HIDDEN_KEYS and (key != "view" or isinstance(value, dict)) and (key != INPUT_REGION or is_box(value))
 
 @dataclass(frozen=True)
 class Token:

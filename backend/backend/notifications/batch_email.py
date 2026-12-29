@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from qaboard.key_metrics import chosen_metrics, key_metrics
+from qaboard.matching import without_region
 from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregate as aggregate_numbers, aggregation_of
 from qaboard.words import plural_number
@@ -110,8 +111,8 @@ def format_params(params, max_length=140) -> str:
 
 
 def tuning_params(extra_parameters) -> dict:
-  """The tuning parameters of a run, without the arguments forwarded to `qa run`"""
-  return {k: v for k, v in (extra_parameters or {}).items() if k != 'forwarded_args'}
+  """The tuning parameters of a run, without the arguments forwarded to `qa run`, nor the region of its input it's about"""
+  return {k: v for k, v in (without_region(extra_parameters) or {}).items() if k != 'forwarded_args'}
 
 
 def missed_text(n) -> str:
