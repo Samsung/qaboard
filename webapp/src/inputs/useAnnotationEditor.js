@@ -156,9 +156,9 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const draw_group = default_draw_group(all_groups, [drawn_into?.[project], drawn_into?.['']]) ?? new_group;
   const known = store.image_size ?? input_size(input);
   // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
-  const frame = annotation_frame({ known, shown: image_size, preview });
-  const can_write = !!draw_group || can_create_groups;
   // sounds have no frame; a video's is the one it plays in, which the viewer knows
+  const frame = annotation_frame({ known, shown: image_size, preview: media === 'image' ? preview : null });
+  const can_write = !!draw_group || can_create_groups;
   const can_draw = !!input && can_write && (media !== 'image' || !!frame.size);
   const label_keys = useLabelKeys(project, draw_group);
   // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
@@ -537,6 +537,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
       } : undefined,
       onRegionEdit: editLabel,
       onRegionLabelKey: digit => pickLabel(label_keys.keys[digit - 1]),
+      canUndo: store.can_undo,
+      canRedo: store.can_redo,
       onUndo: store.undoLast,
       onRedo: store.redoLast,
       focusRegion: focus,

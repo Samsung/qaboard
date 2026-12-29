@@ -218,7 +218,7 @@ export const group_name_problem = name => {
 
 // Who sees a set, the widest first. `project`: the one a set is restricted to, or would be
 export const SEEN_BY = [
-  { kind: 'everyone', icon: 'globe', label: () => 'Everyone who can open the image' },
+  { kind: 'everyone', icon: 'globe', label: () => 'Everyone who can open the input' },
   { kind: 'project', icon: 'projects', label: project => `Only ${project}` },
   { kind: 'personal', icon: 'person', label: () => 'Only me' },
 ];
@@ -234,10 +234,10 @@ export const whose_set = group => person(group?.created_by) ? `${group_owner(gro
 // Who annotated in a set besides who made it (annotationGroupQuery)
 export const other_annotators = group => (group?.annotators ?? []).filter(a => !a.user || String(a.user.id) !== String(group.created_by?.id));
 
-// "Everyone who can open the image sees it. Only you edit it."
+// "Everyone who can open the input sees it. Only you edit it."
 export const sharing_words = group => {
   if (group.kind === 'personal') return 'Only you see it.';
-  const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the image sees it';
+  const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the input sees it';
   if (!group.others_can_edit) return `${seen}. Only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it.`;
   return group.kind === 'project' ? `${seen}. Everyone who sees it can edit its annotations.` : `${seen}, and can edit its annotations.`;
 };

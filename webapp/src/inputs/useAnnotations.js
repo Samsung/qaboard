@@ -92,27 +92,34 @@ export const useAnnotationGroups = project => {
 export const useUndos = () => {
   const done = useRef([]);
   const undone = useRef([]);
+  // whose inputs have something to undo, to do again: for the buttons
+  const [left, setLeft] = useState({ done: [], undone: [] });
+  const changed = () => setLeft({ done: done.current.map(e => e.input_id), undone: undone.current.map(e => e.input_id) });
   const here = (entry, input_id) => entry.input_id === undefined || String(entry.input_id) === String(input_id);
   const without = (list, entry) => list.filter(e => e !== entry);
   const remember = entry => {
     done.current.push(entry);
     undone.current = undone.current.filter(e => !here(e, entry.input_id));
+    changed();
     return entry;
   };
   const forget = entry => {
     done.current = without(done.current, entry);
     undone.current = without(undone.current, entry);
+    changed();
   };
   const undo = entry => {
     if (!entry || !done.current.includes(entry)) return Promise.resolve(null);
     done.current = without(done.current, entry);
     if (entry.redo) undone.current.push(entry);
+    changed();
     return entry.undo();
   };
   const redo = entry => {
     if (!entry || !undone.current.includes(entry)) return Promise.resolve(null);
     undone.current = without(undone.current, entry);
     done.current.push(entry);
+    changed();
     return entry.redo();
   };
   // Several made together (`make()`, that remembers each), undone together
@@ -132,7 +139,10 @@ export const useUndos = () => {
   // Ctrl+Z: what was done on the image shown, not on another that people don't see
   const undoLast = input_id => undo(done.current.findLast(e => here(e, input_id)));
   const redoLast = input_id => redo(undone.current.findLast(e => here(e, input_id)));
-  return { remember, forget, undo, redo, together, undoLast, redoLast };
+  const some_left = (ids, input_id) => ids.some(id => here({ input_id: id }, input_id));
+  const can_undo = input_id => some_left(left.done, input_id);
+  const can_redo = input_id => some_left(left.undone, input_id);
+  return { remember, forget, undo, redo, together, undoLast, redoLast, can_undo, can_redo };
 };
 
 
@@ -479,6 +489,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     update,
     remove,
     undos,
+    can_undo: undos.can_undo(input_id),
+    can_redo: undos.can_redo(input_id),
     undoLast: () => say_after(undos.undoLast(input_id), 'Undone'),
     redoLast: () => say_after(undos.redoLast(input_id), 'Done again'),
     createMany,

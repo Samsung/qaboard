@@ -688,6 +688,8 @@ def up(args):
         cwd=REPO / 'backend', env=env)
   spawn('proxy', [sys.executable, str(Path(__file__).resolve()), '_proxy', '--port', str(ports['server']),
                   '--backend-port', str(ports['backend']), '--mcp-port', str(mcp_port(ports)), '--root', str(STATE_DIR / 'results'),
+                  # data folders, like nginx serves those it mounts
+                  *(arg for root in os.environ.get('QABOARD_DATA_ROOTS', '').split(':') if root for arg in ('--root', root)),
                   '--web-url', urls(state)['web']],
         cwd=REPO, env=clean_env(os.environ, QABOARD_DEV_DIR=str(STATE_DIR)))
   if args.mcp:

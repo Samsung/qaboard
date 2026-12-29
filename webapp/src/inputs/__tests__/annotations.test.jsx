@@ -644,7 +644,7 @@ describe('the Annotations panel', () => {
     }));
     // not someone else's set, even if they can edit it
     expect(await screen.findByRole('combobox', { name: 'Draw into' })).toHaveDisplayValue('alice/annotations');
-    expect(screen.getByRole('button', { name: 'Everyone who can open the image sees it. Only you edit it.' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(screen.getByText('Your first region makes this set.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Draw/ }));
     expect(editor.current.drawing).toBe(true);
@@ -655,7 +655,7 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).toMatchObject({ project: 'p', region: { x: 10 } });
     expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
     await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
-    expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your regions go to your own set, alice/annotations. Everyone who can open the image sees it. Only you edit it.']);
+    expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your regions go to your own set, alice/annotations. Everyone who can open the input sees it. Only you edit it.']);
     expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
   });
 
@@ -667,7 +667,7 @@ describe('the Annotations panel', () => {
       'PATCH /api/v1/fact-sets/3': (url, body) => [200, { ...mine, ...body }],
     }));
     await screen.findByRole('combobox', { name: 'Draw into' });
-    const everyone = /Everyone who can open the image sees it/;
+    const everyone = /Everyone who can open the input sees it/;
     fireEvent.click(await share(everyone, 'Who can edit its annotations: Everyone who sees it'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0].body).toEqual({ others_can_edit: true, project: 'p' });
@@ -680,7 +680,7 @@ describe('the Annotations panel', () => {
   test("a set that isn't made yet: made as they choose", async () => {
     const { calls } = renderPanel(server(nothing_yet));
     await screen.findByRole('combobox', { name: 'Draw into' });
-    fireEvent.click(await share(/Everyone who can open the image sees it/, 'Who sees it: Only p'));
+    fireEvent.click(await share(/Everyone who can open the input sees it/, 'Who sees it: Only p'));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/fact-sets', body: { project: 'p', name: 'alice/annotations', kind: 'project' } });
     await waitFor(() => expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7'));
@@ -710,7 +710,7 @@ describe('the Annotations panel', () => {
     await screen.findByRole('button', { name: /^day/ });
     fireEvent.change(screen.getByRole('combobox', { name: 'Draw into' }), { target: { value: '__new__' } });
     const dialog = await screen.findByRole('dialog', { name: /New set of annotations/ });
-    expect(within(dialog).getByRole('radio', { name: 'Everyone who can open the image' })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: 'Everyone who can open the input' })).toBeChecked();
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'noise/flat' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
     expect(await within(dialog).findByText(/Bob B already has a set named noise\/flat/)).toBeInTheDocument();

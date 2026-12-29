@@ -113,10 +113,11 @@ const FileView = ({ name, url, size, syncKey, editing }) => {
 // editing: the image viewer's props for the annotations (useAnnotationEditor), on the input itself only: a sidecar's
 // pixels aren't the input's
 export const InputPicture = ({ project, input, editing, onPreview }) => {
-  const { data } = useQuery(inputQuery(project, ref(input)));
+  const { data, isPending } = useQuery(inputQuery(project, ref(input)));
   if (data?.is_folder) return <FolderFiles project={project} input={input} data={data} FileView={FileView}/>;
   const kind = file_kind(input.path);
   if (kind && kind !== 'image') {
+    if (isPending) return <Spinner size={32} aria-label="Loading"/>;
     if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size} editing={editing}/>;
     // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
   }
