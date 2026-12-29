@@ -642,7 +642,7 @@ export const ImageViewer = ({
   const setDrawing = value => {
     if (value === drawing) return;
     setDrawingSetting(value);
-    if (value) notify('Drag on the image to draw a rectangle (Esc stops)');
+    if (value) notify('Drag on the image to draw a region (Esc stops)');
   };
   // Moved with the arrows: shown at once, saved once users stop for a moment (one change, not one per key)
   const [nudged, setNudged] = useState(null);
@@ -1206,7 +1206,7 @@ export const ImageViewer = ({
       {can_draw && editor_shown && <Button
         icon="draw-rectangle"
         text="Draw"
-        title={drawing ? 'Stop drawing (r or Esc)' : 'Draw a rectangle: drag on the image (r)'}
+        title={drawing ? 'Stop drawing (r or Esc)' : 'Draw a region: drag on the image (r)'}
         className={drawing ? 'qiv-intent' : ''}
         active={drawing}
         aria-pressed={drawing}

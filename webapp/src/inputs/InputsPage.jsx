@@ -44,6 +44,8 @@ import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
 import { InputViewer } from "./InputViewer";
 import { input_address, no_input } from "./address";
+import { usePicked } from "./picked";
+import { PickedRegions } from "./PickedRegions";
 import { useOpenedInput, SamePathDialog, NoSuchInput } from "./opened";
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
 import { CollectionsPanel } from "./CollectionsPanel";
@@ -685,6 +687,7 @@ const InputsPage = () => {
   // the viewer: ?input=<path>
   const opened = useOpenedInput({ project, query, items, write: setFilters });
   const viewed_index = opened.index;
+  const ticks = usePicked(project);
   usePageTitle(join_title(opened.input && input_name(opened.input), 'Inputs', project_name(project)));
   const openViewer = index => {
     const input = item_at(index);
@@ -928,6 +931,8 @@ const InputsPage = () => {
                 <WriteButton allowed={collections.can_create !== false} who={who_can_create} intent={Intent.PRIMARY} icon="floppy-disk" text="Save as collection" onClick={() => setDialog('save')}/>
               </>}
         </SelectionBar>}
+        {/* ticked in the viewer: they stay when it's closed */}
+        {!opened.is_open && ticks.picked.length > 0 && <SelectionBar className={Classes.DARK}><PickedRegions project={project} ticks={ticks} style={{ display: 'contents' }}/></SelectionBar>}
       </div>
     </Layout>
 

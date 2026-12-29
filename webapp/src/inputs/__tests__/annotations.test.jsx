@@ -15,6 +15,7 @@ import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
 import { useAnnotationEditor } from '../useAnnotationEditor';
 import { usePrefsStore } from '../../stores/prefs';
+import { synced_keys } from '../../stores/prefsSync';
 import { AnnotationsPanel } from '../AnnotationsPanel';
 import InputsPage from '../InputsPage';
 
@@ -92,7 +93,7 @@ afterEach(() => {
   window.localStorage.clear();
   editor.current = null;
   // which sets show is a persisted preference: a test that hides one doesn't hide it for the next
-  usePrefsStore.setState({ annotationGroups: {} });
+  usePrefsStore.setState({ annotationGroups: {}, annotationDrawInto: {} });
 });
 
 
@@ -439,15 +440,15 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).toMatchObject({ region: { x: 40, y: 40, w: 80, h: 80, image_width: 4096, image_height: 2048 }, project: 'p' });
   });
 
-  test('picked rectangles are saved as a collection of crops: each a region of the input', async () => {
+  test('ticked regions are saved as a collection of crops: each a region of the input', async () => {
     const { calls } = renderPanel(server({
       'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9, { public_id: 'bbbbbbbbbbbbbbbb' })), to_fact(annotation(12, { labels: ['dusk'], image_width: null, image_height: null }))], sets: groups },
       'GET /api/v1/collections': { collections: [], can_create: true },
       'POST /api/v1/collections': (url, body) => [201, { id: 3, name: body.name, project: 'p', latest_version: 1 }],
     }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pick day for a collection' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick dusk for a collection' }));
-    expect(screen.getByRole('group', { name: 'Picked rectangles' })).toHaveTextContent('2 rectangles picked');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick day' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tick dusk' }));
+    expect(screen.getByRole('group', { name: 'Ticked regions' })).toHaveTextContent('2 regions of 1 image ticked');
     fireEvent.click(screen.getByRole('button', { name: 'Save as collection' }));
     fireEvent.change(await screen.findByRole('textbox', { name: /Collection name/ }), { target: { value: 'crops/night' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save collection' }));
@@ -460,6 +461,101 @@ describe('the Annotations panel', () => {
       { input: 5, region: { x: 10, y: 20, w: 30, h: 40, image_width: 1000, image_height: 500, fact: 12 } },
     ]);
     expect(body.notes).toMatch(/^Regions of night\/a.png, from the annotations of isp\/defects/);
+  });
+
+  describe('ticked on several images', () => {
+    const other_input = { ...the_input, id: 6, path: 'night/b.png', name: 'b.png' };
+    // mine on both images, someone else's on the second
+    const facts = { 5: [annotation(9, { group: 2, labels: ['truk'], public_id: 'aaaaaaaaaaaaaaaa' })], 6: [annotation(20, { group: 2, input: 6, labels: ['truk', 'red'] }), annotation(21, { group: 4, input: 6, labels: ['car'], can_edit: false })] };
+    // the server, that keeps what's changed
+    const tick_both = async () => {
+      const state = Object.fromEntries(Object.values(facts).flat().map(a => [a.id, { ...a }]));
+      let next = 30;
+      const of = id => [200, { facts: Object.values(state).filter(a => a.input === id && !a.deleted_at).map(a => ({ ...to_fact(a), ...(a.value?.attributes ? { value: a.value } : {}) })), sets: groups }];
+      const patch = id => (url, body) => { Object.assign(state[id], from_body(body), { version: state[id].version + 1 }); return body.version === state[id].version - 1 ? [200, to_fact(state[id])] : [409, { reason: 'stale_version', fact: to_fact(state[id]) }]; };
+      const remove = id => () => { Object.assign(state[id], { deleted_at: '2026-12-01T10:00:00Z', version: state[id].version + 1 }); return [200, to_fact(state[id])]; };
+      const restore = id => () => { Object.assign(state[id], { deleted_at: null, version: state[id].version + 1 }); return [200, to_fact(state[id])]; };
+      const create = input => (url, body) => { const id = next++; state[id] = { ...annotation(id, { input, ...from_body(body) }), version: 1, value: body.value }; return [201, { ...to_fact(state[id]), value: body.value }]; };
+      const answers = server({ 'GET /api/v1/inputs/5/facts': () => of(5), 'GET /api/v1/inputs/6/facts': () => of(6), 'POST /api/v1/inputs/5/facts': create(5), 'POST /api/v1/inputs/6/facts': create(6) });
+      for (const id of [9, 20, 21, 30, 31, 32]) Object.assign(answers, { [`PATCH /api/v1/facts/${id}`]: patch(id), [`DELETE /api/v1/facts/${id}`]: remove(id), [`POST /api/v1/facts/${id}/restore`]: restore(id) });
+      const { calls, rerender } = renderPanel(answers);
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk' }));
+      rerender(<Harness input={other_input}/>);
+      return { calls, state };
+    };
+    const actions = () => within(screen.getByRole('group', { name: 'Ticked regions' }));
+    const alive = (state, input) => Object.values(state).filter(a => !a.deleted_at && (!input || a.input === input));
+
+    test('the ticks stay from image to image, with a count, until they are cleared', async () => {
+      const { calls } = await tick_both();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk, red' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
+      expect(actions().getByText('3 regions of 2 images ticked')).toBeInTheDocument();
+      fireEvent.click(actions().getByRole('button', { name: 'Save as collection' }));
+      const dialog = await screen.findByRole('dialog', { name: /Save as a collection/ });
+      fireEvent.change(within(dialog).getByRole('textbox', { name: /Collection name/ }), { target: { value: 'trucks' } });
+      expect(within(dialog).getByRole('textbox', { name: /Notes/ })).toHaveValue('Regions of night/a.png and 1 other, from the annotations of sandbox, theirs');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save collection' }));
+      await waitFor(() => expect(sent(calls, 'POST').find(c => c.url === '/api/v1/collections')?.body.inputs.map(i => [i.input, i.region.fact])).toEqual([[5, 'aaaaaaaaaaaaaaaa'], [6, 20], [6, 21]]));
+      // saved: cleared
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Ticked regions' })).toBeNull());
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
+      fireEvent.click(actions().getByRole('button', { name: 'Clear' }));
+      expect(screen.getByRole('checkbox', { name: 'Tick car' })).not.toBeChecked();
+    });
+
+    test('relabeled together, one undo for all', async () => {
+      const { state } = await tick_both();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk, red' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
+      fireEvent.click(actions().getByRole('button', { name: 'Labels…' }));
+      const dialog = await screen.findByRole('dialog', { name: /Labels of 2 regions/ });
+      expect(dialog).toHaveTextContent("You can't change the other 1.");
+      fireEvent.click(within(dialog).getByText('truk 2'));
+      fireEvent.change(within(dialog).getByRole('textbox', { name: 'Add to all of them' }), { target: { value: 'truck' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change the labels' }));
+      await waitFor(() => expect([state[9].labels, state[20].labels, state[21].labels]).toEqual([['truck'], ['truck', 'red'], ['car']]));
+      await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Changed the labels of 2 regions', action: { text: 'Undo' } }));
+      await act(async () => { await editor.current.viewer.onUndo(); });
+      expect([state[9].labels, state[20].labels]).toEqual([['truk'], ['truk', 'red']]);
+    });
+
+    test('deleted together, only those one may change; undone', async () => {
+      const { state } = await tick_both();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk, red' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
+      fireEvent.click(actions().getByRole('button', { name: 'Delete 2' }));
+      await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Deleted 2 regions' }));
+      expect(alive(state).map(a => a.id)).toEqual([21]);
+      expect(actions().getByText('1 region of 1 image ticked')).toBeInTheDocument();
+      await act(async () => { await last_toast().action.onClick(); });
+      expect(alive(state)).toHaveLength(3);
+      expect(await screen.findByRole('checkbox', { name: 'Tick truk, red' })).toBeInTheDocument();
+    });
+
+    test('copied to the set drawn into: those that are not in it, and the copy says where it came from', async () => {
+      const { state } = await tick_both();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick car' }));
+      fireEvent.click(actions().getByRole('button', { name: 'Copy to sandbox' }));
+      await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Copied 1 region' }));
+      const copy = state[30];
+      expect(copy).toMatchObject({ group: 2, input: 6, labels: ['car'], value: { attributes: { copied_from: { id: 21, set: 'theirs', by: 'Bob B' } } } });
+      act(() => { editor.current.setSelected(30); });
+      expect(await screen.findByText('Copied from theirs, by Bob B')).toBeInTheDocument();
+      await act(async () => { await last_toast().action.onClick(); });
+      expect(alive(state, 6).map(a => a.id)).toEqual([20, 21]);
+    });
+  });
+
+  test('the set drawn into last: here, else in another project; it follows people to other browsers', async () => {
+    const mine = [group(3, { name: 'a-first', ...of_alice }), group(5, { name: 'sky', public_id: 'ssssssssssssssss', ...of_alice })];
+    usePrefsStore.setState({ annotationDrawInto: { '': 'ssssssssssssssss', q: '3' } });
+    renderPanel(server({ 'GET /api/v1/fact-sets': { sets: mine, can_create: true, own_set_name: 'alice/annotations' } }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Draw into' })).toHaveValue('5'));
+    // drawn into without being picked: it's this project's too
+    act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    expect(usePrefsStore.getState().annotationDrawInto).toEqual({ '': 'ssssssssssssssss', p: 'ssssssssssssssss', q: '3' });
+    expect(synced_keys).toContain('annotationDrawInto');
   });
 
   test('read-only annotations: no handles, no Delete, fields disabled', async () => {
@@ -492,14 +588,14 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/inputs/5/facts', body: { set: 1, region: { x: 20, y: 20, w: 40, h: 40, image_width: 1000, image_height: 500 }, key: '', value: null, method: 'manual' } });
     await waitFor(() => expect(editor.current.selected).toBe(11));
     // remembered for the project
-    expect(window.localStorage.getItem('qaboard.annotations.draw-group.p')).toBe('1');
+    expect(usePrefsStore.getState().annotationDrawInto.p).toBe('1');
   });
 
-  test('"Add rectangle": without a pointer, a box in the middle of the input to adjust', async () => {
+  test('"Add region": without a pointer, a box in the middle of the input to adjust', async () => {
     const { calls } = renderPanel();
     // once the sets are there: it draws into one
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Draw into' })).toHaveValue('2'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Add rectangle' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add region' }));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0].body).toMatchObject({ set: 2, region: { x: 375, y: 188, w: 250, h: 125, image_width: 1000, image_height: 500 } });
     // and to edit by its fields
@@ -544,7 +640,7 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
     await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
     expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your boxes go to your own set, alice/annotations. Everyone who can open the image sees it. Only you edit it.']);
-    expect(window.localStorage.getItem('qaboard.annotations.draw-group.p')).toBe('7');
+    expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
   });
 
   test('who sees the set they draw into, and who edits it, in two clicks; before its first box too', async () => {
@@ -571,7 +667,7 @@ describe('the Annotations panel', () => {
     fireEvent.click(await share(/Everyone who can open the image sees it/, 'Who sees it: Only p'));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/fact-sets', body: { project: 'p', name: 'alice/annotations', kind: 'project' } });
-    await waitFor(() => expect(window.localStorage.getItem('qaboard.annotations.draw-group.p')).toBe('7'));
+    await waitFor(() => expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7'));
   });
 
   test("others annotated in it: it says what they won't see before it's restricted", async () => {

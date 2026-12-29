@@ -170,6 +170,7 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs: given_in
     setSaving(true);
     try {
       await addInputs({ actions, project, collection: existing, ids, notes: notes_for_adding(notes, initial_notes) });
+      onSaved?.(existing);
       onClose();
     } catch (err) {
       setError(err);
@@ -272,7 +273,7 @@ export const addInputs = async ({ actions, project, collection, ids, notes }) =>
 
 
 // Picks a collection, then adds the inputs to it. `ids`, `inputs`, `notes`: like SaveCollectionDialog's
-export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_inputs = [], notes: given_notes = '', filters, isOpen, onClose, initial }) => {
+export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_inputs = [], notes: given_notes = '', filters, isOpen, onClose, onSaved, initial }) => {
   const { ids, inputs, notes: initial_notes, choice, loading } = useImagesOrRegions({ project, ids: ids_of(given_ids, given_inputs), inputs: given_inputs, notes: given_notes, filters });
   const id = useId();
   const actions = useCollectionActions(project);
@@ -311,6 +312,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
     setError(null);
     try {
       await addInputs({ actions, project, collection: picked, ids, notes: notes_for_adding(notes, initial_notes) });
+      onSaved?.();
       onClose();
     } catch (err) {
       setError(err);

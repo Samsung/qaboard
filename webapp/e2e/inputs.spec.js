@@ -270,7 +270,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   // no set to make: the first box goes to alice's own, and the panel says it
   let panel = await open_alice();
   await expect(panel.getByRole('combobox', { name: 'Draw into' })).toHaveValue('own');
-  await panel.getByRole('button', { name: 'Add rectangle' }).click();
+  await panel.getByRole('button', { name: 'Add region' }).click();
   await expect(panel.getByRole('list', { name: 'Your sets' })).toContainText('alice/annotations');
   await expect(page.getByText(/Your boxes go to your own set, alice\/annotations/)).toBeVisible();
 
@@ -286,7 +286,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   await expect.poll(() => state.sets[0].others_can_edit).toBe(true);
   theirs = await open_bob();
   await theirs.getByRole('combobox', { name: 'Draw into' }).selectOption({ label: 'alice/annotations (by Alice A)' });
-  await theirs.getByRole('button', { name: 'Add rectangle' }).click();
+  await theirs.getByRole('button', { name: 'Add region' }).click();
   await expect.poll(() => state.facts.map(f => [f.set_id, f.created_by.user_name])).toEqual([[1, 'alice'], [1, 'bob']]);
 
   // she restricts it to her project: told that bob loses his box first

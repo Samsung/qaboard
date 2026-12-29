@@ -1004,7 +1004,7 @@ export const SHORTCUTS = [
 ];
 // Only where regions can be edited (editableRegions, onRegionCreate)
 export const EDITING_SHORTCUTS = [
-  ['r', 'Draw a rectangle: drag on the image. Esc stops'],
+  ['r', 'Draw a region: drag on the image. Esc stops'],
   ['← ↑ → ↓', 'With an editable region selected (click it): move it by a pixel, Shift+arrows by 10. Delete deletes it, Esc unselects it'],
   ['Ctrl+Z', 'Undo the last change of a region'],
 ];

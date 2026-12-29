@@ -12,6 +12,7 @@ import {
   describe_change, normalize_annotation, same_aspect, method_label, input_size, is_saved_id, temporary_id, is_group_visible,
 } from '../annotations';
 import { annotation_frame } from '../useAnnotationEditor';
+import { relabel } from '../picked';
 import { member_key, member_of, next_members, key_of_member } from '../api';
 import { crop_view } from '../InputGrid';
 import { inputs_filters_from_query, inputs_params, describe_filters, filters_key } from '../api';
@@ -126,6 +127,15 @@ describe('the API', () => {
     expect(set_color({ color: 'tomato', color_index: 2 })).toBe('tomato');
     // automatic: the same wherever the set shows
     expect([0, 1].map(color_index => set_color({ color: null, color_index }))).toEqual(LABEL_COLORS.slice(0, 2));
+  });
+
+  test('several boxes relabeled: one label for another is a correction, in its place', () => {
+    expect(relabel(['truk', 'red'], { added: ['car'], removed: ['truk'] })).toEqual(['car', 'red']);
+    // one that hadn't it gets the new one too
+    expect(relabel(['red'], { added: ['car'], removed: ['truk'] })).toEqual(['red', 'car']);
+    expect(relabel(['truk', 'car'], { added: ['car'], removed: ['truk'] })).toEqual(['car']);
+    expect(relabel(['a', 'b', 'c'], { added: ['d', 'a'], removed: ['b'] })).toEqual(['a', 'c', 'd']);
+    expect(relabel(['a'], { removed: ['a'] })).toEqual([]);
   });
 
   test('409 stale_version: the current box', () => {

@@ -141,12 +141,12 @@ export const groupLabelsQuery = (group_id, q = '', project) => queryOptions({
 
 // -- Changes: they answer what the server saved. `project`: the project they're made from (see annotationHistoryQuery)
 
-export const createAnnotation = async (input_id, { group, x, y, w, h, labels, description, color, method = 'manual', image_width, image_height }, project) =>
+export const createAnnotation = async (input_id, { group, x, y, w, h, labels, description, color, attributes, method = 'manual', image_width, image_height }, project) =>
   from_fact((await http.post(`/api/v1/inputs/${input_id}/facts`, {
     // without a set, the server makes the user's own
     set: group === OWN_GROUP ? undefined : group,
     region: { x, y, w, h, ...(image_width && image_height ? { image_width, image_height } : {}) },
-    ...key_value({ labels, description, color }),
+    ...key_value({ labels, description, color, attributes }),
     method,
     project: project || undefined,
   })).data);
@@ -241,11 +241,13 @@ const by_owner = (a, b) => !!b.mine - !!a.mine || a.name.localeCompare(b.name);
 // The sets users draw into: theirs, then the others' that they can edit, not archived
 export const drawable_groups = groups => (groups ?? []).filter(group => group.can_edit && !group.archived).sort(by_owner);
 
-// The set to draw into: the one picked last for the project if users still write in it, else one of theirs. Never someone
+// The set to draw into: the one used last (`last`: its id, or several to try in order) if users still write in it, else one of theirs. Never someone
 // else's that they didn't pick: then null, and the first box makes them one (own_group)
 export const default_draw_group = (groups, last) => {
   const drawable = drawable_groups(groups);
-  return drawable.find(group => last !== null && last !== undefined && String(group.id) === String(last))
+  const lasts = [last].flat().filter(id => id !== null && id !== undefined).map(String);
+  const by_ref = id => drawable.find(group => String(group.id) === id || group.public_id === id);
+  return lasts.map(by_ref).find(Boolean)
     ?? drawable.find(group => group.mine)
     ?? null;
 };
@@ -326,6 +328,20 @@ export const method_label = method => {
   if (method === 'import') return 'Imported';
   if (method.startsWith('model:')) return `Model ${method.slice('model:'.length)}`;
   return method;
+};
+
+// Copies say what they are copies of, in the attributes that tools and scripts also use: {copied_from: {id, set, by}}
+export const copy_fields = (annotation, from_group, group) => ({
+  group: group.id, method: 'manual', x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h,
+  image_width: annotation.image_width, image_height: annotation.image_height,
+  labels: annotation.labels, description: annotation.description, color: annotation.color,
+  attributes: { ...annotation.value?.attributes, copied_from: { id: annotation.public_id ?? annotation.id, ...(from_group ? { set: from_group.name } : {}), ...(person(annotation.created_by) ? { by: person(annotation.created_by) } : {}) } },
+});
+// "Copied from truth/objects, by Dana Levi", else how it was made
+export const made_words = annotation => {
+  const from = annotation?.value?.attributes?.copied_from;
+  if (!from || typeof from !== 'object') return method_label(annotation?.method);
+  return ['Copied', typeof from.set === 'string' && ` from ${from.set}`, typeof from.by === 'string' && `, by ${from.by}`].filter(Boolean).join('');
 };
 
 export const person = user => user?.full_name || user?.user_name || (typeof user === 'string' ? user : null);

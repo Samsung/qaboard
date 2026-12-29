@@ -14,6 +14,7 @@ import { Intent } from "@blueprintjs/core";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { track } from "../telemetry/analytics";
+import { plural_number } from "../utils/plural";
 import {
   annotationGroupsQuery, inputAnnotationsQuery, inputAnnotationsKey, createAnnotation, updateAnnotation, deleteAnnotation,
   restoreAnnotation, createAnnotationGroup, OWN_GROUP, own_group, updateAnnotationGroup, stale_annotation, temporary_id, person, annotation_label, change_done,
@@ -340,6 +341,62 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     });
   };
 
+  // -- Several at once, on any image: those ticked (picked.js), [{input, annotation}]. One message, that undoes them all.
+
+  // `task(pick)` for each, a few at a time, after the changes of the same box still on their way. What each answered, but the failures
+  const for_each = async (picks, task) => {
+    const waiting = [...picks], done = [];
+    let failed = 0, error = null;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      for (let pick = waiting.shift(); pick; pick = waiting.shift()) {
+        try {
+          const saved = await enqueue(pick.annotation.id, () => task(pick));
+          versions.current.set(saved.id, saved.version);
+          saved_states.current.set(saved.id, saved);
+          // its image may not be the one shown
+          queryClient.setQueryData(inputAnnotationsKey(pick.input.id, project), current => current ? { ...current, annotations: saved.deleted_at
+            ? current.annotations.filter(a => a.id !== saved.id)
+            : current.annotations.some(a => a.id === saved.id) ? current.annotations.map(a => a.id === saved.id ? saved : a) : [...current.annotations, saved] } : current);
+          done.push({ ...pick, saved });
+        } catch (err) {
+          failed++;
+          error = err;
+        }
+      }
+    }));
+    queryClient.invalidateQueries({ queryKey: ['input-facts'] });
+    recount();
+    return { done, failed, error };
+  };
+  const version_of = annotation => versions.current.get(annotation.id) ?? annotation.version;
+  // `verb`: "Deleted". `undo(done)`: how to undo it
+  const together = async (picks, task, { verb, icon, undo }) => {
+    const { done, failed, error } = await for_each(picks, task);
+    const why = stale_annotation(error) !== undefined ? 'someone changed them meanwhile' : errorMessage(error);
+    if (done.length > 0) said_undo(`${verb} ${plural_number(done.length, 'region')}${failed ? `. Not the other ${failed}: ${why}` : ''}`, undos.remember({ undo: () => undo(done) }), icon);
+    else if (failed) toaster.show({ message: `Could not do it for ${plural_number(failed, 'region')}: ${why}`, intent: Intent.DANGER, icon: 'error', timeout: 8000 });
+    return done;
+  };
+  const undone = async (done, task) => {
+    const { failed, error } = await for_each(done, task);
+    toaster.show(failed
+      ? { message: `Could not undo it for ${plural_number(failed, 'region')}: ${errorMessage(error)}`, intent: Intent.WARNING, icon: 'undo', timeout: 8000 }
+      : { message: 'Undone', intent: Intent.NONE, icon: 'undo', timeout: 2000 }, undo_toast);
+  };
+  const set_labels = labels_of => ({ annotation }) => updateAnnotation(annotation.id, version_of(annotation), { labels: labels_of(annotation) }, project, saved_states.current.get(annotation.id) ?? annotation);
+  // `labels_of(annotation)`: its new labels
+  const relabelMany = (picks, labels_of) => together(picks.filter(({ annotation }) => !same(annotation.labels, labels_of(annotation))), set_labels(labels_of), {
+    verb: 'Changed the labels of', icon: 'tag', undo: done => undone(done, set_labels(annotation => annotation.labels)),
+  });
+  const delete_one = ({ annotation }) => deleteAnnotation(annotation.id, version_of(annotation), project);
+  const removeMany = picks => together(picks, delete_one, {
+    verb: 'Deleted', icon: 'trash', undo: done => undone(done, ({ annotation }) => restoreAnnotation(annotation.id, project)),
+  });
+  // Copies in the set `group`, that say what they are copies of. `copy_of(pick)`: the fields to create
+  const copyMany = (picks, group, copy_of) => together(picks, pick => createAnnotation(pick.input.id, copy_of(pick), project), {
+    verb: 'Copied', icon: 'duplicate', undo: done => undone(done.map(({ input, saved }) => ({ input, annotation: saved })), delete_one),
+  });
+
   return {
     annotations: query.data?.annotations ?? [],
     groups: query.data?.groups ?? [],
@@ -353,5 +410,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     remove,
     undos,
     undoLast: () => undos.undoLast(input_id),
+    relabelMany,
+    removeMany,
+    copyMany,
   };
 };
