@@ -867,8 +867,15 @@ export const RegionDetails = ({ region }) => {
   </div>;
 };
 
+// The regions on a page of their own, for apps that have room for it: the sets on the left, the regions of the one shown
+export const RegionsPage = ({ menu, strip }) => <div className="qiv-analysis qiv-regions-page">
+  <span className="qiv-analysis-views"><Button icon="detection" text="Regions" active /></span>
+  <div className="qiv-regions-sets">{menu}</div>
+  <div className="qiv-regions-shown">{strip ?? <span className="qiv-muted">The whole image shows. Pick a set of regions to zoom on them.</span>}</div>
+</div>;
+
 // index: the region shown, null: all of them, on the whole image (sets with `overview`)
-export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outlines, onOutlinesChange }) => {
+export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outlines, onOutlinesChange, thumbnailHeight = 40 }) => {
   const regions = set.regions ?? [];
   const strip = useRef(null);
   // the active region in view, in the strip only: scrollIntoView would scroll the page too, to the viewer, when a
@@ -911,7 +918,7 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
       {regions.map((region, i) => {
         const clipped = size?.width ? clipRegion(region, size) : region;
         // Without the size, we can't tell which regions are outside: the image server refuses those
-        const url = clipped && thumbnailUrl(image, clipped, 40);
+        const url = clipped && thumbnailUrl(image, clipped, thumbnailHeight);
         const thumbnail = size?.width ? url : null;
         return <button
           key={i}
@@ -921,7 +928,7 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
           title={clipped ? `${region.label ?? `Region ${i + 1}`}: x ${Math.round(clipped.x)} y ${Math.round(clipped.y)} w ${Math.round(clipped.w)} h ${Math.round(clipped.h)}` : `Outside the image: ${JSON.stringify(region)}`}
           onClick={() => onSelect(i)}
         >
-          {thumbnail && <img src={thumbnail} alt="" height={40} loading="lazy" />}
+          {thumbnail && <img src={thumbnail} alt="" height={thumbnailHeight} loading="lazy" />}
           {url && !thumbnail && <span className="qiv-region-pending" />}
           <span>
             {region.color && <span className="qiv-swatch" style={{ background: region.color }} />}

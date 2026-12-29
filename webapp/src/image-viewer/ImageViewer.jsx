@@ -20,7 +20,7 @@ import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
-import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
+import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsPage, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
 import { DiffValuesLayer, LevelsLayer, levelsCandidates, NumericDifferenceLayer } from './serverLayers';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, OwnIcons, Popover, Segmented, Spinner, useControllable } from './ui';
 import './image-viewer.css';
@@ -317,9 +317,13 @@ export const ImageViewer = ({
   const [base, setBase] = useState(10);
   // The analysis panel, under the images: its view ('histogram', 'profiles' or 'stats') is remembered, by the app or for
   // the page, and whether it shows is for each viewer
+  const [fullscreen, setFullscreen] = useState(false);
   const [show_analysis_setting, setShowAnalysis] = useControllable(show_analysis_prop, !!defaultShowAnalysis, onShowAnalysisChange);
   // not for the viewers whose tools don't show
-  const show_analysis = show_analysis_setting && !(outside && !outside.analysis);
+  // Outside, the regions have a page in the place of the analysis: one or the other. Not in full screen
+  const [show_regions_setting, setShowRegions] = useControllable(outside?.showRegions, false, outside?.onShowRegionsChange);
+  const show_regions = show_regions_setting && !!outside?.analysis && !fullscreen;
+  const show_analysis = show_analysis_setting && !(outside && !outside.analysis) && !show_regions;
   const [analysis_setting, setAnalysisSetting] = useControllable(analysis_prop, defaultAnalysis ?? last_analysis, onAnalysisChange);
   const analysis = normalizeAnalysis(analysis_setting);
   const setAnalysis = value => {
@@ -331,6 +335,7 @@ export const ImageViewer = ({
   const toggleAnalysis = () => {
     if (!show_analysis) onUse?.(analysis === 'histogram' ? 'histogram' : 'analysis');
     reveal_analysis.current = !show_analysis;
+    if (show_regions) setShowRegions(false);
     setShowAnalysis(!show_analysis);
   };
   // The channels the analysis shows, and the range of values the histogram highlights on the images (with the channels shown)
@@ -422,7 +427,6 @@ export const ImageViewer = ({
   const apart = side_by_side || diff_between;
   const columns = side_by_side ? 2 : diff_between ? 3 : 1;
   // Full screen: the images take all the room below the header
-  const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
     const onChange = () => setFullscreen(!!root.current && document.fullscreenElement === root.current);
     document.addEventListener('fullscreenchange', onChange);
@@ -1078,7 +1082,26 @@ export const ImageViewer = ({
         <Icon icon="warning-sign" size={12} /> different aspect ratios
       </span>}
       </>;
-  const regions_button = <Popover align="end" button={props => <Button
+  const regions_menu = close => <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />;
+  const regions_strip = active_set && <RegionsStrip
+      set={active_set}
+      index={index}
+      image={hidden ? images[first] : images.a}
+      size={size_a}
+      onSelect={selectRegion}
+      onRetry={() => active_set.load?.()}
+      outlines={outlines}
+      onOutlinesChange={setOutlines}
+      thumbnailHeight={out ? 90 : undefined}
+    />;
+  const regions_button = out ? <Button
+        icon="detection"
+        text={announced && !active_set ? `${announced_count} ${announced.noun ?? 'regions'}` : 'Regions'}
+        title={`${show_regions ? 'Hide' : 'Show'} the regions of interest, under the images`}
+        active={show_regions}
+        aria-pressed={show_regions}
+        onClick={() => setShowRegions(!show_regions)}
+      /> : <Popover align="end" button={props => <Button
         {...props}
         icon="detection"
         text={active_set ? active_set.label : announced ? `${announced_count} ${announced.noun ?? 'regions'}` : caption('Regions')}
@@ -1086,7 +1109,7 @@ export const ImageViewer = ({
         title={announced && !active_set ? `${announced_count} ${announced.noun ?? 'regions'} in ${announced.label}: click to show them` : 'Regions of interest'}
         className={active_set ? 'qiv-intent' : announced ? 'qiv-announce' : SECONDARY}
       />}>
-        {({ close }) => <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
+        {({ close }) => regions_menu(close)}
       </Popover>;
   const adjust_button = <Popover align="end" button={props => <Button {...props} icon="flash" text={caption('Adjust')} title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
           <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
@@ -1158,6 +1181,7 @@ export const ImageViewer = ({
       getImageHighlight={getImageHighlight}
       imageValuesUnavailable={imageValuesUnavailable}
       sensor={sensor}
+      sensorButton={!!out}
       onSensorChange={setSensorSetting}
       sensorRemembered={sensorRemembered}
     />;
@@ -1232,16 +1256,7 @@ export const ImageViewer = ({
       {can_fullscreen && fullscreen_button}
       </span>
     </div>}
-    {active_set && <RegionsStrip
-      set={active_set}
-      index={index}
-      image={hidden ? images[first] : images.a}
-      size={size_a}
-      onSelect={selectRegion}
-      onRetry={() => active_set.load?.()}
-      outlines={outlines}
-      onOutlinesChange={setOutlines}
-    />}
+    {!out && regions_strip}
     {n_way && (show_details || !!out) && <ComparePanel
       entries={entries}
       main={controller}
@@ -1468,6 +1483,7 @@ export const ImageViewer = ({
         onClick={() => revealAnalysis(analysis_panel.current)}
       ><Icon icon="chevron-down" size={14} />{ANALYSIS_BELOW[analysis]}</button>
     </div>}
+    {show_regions && place(out.analysis, 'qiv-outside-analysis', <OwnIcons value={out.icons ?? null}><RegionsPage menu={<OwnIcons value={null}>{regions_menu(() => {})}</OwnIcons>} strip={regions_strip && <OwnIcons value={null}>{regions_strip}</OwnIcons>} /></OwnIcons>)}
     {show_analysis && (out ? place(out.analysis, 'qiv-outside-analysis', <OwnIcons value={out.icons ?? null}>{analysis_content}</OwnIcons>) : <div ref={analysis_panel} className="qiv-analysis-wrap">{analysis_content}</div>)}
   </div>;
 };

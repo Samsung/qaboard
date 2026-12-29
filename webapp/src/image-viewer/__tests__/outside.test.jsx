@@ -94,4 +94,28 @@ describe('outside', () => {
     fireEvent.keyDown(document.body, { key: '3' });
     expect(container.querySelector('#output .qiv-mode-single')).not.toBeNull();
   });
+
+  it('has the regions in the place of the analysis, not above the images', async () => {
+    const outside = place();
+    const regionSets = [{ id: 'presets', label: 'Presets', regions: [{ x: 0, y: 0, w: 10, h: 10, label: 'Sky' }, { x: 5, y: 5, w: 10, h: 10, label: 'Wall' }] }];
+    const { container } = render(<ImageViewer image="/new.png" reference="/reference.png" outside={outside} defaultShowAnalysis regionSets={regionSets} regionSet="presets"/>);
+    await act(async () => {});
+    expect(container.querySelector('.qiv-regions')).toBeNull();
+    fireEvent.click(within(outside.tools).getByText('Regions'));
+    expect(within(outside.analysis).getByText('Wall')).toBeTruthy();
+    expect(within(outside.analysis).queryByText('Statistics')).toBeNull();
+    fireEvent.click(within(outside.tools).getByText('Histogram'));
+    expect(within(outside.analysis).queryByText('Wall')).toBeNull();
+    expect(within(outside.analysis).getByText('Statistics')).toBeTruthy();
+  });
+
+  it('has a button for the sensor next to the histogram, that shows the values of the image', async () => {
+    const outside = place();
+    const onAnalysisValuesChange = vi.fn();
+    render(<ImageViewer image="/new.png" outside={outside} defaultShowAnalysis getPixels={() => new Promise(() => {})} analysisValues="display" onAnalysisValuesChange={onAnalysisValuesChange}/>);
+    await act(async () => {});
+    fireEvent.click(within(outside.analysis).getByText('Sensor'));
+    expect(onAnalysisValuesChange).toHaveBeenCalledWith('image');
+    expect(within(outside.analysis).getByRole('dialog')).toBeTruthy();
+  });
 });

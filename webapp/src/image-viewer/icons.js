@@ -1,6 +1,8 @@
 // 16px icons from Blueprint (https://blueprintjs.com, Apache-2.0): SVG paths, so that the viewer doesn't depend on it
 export const ICONS = {
   // ours, drawn like Blueprint's
+  // a color filter array: two of its four cells full
+  "sensor": ["M1 0h14c.55 0 1 .45 1 1v14c0 .55-.45 1-1 1H1c-.55 0-1-.45-1-1V1c0-.55.45-1 1-1m1 2v6h6v6h6V8H8V2z"],
   "grid-view": ["M1 0h5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1H1c-.55 0-1-.45-1-1V1c0-.55.45-1 1-1m9 0h5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1h-5c-.55 0-1-.45-1-1V1c0-.55.45-1 1-1M1 9h5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1H1c-.55 0-1-.45-1-1v-5c0-.55.45-1 1-1m9 0h5c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1h-5c-.55 0-1-.45-1-1v-5c0-.55.45-1 1-1"],
   "alignment-bottom": ["M10 12h3c.55 0 1-.45 1-1V7c0-.55-.45-1-1-1h-3c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1m5 2H1c-.55 0-1 .45-1 1s.45 1 1 1h14c.55 0 1-.45 1-1s-.45-1-1-1M3 12h3c.55 0 1-.45 1-1V2c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v9c0 .55.45 1 1 1"],
   "more": ["M2 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4m6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4m6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4"],

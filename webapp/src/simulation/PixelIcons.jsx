@@ -754,6 +754,25 @@ export const small = {
     '................',
     '................',
   ],
+  // sensor: the colors of its pixels
+  sensor: [
+    'dddddddddddddddd',
+    'dddddddddddddddd',
+    'ddffffffdddddddd',
+    'ddffffffdddddddd',
+    'ddffffffdddddddd',
+    'ddffffffdddddddd',
+    'ddffffffdddddddd',
+    'ddffffffdddddddd',
+    'ddddddddffffffdd',
+    'ddddddddffffffdd',
+    'ddddddddffffffdd',
+    'ddddddddffffffdd',
+    'ddddddddffffffdd',
+    'ddddddddffffffdd',
+    'dddddddddddddddd',
+    'dddddddddddddddd',
+  ],
   // regions: what a camera frames
   regions: [
     'ddddd......ddddd',

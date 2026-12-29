@@ -9,9 +9,9 @@ import { highlightFromApp, highlightMask } from './imageAnalysis';
 import { CHANNEL_COLORS, CHANNEL_TITLES, ChannelButtons, Histogram, LineLegend, readHistograms } from './panels';
 import { ProfilePlot } from './profilePlot';
 import { GroupingPicker, ImageChannelButtons, ImageValuesView } from './imageValues';
-import { SensorCard } from './sensorPanel';
+import { SENSOR_TITLE, SensorCard } from './sensorPanel';
 import { useImageAnalysis } from './useImageAnalysis';
-import { Button, Segmented, Select } from './ui';
+import { Button, Popover, Segmented, Select } from './ui';
 
 // What the viewers display, read again after they draw (at most every 250ms), and when `key` changes
 const useAfterDraws = (controller, read, key) => {
@@ -91,7 +91,7 @@ const VALUES = [
   { value: 'image', label: 'Image values', title: "The image's own values (raw, 10-bit, 16-bit…), at full resolution, per channel of the sensor: R, Gr, Gb, B" },
 ];
 
-export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered }) => {
+export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered, sensorButton = false }) => {
   const image_values = values === 'image' && !!getPixels;
   const theme = useSyncExternalStore(subscribeTheme, readTheme);
   const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: image_values });
@@ -109,6 +109,7 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
   const values_options = VALUES.map(option => option.value === 'image' && !getPixels
     ? { ...option, title: imageValuesUnavailable ?? "The app doesn't read the image's own values" }
     : option);
+  const sensor_card = <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} unfolded={sensorButton} />;
   return <div className="qiv-analysis">
     <div className="qiv-histogram-header">
       <span className="qiv-analysis-pickers">
@@ -130,8 +131,22 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
       </span>
     </div>
     <div key={theme} className="qiv-analysis-screen">
+      {/* the sensor is about the image's own values: its button shows them */}
+      {sensorButton && <Popover className="qiv-sensor-open" button={props => <Button
+        {...props}
+        icon="sensor"
+        text="Sensor"
+        title={getPixels ? SENSOR_TITLE : imageValuesUnavailable ?? "The app doesn't read the image's own values"}
+        disabled={!getPixels}
+        onClick={() => {
+          if (!image_values) onValuesChange('image');
+          props.onClick();
+        }}
+      />}>
+        {() => sensor_card}
+      </Popover>}
       {image_values ? <>
-        <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} />
+        {!sensorButton && sensor_card}
         <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
       </> : <>
         {view === 'histogram' && <Histogram controller={controller} comparing={comparing} names={names} channels={channels} range={range} onRangeChange={onRangeChange} />}

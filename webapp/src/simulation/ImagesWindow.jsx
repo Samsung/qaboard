@@ -65,7 +65,7 @@ const icons = Object.fromEntries(Object.entries({
   comparison: 'compare_with', document: 'compare_with', exchange: 'swap', 'eye-off': 'blind', 'eye-open': 'blind',
   detection: 'regions', flash: 'adjust', numerical: 'values', 'timeline-area-chart': 'histogram',
   search: 'zoom', 'actual-size': 'actual_size', duplicate: 'copy', 'key-command': 'keyboard', fullscreen: 'screen',
-  'timeline-line-chart': 'profile', th: 'table',
+  sensor: 'sensor', 'timeline-line-chart': 'profile', th: 'table',
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
 const not_selected = { tools: null, values: null, analysis: null };
 // between the images compared: each lies on its own sheet, with a border (simulation.css)
@@ -125,7 +125,9 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
   const [tools, setTools] = useState(null);
   const [values, setValues] = useState(null);
   const [analysis, setAnalysis] = useState(null);
-  const outside = useMemo(() => ({ tools, values, analysis, icons, showAnalysis, onShowAnalysisChange }), [tools, values, analysis, showAnalysis, onShowAnalysisChange]);
+  // under the images: the regions of interest, or the analysis
+  const [showRegions, onShowRegionsChange] = useState(false);
+  const outside = useMemo(() => ({ tools, values, analysis, icons, showAnalysis, onShowAnalysisChange, showRegions, onShowRegionsChange }), [tools, values, analysis, showAnalysis, onShowAnalysisChange, showRegions]);
   const size = inputs.length === 0 ? 'none' : ['small', 'closed'].includes(saved_size) ? saved_size : 'large';
   const selected = selection === 'in' && ['large', 'small'].includes(size) ? 'in' : 'out';
   const frame_of = (title, side, streams) => {
@@ -154,7 +156,7 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
         card_props={card_props}
       />
     </div>
-    <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!showAnalysis}/>
+    <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!showAnalysis && !showRegions}/>
     <div className="qa-sim-status" ref={setValues}/>
   </OnlyTheseRuns>;
 };

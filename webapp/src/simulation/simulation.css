@@ -421,10 +421,6 @@ html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-inp
 .qa-sim-room .qiv-names-together span + span > .qiv-label { margin-left: -1px; }
 .qa-sim-room .qiv-names-together span:not([data-shown]) > .qiv-label { height: 22px; font-weight: 400; color: var(--sim-muted); background: var(--sim-tab); border-bottom: 1px solid var(--sim-edge); }
 .qa-sim-room .qiv-notes { right: calc((100% - var(--images, 100%)) / 2); }
-/* the regions of interest, over the sheet and its tabs */
-.qa-sim-room .qiv-regions { height: 64px; }
-.qa-sim-room:has(.qiv-regions) > .qa-sim-sheet-tabs { top: 64px; }
-.qa-sim-room > .qa-sim-sheet-tabs ~ * .qiv-regions { position: relative; top: -33px; }
 
 /* their histogram, profiles and statistics: tabs of one white page, always as high, that has all their settings */
 .qa-sim .qa-sim-analysis { flex: none; height: clamp(170px, 30vh, 252px); max-height: none; padding: 0 6px 6px; background: none; border: 0; border-radius: 0; box-shadow: none; }
@@ -432,19 +428,38 @@ html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-inp
 .qa-sim .qiv-outside-analysis, .qa-sim .qiv-outside-analysis .qiv-analysis { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .qa-sim .qiv-outside-analysis .qiv-analysis { position: relative; margin: 25px 0 0; padding: 7px 12px 4px; font-size: var(--sim-size); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); }
 .qa-sim .qiv-outside-analysis .qiv-analysis-screen { flex: 1; min-height: 0; overflow: auto; }
-/* the image's own values: what the sensor is on the left, the plot beside it. Its settings (the Bayer pattern...) open over the window: the panel would cut them */
-.qa-sim .qiv-outside-analysis .qiv-analysis-screen:has(> .qiv-sensor-wrap) { display: flex; gap: 14px; overflow: hidden; }
-.qa-sim .qiv-outside-analysis .qiv-sensor-wrap { flex: 0 0 clamp(260px, 30%, 420px); min-height: 0; margin: 4px 0; overflow: auto; }
-.qa-sim .qiv-outside-analysis .qiv-analysis-screen > .qiv-sensor-wrap + * { flex: 1; min-width: 0; overflow: auto; }
-.qa-sim .qiv-outside-analysis .qiv-popover { position: fixed; top: auto; right: auto; bottom: 44px; left: 16px; max-height: calc(100vh - 120px); overflow: auto; }
+/* the sensor on the left, in a square button that opens all about it over the window, and the plot beside it */
+.qa-sim .qiv-outside-analysis .qiv-analysis-screen { display: flex; gap: 18px; overflow: hidden; }
+.qa-sim .qiv-outside-analysis .qiv-analysis-screen > :not(.qiv-sensor-open) { flex: 1; min-width: 0; overflow: auto; }
+.qa-sim .qiv-sensor-open { flex: none; align-self: center; }
+html[data-sim-palette] .qa-sim .qiv-sensor-open > .qiv-button { flex-direction: column; justify-content: center; gap: 6px; width: 84px; height: 84px; font: var(--sim-size)/14px var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); }
+html[data-sim-palette] .qa-sim .qiv-sensor-open > .qiv-button:hover:not(:disabled) { --sign-fill: var(--sim-tint); background: var(--sim-caption-end); }
+html[data-sim-palette] .qa-sim .qiv-sensor-open > .qiv-button[aria-expanded="true"] { background: var(--sim-tint); box-shadow: var(--sim-sunken); }
+html[data-sim-palette]:not([data-sim-look="clean"], .bp6-dark) .qa-sim .qiv-sensor-open > .qiv-button[aria-expanded="true"] { background: var(--sim-pressed); }
+.qa-sim .qiv-sensor-open > .qiv-popover { position: fixed; top: auto; bottom: 44px; left: 118px; width: 780px; max-width: calc(100vw - 134px); max-height: calc(100vh - 120px); overflow: auto; border-color: var(--sim-edge); border-radius: var(--sim-round-caption); }
+.qa-sim .qiv-sensor-box { display: flex; flex-wrap: wrap; gap: 6px; }
+.qa-sim .qiv-sensor-box > .qiv-sensor-editor { flex: 1.2 1 360px; }
+.qa-sim .qiv-sensor-box > .qiv-sensor-wrap { flex: 1 1 280px; margin: 8px; background: var(--sim-face); }
+/* the regions of interest, in the place of the analysis: their sets, and the regions of the one picked */
+.qa-sim .qiv-outside-analysis .qiv-regions-page { flex-direction: row; gap: 14px; }
+.qa-sim .qiv-regions-sets { flex: 0 0 270px; overflow: auto; border-right: 1px solid var(--sim-line); }
+.qa-sim .qiv-regions-shown { flex: 1; min-width: 0; padding: 4px 0; overflow: auto; }
+.qa-sim .qiv-regions-page .qiv-regions { flex-wrap: wrap; font-size: var(--sim-size); }
+.qa-sim .qiv-regions-page .qiv-regions-list { order: 1; flex: 1 0 100%; gap: 8px; padding-top: 6px; }
+.qa-sim .qiv-regions-page .qiv-region { max-width: 170px; min-width: 90px; padding: 6px; font-size: var(--sim-size); border-color: var(--sim-line); border-radius: var(--sim-round); }
+.qa-sim .qiv-regions-page .qiv-region.qiv-active { border-color: var(--sim-edge); }
 .qa-sim .qiv-outside-analysis .qiv-histogram-plot { height: clamp(60px, calc(30vh - 118px), 134px); }
+.qa-sim .qiv-outside-analysis .qiv-image-histogram-plot.qiv-profile-plot { height: clamp(60px, calc(30vh - 138px), 114px); }
+/* made taller with the button in its corner */
+.qa-sim .qa-sim-analysis:has(.qiv-expanded) { height: 56vh; }
+.qa-sim .qiv-outside-analysis :is(.qiv-histogram-plot, .qiv-image-histogram-plot.qiv-profile-plot).qiv-expanded { height: calc(56vh - 138px); }
 .qa-sim .qiv-outside-analysis .qiv-profile-plot { height: clamp(60px, calc(30vh - 162px), 90px); }
 .qa-sim .qiv-outside-analysis .qiv-button.qiv-active { color: var(--sim-text); background: var(--sim-tint); box-shadow: none; }
 .qa-sim .qiv-outside-analysis :is(.qiv-segmented, .qiv-select select) { border-radius: var(--sim-round); }
 .qa-sim .qiv-outside-analysis .qiv-button { border-radius: var(--sim-round-mark); }
-.qa-sim .qiv-outside-analysis .qiv-analysis-views:first-child { position: absolute; bottom: 100%; left: 10px; display: flex; align-items: flex-end; gap: 0; margin-bottom: -1px; padding: 0; background: none; border: 0; border-radius: 0; overflow: visible; }
-html[data-sim-palette] .qa-sim .qiv.qiv-outside-analysis .qiv-analysis-views:first-child .qiv-button { height: 22px; padding: 0 12px; margin-right: -1px; color: var(--sim-muted); background: var(--sim-tab); border: 1px solid var(--sim-edge); border-radius: var(--sim-round) var(--sim-round) 0 0; box-shadow: none; }
-html[data-sim-palette] .qa-sim .qiv.qiv-outside-analysis .qiv-analysis-views:first-child .qiv-button.qiv-active { height: 25px; font-weight: 700; color: var(--sim-text); background: var(--sim-field); border-bottom-color: var(--sim-field); }
+.qa-sim .qiv-outside-analysis :is(.qiv-analysis-pickers, .qiv-regions-page) > .qiv-analysis-views:first-child { position: absolute; bottom: 100%; left: 10px; display: flex; align-items: flex-end; gap: 0; margin-bottom: -1px; padding: 0; background: none; border: 0; border-radius: 0; overflow: visible; }
+html[data-sim-palette] .qa-sim .qiv.qiv-outside-analysis :is(.qiv-analysis-pickers, .qiv-regions-page) > .qiv-analysis-views:first-child .qiv-button { height: 22px; padding: 0 12px; margin-right: -1px; color: var(--sim-muted); background: var(--sim-tab); border: 1px solid var(--sim-edge); border-radius: var(--sim-round) var(--sim-round) 0 0; box-shadow: none; }
+html[data-sim-palette] .qa-sim .qiv.qiv-outside-analysis :is(.qiv-analysis-pickers, .qiv-regions-page) > .qiv-analysis-views:first-child .qiv-button.qiv-active { height: 25px; font-weight: 700; color: var(--sim-text); background: var(--sim-field); border-bottom-color: var(--sim-field); }
 
 /* the pixel under the pointer: each value has its name and its field, like the metrics */
 .qa-sim-status > .qiv-outside-values { flex: 1; padding: 0 4px; }

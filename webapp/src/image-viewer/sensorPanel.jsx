@@ -257,7 +257,9 @@ const MetadataFields = ({ meta }) => {
   </table>;
 };
 
-export const SensorCard = ({ state, setting, onSettingChange, names, comparing, remembered = null }) => {
+export const SENSOR_TITLE = 'Set the CFA, cell size, offset and black level';
+// unfolded: its settings are next to it, not behind a button
+export const SensorCard = ({ state, setting, onSettingChange, names, comparing, remembered = null, unfolded = false }) => {
   const analysis = state.results?.a;
   if (!analysis) return <div className="qiv-sensor qiv-sensor-empty">
     {state.status === 'error' ? <span className="qiv-danger-text">{state.error}</span> : <><Spinner size={12} label="Reading the image's values" /> <span className="qiv-muted">Reading the image's values…</span></>}
@@ -275,8 +277,9 @@ export const SensorCard = ({ state, setting, onSettingChange, names, comparing, 
     ...(adopt_cfa ? { pattern: other.cfa.pattern, block: other.cfa.block, offset: other.cfa.offset } : {}),
     ...(adopt_black ? { blackLevel: other.black } : {}),
   }) : null;
+  const editor = <SensorEditor analysis={{ ...analysis, remembered }} setting={setting} onChange={onSettingChange} onGuessAgain={state.guessAgain} busy={state.status === 'loading'} />;
   const title = kind === 'mosaic' ? describeCfa(cfa) : kind === 'rgb' ? 'Color values (RGB)' : 'One channel';
-  return <div className="qiv-sensor-wrap">
+  const card = <div className="qiv-sensor-wrap">
     <div className="qiv-sensor">
       {kind === 'mosaic' ? <CfaDiagram cfa={cfa} grouping={setting.grouping} levels={levels} size={84} />
         : <span className={`qiv-sensor-swatch qiv-sensor-swatch-${kind}`} aria-hidden="true" />}
@@ -312,9 +315,9 @@ export const SensorCard = ({ state, setting, onSettingChange, names, comparing, 
           </span>}
         </div>
       </div>
-      <Popover align="end" button={props => <Button {...props} icon="properties" text="Sensor" title="Set the CFA, cell size, offset and black level" />}>
-        {() => <SensorEditor analysis={{ ...analysis, remembered }} setting={setting} onChange={onSettingChange} onGuessAgain={state.guessAgain} busy={state.status === 'loading'} />}
-      </Popover>
+      {!unfolded && <Popover align="end" button={props => <Button {...props} icon="properties" text="Sensor" title={SENSOR_TITLE} />}>
+        {() => editor}
+      </Popover>}
     </div>
     {(guess?.scores?.length > 0 || meta?.fields) && <details className="qiv-sensor-details">
       <summary>How we know</summary>
@@ -331,4 +334,5 @@ export const SensorCard = ({ state, setting, onSettingChange, names, comparing, 
       </div>
     </details>}
   </div>;
+  return unfolded ? <div className="qiv-sensor-box">{editor}{card}</div> : card;
 };
