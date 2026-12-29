@@ -832,6 +832,24 @@ def test_intervals_are_members(apis, dummy_app):
     assert create(bad).get_json()['reason'] == 'invalid_region', bad
 
 
+def test_regions_of_a_video_whose_size_was_recorded_sideways(apis, dummy_app, monkeypatch):
+  apis.sql.create_collection.return_value = 3
+  apis.sql.image_sizes_of.return_value = [{'id': 5, 'image_width': 640, 'image_height': 480}]
+  apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'phone.mp4'}
+  read = []
+  monkeypatch.setattr(apis.inputs, 'probe_image_size', lambda row: read.append(row['path']) or (480, 640))
+  box, size = {'type': 'bbox', 'x': 10, 'y': 500, 'w': 30, 'h': 40}, {'image_width': 480, 'image_height': 640}
+  def create(*regions):
+    return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST',
+                json={'project': 'a', 'name': 'phones', 'inputs': [{'input': 5, 'region': region} for region in regions]})
+  # read once for all its regions
+  assert create({**box, **size}, {**box, 'x': 11}).status_code == 201
+  assert apis.sql.create_collection.call_args[0][3] == [(5, {**box, **size}), (5, {**box, 'x': 11, **size})]
+  assert read == ['phone.mp4']
+  apis.sql.record_image_size.assert_called_once_with(5, 480, 640)
+  assert create({**box, 'image_width': 960, 'image_height': 1280}).get_json()['reason'] == 'image_size_mismatch'
+
+
 def test_crops_in_a_collections_pages_and_for_batches(apis, dummy_app):
   apis.sql.members.return_value = {"inputs": [
     {'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}, 'position': 0, 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}, 'image_width': 100, 'image_height': 80},

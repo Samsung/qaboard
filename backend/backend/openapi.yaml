@@ -2668,7 +2668,8 @@ paths:
       description: >-
         Send the `version` you saw: `409` (`stale_version`) with the current `fact` when someone changed it meanwhile.
         A moved box is checked like a new one (the input's pixels, inside its size); the image size it was drawn on
-        stays. `key` or `value` alone keeps the other. `POST` does the same, for proxies that drop the body of `PATCH`.
+        stays, unless it was a video's recorded sideways: send the size you drew on (`image_width`, `image_height`) with the
+        box, it replaces one whose width and height are swapped. `key` or `value` alone keeps the other. `POST` does the same, for proxies that drop the body of `PATCH`.
       parameters:
         - $ref: "#/components/parameters/factId"
       requestBody:
@@ -2681,7 +2682,7 @@ paths:
               properties:
                 version: {type: integer}
                 project: {type: string, description: "The project you look from. Required for sets seen from every project."}
-                region: {type: object, description: "Some of `x`, `y`, `w`, `h`, and of `start`, `end` for an interval: the others stay. An interval's `x`, `y`, `w`, `h` all null take its box off. The `type` can't change.", properties: {type: {type: string, enum: [bbox, interval]}, x: {type: [integer, "null"], minimum: 0}, y: {type: [integer, "null"], minimum: 0}, w: {type: [integer, "null"], minimum: 1}, h: {type: [integer, "null"], minimum: 1}, start: {type: number, minimum: 0}, end: {type: number, minimum: 0}}}
+                region: {type: object, description: "Some of `x`, `y`, `w`, `h`, and of `start`, `end` for an interval: the others stay. An interval's `x`, `y`, `w`, `h` all null take its box off. The `type` can't change.", properties: {type: {type: string, enum: [bbox, interval]}, x: {type: [integer, "null"], minimum: 0}, y: {type: [integer, "null"], minimum: 0}, w: {type: [integer, "null"], minimum: 1}, h: {type: [integer, "null"], minimum: 1}, image_width: {type: integer, minimum: 1}, image_height: {type: integer, minimum: 1}, start: {type: number, minimum: 0}, end: {type: number, minimum: 0}}}
                 key: {$ref: "#/components/schemas/FactKey"}
                 value: {$ref: "#/components/schemas/FactValue"}
       responses:

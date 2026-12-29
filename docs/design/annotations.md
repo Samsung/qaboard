@@ -71,7 +71,7 @@ browsers don't decode (raws). An earlier version saved rectangles drawn on a raw
   audited: like missing files' marks, it records what the file is.
 - Thumbnails now apply the EXIF orientation: `thumbnails.THUMBNAILS_VERSION` is in the disk cache's keys and the
   ETags, so that thumbnails made before don't mix with rotated ones. Videos' have a version of their own (`version_of`). The
-  size recorded before for a phone's video is read again when a box says another one (`size_for` in `api/input_facts.py`).
+  size recorded before for a phone's video is read again when a box says another one, or goes out of it (`size_for` in `api/inputs.py`).
 - `Input` answers have `image_width`, `image_height`.
 - **The web app converts** rectangles drawn on a preview to the input's pixels (`to_input_pixels`), and never takes the
   preview's frame for the input's: without the input's size it doesn't draw or move on a preview, doesn't place

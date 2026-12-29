@@ -1,5 +1,6 @@
 """Thumbnails of inputs (backend/thumbnails.py): the decoders' order, formats, and what they answer"""
 import io
+from types import SimpleNamespace
 
 import pytest
 
@@ -179,25 +180,15 @@ def test_first_frame_of_videos(tmp_path):
   assert image.size == (32, 24) and image.getpixel((10, 10))[0] > 200
 
 
-@pytest.mark.parametrize('matrix, aspect, size, corner', [
-  # as cameras write how to turn the picture, a and d, or b and c, in 16.16 fixed point: phones held upright, upside down...
-  ((1, 0, 0, 1), None, (64, 48), (4, 4)),
-  ((0, 1, -1, 0), None, (48, 64), (43, 4)),
-  ((-1, 0, 0, -1), None, (64, 48), (59, 43)),
-  ((0, -1, 1, 0), None, (48, 64), (4, 59)),
-  # pixels that aren't square: a frame is made wider, or higher
-  ((1, 0, 0, 1), (2, 1), (128, 48), (8, 4)),
-  ((0, 1, -1, 0), (2, 1), (48, 128), (43, 8)),
-])
-def test_videos_are_shown_like_in_browsers(tmp_path, matrix, aspect, size, corner):
-  """Bug: phones' videos were sideways, with their width and height swapped: annotations drawn on them were refused"""
+def video_of_a_corner(tmp_path, matrix=(1, 0, 0, 1), aspect=None) -> str:
+  """A 64x48 video, red in the top left corner of the sensor, with how to turn it and the shape of its pixels"""
   import struct
   from fractions import Fraction
   av = pytest.importorskip('av')
   import numpy as np
   path = str(tmp_path / 'a.mp4')
   pixels = np.zeros((48, 64, 3), dtype=np.uint8)
-  pixels[:16, :16] = (250, 30, 30)  # red in the top left corner of the sensor
+  pixels[:16, :16] = (250, 30, 30)
   pixels[16:, 16:] = 128
   try:
     with av.open(path, mode='w') as container:
@@ -214,11 +205,48 @@ def test_videos_are_shown_like_in_browsers(tmp_path, matrix, aspect, size, corne
   a, b, c, d = (value << 16 for value in matrix)
   struct.pack_into('>9i', data, data.index(b'tkhd') + 44, a, b, 0, c, d, 0, 0, 0, 1 << 30)
   (tmp_path / 'a.mp4').write_bytes(data)
+  return path
+
+
+@pytest.mark.parametrize('matrix, aspect, size, corner', [
+  # as cameras write how to turn the picture, a and d, or b and c, in 16.16 fixed point: phones held upright, upside down...
+  ((1, 0, 0, 1), None, (64, 48), (4, 4)),
+  ((0, 1, -1, 0), None, (48, 64), (43, 4)),
+  ((-1, 0, 0, -1), None, (64, 48), (59, 43)),
+  ((0, -1, 1, 0), None, (48, 64), (4, 59)),
+  # pixels that aren't square: a frame is made wider, or higher
+  ((1, 0, 0, 1), (2, 1), (128, 48), (8, 4)),
+  ((0, 1, -1, 0), (2, 1), (48, 128), (43, 8)),
+])
+def test_videos_are_shown_like_in_browsers(tmp_path, matrix, aspect, size, corner):
+  """Bug: phones' videos were sideways, with their width and height swapped: annotations drawn on them were refused"""
+  path = video_of_a_corner(tmp_path, matrix, aspect)
   sizes = []
   image = decoded(thumbnails.make_thumbnail(path, 256, on_size=sizes.append))
   assert (thumbnails.image_size(path), sizes, image.size) == (size, [size], size)
   r, g, b = image.getpixel(corner)
   assert r > 180 and g < 100, "the red corner isn't where it should be"
+
+
+@pytest.mark.parametrize('aspect, size', [((1000, 1), (64, 48)), ((1, 1000), (64, 48)), ((10, 1), (640, 48)), ((1, 10), (64, 480))])
+def test_videos_that_say_an_absurd_shape(tmp_path, monkeypatch, aspect, size):
+  """Bug: a small video could say pixels 1000 times wider than high. Frames were made that wide, in gigabytes, before they were reduced"""
+  from PIL import Image
+  resize, made = Image.Image.resize, []
+  monkeypatch.setattr(Image.Image, 'resize', lambda self, size, *args, **kwargs: made.append(tuple(size)) or resize(self, size, *args, **kwargs))
+  path, sizes = video_of_a_corner(tmp_path, (0, 1, -1, 0), aspect), []
+  image = decoded(thumbnails.make_thumbnail(path, 32, on_size=sizes.append))
+  assert (thumbnails.image_size(path), sizes) == (size[::-1], [size[::-1]])
+  assert max(image.size) == 32
+  assert all(max(m) <= 64 for m in made), made
+
+
+def test_videos_are_not_bigger_than_images_with_square_pixels():
+  from fractions import Fraction
+  stream = SimpleNamespace(codec_context=SimpleNamespace(width=16000, height=9000), sample_aspect_ratio=Fraction(2, 1))
+  assert thumbnails.video_shown(stream) == (32000, 9000, 0)
+  stream.sample_aspect_ratio = Fraction(9, 1)
+  assert thumbnails.video_shown(stream) == (16000, 9000, 0)
 
 
 def test_thumbnails_of_videos_are_made_again(monkeypatch):

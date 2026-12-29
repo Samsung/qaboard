@@ -35,7 +35,7 @@ from ..inputs.collections import CollectionError, clean_project, clean_text, fla
 from ..inputs.facts import (
   FactError, normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_key_value, clean_method,
   clean_version, clean_label_query, clean_kind, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_fact,
-  serialize_change, stale_error, snapshot, labels_of, MAX_FACTS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED,
+  serialize_change, stale_error, snapshot, labels_of, MAX_FACTS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
 )
 from ..access import current_actor
 from ..access.policy import prefixes
@@ -43,7 +43,7 @@ from ..audit import audit, capped, diff
 from ..public_ids import resolves, id_of, MISSING
 from ..models import FactSet, Fact, TestInput
 from .auth import login_required, require_project_access, hidden_refusal
-from .inputs import error_response, current_user_info, readable_scope, input_seen_from, known_image_size, probe_image_size, record_image_size
+from .inputs import error_response, current_user_info, readable_scope, input_seen_from, known_image_size, probe_image_size, record_image_size, size_for
 
 # more annotated inputs than that in a project: the viewers ask for each input's facts
 MAX_ANNOTATED_INPUTS = 10_000
@@ -373,20 +373,17 @@ def fact_set_labels(set_id):
 
 # Facts of an input
 
-def size_for(input_id: int, region: dict) -> tuple:
+def region_to_edit(fact: dict, sent) -> dict:
   """
-  The input's size as the server recorded it, to check a region drawn on it. When the region says another one, a video's is
-  read again: servers used to record it without its rotation (phones' videos), and it's only recorded again with its thumbnail.
+  The fact's region, for an edit of it. Its size stays the one it was drawn on, except on a video whose size was recorded sideways
+  (size_for): when `sent` says the input's size as it is now, the saved one with its width and height swapped, it's this one.
   """
-  from ..thumbnails import is_video
-  known = known_image_size(input_id)
-  if region.get('image_width') is None or None in known or known == (region['image_width'], region['image_height']):
-    return known
-  row = catalog.input_by_id(input_id)
-  if row is None or not is_video(row['path']) or (size := probe_image_size(row)) is None:
-    return known
-  record_image_size(input_id, size)
-  return size
+  region = fact['region']
+  saved = (region.get('image_width'), region.get('image_height'))
+  if not isinstance(sent, dict) or None in saved or (sent.get('image_width'), sent.get('image_height')) != saved[::-1]:
+    return region
+  turned = {**region, 'image_width': saved[1], 'image_height': saved[0]}
+  return turned if size_for(fact['input_id'], turned) == saved[::-1] else region
 
 
 @app.route("/api/v1/inputs/<ref:input_id>/facts", methods=['GET'])
@@ -543,7 +540,8 @@ def edit_fact(fact_id):
   """
   {version, region?: {x?, y?, w?, h?, start?, end?}, key?, value?, project?} => the Fact. `version`: the one the change starts from,
   else 409 `stale_version` with the current `fact`. A moved box is checked like a new one: in the input's pixels,
-  inside its size (as drawn, and as the server recorded it). An interval's x, y, w, h all null take its box off.
+  inside its size (as drawn, and as the server recorded it). `region` can say the size, `image_width` and `image_height`: it's only
+  used when it's the input's and the box was saved with width and height swapped (region_to_edit). An interval's x, y, w, h all null take its box off.
   `key` or `value` alone keeps the other.
   """
   viewer = Viewer()
@@ -571,8 +569,10 @@ def edit_fact(fact_id):
         raise FactError("This fact is about the whole input: it has no region to move", reason='invalid_region')
       # like when it was drawn: in the input's pixels, as the server recorded its size (a box drawn on another
       # size, or without one, is checked against it), and inside the size it was drawn on
-      region = clean_region(body['region'], fact['region'])
-      values['region'] = with_input_size(region, *size_for(fact['input_id'], region))
+      region = clean_region(body['region'], region_to_edit(fact, body['region']))
+      # new times leave its box where it is: nothing to check
+      moved = any(key in body['region'] for key in REGION_COORDINATES)
+      values['region'] = with_input_size(region, *size_for(fact['input_id'], region)) if moved else region
     if 'key' in body or 'value' in body:
       values['key'], values['value'] = clean_key_value(body.get('key', fact.get('key')), body.get('value', fact.get('value')))
   except CollectionError as e:
