@@ -320,6 +320,8 @@
   line-height: 1.4;
 }
 .qiv-shortcuts {
+  width: 440px;
+  max-width: calc(100vw - 48px);
   border-collapse: collapse;
   font-size: 12px;
 }
@@ -980,8 +982,12 @@
   max-height: min(70vh, 560px);
   overflow-y: auto;
 }
-.qiv-popover:has(.qiv-layers-menu) {
+.qiv-popover:has(.qiv-layers-menu, .qiv-shortcuts) {
   max-width: none;
+}
+.qiv-popover:has(.qiv-shortcuts) {
+  max-height: min(75vh, 640px);
+  overflow-y: auto;
 }
 /* phones: as wide as the viewer, wherever the button is */
 @media (max-width: 560px) {
@@ -1266,7 +1272,8 @@
   touch-action: auto;
   user-select: auto;
 }
-.qiv-stage:has(.qiv-edit-panel[data-corner]) .qiv-minimap {
+/* the map of the picture makes room for what's edited under it */
+.qiv-stage:has(.qiv-edit-panel[data-corner], .qiv-editor[data-corner], .qiv-editor:is([data-dragging="draw"], [data-dragging="move"], [data-dragging="resize"])) .qiv-minimap {
   visibility: hidden;
 }
 .qiv-edit-hint {

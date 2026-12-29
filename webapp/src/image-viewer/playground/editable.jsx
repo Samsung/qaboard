@@ -2,7 +2,7 @@
 // points at regions and is pointed at. The app's side is as small as it can be: QA-Board's is src/inputs/useAnnotationEditor.js.
 // ?edit&regions=300: as many, on a 24-megapixel image. &theme=dark, &compare: next to a reference, &plain: only what onRegionCreate, onRegionChange and
 // onRegionDelete give
-import { Profiler, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, Profiler, useCallback, useEffect, useRef, useState } from 'react';
 
 import { ImageViewer } from '../index';
 
@@ -63,6 +63,18 @@ const LabelBox = ({ region, editing, onEdit, onLabel, onDelete }) => {
   </div>;
 };
 
+const Row = memo(({ id, text, color, onHover, onPick }) => <li style={{ background: color }}>
+  <button onMouseEnter={() => onHover(id)} onMouseLeave={() => onHover(null)} onClick={() => onPick(id)}>{text}</button>
+</li>);
+Row.displayName = 'Row';
+const List = memo(({ regions, selected, hovered, onHover, onPick }) => <ul style={{ flex: 1, maxHeight: 700, margin: 0, padding: 0, overflow: 'auto', fontSize: 12, listStyle: 'none' }}>
+  {regions.map(r => <Row
+    key={r.id} id={r.id} text={`${r.ticked ? '✓ ' : ''}${r.label || 'No label'} ${r.w}×${r.h}`} onHover={onHover} onPick={onPick}
+    color={r.id === selected ? '#2d72d244' : r.id === hovered ? '#8883' : undefined}
+  />)}
+</ul>);
+List.displayName = 'List';
+
 let last_id = 1000;
 export const Editable = ({ image, theme = PARAMS.get('theme') ?? undefined }) => {
   const [shown_image, setImage] = useState(COUNT ? null : image);
@@ -109,6 +121,11 @@ export const Editable = ({ image, theme = PARAMS.get('theme') ?? undefined }) =>
     setSelected(id);
     setEditing(null);
   };
+  const pick = useCallback(id => {
+    setSelected(id);
+    setEditing(null);
+    setFocus({ id });
+  }, []);
   const actions = useRef(null);
   useEffect(() => { actions.current = { label, remove }; });
   const renderSelected = useCallback(region => <LabelBox
@@ -173,9 +190,6 @@ export const Editable = ({ image, theme = PARAMS.get('theme') ?? undefined }) =>
       </Profiler>
       <pre data-testid="log" style={{ fontSize: 12 }}>{log.join('\n')}</pre>
     </div>
-    <ul style={{ flex: 1, maxHeight: 700, margin: 0, padding: 0, overflow: 'auto', fontSize: 12, listStyle: 'none' }}>
-      {regions.map(r => <li key={r.id} style={{ background: r.id === selected ? '#2d72d244' : r.id === hovered ? '#8883' : undefined }}
-      ><button onMouseEnter={() => setHovered(r.id)} onMouseLeave={() => setHovered(null)} onClick={() => { select(r.id); setFocus({ id: r.id }); }}>{r.ticked ? '✓ ' : ''}{r.label || 'No label'} {r.w}×{r.h}</button></li>)}
-    </ul>
+    <List regions={regions} selected={selected} hovered={hovered} onHover={setHovered} onPick={pick} />
   </div>;
 };

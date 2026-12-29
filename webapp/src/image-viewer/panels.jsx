@@ -1044,14 +1044,14 @@ export const SHORTCUTS = [
 // Only where regions can be edited (editableRegions, onRegionCreate)
 // [keys, what they do, the callback they need (a prop of Shortcuts)]
 export const EDITING_SHORTCUTS = [
-  ['r', 'Draw regions: drag on the image, or click twice. It stays on: r again, or Esc, stops. Ctrl+drag draws one without it', 'drawing'],
-  ['Shift, Alt', 'While drawing: a square, from its center. While resizing: the same proportions, around the center', 'drawing'],
-  ['Space', 'While drawing: moves what is being drawn. Else, held: drag to pan, over anything (like the middle button)'],
-  ['Click', 'Select a region: where several are stacked, the smallest first, then the next one'],
-  ['← ↑ → ↓', 'Move the region selected by a pixel, Shift+arrows by 10. Delete deletes it, Esc unselects it'],
+  ['r', 'Draw regions: drag, or click twice. r or Esc stops. Ctrl+drag draws one at any time', 'drawing'],
+  ['Shift, Alt', 'While drawing or resizing: keep it square, or its proportions; around its center', 'drawing'],
+  ['Space', 'Held while drawing: move the rectangle. Else: drag to pan, like the middle button'],
+  ['Click', 'Select a region; again: the next one under it'],
+  ['← ↑ → ↓', 'Move it by a pixel, Shift: by 10. Delete deletes it, Esc unselects it'],
   ['[ ]', 'Previous / next region'],
-  ['Enter', "Its label (or double-click it)", 'edit'],
-  ['1 … 9', 'Its label, or, when none is selected, that of the next regions', 'labels'],
+  ['Enter', 'Edit its label (or double-click it)', 'edit'],
+  ['1 … 9', 'Its label; when none is selected, the label of the next ones', 'labels'],
   ['z', 'Zoom to it, then back to the whole image'],
   ['Ctrl+D', 'Duplicate it (or Alt+drag)', 'copy'],
   ['Ctrl+C, Ctrl+V', 'Copy it, paste it', 'clipboard'],
