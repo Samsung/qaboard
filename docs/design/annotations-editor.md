@@ -1,0 +1,90 @@
+# The annotations' editor, and annotations in time (sounds, videos)
+
+`annotations.md` has the data model, permissions and API. This page is about marking: how the editor works on images, sounds and
+videos, and the contract between its parts.
+
+**What it's for.** People mark what matters for a review or a test: a few regions with why, or a few hundred boxes. It must be
+fast enough for that, and learnt without a manual. Still not a labeling tool (no masks, tracks, queues): `annotations.md`.
+
+## Regions in time: `interval`
+`{type: 'interval', start, end, x?, y?, w?, h?, image_width?, image_height?}`
+- **`start`, `end`**: seconds from the start of the file, floats, `0 <= start < end`, kept to the microsecond (6 decimals). The
+  end is excluded: a video's frame `n` is `[time of n, time of n+1)`, so "one frame" is an interval too, and there are no instants.
+- **`x, y, w, h`**: where in the picture, for videos, like a `bbox`: integers in the video's pixels as shown (its rotation applied). All
+  four or none. Without: the whole picture. A `bbox` on a video (no times) is about the whole video.
+- One box per interval: it doesn't follow what moves. Another interval does.
+- `PATCH` merges, like for a `bbox`: `{region: {end: 15}}` changes the end only. `x, y, w, h` all null takes the box off. A region's
+  type never changes.
+- No migration: `facts.region` and `collection_members.region` are JSON with a `type`, and clients skip the types they don't know.
+
+**What it's called everywhere**
+- In words (`area_label`, when it has no labels): `0:12.4–0:15` (minutes:seconds, up to 3 decimals without trailing zeros, hours when there are some), then the box's
+  usual words: `0:12.4–0:15, 800×600 at (2000, 1000)`.
+- As a key and in addresses (`region_text`, `member_key`): `12.4-15s`, with a box `12.4-15s,x,y,w,h`. A `bbox` stays `x,y,w,h`. Numbers without trailing zeros.
+- Same area (`area_rank`): the same annotation, else the same `region_text`.
+
+**In runs**: `context.input_region` is `{'type': 'interval', 'start': 12.4, 'end': 15.0}` with the box when there's one, and `start_run(input, region={'start': 12.4, 'end': 15.0})` takes the same.
+
+## Marking: how it works
+The same words, keys and props for the three viewers. The app decides (sets, saving, undo, labels); viewers only draw and tell.
+
+**Draw many** (`R`). Drawing stays on until `R` or `Esc`, also on the next inputs. While drawing, a drag draws wherever it starts, but on
+the handles of the region just drawn, that stay there to adjust it. A click selects.
+**Say what it is, right there.** A field opens next to the region just drawn: type, `Enter`. It suggests the label used last first: `Enter` alone uses it again. Labels are also
+on `1`–`9`: of the region selected, or, when none is, of the next regions (they're then drawn with it, no field opens). The numbers don't move during a visit: labels used are added after the others.
+**Nothing is lost, nothing gets in the way.** Changes show at once and are saved. A quiet line says what was done, with Undo. Toasts are for errors, and for what people should know (someone else's set, a conflict).
+`Ctrl+Z`, `Ctrl+Shift+Z`. Draw again right away: what was typed is saved.
+**Go through inputs without leaving the keyboard**: `j` `k` (or `PageDown`, `PageUp`) always go to the next and previous input. `←` `→` too, unless a region is selected: they move it.
+
+| | Image | Sound | Video |
+|---|---|---|---|
+| Draw | `R`, drag | `R`, drag on the waveform or the track | `R`, drag on the picture: the frame shown; on the track: a time |
+| Start / end at the playhead | | `I` `O`: of the region selected, else a new one | `I` `O` |
+| Move | drag, arrows (`Shift`: 10) | drag, arrows (0.01 s; `Shift`: 0.1 s) | drag; arrows move the box |
+| Play it | | `Space` plays, `L` loops it | `Space`, `L` |
+
+Shared: `[` `]` previous / next region, `Enter` its label, `Del`, `Ctrl+D` or `Alt`+drag a copy, `Ctrl+C` / `Ctrl+V` (also on another input), `z` shows it large, `1`–`9` labels, `Shift`+click ticks it, `Esc` unselects, then stops drawing.
+On images: `Shift` while drawing: a square, while resizing: same proportions; `Alt`: from the center; `Space`: moves what's being drawn, or pans; `o` hides the outlines.
+A click where several are stacked: the smallest first, then the next one.
+
+## The viewers' props
+`ImageViewer`, `AudioViewer` and `VideoCompare` take the same ones. All are optional: without `onRegionCreate`, nobody draws.
+
+```js
+editableRegions: [{
+  id, label?, description?, color?, readOnly?, layer?: {label, owner?}, ticked?: bool,
+  x?, y?, w?, h?, imageWidth?, imageHeight?,      // in its image's pixels
+  start?, end?,                                   // seconds; without: the whole duration
+}]
+selectedRegion: id | null            onRegionSelect(id | null)
+hoveredRegion: id | null             onRegionHover(id | null)        // both ways: the panel's list and the viewer
+drawing: bool                        onDrawingChange(bool)           // stays on after a drawing (the app decides)
+drawingLabel: {text, color?} | null                                  // what the next region will be: shown at the pointer
+onRegionCreate({x, y, w, h, imageWidth, imageHeight, start?, end?} | {start, end}) => id | null     // the id, at once
+onRegionChange(id, {x, y, w, h} and/or {start, end}, {reason: 'move' | 'resize' | 'nudge'})     // finished, not while dragging
+onRegionDelete(id)
+onRegionDuplicate(id, {x, y, w, h} | {start, end}) => id | null      // where the copy goes
+onRegionCopy(id), onRegionPaste({time?}) => bool                     // the app has the clipboard
+onRegionToggle(id)                                                   // Shift+click: ticks it
+onRegionEdit(id)                                                     // Enter, double-click: focus its label field
+onRegionLabelKey(1..9) => bool                                       // true: the app used the key
+onUndo(), onRedo()
+renderSelectedRegion(region) => ReactNode                            // shown next to the selected region, out of its way, hidden while dragging
+focusRegion: {id, nonce} | null                                      // zoom (or seek) to it, when the object changes
+```
+- **A nudge** (arrows) is sent once people stop, and at once when anything else happens: another key, a click, unmount.
+- **What the app shows next to the region** is a DOM node of the app: keys typed in its fields aren't the viewer's. The viewer places it (below, else above, else beside; within the
+  viewer), and doesn't let its pointer events draw or pan.
+- **The surface.** What edits boxes over a picture (`image-viewer/regionEditor.jsx`) doesn't know OpenSeadragon nor videos, but this:
+  `{subscribe(listener) => unsubscribe, getTransform() => {origin: {x, y}, scale} | null, zoomAt(clientX, clientY, direction), panBy(dx, dy)}`, in CSS pixels of the editor's element.
+- **The track** (`viewers/timeline/`): intervals along a time axis, under a waveform or a video's controls. Standalone, like the viewers.
+
+## Where things are
+| | |
+|---|---|
+| `webapp/src/inputs/useAnnotationEditor.js` | what's selected, drawn into, labels' keys, clipboard: makes the viewers' props |
+| `webapp/src/inputs/useAnnotations.js` | saving, conflicts, undo and redo |
+| `webapp/src/image-viewer/regionEditor.jsx`, `regionEditing.js` | boxes over a picture, and their geometry |
+| `webapp/src/viewers/timeline/` | intervals over time |
+| `backend/backend/inputs/facts.py` (`clean_region`) | what a region can be |
+| `qaboard/matching.py`, `webapp/src/utils/runArea.js` | what an area is called, and which is the same |

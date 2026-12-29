@@ -1,0 +1,183 @@
+// The picture of an input full screen (InputViewer.jsx): the image viewer on its file, or on the server's preview when browsers
+// can't decode it, and the viewers of runs' files for audio, video and text. A folder input shows its files one at a time.
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Classes, Intent, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
+
+import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind } from "./api";
+import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
+import { ref } from '../publicIds';
+import FolderFiles from "./FolderFiles";
+import { NonIdealState } from "../components/states";
+import { useSharedPaths } from "../hooks/server";
+
+const InputImage = lazy(() => import("./InputImage"));
+// the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
+const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => ({ default: module.AudioUrlViewer })));
+const TextViewer = lazy(() => import("../viewers/text"));
+
+export const format_bytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+
+// Whether an image loads: 'loading', 'ok' or 'error'
+const useImageStatus = url => {
+  const [status, setStatus] = useState({ url: null, status: 'loading' });
+  useEffect(() => {
+    if (!url) return;
+    let alive = true;
+    const image = new Image();
+    const loaded = () => alive && setStatus({ url, status: 'ok' });
+    const failed = () => alive && setStatus({ url, status: 'error' });
+    image.addEventListener('load', loaded);
+    image.addEventListener('error', failed);
+    image.src = url;
+    return () => {
+      alive = false;
+      image.removeEventListener('load', loaded);
+      image.removeEventListener('error', failed);
+    };
+  }, [url]);
+  return !url ? 'error' : status.url === url ? status.status : 'loading';
+};
+
+// Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...).
+// When it was only busy making other thumbnails (503), tries again a few times, a bit later each time, like the grid.
+const NoPreview = ({ input, url, attempt, onRetry }) => {
+  const shared_paths = useSharedPaths();
+  const [problem, setProblem] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    let timer;
+    thumbnail_retry(url, attempt).then(answer => {
+      if (!alive) return;
+      if (answer.retry) timer = setTimeout(onRetry, retry_delay_ms(attempt));
+      else setProblem(answer);
+    });
+    return () => { alive = false; clearTimeout(timer); };
+  }, [url, attempt, onRetry]);
+  if (!problem) return <Spinner size={32} aria-label="Loading the image"/>;
+  const about_format = problem.reason === 'no_thumbnail';
+  const [title, why] = no_preview_words(problem, { shared_paths });
+  return <NonIdealState
+    className={Classes.DARK}
+    icon={about_format || problem.reason === 'busy' || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
+    title={about_format ? 'No preview' : title}
+    description={about_format
+      ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Admins can add one for this format.</>
+      : why}
+  />;
+};
+
+// The file when browsers decode its format and it loads, else the server's preview
+// The images that come with it (a raw's .bmp or .png, by the site's sidecar rules): the viewer switches to them
+export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
+const the_input = '';
+
+// Text files bigger than this open as a link: the text viewer loads all of it
+const max_text_bytes = 5 * 1024 ** 2;
+
+// A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
+const FileView = ({ name, url, size, syncKey }) => {
+  const kind = file_kind(name);
+  const link = <a href={url} target="_blank" rel="noopener noreferrer">Open the file</a>;
+  if (kind === 'image') return <Suspense fallback={<Spinner size={32}/>}>
+    <InputImage key={syncKey ?? url} syncKey={syncKey} image={{ url, label: name, href: url }}/>
+  </Suspense>;
+  if (kind === 'audio') return <div className="qa-viewer-file">
+    <Suspense fallback={<Spinner size={32}/>}>
+      <AudioViewer key={url} src={url} name={name} height={160}/>
+    </Suspense>
+  </div>;
+  // oxlint-disable-next-line jsx-a11y/media-has-caption -- inputs come without captions
+  if (kind === 'video') return <video key={url} className="qa-viewer-video" src={url} controls preload="metadata" aria-label={name}/>;
+  if (kind === 'text' && !(size > max_text_bytes)) return <div className="qa-viewer-file qa-viewer-text">
+    <Suspense fallback={<Spinner size={32}/>}>
+      <TextViewer key={url} text_url_new={url} filename={name} alone max_lines={60} word_wrap/>
+    </Suspense>
+  </div>;
+  return <NonIdealState
+    className={Classes.DARK}
+    icon="document"
+    title={kind === 'text' ? 'Too big to show' : 'No viewer for this file'}
+    description={<>{kind === 'text' ? `${format_bytes(size)}: the viewer shows text files up to ${format_bytes(max_text_bytes)}.` : `QA-Board opens images, audio, videos and text here.`} {link}</>}
+  />;
+};
+
+// editing: the image viewer's props for the annotations (useAnnotationEditor), on the input itself only: a sidecar's
+// pixels aren't the input's
+export const InputPicture = ({ project, input, editing, onPreview }) => {
+  const { data } = useQuery(inputQuery(project, ref(input)));
+  if (data?.is_folder) return <FolderFiles project={project} input={input} data={data} FileView={FileView}/>;
+  const kind = file_kind(input.path);
+  if (kind && kind !== 'image') {
+    if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
+    // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
+  }
+  return <InputImageOrSidecars project={project} input={input} data={data} editing={editing} onPreview={onPreview}/>;
+};
+
+// QA-Board can't read the input's file at all (GET /inputs/<id> `not_read`: on the machines that run only, in a bucket
+// that isn't connected, in the repository): said on the picture, which is at most a preview a run sent
+const NotReadNotice = ({ not_read }) => <Tag minimal intent={Intent.WARNING} icon="offline" title={not_read.message}>
+  {not_read.reason === 'bucket_not_connected' ? 'bucket not connected' : not_read.reason === 'bucket_refused' ? 'bucket not reached' : 'not the file'}: a preview sent by a run
+</Tag>;
+
+const InputImageOrSidecars = ({ project, input, data, editing, onPreview }) => {
+  const images = image_sidecars(data?.sidecars);
+  const [shown, setShown] = useState(the_input);
+  const sidecar = images.find(file => file.name === shown);
+  const picture = sidecar
+    ? <Suspense fallback={<Spinner size={32}/>}>
+      <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
+    </Suspense>
+    : <InputFile project={project} input={input} not_read={data?.not_read} editing={editing} onPreview={onPreview}/>;
+  if (images.length === 0) return picture;
+  return <div className="qa-viewer-pictures">
+    <SegmentedControl
+      size="small"
+      aria-label="Image shown"
+      className="qa-viewer-switcher"
+      value={sidecar ? sidecar.name : the_input}
+      onValueChange={setShown}
+      options={[{ label: input_name(input), value: the_input }, ...images.map(file => ({ label: file.name, value: file.name }))]}
+    />
+    {picture}
+  </div>;
+};
+
+// onPreview(preview): whether the image shown is the server's preview rather than the file (annotations are in the
+// file's pixels: a preview is converted)
+const InputFile = ({ project, input, not_read, editing, onPreview }) => {
+  const browser_image = is_browser_image(input.path);
+  const file = browser_image ? input_file_url(project, input) : null;
+  const file_status = useImageStatus(file);
+  const use_preview = !browser_image || file_status === 'error';
+  useEffect(() => {
+    onPreview?.(use_preview);
+    // oxlint-disable-next-line react/exhaustive-deps -- when it changes
+  }, [use_preview]);
+  const [attempt, setAttempt] = useState(0);
+  const onRetry = useCallback(() => setAttempt(a => a + 1), []);
+  // the largest the server makes
+  const preview = use_preview ? attempt_url(thumbnail_url(project, input, 1024), attempt) : null;
+  const preview_status = useImageStatus(preview);
+  const status = use_preview ? preview_status : file_status;
+  if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
+  if (status === 'error') return not_read
+    ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
+    : <NoPreview input={input} url={preview} attempt={attempt} onRetry={onRetry}/>;
+  const url = use_preview ? preview : file;
+  return <Suspense fallback={<Spinner size={32}/>}>
+    <InputImage
+      key={url}
+      syncKey={`input-${input.id}`}
+      image={{ url, label: input_name(input), href: use_preview ? input_file_url(project, input) : url }}
+      notice={use_preview && not_read ? <NotReadNotice not_read={not_read}/>
+        : use_preview ? <Tag minimal icon="info-sign" title={`Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most).${input_size_text(input)}`}>preview</Tag> : undefined}
+      editing={editing}
+    />
+  </Suspense>;
+};
+
+const input_size_text = input => input?.image_width && input?.image_height
+  ? ` Annotations are in the input's own pixels, ${input.image_width}×${input.image_height}.`
+  : '';
