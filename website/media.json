@@ -1154,29 +1154,46 @@
     },
     "commit/attempt-tag": {
       "alt": "A run card of the gateway's steady-high profile, tagged \"attempt 3\". The tag's tooltip: these are its latest attempt's results; attempt 1 failed; attempt 2 succeeded, with its metrics; the logs of earlier attempts are in the Logs view.",
-      "app_version": "2.2.0+691bf5f",
+      "app_version": "2.2.0+3c70a9d",
       "caption": "A run done again shows its latest attempt; the tag says how the earlier ones ended and what they measured.",
       "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 33162,
+            "key": "shots/commit/attempt-tag/96df4fe59340ff24.avif"
+          },
+          "png": {
+            "bytes": 131158,
+            "key": "shots/commit/attempt-tag/b9bc9a40e75d27c0.png"
+          },
+          "webp": {
+            "bytes": 63096,
+            "key": "shots/commit/attempt-tag/3135bfe383e85b35.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAADQAQCdASoQAAkAA4BaJZwAAwkWUe7ewAD+8ObbfXdPbHieP2p1Sm3/Fv1yFLiNwEAAAA=="
+      },
       "files": {
         "avif": {
-          "bytes": 34186,
-          "key": "shots/commit/attempt-tag/89200ea3ac03003a.avif"
+          "bytes": 36892,
+          "key": "shots/commit/attempt-tag/29d496425efcf968.avif"
         },
         "png": {
-          "bytes": 115176,
-          "key": "shots/commit/attempt-tag/63daa6eba58fa398.png"
+          "bytes": 128784,
+          "key": "shots/commit/attempt-tag/ba0e366fb3324afc.png"
         },
         "webp": {
-          "bytes": 64792,
-          "key": "shots/commit/attempt-tag/56b05f0a3c54afca.webp"
+          "bytes": 69972,
+          "key": "shots/commit/attempt-tag/0cfea7cb03d5d76d.webp"
         }
       },
-      "height": 417,
+      "height": 424,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAACwAQCdASoQAAoAA4BaJZwAAqzHJIOgAP70/rMJNfPP7FFNM/qO3mi3Zj1MmqjFUOAAAA==",
+      "lqip": "data:image/webp;base64,UklGRjoAAABXRUJQVlA4IC4AAADQAQCdASoQAAkAA4BaJaQAAwjr+xyJoAD+9P0efv43by/Vxs3X+EuzDm4g4AAA",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/reruns.spec.ts",
-      "width": 725
+      "width": 820
     },
     "commit/auto-roi": {
       "alt": "The Layers menu open over the facade run: the input's 3 Presets, then Find regions, where the images differ most, searched by the server; above the images, thumbnails of the regions it found, labeled with how much the images differ there.",
@@ -3072,28 +3089,88 @@
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1106
     },
-    "commit/pipeline-failed": {
-      "alt": "A pipeline whose fifth step, publish_profile, is red after four that succeeded. Its details: Failed, Allowed to fail, the command exited with the code 1, the command, and a button to open the pipeline's log.",
-      "app_version": "2.2.0+691bf5f",
-      "caption": "A failed step is red. Its details have its exit code and its command, and link to the pipeline's log.",
+    "commit/pipeline": {
+      "alt": "The card of a calibration pipeline: its four steps, all succeeded, calibration-images, calibrate, evaluation-images and report; its metrics; and its plot, the raw noise in the gray patches against their signal, at ISO 100, 3200 and 12800, each with its fitted line.",
+      "app_version": "2.2.0+3c70a9d",
+      "caption": "The pipeline comes first, with its steps in order. Its metrics and its plot are made from all the runs of its batches.",
       "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 33653,
+            "key": "shots/commit/pipeline/281c2a38fa0d1795.avif"
+          },
+          "png": {
+            "bytes": 116413,
+            "key": "shots/commit/pipeline/b9cc92ad4973e207.png"
+          },
+          "webp": {
+            "bytes": 63780,
+            "key": "shots/commit/pipeline/25bb354a4ba8345c.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAABQAQCdASoQAAcAA4BaJZwABAAAAP7wtOSRycMxG4CAAA=="
+      },
       "files": {
         "avif": {
-          "bytes": 19061,
-          "key": "shots/commit/pipeline-failed/dfa59926d26bf0b7.avif"
+          "bytes": 35318,
+          "key": "shots/commit/pipeline/8323ed3cb8f6a229.avif"
         },
         "png": {
-          "bytes": 57164,
-          "key": "shots/commit/pipeline-failed/43ab637885eab761.png"
+          "bytes": 117653,
+          "key": "shots/commit/pipeline/aca3cd0779d19206.png"
         },
         "webp": {
-          "bytes": 36942,
-          "key": "shots/commit/pipeline-failed/443255f1f1893aed.webp"
+          "bytes": 65676,
+          "key": "shots/commit/pipeline/0b7f78f4955612bd.webp"
         }
       },
-      "height": 170,
+      "height": 459,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAACQAQCdASoQAAMAA4BaJaQAAudVS1YA/vYqKc1QwAAAAA==",
+      "lqip": "data:image/webp;base64,UklGRigAAABXRUJQVlA4IBwAAAAwAQCdASoQAAcAA4BaJaQAA3AA/vR8weDHSAAA",
+      "project": "image-quality",
+      "source_spec": "docs-media/shots/pipelines.spec.ts",
+      "width": 1106
+    },
+    "commit/pipeline-failed": {
+      "alt": "A pipeline whose fifth step, publish_profile, is red after four that succeeded. Its details: Failed, Allowed to fail, the command exited with the code 1, the command, and a button to open the pipeline's log.",
+      "app_version": "2.2.0+3c70a9d",
+      "caption": "A failed step is red. Its details have its exit code and its command, and link to the pipeline's log.",
+      "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 32806,
+            "key": "shots/commit/pipeline-failed/15b710e7604dead9.avif"
+          },
+          "png": {
+            "bytes": 105183,
+            "key": "shots/commit/pipeline-failed/c5391de4ba2e5dba.png"
+          },
+          "webp": {
+            "bytes": 61284,
+            "key": "shots/commit/pipeline-failed/90d6c11b5f14f3a9.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABQAQCdASoQAAUAA4BaJZwABAAAAP7wP9ePPkHYoAHgSTbUIAA="
+      },
+      "files": {
+        "avif": {
+          "bytes": 33679,
+          "key": "shots/commit/pipeline-failed/47991d90fb860b87.avif"
+        },
+        "png": {
+          "bytes": 101551,
+          "key": "shots/commit/pipeline-failed/bfeaacb6e61b266d.png"
+        },
+        "webp": {
+          "bytes": 62370,
+          "key": "shots/commit/pipeline-failed/d25267cf9e5effef.webp"
+        }
+      },
+      "height": 282,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRigAAABXRUJQVlA4IBwAAAAwAQCdASoQAAUAA4BaJaQAA3AA/vPFZxD+jHAA",
       "project": "image-quality",
       "source_spec": "docs-media/shots/pipelines.spec.ts",
       "width": 1106
@@ -3137,6 +3214,49 @@
       "height": 83,
       "kind": "still",
       "lqip": "data:image/webp;base64,UklGRigAAABXRUJQVlA4IBwAAABQAQCdASoQAAIABIBaJaQABAAAAP7yFrmW4oAA",
+      "project": "image-quality",
+      "source_spec": "docs-media/shots/pipelines.spec.ts",
+      "width": 1106
+    },
+    "commit/pipeline-step": {
+      "alt": "The details of the calibration-images step, open under the pipeline's steps: it succeeded, it runs the batch calibration-images, 6 runs, with a qa batch command, and a \"Show its 6 runs\" button.",
+      "app_version": "2.2.0+3c70a9d",
+      "caption": "A step's details give the command it ran. \"Show its 6 runs\" opens the runs of the batch, in the batch they were put in.",
+      "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 25750,
+            "key": "shots/commit/pipeline-step/78bb5a560b71ad73.avif"
+          },
+          "png": {
+            "bytes": 91998,
+            "key": "shots/commit/pipeline-step/52db176eb269508b.png"
+          },
+          "webp": {
+            "bytes": 50556,
+            "key": "shots/commit/pipeline-step/4a5fca293855fa37.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAABQAQCdASoQAAUACUBaJZwABAAAAP7wdc5KmI3AQAA="
+      },
+      "files": {
+        "avif": {
+          "bytes": 27360,
+          "key": "shots/commit/pipeline-step/cefc384bf5e92858.avif"
+        },
+        "png": {
+          "bytes": 90707,
+          "key": "shots/commit/pipeline-step/a4d99f9fc75cc129.png"
+        },
+        "webp": {
+          "bytes": 53538,
+          "key": "shots/commit/pipeline-step/fcb86efe1f297a95.webp"
+        }
+      },
+      "height": 282,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRiYAAABXRUJQVlA4IBoAAAAwAQCdASoQAAUABwBaJaQAA3AA/vQQvTcAAA==",
       "project": "image-quality",
       "source_spec": "docs-media/shots/pipelines.spec.ts",
       "width": 1106
