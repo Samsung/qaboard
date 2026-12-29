@@ -45,7 +45,7 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
   panel, below QA-Board's sets.
 - **In run viewers**: QA-Board's sets are layers over the run's input and outputs (read-only there), offered when
   the input has some the user sees (`GET /inputs/annotated` lists those inputs: one request per project, not one per run's viewer).
-- **Crops in collections**: rectangles picked in the panel are saved as a collection's members about a region of their
+- **Crops in collections**: regions ticked in the panel are saved as a collection's members about a region of their
   input (`collection_members.region`, reserved since milestone 1). Collection pages show them cropped, scripts get
   `item.region`, batches give each crop's run its region (`RunContext.input_region`).
 
@@ -227,11 +227,19 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
 
 ## Web app
 - **Inputs viewer, Annotations panel**: sets (QA-Board's, then external sources' groups), toggles (theirs first, then
-  the others', with who made them), "Draw into" with who sees and edits the set, "New set…", Draw (`R`), Add rectangle, the selected box's rectangle, labels, description, color, history, delete with Undo, a copy of a
+  the others', with who made them), "Draw into" with who sees and edits the set, "New set…", Draw (`R`: a drag draws wherever it starts), Add region, the selected box's rectangle, labels, description, color, history, delete with Undo, a copy of a
   box they can't edit into their set. The
   app's annotation (`src/inputs/annotations.js`) is a box with its labels, description and color, converted from and to facts there;
   sets are "groups" in the code, like the image viewer's groups of regions.
-  Picked rectangles: **Save as collection** / **Add to collection…** (crops).
+  "Draw into" starts on the set drawn into last (the preference `annotationDrawInto`, by project, synced with the account).
+- **Undo**: a drawing, a move, a new size, labels, a delete are undone by their message's Undo, or Ctrl+Z from the last one on the
+  image shown (`useUndos` in `useAnnotations.js`). It's another change for the server: the history has both.
+- **Ticked regions** (`picked.js`, `PickedRegions.jsx`) stay from image to image until they're cleared: saved as a collection or added
+  to one, copied to the set drawn into, relabeled or deleted together, one Undo for all. A copy says what it's a copy of, in
+  `value.attributes.copied_from` (`{id, set, by}`).
+- **Archived sets** aren't drawn nor counted until people show them; creating a set with the name of one of theirs that's archived offers to bring it back.
+- **Save as collection on the Inputs page**, filtered by a set or a label, asks what to save: the images, or their regions
+  (`GET /inputs?fields=regions`, `ImagesOrRegions.jsx`).
 - **The image viewer** (`src/image-viewer/`, standalone) has editable regions as an opt-in: `editableRegions`,
   `onRegionCreate/Change/Delete/Select`. Arrows nudge the selected editable region (saved after a pause); a drag saves a
   pending nudge first (`onDragStart`), so the nudge's save can't overwrite the drag. Its shortcuts help lists the
