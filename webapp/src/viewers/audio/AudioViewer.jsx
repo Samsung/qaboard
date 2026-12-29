@@ -491,7 +491,10 @@ export const FullAudioViewer = ({
     {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- see above */}
     <div
       ref={lanes} className="qa-audio-lanes" title="Press ? for the keyboard shortcuts"
-      onClick={event => !event.target.closest('button:not(.qa-timeline-bar)') && position.current?.focus({ preventScroll: true })}
+      // but the field that opens for the region just drawn keeps it
+      onClick={event => {
+        if (!event.target.closest('button:not(.qa-timeline-bar)') && !document.activeElement?.closest('.qa-timeline-card')) position.current?.focus({ preventScroll: true });
+      }}
     >
       {/* next to the tracks, not around them: a slider can't have the tracks' buttons in it */}
       <div

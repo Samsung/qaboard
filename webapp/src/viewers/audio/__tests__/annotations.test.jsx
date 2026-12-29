@@ -55,6 +55,17 @@ describe('annotations on a sound', () => {
     expect(onSelectionChange).not.toHaveBeenCalled();
   });
 
+  it("leaves the keyboard to the app's field for the region just drawn", async () => {
+    const { lane, again } = await open({ drawing: true, onDrawingChange: vi.fn(), editableRegions: [] });
+    drag(lane, 800, 900);
+    again({ editableRegions: [{ id: 'new-1', start: 8, end: 9 }], selectedRegion: 'new-1', renderSelectedRegion: () => <input aria-label="Its label"/> });
+    const input = screen.getByLabelText('Its label');
+    input.focus();
+    // the browser's click after the drag
+    fireEvent.click(lane);
+    expect(input).toHaveFocus();
+  });
+
   it('goes to a region, and moves it with the arrows, that seek without one', async () => {
     const { again, onRegionChange, onRegionSelect } = await open({ editableRegions: regions, selectedRegion: null });
     key('ArrowRight');
