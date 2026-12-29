@@ -11,6 +11,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
   `webapp/src/viewers/images/runLayers.js` (what shows over runs' images), `webapp/src/image-viewer/layers.js` (how); `qaboard/matching.py` and `webapp/src/utils/runArea.js`
   (runs about a region).
 - What shaped it: four people played by agents tried the whole flow in December 2026 (an algorithm engineer, a newcomer, a detector's developer, a data manager).
+  At the end of the month, four more tried the editor (someone who labels fast, a keyboard and screen reader user, someone who marks sounds and videos, a newcomer).
   Looking at results was the strong part; keeping large sets in order is the weakest now. **Next, in this order**: the page of the sets, labels from a script in one call, who edits a shared set.
 
 ## To fix
@@ -27,7 +28,8 @@ inputs and collections in general are in [inputs.md](inputs.md).
 
 ### Inputs page and collections
 - **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
-- **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image, "Undone" what was undone. [S, behaviour]
+- **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image. [S, behaviour]
+- **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
 - **Lists of collections say "3 inputs" for three regions** (their page, the sidebar's panel, *Add to a collection*): keep the count of regions with the version. [S, behaviour]
 - **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
 

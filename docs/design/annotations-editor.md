@@ -30,18 +30,23 @@ The same words, keys and props for the three viewers. The app decides (sets, sav
 
 **Draw many** (`R`). Drawing stays on until `R` or `Esc`, also on the next inputs. While drawing, a drag draws wherever it starts, but on
 the handles of the region just drawn, that stay there to adjust it. A click selects.
-**Say what it is, right there.** A field opens next to the region just drawn: type, `Enter`. It suggests the label used last first: `Enter` alone uses it again. Labels are also
-on `1`–`9`: of the region selected, or, when none is, of the next regions (they're then drawn with it, no field opens). The numbers don't move during a visit: labels used are added after the others.
+**Say what it is, right there.** A field opens next to the region just drawn: type, `Enter`. `Enter` saves the text as it is typed, new label or not: it never turns "car" into "car-truck".
+`Tab` takes the first suggestion, the arrows any. What's marked in the list is what's saved, also when people leave the field by drawing the next region. `Enter` alone uses the last label again.
+A digit typed first is a label's key, or the start of one ("50 Hz hum"): it waits half a second for what comes next. Labels are also
+on `1`–`9`: of the region selected, or, when none is, of the next regions (they're then drawn with it, no field opens), or of those ticked on the input shown. The same key twice does it once. The numbers don't move during a visit: labels used are added after the others.
 **Nothing is lost, nothing gets in the way.** Changes show at once and are saved. A quiet line says what was done, with Undo. Toasts are for errors, and for what people should know (someone else's set, a conflict).
 `Ctrl+Z`, `Ctrl+Shift+Z`. Draw again right away: what was typed is saved.
-**Go through inputs without leaving the keyboard**: `PageDown`, `PageUp` always go to the next and previous input, `j` `k` on images too (players have their own `k`). `←` `→` go there too, unless a region is selected: they move it.
+When the server can't be reached, changes stay on the screen, are sent again (`keepTrying.js`), and the line says how many wait. The page warns before it's closed.
+**The keys are always for the viewer.** What had the focus may go away (a region deleted, a field saved): the focus goes back to the dialog (`InputViewer.jsx`), never to the page.
+**Go through inputs without leaving the keyboard**: `PageDown`, `PageUp` always go to the next and previous input, `j` `k` on images too (players have their own `k`). `←` `→` go there too, unless a region is selected: they move it. On sounds and videos the arrows only go through time.
 **A drag never moves what isn't selected**, and draws over whatever is there while drawing: the most common complaint about such editors.
 
 | | Image | Sound | Video |
 |---|---|---|---|
 | Draw | `R`, drag | `R`, drag on the waveform or the track | `R`, drag on the picture: the frame shown; on the track: a time |
-| Start / end at the playhead | | `I` `O`: of the region selected, else a new one | `I` `O` |
-| Move | drag, arrows (`Shift`: 10) | drag, arrows (0.01 s; `Shift`: 0.1 s) | drag; arrows move the box |
+| Start / end at the playhead | | `I` starts a new one, `O` ends it. Paused inside the region selected, they trim it | the same |
+| Move | drag, arrows (`Shift`: 10) | drag, arrows (about a pixel; `Shift`: ten) | drag; arrows move the box |
+| Resize it | its handles, `Alt`+arrows | its ends, `Alt`+`←` `→` for its end | its handles, `Alt`+arrows |
 | Play it | | `Space` plays, `L` loops it | `Space`, `L` |
 
 Shared: `[` `]` previous / next region, `Enter` its label, `Del`, `Ctrl+D` or `Alt`+drag a copy, `Ctrl+C` / `Ctrl+V` (also on another input), `z` shows it large, `1`–`9` labels, `Shift`+click ticks it, `Esc` unselects, then stops drawing.
@@ -74,6 +79,10 @@ onRegionLabelKey(1..9) => bool                                       // true: th
 onUndo(), onRedo()
 renderSelectedRegion(region) => ReactNode                            // shown next to the selected region, out of its way, hidden while dragging
 focusRegion: {id, nonce} | null                                      // zoom (or seek) to it, when the object changes
+// sounds and videos
+onMedia({duration, snap(time) => time, frameAt(time) => number | null})     // once known: typed and pasted times are in the file, on its frames
+onMarkingChange(bool)                                                // a start waits for its end: Esc is for it
+pageKeys: bool                                                       // the viewer's keys work from anywhere in the page
 ```
 - **A nudge** (arrows) is sent once people stop, and at once when anything else happens: another key, a click, unmount.
 - **What the app shows next to the region** is a DOM node of the app: keys typed in its fields aren't the viewer's. The viewer places it (below, else above, else beside; within the
@@ -86,7 +95,8 @@ focusRegion: {id, nonce} | null                                      // zoom (or
 | | |
 |---|---|
 | `webapp/src/inputs/useAnnotationEditor.js` | what's selected, drawn into, labels' keys, clipboard: makes the viewers' props |
-| `webapp/src/inputs/useAnnotations.js` | saving, conflicts, undo and redo |
+| `webapp/src/inputs/useAnnotations.js`, `keepTrying.js` | saving, conflicts, undo and redo; what the server couldn't be told yet |
+| `webapp/src/inputs/RegionLabel.jsx`, `labelKeys.js` | the label field, its suggestions, the keys 1-9 |
 | `webapp/src/image-viewer/regionEditor.jsx`, `regionEditing.js` | boxes over a picture, and their geometry |
 | `webapp/src/viewers/timeline/` | intervals over time |
 | `backend/backend/inputs/facts.py` (`clean_region`) | what a region can be |
