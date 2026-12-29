@@ -2,11 +2,11 @@
 id: annotations
 title: Annotations
 sidebar_label: Annotations
-description: "Draw regions on your inputs, say what they are and what to look at, share them, see several sets at once with your detector's boxes, and run tests on just those regions."
+description: "Mark regions on your images, sounds and videos, say what they are and what to look at, share them, see several sets at once with your detector's boxes, and run tests on just those regions."
 ---
-Mark the parts of an image that matter: a defect to check, an object your detector should find, a flat area to measure noise
-on. Each region has a label, a description that says why it's there, and a color. Everyone who can open the image sees it, from
-any project, and it shows again on your runs' images, next to what your code found.
+Mark the parts of an input that matter: a defect to check on an image, an object your detector should find, the seconds of a recording
+where there's wind. Each region has a label, a description that says why it's there, and a color. Everyone who can open the input sees
+it, from any project, and it shows again on your runs' results, next to what your code found.
 
 <Shot
   id="inputs/annotate"
@@ -21,21 +21,61 @@ New here? [Work with your data](/docs/user-guide/data) follows a case from the f
 
 1. On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, double-click an input to open it. From a run's image,
    **Annotate this input**, in **Layers**, brings you there.
-2. Press <kbd>R</kbd>, or click **Draw**, and drag on the image. The region is saved as you draw it. Press <kbd>R</kbd> again for
-   the next one.
-3. In the **Annotations** panel, type **Labels**, with commas if there are several, then <kbd>Enter</kbd>: *cyclist*, *flare*. They
-   show next to the region, and you can [filter inputs](#find) by them. The panel suggests those already used in the set.
-4. Write a **Description**: why the region is there, and what to look at, e.g. *False colors on the roof: the green tint
-   should be gone*. It shows wherever people point at the region, also on your runs' images: *cyclist …* means there is more to read.
+2. Press <kbd>R</kbd>, or click **Draw**, and drag on the image. The region is saved as you draw it.
+3. Type its **label** in the field that opens next to it, then <kbd>Enter</kbd>: *cyclist*, *flare*. Commas make several. The field
+   suggests the labels of the set, the last you used first: <kbd>Enter</kbd> alone uses it again.
+4. For regions to review, <kbd>Tab</kbd> goes to the **description**: why the region is there, and what to look at, e.g. *False colors on the roof:
+   the green tint should be gone*. It shows wherever people point at the region, also on your runs' images.
+5. Draw the next one: drawing stays on, also on the next images, until you press <kbd>R</kbd> or <kbd>Esc</kbd>.
 
-You need to be signed in, and to see the project: no other role.
+You need to be signed in, and to see the project: no other role. On sounds and videos, regions also have [a start and an end](#time).
 
-To change a region, click it, then drag it or its handles, or type its `x`, `y`, `w` and `h`, in the input's pixels. Arrows move it by a
-pixel, with <kbd>Shift</kbd> by ten, and <kbd>Del</kbd> deletes it. <kbd>Ctrl</kbd>+<kbd>Z</kbd> (<kbd>⌘</kbd>+<kbd>Z</kbd> on macOS)
-undoes your last changes on the image. **History** says who changed what, and when.
+To change a region, click it, then drag it or its handles, or type its `x`, `y`, `w` and `h` in the **Annotations** panel, in the input's pixels.
+Where several overlap, click again to reach the next one. Everything is saved as you go: the line under the image says what you just did,
+with **Undo**. **History**, in the panel, says who changed what, and when.
 
-**To change many at once**, tick them in the panel, on as many images as you want: they stay ticked until **Clear**. Then relabel, copy, delete
-or [collect](#crops) them together.
+### Mark many, fast {/* #fast */}
+- **Labels are on the keys <kbd>1</kbd> to <kbd>9</kbd>**, as the panel shows. Draw, press <kbd>2</kbd>, draw again. Or press <kbd>2</kbd> before you draw: all
+  the next regions have this label, until you press another number. The pencil next to the labels changes which are on the keys.
+- **Go to the next image** with <kbd>j</kbd>, and back with <kbd>k</kbd> (or <kbd>Page Down</kbd>, <kbd>Page Up</kbd>).
+- **Same regions on the next image?** <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> copies those of the previous one, in the same set.
+- **To change many at once**, tick them in the panel, or <kbd>Shift</kbd>-click them, on as many images as you want: they stay ticked until
+  **Clear**. Then relabel, copy, delete or [collect](#crops) them together.
+
+<details>
+<summary>All the keys</summary>
+
+On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>.
+
+| Keys | |
+|---|---|
+| <kbd>R</kbd> | Start, stop drawing. <kbd>Ctrl</kbd>+drag draws one region at any time |
+| <kbd>1</kbd> … <kbd>9</kbd> | Label the region selected, or the next ones |
+| <kbd>Enter</kbd> | Change the label of the region selected |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move it by a pixel, with <kbd>Shift</kbd> by ten. In a sound, by 0.01 s, or 0.1 s |
+| <kbd>Del</kbd> | Delete it |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd>, or <kbd>Alt</kbd>+drag | Make a copy |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy it, or those ticked if it's one of them, and paste, also on another input |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Copy the regions of the previous input |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo, redo |
+| <kbd>[</kbd> <kbd>]</kbd> | Previous, next region |
+| <kbd>z</kbd> | Zoom on the region selected, and back |
+| <kbd>o</kbd> | Hide the regions, to see the image under them |
+| <kbd>Esc</kbd> | Unselect, then stop drawing, then close the image |
+| While you drag | <kbd>Shift</kbd>: a square, or the same proportions. <kbd>Alt</kbd>: from the center. <kbd>Space</kbd>: move what you're drawing |
+
+</details>
+
+### Mark sounds and videos {/* #time */}
+Double-click a recording on the Inputs page to open it. Its regions are on the track under the waveform, or under the video.
+
+- **While it plays**, press <kbd>I</kbd> where something starts, and <kbd>O</kbd> where it ends. Label it with a number, or <kbd>Enter</kbd>.
+- **Or press <kbd>R</kbd>** and drag on the track or the waveform. Drag the ends of a region to adjust it.
+- **To mark where in the picture** of a video, press <kbd>R</kbd> and drag on the picture. The region is about that frame: play or step to where it ends, and
+  press <kbd>O</kbd>. The box doesn't follow what moves: draw another one when it moved too much.
+- **To check a region**, select it: <kbd>Shift</kbd>+<kbd>Space</kbd> plays it once, <kbd>L</kbd> loops it.
+
+Times are in seconds from the start of the file, e.g. `0:12.4–0:15`. Type them in the panel to be exact.
 
 <Anchor id="colors" />
 
@@ -168,7 +208,7 @@ boxes = with_groups(detect(item.absolute_path), truth.get(item.path, []))
 Here any box that overlaps the truth counts as found, whatever its label: adapt it to your rules. QA-Board doesn't score detections: compute recall or mAP in your code, and log them as [metrics](/docs/log-from-code#metrics).
 
 ## Run tests on regions {/* #crops */}
-A test set can be made of regions: only the defects, the faces, the flat areas. Each one is then a run of its own, with its own
+A test set can be made of regions: only the defects, the faces, the flat areas, the seconds with wind. Each one is then a run of its own, with its own
 metrics.
 
 1. **Pick the regions.** Tick them in the **Annotations** panel, on one image or several, then click **Save as collection**, or **Add to
@@ -193,6 +233,9 @@ metrics.
            image = image.crop((x, y, x + w, y + h))
        ...
    ```
+
+   A region of a sound or a video has a `start` and an `end`, in seconds, and in a video maybe a box too:
+   `{"type": "interval", "start": 12.4, "end": 15.0}`.
 
    If `run()` never reads the region, `qa batch` warns you, and the run's card says **on the whole input**. In a script,
    `qaboard.start_run(item)` makes a run per region too, and `run.region` has it.
@@ -241,6 +284,6 @@ If the panel says that the input's size isn't known, you can't draw on it: ask y
 </details>
 
 ## What QA-Board leaves to other tools {/* #limits */}
-Regions are boxes, on images. For polygons, masks, or thousands of images to label by a team, use a labeling tool and
+Regions are boxes, on images and videos, and times, in sounds and videos. For polygons, masks, objects tracked from frame to frame, or thousands of images to label by a team, use a labeling tool and
 [bring its boxes back](/docs/data-lifecycle#annotation-tools). To pick annotations directly in a batch file, without a collection: not yet, see the
 [roadmap](/docs/roadmap#data).

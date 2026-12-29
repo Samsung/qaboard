@@ -454,6 +454,9 @@ From Python, `qaboard.annotations.find()` [reads the regions](/docs/data-lifecyc
 | `POST /inputs/<id>/facts` | Adds a region: `project`, `set`, `region`, `key` (its first label), and `value`: `{labels, description, color}`. Colors are like `#e5484d` or `tomato` |
 | `PATCH /facts/<id>`, `DELETE /facts/<id>` | Changes or deletes it, with the `version` you read: `409` when someone changed it since |
 
+A region is a box in the input's pixels, `{"type": "bbox", "x", "y", "w", "h", "image_width", "image_height"}`, or a time in a sound or a video, in seconds:
+`{"type": "interval", "start": 12.4, "end": 15}`, with the same fields as a box if it's about a part of the picture. More types can come: skip those you don't know.
+
 To import labels, e.g. a COCO file, start from [this script](/docs/data-lifecycle#import-labels).
 
 ### Add metrics to a run {/* #add-metrics */}
