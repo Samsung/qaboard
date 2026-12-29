@@ -3,7 +3,7 @@
 // heard one is up, and switching crossfades in a few ms, without clicks.
 // The players of a page share one AudioContext, created on the first play (browsers only allow sound after a user
 // gesture, and tests have no Web Audio), and one plays at a time: starting one pauses the others, like in a grid of sounds.
-import { regionIn } from './regions';
+import { regionIn, sameRegion } from './regions';
 
 let shared = null;
 let active = null;
@@ -21,6 +21,8 @@ export function createPlayer(tracks) {
   const duration = Math.max(0, ...sides.map(side => tracks[side].duration));
   let context = null, master = null, trims = {}, gains = {}, buffers = {}, sources = [];
   let playing = false, offset = 0, started_at = 0;
+  // where it stops, for playOnce, instead of the end
+  let until = null;
   // the context's resume() that play() waits for: playing once it resolved
   let pending = null;
   let heard = sides[0], volume = 1, loop = null, trim_db = {};
@@ -70,7 +72,10 @@ export function createPlayer(tracks) {
         source.loopEnd = Math.min(loop.end, buffer.duration);
       }
       source.connect(trims[side]);
-      if (loop || offset < buffer.duration) source.start(when, Math.min(offset, buffer.duration));
+      if (loop || offset < buffer.duration) {
+        if (until !== null) source.start(when, offset, until - offset);
+        else source.start(when, Math.min(offset, buffer.duration));
+      }
       sources.push(source);
     }
     started_at = when;
@@ -90,6 +95,13 @@ export function createPlayer(tracks) {
     // the position, in seconds. Stops at the end.
     time() {
       const t = position();
+      if (playing && until !== null && t >= until) {
+        stopSources();
+        playing = false;
+        offset = until;
+        until = null;
+        return offset;
+      }
       if (playing && !loop && t >= duration) {
         stopSources();
         playing = false;
@@ -124,16 +136,29 @@ export function createPlayer(tracks) {
       }
       playing = true;
     },
+    // a region, then it stops at its end: without the loop, if any
+    playOnce(region) {
+      player.pause();
+      const once = regionIn(region, duration);
+      if (!once) return Promise.resolve();
+      loop = null;
+      offset = once.start;
+      until = once.end;
+      return player.play();
+    },
     pause() {
       if (pending) {
         pending = null;
+        until = null;
         stopSources();
         return;
       }
-      if (!playing) return;
-      offset = position();
-      stopSources();
-      playing = false;
+      if (playing) {
+        offset = until === null ? position() : Math.min(until, position());
+        stopSources();
+        playing = false;
+      }
+      until = null;
     },
     seek(t) {
       const was_playing = playing || !!pending;
@@ -157,10 +182,12 @@ export function createPlayer(tracks) {
     },
     // { start, end } in seconds, or null
     setLoop(region) {
+      const next = regionIn(region, duration);
+      if (next === loop || sameRegion(next, loop)) return;
       const t = position();
       const was_playing = playing || !!pending;
       player.pause();
-      loop = regionIn(region, duration);
+      loop = next;
       offset = t;
       if (was_playing) player.play().catch(() => {});
     },

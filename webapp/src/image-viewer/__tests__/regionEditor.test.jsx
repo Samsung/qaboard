@@ -6,14 +6,13 @@ import { RegionEditor } from '../regionEditor';
 import { Shortcuts } from '../panels';
 
 // The image (1000x500) is drawn at half its size, from the pane's top-left corner: 1 CSS pixel is 2 image pixels
-const controller = () => ({
-  onDraw: () => () => {},
-  geometry: pane => pane === 'b' ? 'b' : 'a',
-  imageTransform: () => ({ origin: { x: 0, y: 0 }, scale: 0.5 }),
+const makeSurface = () => ({
+  subscribe: () => () => {},
+  getTransform: () => ({ origin: { x: 0, y: 0 }, scale: 0.5 }),
   zoomAt: vi.fn(),
-  subscribePointer: () => () => {},
-  getPointer: () => null,
+  panBy: vi.fn(),
 });
+const surface = makeSurface();
 const size = { width: 1000, height: 500 };
 const regions = [
   { id: 1, x: 100, y: 100, w: 100, h: 50, label: 'patch' },
@@ -25,7 +24,7 @@ const regions = [
 const setup = (props = {}) => {
   const callbacks = { onSelect: vi.fn(), onCreate: vi.fn(), onChange: vi.fn() };
   const view = render(<RegionEditor
-    controller={controller()}
+    surface={surface}
     regions={regions}
     selected={null}
     size={size}

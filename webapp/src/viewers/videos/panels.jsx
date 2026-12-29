@@ -366,7 +366,13 @@ export const SHORTCUTS = [
   ['m', 'Mute / unmute'],
 ];
 
-export const Shortcuts = () => <table className="qiv-shortcuts">
+// regions: the keys of the regions people mark, when they can (../timeline/shortcuts.js)
+export const Shortcuts = ({ regions = [] }) => <table className="qiv-shortcuts">
+  {regions.length > 0 && <tbody>
+    <tr><th colSpan={2}>Annotations</th></tr>
+    {regions.map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>)}
+    <tr><th colSpan={2}>Player</th></tr>
+  </tbody>}
   <tbody>
     {SHORTCUTS.map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>)}
   </tbody>

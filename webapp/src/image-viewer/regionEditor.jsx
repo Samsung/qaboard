@@ -3,11 +3,10 @@
 // with the viewer's other keys (ImageViewer.jsx). The geometry is in regionEditing.js.
 //
 // Over the image, only what's being edited takes the pointer: the selected region and its handles, and the labels.
-// Elsewhere, drags pan the image and the wheel zooms, as usual. While drawing, a drag draws wherever it starts: on the
+// Elsewhere, drags pan the image and the wheel zooms, as usual: what's under the editor handles them. While drawing, a drag draws wherever it starts: on the
 // selected region and on labels too (objects people mark overlap).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from 'react';
 
-import { HoveredRegion } from './overlays';
 import { isDark } from './layers';
 import {
   HANDLES, MIN_DRAG, describeRect, handleCursor, moveRect, rectFromDrag, rectToScreen, regionAt, regionFrame, resizeRect,
@@ -19,31 +18,65 @@ const MAX_LABELED = 25;
 const MIN_LABELED_WIDTH = 28;
 const LABEL_ROOM = 48;
 
-// Where the image is drawn in a pane, as users zoom and pan: { origin, scale }
-const useTransform = (controller, pane) => {
+// Where the picture is drawn, as users zoom and pan: { origin, scale }
+const useTransform = surface => {
   const [transform, setTransform] = useState(null);
   useEffect(() => {
     const update = () => {
-      const next = controller.imageTransform(controller.geometry(pane));
+      const next = surface.getTransform();
       setTransform(previous => previous && next && previous.scale === next.scale && previous.origin.x === next.origin.x && previous.origin.y === next.origin.y ? previous : next);
     };
     update();
-    return controller.onDraw(update);
-  }, [controller, pane]);
+    return surface.subscribe(update);
+  }, [surface]);
   return transform;
 };
 
+// The region under the pointer, wherever it is over the picture: the editor lets it through to what's under it
+const useHovered = (root, regions, size, surface) => {
+  const [hovered, setHovered] = useState(null);
+  const find = useEffectEvent(event => {
+    const transform = surface.getTransform();
+    const rect = root.current?.getBoundingClientRect();
+    if (!transform?.scale || !rect) return null;
+    const index = regionAt(regions, screenToFrame({ x: event.clientX - rect.left, y: event.clientY - rect.top }, { sx: 1, sy: 1 }, transform), size);
+    return index === null ? null : regions[index].id;
+  });
+  useEffect(() => {
+    const element = root.current?.parentElement;
+    if (!element) return undefined;
+    const onMove = event => setHovered(find(event));
+    const onLeave = () => setHovered(null);
+    element.addEventListener('pointermove', onMove);
+    element.addEventListener('pointerleave', onLeave);
+    return () => {
+      element.removeEventListener('pointermove', onMove);
+      element.removeEventListener('pointerleave', onLeave);
+    };
+  }, [root]);
+  return hovered;
+};
+
+// surface: the picture, see surface.js. It's a new one only when the picture is another viewer's.
+// The editor covers its parent element, which gets the pointer's events of the picture: so the parent must be what holds the picture.
+// ref: { click(event) => bool }: people clicked the picture (not dragged). The viewer calls it from its own handler: true when the
+// click selected or unselected a region, so that the viewer does nothing else with it.
 // regions: [{ id, x, y, w, h, label?, description?, layer?: { label, owner? }, color?, imageWidth?, imageHeight?, readOnly? }]
 // selected: the id of the selected region, or null. draft: { id, rect } shown instead of the region's rectangle (e.g.
 // moved with the arrows, not saved yet). size: the image shown ({ width, height }).
 // canEdit(region): whether users can move and resize it. onDragStart(): a drag starts (the viewer saves a pending nudge
 // first, else it would overwrite the drag's change once its timer fires). onCreate({ x, y, w, h, imageWidth, imageHeight }) in the pixels of
 // the image shown; onChange(id, { x, y, w, h }, { reason: 'move' | 'resize' }) in the region's own pixels.
-export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft, size, drawing, canEdit, onSelect, onCreate, onChange, onDragStart }) => {
-  const transform = useTransform(controller, pane);
+export const RegionEditor = ({ ref, surface, regions, selected, draft, size, drawing, canEdit, onSelect, onCreate, onChange, onDragStart }) => {
+  const transform = useTransform(surface);
   const root = useRef(null);
   // what users drag: { kind: 'draw' | 'move' | 'resize', id?, handle?, frame, original?, start?, client: {x, y}, moved, rect }
   const [drag, setDrag] = useState(null);
+
+  const local = event => {
+    const rect = root.current.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
 
   // The wheel zooms here too (a native listener: React's are passive, and the page would scroll)
   const placed = transform !== null;
@@ -53,12 +86,24 @@ export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft,
     const onWheel = event => {
       if (event.ctrlKey && !event.deltaY) return;
       event.preventDefault();
-      controller.zoomAt(pane, event.clientX, event.clientY, event.deltaY < 0 ? 1 : -1);
+      surface.zoomAt(event.clientX, event.clientY, event.deltaY < 0 ? 1 : -1);
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
     // oxlint-disable-next-line react/exhaustive-deps -- again once the image is placed: the element may be new
-  }, [controller, pane, placed]);
+  }, [surface, placed]);
+
+  const hovered = useHovered(root, regions, size, surface);
+  useImperativeHandle(ref, () => ({
+    click: event => {
+      const placed_now = surface.getTransform();
+      if (!placed_now?.scale || !size?.width || !regions.length) return false;
+      const index = regionAt(regions, screenToFrame(local(event), { sx: 1, sy: 1 }, placed_now), size);
+      if (index === null && selected == null) return false;
+      onSelect?.(index === null ? null : regions[index].id);
+      return true;
+    },
+  }));
 
   // Esc while dragging puts it back, before the viewer's Esc (stop drawing, unselect)
   const dragging = !!drag;
@@ -77,10 +122,6 @@ export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft,
   if (!transform?.scale || !size?.width) return <div ref={root} className="qiv-editor" data-testid="qiv-region-editor" />;
 
   const shown_frame = { width: size.width, height: size.height, sx: 1, sy: 1 };
-  const local = event => {
-    const rect = root.current.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-  };
   const capture = event => {
     event.preventDefault();
     event.stopPropagation();
@@ -148,6 +189,7 @@ export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft,
   const ordered = [...boxes].sort((a, b) => (a.region.id === selected) - (b.region.id === selected));
   const active = ordered.find(box => box.region.id === selected) ?? null;
   const editable = active && canEdit(active.region);
+  const pointed = !drag && !drawing ? boxes.find(box => box.region.id === hovered) : null;
   const drawn = drag?.kind === 'draw' && drag.rect ? rectToScreen(drag.rect, shown_frame, transform) : null;
   // what's being changed, in pixels
   const shown_rect = drag?.rect ?? (active ? rectOf(active.region) : null);
@@ -187,14 +229,16 @@ export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft,
         onClick={() => onSelect?.(region.id)}
       >{name}</button>;
     })}
-    {!drag && !drawing && <HoveredRegion
-      controller={controller}
-      pane={pane}
-      regions={regions}
-      boxes={boxes.map(({ region, screen }) => ({ index: regions.indexOf(region), x: screen.left, y: screen.top, w: screen.width, h: screen.height }))}
-      hasLabel={() => true}
-      onSelect={index => onSelect?.(regions[index].id)}
-    />}
+    {pointed && <>
+      <svg width="100%" height="100%" className="qiv-outlines-hovered" aria-hidden="true">
+        <rect className="qiv-outline-halo qiv-outline-hovered" x={pointed.screen.left} y={pointed.screen.top} width={pointed.screen.width} height={pointed.screen.height} />
+        <rect className="qiv-outline-line qiv-outline-hovered" x={pointed.screen.left} y={pointed.screen.top} width={pointed.screen.width} height={pointed.screen.height} style={{ stroke: pointed.region.color, fill: pointed.region.color }} />
+      </svg>
+      {pointed.region.id !== selected && (pointed.region.layer || pointed.region.description) && <div className="qiv-outline-tip" style={{ left: `max(0px, min(${pointed.screen.left}px, 100% - 288px))`, top: `min(${pointed.screen.top + 4}px, 100% - 60px)` }}>
+        {pointed.region.layer && <div className="qiv-muted">{pointed.region.layer.label}{pointed.region.layer.owner && ` · ${pointed.region.layer.owner}`}</div>}
+        {pointed.region.description && <div className="qiv-outline-description">{pointed.region.description}</div>}
+      </div>}
+    </>}
     {editable && !drawing && <div
       className="qiv-edit-body"
       style={{ left: active.screen.left, top: active.screen.top, width: active.screen.width, height: active.screen.height }}
