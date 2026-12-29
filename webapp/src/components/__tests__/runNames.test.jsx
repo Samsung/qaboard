@@ -162,8 +162,13 @@ test("a run's menu goes to its input, where people annotate it", () => {
   fireEvent.click(link);
   expect(history.location.pathname).toBe('/p/inputs');
   unmount();
-  // not an image; then a server that doesn't say which input it is
-  items(run('night', '/data', 'a.wav', { test_input_public_id: 'streetstreetstre' })).unmount();
+  // sounds and videos too, not text
+  for (const [path, name] of [['a.wav', 'Annotate this input'], ['a.mp4', 'Annotate this input'], ['a.txt', 'Open this input']]) {
+    const shown = items(run('night', '/data', path, { test_input_public_id: 'streetstreetstre' }));
+    expect(screen.getByRole('menuitem', { name: new RegExp(name) })).toBeInTheDocument();
+    shown.unmount();
+  }
+  // a server that doesn't say which input it is
   items(run('night', '/data', 'a.jpg'));
   expect(screen.queryByRole('menuitem', { name: /this input$|Annotate|Open this/ })).toBeNull();
 });

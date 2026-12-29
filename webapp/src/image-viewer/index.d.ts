@@ -527,6 +527,8 @@ export interface ImageViewerProps {
   onLayersReset?: () => void;
   /** What the menu calls it. Default: "Back to the default" */
   layersResetText?: string;
+  /** What the layers' button says, e.g. "3 sets of annotations". Default: how many show, "Layers 1/3" */
+  layersText?: string;
   /** The labels and scores hidden, controlled with onLayerFiltersChange, or not */
   layerFilters?: LayerFilters;
   defaultLayerFilters?: LayerFilters;

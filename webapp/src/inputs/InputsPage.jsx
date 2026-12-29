@@ -21,7 +21,7 @@ import {
   PopoverNext, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
-import { Link } from "../routing/router";
+import { Link, history } from "../routing/router";
 import { useSelected, updateSelected } from "../routing/selection";
 import { useUrlText } from "../hooks/useUrlText";
 import { useSiteConfig, useSharedPaths } from "../hooks/server";
@@ -573,6 +573,18 @@ const AnnotationFacets = ({ filters, setFilters, sets, labels }) => {
 };
 
 
+// Nothing has the text typed in its path, but annotations have it as their label: people search for what they see too
+const max_labels_offered = 3;
+const useLabelsNamed = (project, filters, enabled) => {
+  const typed = filters.q.trim().toLowerCase();
+  // the labels of what the other filters match
+  const { data } = useQuery({ ...facetsQuery(project, { ...filters, q: '' }), enabled: enabled && !!project && !!typed });
+  const found = !enabled || !typed ? [] : (data?.labels ?? []).filter(({ label }) => label.toLowerCase().includes(typed));
+  // the very label first, then the most frequent
+  return found.sort((a, b) => (b.label.toLowerCase() === typed) - (a.label.toLowerCase() === typed)).slice(0, max_labels_offered);
+};
+
+
 const InputsPage = () => {
   const { project, query } = useSelected();
   const { docs_root, smart_search: smart_on_server } = useSiteConfig();
@@ -702,7 +714,7 @@ const InputsPage = () => {
   const closeViewer = () => {
     setFilters(no_input, { replace: true });
     // back to where users were in the grid
-    requestAnimationFrame(() => document.querySelector(`[role="gridcell"][data-index="${viewed_index}"]`)?.focus());
+    requestAnimationFrame(() => back_to_run.current ? back_to_run.current.focus() : document.querySelector(`[role="gridcell"][data-index="${viewed_index}"]`)?.focus());
   };
 
   const meta_filters = Object.entries(filters.meta);
@@ -725,9 +737,14 @@ const InputsPage = () => {
   const check = useCheckFiles(project, filters);
   // on the tiles: where the input is, from the folder shown
   const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
+  const labels_named = useLabelsNamed(project, filters, !isPending && !error && count === 0);
+  // people came from a run (runInput.js): where to go back once they annotated its input. The address is written anew as inputs open: not from it
+  const [from_run] = useState(() => history.location.state?.from_run);
+  const back_to_run = useRef(null);
   const show_guide = !guide_hidden && !collections.isPending && collections.list.length === 0 && count > 0;
 
   return <Page>
+    {!!from_run && <Link ref={back_to_run} to={from_run} style={{ alignSelf: 'flex-start' }}><Icon icon="arrow-left"/> Back to the run</Link>}
     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 420px', minWidth: 0 }}>
         <h1 className={Classes.HEADING}>Inputs</h1>
@@ -875,10 +892,11 @@ const InputsPage = () => {
         {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false || hidden_count > 0
           ? <NonIdealState
               icon="search"
-              title="No inputs match"
+              title={labels_named.length > 0 ? <>No path has “{filters.q.trim()}”</> : 'No inputs match'}
               // the filters are the tags above, and what's hidden the buttons below: no sentence that lists them again
-              description={smart && counted?.smart ? <>None of the {plural_number(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
+              description={smart && counted?.smart ? <>None of the {plural_number(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : labels_named.length > 0 ? 'Annotations have it as their label.' : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
               action={<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {labels_named.map(({ label }) => <Button key={label} icon="tag" intent={Intent.PRIMARY} text={`Show the inputs labeled ${label}`} onClick={() => setFilters({ q: '', label })}/>)}
                 {filtered && <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>}
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
                 {filters.missing === 'hide' && missing_count > 0 && <Button text={`Show the ${missing_count.toLocaleString('en')} whose file is missing`} onClick={() => setMissing('show')}/>}

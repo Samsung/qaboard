@@ -42,9 +42,9 @@ import { TabPanels } from "../components/TabPanels";
 import { plural_number } from "../utils/plural";
 import { full_date, relative } from "./dates";
 
-// A member's badges: a region of its input (a crop), its annotations, its file missing
+// A member's badges: a region of its input (a crop), its annotations (not on a region: they're counted on the whole input), its file missing
 const member_badges = changed_badge => input => {
-  const badges = [crop_badge(input), changed_badge(input), annotations_badge(input), missing_badge(input)].filter(Boolean);
+  const badges = [crop_badge(input), changed_badge(input), !input.region && annotations_badge(input), missing_badge(input)].filter(Boolean);
   return badges.length ? <>{badges.map((badge, i) => <span key={i} style={{ marginLeft: i ? 4 : 0 }}>{badge}</span>)}</> : null;
 };
 

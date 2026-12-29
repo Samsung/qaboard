@@ -1364,8 +1364,15 @@ export type Collection = {
   archived?: boolean;
   archived_at?: string | null;
   latest_version?: number;
-  /** How many inputs the latest version has. */
+  /** How many members the latest version has: inputs, and regions of inputs. */
   size?: number;
+  /**
+   * How many of them are regions of inputs. In the project's list only (`GET /collections`), like the next one;
+   * absent when the collections are too big to count them quickly.
+   */
+  regions?: number;
+  /** How many inputs these regions are of. */
+  region_inputs?: number;
   /** In your favorites. */
   favorite?: boolean;
   /** The groups it's pinned for. `id` null is everyone on the project. */

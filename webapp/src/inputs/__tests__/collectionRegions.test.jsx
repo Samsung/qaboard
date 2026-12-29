@@ -114,6 +114,14 @@ afterEach(() => {
 });
 
 describe("a collection's page", () => {
+  test("a region's tile doesn't count the annotations of the whole input", async () => {
+    stub({ 'GET /api/v1/collections/7/inputs': { inputs: [{ ...members[0], facts: 5 }, { ...street, id: 9, path: 'whole.png', name: 'whole.png', facts: 5 }], total: 2 } });
+    render(<CollectionPage/>);
+    const count = '5 annotations in the sets shown';
+    expect(within(await screen.findByRole('gridcell', { name: /whole\.png/ })).getByTitle(count)).toBeInTheDocument();
+    expect(within(screen.getByRole('gridcell', { name: /street\.png/ })).queryByTitle(count)).toBeNull();
+  });
+
   test('says which regions changed since they were saved, and updates them in one click', async () => {
     const calls = stub();
     render(<CollectionPage/>);

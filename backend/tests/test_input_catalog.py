@@ -250,6 +250,21 @@ def test_what_versions_changed_in_time(db, inputs, people):
   assert [row[key] for key in ('regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 1, 1, 1, 0]
 
 
+def test_how_many_regions_collections_have(db, inputs, people, monkeypatch):
+  region = lambda x: {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9}
+  a, b = inputs.street, inputs.rain1
+  empty = catalog.create_collection('a', 'empty', '', [], '', 1)
+  whole = catalog.create_collection('a', 'whole', '', [a], '', 1)
+  crops = catalog.create_collection('a', 'crops', '', [(b, region(1))], '', 1)
+  catalog.add_version(crops, 1, [a, (b, region(1)), (b, region(2))], '', 1)  # the latest version
+  none = {'regions': 0, 'region_inputs': 0}
+  assert catalog.region_counts([empty, whole, crops]) == {empty: none, whole: none, crops: {'regions': 2, 'region_inputs': 1}}
+  assert catalog.region_counts([]) == {}
+  # too many to count: the smallest ones only
+  monkeypatch.setattr(catalog, 'MAX_COMPARED_MEMBERS', 3)
+  assert catalog.region_counts([empty, whole, crops]) == {empty: none, whole: none}
+
+
 def test_what_versions_changed_in_a_big_collection(db, inputs, people, monkeypatch):
   collection = catalog.create_collection('a', 'x', '', [inputs.street, inputs.rain1], '', 1)
   for version in (1, 2):

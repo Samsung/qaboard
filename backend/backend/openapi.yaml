@@ -2542,7 +2542,8 @@ paths:
       description: >-
         Anyone who reads the project makes them. By default everyone who can open an input sees its boxes, from any
         project, and only you edit them. Names are like paths (`noise/flat-areas`), unique among the sets seen from every
-        project, in a project for those restricted to it, and among your personal ones. `409` (`name_taken`) says which `set` has it.
+        project, in a project for those restricted to it, and among your personal ones. `409` (`name_taken`) says which `set` has it:
+        also one you archived, whoever saw it, to bring back (`PATCH` it with `archived: false`).
       requestBody:
         required: true
         content:
@@ -10749,7 +10750,9 @@ components:
         archived: {type: boolean}
         archived_at: {type: [string, "null"], format: date-time}
         latest_version: {type: integer}
-        size: {type: integer, description: How many inputs the latest version has.}
+        size: {type: integer, description: "How many members the latest version has: inputs, and regions of inputs."}
+        regions: {type: integer, description: "How many of them are regions of inputs. In the project's list only (`GET /collections`), like the next one; absent when the collections are too big to count them quickly."}
+        region_inputs: {type: integer, description: How many inputs these regions are of.}
         favorite: {type: boolean, description: In your favorites.}
         pinned_for:
           type: array

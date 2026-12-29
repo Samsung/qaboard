@@ -6,6 +6,7 @@ import { Classes, MenuDivider, MenuItem } from "@blueprintjs/core";
 import { DateTime } from 'luxon';
 
 import { SubmittedByMenuItem } from './SubmittedBy'
+import { in_a_portal } from './ScrollingMenu'
 import { gpuText, memoryText, peakMemory, resourcesDetails, resourcesOf } from '../utils/resources'
 import { humanFileSize, humanElapsedTime } from "../viewers/bit_accuracy/utils";
 import { history } from "../routing/router"
@@ -85,7 +86,7 @@ export const run_name_origin_options = [
 export const RunNameOriginMenuItem = () => {
   const origin = useRunNameOrigin();
   const setOrigin = usePrefsStore(state => state.setRunNameOrigin);
-  return <MenuItem icon="label" text="Batch & database in names" label={run_name_origin_options.find(o => o.value === origin)?.label}>
+  return <MenuItem icon="label" text="Batch & database in names" label={run_name_origin_options.find(o => o.value === origin)?.label} popoverProps={in_a_portal}>
     {run_name_origin_options.map(option => <MenuItem
       key={option.value}
       roleStructure="listoption"
@@ -133,7 +134,7 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
     {has_metadata && <>
       <MenuDivider key={"Properties"} title="Properties" />
       { has_label && <MenuItem text={output.test_input_path} icon="document" />}
-      <MenuItem key="metadata" text="Metadata" icon="info-sign">
+      <MenuItem key="metadata" text="Metadata" icon="info-sign" popoverProps={in_a_portal}>
         <pre>{JSON.stringify(output.test_input_metadata, null, 2)}</pre>
       </MenuItem>
     </>}

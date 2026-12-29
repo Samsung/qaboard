@@ -196,6 +196,7 @@ export const ImageViewer = ({
   layerGroupsKept,
   onLayersReset,
   layersResetText,
+  layersText,
   // the labels and the scores users hide, in all the layers
   layerFilters: layer_filters_prop,
   defaultLayerFilters = NO_FILTERS,
@@ -1370,8 +1371,8 @@ export const ImageViewer = ({
         {...props}
         icon="detection"
         {...(layers.length > 0 ? {
-          text: active_set ? active_set.label : with_regions ? `Layers ${layers_drawn}/${with_regions}` : undefined,
-          label: `Layers: ${layers_drawn} of ${with_regions} shown`,
+          text: active_set ? active_set.label : with_regions ? layersText ?? `Layers ${layers_drawn}/${with_regions}` : undefined,
+          label: `Layers: ${layersText ?? `${layers_drawn} of ${with_regions} shown`}`,
           title: 'Layers: the regions shown on the images, and where to look',
           className: active_set || layers_drawn ? 'qiv-intent' : with_regions ? 'qiv-announce' : SECONDARY,
         } : {

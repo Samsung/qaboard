@@ -1,7 +1,7 @@
 // Where handles, labels and the app's panel go on screen (regionLayout.js)
 import { describe, it, expect } from 'vitest';
 
-import { handleLayout, labelsShown, placePanel } from '../regionLayout';
+import { handleLayout, labelsShown, placePanel, regionName, tipPlace } from '../regionLayout';
 
 const pane = { width: 1000, height: 600 };
 const names = layout => layout.handles.map(({ handle }) => handle);
@@ -78,4 +78,26 @@ describe("the app's panel", () => {
     expect(placePanel(at(-100, -100, 2000, 2000), panel, pane).side).toBe('docked');
     expect(placePanel(at(-500, 0), panel, pane)).toEqual({ left: 6, top: 544, side: 'docked' });
   });
+});
+
+describe("what's said of the region under the pointer", () => {
+  const pane = { width: 1000, height: 600 }, tip = { width: 280, height: 60 }, region = { label: 'flare' };
+  const box = (left, top, width = 100, height = 100) => ({ left, top, width, height });
+  it('is next to the region and its label, not over them', () => {
+    expect(tipPlace(region, box(300, 200), tip, pane)).toEqual({ left: 300, top: 306 });
+    // no room under it: above its label
+    expect(tipPlace(region, box(300, 480), tip, pane)).toEqual({ left: 300, top: 480 - 22 - 60 });
+    // its label is under it: further
+    expect(tipPlace(region, box(300, 5), tip, pane)).toEqual({ left: 300, top: 105 + 22 });
+    expect(tipPlace(region, box(300, 20, 100, 570), tip, pane).left).toBe(406);
+    // inside the picture
+    expect(tipPlace(region, box(950, 200, 40), tip, pane).left).toBe(714);
+  });
+  it('is in a corner when the region takes all the room', () => {
+    expect(tipPlace(region, box(-10, -10, 1020, 620), tip, pane)).toEqual({ left: 6, top: 534 });
+  });
+});
+
+it('names the regions without a label the same way, whoever edits them', () => {
+  expect([{}, { label: '', readOnly: true }, { label: 'flare' }].map(regionName)).toEqual(['No label', 'No label', 'flare']);
 });

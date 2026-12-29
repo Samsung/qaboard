@@ -70,7 +70,7 @@ const MIN_LABELED_WIDTH = 28;
 // The image's name, in the pane's corner
 const NAME = { left: 0, top: 0, width: 190, height: 30 };
 
-export const regionName = region => region.label || (region.readOnly ? 'Region' : 'No label');
+export const regionName = region => region.label || 'No label';
 const labelWidth = region => Math.min(MAX_LABEL, 14 + 6.4 * regionName(region).length + (region.description ? 10 : 0) + (region.ticked ? 14 : 0));
 
 // Above the box, else under it, else inside. margin: what's around the box, e.g. its handles
@@ -128,4 +128,12 @@ export const placePanel = (box, panel, pane, { side = null, margins = { top: 32,
   const corners = [{ left: EDGE, top: bottom }, { left: right, top: EDGE }, { left: right, top: bottom }, { left: EDGE, top: EDGE }];
   const hides = corners.map(corner => overlap({ ...corner, width: panel.width, height: panel.height }, box));
   return { ...corners[hides.indexOf(Math.min(...hides))], side: 'docked' };
+};
+
+// --- What's said of the region under the pointer ---
+// Next to the region and its label, not over them when there's room. tip: its size
+export const tipPlace = (region, box, tip, pane) => {
+  const label_under = labelPlace(region, box, pane).top >= box.top + box.height;
+  const { left, top } = placePanel(box, tip, pane, { margins: { top: LABEL_HEIGHT + 6, side: 6, bottom: label_under ? LABEL_HEIGHT + 6 : 6 } });
+  return { left, top };
 };

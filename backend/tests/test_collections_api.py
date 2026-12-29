@@ -72,7 +72,7 @@ def apis(monkeypatch):
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
                'input_runs', 'input_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
-               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes', 'list_regions',
+               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'region_counts', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes', 'list_regions',
                'image_sizes_of', 'image_size_of', 'record_image_size', 'member_regions'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(catalog, name, mock)
@@ -80,6 +80,7 @@ def apis(monkeypatch):
   fake.scope_projects.side_effect = lambda project: [project, f"{project}/b", f"{project}/secret"]
   fake.favorite_ids.return_value = set()
   fake.pins_of.return_value = {}
+  fake.region_counts.return_value = {}
   fake.group_ids_of.return_value = []
   fake.groups_of.return_value = []
   fake.archived_count.return_value = 0
@@ -514,11 +515,14 @@ def test_list_the_projects_and_its_ancestors_collections(apis, dummy_app):
   apis.sql.collections_of.return_value = [collection_row(), collection_row(id=4, project_id='a/b', name='mine')]
   apis.sql.favorite_ids.return_value = {4}
   apis.sql.pins_of.return_value = {3: [{'id': None, 'name': None}]}
+  apis.sql.region_counts.return_value = {3: {'regions': 2, 'region_inputs': 1}}
   data = call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a/b').get_json()
   assert apis.sql.collections_of.call_args == ((['a/b', 'a'],), {'archived': False, 'user_id': 2})
   first, second = data['collections']
   assert (first['ref'], first['inherited'], first['pinned'], first['favorite'], first['can_edit']) == ('a:night/hard', True, True, False, True)
   assert (second['ref'], second['favorite'], second['can_edit']) == ('mine', True, False)
+  # how many are regions, where it's quick to count
+  assert ([first.get(key) for key in ('regions', 'region_inputs')], 'regions' in second) == ([2, 1], False)
   # bob reads a/b: he makes personal collections there, not shared ones
   assert (data['my_groups'], data['can_pin_everyone'], data['can_create'], data['can_share'], first['can_pin_everyone']) == ([], False, True, False, False)
   # bob's groups, for the pin menu; owners of a pin for everyone

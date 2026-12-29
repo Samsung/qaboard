@@ -14,7 +14,7 @@ import {
   MIN_DRAWN, describeRect, dragRect, dragTo, edgePan, flippedHandle, handleCursor, nextInStack, rectToScreen, regionFrame, regionsAt, roomToPan,
   sameRect, sayRegion, screenToFrame, startDrag,
 } from './regionEditing';
-import { handleLayout, inView, labelsShown, placePanel, regionName } from './regionLayout';
+import { handleLayout, inView, labelsShown, placePanel, regionName, tipPlace } from './regionLayout';
 
 const ACCENT = 'var(--qiv-accent)';
 const DOUBLE_CLICK_MS = 400;
@@ -712,7 +712,17 @@ const Labels = memo(({ regions, size, transform, pane, except, selected, pointed
 Labels.displayName = 'Labels';
 
 // Whose region it is and what's said of it, at the pointer's region
-const Tip = ({ region, box }) => <div className="qiv-outline-tip" style={{ left: `max(0px, min(${box.left}px, 100% - 288px))`, top: `max(0px, min(${box.top + 4}px, 100% - 60px))` }}>
-  {region.layer && <div className="qiv-muted">{region.layer.label}{region.layer.owner && ` · ${region.layer.owner}`}</div>}
-  {region.description && <div className="qiv-outline-description">{region.description}</div>}
-</div>;
+const Tip = ({ region, box }) => {
+  const tip = useRef(null);
+  const [sizes, setSizes] = useState(null);
+  // before it's painted: what it says changes with the region
+  useLayoutEffect(() => {
+    const { offsetWidth: width, offsetHeight: height, parentElement: { clientWidth, clientHeight } } = tip.current;
+    if (![width, height, clientWidth, clientHeight].every((value, i) => value === sizes?.[i])) setSizes([width, height, clientWidth, clientHeight]);
+  }, [region, sizes]);
+  const [width, height, pane_width, pane_height] = sizes ?? [0, 0, 0, 0];
+  return <div ref={tip} className="qiv-outline-tip" style={tipPlace(region, box, { width, height }, { width: pane_width, height: pane_height })}>
+    {region.layer && <div className="qiv-muted">{region.layer.label}{region.layer.owner && ` · ${region.layer.owner}`}</div>}
+    {region.description && <div className="qiv-outline-description">{region.description}</div>}
+  </div>;
+};
