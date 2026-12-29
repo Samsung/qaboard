@@ -369,37 +369,38 @@ html:not([data-sim-look="clean"], .bp6-dark) .qa-sim :is(.qiv-tool-group > div .
 .qa-sim .qiv-tool-group .qiv-popover .qiv-button { font: inherit; }
 
 /* the images, each in its frame: the input is large, small on the left, or closed */
-.qa-sim-frames { flex: 1; min-height: 160px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 3px 16px; padding: 0 12px 8px; }
+.qa-sim-frames { flex: 1; min-height: 160px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 3px 10px; padding: 0 6px 8px; }
 .qa-sim-frames[data-input="large"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.qa-sim-frames[data-input="large"][data-compared] { grid-template-columns: minmax(0, calc((100% - 140px) / 3 + 48px)) minmax(0, 1fr); } /* the three images are as large */
+.qa-sim-frames[data-input="large"][data-compared] { grid-template-columns: minmax(0, calc((100% - 108px) / 3 + 36px)) minmax(0, 1fr); } /* the three images are as large */
 .qa-sim-frames[data-input="small"] { grid-template-columns: 210px minmax(0, 1fr); }
+.qa-sim-frames[data-input="closed"] { grid-template-columns: 26px minmax(0, 1fr); }
+/* the input folded: its page's edge, all along the side */
+.qa-sim-strip { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 10px 0; writing-mode: vertical-rl; font: 700 var(--sim-size)/24px var(--sim-font); color: var(--sim-text); background: var(--sim-page); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); cursor: pointer; }
+.qa-sim-strip:hover { background: var(--sim-caption-end); }
 .qa-sim .qa-sim-frames > .qa-sim-panel { max-height: none; align-self: stretch; }
-.qa-sim .qa-sim-frames[data-input="small"] > .qa-sim-panel:first-child { align-self: start; height: 190px; max-height: 100%; }
+.qa-sim .qa-sim-frames[data-input="small"] > .qa-sim-panel:first-child { align-self: start; height: 222px; max-height: 100%; }
 /* like in a binder: the streams are tabs, and the one shown is a page with its tab, one color, that the images lie on.
    The page of the image selected is colored: the tools work on it */
-.qa-sim .qa-sim-frame { --sheet: var(--sim-page); --page: min(100%, var(--images, 100%) + 2 * var(--around)); --around: 24px; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+.qa-sim .qa-sim-frame { --sheet: var(--sim-page); --page: min(100%, var(--images, 100%) + 2 * var(--around)); --around: 18px; display: flex; flex-direction: column; justify-content: center; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
 .qa-sim .qa-sim-frame[data-selected] { --sheet: var(--sim-page-selected); }
 html[data-sim-palette] .qa-sim .qa-sim-frames > .qa-sim-frame > h3 { position: relative; z-index: 1; align-items: flex-end; gap: 0; width: var(--page); min-width: min-content; min-height: 26px; margin: 0 0 -1px calc((100% - var(--page)) / 2); padding: 0 10px; background: none; border-radius: 0; box-shadow: none; }
 .qa-sim-frame > h3 > strong { align-self: center; margin-right: 10px; }
 .qa-sim-frame > h3 button { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 12px; margin-right: -1px; font: var(--sim-size)/18px var(--sim-font); color: var(--sim-muted); background: var(--sim-tab); border: 1px solid var(--sim-edge); border-radius: var(--sim-round) var(--sim-round) 0 0; cursor: pointer; }
 .qa-sim-frame > h3 button:hover:not(:disabled) { color: var(--sim-text); background: var(--sim-caption-end); }
 .qa-sim-frame > h3 button:disabled { opacity: 0.6; cursor: default; }
+.qa-sim .qa-sim-frame > h3 .qa-sim-page-tab { align-self: flex-end; height: 25px; padding: 0 14px; margin: 0; line-height: 23px; background: var(--sheet); border: 1px solid var(--sim-edge); border-bottom-color: var(--sheet); border-radius: var(--sim-round) var(--sim-round) 0 0; }
 .qa-sim .qa-sim-frame > h3 button[aria-pressed="true"] { height: 25px; font-weight: 700; color: var(--sim-text); background: var(--sheet); border-bottom-color: var(--sheet); }
 .qa-sim-frame > h3 button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
-.qa-sim-frame > h3 :is(.qa-sim-reopen, .qa-sim-fold) { align-self: center; height: 19px; padding: 0 8px; margin: 0; color: var(--sim-text); background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised); }
-.qa-sim-frame > h3 .qa-sim-reopen { margin-right: 12px; }
+.qa-sim-frame > h3 .qa-sim-fold { align-self: center; height: 19px; padding: 0 8px; margin: 0; color: var(--sim-text); background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised); }
 .qa-sim-folds { display: flex; gap: 3px; align-self: center; margin-left: auto; }
-.qa-sim-room { position: relative; flex: 1; min-height: 0; display: grid; align-content: center; padding: 14px var(--around) 22px; overflow: hidden; }
+.qa-sim-room { position: relative; flex: 0 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; padding: 8px var(--around) 18px; overflow: hidden; }
 .qa-sim-room::before { content: ""; position: absolute; inset: 0 auto 0 calc((100% - var(--page)) / 2); width: var(--page); background: var(--sheet); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); }
 .qa-sim-room > * { position: relative; min-width: 0; }
-/* the small input has no room to lose */
-.qa-sim-frames[data-input="small"] > .qa-sim-frame:first-child { --around: 14px; }
-.qa-sim-frames[data-input="small"] > .qa-sim-frame:first-child > .qa-sim-room { padding-block: 14px; }
+/* next to the small input, at the top like it */
+.qa-sim .qa-sim-frames[data-input="small"] > .qa-sim-frame { justify-content: flex-start; }
 html[data-sim-palette] { --sim-page: color-mix(in srgb, var(--sim-face) 95%, #000000); --sim-page-selected: color-mix(in srgb, var(--sim-tint) 55%, #ffffff); --sim-tab: color-mix(in srgb, var(--sim-face) 90%, #000000); --sim-bezel: color-mix(in srgb, var(--sim-face) 87%, #000000); }
 html[data-sim-look="clean"][data-sim-palette] { --sim-page: color-mix(in srgb, var(--sim-line) 50%, #ffffff); --sim-tab: #ffffff; --sim-bezel: color-mix(in srgb, var(--sim-edge) 32%, #ffffff); }
 html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-selected: var(--night-black); --sim-tab: var(--night-black); --sim-bezel: var(--night-black); }
-/* (on the line of the output's images, that have their names above) */
-.qa-sim-frames[data-input="large"][data-compared] > :first-child .qa-sim-room { padding-top: 47px; }
 .qa-sim-room .qa-sim-note { color: var(--sim-text); }
 .qa-sim-room .output-card { box-shadow: none; background: none; border-radius: 0; margin: 0; padding: 0; }
 .qa-sim-room .qiv.qaboard-image-viewer { --qiv-stage: var(--sheet); margin: 0; }
@@ -411,6 +412,13 @@ html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-sel
 .qa-sim-room .qiv-names .qiv-label::before { content: ""; width: 18px; border-top: 2px solid; }
 .qa-sim-room .qiv-names .qiv-label.qiv-warning::before { border-top-style: dashed; }
 .qa-sim-room .qiv-names .qiv-label-diff::before { display: none; }
+.qa-sim-sheet-tabs { z-index: 1; display: flex; align-items: flex-end; width: calc(var(--images, 100%) + 18px); max-width: calc(100% + 18px); height: 25px; margin: 0 auto 8px; justify-self: center; }
+.qa-sim-sheet-tabs button { height: 22px; padding: 0 14px; margin-right: -1px; font: var(--sim-size)/20px var(--sim-font); color: var(--sim-muted); background: var(--sim-tab); border: 1px solid var(--sim-edge); border-radius: var(--sim-round) var(--sim-round) 0 0; cursor: pointer; }
+.qa-sim-sheet-tabs button[aria-pressed="true"] { height: 25px; font-weight: 700; color: var(--sim-text); background: var(--sim-field); border-bottom: 0; }
+.qa-sim-sheet-tabs button:disabled { opacity: 0.6; cursor: default; }
+.qa-sim-sheet-tabs button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
+/* compared, the names have the sheets' tabs */
+.qa-sim-room:has(.qiv-names) > .qa-sim-sheet-tabs button { height: 22px; border-bottom: 1px solid var(--sim-edge); border-radius: var(--sim-round); }
 .qa-sim-room .qiv-names-together span + span > .qiv-label { margin-left: -1px; }
 .qa-sim-room .qiv-names-together span:not([data-shown]) > .qiv-label { height: 22px; font-weight: 400; color: var(--sim-muted); background: var(--sim-tab); border-bottom: 1px solid var(--sim-edge); }
 .qa-sim-room .qiv-notes { right: calc((100% - var(--images, 100%)) / 2); }
@@ -431,7 +439,10 @@ html.bp6-dark .qa-sim .qiv-outside-analysis .qiv-analysis-screen { border-radius
 
 /* the pixel under the pointer: each value has its name and its field, like the metrics */
 .qa-sim-status > .qiv-outside-values { flex: 1; padding: 0 4px; }
-.qa-sim .qiv-fields { gap: 4px 24px; }
+.qa-sim .qiv-fields { justify-content: space-between; gap: 4px 24px; padding: 0 28px; }
+.qa-sim .qiv-fields > div { flex: none; }
+.qa-sim .qiv-fields dd { min-width: 78px; }
+.qa-sim .qiv-fields > div:first-child dd { min-width: 96px; }
 .qa-sim .qiv-fields dd { padding: 0 5px; font: 700 var(--sim-size)/19px var(--sim-font); font-variant-numeric: tabular-nums; background: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
 html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right-color: var(--sim-edge); border-bottom-color: var(--sim-edge); box-shadow: none; }
 /* the button that takes them there, at the end of their caption, and what stays in their place */
@@ -451,7 +462,8 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 }
 /* a narrow window: the input over the output */
 @media (max-width: 900px) {
-  .qa-sim .qa-sim-frames:is([data-input="large"], [data-input="small"]) { grid-template: auto minmax(200px, 1fr) / minmax(0, 1fr); }
+  .qa-sim .qa-sim-frames:is([data-input="large"], [data-input="small"], [data-input="closed"]) { grid-template: auto minmax(200px, 1fr) / minmax(0, 1fr); }
   .qa-sim .qa-sim-frames[data-input="large"] > .qa-sim-panel:first-child { height: 34vh; }
+  .qa-sim-strip { padding: 0 10px; writing-mode: horizontal-tb; }
   .qa-sim .qa-sim-frames { flex: 1 0 auto; min-height: calc(34vh + 220px); }
 }

@@ -38,6 +38,17 @@ const useAfterDraws = (controller, read, key) => {
   return value;
 };
 
+// The page's theme, from its root's class and data attributes: the plots are drawn with its colors, again when it changes
+const readTheme = () => {
+  const { className, dataset } = document.documentElement;
+  return [className, ...Object.values(dataset)].join(' ');
+};
+const subscribeTheme = onChange => {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true });
+  return () => observer.disconnect();
+};
+
 const CORS_ERROR = "The image server doesn't allow reading the pixels (CORS)";
 
 // The pixels in a range of the image values: from what was read (highlightMask), or from the app when it computed the
@@ -82,6 +93,7 @@ const VALUES = [
 
 export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered }) => {
   const image_values = values === 'image' && !!getPixels;
+  const theme = useSyncExternalStore(subscribeTheme, readTheme);
   const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: image_values });
   const [hidden, setHidden] = useState(() => new Set());
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -117,7 +129,7 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
         {view !== 'stats' && <LineLegend names={names} comparing={comparing} />}
       </span>
     </div>
-    <div className="qiv-analysis-screen">
+    <div key={theme} className="qiv-analysis-screen">
       {image_values ? <>
         <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} />
         <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />

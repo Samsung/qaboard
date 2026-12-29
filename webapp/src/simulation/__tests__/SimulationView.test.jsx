@@ -297,11 +297,11 @@ describe('SimulationView', () => {
       expect(input).toHaveAttribute('data-selected');
       expect(output).not.toHaveAttribute('data-selected');
       fireEvent.click(screen.getByRole('button', { name: 'Make the input small' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Close the input' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Fold the input to the side' }));
       expect(input).not.toBeInTheDocument();
       // the tools are for an image that shows
       expect(output).toHaveAttribute('data-selected');
-      fireEvent.click(within(output).getByRole('button', { name: 'Input' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Input' }));
       fireEvent.click(screen.getByRole('button', { name: 'Make the input large' }));
       expect(screen.getByRole('button', { name: 'Make the input small' })).toBeInTheDocument();
     } finally {

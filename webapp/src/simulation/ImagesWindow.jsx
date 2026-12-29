@@ -1,7 +1,7 @@
 // The window of a simulation's images (imagesWindow.js): the block selected in the simulation, its input next to its
 // output, as large as the window. It covers the page it's in.
 // Under its caption, one toolbar for the image selected: its viewer puts its tools there, its analysis under the images
-// and its values in the last line (`outside`). The input is large, small on the left, or closed.
+// and its values in the last line (`outside`). The input is large, small on the left, or folded in a strip along the side.
 import { useEffect, useMemo, useState } from "react";
 import { Button, Spinner } from "@blueprintjs/core";
 
@@ -69,17 +69,19 @@ const icons = Object.fromEntries(Object.entries({
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
 const not_selected = { tools: null, values: null, analysis: null };
 // between the images compared: each lies on its own sheet, with a border (simulation.css)
-const gap = 28;
+const gap = 26;
+const sheet_tabs_height = 33;
 
-// The room there is in an element, that its content doesn't change
+// The room there is for the images in a frame: what its tabs and its page's edges leave. Its content doesn't change it
 const useRoom = () => {
   const [element, setElement] = useState(null);
   const [height, setHeight] = useState(null);
   useEffect(() => {
     if (!element) return;
     const measure = () => {
-      const { paddingTop, paddingBottom } = getComputedStyle(element);
-      setHeight(element.clientHeight - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0));
+      const [tabs, page] = element.children;
+      const { paddingTop, paddingBottom } = getComputedStyle(page);
+      setHeight(element.clientHeight - tabs.offsetHeight - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -91,16 +93,18 @@ const useRoom = () => {
 };
 
 // An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
-const Frame = ({ title, name, selected, onSelect, outside, before, after, ...streams }) => {
+// `on_sheet`: the page's tab is its title, and the streams are tabs of the image's sheet, like the names of images compared
+const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, ...streams }) => {
   const [room, height] = useRoom();
   const [width, onStageWidth] = useState(null);
   const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, onStageWidth }), [selected, outside]);
   const select = event => { if (!event.target.closest('.qa-sim-folds')) onSelect(); };
-  return <section className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={streams.shown && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
-    <h3>{before}<strong>{title}</strong><StreamTabs {...streams}/>{after}</h3>
-    <div className="qa-sim-room" ref={room}>
+  return <section ref={room} className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={streams.shown && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
+    <h3><strong className={on_sheet ? 'qa-sim-page-tab' : undefined}>{title}</strong>{!on_sheet && <StreamTabs {...streams}/>}{after}</h3>
+    <div className="qa-sim-room">
+      {on_sheet && <div className="qa-sim-sheet-tabs"><StreamTabs {...streams}/></div>}
       <ImageViewerOutside value={around}>
-        {height !== null && <StreamFile {...streams} max_height={Math.max(100, height)}/>}
+        {height !== null && <StreamFile {...streams} max_height={Math.max(100, height - (on_sheet ? sheet_tabs_height : 0))}/>}
       </ImageViewerOutside>
     </div>
   </section>;
@@ -134,18 +138,19 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
       {/* the same run's: what it's compared with is picked in its tools */}
       {['large', 'small'].includes(size) && <Frame
         {...frame_of('Input', 'in', inputs)}
+        on_sheet
         card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
         after={<span className="qa-sim-folds">
           {size === 'large' ? resize('small', 'left', 'Make the input small') : <>
-            {resize('closed', 'left', 'Close the input')}
+            {resize('closed', 'left', 'Fold the input to the side')}
             {resize('large', 'right', 'Make the input large')}
           </>}
         </span>}
       />}
+      {size === 'closed' && <button type="button" className="qa-sim-strip" title="Show the input" onClick={() => setSize('small')}><Arrow to="right"/>Input</button>}
       <Frame
         {...frame_of('Output', 'out', block?.outputs ?? [])}
         card_props={card_props}
-        before={size === 'closed' && <button type="button" className="qa-sim-reopen" title="Show the input" onClick={() => setSize('small')}><Arrow to="right"/>Input</button>}
       />
     </div>
     <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!showAnalysis}/>
