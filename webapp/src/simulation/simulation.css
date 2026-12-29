@@ -441,6 +441,8 @@ html[data-sim-palette] .qa-sim .qa-sim-room :is(.qiv-image-note, .qiv-notes) .bp
 .qa-sim .qiv-outside-analysis, .qa-sim .qiv-outside-analysis .qiv-analysis { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .qa-sim .qiv-outside-analysis .qiv-analysis { position: relative; margin: 25px 0 0; padding: 7px 12px 4px; font-size: var(--sim-size); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); }
 .qa-sim .qiv-outside-analysis .qiv-analysis-screen { flex: 1; min-height: 0; overflow: auto; }
+/* no names above them: the same room over and under them */
+.qa-sim-room:has(.qiv-tile):not(:has(> .qa-sim-sheet-tabs)) { padding-block: 16.5px; }
 /* they take all the room: what the viewer says is under them, not on their names */
 .qa-sim-room .qiv:has(.qiv-tile) .qiv-header:not(:has(.qiv-names)) .qiv-notes { position: static; height: 0; }
 .qa-sim-room .qiv:has(.qiv-tile) .qiv-header:not(:has(.qiv-names)) .qiv-notes .qiv-toast { position: absolute; z-index: 6; top: auto; bottom: 4px; right: calc((100% - var(--images, 100%)) / 2 + 4px); }
