@@ -1,5 +1,6 @@
 // The commit page (docs-media/shots.yaml: commit/*), on the camera ISP project (examples/image-quality).
 // The story: a bilateral denoiser wins PSNR but adds halos along edges (merge-bilateral), against the isp-4.1 release.
+import { test } from '@playwright/test';
 import { clip, shot, type Demo, type Locator, type Page, type Ui } from './lib';
 import { diffMax, imageNames, imageRow, newImage, pixelValues, preset, stableBox, toolbar } from './imageViewer';
 
@@ -1525,9 +1526,9 @@ shot('commit/run-menu', {
 // the rows of shelf bays (merge-loop-closure): on the fast figure-8, false loop closures pull the trajectory and the
 // map meters away from the truth, against the release before loop closure (fw-26-08). Visualizations, in
 // qaboard.yaml's order: 0 Trajectory, 1 Depth camera, 2 Position error, 3 Map from above, then hidden by default:
-// 4 Map in 3D, 5 Loop closures. The web app adds Events before them (the loop closures, read from the recording)
+// 4 Map in 3D, 5 Recording, 6 Loop closures. The web app adds Events before them (the loop closures, read from the recording)
 const R3D = 'robotics-3d';
-const R3D_VIZ = ['Trajectory', 'Depth camera', 'Position error', 'Map, from above', 'Map in 3D', 'Loop closures', 'Events'] as const;
+const R3D_VIZ = ['Trajectory', 'Depth camera', 'Position error', 'Map, from above', 'Map in 3D', 'Recording', 'Loop closures', 'Events'] as const;
 const showOnlyR3d = (name: (typeof R3D_VIZ)[number]) => ({ show: Object.fromEntries(R3D_VIZ.map(v => [v, v === name])) });
 const falseClosures = (d: Demo, show: (typeof R3D_VIZ)[number]) =>
   d.commitUrl(R3D, 'merge-loop-closure', { reference: 'fw-26-08', view: 'output-list', filter: 'figure8-fast', controls: showOnlyR3d(show) });
@@ -1575,6 +1576,30 @@ shot('commit/pointcloud', {
     const box = await stableBox(page.locator('.pointcloud-viewer').first());
     return { x: box.x - 8, y: box.y, width: box.width + 16, height: box.height + 8 };
   },
+});
+
+shot('commit/recording', {
+  project: R3D,
+  url: d => falseClosures(d, 'Recording'),
+  alt: 'Two recordings of the fast figure-8, new and the firmware before, paused at the end and seen from above. In the new one, the map '
+    + 'the robot built is twisted away from the true walls, and its path leaves the true figure-8. In the other, both lie on the truth.',
+  caption: 'The robot\'s recording, new and reference at the same time, seen from the same place: false loop closures twist the new map '
+    + 'away from the true walls.',
+  // the Rerun viewer
+  window: true,
+  viewport: { width: 1440, height: 1100 },
+  actions: async ui => {
+    test.setTimeout(400_000);   // WebGL on the CPU
+    await showCard(ui);
+    const recording = ui.page.locator('.qa-recording[data-loaded]').first();
+    await recording.waitFor({ timeout: 240_000 });
+    await mouseAway(ui);
+    // the last frames of both viewers
+    await ui.page.waitForTimeout(4_000);
+  },
+  target: page => page.locator('.qa-recording').first(),
+  // the run's metrics are right above it
+  padding: 0,
 });
 
 clip('commit/video-sync', {

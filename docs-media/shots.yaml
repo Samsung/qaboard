@@ -760,7 +760,7 @@ shots:
     project: serving-latency
     shows: 'A run done three times: its card tagged "attempt 3", the tag''s tooltip listing attempt 1 (failed) and attempt 2 (succeeded, with its metrics), and that their logs are in the Logs view.'
     pages: [user-guide/commit-page]
-    needs: a run done again in a story (seed.py has no reruns yet)
+    needs: docs-media/demo/done_again.py (reruns.spec.ts runs it)
     phase: 3
     status: planned
     standin:
@@ -781,7 +781,7 @@ shots:
     project: image-quality
     shows: 'A calibration pipeline first on its commit''s page: its steps (calibration images, calibrate, evaluation images, report), its metrics and the noise profile it fitted; an evaluation run below it.'
     pages: [pipelines, user-guide/commit-page]
-    needs: a pipeline in the example's batches, and in its story
+    needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3
     status: planned
     standin:
@@ -796,7 +796,7 @@ shots:
     project: image-quality
     shows: 'A pipeline step''s details: its status and duration, the qa batch command it ran, and a button to show its runs.'
     pages: [pipelines]
-    needs: a pipeline in the example's batches, and in its story
+    needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3
     status: planned
     standin:
@@ -811,7 +811,7 @@ shots:
     project: image-quality
     shows: 'A pipeline still running: two steps done, the evaluation batch running, the report not started.'
     pages: [pipelines]
-    needs: a pipeline in the example's batches, and in its story
+    needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3
     status: planned
     standin:
@@ -826,7 +826,7 @@ shots:
     project: image-quality
     shows: 'A pipeline whose last step failed but was allowed to: the step in red, its details with the exit code and the command.'
     pages: [pipelines, user-guide/commit-page]
-    needs: a pipeline in the example's batches, and in its story
+    needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3
     status: planned
     standin:
@@ -1081,7 +1081,7 @@ shots:
     project: serving-latency
     shows: 'The Logs view of a run done three times: its log, log.attempt2.txt and log.attempt1.txt, the first attempt''s open with the errors that ended it.'
     pages: [landing]
-    needs: a run done again in a story (seed.py has no reruns yet)
+    needs: docs-media/demo/done_again.py (reruns.spec.ts runs it)
     phase: 3
     status: planned
     standin:
