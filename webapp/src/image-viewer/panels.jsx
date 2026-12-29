@@ -40,6 +40,9 @@ export const Values = ({ values, base, signed = false }) => <span className="qiv
   {values.map(v => v === null ? '–' : signed ? formatSigned(v) : formatNumber(v, base)).join(' ')}
 </span>;
 
+// Gray: one value instead of three
+const gray = values => values.length === 3 && values[1] === values[0] && values[2] === values[0] ? values.slice(0, 1) : values;
+
 export const Chip = ({ children, title }) => <span className="qiv-chip" title={title}>{children}</span>;
 
 const same_values = (display, value) => !!value && !!display && (
@@ -72,8 +75,9 @@ export const ImageValues = ({ label, pixel, display, image, base, intent }) => {
 
 // The pixel under the pointer, in the order the images show (order: ['a', 'b'] or ['b', 'a']), named by `names`, e.g.
 // A and B during a blind test (neutral: no colors that tell new from reference).
+// fields: the images' size, for apps that show the values apart from the images (`outside`): each has its name and its field
 // labeled: the tiles' labels already say the images' sizes, the line doesn't repeat them
-export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, pinHint = 'click a pixel to pin it', hint }) => {
+export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, fields = null, pinHint = 'click a pixel to pin it', hint }) => {
   // It reads the viewers (what's under the pointer, the colors drawn) as it renders: nothing to memoize
   'use no memo';
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -83,7 +87,8 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   // The values stay once the pointer leaves the image, e.g. to switch them to hexadecimal. Users pin a pixel by clicking
   // it: its values stay while the mouse moves over the images, e.g. to select them
   const [last, setLast] = useState(null);
-  const hovering = pointer && !pointer.remote ? pointer.point : null;
+  // (in fields, also the pointer over the page's other images of the same input)
+  const hovering = pointer && (fields !== null || !pointer.remote) ? pointer.point : null;
   if (hovering && hovering !== last) setLast(hovering);
   const point = hovering ?? last;
   const pixel = {
@@ -102,7 +107,7 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const [first, second] = order;
   const intent = name => neutral ? 'neutral' : name === 'a' ? 'primary' : 'warning';
 
-  if (!point) {
+  if (fields === null && !point) {
     // Until a pixel is hovered: the sizes when they tell something (one image, or sizes that differ). The gestures are in the tooltips and the shortcuts, but on touch screens, which have no tooltips.
     const show_sizes = !labeled && (!comparing || sizesDiffer(sizes.a, sizes.b));
     return <div className="qiv-readout qiv-muted">
@@ -123,6 +128,21 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const coordinates = pixel[first] ?? pixel[second];
   const moved = pixel[first] && pixel[second] && (pixel[second].x !== pixel[first].x || pixel[second].y !== pixel[first].y);
   const pinned = !!pointer?.pinned;
+  if (fields !== null) {
+    const text = (values, signed) => values ? <Values values={gray(values)} base={base} signed={signed} /> : '–';
+    const of_image = name => value[name]?.value;
+    const field = (label, content, title) => <div key={label} title={title}><dt>{label}</dt><dd>{content}</dd></div>;
+    return <div className={`qiv-readout-row ${pinned ? 'qiv-pinned' : ''}`}>
+      {pinned && <PinnedTag onUnpin={() => controller.unpin()} />}
+      <dl className="qiv-fields">
+        {field('Pixel', coordinates ? `x ${coordinates.x}, y ${coordinates.y}` : '–', `The pixel under the pointer: ${pinHint}`)}
+        {shown.map(name => field(names[name] ?? name, text(of_image(name) ?? display[name]?.slice(0, 3)), of_image(name) ? IMAGE_VALUES : DISPLAY_VALUES))}
+        {comparing && field('Change', text(image_delta ?? delta?.delta, true), `${names[first]} − ${names[second]}`)}
+        {field('Size', fields, 'The size of the image, in pixels')}
+      </dl>
+      <BaseToggle base={base} onToggle={onToggleBase} />
+    </div>;
+  }
   return <div className={`qiv-readout-row ${pinned ? 'qiv-pinned' : ''}`}>
     {pinned && <PinnedTag onUnpin={() => controller.unpin()} />}
     <div

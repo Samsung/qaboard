@@ -1,11 +1,16 @@
 // The window of a simulation's images (imagesWindow.js): the block selected in the simulation, its input next to its
 // output, as large as the window. It covers the page it's in.
-import { useEffect, useMemo } from "react";
+// Under its caption, one toolbar for the image selected: its viewer puts its tools there, its analysis under the images
+// and its values in the last line (`outside`). The input is large, small on the left, or closed.
+import { useEffect, useMemo, useState } from "react";
 import { Button, Spinner } from "@blueprintjs/core";
 
 import { is_running } from "../runs/runStatus";
-import { useLook, usePalette } from "./Palette";
-import { StreamImages } from "./StreamImages";
+import { usePrefsStore } from "../stores/prefs";
+import { ImageViewerOutside } from "../viewers/images/outside";
+import { PalettePicker, useLook, usePalette } from "./Palette";
+import { PixelSign } from "./PixelIcons";
+import { OnlyTheseRuns, StreamFile, StreamImages, StreamTabs, has_files, pick_key, shownStream, useCardProps } from "./StreamImages";
 import { useSimulationView } from "./imagesWindow";
 import { useWindowSize } from "./useWindowSize";
 import "./simulation.css";
@@ -14,10 +19,9 @@ import "./clean.css";
 
 export const ImagesWindow = ({ id, project, commit, config }) => {
   const palette = usePalette();
-  useLook();
+  const look = useLook();
   const [view, change] = useSimulationView(id);
-  const { width, height } = useWindowSize();
-  const columns = width > height && width >= 1000;
+  const { height } = useWindowSize();
   const onControlsChange = useMemo(() => controls => change({ controls }), [change]);
   const onPick = useMemo(() => pick => change({ pick }), [change]);
   // the page behind is there for its data only
@@ -43,15 +47,106 @@ export const ImagesWindow = ({ id, project, commit, config }) => {
         <h2>Images {view?.block?.name}</h2>
         {view && <span>{view.output.test_input_path} · {view.label}</span>}
       </div>
+      <PalettePicker {...{ palette, look }}/>
       <div className="qa-sim-end">
         <Button size="small" variant="minimal" icon="import" text="Put back" title="Close this window: the images go back in the simulation" onClick={() => window.close()}/>
       </div>
     </div>
-    <div className="qa-sim-sheet" data-columns={columns ? (view?.original ? 'compared' : 'even') : undefined}>
-      {!view ? <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>Waiting for the simulation…</div>
-        : <StreamsOf {...{ view, project, commit, config, palette, columns, onControlsChange, onPick }} height={height - 50}/>}
-    </div>
+    {!view ? <div className="qa-sim-sheet qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>Waiting for the simulation…</div>
+      : view.output.is_pending || view.not_run || !has_files(view)
+        ? <div className="qa-sim-sheet"><StreamsOf {...{ view, project, commit, config, palette, onControlsChange, onPick }} height={height - 50}/></div>
+        : <Images {...view} {...{ project, commit, palette, onControlsChange, onPick }}/>}
   </div>;
+};
+
+// the viewer's names of its icons
+const icons = Object.fromEntries(Object.entries({
+  'split-columns': 'side_by_side', 'drag-handle-vertical': 'wipe', media: 'single', contrast: 'difference',
+  comparison: 'compare_with', document: 'compare_with', exchange: 'swap', 'eye-off': 'blind', 'eye-open': 'blind',
+  detection: 'regions', flash: 'adjust', numerical: 'values', 'timeline-area-chart': 'histogram',
+  search: 'zoom', 'actual-size': 'actual_size', duplicate: 'copy', 'key-command': 'keyboard', fullscreen: 'screen',
+  'timeline-line-chart': 'profile', th: 'table',
+}).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
+const not_selected = { tools: null, values: null, analysis: null };
+
+// The room there is in an element, that its content doesn't change
+const useRoom = () => {
+  const [element, setElement] = useState(null);
+  const [height, setHeight] = useState(null);
+  useEffect(() => {
+    if (!element) return;
+    const measure = () => {
+      const { paddingTop, paddingBottom } = getComputedStyle(element);
+      setHeight(element.clientHeight - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [setElement, height];
+};
+
+// An image, or two when they're compared, in a frame. A click selects it, but not on the arrows that resize it
+const Frame = ({ title, name, selected, onSelect, outside, before, after, ...streams }) => {
+  const [room, height] = useRoom();
+  const select = event => { if (!event.target.closest('.qa-sim-folds')) onSelect(); };
+  return <section className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} onPointerDownCapture={select} onFocusCapture={select}>
+    <h3>{before}<strong>{title}</strong><StreamTabs {...streams}/>{after}</h3>
+    <div className="qa-sim-room" ref={room}>
+      <ImageViewerOutside value={selected ? outside : not_selected}>
+        {height !== null && <StreamFile {...streams} max_height={Math.max(100, height)}/>}
+      </ImageViewerOutside>
+    </div>
+  </section>;
+};
+
+const Arrow = ({ to }) => <svg width="4" height="7" viewBox="0 0 4 7" shapeRendering="crispEdges" aria-hidden style={to === 'left' ? { transform: 'scaleX(-1)' } : undefined}>
+  <path fill="currentColor" d="M0 0h1v7h-1zM1 1h1v5h-1zM2 2h1v3h-1zM3 3h1v1h-1z"/>
+</svg>;
+
+const Images = ({ project, commit, output, original, label, block, inputs, picks, onPick, palette, controls, onControlsChange }) => {
+  const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
+  const saved_size = usePrefsStore(state => state.simulationInput);
+  const setSize = usePrefsStore(state => state.setSimulationInput);
+  const showAnalysis = usePrefsStore(state => state.simulationAnalysis);
+  const onShowAnalysisChange = usePrefsStore(state => state.setSimulationAnalysis);
+  const [selection, setSelection] = useState('out');
+  const [tools, setTools] = useState(null);
+  const [values, setValues] = useState(null);
+  const [analysis, setAnalysis] = useState(null);
+  const outside = useMemo(() => ({ tools, values, analysis, icons, showAnalysis, onShowAnalysisChange }), [tools, values, analysis, showAnalysis, onShowAnalysisChange]);
+  const size = inputs.length === 0 ? 'none' : ['small', 'closed'].includes(saved_size) ? saved_size : 'large';
+  const selected = selection === 'in' && ['large', 'small'].includes(size) ? 'in' : 'out';
+  const frame_of = (title, side, streams) => {
+    const key = pick_key(side, block);
+    return { title, name: block?.name, streams, shown: shownStream(streams, picks[key]), onPick: stream => onPick({ [key]: stream }), selected: selected === side, onSelect: () => setSelection(side), outside };
+  };
+  const resize = (to, arrow, title) => <button type="button" className="qa-sim-fold" title={title} aria-label={title} onClick={() => setSize(to)}><Arrow to={arrow}/></button>;
+  return <OnlyTheseRuns labels={card_props.labels}>
+    <div className="qa-sim-tools" ref={setTools}/>
+    <div className="qa-sim-frames" data-input={size} data-compared={!!original || undefined}>
+      {/* the same run's: what it's compared with is picked in its tools */}
+      {['large', 'small'].includes(size) && <Frame
+        {...frame_of('Input', 'in', inputs)}
+        card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
+        after={<span className="qa-sim-folds">
+          {size === 'large' ? resize('small', 'left', 'Make the input small') : <>
+            {resize('closed', 'left', 'Close the input')}
+            {resize('large', 'right', 'Make the input large')}
+          </>}
+        </span>}
+      />}
+      <Frame
+        {...frame_of('Output', 'out', block?.outputs ?? [])}
+        card_props={card_props}
+        before={size === 'closed' && <button type="button" className="qa-sim-reopen" title="Show the input" onClick={() => setSize('small')}><Arrow to="right"/>Input</button>}
+      />
+    </div>
+    <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!showAnalysis}/>
+    <div className="qa-sim-status" ref={setValues}/>
+  </OnlyTheseRuns>;
 };
 
 /** The images of a view, or why there are none (its run isn't done, or stopped before the block): the same in the window and in the simulation */

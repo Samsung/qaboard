@@ -426,6 +426,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `compact`, `onCompactChange` | boolean | `false` | With `more`: one row of images, the toolbar on demand, and with the callback a button to leave it |
 | `quietToolbar` | boolean | `false` | The secondary tools and the hints show only on hover or focus (not in full screen): e.g. for pages with many viewers |
 | `valuesBelow` | boolean | `false` | The values under the pointer show on a line under the images, with the images' size, instead of above them |
+| `outside` | `{ tools, values, analysis, icons? }` or `null` | `null` | Elements of the app where the viewer puts its tools (in groups, with captions), the values under the pointer and the analysis panel, instead of around its images: e.g. one toolbar for the viewer selected. An element that is `null`: they don't show, e.g. for the other viewers. `icons`: React nodes, by the names of `icons.js`. In full screen they are around the images again. Then `maxHeight` includes the lines above the images |
 | `compareWith` | `[{ id, image, label?, source?, group?, detail?, title?, unavailable?, loading? }]` | `[]` | [Other images](#comparing-with-other-images) users can compare with instead of the reference |
 | `compared`, `defaultCompared`, `onComparedChange` | `string \| null` | `null` | The id of the image of `compareWith` compared with, `null`: the reference |
 | `comparedAs`, `defaultComparedAs`, `onComparedAsChange` | `'image' \| 'beside' \| 'target'` | `'image'` | With a reference, what the image picked is: in its place, next to it, or [the target of both](#the-target-of-both-images) |
@@ -443,7 +444,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `onViewChange` | `({ x, y, w, h, width, height }) => void` | | Told the region of the image in view, in its pixels (and the image's size), once users stop zooming and panning. Give a stable function |
 | `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`), flip through more than two images (`'flip'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |
 | `analysis`, `defaultAnalysis`, `onAnalysisChange` | `'histogram' \| 'profiles' \| 'stats'` | the one picked last on the page | The view of the analysis panel under the images (<kbd>a</kbd> shows it) |
-| `defaultShowAnalysis` | `boolean` | `false` | Whether the analysis panel is open when the viewer first shows |
+| `showAnalysis`, `defaultShowAnalysis`, `onShowAnalysisChange` | `boolean` | `false` | Whether the analysis panel is open |
 | `analysisValues`, `defaultAnalysisValues`, `onAnalysisValuesChange` | `'display' \| 'image'` | `'display'` | What the analysis measures: the displayed values, or the [image's own](#raw-images-analysis-by-channel-of-the-sensor) (needs `getPixels`) |
 | `sensor`, `defaultSensor`, `onSensorChange` | `{ kind?, pattern?, block?, offset?, blackLevel?, grouping? }` | automatic | What users set about the sensor of raw images |
 | `sensorRemembered` | `string` | | Where it's remembered, shown to users, e.g. "for the project" |

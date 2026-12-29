@@ -278,6 +278,37 @@ describe('SimulationView', () => {
     }
   });
 
+  it("shows the input in the images' window large, small or closed, and selects the image people click", async () => {
+    const channel = new BroadcastChannel('qaboard-simulation-images-w2');
+    try {
+      act(() => history.replace(`${history.location.pathname}${history.location.search}&images_window=w2`));
+      show(commit_with());
+      const view = { output: simulated(21, {}), original: run, label: 'Run 1', inputs: [{ name: 'raw', file: 'raw.png' }], picks: {}, controls: {}, block: { id: 'denoise', name: 'denoise', outputs: [{ name: 'main', file: 'main.png' }] } };
+      await act(async () => { channel.postMessage({ type: 'view', text: JSON.stringify(view) }); });
+      const input = await screen.findByRole('region', { name: 'Input of denoise' });
+      const output = screen.getByRole('region', { name: 'Output of denoise' });
+      // the input is the run's alone
+      expect((await within(input).findByTestId('image')).textContent).not.toContain('vs');
+      expect(output).toHaveAttribute('data-selected');
+      // resizing it doesn't select it
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Make the input small' }));
+      expect(output).toHaveAttribute('data-selected');
+      fireEvent.pointerDown(within(input).getByTestId('image'));
+      expect(input).toHaveAttribute('data-selected');
+      expect(output).not.toHaveAttribute('data-selected');
+      fireEvent.click(screen.getByRole('button', { name: 'Make the input small' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close the input' }));
+      expect(input).not.toBeInTheDocument();
+      // the tools are for an image that shows
+      expect(output).toHaveAttribute('data-selected');
+      fireEvent.click(within(output).getByRole('button', { name: 'Input' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Make the input large' }));
+      expect(screen.getByRole('button', { name: 'Make the input small' })).toBeInTheDocument();
+    } finally {
+      channel.close();
+    }
+  });
+
   it('takes the whole screen, until people leave it', async () => {
     const page = document.documentElement;
     let shown = null;

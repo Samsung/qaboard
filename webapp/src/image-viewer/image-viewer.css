@@ -2453,3 +2453,100 @@
 @media (prefers-reduced-motion: reduce) {
   .qiv-analysis-cue { animation: none; }
 }
+
+/* `outside`: the tools, the values and the analysis are in elements of the app. The tools are in groups that share the
+   width, with their captions under their icons */
+.qiv-tool-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.qiv-tool-group {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.qiv-tool-title {
+  position: relative;
+  font-size: 12px;
+}
+.qiv-tool-group > div {
+  align-self: stretch;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 1px solid var(--qiv-border);
+  border-radius: 4px;
+}
+.qiv-tool-group > div > .qiv-segmented,
+.qiv-tool-group > div > .qiv-compare-with {
+  flex: 0 1 auto;
+  display: contents;
+}
+.qiv-tool-group > div > .qiv-button,
+.qiv-tool-group > div > .qiv-segmented > .qiv-button,
+.qiv-tool-group > div > .qiv-popover-root > .qiv-button,
+.qiv-tool-group .qiv-compare-with > .qiv-popover-root > .qiv-button,
+.qiv-tool-group .qiv-compare-with > .qiv-button {
+  flex-direction: column;
+  gap: 3px;
+  height: 42px;
+  min-width: 52px;
+  font-size: 12px;
+}
+.qiv-tool-group .qiv-segmented-label {
+  display: inline;
+}
+.qiv-tool-group .qiv-compare-button > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.qiv-tool-group .qiv-compare-current {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qiv-tool-group .qiv-compare-vs {
+  display: none;
+}
+/* what the viewer says, over the top of its images */
+.qiv-notes {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qiv-notes .qiv-toast {
+  background: var(--qiv-surface);
+  box-shadow: var(--qiv-shadow);
+}
+.qiv-fields {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+}
+.qiv-fields > div {
+  flex: 1 1 110px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.qiv-fields dt {
+  white-space: nowrap;
+}
+.qiv-fields dd {
+  flex: 1;
+  min-width: 40px;
+  margin: 0;
+  white-space: nowrap;
+}

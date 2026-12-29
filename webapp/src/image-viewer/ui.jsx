@@ -1,9 +1,14 @@
 // Small UI pieces, so that the viewer only depends on React. Styles: image-viewer.css
-import { useEffect, useId, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 
 import { ICONS } from './icons';
 
+// The app's own icons for the tools, by the names of ours (the viewer's `outside.icons`)
+export const OwnIcons = createContext(null);
+
 export const Icon = ({ icon, size = 16, className = '', style }) => {
+  const own = useContext(OwnIcons)?.[icon];
+  if (own) return own;
   const paths = ICONS[icon];
   if (!paths) return null;
   return <svg className={`qiv-icon ${className}`} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" style={style}>
@@ -25,7 +30,7 @@ export const Button = ({ icon, text, children, active = false, className = '', t
 
 // One of a few options, e.g. the comparison mode. The left and right arrows move between options, like radio buttons
 // (not up and down: users scroll the page with them).
-export const Segmented = ({ options, value, onChange, label, className = '' }) => {
+export const Segmented = ({ options, value, onChange, label, disabled = false, className = '' }) => {
   const refs = useRef([]);
   const onKeyDown = (event, index) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -46,6 +51,7 @@ export const Segmented = ({ options, value, onChange, label, className = '' }) =
       tabIndex={option.value === value ? 0 : -1}
       className={`qiv-button ${option.value === value ? 'qiv-active' : ''}`}
       title={option.title}
+      disabled={disabled}
       onClick={() => onChange(option.value)}
       onKeyDown={event => onKeyDown(event, index)}
     >
@@ -93,7 +99,7 @@ export const Popover = ({ button, children, align = 'start', className = '', ope
   return <span className={`qiv-popover-root ${className}`} ref={root}>
     {button({ onClick: () => setOpen(!open), 'aria-expanded': open, 'aria-controls': id, active: open })}
     {open && <div id={id} className={`qiv-popover qiv-popover-${align}`} role="dialog">
-      {typeof children === 'function' ? children({ close: () => setOpen(false) }) : children}
+      <OwnIcons value={null}>{typeof children === 'function' ? children({ close: () => setOpen(false) }) : children}</OwnIcons>
     </div>}
   </span>;
 };

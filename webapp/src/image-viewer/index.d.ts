@@ -374,6 +374,12 @@ export interface ImageViewerProps {
   /** The values under the pointer show on a line under the images, with the images' size, instead of above them */
   valuesBelow?: boolean;
 
+  /**
+   * Elements of the app where the viewer puts its tools (in groups, with captions), the values under the pointer and the analysis
+   * panel, instead of around its images, e.g. one toolbar for the viewer selected. null: they don't show. Not in full screen
+   */
+  outside?: { tools: Element | null; values: Element | null; analysis: Element | null; icons?: Record<string, ReactNode> } | null;
+
   /** Other images users can compare the image with instead of the reference, e.g. its ground truth: picked in the "vs" menu */
   compareWith?: CompareWithItem[];
   /** The id of the item of compareWith the image is compared with, null for the reference. Controlled with onComparedChange, or not */
@@ -425,6 +431,9 @@ export interface ImageViewerProps {
   defaultAnalysis?: AnalysisView;
   /** Whether the analysis panel is open when the viewer first shows. Default: false */
   defaultShowAnalysis?: boolean;
+  /** The same, controlled with onShowAnalysisChange */
+  showAnalysis?: boolean;
+  onShowAnalysisChange?: (shows: boolean) => void;
   onAnalysisChange?: (view: AnalysisView) => void;
   /** What the analysis measures: the displayed values, or the image's own ('image', needs getPixels), per channel of its sensor. Default: 'display' */
   analysisValues?: 'display' | 'image';

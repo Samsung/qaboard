@@ -80,7 +80,7 @@ const VALUES = [
   { value: 'image', label: 'Image values', title: "The image's own values (raw, 10-bit, 16-bit…), at full resolution, per channel of the sensor: R, Gr, Gb, B" },
 ];
 
-export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered }) => {
+export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered }) => {
   const image_values = values === 'image' && !!getPixels;
   const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: image_values });
   const [hidden, setHidden] = useState(() => new Set());
@@ -122,7 +122,7 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
       <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
     </> : <>
       {view === 'histogram' && <Histogram controller={controller} comparing={comparing} names={names} channels={channels} range={range} onRangeChange={onRangeChange} />}
-      {view === 'profiles' && <Profiles controller={controller} comparing={comparing} names={names} channels={channels} onGuideChange={onGuideChange} />}
+      {view === 'profiles' && <Profiles controller={controller} comparing={comparing} names={names} channels={channels} onGuideChange={onGuideChange} defaultSource={profilesOf} />}
       {view === 'stats' && <Stats controller={controller} comparing={comparing} names={names} channels={channels} />}
     </>}
   </div>;
@@ -132,7 +132,8 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
 // --- Profiles ---
 
 // How users like their profiles, for the next viewers of the page
-const profile_settings = { source: 'view', band: 'std', scale: 'fit' };
+// (source null: the app's default, `profilesOf`)
+const profile_settings = { source: null, band: 'std', scale: 'fit' };
 const SOURCES = [
   { value: 'view', label: 'Average of the view' },
   { value: 'pointer', label: 'Row and column under the pointer' },
@@ -180,13 +181,14 @@ const readProfiles = (controller, comparing, line) => {
   return series.filter(Boolean);
 };
 
-const Profiles = ({ controller, comparing, names, channels, onGuideChange }) => {
+const Profiles = ({ controller, comparing, names, channels, onGuideChange, defaultSource }) => {
   const [settings, setSettings] = useState(() => ({ ...profile_settings }));
   const change = patch => {
     Object.assign(profile_settings, patch);
     setSettings(previous => ({ ...previous, ...patch }));
   };
-  const { source, scale } = settings;
+  const { scale } = settings;
+  const source = settings.source ?? defaultSource;
   const at_pointer = source === 'pointer';
   // a single row or column doesn't vary
   const band = at_pointer ? 'none' : settings.band;

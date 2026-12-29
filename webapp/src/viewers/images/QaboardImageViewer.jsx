@@ -1,7 +1,7 @@
 // The image viewer in QA-Board: compares an image of a run with the same image of its reference run, or with another
 // image of the run (e.g. its ground truth) or of its reference run.
 // It maps runs, their files and the site's image servers to the viewer's props (src/image-viewer/README.md).
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Tag } from '@blueprintjs/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { create, useStore } from 'zustand';
@@ -20,6 +20,7 @@ import { setRunsLayout, useContactSheet } from '../../layouts/layout';
 import { at_most } from '../../utils/atMost';
 import { is_same_data, same_pixels_only } from '../../utils/sameData';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
+import { ImageViewerOutside } from './outside';
 import { run_image_urls } from './utils';
 import { asked_file, asked_images } from './askedView';
 import {
@@ -391,6 +392,7 @@ const ImageViewerForRuns = ({
   one_run = false,
 }) => {
   const labels = useLabels(labels_);
+  const outside = useContext(ImageViewerOutside);
   // What the run asks for its images (its `view.images`, askedView.js): the comparison mode, the analysis panel, what
   // to compare with and how the difference shows. It's where the viewer starts: what people pick wins.
   const asked = asked_images(run_views !== false ? run_view(output_new).images : null);
@@ -603,6 +605,9 @@ const ImageViewerForRuns = ({
     // many viewers on a page: their tools show on hover
     quietToolbar={!one_run}
     valuesBelow={one_run}
+    outside={outside}
+    showAnalysis={outside?.showAnalysis}
+    onShowAnalysisChange={outside?.onShowAnalysisChange}
     compareWith={compare_with}
     compared={compared}
     onComparedChange={value => { use('compare'); setCompared(path, output_new.id, value, compared_page); }}
