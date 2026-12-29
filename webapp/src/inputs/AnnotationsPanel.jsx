@@ -504,7 +504,7 @@ const ReadOnlyNote = ({ editor, group, annotation }) => <div style={{ fontSize: 
 // The details of a region picked far down a long list are above it, out of sight: we scroll to them
 const useInSight = () => {
   const ref = useRef(null);
-  useEffect(() => ref.current?.scrollIntoView?.({ block: 'nearest' }), []);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
   return ref;
 };
 
