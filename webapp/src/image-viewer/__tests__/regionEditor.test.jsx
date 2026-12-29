@@ -11,6 +11,8 @@ const controller = () => ({
   geometry: pane => pane === 'b' ? 'b' : 'a',
   imageTransform: () => ({ origin: { x: 0, y: 0 }, scale: 0.5 }),
   zoomAt: vi.fn(),
+  subscribePointer: () => () => {},
+  getPointer: () => null,
 });
 const size = { width: 1000, height: 500 };
 const regions = [

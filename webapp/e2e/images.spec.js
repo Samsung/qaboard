@@ -29,7 +29,7 @@ const output = (id, hexsha, metadata = {}, run = null) => ({
   is_failed: false, is_pending: false, is_running: false, deleted: false,
   created_date: '2026-09-01T10:00:00Z',
   output_dir_url: `/s/mnt/qaboard/${hexsha}${run ? `-${run}` : ''}/output`,
-  test_input_database: '/mnt/database', test_input_path: `images/${run ?? 'A'}.png`, test_input_metadata: metadata,
+  test_input_database: '/mnt/database', test_input_path: `images/${run ?? 'A'}.png`, test_input_metadata: metadata, test_input_public_id: `input${(run ?? 'A').toLowerCase()}`.padEnd(16, 'x'),
 });
 // the runs' ids: the batch's, or batch * 100 + their index
 const runOutputs = (hexsha, batch_id, metadata, runs) => Object.fromEntries(runs.length === 1 && !runs[0]
@@ -61,7 +61,7 @@ const rawValue = (image, x, y) => {
 const RAW_SENSOR = { cfa: { pattern: 'GBRG', block: 1 }, bit_depth: 10, white_level: 1023, black_level: 64, fields: { pattern: 'GBRG', imageType: 'UI10', pedestal: 64 } };
 
 // slow: ms before some paths are answered, by the end of the path
-const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, slow = {} } = {}) => {
+const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, facts = {}, slow = {} } = {}) => {
   const api = {
     '/api/v1/config': annotations ? { annotation_sources: [{ id: 'iqe', label: 'IQE', group_noun: 'workspace' }] } : {},
     ...(annotations ? { '/api/v1/output/image/annotations/iqe': annotations } : {}),
@@ -71,9 +71,13 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     '/api/v1/project/branches': ['master'],
     '/api/v1/commit/new': commit('new', 1, 'New', metadata, qatools_config, runs),
     '/api/v1/commit/ref': commit('ref', 2, 'Reference', metadata, qatools_config, runs),
+    // QA-Board's annotations, by input
+    '/api/v1/inputs/annotated': { inputs: Object.keys(facts) },
+    ...Object.fromEntries(Object.entries(facts).map(([input, answer]) => [`/api/v1/inputs/${input}/facts`, answer])),
   };
   const pixel_requests = [];
   const diff_requests = [];
+  const fact_requests = [];
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   const wait = async ({ pathname }) => {
     const slow_path = Object.keys(slow).find(end => pathname.endsWith(end));
@@ -124,6 +128,7 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     // like a server that doesn't analyze images: the viewer reads their pixels
     if (url.pathname === '/api/v1/output/image/analysis' || url.pathname === '/api/v1/output/image/highlight')
       return route.fulfill({ status: 404, json: { error: 'Not Found' } });
+    if (url.pathname.endsWith('/facts')) fact_requests.push(url.pathname.split('/')[4]);
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => url.pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
   });
@@ -146,7 +151,7 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     return route.fulfill({ body: tile(request.join('/'), image), contentType: 'image/png' });
   });
   await page.goto(`/${project}/commit/new?reference=ref&selected_views=output-list`);
-  return { pixel_requests, diff_requests };
+  return { pixel_requests, diff_requests, fact_requests };
 };
 
 // Another page of the app, without reloading it
@@ -618,9 +623,7 @@ test('shows the regions of interest of the input', async ({ page }) => {
   await page.getByRole('button', { name: 'Next region' }).click();
   await expect(regions.getByRole('button', { name: /Corner/ })).toHaveClass(/qiv-active/);
   // the whole image again
-  await page.getByRole('button', { name: 'Regions of interest' }).click();
-  await page.getByRole('menuitem', { name: 'Full image' }).click();
-  await expect(regions).toHaveCount(0);
+  await regions.getByRole('button', { name: 'All', exact: true }).click();
   await expect.poll(() => zoom(page)).toBeLessThan(200);
 });
 
@@ -639,51 +642,105 @@ const ANNOTATIONS = {
   ],
 };
 
-test("shows the annotations of the input, the user's workspaces first, and remembers the workspaces picked", async ({ page }) => {
+test("another app's annotations: a layer per workspace, remembered", async ({ page }) => {
   await setup(page, { annotations: ANNOTATIONS });
-  // the regions button says there are some
-  const button = page.getByRole('button', { name: 'Regions of interest' });
-  await expect(button).toContainText('3 annotations');
+  // the layers button says there are some
+  const button = page.getByRole('button', { name: /^Layers/ });
+  await expect(button).toHaveText('Layers 0/2');
   await button.click();
-  await page.getByRole('menuitem', { name: /IQE/ }).click();
-  const regions = page.locator('.qiv-regions');
-  // the user's workspace is shown, the other isn't
-  await expect(regions.getByRole('button', { name: /Halo review/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(regions.getByRole('button', { name: /Benchmark night/ })).toHaveAttribute('aria-pressed', 'false');
-  const outlines = page.locator('.qiv-pane').first().locator('.qiv-outline');
+  const menu = page.getByRole('group', { name: 'Layers' });
+  await menu.getByRole('checkbox', { name: 'Halo review yours 2' }).check();
+  const outlines = page.locator('.qiv-pane').first().locator('.qiv-outline-line');
   await expect(outlines).toHaveCount(2);
   // on the dark square of the image (100, 100, 40x40 of 512x384), not where the input's coordinates would put it
   const pane = await page.locator('.qiv-pane').first().boundingBox();
   const square = await page.locator('.qiv-pane').first().locator('.qiv-outline-label', { hasText: 'Dark square' }).boundingBox();
   expect(Math.abs((square.x - pane.x) / pane.width - 100 / 512)).toBeLessThan(0.02);
-  await regions.getByRole('button', { name: /Benchmark night/ }).click();
+  // the menu stays open
+  await menu.getByRole('checkbox', { name: 'Benchmark night by bob 1' }).check();
   await expect(outlines).toHaveCount(3);
-  await page.waitForTimeout(600);
-  if (process.env.E2E_SCREENSHOTS) await page.locator('.qiv').first().screenshot({ path: `${process.env.E2E_SCREENSHOTS}/annotations-overview.png` });
+  await page.keyboard.press('Escape');
   // one annotation, and what it is
   await page.locator('.qiv-pane').first().locator('.qiv-outline-label', { hasText: 'Dark square' }).click();
   await expect(page.locator('.qiv-region-details')).toContainText('DEFECT');
+  await expect(page.locator('.qiv-region-details')).toContainText('Halo review');
   await expect(page.locator('.qiv-region-details').getByRole('link', { name: 'Open in IQE' })).toHaveAttribute('href', 'https://annotations.example.com/workspace/12');
-  await settledZoom(page);
-  if (process.env.E2E_SCREENSHOTS) await page.locator('.qiv').first().screenshot({ path: `${process.env.E2E_SCREENSHOTS}/annotations-one.png` });
   // remembered
   await page.reload();
-  await page.getByRole('button', { name: 'Regions of interest' }).click();
-  await page.getByRole('menuitem', { name: /IQE/ }).click();
-  await expect(page.locator('.qiv-pane').first().locator('.qiv-outline')).toHaveCount(3);
-  // the list of workspaces
-  await page.locator('.qaboard-annotation-groups-inline .bp6-button').click();
-  await expect(page.locator('.qaboard-annotation-groups')).toContainText('2 workspaces annotated this input in IQE');
-  if (process.env.E2E_SCREENSHOTS) await page.locator('.qiv').first().screenshot({ path: `${process.env.E2E_SCREENSHOTS}/annotations-workspaces.png` });
-  await page.locator('.qaboard-annotation-groups').getByRole('button', { name: 'None' }).click();
-  await expect(page.locator('.qiv-regions')).toContainText('Pick the workspaces to show');
+  await expect(outlines).toHaveCount(3);
+});
+
+// The sets of annotations on the inputs of runs A and B; C has none
+const set = (id, name, fields) => ({ id, public_id: `set${name.replace(/[^a-z]/g, '')}`.padEnd(16, 'x').slice(0, 16), name, kind: 'everyone', shared: true, mine: false, color: null, color_index: id, created_by: { id: 2, user_name: 'bob', full_name: 'Bob B' }, ...fields });
+const fact = (id, set_id, x, key, value = null) => ({ id, public_id: `fact${id}`.padEnd(16, 'x'), set_id, region: { type: 'bbox', x, y: 60, w: 60, h: 60, image_width: 512, image_height: 384 }, key, value, version: 1 });
+const FLAT = set(1, 'noise/flat'), TEXTURE = set(2, 'noise/texture'), TRUTH = set(3, 'truth/objects', { color: '#ff0000' });
+const FACTS = {
+  inputaxxxxxxxxxx: { sets: [FLAT, TRUTH], facts: [fact(1, 1, 20, 'sky', { description: 'Any grain is noise' }), fact(2, 3, 120, 'car')] },
+  inputbxxxxxxxxxx: { sets: [FLAT, TEXTURE], facts: [fact(3, 1, 20, 'wall'), fact(4, 2, 200, 'bark')] },
+};
+
+test('layers: turned on in one run, a set shows on all of them, and stays', async ({ page }) => {
+  const { fact_requests } = await setup(page, { runs: ['A', 'B', 'C'], facts: FACTS });
+  const card = id => page.locator(`.output-card[data-output-id="${id}"]`);
+  const outlines = id => card(id).locator('.qiv-pane').first().locator('.qiv-outline-line');
+  const menu_of = async id => {
+    await card(id).getByRole('button', { name: /^Layers/ }).click();
+    return card(id).getByRole('group', { name: 'Layers' });
+  };
+  // nothing about the runs themselves: nothing shows, the list says what there is
+  await expect(card(100).getByRole('button', { name: /^Layers/ })).toHaveText('Layers 0/2');
+  await expect(outlines(100)).toHaveCount(0);
+
+  // one set, on every run at once
+  await (await menu_of(100)).getByRole('checkbox', { name: /^noise\/flat by Bob B 1/ }).check();
+  await expect(outlines(100)).toHaveCount(1);
+  await card(101).scrollIntoViewIfNeeded();
+  await expect(outlines(101)).toHaveCount(1);
+  // a run whose input has none of it: listed with 0, and the server isn't asked
+  await card(102).scrollIntoViewIfNeeded();
+  await expect((await menu_of(102)).getByRole('checkbox', { name: 'noise/flat 0' })).toBeChecked();
+  expect([...new Set(fact_requests)].sort()).toEqual(['inputaxxxxxxxxxx', 'inputbxxxxxxxxxx']);
+  await page.keyboard.press('Escape');
+
+  // the whole namespace: the sets of the other runs too
+  await card(101).scrollIntoViewIfNeeded();
+  await (await menu_of(101)).getByRole('checkbox', { name: 'noise/', exact: true }).check();
+  await expect(outlines(101)).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await card(100).scrollIntoViewIfNeeded();
+  await expect(outlines(100)).toHaveCount(1);
+
+  // what it is, where people point
+  const box = await outlines(100).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(card(100).locator('.qiv-outline-tip').first()).toContainText('noise/flat · by Bob B');
+  await expect(card(100).locator('.qiv-outline-tip').first()).toContainText('Any grain is noise');
+
+  // in full screen
+  await card(100).getByRole('button', { name: 'Full screen (f)' }).click();
+  await expect(outlines(100)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Exit full screen (f or Esc)' }).click();
+
+  // on another commit, and after a reload
+  await navigate(page, `/${project}/commit/ref?reference=new&selected_views=output-list`);
+  await expect(outlines(200)).toHaveCount(1);
+  await page.reload();
+  await expect(outlines(200)).toHaveCount(1);
+  await card(201).scrollIntoViewIfNeeded();
+  await expect(outlines(201)).toHaveCount(2);
+
+  // back to the default
+  await (await menu_of(201)).getByRole('menuitem', { name: 'Back to the default' }).click();
+  await expect(outlines(201)).toHaveCount(0);
+  await card(200).scrollIntoViewIfNeeded();
+  await expect(outlines(200)).toHaveCount(0);
 });
 
 test('finds where the images differ in all the runs, and ranks them', async ({ page }) => {
   const { diff_requests } = await setup(page, { runs: ['A', 'B', 'C'], differences: { A: 0.3, C: 0.05 } });
   const first = page.locator('.output-card[data-output-id="100"]');
   await expect(loadedLabel(first, 'new')).toBeVisible();
-  await first.getByRole('button', { name: 'Regions of interest' }).click();
+  await first.getByRole('button', { name: /^Layers|^Regions of interest/ }).click();
   await page.getByRole('menuitem', { name: 'Where they differ, in all 3 runs…' }).click();
 
   // the runs that differ most first
@@ -741,7 +798,7 @@ test('logged out: says to sign in to those who ask for the images\' own values o
   await first.getByRole('button', { name: 'Pixel values' }).click();
   await expect(page.locator('.qiv-values-panel')).toContainText("Sign in (in the sidebar) to read the images' own values");
   await page.keyboard.press('Escape');
-  await first.getByRole('button', { name: 'Regions of interest' }).click();
+  await first.getByRole('button', { name: /^Layers|^Regions of interest/ }).click();
   // no search over all the runs
   await expect(page.getByRole('menuitem', { name: /in all 2 runs/ })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Where they differ: perceptual' }).click();
@@ -758,7 +815,7 @@ test('says which runs it compares, and which wait for their turn', async ({ page
   await setup(page, { runs: ['A', 'B', 'C', 'D', 'E'], differences: { A: 0.3 }, diff_delay: 1500 });
   const first = page.locator('.output-card').first();
   await expect(loadedLabel(first, 'new')).toBeVisible();
-  await first.getByRole('button', { name: 'Regions of interest' }).click();
+  await first.getByRole('button', { name: /^Layers|^Regions of interest/ }).click();
   await page.getByRole('menuitem', { name: 'Where they differ, in all 5 runs…' }).click();
   const dialog = page.getByRole('dialog');
   // 3 at a time

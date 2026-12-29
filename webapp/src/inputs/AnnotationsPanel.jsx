@@ -1,6 +1,6 @@
 // The Annotations panel of the Inputs viewer (docs/design/annotations.md, "Web app"): the input's boxes by set,
 // QA-Board's first, then the site's external sources (read-only); which sets show; which set boxes are drawn into;
-// the selected box's rectangle, labels, note, how it was made and its history. Sets are "groups" in the code (see
+// the selected box's rectangle, labels, description, color, how it was made and its history. Sets are "groups" in the code (see
 // annotations.js) and "sets" in what users read.
 // The state is useAnnotationEditor's: the image viewer edits the same annotations.
 //
@@ -8,7 +8,7 @@
 // Esc in a field puts back what was there.
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import styled from "styled-components";
+import styled, { css } from "styled-components";
 import {
   Alert, AnchorButton, Button, Checkbox, Classes, Colors, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon,
   InputGroup, Intent, Menu, MenuDivider, MenuItem, PopoverNext, Radio, RadioGroup, Switch, Tag, TagInput, TextArea,
@@ -21,6 +21,7 @@ import { member_key } from "./api";
 import { full_date, relative } from "./dates";
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
+import { LABEL_COLORS } from "../viewers/media/media";
 import { clampRect, sameRect } from "../image-viewer/regionEditing";
 import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
@@ -31,7 +32,42 @@ import {
 } from "./annotations";
 
 
+const color_styles = css`
+  .qa-colors {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .qa-color {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 3px;
+    background: var(--group-color);
+    background-clip: padding-box;
+    cursor: pointer;
+  }
+  .qa-color[aria-pressed="true"] {
+    border-color: currentColor;
+  }
+  .qa-color:focus-visible {
+    outline: 2px solid ${Colors.BLUE4};
+    outline-offset: 1px;
+  }
+  .qa-swatch {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: var(--group-color, ${Colors.BLUE4});
+  }
+`;
+const ColorStyles = styled.div`${color_styles}`;
+
 const Panel = styled.section`
+  ${color_styles}
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -75,13 +111,6 @@ const Panel = styled.section`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .qa-swatch {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    border-radius: 2px;
-    background: var(--group-color, ${Colors.BLUE4});
-  }
   .qa-groups-title {
     display: flex;
     align-items: center;
@@ -104,6 +133,18 @@ const Panel = styled.section`
     flex-basis: 100%;
     min-width: 0;
     font-size: 12px;
+    color: ${Colors.GRAY4};
+  }
+  .qa-description {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  .qa-annotation-item .qa-item-description {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: ${Colors.GRAY4};
   }
   .qa-count {
@@ -207,6 +248,9 @@ const Panel = styled.section`
     font-size: 12px;
   }
 `;
+
+// LABEL_COLORS', for screen readers
+const COLOR_NAMES = ['Blue', 'Orange', 'Green', 'Pink', 'Violet', 'Sky', 'Yellow', 'Lime', 'Coral', 'Gray'];
 
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // annotations listed under each group, then "and N more": an input can have thousands
@@ -355,18 +399,18 @@ const LabelsField = ({ annotation, group, project, onChange, disabled }) => {
 
 const field_text = value => value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 
-// A note on the box, saved on blur (Enter adds a line; Esc puts back what was there)
-const NoteField = ({ note, onChange, disabled }) => {
+// Why the box is there and what to look at. Saved on blur (Enter adds a line; Esc puts back what was there)
+const DescriptionField = ({ description, onChange }) => {
   const id = useId();
-  const field = useDraft(note ?? '', text => onChange(text.trim()), { what: 'The note' });
-  return <FormGroup label="Note" labelFor={`${id}-note`} style={{ margin: 0 }}>
+  const field = useDraft(description ?? '', text => onChange(text.trim()), { what: 'The description' });
+  return <FormGroup label="Description" labelFor={`${id}-description`} style={{ margin: 0 }}>
     <TextArea
-      id={`${id}-note`}
+      id={`${id}-description`}
       fill
+      autoResize
       rows={2}
       maxLength={10000}
-      disabled={disabled}
-      placeholder={disabled ? 'No note' : 'e.g. banding in the sky'}
+      placeholder="Why it's here, what to look at. e.g. The green tint should be gone"
       value={field.value}
       onChange={field.onChange}
       onBlur={field.onBlur}
@@ -377,6 +421,40 @@ const NoteField = ({ note, onChange, disabled }) => {
       }}
     />
   </FormGroup>;
+};
+
+// Automatic, the colors of the app's labels, or any other. `automatic`: what it is without a choice
+export const ColorField = ({ value, automatic, what, onChange, disabled }) => {
+  const id = useId();
+  const other = useRef(null);
+  const palette = LABEL_COLORS.includes(value) || !value;
+  const swatch = (color, name, chosen, onClick, props) => <button
+    key={name} type="button" className="qa-color" aria-label={name} title={name} aria-pressed={chosen} disabled={disabled} style={{ '--group-color': color }} onClick={onClick} {...props}
+  />;
+  return <div role="group" aria-labelledby={`${id}-color`}>
+    <div id={`${id}-color`} style={{ marginBottom: 5 }}>Color <span className="qa-muted" style={{ fontSize: 12 }}>{value ? '' : what}</span></div>
+    <div className="qa-colors">
+      <Button size="small" variant={value ? 'minimal' : 'solid'} active={!value} aria-pressed={!value} disabled={disabled} icon={<span className="qa-swatch" style={{ '--group-color': automatic }}/>} text="Automatic" onClick={() => value && onChange(null)}/>
+      {LABEL_COLORS.map((color, i) => swatch(color, COLOR_NAMES[i], value === color, () => onChange(color)))}
+      <span style={{ position: 'relative' }}>
+        <Button size="small" variant="minimal" active={!palette} aria-pressed={!palette} disabled={disabled} icon={palette ? undefined : <span className="qa-swatch" style={{ '--group-color': value }}/>} text="Other…" onClick={() => other.current?.showPicker?.() ?? other.current?.click()}/>
+        {/* the browser's picker: saved when it closes, not for each color people try */}
+        <ColorInput inputRef={other} value={value} onChange={onChange} disabled={disabled}/>
+      </span>
+    </div>
+  </div>;
+};
+const ColorInput = ({ inputRef, value, onChange, disabled }) => {
+  const latest = useRef(onChange);
+  useLayoutEffect(() => { latest.current = onChange; });
+  useEffect(() => {
+    // React's onChange is the DOM's `input`: one per color tried. The DOM's `change` comes once, when people picked one
+    const input = inputRef.current;
+    const picked = event => latest.current(event.target.value);
+    input.addEventListener('change', picked);
+    return () => input.removeEventListener('change', picked);
+  }, [inputRef]);
+  return <input ref={inputRef} type="color" tabIndex={-1} aria-label="Another color" disabled={disabled} defaultValue={/^#[0-9a-f]{6}$/i.test(value ?? '') ? value : '#4c90f0'} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, pointerEvents: 'none' }}/>;
 };
 
 const History = ({ annotation, project }) => {
@@ -415,7 +493,7 @@ const AnnotationDetails = ({ editor, annotation }) => {
   const update = changes => editor.update(annotation.id, changes);
   return <div className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
-      <span className="qa-swatch" style={{ '--group-color': group?.color }}/>
+      <span className="qa-swatch" style={{ '--group-color': annotation.color ?? group?.shown_color }}/>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={group ? `In the set ${group.name}` : undefined}>{group?.name ?? 'Annotation'}</span>
       {annotation.saving && <Tag minimal>saving…</Tag>}
       {!can_edit && <Tag minimal icon="lock">read-only</Tag>}
@@ -425,7 +503,10 @@ const AnnotationDetails = ({ editor, annotation }) => {
     {!can_edit && <ReadOnlyNote editor={editor} group={group} annotation={annotation}/>}
     <RectFields annotation={annotation} onChange={update} disabled={!can_edit}/>
     <LabelsField annotation={annotation} group={group} project={editor.project} onChange={labels => update({ labels })} disabled={!can_edit}/>
-    <NoteField note={annotation.note} onChange={note => update({ note })} disabled={!can_edit}/>
+    {can_edit
+      ? <DescriptionField description={annotation.description} onChange={description => update({ description })}/>
+      : !!annotation.description && <p className="qa-description">{annotation.description}</p>}
+    {can_edit && <ColorField value={annotation.color} automatic={group?.shown_color} what="its set's" onChange={color => update({ color })}/>}
     <dl>
       <dt>Made</dt><dd>{method_label(annotation.method)}</dd>
       {!!annotation.created_at && <><dt>Created</dt><dd title={full_date(annotation.created_at)}>{person(annotation.created_by) ?? 'someone'}, {relative(annotation.created_at)}</dd></>}
@@ -459,7 +540,7 @@ const ExternalDetails = ({ editor, selected }) => {
 };
 
 // `picking`: {picked: Set of ids, toggle(id), can(id)}: the rectangles picked to save as a collection's crops
-const AnnotationItem = ({ editor, id, label, detail, picking }) => <li className="qa-annotation-row">
+const AnnotationItem = ({ editor, id, label, detail, description, color, picking }) => <li className="qa-annotation-row">
   {picking && is_saved_id(id) && <Checkbox
     className="qa-pick"
     checked={picking.picked.has(id)}
@@ -469,7 +550,11 @@ const AnnotationItem = ({ editor, id, label, detail, picking }) => <li className
     title={picking.can(id) ? 'Pick it, to save its region in a collection (a crop of the input)' : "The input's size isn't known: its region can't be saved"}
   />}
   <button type="button" className="qa-annotation-item" aria-current={editor.selected === id} onClick={() => editor.setSelected(editor.selected === id ? null : id)}>
-    <span className="qa-item-label">{label || <span className="qa-muted">no label</span>}</span>
+    <span className="qa-item-label" title={description || undefined}>
+      {color && <span className="qa-swatch" style={{ '--group-color': color, display: 'inline-block', marginRight: 6 }}/>}
+      {label || <span className="qa-muted">no label</span>}
+      {description && <span className="qa-item-description">{description}</span>}
+    </span>
     <span className="qa-muted">{detail}</span>
   </button>
 </li>;
@@ -538,7 +623,7 @@ const QaboardGroups = ({ editor }) => {
       const shown = editor.visible(group);
       const items = editor.annotations.filter(a => a.group === group.id);
       return <li key={group.id} className="qa-group">
-        <div className="qa-group-row" style={{ '--group-color': group.color }}>
+        <div className="qa-group-row" style={{ '--group-color': group.shown_color }}>
           <Checkbox
             checked={shown}
             onChange={() => editor.setVisible(group, !shown)}
@@ -550,7 +635,7 @@ const QaboardGroups = ({ editor }) => {
           {group.can_edit && group.id !== OWN_GROUP && <Button size="small" variant="minimal" icon="cog" aria-label={`Edit the set ${group.name}`} title={group.can_share ? 'Rename, describe, share, archive' : 'Rename, describe, archive'} onClick={() => editor.setDialog({ edit: group })}/>}
         </div>
         {shown && items.length > 0 && <ul className="qa-annotation-list">
-          {items.slice(0, MAX_LISTED).map(a => <AnnotationItem key={a.id} editor={editor} id={a.id} label={annotation_label(a)} detail={`${a.w}×${a.h}`} picking={picking}/>)}
+          {items.slice(0, MAX_LISTED).map(a => <AnnotationItem key={a.id} editor={editor} id={a.id} label={annotation_label(a)} detail={`${a.w}×${a.h}`} description={a.description} color={a.color} picking={picking}/>)}
           {items.length > MAX_LISTED && <li className="qa-muted" style={{ fontSize: 12, padding: '2px 6px' }}>and {items.length - MAX_LISTED} more: click them on the image</li>}
         </ul>}
       </li>;
@@ -741,6 +826,7 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
   const can_share = !editing || !!group.can_share;
   const [name, setName] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
+  const [color, setColor] = useState(group?.color ?? null);
   const [kind, setKind] = useState(group?.kind ?? 'everyone');
   const [others_can_edit, setOthersCanEdit] = useState(!!group?.others_can_edit);
   const [archived, setArchived] = useState(!!group?.archived);
@@ -766,12 +852,13 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
         const fields = {};
         if (full_name !== group.name) fields.name = full_name;
         if (description !== (group.description ?? '')) fields.description = description;
+        if (color !== (group.color ?? null)) fields.color = color;
         if (kind !== group.kind) fields.kind = kind;
         if (others_can_edit !== !!group.others_can_edit && kind !== 'personal') fields.others_can_edit = others_can_edit;
         if (archived !== !!group.archived) fields.archived = archived;
         if (Object.keys(fields).length) await group_info.update(group, fields);
       } else {
-        const created = await group_info.create({ name: full_name, description, kind, others_can_edit: others_can_edit && kind !== 'personal' });
+        const created = await group_info.create({ name: full_name, description, color: color ?? undefined, kind, others_can_edit: others_can_edit && kind !== 'personal' });
         if (created?.id !== undefined) editor.pickGroup(created.id);
         toaster.show({ message: <>Created the set <strong>{created?.name ?? full_name}</strong>: press R and drag on the image to draw into it</>, intent: Intent.SUCCESS, icon: 'draw', timeout: 6000 });
       }
@@ -809,6 +896,7 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
         <FormGroup label="Description" labelFor={`${id}-description`} labelInfo="(optional)" helperText="What its boxes mark, how to label them.">
           <TextArea id={`${id}-description`} fill rows={3} value={description} onChange={event => setDescription(event.target.value)} maxLength={20000}/>
         </FormGroup>
+        <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={editing ? group.shown_color : undefined} what="the boxes' that don't have their own" onChange={setColor}/></ColorStyles>
         <RadioGroup label="Who sees it" selectedValue={kind} disabled={!can_share} onChange={event => setKind(event.currentTarget.value)}>
           {SEEN_BY.filter(seen => seen.kind !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.kind} value={seen.kind} label={seen.label(group?.project ?? project)}/>)}
         </RadioGroup>

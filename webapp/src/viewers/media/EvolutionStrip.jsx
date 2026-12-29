@@ -9,7 +9,7 @@ import { STEP_CURSOR_COLOR } from "../../design/sideColors";
 import { useMediaContext } from "./context";
 import { STICKY_MARGIN, useScrollIntoView } from "./scroll";
 import { Thumbnail, slotSize } from "./ImageGrid";
-import { evolution, formatStep, itemAt, matchItem } from "./media";
+import { referenceFilters, evolution, formatStep, itemAt, matchItem } from "./media";
 
 const SIZE = 104;
 const GAP = 6;
@@ -60,7 +60,7 @@ const EvolutionStrip = ({ name, sample, model_new, model_ref, output_new, output
               <Thumbnail src={fileUrl(output_new, item.path)} item={item} size={SIZE} selected={is_selected} filters={filters} onClick={() => onStep(frame_step)} title={`${names.new}, step ${frame_step}`}/>
               {model_ref && (ref
                 ? <>
-                  <Thumbnail src={fileUrl(output_ref, ref.path)} item={ref} size={SIZE} color={colors.reference} filters={filters} onClick={() => onStep(frame_step)} title={`${names.reference}, step ${at_ref.step}`}/>
+                  <Thumbnail src={fileUrl(output_ref, ref.path)} item={ref} size={SIZE} color={colors.reference} filters={referenceFilters(filters)} onClick={() => onStep(frame_step)} title={`${names.reference}, step ${at_ref.step}`}/>
                   {/* the reference's row is named in the header: here only its step, when it isn't this one */}
                   <span className={Classes.TEXT_MUTED} style={{ fontSize: 10, height: 16 }} title={at_ref.step !== frame_step ? `${names.reference}'s last before ${formatStep(frame_step)}` : undefined}>{at_ref.step !== frame_step ? `@ ${formatStep(at_ref.step)}` : ''}</span>
                 </>

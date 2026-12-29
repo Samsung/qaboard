@@ -6,6 +6,7 @@ import { cssGradient } from './colormaps';
 import { AGGREGATIONS, DEFAULT_AGGREGATION, DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
 import { CHANNELS as HISTOGRAM_CHANNELS, LABELLED_TICKS, TICKS, channelMax, dragRange, formatCount, formatShare, histogram, histogramMax, rangeDrag, toggleChannel, valueAt } from './histogram';
 import { formatSize, sizesDiffer } from './grid';
+import { layerSections, shownState } from './layers';
 import { formatNumber, formatSigned, subtractValues } from './pixels';
 import { clipRegion } from './regions';
 import { imageKey, thumbnailUrl } from './sources';
@@ -802,39 +803,86 @@ export const AdjustmentsPanel = ({ adjustments, onChange, values = null }) => {
 const REGIONS_SECTION = 'Regions of interest';
 
 // actions: the app's, e.g. finding the regions of other images too: [{ id, label, icon?, title?, onClick }]
-export const RegionsMenu = ({ sets, selected, actions = [], onSelect, onCopy, close }) => {
+// The sets of regions users pick one of: `none` leaves it
+const RegionSetItems = ({ sets, selected, onSelect, close, title = section => section }) => {
   const sections = [...new Set(sets.map(set => set.section ?? REGIONS_SECTION))];
-  return <div className="qiv-menu" role="menu">
-    <MenuItem text="Full image" icon="zoom-to-fit" active={!selected} onClick={() => { onSelect(null); close(); }} />
-    {sections.map(section => <Fragment key={section}>
-      <MenuDivider title={section} />
-      {sets.filter(set => (set.section ?? REGIONS_SECTION) === section).map(set => <MenuItem
-        key={set.id}
-        text={set.label}
-        title={set.error ?? set.description}
-        active={selected === set.id}
-        icon={selected === set.id ? 'tick' : undefined}
-        label={set.loading ? <Spinner size={12} /> : set.error && !set.load ? <Icon icon="warning-sign" size={12} /> : set.regions ? `${set.regions.length}` : set.load ? 'find' : ''}
-        onClick={() => { onSelect(set.id); close(); }}
-      />)}
-    </Fragment>)}
-    {actions.length > 0 && <MenuDivider />}
-    {actions.map(action => <MenuItem
-      key={action.id}
-      text={action.label}
-      title={action.title}
-      icon={action.icon}
-      onClick={() => { action.onClick(); close(); }}
+  return sections.map(section => <Fragment key={section}>
+    <MenuDivider title={title(section)} />
+    {sets.filter(set => (set.section ?? REGIONS_SECTION) === section).map(set => <MenuItem
+      key={set.id}
+      text={set.label}
+      title={set.error ?? set.description}
+      active={selected === set.id}
+      icon={selected === set.id ? 'tick' : undefined}
+      label={set.loading ? <Spinner size={12} /> : set.error && !set.load ? <Icon icon="warning-sign" size={12} /> : set.regions ? `${set.regions.length}` : set.load ? 'find' : ''}
+      onClick={() => { onSelect(set.id); close(); }}
     />)}
-    <MenuDivider />
-    <MenuItem text="Copy the view as a region" icon="clipboard" onClick={() => { onCopy(); close(); }} />
-  </div>;
+  </Fragment>);
 };
 
-// What a region says about itself, e.g. an annotation: { detail?, tags?, fields?, href?, hrefLabel? }
+const MenuActions = ({ actions, onCopy, close }) => <>
+  {actions.length > 0 && <MenuDivider />}
+  {actions.map(action => <MenuItem
+    key={action.id}
+    text={action.label}
+    title={action.title}
+    icon={action.icon}
+    onClick={() => { action.onClick(); close(); }}
+  />)}
+  <MenuDivider />
+  <MenuItem text="Copy the view as a region" icon="clipboard" onClick={() => { onCopy(); close(); }} />
+</>;
+
+export const RegionsMenu = ({ sets, selected, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu" role="menu">
+  <MenuItem text="Full image" icon="zoom-to-fit" active={!selected} onClick={() => { onSelect(null); close(); }} />
+  <RegionSetItems sets={sets} selected={selected} onSelect={onSelect} close={close} />
+  <MenuActions actions={actions} onCopy={onCopy} close={close} />
+</div>;
+
+// A line of the color and style of a layer's outlines
+export const LayerSwatch = ({ color, line = 'solid' }) => <span className={`qiv-layer-swatch qiv-line-${line}`} style={{ borderColor: color }} aria-hidden="true" />;
+
+const Check = ({ state, onChange, children, title, className = '' }) => {
+  const input = useRef(null);
+  useEffect(() => { input.current.indeterminate = state === 'some'; }, [state]);
+  return <label className={`qiv-menu-item qiv-layer ${className}`} title={title}>
+    <input ref={input} type="checkbox" checked={state === 'all'} onChange={() => onChange(state !== 'all')} />
+    {children}
+  </label>;
+};
+
+const LayerItem = ({ layer, shown, onChange }) => <Check
+  state={shown.includes(layer.id) ? 'all' : 'none'}
+  onChange={value => onChange(value, { layer: layer.id })}
+  title={layer.error ?? layer.description}
+  className={layer.regions?.length ? '' : 'qiv-layer-empty'}
+>
+  <LayerSwatch color={layer.color} line={layer.line} />
+  <span className="qiv-menu-text">{layer.label}{layer.owner && <span className="qiv-muted"> {layer.owner}</span>}</span>{' '}
+  <span className="qiv-menu-label">{layer.loading ? <Spinner size={12} /> : layer.error ? <Icon icon="warning-sign" size={12} /> : layer.regions?.length ?? 0}</span>
+</Check>;
+
+// The layers, each on or off, alone or with its group; then the searches, one at a time. It stays open while users check layers.
+export const LayersMenu = ({ layers, shown, groupsKept, onChange, onReset, sets, selected, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu qiv-layers-menu" role="group" aria-label="Layers">
+  {layerSections(layers, groupsKept).map(({ section, items }) => <Fragment key={section}>
+    <MenuDivider title={section} />
+    {items.map(item => item.layer ? <LayerItem key={item.layer.id} layer={item.layer} shown={shown} onChange={onChange} /> : <div key={`group ${item.group}`} role="group" aria-label={item.group}>
+      <Check state={shownState(item.layers, shown)} onChange={value => onChange(value, { group: item.group })} title={`All the layers of ${item.group}, those added later too`}>
+        <span className="qiv-menu-text">{item.group}</span>
+      </Check>
+      <div className="qiv-layer-group">{item.layers.map(layer => <LayerItem key={layer.id} layer={layer} shown={shown} onChange={onChange} />)}</div>
+    </div>)}
+  </Fragment>)}
+  {onReset && <MenuItem text="Back to the default" icon="undo" onClick={onReset} />}
+  {selected && <><MenuDivider /><MenuItem text="Close the search" icon="cross" onClick={() => { onSelect(null); close(); }} /></>}
+  <RegionSetItems sets={sets} selected={selected} onSelect={onSelect} close={close} title={section => section === REGIONS_SECTION ? 'Find regions' : section} />
+  <MenuActions actions={actions} onCopy={onCopy} close={close} />
+</div>;
+
+// What a region says about itself, e.g. an annotation: { layer?, description?, detail?, tags?, fields?, href?, hrefLabel? }
 export const RegionDetails = ({ region }) => {
   const fields = Object.entries(region.fields ?? {});
-  if (!region.detail && !region.tags?.length && fields.length === 0 && !region.href) return null;
+  if (!region.layer && !region.description && !region.detail && !region.tags?.length && fields.length === 0 && !region.href) return null;
   return <div className="qiv-region-details">
     <span className="qiv-region-details-label">
       {region.color && <span className="qiv-swatch" style={{ background: region.color }} />}
@@ -842,15 +890,22 @@ export const RegionDetails = ({ region }) => {
     </span>
     {fields.map(([name, value]) => <span key={name} className="qiv-region-field"><span className="qiv-muted">{name}</span> {typeof value === 'number' ? formatNumber(value) : String(value)}</span>)}
     {region.tags?.map(tag => <span key={tag} className="qiv-chip">{tag}</span>)}
-    {region.detail && <span className="qiv-muted">{region.detail}</span>}
+    {(region.layer || region.detail) && <span className="qiv-muted">{[region.layer?.label, region.layer?.owner, region.detail].filter(Boolean).join(' · ')}</span>}
     {region.href && <a href={region.href} target="_blank" rel="noopener noreferrer" className="qiv-region-link"><Icon icon="link" size={12} /> {region.hrefLabel ?? 'Open'}</a>}
+    {region.description && <p className="qiv-region-description">{region.description}</p>}
   </div>;
 };
 
-// index: the region shown, null: all of them, on the whole image (sets with `overview`)
-export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outlines, onOutlinesChange }) => {
+// Regions listed at a time, around the one shown: images can have hundreds, and pages a hundred viewers
+const MAX_LISTED = 40;
+
+// The regions users step through: a set's, or the layers' (`layers`: { all: how many show }), whose names are between them.
+// index: the region shown, null: all of them, on the whole image (layers, and sets with `overview`)
+export const RegionsStrip = ({ set, layers = false, index, image, size, onSelect, onRetry, outlines, onOutlinesChange }) => {
   const regions = set.regions ?? [];
   const strip = useRef(null);
+  const first = Math.max(0, Math.min((index ?? 0) - MAX_LISTED / 2, regions.length - MAX_LISTED));
+  const listed = regions.slice(first, first + MAX_LISTED);
   // the active region in view, in the strip only: scrollIntoView would scroll the page too, to the viewer, when a
   // page of viewers loads
   useEffect(() => {
@@ -866,7 +921,7 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
   const active = index !== null ? regions[index] : null;
   return <>
   <div className="qiv-regions">
-    <span className="qiv-regions-title" title={set.description}>{set.label}</span>
+    {!layers && <span className="qiv-regions-title" title={set.description}>{set.label}</span>}
     {set.settings}
     {set.loading && <span className="qiv-muted"><Spinner size={12} /> Finding regions…</span>}
     {set.error && <span className="qiv-error">{set.error} {set.load && <Button text="Retry" onClick={onRetry} />}</span>}
@@ -880,7 +935,7 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
       aria-pressed={outlines}
       onClick={() => onOutlinesChange(!outlines)}
     />}
-    {set.overview && regions.length > 0 && <Button
+    {(layers || set.overview) && regions.length > 0 && <Button
       text="All"
       title={`All the ${regions.length} regions, on the whole image`}
       className={index === null ? 'qiv-active' : ''}
@@ -888,27 +943,38 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
     />}
     {regions.length > 1 && <Button icon="chevron-left" title="Previous region ([)" onClick={() => step(-1)} />}
     <div className="qiv-regions-list" ref={strip}>
-      {regions.map((region, i) => {
+      {first > 0 && <span className="qiv-muted qiv-regions-more">{first} before</span>}
+      {listed.map((region, n) => {
+        const i = first + n;
         const clipped = size?.width ? clipRegion(region, size) : region;
         // Without the size, we can't tell which regions are outside: the image server refuses those
         const url = clipped && thumbnailUrl(image, clipped, 40);
         const thumbnail = size?.width ? url : null;
-        return <button
-          key={i}
-          type="button"
-          className={`qiv-region ${i === index ? 'qiv-active' : ''}`}
-          disabled={!clipped}
-          title={clipped ? `${region.label ?? `Region ${i + 1}`}: x ${Math.round(clipped.x)} y ${Math.round(clipped.y)} w ${Math.round(clipped.w)} h ${Math.round(clipped.h)}` : `Outside the image: ${JSON.stringify(region)}`}
-          onClick={() => onSelect(i)}
-        >
-          {thumbnail && <img src={thumbnail} alt="" height={40} loading="lazy" />}
-          {url && !thumbnail && <span className="qiv-region-pending" />}
-          <span>
-            {region.color && <span className="qiv-swatch" style={{ background: region.color }} />}
-            {region.label ?? i + 1}
-          </span>
-        </button>;
+        const name = region.label ?? `Region ${i + 1}`;
+        const starts = region.layer && (n === 0 || listed[n - 1].layer !== region.layer);
+        return <Fragment key={i}>
+          {starts && <span className="qiv-regions-layer" title={region.layer.description}>
+            <LayerSwatch color={region.layer.color} line={region.layer.line} />{region.layer.label} <span className="qiv-muted">{region.layer.regions.length}</span>
+          </span>}
+          <button
+            type="button"
+            className={`qiv-region ${i === index ? 'qiv-active' : ''}`}
+            disabled={!clipped}
+            aria-current={i === index || undefined}
+            title={clipped ? [`${name}: x ${Math.round(clipped.x)} y ${Math.round(clipped.y)} w ${Math.round(clipped.w)} h ${Math.round(clipped.h)}`, region.layer?.label, region.description].filter(Boolean).join('\n') : `Outside the image: ${name}`}
+            onClick={() => onSelect(i)}
+          >
+            {/* an image server that can't: no broken image */}
+            {thumbnail && <img src={thumbnail} alt="" height={40} loading="lazy" onError={event => { event.currentTarget.style.display = 'none'; }} />}
+            {url && !thumbnail && <span className="qiv-region-pending" />}
+            <span>
+              {region.color && <span className="qiv-swatch" style={{ background: region.color }} />}
+              {region.label ?? i + 1}
+            </span>
+          </button>
+        </Fragment>;
       })}
+      {first + listed.length < regions.length && <span className="qiv-muted qiv-regions-more">{regions.length - first - listed.length} more</span>}
     </div>
     {regions.length > 1 && <Button icon="chevron-right" title="Next region (])" onClick={() => step(1)} />}
   </div>
@@ -932,7 +998,7 @@ export const SHORTCUTS = [
   ['a', 'Show / hide the analysis of the view: histogram, row and column profiles, statistics'],
   ['c', 'Compare with the image picked last in the vs menu, or without it again'],
   ['h', 'Blind test: the images in a random order, called A and B. h again reveals them, then ends it'],
-  ['[ ]', 'Previous / next region of interest'],
+  ['[ ]', 'Previous / next region: of the layers shown, or of the search'],
   ['o', 'Show / hide the outlines of the regions on the images'],
   ['f', 'Full screen, Esc or f again to leave'],
 ];

@@ -496,12 +496,12 @@ const ExportDialog = ({
   // crops: the sources users picked, else what the viewers show, else the presets
   const images = may_be_images(path);
   const crops_enabled = images && !!settings.crops;
-  const shown_sets = useShownRegionSets(path);
+  const shown_sets = useShownRegionSets(path, project);
   // what users picked in this dialog, else what the viewers show, else what they picked last time
   const [sources_picked, setSourcesPicked] = useState(false);
   const chosen_sources = sources_picked || shown_sets.length === 0 ? (settings.crop_sources ?? null) : null;
   const max_found = Math.min(MAX_FOUND, Math.max(1, Math.round(Number(settings.crop_max) || DEFAULT_MAX_FOUND)));
-  const crops = useCrops({ enabled: crops_enabled, picked: chosen_sources, shown: shown_sets, files: path, new_batch, ref_batch, max_found });
+  const crops = useCrops({ project, enabled: crops_enabled, picked: chosen_sources, shown: shown_sets, files: path, new_batch, ref_batch, max_found });
   const crop_sources = crops.picked;
   const whole_files = settings.whole_files ?? true;
   // the folders the pattern matches, with their files

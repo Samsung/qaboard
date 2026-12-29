@@ -145,9 +145,15 @@ describe('boxes', () => {
       boxes: [{ x: 1, y: 2, w: 3, h: 4, label: 'cat', score: 0.5, group: 'predictions' }, { x: 0.1, y: 0.1, w: 0.5, h: 0.5, units: 'fraction', group: 'ground_truth' }, { x: 'bad' }],
     });
     expect(regions).toHaveLength(2);
-    expect(regions[0]).toMatchObject({ x: 1, y: 2, w: 3, h: 4, label: 'cat 0.50', imageWidth: 64, imageHeight: 48, detail: 'predictions' });
+    expect(regions[0]).toMatchObject({ x: 1, y: 2, w: 3, h: 4, label: 'cat 0.50', imageWidth: 64, imageHeight: 48, group: 'predictions' });
     expect(regions[1]).toMatchObject({ imageWidth: 1, imageHeight: 1 });
-    expect(regions[0].color).not.toBe(regions[1].color);
+    expect(regions[0].labelColor).not.toBe(regions[1].labelColor);
+    expect(regions[0]).not.toHaveProperty('color');
+    // what the run says of a box. A color that isn't one is ignored
+    const said = boxRegions({ boxes: [{ x: 1, y: 2, w: 3, h: 4, description: 'Its tail', color: '#e5484d' }, { x: 1, y: 2, w: 3, h: 4, color: 'url(http://x)', description: 4 }] });
+    expect(said[0]).toMatchObject({ description: 'Its tail', color: '#e5484d' });
+    expect(said[1]).not.toHaveProperty('color');
+    expect(said[1]).not.toHaveProperty('description');
   });
 });
 

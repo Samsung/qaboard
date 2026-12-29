@@ -93,6 +93,8 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Who is compared**: which results are shown, which one is the baseline and which run of a reference matches come from
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "baseline"
   (not "anchor", its name until December 2026: still the image viewer's props; the URL says `base=`).
+- **What shows over runs' images** (the annotations they used, the boxes they logged, sets of annotations...), and what people turned on:
+  `src/viewers/images/runLayers.js`. How layers are drawn: `src/image-viewer/layers.js`.
 - **What a page compares with when nobody chose**: `src/comparison/defaultReference.js`, and `sameInputs.js` for the batches that ran
   the same inputs. A reference that ran none of them is `unrelated_reference` (`compute_batches`): the page says it once
   (`matching/UnrelatedReference.jsx`), so what warns about each run stays quiet.

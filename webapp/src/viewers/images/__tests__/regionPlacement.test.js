@@ -56,5 +56,4 @@ test("runs on the whole input, and regions found on the images themselves, don't
   const { regions } = qaboardAnnotationsToRegions(facts);
   expect(regions_on_image(provider('annotations-qaboard'), regions, { ...on_crop, extra_parameters: {} }, null)).toBe(regions);
   expect(regions_on_image(provider('auto-yiq'), regions, on_crop, null)).toBe(regions);
-  expect(regions_on_image(provider('logged'), regions, on_crop, null)).toBe(regions);
 });

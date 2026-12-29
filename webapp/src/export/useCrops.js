@@ -3,10 +3,15 @@
 // (viewers/images/regionSearch.js): what a viewer or "Where they differ" found is there already, and what the export
 // finds shows in the viewers.
 import { useMemo } from 'react';
-import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSiteConfig, useUser } from '../hooks/server';
-import { annotationProvider, regionProviders, regions_on_image } from '../viewers/images/regionProviders';
+import { annotatedInputsQuery } from '../inputs/annotations';
+import { usePrefsStore } from '../stores/prefs';
+import { asked_images } from '../viewers/images/askedView';
+import { annotation_layers, is_layer_on } from '../viewers/images/runLayers';
+import { run_view } from '../viewers/runView';
+import { QABOARD_ANNOTATIONS, annotationProvider, regionProviders, regions_on_image } from '../viewers/images/regionProviders';
 import { regionsQuery, sizeKey } from '../viewers/images/regionSearch';
 import { useRegionSetStore } from '../viewers/images/regionSetStore';
 import { useDiffSize } from '../viewers/images/DiffSize';
@@ -28,17 +33,25 @@ const run_contexts = (new_batch, ref_batch) => (new_batch?.filtered?.outputs ?? 
     return { output_new: output, output_ref: ref && !ref.deleted && ref.output_dir_url ? ref : null };
   });
 
-// Providers give arrays, or {groups, regions} (annotations)
-const as_regions = data => Array.isArray(data) ? data : (data?.regions ?? []);
+// Providers give arrays, or {groups, regions} (annotations). Of QA-Board's sets, those the viewers show if there are any: else all
+const as_regions = (provider, data, output, choices) => {
+  if (Array.isArray(data)) return data;
+  if (provider.source !== QABOARD_ANNOTATIONS) return data?.regions ?? [];
+  const layers = annotation_layers(data, output, asked_images(run_view(output).images).annotations, choices);
+  const shown = layers.filter(layer => is_layer_on(layer, choices));
+  return (shown.length ? shown : layers).flatMap(layer => layer.regions);
+};
 
-// The region sets the viewers of these files show: the export starts with them
-export const useShownRegionSets = files => {
+// The searches the viewers of these files show, and the sets of annotations people turned on: the export starts with them
+export const useShownRegionSets = (files, project) => {
+  const choices = usePrefsStore(state => state.imageLayers?.[project ?? '']);
+  const annotations = Object.entries(choices ?? {}).some(([key, { on }]) => on && /^(set|ns):/.test(key));
   const by_path = useRegionSetStore(state => state.by_path);
   return useMemo(() => {
     let regex;
     try { regex = glob_regex(files); } catch { return []; }
-    return [...new Set(Object.entries(by_path).filter(([path, chosen]) => chosen?.id && regex.test(path)).map(([, chosen]) => chosen.id))];
-  }, [by_path, files]);
+    return [...(annotations ? ['annotations-qaboard'] : []), ...new Set(Object.entries(by_path).filter(([path, chosen]) => chosen?.id && regex.test(path)).map(([, chosen]) => chosen.id))];
+  }, [by_path, files, annotations]);
 };
 
 /**
@@ -49,15 +62,17 @@ export const useShownRegionSets = files => {
  * sources: [{id, label, description, kind: 'known' | 'find' | 'quarters', section, disabled (why), runs (with regions),
  *            regions (count), searched, total, fetching, failed}]
  */
-export const useCrops = ({ enabled, picked: chosen, shown = [], files, new_batch, ref_batch, max_found = DEFAULT_MAX_FOUND }) => {
+export const useCrops = ({ project, enabled, picked: chosen, shown = [], files, new_batch, ref_batch, max_found = DEFAULT_MAX_FOUND }) => {
   const { annotation_sources } = useSiteConfig();
   const signed_in = useUser().is_logged;
   const [diff_size] = useDiffSize();
   const queryClient = useQueryClient();
   const single = is_single_file(files);
+  const choices = usePrefsStore(state => state.imageLayers?.[project ?? '']);
+  const { data: annotated_inputs } = useQuery({ ...annotatedInputsQuery(project), enabled: enabled && !!project });
   const size_key = JSON.stringify(sizeKey(diff_size));
   // oxlint-disable-next-line react/exhaustive-deps, react/memo-dependencies -- by their value
-  const contexts = useMemo(() => run_contexts(new_batch, ref_batch).map(c => ({ ...c, path: files, path_ref: files, diff_size })), [new_batch, ref_batch, files, size_key]);
+  const contexts = useMemo(() => run_contexts(new_batch, ref_batch).map(c => ({ ...c, path: files, path_ref: files, diff_size, project, annotated_inputs })), [new_batch, ref_batch, files, size_key, project, annotated_inputs]);
   const providers = [...regionProviders(), ...(annotation_sources ?? []).map(annotationProvider)];
 
   // why a source can't be used for these runs, or null
@@ -115,7 +130,7 @@ export const useCrops = ({ enabled, picked: chosen, shown = [], files, new_batch
       if (result.fetchStatus === 'fetching') fetching++;
       if (result.data) {
         searched++;
-        const all = placed(provider, as_regions(result.data), context.output_new);
+        const all = placed(provider, as_regions(provider, result.data, context.output_new, choices), context.output_new);
         const list = automatic ? all.slice(0, max_found) : all;
         found += all.length;
         if (list.length) { runs++; count += list.length; }

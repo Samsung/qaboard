@@ -140,6 +140,10 @@ export interface Region {
   color?: string;
   imageWidth?: number;
   imageHeight?: number;
+  /** In a layer: its color when the layer shows alone, e.g. its label's */
+  labelColor?: string;
+  /** Why it's there and what to look at, with line breaks: shown when users point at it, and select it */
+  description?: string;
   /** What it says about itself, under the thumbnails when it's shown, e.g. an annotation's */
   detail?: string;
   tags?: string[];
@@ -172,6 +176,35 @@ export interface RegionSet {
   noun?: string;
   /** How many regions it says it has, when it shows only some, e.g. the annotations of the groups users picked */
   total?: number;
+}
+
+/** Regions that show together with other layers', on or off, e.g. the ground truth and a detector's boxes */
+export interface RegionLayer {
+  id: string;
+  label: string;
+  /** Whose it is, after its name, e.g. "by Bob" */
+  owner?: string;
+  description?: string;
+  /** Its section in the Layers menu. Default: "Layers" */
+  section?: string;
+  /** Layers of the same group are listed under it, and checked together */
+  group?: string;
+  /** Its regions' when several layers show (a CSS color), but for those with their own */
+  color?: string;
+  /** Default: solid */
+  line?: 'solid' | 'dashed' | 'dotted';
+  regions?: Region[];
+  loading?: boolean;
+  error?: string;
+  /** The viewer opens on its first region when it's the only layer shown */
+  focus?: boolean;
+}
+
+/** What users changed: the layers, and the group if they checked one */
+export interface LayersChange {
+  shown: boolean;
+  layers: string[];
+  group?: string;
 }
 
 /** A rectangle in whole pixels: x, y its top-left corner, w and h at least 1 */
@@ -469,6 +502,16 @@ export interface ImageViewerProps {
   /** The id of the set shown first, e.g. "presets" */
   defaultRegionSet?: string | null;
   onRegionSetChange?: (id: string | null) => void;
+  /** Regions that show together, each layer on or off */
+  layers?: RegionLayer[];
+  /** The ids of the layers on, controlled with onShownLayersChange, or not */
+  shownLayers?: string[];
+  defaultShownLayers?: string[];
+  onShownLayersChange?: (ids: string[], change: LayersChange) => void;
+  /** Groups listed even with one layer, e.g. those users turned on: layers added to them later show too */
+  layerGroupsKept?: string[];
+  /** Users ask for the layers shown by default: with it, the menu offers it */
+  onLayersReset?: () => void;
   /** The app's actions in the regions menu */
   regionActions?: RegionAction[];
 

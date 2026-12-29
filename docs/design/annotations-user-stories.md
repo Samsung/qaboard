@@ -109,7 +109,7 @@ for area in areas:
 
 **Built, on this branch:**
 
-- Draw boxes with labels and a note, in sets seen by everyone who can open the image, or restricted to a project or a person (stories 1 and 2)
+- Draw boxes with labels, a description and a color, in sets seen by everyone who can open the image, or restricted to a project or a person (stories 1 and 2)
 - Let others edit a set
 - See them on the input and on its runs' images, and find inputs by label
 - Save boxes as a collection of crops, and run a batch on it

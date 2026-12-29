@@ -5,7 +5,7 @@ Related: `docs/data-plan.md` ("Metadata and annotations: the hard part", "Annota
 `docs/design/inputs-and-collections.md`, `docs/evals-and-reviews-plan.md`.
 
 The data plan sets the direction (one store of facts, written in sets, read through views) and asks for an RFC
-before code. This is that RFC, scoped to what we want to ship next: **boxes, labels and notes on inputs**, and
+before code. This is that RFC, scoped to what we want to ship next: **boxes, labels and descriptions on inputs**, and
 **crops in collections**. It fixes the store's shape so that metadata can move into it later without moving the
 annotations again, and leaves metadata itself for a second step.
 
@@ -58,15 +58,15 @@ fact_changes     one row per change: fact_id, version, action, before, after, by
 ```
 
 - **A box is a fact with a region.** Several labels on one box are several facts with the same region, or one fact
-  whose value lists them: we pick **one fact per box, `key` = the box's main label, extra labels and a note in
-  `value`** (`{"labels": [...], "note": "..."}`), because people draw, move and delete boxes as one thing.
+  whose value lists them: we pick **one fact per box, `key` = the box's main label, extra labels, a description and a color in
+  `value`** (`{"labels": [...], "description": "...", "color": "#e5484d"}`), because people draw, move and delete boxes as one thing.
 - **Coordinates are integers in the input's own pixels**, in the image as shown (EXIF orientation applied). The
   server records each input's full size when it decodes it for thumbnails; the web app converts from previews and
   refuses to draw when the size isn't known.
 - **Regions are typed**: every region says its `type`, only `bbox` for now. An `interval` of a sound, `frames` of a
   video or a `span` of a text come later as new types with their own keys, in the same column: no migration, and
   clients skip the types they don't know. The type is also in the region runs get, which is part of their identity.
-- **`attributes`** in `value`: what a tool or a script says besides labels and a note, any JSON
+- **`attributes`** in `value`: what a tool or a script says besides them, any JSON
   (`{"occluded": true, "score": 0.9}`), so that imports from COCO or CVAT lose nothing. The web app keeps them.
 - **History**: edits are optimistic (`version`, 409 when stale), deleting hides, and every change is kept with who
   and when. This is also the data plan's cheapest answer to reproducibility (challenge 3).
@@ -93,7 +93,7 @@ A write always names its set ("Draw into: review/flare"). Never "edit what the v
   `item.region` only.
 
 ## Steps
-1. **Boxes, labels, notes and crops** (this milestone): `fact_sets`, `facts` with regions, history, the viewer's
+1. **Boxes, labels, descriptions and crops** (this milestone): `fact_sets`, `facts` with regions, history, the viewer's
    box editor, Inputs filters, run viewers, regions in collections.
 2. **Metadata moves in**: each project's runs write to its default set; `data.metadata` is copied into project
    default sets (data plan challenge 1); views merge with precedence; facets read views (measure `DISTINCT ON`

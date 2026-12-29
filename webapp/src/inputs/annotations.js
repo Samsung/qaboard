@@ -1,15 +1,16 @@
-// Annotations of inputs: boxes on inputs, with labels and a note, in sets named like paths ("review/flare"), with their
+// Annotations of inputs: boxes on inputs, with labels, a description and a color, in sets named like paths ("review/flare"), with their
 // history. On the server they are facts about inputs in sets (docs/rfcs/input-facts.md): a box is a fact whose
-// `region` is the box, whose `key` is its main label and whose `value` holds its other labels and a note. The API is
+// `region` is the box, whose `key` is its main label and whose `value` holds its other labels, a description and a color. The API is
 // backend/backend/api/input_facts.py, documented in backend/backend/openapi.yaml.
 //
 // In the web app, an annotation is the box as the image viewer and the panel use it: {id, group, input, x, y, w, h,
-// image_width, image_height, labels, note, ...}; the conversion is here (from_fact, fact_changes). Sets are "groups"
+// image_width, image_height, labels, description, color, ...}; the conversion is here (from_fact, fact_changes). Sets are "groups"
 // in the code, like the groups of regions of the image viewer's providers, and "sets" in what users read.
 // Edits send the version they saw: 409 `stale_version` answers the current fact (`fact`).
 import { queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
+import { is_color } from "../viewers/media/media";
 import { max_name_length } from "./api";
 
 
@@ -33,7 +34,9 @@ export const from_fact = fact => {
     x: region.x, y: region.y, w: region.w, h: region.h,
     image_width: region.image_width ?? null, image_height: region.image_height ?? null,
     labels: labels_of_fact(fact),
-    note: typeof fact.value?.note === 'string' ? fact.value.note : '',
+    description: typeof fact.value?.description === 'string' ? fact.value.description : '',
+    // null: its set's
+    color: is_color(fact.value?.color) ? fact.value.color : null,
   };
 };
 // kept for the tests and callers that read annotations from older answers
@@ -44,21 +47,21 @@ export const from_set = set => set && typeof set === 'object' ? { ...set, person
 
 // An annotation's labels and note => the fact's key and value: the first label is the key ('' without labels)
 // `attributes`: what tools and scripts said about it, that the app doesn't edit: kept
-export const key_value = ({ labels = [], note = '', attributes } = {}) => {
+export const key_value = ({ labels = [], description = '', color, attributes } = {}) => {
   const [key = '', ...rest] = clean_labels(labels);
-  const text = String(note ?? '').trim();
-  const value = { ...(rest.length ? { labels: rest } : {}), ...(text ? { note: text } : {}), ...(attributes ? { attributes } : {}) };
+  const text = String(description ?? '').trim();
+  const value = { ...(rest.length ? { labels: rest } : {}), ...(text ? { description: text } : {}), ...(color ? { color } : {}), ...(attributes ? { attributes } : {}) };
   return { key, value: Object.keys(value).length ? value : null };
 };
 
-// What PATCH /facts/<id> takes for changes of {x, y, w, h, labels, note}. `base`: the annotation they apply to, for the
-// labels and note sent together (the server keeps what isn't sent of key and value, but value is one object)
+// What PATCH /facts/<id> takes for changes of {x, y, w, h, labels, description, color}. `base`: the annotation they apply to, for the
+// labels, description and color sent together (the server keeps what isn't sent of key and value, but value is one object)
 export const fact_changes = (changes, base = {}) => {
   const body = {};
   const region = Object.fromEntries(['x', 'y', 'w', 'h'].filter(k => k in changes).map(k => [k, changes[k]]));
   if (Object.keys(region).length) body.region = region;
-  if ('labels' in changes || 'note' in changes) {
-    Object.assign(body, key_value({ labels: changes.labels ?? base.labels ?? [], note: 'note' in changes ? changes.note : base.note ?? '', attributes: base.value?.attributes }));
+  if (['labels', 'description', 'color'].some(key => key in changes)) {
+    Object.assign(body, key_value({ labels: changes.labels ?? base.labels ?? [], description: changes.description ?? base.description ?? '', color: 'color' in changes ? changes.color : base.color, attributes: base.value?.attributes }));
   }
   return body;
 };
@@ -115,7 +118,7 @@ export const inputAnnotationsQuery = (input_id, project) => queryOptions({
 });
 
 // {changes: [{version, action, changed_by, changed_at, before, after}]}, the latest first, `before` and `after` as
-// annotations ({x, y, w, h, labels, note}).
+// annotations ({x, y, w, h, labels, description, color}).
 // `version`: the annotation's, so that the history follows its changes. `project`: where it's seen from (every request
 // says it: a set of a parent project is written from a subproject, without reading the parent)
 export const annotationHistoryQuery = (id, version, project) => queryOptions({
@@ -138,16 +141,16 @@ export const groupLabelsQuery = (group_id, q = '', project) => queryOptions({
 
 // -- Changes: they answer what the server saved. `project`: the project they're made from (see annotationHistoryQuery)
 
-export const createAnnotation = async (input_id, { group, x, y, w, h, labels, note, method = 'manual', image_width, image_height }, project) =>
+export const createAnnotation = async (input_id, { group, x, y, w, h, labels, description, color, method = 'manual', image_width, image_height }, project) =>
   from_fact((await http.post(`/api/v1/inputs/${input_id}/facts`, {
     // without a set, the server makes the user's own
     set: group === OWN_GROUP ? undefined : group,
     region: { x, y, w, h, ...(image_width && image_height ? { image_width, image_height } : {}) },
-    ...key_value({ labels, note }),
+    ...key_value({ labels, description, color }),
     method,
     project: project || undefined,
   })).data);
-// changes: some of {x, y, w, h, labels, note}; `base`: the annotation they apply to (fact_changes)
+// changes: some of {x, y, w, h, labels, description, color}; `base`: the annotation they apply to (fact_changes)
 export const updateAnnotation = async (id, version, changes, project, base) =>
   from_fact((await http.patch(`/api/v1/facts/${id}`, { ...fact_changes(changes, base), version, project: project || undefined })).data);
 // in the query string: proxies may drop the body of DELETEs
@@ -156,8 +159,8 @@ export const deleteAnnotation = async (id, version, project) =>
 export const restoreAnnotation = async (id, project) =>
   from_fact((await http.post(`/api/v1/facts/${id}/restore`, { project: project || undefined })).data);
 // kind: who sees it (SEEN_BY). others_can_edit: everyone who sees it edits it, not only who made it
-export const createAnnotationGroup = async ({ project, name, description, kind, others_can_edit }) => from_set((await http.post('/api/v1/fact-sets', {
-  project, name: normalize_group_name(name), description: description || undefined, kind, others_can_edit,
+export const createAnnotationGroup = async ({ project, name, description, color, kind, others_can_edit }) => from_set((await http.post('/api/v1/fact-sets', {
+  project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, kind, others_can_edit,
 })).data);
 // fields: some of {name, description, kind, others_can_edit, archived}
 export const updateAnnotationGroup = async (id, fields, project) => from_set((await http.patch(`/api/v1/fact-sets/${id}`, { ...fields, project: project || undefined })).data);
@@ -288,6 +291,7 @@ export const annotation_region = (annotation, { color, fallback_size, editable =
   imageWidth: annotation.image_width ?? fallback_size?.width ?? undefined,
   imageHeight: annotation.image_height ?? fallback_size?.height ?? undefined,
   label: annotation_label(annotation),
+  description: annotation.description || undefined,
   color,
   readOnly: !editable || annotation.can_edit === false,
 });
@@ -338,6 +342,7 @@ export const describe_change = ({ action, before, after }) => {
   const added = [...new_labels].filter(l => !old_labels.has(l));
   const removed = [...old_labels].filter(l => !new_labels.has(l));
   if (added.length || removed.length) lines.push(`Labels: ${[...added.map(l => `+${l}`), ...removed.map(l => `−${l}`)].join(' ')}`);
-  if ((before.note ?? '') !== (after.note ?? '')) lines.push(after.note ? `Note: ${after.note.length > 60 ? `${after.note.slice(0, 60)}…` : after.note}` : 'Note removed');
+  if ((before.color ?? null) !== (after.color ?? null)) lines.push(after.color ? `Color: ${after.color}` : 'Color: automatic');
+  if ((before.description ?? '') !== (after.description ?? '')) lines.push(after.description ? `Description: ${after.description.length > 60 ? `${after.description.slice(0, 60)}…` : after.description}` : 'Description removed');
   return lines.length ? lines : ['Changed'];
 };
