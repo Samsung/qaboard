@@ -66,8 +66,8 @@ describe('annotations on a sound', () => {
     expect(input).toHaveFocus();
   });
 
-  it('goes to a region, and moves it with the arrows, that seek without one', async () => {
-    const { again, onRegionChange, onRegionSelect } = await open({ editableRegions: regions, selectedRegion: null });
+  it('goes to a region, and moves it with the arrows from its bar: from the position, they seek', async () => {
+    const { container, again, onRegionChange, onRegionSelect } = await open({ editableRegions: regions, selectedRegion: null });
     key('ArrowRight');
     expect(position()).toHaveAttribute('aria-valuetext', '0:01.000 of 0:10.000');
     key(']');
@@ -75,12 +75,61 @@ describe('annotations on a sound', () => {
     expect(position()).toHaveAttribute('aria-valuetext', '0:02.000 of 0:10.000');
     again({ selectedRegion: 1 });
     key('ArrowRight');
-    expect(position()).toHaveAttribute('aria-valuetext', '0:02.000 of 0:10.000');
+    expect(position()).toHaveAttribute('aria-valuetext', '0:03.000 of 0:10.000');
+    expect(screen.getByRole('button', { name: /Siren, 0:02–0:04/ })).toBeInTheDocument();
+    const bar = container.querySelector('.qa-timeline-selected .qa-timeline-bar');
+    // a click on it leaves it the focus, one on the waveform gives it to the position
+    fireEvent.click(bar, { detail: 1 });
+    expect(bar).toHaveFocus();
+    // 10 s over the 600 pixels jsdom's viewer has
+    key('ArrowRight', bar);
+    expect(position()).toHaveAttribute('aria-valuetext', '0:03.000 of 0:10.000');
     // another key sends it
-    key('Shift');
+    key('Shift', bar);
     expect(onRegionChange).not.toHaveBeenCalled();
-    key('+');
-    expect(onRegionChange).toHaveBeenLastCalledWith(1, { start: 2.01, end: 4.01 }, { reason: 'nudge' });
+    key('m', bar);
+    expect(onRegionChange).toHaveBeenLastCalledWith(1, { start: 2.02, end: 4.02 }, { reason: 'nudge' });
+    fireEvent.click(container.querySelector('.qa-audio-lane'));
+    expect(position()).toHaveFocus();
+  });
+
+  it('moves the end of a region with Alt, by less when zoomed in, and the window follows', async () => {
+    const { container, onRegionChange } = await open({ editableRegions: regions, selectedRegion: 1 });
+    const bar = () => container.querySelector('.qa-timeline-selected .qa-timeline-bar');
+    // not the browser's Back
+    expect(!fireEvent.keyDown(bar(), { key: 'ArrowLeft', altKey: true, shiftKey: true })).toBe(true);
+    key('m', bar());
+    expect(onRegionChange).toHaveBeenLastCalledWith(1, { start: 2, end: 3.8 }, { reason: 'nudge' });
+    // large: the 2.4 s around it, and 4 ms per pixel
+    key('z', bar());
+    expect(!fireEvent.keyDown(bar(), { key: 'ArrowRight', altKey: true })).toBe(true);
+    key('m', bar());
+    expect(onRegionChange).toHaveBeenLastCalledWith(1, { start: 2, end: 4.005 }, { reason: 'nudge' });
+    // out of the window
+    for (let i = 0; i < 6; i++) fireEvent.keyDown(bar(), { key: 'ArrowRight', shiftKey: true });
+    expect(screen.getByText(/^0:02\.\d+–0:04\.\d+$/)).toHaveTextContent('0:02.042–0:04.442');
+  });
+
+  it("is what the page is about with pageKeys: the arrows seek wherever the focus is, but where they're used", async () => {
+    await open({ editableRegions: regions, selectedRegion: null, pageKeys: true });
+    const button = screen.getByRole('button', { name: 'Next input' });
+    expect([key('ArrowRight', document.body), key('ArrowRight', button), key('ArrowRight', screen.getByRole('button', { name: 'Zoom in' }))]).toEqual([true, true, true]);
+    expect(position()).toHaveAttribute('aria-valuetext', '0:03.000 of 0:10.000');
+    expect([key(' ', button), key('ArrowRight', screen.getByLabelText('Search'))]).toEqual([false, false]);
+    key('ArrowRight', screen.getByRole('slider', { name: 'Volume' }));
+    expect(position()).toHaveAttribute('aria-valuetext', '0:03.000 of 0:10.000');
+  });
+
+  it('says what the keys do to screen readers', async () => {
+    const { again } = await open({ editableRegions: regions, selectedRegion: null });
+    const status = screen.getAllByRole('status').find(element => element.matches('.qa-timeline-status'));
+    expect(status).toBeEmptyDOMElement();
+    key(']');
+    again({ selectedRegion: 1 });
+    expect(status).toHaveTextContent('Siren, 0:02–0:04, 1 of 2');
+    again({ selectedRegion: null });
+    key('i');
+    expect(status).toHaveTextContent('Starts at 0:02');
   });
 
   it("gets the keys pressed around it, but in fields, and leaves the page's arrows", async () => {
@@ -110,7 +159,7 @@ describe('annotations on a sound', () => {
   it('lists its keys, only with annotations', async () => {
     await open();
     key('?');
-    expect(screen.getByText(/of the region selected, or of a new one/)).toBeInTheDocument();
+    expect(screen.getByText(/a new one while it plays/)).toBeInTheDocument();
   });
 
   it('changes nothing without them', async () => {
@@ -124,6 +173,6 @@ describe('annotations on a sound', () => {
     expect(key('l', document.body)).toBe(false);
     key('?');
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument());
-    expect(screen.queryByText(/of the region selected, or of a new one/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/a new one while it plays/)).not.toBeInTheDocument();
   });
 });

@@ -3,8 +3,8 @@
 // props. A viewer says how to play, seek and zoom.
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 
-import { fitInterval, isTimed, nextTo, roundTime, stepInterval, SAME_TIME } from './intervals';
-import { shortTime } from './time';
+import { byStart, fitInterval, fitTime, isTimed, lastTime, nextTo, sameInterval, stepInterval, SAME_TIME } from './intervals';
+import { shortRange, shortTime } from './time';
 
 // Nudges are sent once people stop for that long
 const NUDGE_DELAY = 600;
@@ -24,40 +24,49 @@ export const isTyping = target => !!target?.closest?.('input:not([type="range"])
 // ... nor those of what the app shows next to a region, nor these keys on a button
 const CONTROL_KEYS = [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
 const CONTROLS = 'button, input, select, textarea, a, summary, [role="slider"], [role="menuitem"], [role="option"], [role="tab"], [role="treeitem"]';
+// ... but the arrows do nothing on buttons and links
+const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+const ARROW_CONTROLS = 'input:not([type="checkbox"]), select, textarea, [role="slider"], [role="spinbutton"], [role="combobox"], [role="radio"], [role="menuitem"], [role="option"], [role="tab"], [role="treeitem"]';
+export const usesArrows = target => !!target.closest(ARROW_CONTROLS);
 // Whether a key pressed out of the viewer is for it: people marking regions use the page around it too (the list of regions...).
-// Not in a field, another dialog, or on a button that uses the key
-export const isForEditor = (event, root) => {
+// Not in a field, another dialog, or on a button that uses the key. main: the page is about the viewer (`pageKeys`), the arrows
+// are for it on buttons too
+export const isForEditor = (event, root, main = false) => {
   const { target } = event;
   if (!root || !(target instanceof Element) || isTyping(target)) return false;
   if (target.contains(root)) return true;
   const dialog = target.closest('[role="dialog"], [role="menu"], [role="listbox"]');
   if (dialog && !dialog.contains(root)) return false;
+  if (main && ARROWS.includes(event.key)) return !usesArrows(target);
   return !(CONTROL_KEYS.includes(event.key) && target.closest(CONTROLS));
 };
 
-// Keys pressed out of the viewer, when people can change its regions. onKey(event) => whether it used it
-export const useKeysAround = (root, enabled, onKey) => {
+// Keys pressed out of the viewer, when people can change its regions, or it's what the page is about (main).
+// onKey(event) => whether it used it
+export const useKeysAround = (root, enabled, main, onKey) => {
   const latest = useRef(onKey);
   useLayoutEffect(() => { latest.current = onKey; });
   useEffect(() => {
     if (!enabled) return undefined;
     // before the page's own keys, that listen on window
     const listener = event => {
-      if (event.defaultPrevented || root.current?.contains(event.target) || !isForEditor(event, root.current)) return;
+      if (event.defaultPrevented || root.current?.contains(event.target) || !isForEditor(event, root.current, main)) return;
       if (latest.current(event)) event.preventDefault();
     };
     document.addEventListener('keydown', listener);
     return () => document.removeEventListener('keydown', listener);
-  }, [root, enabled]);
+  }, [root, enabled, main]);
 };
 
 // props: the viewer's, as in the contract. player:
 // - duration, frames (intervals.js), time(): the playhead's, isPlaying(), seek(t), play()
+// - frameAt(t) => the frame shown then, or null, frames_key: changes when we know the frames better
 // - playOnce({ start, end }): plays it, and stops at its end
 // - setLoop({ start, end } or null): loops on it. Called when what's looped changes
 // - show(region): zooms on it, focus(region): for focusRegion, reveal(region): it can be out of the window shown
 // - onSelect(id): people pick one, before the app knows
-// - nudge(region, key, shift) => { start, end } or { x, y, w, h }, or null when the key doesn't move it
+// - nudge(region, key, { shift, alt }) => { start, end } or { x, y, w, h }. null when the key doesn't move it, true when it did
+//   something else, e.g. go to its time first. alt: its size or its end only
 // - drawing_hint: what it says when people start drawing
 // - copyOf(region) => where a copy of a region without times goes, seekEnd(region): shows its end
 // Returns what the viewer and its track show, and what to call. onKey(event) => whether it was for the regions.
@@ -72,6 +81,16 @@ export const useTimeRegions = (props, player) => {
   const canEdit = region => !!region && !region.readOnly && !!onRegionChange;
   const { duration, frames } = player;
   const limits = { duration, frames };
+  const latest = useRef(props);
+  useLayoutEffect(() => { latest.current = props; });
+
+  // Times that people type or paste out of the viewer
+  const onMedia = useEffectEvent(() => props.onMedia?.({
+    duration: lastTime(duration), snap: time => fitTime(time, limits), frameAt: time => player.frameAt?.(time) ?? null,
+  }));
+  useEffect(() => {
+    if (duration > 0) onMedia();
+  }, [duration, player.frames_key]);
 
   const [selected_id, setSelected] = useControllable(props.selectedRegion, null, props.onRegionSelect);
   const [hovered, setHovered] = useControllable(props.hoveredRegion, null, props.onRegionHover);
@@ -80,11 +99,24 @@ export const useTimeRegions = (props, player) => {
   // `I` without a region selected, or a click while drawing: where the next one starts
   const [pending, setPending] = useState(null);
 
+  // It stays true for the keydown that ends it: what the page does with Esc comes after
+  const is_marking = pending !== null;
+  const marking_timer = useRef(null);
+  useEffect(() => {
+    if (!is_marking) return undefined;
+    clearTimeout(marking_timer.current);
+    latest.current.onMarkingChange?.(true);
+    return () => { marking_timer.current = setTimeout(() => latest.current.onMarkingChange?.(false)); };
+  }, [is_marking]);
+
   const [message, setMessage] = useState(null);
+  // said to screen readers only
+  const [announced, setAnnounced] = useState(null);
   const message_timer = useRef(null);
   const say = text => {
     clearTimeout(message_timer.current);
     setMessage(text);
+    setAnnounced(null);
     if (text) message_timer.current = setTimeout(() => setMessage(null), MESSAGE_DELAY);
   };
 
@@ -148,6 +180,9 @@ export const useTimeRegions = (props, player) => {
     if (!next) return;
     go(next);
     if (isTimed(next)) player.reveal?.(next);
+    const index = [...regions].sort(byStart).indexOf(next) + 1;
+    say(null);
+    setAnnounced({ id: next.id, text: `${[next.label || 'Region', isTimed(next) && shortRange(next)].filter(Boolean).join(', ')}, ${index} of ${regions.length}` });
   };
   const setDrawing = on => {
     if (on === drawing) return;
@@ -161,7 +196,7 @@ export const useTimeRegions = (props, player) => {
     flush();
     setPending(null);
     say(null);
-    const times = isTimed(region) ? { start: roundTime(region.start), end: roundTime(region.end) } : {};
+    const times = isTimed(region) ? fitInterval(region, limits) : {};
     const id = onRegionCreate({ ...region, ...times, ...(by ? { by } : {}) }) ?? null;
     if (id !== null && props.selectedRegion === undefined) setSelected(id);
     if (drawn && isTimed(region) && !player.isPlaying()) player.seek(region.start);
@@ -180,10 +215,11 @@ export const useTimeRegions = (props, player) => {
     if (id !== null && props.selectedRegion === undefined) setSelected(id);
     if (isTimed(to) && !player.isPlaying()) player.seek(to.start);
   };
-  const nudge = (key, shift) => {
+  const nudge = (key, modifiers) => {
     const current = nudging.current?.id === selected.id ? { ...selected, ...nudging.current } : selected;
-    const changes = canEdit(selected) ? player.nudge?.(current, key, shift) : null;
+    const changes = canEdit(selected) ? player.nudge?.(current, key, modifiers) : null;
     if (!changes) return false;
+    if (changes === true) return true;
     nudging.current = { id: selected.id, ...changes };
     setNudged(nudging.current);
     clearTimeout(nudge_timer.current);
@@ -192,15 +228,19 @@ export const useTimeRegions = (props, player) => {
   };
 
   // `I`, `O`: the frame shown is in, or for sounds, exactly there
-  const startHere = () => frames ? frames.at(player.time()) : player.time();
+  const startHere = () => Math.min(lastTime(duration), frames ? frames.at(player.time()) : player.time());
   const endHere = () => frames ? frames.next(player.time()) : player.time();
   const complete = (from, to, options) => create(fitInterval({ start: from, end: to }, limits, to < from ? 'end' : 'start'), options);
   // by: 'keys': people go on listening, the app doesn't ask them for a label
   const completeAtPlayhead = (from, to) => complete(from, to, { by: 'keys' });
   const markStart = () => {
     const at = startHere();
-    if (canEdit(timed) && pending === null && at < timed.end - SAME_TIME) {
-      change(timed.id, { start: fitInterval({ start: at, end: timed.end }, limits, 'end').start, end: timed.end }, { reason: 'resize' });
+    // While it plays, people mark one after the other: always a new one. So it is out of the one selected, and at its end, where
+    // nothing would be left of it
+    if (canEdit(timed) && pending === null && !(player.isPlaying() && can_create) && at >= timed.start - SAME_TIME && at < timed.end - SAME_TIME) {
+      const trimmed = { start: fitInterval({ start: at, end: timed.end }, limits, 'end').start, end: timed.end };
+      if (sameInterval(trimmed, timed)) say('It starts here already. Esc, then I, for another one');
+      else change(timed.id, trimmed, { reason: 'resize' });
       return true;
     }
     if (!can_create) return false;
@@ -358,8 +398,7 @@ export const useTimeRegions = (props, player) => {
   };
   const onKey = event => {
     if (!editing || !(duration > 0)) return false;
-    const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-    if (plain && selected && event.key?.startsWith('Arrow') && nudge(event.key, event.shiftKey)) return true;
+    if (!event.ctrlKey && !event.metaKey && selected && event.key?.startsWith('Arrow') && nudge(event.key, { shift: event.shiftKey, alt: event.altKey })) return true;
     // another key: what the arrows did is over
     if (!['Shift', 'Control', 'Meta', 'Alt'].includes(event.key)) flush();
     return handle(event);
@@ -374,6 +413,6 @@ export const useTimeRegions = (props, player) => {
     can_edit: !!onRegionChange, can_label: !!onRegionLabelKey, can_name: !!onRegionEdit, can_copy: !!onRegionCopy || !!onRegionPaste,
     can_tick: !!onRegionToggle, can_delete: !!onRegionDelete, can_undo: !!onUndo || !!onRedo,
     playSelected, toggleLoop, looped, toggle: onRegionToggle, edit: onRegionEdit,
-    message, say, onKey,
+    message, status: message ?? (announced && announced.id === selected?.id ? announced.text : null), say, onKey,
   };
 };

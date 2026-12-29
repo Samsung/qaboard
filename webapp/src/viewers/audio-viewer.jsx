@@ -1,6 +1,7 @@
 // The audio viewer in QA-Board: the run's file and the reference run's, for the standalone viewer, audio/AudioViewer.jsx,
 // with the names and colors of what the page compares. It downloads and decodes the files itself.
 import { useState } from "react";
+import { Button } from "@blueprintjs/core";
 
 import { useLabels, usePage } from "../comparison/useComparison";
 import { AudioViewer } from "./audio/AudioViewer";
@@ -59,7 +60,7 @@ const AudioFileViewer = ({
   const prefs = useAudioPrefs();
   const paused = usePutAway();
   // what people marked on the run's input. Not on the rows of a grid of sounds
-  const annotations = useTimedAnnotations(output_new, usePage()?.project, { enabled: !compact });
+  const { regions: annotations, toggle } = useTimedAnnotations(output_new, usePage()?.project, { enabled: !compact });
   const src = run_file_url(output_new, path);
   // without the reference's file, we show the new one alone
   const has_ref = !!src && !!output_ref && !output_ref.deleted && output_ref.id !== output_new.id;
@@ -79,6 +80,7 @@ const AudioFileViewer = ({
     onSelectionChange={saveRegion}
     regions={timeRegions(output_new)}
     editableRegions={annotations}
+    tools={toggle && <Button size="small" variant="minimal" icon="annotation" {...toggle}/>}
   />;
 };
 

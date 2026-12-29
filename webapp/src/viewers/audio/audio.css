@@ -280,8 +280,9 @@
   background: var(--qa-surface, #ffffff);
   box-shadow: 0 0 0 1px var(--qa-border, rgba(17, 20, 24, 0.15)), 0 4px 16px rgba(17, 20, 24, 0.2);
   font-size: 12px;
-  max-height: min(70vh, 520px);
+  max-height: 520px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .qa-audio-help-title {
   display: flex;
@@ -290,18 +291,23 @@
   margin-bottom: 4px;
   font-weight: 600;
 }
-.qa-audio-help dl {
+/* whatever the page does with its own lists */
+.qa-audio .qa-audio-help dl {
+  display: block;
   margin: 0 0 8px;
+  font-size: inherit;
 }
-.qa-audio-help dl > div {
+.qa-audio .qa-audio-help dl > div {
   display: grid;
-  grid-template-columns: minmax(80px, 140px) 1fr;
+  grid-template-columns: minmax(80px, 140px) minmax(0, 1fr);
   gap: 8px;
   padding: 2px 0;
 }
-.qa-audio-help dt,
-.qa-audio-help dd {
+.qa-audio .qa-audio-help dt,
+.qa-audio .qa-audio-help dd {
   margin: 0;
+  color: inherit;
+  font-weight: inherit;
 }
 .qa-audio-help kbd {
   font-family: inherit;

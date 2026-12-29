@@ -321,3 +321,13 @@
   pointer-events: auto;
   touch-action: none;
 }
+
+/* said to screen readers: what's selected and marked with the keys */
+.qa-timeline-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

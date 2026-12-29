@@ -3,16 +3,16 @@
 // the louder track doesn't win. With `compact`, a row for grids of sounds (CompactAudio.jsx) that expands into it.
 // Standalone: it imports nothing from the app (viewers/__tests__/isolation.test.js), QA-Board uses it through
 // ../audio-viewer.jsx. On its own, with generated audio: npm start, then /audio-viewer.html (playground.jsx).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Callout, Classes, Intent, SegmentedControl, Slider, Switch, Tag, Tooltip } from '@blueprintjs/core';
 
 import './audio.css';
 import { Bands } from '../timeline/Bands';
 import { RegionCard, Timeline } from '../timeline/Timeline';
-import { isTimed, moveInterval, pickAt, windowAround, windowWith } from '../timeline/intervals';
+import { fitInterval, isTimed, moveInterval, pickAt, pixelStep, windowAround, windowFollowing, windowWith } from '../timeline/intervals';
 import { regionShortcuts } from '../timeline/shortcuts';
 import { useIntervalDrag } from '../timeline/useIntervalDrag';
-import { isTyping, useKeysAround, useTimeRegions } from '../timeline/useTimeRegions';
+import { isTyping, useKeysAround, usesArrows, useTimeRegions } from '../timeline/useTimeRegions';
 import { BrowserAudio } from './BrowserAudio';
 import { useDark, useNear, usePlayback, useTrack, useWidth } from './hooks';
 import { CompactAudioViewer } from './CompactAudio';
@@ -68,8 +68,36 @@ const Legend = ({ colors, low, high, title }) => <span className="qa-audio-legen
   <span className="qa-audio-legend-label">{high}</span>
 </span>;
 
+// Above the button that opens it, or under it when there's more room, as high as what shows there: a dialog around the viewer can cut it
+const HELP_HEIGHT = 520, HELP_BUTTON = 30;
+const useRoom = () => {
+  const element = useRef(null);
+  useLayoutEffect(() => {
+    const { style, parentElement: viewer } = element.current;
+    const place = () => {
+      let top = 0, bottom = window.innerHeight;
+      for (let around = viewer; around; around = around.parentElement) {
+        if (around === document.body || getComputedStyle(around).overflowY === 'visible') continue;
+        const rect = around.getBoundingClientRect();
+        top = Math.max(top, rect.top);
+        bottom = Math.min(bottom, rect.bottom);
+      }
+      const end = viewer.getBoundingClientRect().bottom;
+      const above = end - HELP_BUTTON - top - 8, below = bottom - end - 8;
+      const under = above < HELP_HEIGHT && below > above;
+      style.top = under ? '100%' : 'auto';
+      style.bottom = under ? 'auto' : `${HELP_BUTTON}px`;
+      style.maxHeight = `${Math.max(120, Math.min(HELP_HEIGHT, under ? below : above))}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, []);
+  return element;
+};
+
 // keys: those of the regions people mark, when they can
-const Shortcuts = ({ onClose, keys }) => <div className="qa-audio-help" role="dialog" aria-label="Keyboard shortcuts">
+const Shortcuts = ({ onClose, keys }) => <div ref={useRoom()} className="qa-audio-help" role="dialog" aria-label="Keyboard shortcuts">
   <div className="qa-audio-help-title">
     Keyboard shortcuts
     <Button size="small" variant="minimal" icon="cross" aria-label="Close" onClick={onClose}/>
@@ -96,10 +124,14 @@ const Shortcuts = ({ onClose, keys }) => <div className="qa-audio-help" role="di
 // - paused: it pauses when it becomes true, e.g. when the page hides it
 // - editableRegions, selectedRegion, onRegionSelect, onRegionCreate, onRegionChange...: regions of the sound people mark, on the
 //   tracks and under them (timeline/). The same props for all the viewers: docs/design/annotations-editor.md
+// - onMedia({ duration, snap(time), frameAt(time) }): the file is there. snap: a time that is in it, for those people type
+// - onMarkingChange(bool): the start of a region is marked, and waits for its end: Esc is for the viewer
+// - pageKeys: the page is about this file. Its keys work wherever the focus is, but in fields, menus and lists
+// - tools: the app's own, in the toolbar
 export const FullAudioViewer = ({
   src, src_ref, labels, caption, caption_ref, height = 96, onError, onCollapse, version, version_ref, live,
   view: page_view, onViewChange, difference: page_difference, onDifferenceChange, region: first_region, onSelectionChange, regions: presets = no_regions,
-  waveform_db, onWaveformDb, paused, ...annotations
+  waveform_db, onWaveformDb, paused, tools, pageKeys = false, ...annotations
 }) => {
   const root = useRef(null);
   const position = useRef(null);
@@ -276,10 +308,13 @@ export const FullAudioViewer = ({
       playback.seek(marked.start);
       showRegion(marked);
     },
-    nudge: (marked, key, shift) => {
-      const by = { ArrowLeft: -1, ArrowRight: 1 }[key] * (shift ? 0.1 : 0.01);
+    // by about a pixel, and the window follows
+    nudge: (marked, key, { shift, alt }) => {
+      const by = { ArrowLeft: -1, ArrowRight: 1 }[key] * pixelStep(span / width) * (shift ? 10 : 1);
       if (!by || !isTimed(marked)) return null;
-      const { start, end } = moveInterval(marked, by, { duration });
+      const { start, end } = alt ? fitInterval({ start: marked.start, end: Math.max(marked.start, marked.end + by) }, { duration }) : moveInterval(marked, by, { duration });
+      const next = windowFollowing({ start, end }, shown, duration, alt || by > 0 ? 'end' : 'start', { whole: !alt });
+      if (next !== shown) setWindow(next.start, next.end);
       return { start, end };
     },
   });
@@ -337,12 +372,15 @@ export const FullAudioViewer = ({
   // Returns whether it used it
   const applyKey = event => {
     if (!track_new) return false;
+    // the slider's arrows change its value, the position
+    const seeks = event.target === position.current && ['ArrowLeft', 'ArrowRight'].includes(event.key);
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
     if (plain && !event.shiftKey && event.key?.toLowerCase() === 'r' && region && what.can_create) {
       annotateSelection();
       return true;
     }
-    if (what.onKey(event)) return true;
+    if (plain && seeks) what.flush();
+    else if (what.onKey(event)) return true;
     if (!plain) return false;
     const seconds = event.shiftKey ? 5 : 1;
     const actions = {
@@ -373,6 +411,13 @@ export const FullAudioViewer = ({
     action();
     return true;
   };
+  // Clicks on the tracks give the focus to the position, whose arrows seek. But those that select, draw or change a region: its
+  // bar has it, and the arrows move it
+  const focusTracks = ({ target, ctrlKey, metaKey }) => {
+    const on_region = !target.closest('.qa-audio-track') || what.drawing || ctrlKey || metaKey;
+    const bar = target.closest('.qa-timeline-bar') ?? (on_region ? root.current?.querySelector('.qa-timeline-selected .qa-timeline-bar') : null);
+    (bar ?? position.current)?.focus({ preventScroll: true });
+  };
   const onKeyDown = event => {
     // what the app shows over the page from here, and fields
     if (!event.currentTarget.contains(event.target) || isTyping(event.target)) return;
@@ -380,11 +425,15 @@ export const FullAudioViewer = ({
     // its button selects it, then the keys are the viewer's
     if (on_bar && on_bar.getAttribute('aria-pressed') !== 'true' && (event.key === ' ' || event.key === 'Enter')) return;
     const on_control = !on_bar && event.target !== event.currentTarget && event.target.closest?.(`button, input, select, textarea, a, .${Classes.SLIDER}`);
-    if (on_control && NAVIGATION_KEYS.includes(event.key)) return;
-    if (applyKey(event)) event.preventDefault();
+    if (on_control && NAVIGATION_KEYS.includes(event.key) && !(pageKeys && ['ArrowLeft', 'ArrowRight'].includes(event.key) && !usesArrows(event.target))) return;
+    if (!applyKey(event)) return;
+    event.preventDefault();
+    // nothing is selected anymore: Space is not for the bar
+    if (on_bar && event.key === 'Escape') position.current?.focus({ preventScroll: true });
   };
-  // elsewhere on the page, the arrows are the page's when there's no region to move
-  useKeysAround(root, what.can_create || what.can_edit, event => ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) && !what.canEdit(what.selected) ? false : applyKey(event));
+  // elsewhere on the page, the arrows are the page's when there's no region to move, unless it's about this file
+  useKeysAround(root, pageKeys || what.can_create || what.can_edit, pageKeys,
+    event => !pageKeys && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) && !what.canEdit(what.selected) ? false : applyKey(event));
 
   if (loaded_new.status === 'error') return <div className="qa-audio" ref={root}>
     <Callout compact intent={Intent.WARNING} icon="warning-sign" className="qa-audio-callout">
@@ -461,6 +510,7 @@ export const FullAudioViewer = ({
       >
         <Switch inline className="qa-audio-switch" label="Align" checked={aligns} onChange={event => setAligns(event.target.checked)}/>
       </Tooltip>}
+      {tools}
       {computing_difference && <span className="qa-audio-meta" role="status">computing the difference…</span>}
       <SegmentedControl
         size="small" aria-label="View" value={view} onValueChange={setView}
@@ -492,7 +542,7 @@ export const FullAudioViewer = ({
     <div
       ref={lanes} className="qa-audio-lanes" title="Press ? for the keyboard shortcuts"
       // a field that has the focus now took it from the same click: the label of the region just drawn
-      onClick={event => !event.target.closest('button:not(.qa-timeline-bar)') && !document.activeElement?.matches('input, textarea') && position.current?.focus({ preventScroll: true })}
+      onClick={event => !event.target.closest('button:not(.qa-timeline-bar)') && !document.activeElement?.matches('input, textarea') && focusTracks(event)}
     >
       {/* next to the tracks, not around them: a slider can't have the tracks' buttons in it */}
       <div
@@ -587,7 +637,8 @@ export const FullAudioViewer = ({
         {zoom && <span className="qa-audio-hint" title="Ctrl + wheel or pinch to zoom, Shift + wheel or Alt + drag to pan, double-click to show everything">
           {formatTime(shown.start)}–{formatTime(shown.end)}
         </span>}
-        {what.message && <span className="qa-audio-hint" role="status">{what.message}</span>}
+        {what.message && <span className="qa-audio-hint" aria-hidden="true">{what.message}</span>}
+        {what.editing && <span className="qa-timeline-status" role="status">{what.status}</span>}
         <span className="qa-audio-spacer"/>
         {view === 'spectrogram' && <span className="qa-audio-legends">
           <Legend colors={magma} low={`${top_db - SPECTROGRAM_RANGE}`} high={`${top_db} dBFS`} title="Level of each frequency, in dBFS: a full-scale sine is 0 dB"/>
@@ -597,7 +648,8 @@ export const FullAudioViewer = ({
       </div>
     </div>
     {card && <RegionCard root={root} find={() => root.current?.querySelector('.qa-timeline-selected .qa-timeline-bar') ?? root.current?.querySelector('.qa-timeline-scroll')}>{card}</RegionCard>}
-    {help && <Shortcuts onClose={() => setHelp(false)} keys={what.editing ? regionShortcuts(what, { keys: '← / →', what: 'Move the selected region by 0.01 s (0.1 with Shift)' }) : []}/>}
+    {help && <Shortcuts onClose={() => setHelp(false)} keys={what.editing ? regionShortcuts(what,
+      { keys: '← / →', what: 'Move the selected region by about a pixel: less when zoomed in. Shift: 10 times more' }, { keys: 'Alt + ← / →', what: 'Move its end only' }) : []}/>}
   </div>;
 };
 

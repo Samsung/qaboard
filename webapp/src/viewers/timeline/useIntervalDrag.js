@@ -27,8 +27,6 @@ export const useIntervalDrag = (what, axis, onClick) => {
       return shown.start + Math.max(0, Math.min(1, (client_x - rect.left) / (rect.width || 1))) * (shown.end - shown.start);
     };
     const pressed = { x: event.clientX, y: event.clientY, time: timeAt(event.clientX) };
-    // Ctrl or ⌘ draws without the drawing mode: then it doesn't turn snapping off
-    const drew_with_key = kind === 'draw' && (event.ctrlKey || event.metaKey);
     const original = region && { start: region.start, end: region.end };
     let pointer = pressed, modifiers = event, moved = false, current = null, frame = null;
 
@@ -37,9 +35,9 @@ export const useIntervalDrag = (what, axis, onClick) => {
       const { duration, frames, time, shown, element } = axis;
       const limits = { duration, frames };
       const to = timeAt(pointer.x);
-      const free = !drew_with_key && (modifiers.ctrlKey || modifiers.metaKey);
+      const free = modifiers.ctrlKey || modifiers.metaKey;
       const distance = free ? 0 : SNAP_DISTANCE * (shown.end - shown.start) / (element.getBoundingClientRect().width || 1);
-      const snapping = { distance, points: snapPoints(what.regions, { except: kind === 'copy' ? undefined : region?.id, duration, others: [time, what.pending] }) };
+      const snapping = { distance, points: snapPoints(what.regions.filter(({ readOnly }) => !readOnly), { except: kind === 'copy' ? undefined : region?.id, duration, others: [time, what.pending] }) };
       let next, also = null;
       if (kind === 'draw') next = drawInterval(pressed.time, to, limits, snapping);
       else if (kind === 'move' || kind === 'copy') next = moveInterval(original, to - pressed.time, limits, snapping);

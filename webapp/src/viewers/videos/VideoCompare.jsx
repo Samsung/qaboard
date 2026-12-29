@@ -18,7 +18,7 @@ import { imageColors } from '../../image-viewer/sources';
 import { formatSize, sizesDiffer } from '../../image-viewer/grid';
 import { compareTag, CompareWithMenu, pickedImage } from '../../image-viewer/compareWith';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from '../../image-viewer/ui';
-import { clampRect, nudgeRect, regionFrame } from '../../image-viewer/regionEditing';
+import { clampRect, nudgeRect, rectToScreen, regionFrame } from '../../image-viewer/regionEditing';
 import '../../image-viewer/image-viewer.css';
 
 import { fitInterval, isTimed, windowAround, windowWith } from '../timeline/intervals';
@@ -26,7 +26,7 @@ import { regionShortcuts } from '../timeline/shortcuts';
 import { isForEditor, useTimeRegions } from '../timeline/useTimeRegions';
 
 import { SyncedPlayback } from './syncedPlayback';
-import { framesIn, framesOf, isBox, PictureRegions, VideoTrack, WholeRegions } from './annotations';
+import { framesIn, framesOf, isAway, isBox, moveEnd, PictureRegions, resizeBox, VideoTrack, WholeRegions } from './annotations';
 import { videoSurface } from './surface';
 import { FIT, clampView, fitRegion, panBy, regionRect, transformOf, videoPointAt, zoomAt, zoomLimits, zoomTo } from './viewTransform';
 import { Transport, RATES } from './Transport';
@@ -157,6 +157,10 @@ export const VideoCompare = ({
   // editableRegions, selectedRegion, onRegionSelect, onRegionCreate, onRegionChange...: regions of the video people mark, a box and
   // the frames where it's there, over the new video and on a track under the controls (annotations.jsx). The same props for all
   // the viewers: docs/design/annotations-editor.md
+  // onMedia({ duration, snap(time), frameAt(time) }): the duration and the frames are known, or known better. snap: the start of a
+  // frame, for the times people type. onMarkingChange(bool): a start is marked and waits for its end: Esc is for the viewer
+  // pageKeys: the page is about this video. The keys work wherever the focus is, but in fields, menus and lists
+  pageKeys = false,
   ...annotations
 }) => {
   const [compared_id, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
@@ -366,6 +370,7 @@ export const VideoCompare = ({
   const region_editor = useRef(null);
   const [surface] = useState(videoSurface);
   const [frames_in_time] = useState(() => framesOf(controller));
+  const frame_duration = useSyncExternalStore(controller.subscribe, () => controller.frameDuration);
   // the part of the video the track shows, null for everything
   const [track_window, setTrackWindow] = useState(null);
   const duration = !animation && Number.isFinite(info_new?.duration) ? info_new.duration : 0;
@@ -376,6 +381,8 @@ export const VideoCompare = ({
   const what = useTimeRegions(animation ? NO_ANNOTATIONS : annotations, {
     duration,
     frames: frames_in_time,
+    frames_key: times_new ?? frame_duration,
+    frameAt: time => controller.frameAt(time),
     time: () => controller.time,
     isPlaying: () => controller.playing,
     seek: time => controller.seek(time),
@@ -414,7 +421,18 @@ export const VideoCompare = ({
       if (left < 0 || top < 0 || left + width > max_pane.width || top + height > max_pane.height || Math.max(width, height) < 24)
         setView(fitRegion(box, max_pane, sizes.new, 0.4));
     },
-    nudge: (region, key, shift) => isBox(region) ? nudgeRect(region, key, { shift }, regionFrame(region, sizes.new)) : null,
+    nudge: (region, key, { shift, alt }) => {
+      if (!isBox(region)) {
+        const by = { ArrowLeft: -1, ArrowRight: 1 }[key];
+        return alt && by && isTimed(region) ? moveEnd(region, by, shift, { duration, frames: frames_in_time }) : null;
+      }
+      if (isAway(region, controller)) {
+        controller.seek(region.start);
+        return true;
+      }
+      const bounds = regionFrame(region, sizes.new);
+      return alt ? resizeBox(region, key, shift, bounds) : nudgeRect(region, key, { shift }, bounds);
+    },
     copyOf: region => isBox(region) ? clampRect({ ...region, x: region.x + 10, y: region.y + 10 }, regionFrame(region, sizes.new)) : null,
   });
   useLayoutEffect(() => {
@@ -432,6 +450,7 @@ export const VideoCompare = ({
     const now = controller.time;
     const at = frames_in_time.at(now);
     const times = fitInterval({ start: what.pending !== null ? Math.min(what.pending, at) : at, end: frames_in_time.next(now) }, { duration, frames: frames_in_time });
+    picked.current = true;
     const id = what.create({ ...box, ...times });
     if (!told_end.current) what.say('On this frame. Play, or step with , and . then O where it ends');
     told_end.current = true;
@@ -451,6 +470,28 @@ export const VideoCompare = ({
   const startGesture = next => {
     gesture.current = next;
     setGestureKind(next?.kind ?? null);
+  };
+  // The selected region's box, out of its time: a click on it goes there. The editor doesn't tell, it's selected already
+  const picked = useRef(false);
+  const pressed_away = useRef(null);
+  const onPressAnything = event => {
+    picked.current = false;
+    pressed_away.current = null;
+    const region = what.selected;
+    const transform = surface.getTransform();
+    const editor = root.current.querySelector('.qiv-editor');
+    if (event.button !== 0 || !isAway(region, controller) || !transform?.scale || !editor) return;
+    const label = event.target.closest('.qiv-outline-label');
+    if (!label && event.target.closest('a, button, input, textarea, .qiv-edit-panel, .qiv-minimap')) return;
+    const pane = editor.getBoundingClientRect();
+    const { left, top, width, height } = rectToScreen(region, regionFrame(region, sizes.new), transform);
+    const x = event.clientX - pane.left - left, y = event.clientY - pane.top - top;
+    if (label ? label.dataset.region === String(region.id) : x >= 0 && y >= 0 && x <= width && y <= height) pressed_away.current = { x: event.clientX, y: event.clientY };
+  };
+  const goToAway = event => {
+    const pressed = pressed_away.current;
+    pressed_away.current = null;
+    if (pressed && !picked.current && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < CLICK_SLOP) what.go(what.selected);
   };
   const onPointerDown = event => {
     // links in error messages, the minimap...
@@ -517,6 +558,7 @@ export const VideoCompare = ({
       else if (!animation) pinAt(event);
     }
     startGesture(pointers.current.size > 0 && gesture.current?.kind === 'pinch' ? { kind: 'none' } : null);
+    goToAway(event);
   };
   const onPointerCancel = event => {
     pointers.current.delete(event.pointerId);
@@ -691,7 +733,7 @@ export const VideoCompare = ({
     onKey.current = (event, around) => {
       const { key, shiftKey } = event;
       // the arrows are the page's then, but to move a region
-      if (around && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key) && !what.canEdit(what.selected)) return false;
+      if (around && !pageKeys && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key) && !what.canEdit(what.selected)) return false;
       if (what.onKey(event)) return true;
       if (event.ctrlKey || event.metaKey || event.altKey) return false;
       switch (key) {
@@ -788,8 +830,8 @@ export const VideoCompare = ({
     };
   });
   // whether the keys pressed around the viewer can be for it
-  const marking = useRef(false);
-  useLayoutEffect(() => { marking.current = edits; });
+  const marking = useRef({});
+  useLayoutEffect(() => { marking.current = { around: edits || pageKeys, main: pageKeys }; });
   useEffect(() => {
     let handled_space = false;
     const onKeyDown = event => {
@@ -800,7 +842,7 @@ export const VideoCompare = ({
       const focus = document.activeElement;
       const active = document.fullscreenElement === element
         || (!document.fullscreenElement && (element.contains(focus) || (hovered_viewer === element && (!focus || focus === document.body))));
-      const around = !active && marking.current && !document.fullscreenElement && isForEditor(event, element);
+      const around = !active && marking.current.around && !document.fullscreenElement && isForEditor(event, element, marking.current.main);
       if (!active && !around) return;
       // a region's bar is a button: it selects it, then the keys are the viewer's. So are those of the other buttons, but Enter
       const button = target instanceof Element ? target.closest('button, a') : null;
@@ -811,6 +853,8 @@ export const VideoCompare = ({
       // it also stops the image viewers from handling the key (they listen on window, after document)
       event.preventDefault();
       handled_space = event.key === ' ';
+      // nothing is selected anymore: Space is not for the bar
+      if (event.key === 'Escape' && button?.matches('.qa-timeline-bar')) stage.current?.focus({ preventScroll: true });
     };
     // else a focused button would be clicked too
     const onKeyUp = event => {
@@ -1008,6 +1052,7 @@ export const VideoCompare = ({
         surface={surface}
         media={sizes.new}
         onCreate={createBox}
+        onPick={() => { picked.current = true; }}
         onChange={what.change}
         onDuplicate={what.can_duplicate ? (id, rect) => what.duplicate(what.regions.find(region => region.id === id), rect) : undefined}
         onDragStart={() => {
@@ -1139,7 +1184,7 @@ export const VideoCompare = ({
         {notice}
         <span className="qiv-spacer" />
         <span className="qiv-tools">
-          {(message ?? what.message) && <output className="qiv-toast">{message ?? what.message}</output>}
+          {message ? <output className="qiv-toast">{message}</output> : what.message && <span className="qiv-toast" aria-hidden="true">{what.message}</span>}
           {loading && <Spinner label="Loading the videos" />}
           {comparing && sizes.new && sizes.reference && Math.abs(sizes.new.width / sizes.new.height - sizes.reference.width / sizes.reference.height) > 1e-3 && <span className="qiv-warning-text" title="The videos are compared at the same width: their bottoms don't match.">
             <Icon icon="warning-sign" size={12} /> different aspect ratios
@@ -1184,7 +1229,8 @@ export const VideoCompare = ({
             {export_menu}
           </Popover>}
           <Popover align="end" button={props => <Button {...props} icon="key-command" label="Keyboard shortcuts" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
-            <Shortcuts regions={what.editing ? regionShortcuts(what, { keys: '← → ↑ ↓', what: "Move the selected region's box by a pixel (10 with Shift). , and . step through frames" }) : undefined} />
+            <Shortcuts regions={what.editing ? regionShortcuts(what, { keys: '← → ↑ ↓', what: "Move the selected region's box by a pixel (10 with Shift). , and . step through frames" },
+              { keys: 'Alt + ← → ↑ ↓', what: 'Change the size of its box. Without a box: ← → move its end by a frame' }) : undefined} />
           </Popover>
           {can_fullscreen && <Button
             icon={fullscreen ? 'minimize' : 'fullscreen'}
@@ -1241,6 +1287,7 @@ export const VideoCompare = ({
         tabIndex={0}
         role="application"
         aria-label={`Videos: ${single ? "click to show the other video, Shift+click to pin a pixel's values" : "click to pin a pixel's values"}, double-click for full screen, scroll to zoom, drag to pan, space to play or pause`}
+        onPointerDownCapture={onPressAnything}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -1324,6 +1371,8 @@ export const VideoCompare = ({
       />}
       {differences?.frames && <span className="video-difference-summary qiv-muted" title={differences.summaryTitle}>{differences.summary}</span>}
     </Transport>}
+    {/* there before what it says, or screen readers miss it */}
+    <span className="qa-timeline-status" role="status">{what.status}</span>
     {what.editing && <VideoTrack
       controller={controller}
       what={what}
