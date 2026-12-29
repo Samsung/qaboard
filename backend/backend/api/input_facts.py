@@ -1,5 +1,5 @@
 """
-Facts about inputs, in sets, with their history (docs/rfcs/input-facts.md): step 1, boxes with labels and a note.
+Facts about inputs, in sets, with their history (docs/rfcs/input-facts.md): step 1, boxes with labels, a description and a color.
 The rules are in backend/inputs/facts.py, the SQL in backend/inputs/fact_catalog.py. Annotations of other apps (read-only
 sources a site installs) are api/annotations.py's.
 
@@ -34,7 +34,7 @@ from ..inputs import catalog, fact_catalog as facts
 from ..inputs.collections import CollectionError, clean_project, clean_text, flag, user_of
 from ..inputs.facts import (
   FactError, normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_key_value, clean_method,
-  clean_version, clean_label_query, clean_kind, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_fact,
+  clean_version, clean_label_query, clean_kind, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_fact,
   serialize_change, stale_error, snapshot, labels_of, MAX_FACTS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED,
 )
 from ..access import current_actor
@@ -184,9 +184,9 @@ def list_fact_sets():
   })
 
 
-def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = '', kind: str = 'everyone', others_can_edit: bool = False) -> int:
+def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = '', kind: str = 'everyone', others_can_edit: bool = False, color: Optional[str] = None) -> int:
   """Raises IntegrityError when someone just took the name"""
-  set_id = facts.create_set(name, description, kind, project_id if kind == 'project' else None, others_can_edit, viewer.user_id)
+  set_id = facts.create_set(name, description, kind, project_id if kind == 'project' else None, others_can_edit, viewer.user_id, color=color)
   audit('fact_set.create', 'fact_set', set_id, name, project_id=project_id, meta={"kind": kind, "others_can_edit": others_can_edit})
   db_session.commit()
   return set_id
@@ -197,7 +197,7 @@ def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = 
 @login_required
 def create_fact_set():
   """
-  {project, name, description?, kind?, others_can_edit?} => the Set, 201. 409 if the name is taken, with the `set` that
+  {project, name, description?, color?, kind?, others_can_edit?} => the Set, 201. 409 if the name is taken, with the `set` that
   has it. `kind`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
   `others_can_edit` (default false): everyone who sees it. Made by anyone signed in who reads the project.
   """
@@ -211,6 +211,7 @@ def create_fact_set():
     project_id = clean_project(body.get('project'))
     name = normalize_set_name(body.get('name'))
     description = clean_text(body.get('description'), MAX_DESCRIPTION, 'description')
+    color = clean_color(body.get('color'))
     kind = clean_kind(body.get('kind', 'everyone'))
     others_can_edit = clean_flag(body.get('others_can_edit', False), 'others_can_edit') and kind != 'personal'
   except CollectionError as e:
@@ -222,7 +223,7 @@ def create_fact_set():
   if (taken := facts.set_name_taken(name, kind, project_id, viewer.user_id)) is not None:
     return name_taken_response(name, taken, viewer, project_id)
   try:
-    set_id = save_new_set(viewer, project_id, name, description, kind, others_can_edit)
+    set_id = save_new_set(viewer, project_id, name, description, kind, others_can_edit, color)
   except IntegrityError:
     db_session.rollback()
     taken = facts.set_name_taken(name, kind, project_id, viewer.user_id)
@@ -273,7 +274,7 @@ def get_one_fact_set(set_id):
 @resolves(FactSet, 'set_id')
 def edit_fact_set(set_id):
   """
-  {name?, description?, archived?, kind?, others_can_edit?, project?} => the Set. Who edits it renames, describes and
+  {name?, description?, color?, archived?, kind?, others_can_edit?, project?} => the Set. Who edits it renames, describes and
   archives it. Its creator (or a server admin) says who sees it, `kind` (`project`: the one looked from and those
   under it), and whether everyone who sees it edits it, `others_can_edit`.
   """
@@ -300,6 +301,8 @@ def edit_fact_set(set_id):
         fields['name'] = name
     if 'description' in body:
       fields['description'] = clean_text(body['description'], MAX_DESCRIPTION, 'description')
+    if 'color' in body:
+      fields['color'] = clean_color(body['color'])
     if 'archived' in body:
       fields['archived'] = clean_flag(body['archived'], 'archived')
     if 'kind' in body and clean_kind(body['kind']) != fact_set['kind']:
@@ -419,8 +422,8 @@ def inputs_with_facts():
 @resolves(TestInput, 'input_id')
 def create_fact(input_id):
   """
-  {set?, region: {x, y, w, h, image_width?, image_height?}, key?, value?: {labels?, note?}, method?, project?} => the
-  Fact, 201. A box: its main label in `key`, the others and a note in `value`. In the input's pixels; inside the image
+  {set?, region: {x, y, w, h, image_width?, image_height?}, key?, value?: {labels?, description?, color?}, method?, project?} => the
+  Fact, 201. A box: its main label in `key`, the others, a description and a color in `value`. In the input's pixels; inside the image
   when its size is known (sent, or recorded by the server: then they must be the same).
   Without `set` (`project` is then required), it goes to the user's own set (own_set), made if it's their first box.
   """

@@ -1,19 +1,19 @@
 """
-Facts about inputs, in sets (docs/rfcs/input-facts.md, docs/design/annotations.md). Step 1: boxes, labels and notes.
+Facts about inputs, in sets (docs/rfcs/input-facts.md, docs/design/annotations.md). Step 1: boxes, with labels, a description and a color.
 
 - fact_sets: named like paths ("noise/flat-areas", "review/flare"). They're shared like the inputs they're about: seen
   from every project (`project_id` null), by who can open the input. Else restricted to a project (it and its subprojects
   see them), or personal (`shared` false: their creator's only). `kind` says which: `everyone`, `project`, `personal`
   (step 2 adds `base`, the project's runs' metadata). Their creator edits them, and everyone who sees them with `others_can_edit`.
 - facts: one fact says something about one input, in one set, optionally about a region of it. A box is a fact with
-  a region: `key` its main label ('' for a box without labels), `value` {labels: [the others], note} (null without
+  a region: `key` its main label ('' for a box without labels), `value` {labels: [the others], description, color} (null without
   either). Deleting one hides it (deleted_at), never removes it. `version` grows by one per change: edits send the
   version they saw, and are refused when someone changed it meanwhile.
 - fact_changes: the history, one row per change, written in the same transaction, never updated.
 
 Sets and facts have public ids (backend/public_ids.py); changes don't (never in a route).
 
-The API reads and writes them with SQL (backend/inputs/fact_catalog.py). The migrations a6c8e0f2b4d6 and b8d0f2a4c6e8 create them: keep both
+The API reads and writes them with SQL (backend/inputs/fact_catalog.py). The migrations a6c8e0f2b4d6, b8d0f2a4c6e8 and d2f4b6c8e0a3 create them: keep both
 the same, since new databases get the tables from these models (Base.metadata.create_all).
 Annotations of other apps, read-only, are backend/annotations.py's sources.
 """
@@ -54,6 +54,8 @@ class FactSet(Base):
   # whether everyone who sees it edits it and its facts, not only who created it
   others_can_edit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
   description: Mapped[str] = mapped_column(Text(), nullable=False, default='', server_default='')
+  # its boxes', when they don't have their own: "#e5484d" or a CSS name. null: an automatic one
+  color: Mapped[str | None] = mapped_column(String(), nullable=True)
   created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
   created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
   updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
@@ -81,7 +83,7 @@ class Fact(Base):
   region: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), nullable=True)
   # a label ("flare"); '' for a box without labels. Metadata keys in step 2
   key: Mapped[str] = mapped_column(Text(), nullable=False, default='', server_default='')
-  # {labels: [...], note: "...", attributes: {...}} (the labels after the first; what tools say), null without any
+  # {labels: [...], description: "...", color: "#e5484d", attributes: {...}} (the labels after the first; what tools say), null without any
   value: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), nullable=True)
   # manual | script | import | model:<name>
   method: Mapped[str] = mapped_column(String(), nullable=False, default='manual', server_default='manual')

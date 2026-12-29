@@ -27,7 +27,7 @@ def utcnow() -> datetime.datetime:
 VISIBLE = "(fs.project_id IS NULL OR fs.project_id = ANY(:projects)) AND (fs.shared OR fs.created_by = :user_id)"
 
 SET_COLUMNS = """
-  fs.id, fs.public_id, fs.project_id, fs.name, fs.kind, fs.shared, fs.others_can_edit, fs.description, fs.created_at, fs.updated_at,
+  fs.id, fs.public_id, fs.project_id, fs.name, fs.kind, fs.shared, fs.others_can_edit, fs.description, fs.color, fs.created_at, fs.updated_at,
   fs.archived_at, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name,
   u.full_name AS created_by_full_name
 """
@@ -108,24 +108,24 @@ def sets_named(name: str, user_id: int) -> List[dict]:
 
 
 def create_set(name: str, description: str, kind: str, project_id: Optional[str], others_can_edit: bool, user_id: Optional[int],
-               now: Optional[datetime.datetime] = None) -> int:
+               now: Optional[datetime.datetime] = None, color: Optional[str] = None) -> int:
   """`project_id`: for the kind `project` only, what the set is restricted to"""
   now = now or utcnow()
   row = catalog.inserted("""
-    INSERT INTO fact_sets (public_id, project_id, name, kind, shared, others_can_edit, description, created_by, created_at, updated_at)
-    VALUES (:public_id, :project, :name, :kind, :shared, :others_can_edit, :description, CAST(:user_id AS integer), :now, :now) RETURNING id
+    INSERT INTO fact_sets (public_id, project_id, name, kind, shared, others_can_edit, description, color, created_by, created_at, updated_at)
+    VALUES (:public_id, :project, :name, :kind, :shared, :others_can_edit, :description, :color, CAST(:user_id AS integer), :now, :now) RETURNING id
   """, {"public_id": new_public_id(), "project": project_id if kind == 'project' else None, "name": name, "kind": kind,
-        "shared": kind != 'personal', "others_can_edit": others_can_edit, "description": description, "user_id": user_id, "now": now})
+        "shared": kind != 'personal', "others_can_edit": others_can_edit, "description": description, "color": color, "user_id": user_id, "now": now})
   return row['id']
 
 
 def update_set(set_id: int, fields: dict, now: Optional[datetime.datetime] = None):
-  """`fields`: name, description, others_can_edit, archived (True/False), kind with project_id (None unless it's `project`)"""
+  """`fields`: name, description, color (None: automatic), others_can_edit, archived (True/False), kind with project_id (None unless it's `project`)"""
   sets: List[str] = []
   params: Dict[str, Any] = {"id": set_id, "now": now or utcnow()}
   if 'kind' in fields:
     fields = {**fields, 'shared': fields['kind'] != 'personal'}
-  for column in ('name', 'description', 'others_can_edit', 'kind', 'project_id', 'shared'):
+  for column in ('name', 'description', 'color', 'others_can_edit', 'kind', 'project_id', 'shared'):
     if column in fields:
       sets.append(f"{column} = :{column}")
       params[column] = fields[column]

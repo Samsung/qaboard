@@ -1101,6 +1101,9 @@ export type FactSet = {
   /** You created it. */
   mine?: boolean;
   description?: string;
+  color?: AnnotationColor;
+  /** Which of the web app's colors it has when `color` is null. */
+  color_index?: number;
   created_by?: UserRef;
   created_at?: string;
   updated_at?: string;
@@ -1117,7 +1120,7 @@ export type FactSet = {
 };
 
 /**
- * Something said about an input, in a set: for now a box (`region`) with labels and a note. With
+ * Something said about an input, in a set: for now a box (`region`) with labels, a description and a color. With
  * `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
  */
 export type Fact = {
@@ -1177,6 +1180,10 @@ export type RunAnnotation = {
   project?: string;
   /** Its labels, the main one first. */
   labels?: Array<string>;
+  /** Its description, if it had one. */
+  description?: string;
+  /** Its color, else its set's, if either had one. */
+  color?: string;
   /** The fact's version. */
   version?: number;
   region?: FactRegion;
@@ -1186,12 +1193,20 @@ export type RunAnnotation = {
 export type FactKey = string;
 
 /**
- * A box's other labels, its note and attributes; null without any. Labels are trimmed, without duplicates (50 at
- * most, the key included).
+ * `#e5484d`, `#e54`, or the name of a color in CSS. Null: a box's set's color, or an automatic one for a set, the
+ * same everywhere.
+ */
+export type AnnotationColor = string | null;
+
+/**
+ * A box's other labels, its description, color and attributes; null without any. Labels are trimmed, without
+ * duplicates (50 at most, the key included).
  */
 export type FactValue = {
   labels?: Array<string>;
-  note?: string;
+  /** Why the box is there and what to look at, with line breaks. Viewers show it when people point at the box. */
+  description?: string;
+  color?: AnnotationColor;
   /**
    * What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most.
    * The web app keeps them.
@@ -1236,6 +1251,10 @@ export type Region = {
   annotation?: {
     /** Its labels, the main one first. */
     labels?: Array<string>;
+    /** Its description, if it had one. */
+    description?: string;
+    /** Its color, else its set's, if either had one. */
+    color?: string;
     /** The name of its set. */
     set?: string;
     /** The set's project, if it has one. */

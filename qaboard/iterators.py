@@ -461,7 +461,7 @@ def region_of(collection_input) -> dict | None:
 
 def annotations_of(collection_input) -> list[dict] | None:
   """
-  The annotation a collection member's region came from, as saved with the collection: [{id, set, project, labels, version, region}]. Only its
+  The annotation a collection member's region came from, as saved with the collection: [{id, set, project, labels, description, color, version, region}]. Only its
   id and region from collections saved before servers kept the rest, None when the region wasn't an annotation's
   """
   region = getattr(collection_input, 'region', None)

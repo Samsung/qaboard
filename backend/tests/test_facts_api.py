@@ -167,10 +167,10 @@ def test_regions_are_typed():
 
 
 def test_attributes():
-  """What tools and scripts say besides labels and a note: kept as sent"""
+  """What tools and scripts say besides labels and a description: kept as sent"""
   from backend.inputs.facts import clean_key_value, FactError
   attributes = {'occluded': True, 'score': 0.9, 'track': {'id': 7}, 'note': 'été'}
-  assert clean_key_value('car', {'attributes': attributes, 'note': 'n'}) == ('car', {'note': 'n', 'attributes': attributes})
+  assert clean_key_value('car', {'attributes': attributes, 'description': 'n'}) == ('car', {'description': 'n', 'attributes': attributes})
   assert clean_key_value('car', {'attributes': {}}) == clean_key_value('car', {'attributes': None}) == ('car', None)
   for bad in ([1], 'x', {'': 1}, {'a' * 101: 1}, {'a': float('nan')}, {'a': '\x00'}, {'a': '\ud800'},
               {f'a{i}': i for i in range(51)}, {'a': 'x' * 10_001}):
@@ -178,24 +178,45 @@ def test_attributes():
       clean_key_value('car', {'attributes': bad})
 
 
-def test_labels_notes_methods():
+def test_colors():
+  from backend.inputs.facts import clean_color, clean_key_value, FactError
+  assert [clean_color(color) for color in (' #E5484D ', '#abc', 'Tomato', '', None)] == ['#e5484d', '#abc', 'tomato', None, None]
+  for color in ('#12', '#12345', '#ggg', 'blurple', 'url(http://x)', 'rgb(1,2,3)', 3, ['red']):
+    with pytest.raises(FactError):
+      clean_color(color)
+  assert clean_key_value('car', {'color': 'RED', 'description': 'Look at\nthe roof'}) == ('car', {'description': 'Look at\nthe roof', 'color': 'red'})
+
+
+def test_what_is_kept_of_a_box():
+  """Its color, else its set's, so that a run shows it as people saw it"""
+  from backend.inputs.facts import said_of_box, annotations_of_run
+  box = {'key': 'car', 'value': {'labels': ['red'], 'description': 'why', 'color': 'tomato'}, 'version': 2}
+  assert said_of_box(box, {'color': '#abc'}) == {'labels': ['car', 'red'], 'description': 'why', 'color': 'tomato', 'version': 2}
+  assert said_of_box({**box, 'value': None}, {'color': '#abc'}) == {'labels': ['car'], 'color': '#abc', 'version': 2}
+  assert said_of_box({**box, 'value': None}, {}) == {'labels': ['car'], 'version': 2}
+  run = {'id': 'abcdefghijklmnop', 'labels': ['car'], 'description': 'why', 'color': 'tomato', 'version': 2}
+  assert annotations_of_run([run]) == [run]
+  assert annotations_of_run([{**run, 'description': 4, 'color': 'url(x)'}]) == [{'id': 'abcdefghijklmnop', 'labels': ['car'], 'version': 2}]
+
+
+def test_labels_descriptions_methods():
   from backend.inputs.facts import clean_key_value, clean_method, labels_of, FactError
-  # the main label in key, the others and a note in value
-  assert clean_key_value(' car ', {'labels': ['car', '', 'red  car', '\x00x'], 'note': ' Zoé '}) == ('car', {'labels': ['red car', 'x'], 'note': 'Zoé'})
-  # a box without labels: key ''; value null without labels nor note
-  assert clean_key_value(None, None) == ('', None) and clean_key_value('', {'labels': [], 'note': ''}) == ('', None)
+  # the main label in key, the others, a description and a color in value
+  assert clean_key_value(' car ', {'labels': ['car', '', 'red  car', '\x00x'], 'description': ' Zoé '}) == ('car', {'labels': ['red car', 'x'], 'description': 'Zoé'})
+  # a box without labels: key ''; value null without labels nor description
+  assert clean_key_value(None, None) == ('', None) and clean_key_value('', {'labels': [], 'description': ''}) == ('', None)
   # labels without a key: the first becomes it
   assert clean_key_value('', {'labels': ['bus', 'red']}) == ('bus', {'labels': ['red']})
-  assert clean_key_value('', {'note': 'n'}) == ('', {'note': 'n'})
+  assert clean_key_value('', {'description': 'n'}) == ('', {'description': 'n'})
   assert labels_of({'key': 'car', 'value': {'labels': ['red']}}) == ['car', 'red'] and labels_of({'key': '', 'value': None}) == []
   key, value = clean_key_value('l0', {'labels': [f"l{i}" for i in range(50)]})
   assert key == 'l0' and len(value['labels']) == 49
   for key, value in (('car', 'red'), ('car', {'labels': 'red'}), (3, None), ('car', {'labels': [1]}), ('x' * 101, None),
-                     ('l', {'labels': [f"l{i}" for i in range(51)]}), ('car', {'fields': {}}), ('car', {'note': 3}), ('car', [1])):
+                     ('l', {'labels': [f"l{i}" for i in range(51)]}), ('car', {'fields': {}}), ('car', {'description': 3}), ('car', [1])):
     with pytest.raises(FactError):
       clean_key_value(key, value)
   with pytest.raises(FactError) as e:
-    clean_key_value('car', {'note': 'x' * 10_001})
+    clean_key_value('car', {'description': 'x' * 10_001})
   assert e.value.status == 413
   assert [clean_method(m) for m in (None, 'manual', 'script', 'import', ' model: yolo-v8 ')] == ['manual', 'manual', 'script', 'import', 'model:yolo-v8']
   for method in ('model:', 'model:' + 'x' * 101, 'human', 3):
@@ -241,7 +262,7 @@ def test_list_sets(apis, dummy_app):
   first, second, third = data['sets']
   assert first == {
     'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa', 'project': 'a', 'name': 'isp/cars', 'kind': 'project', 'shared': True, 'others_can_edit': False, 'mine': False,
-    'description': '', 'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
+    'description': '', 'color': None, 'color_index': 7, 'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
     'created_at': '2026-11-26T10:30:00Z', 'updated_at': '2026-11-26T10:30:00Z', 'archived': False, 'archived_at': None,
     'can_edit': False, 'can_share': False, 'inherited': True,
   }
@@ -267,7 +288,7 @@ def test_create_sets(apis, dummy_app):
   apis.facts.set_by_id.return_value = everyones(created_by_id=2)
   response = create_set(dummy_app, apis, {'project': 'a/b', 'name': ' review / flare ', 'description': 'Flares'})
   assert response.status_code == 201, response.get_json()
-  assert apis.facts.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, False, 2)
+  assert apis.facts.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, False, 2) and apis.facts.create_set.call_args[1] == {'color': None}
   assert apis.facts.set_name_taken.call_args[0] == ('review/flare', 'everyone', 'a/b', 2)
   answer = response.get_json()
   assert (answer['kind'], answer['project'], answer['mine'], answer['can_edit']) == ('everyone', None, True, True)
@@ -279,7 +300,9 @@ def test_create_sets(apis, dummy_app):
   # personal: nobody else to edit it
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'kind': 'personal', 'others_can_edit': True}).status_code == 201
   assert apis.facts.create_set.call_args[0] == ('x', '', 'personal', None, False, 2)
-  for wrong in ({'kind': 'base'}, {'kind': True}, {'others_can_edit': 'yes'}):
+  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'color': '#E5484D'}).status_code == 201
+  assert apis.facts.create_set.call_args[1] == {'color': '#e5484d'}
+  for wrong in ({'color': 'blurple'}, {'kind': 'base'}, {'kind': True}, {'others_can_edit': 'yes'}):
     assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', **wrong}).status_code == 400
   assert create_set(dummy_app, apis, {'project': 'other', 'name': 'x'}).status_code == 403
 
@@ -319,6 +342,8 @@ def test_edit_sets(apis, dummy_app):
   (action, *_), kwargs = apis.audited[-1]
   assert action == 'fact_set.update' and kwargs['changes']['name'] == {'from': 'isp/cars', 'to': 'isp/vehicles'}
   assert edit_set(dummy_app, apis, {'archived': 'yes'}).status_code == 400
+  assert edit_set(dummy_app, apis, {'color': 'Tomato'}).status_code == 200 and apis.facts.update_set.call_args[0] == (7, {'color': 'tomato'})
+  assert edit_set(dummy_app, apis, {'color': None}).status_code == 200 and apis.facts.update_set.call_args[0] == (7, {'color': None})
   apis.facts.set_name_taken.return_value = 7
   assert edit_set(dummy_app, apis, {'name': 'taken'}).get_json()['reason'] == 'name_taken'
   assert apis.facts.set_name_taken.call_args == (('taken', 'project', 'a', 1), {'except_id': 7})
@@ -476,10 +501,10 @@ def add(dummy_app, apis, body, input_id=5):
 
 def test_add_boxes(apis, dummy_app):
   apis.facts.create_fact.return_value = 40
-  body = {'set': 7, 'region': REGION, 'key': ' car ', 'value': {'labels': ['car', 'red'], 'note': 'n'}, 'method': 'model:yolo'}
+  body = {'set': 7, 'region': REGION, 'key': ' car ', 'value': {'labels': ['car', 'red'], 'description': 'n'}, 'method': 'model:yolo'}
   response = add(dummy_app, apis, body)
   assert response.status_code == 201, response.get_json()
-  assert apis.facts.create_fact.call_args[0] == (7, 5, {'region': REGION, 'key': 'car', 'value': {'labels': ['red'], 'note': 'n'}, 'method': 'model:yolo'}, 2)
+  assert apis.facts.create_fact.call_args[0] == (7, 5, {'region': REGION, 'key': 'car', 'value': {'labels': ['red'], 'description': 'n'}, 'method': 'model:yolo'}, 2)
   assert response.get_json()['id'] == 40 and response.get_json()['can_edit'] is True
   (action, kind, target, label), kwargs = apis.audited[-1]
   assert (action, kind, target, label, kwargs['project_id'], kwargs['meta']['input_id'], kwargs['meta']['labels']) == ('fact.create', 'fact', 40, 'isp/cars', 'a', 5, ['car', 'red'])
@@ -492,9 +517,9 @@ def test_add_boxes(apis, dummy_app):
 def test_add_boxes_checks(apis, dummy_app):
   body = {'set': 7, 'region': {'x': 10, 'y': 20, 'w': 30, 'h': 40}}
   for bad in ({'region': {'x': 0, 'y': 0, 'w': 0, 'h': 1}}, {'region': None}, {'set': None}, {'set': True}, {'value': 'car'}, {'method': 'human'},
-              {'region': {'x': 700, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}}, {'value': {'note': 'a\x00', 'fields': {}}}):
+              {'region': {'x': 700, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}}, {'value': {'description': 'a\x00', 'fields': {}}}):
     assert add(dummy_app, apis, {**body, **bad}).status_code == 400, bad
-  assert add(dummy_app, apis, {**body, 'value': {'note': 'x' * 10_001}}).status_code == 413
+  assert add(dummy_app, apis, {**body, 'value': {'description': 'x' * 10_001}}).status_code == 413
   apis.facts.count_live.return_value = 10_000
   assert add(dummy_app, apis, body).get_json()['reason'] == 'too_many_facts'
   apis.facts.count_live.return_value = 0
@@ -568,7 +593,7 @@ def test_edit_boxes(apis, dummy_app):
   assert name == 'fact.update' and set(kwargs['changes']) == {'region', 'value'}
   apis.sql.facts_changed.assert_called_once_with()
   # the key alone keeps the value; the old key isn't in the labels
-  apis.facts.fact_by_id.return_value = fact_row(value={'labels': ['red'], 'note': 'n'})
+  apis.facts.fact_by_id.return_value = fact_row(value={'labels': ['red'], 'description': 'n'})
   assert edit(dummy_app, apis, {'version': 3, 'key': 'bus'}).status_code == 200
   assert apis.facts.change_fact.call_args[0][2] == {'key': 'bus'}
   # nothing changed: no new version
