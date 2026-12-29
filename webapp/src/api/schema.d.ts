@@ -587,6 +587,11 @@ export type Run = {
      * older runs.
      */
     annotations?: Array<RunAnnotation>;
+    /**
+     * The run is about a region of its input, and its code never read which: its results are the whole input's.
+     * Absent otherwise.
+     */
+    region_not_read?: boolean;
     [key: string]: any;
   };
   created_date: string;

@@ -49,7 +49,10 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
   input (`collection_members.region`, reserved since milestone 1). Collection pages show them cropped, scripts get
   `item.region`, batches give each crop's run its region (`RunContext.input_region`).
 
-Waits: annotating from code (`qaboard.inputs.annotate()`), per-set rules (snapping, fixed sizes, allowed labels),
+- **From Python**: `qaboard.annotations.find("dana/missed", label="car")` lists a set's regions, like a collection's items: read them, or save
+  them with `qaboard.collections.create()` or `save()`.
+
+Waits: annotating from code, per-set rules (snapping, fixed sizes, allowed labels),
 copying external annotations into a set, pins and favorites of sets (collections have them), exporting crops as files, `inputs.load()` and the training cache
 (milestone 3). Masks, polygons, points: not planned (see above).
 
@@ -193,6 +196,10 @@ active (the sets seen are per user).
   that tell runs apart or that are tuned, like `roi` and `view` (`is_hidden` in `webapp/src/configurations/tokens.js`, `HIDDEN_KEYS` in
   `qaboard/matching.py`). The lists of tuning parameters also leave out regions by their usual names, like the Tuning page (`describes_input`
   in `webapp/src/utils/runArea.js`).
+- **From Python**, `qaboard.start_run(item)` with an item of a collection, or `start_run(input, region={x, y, w, h})`, makes the same run
+  as `qa batch`: same parameter, same annotation. `run.region` has the region.
+- **Code that never reads its region** runs on the whole input, under the region's name: `qa` says it, once per batch, in the run's log, and
+  the web app on its card and page (`data.region_not_read`). `qaboard/region_use.py` says how it knows, and when it stays silent: when unsure.
 - **Which annotations a run is about**: `qa batch` sends them with the collection (`RUN_DATA_FIELDS` in `qaboard/payloads.py`), and
   the run's answer has them: `data.annotations`, `[{id, set, project, labels, description, color, version, region: {type, ...}}]`, as the collection saved them, not as
   they are now. `set` is a name alone, `project` the set's, if it has one. One for a crop, a list for runs that use several later. Clients skip the types of regions they don't know.

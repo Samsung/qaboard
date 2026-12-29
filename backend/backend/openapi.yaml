@@ -10063,6 +10063,7 @@ components:
               type: array
               description: "The annotations the run is about, when its batch ran on a collection's crops. Absent for the others, and for older runs."
               items: {$ref: "#/components/schemas/RunAnnotation"}
+            region_not_read: {type: boolean, description: "The run is about a region of its input, and its code never read which: its results are the whole input's. Absent otherwise."}
           additionalProperties: true
         created_date: {type: string, format: date-time}
         queued_at: {type: [string, "null"], format: date-time}

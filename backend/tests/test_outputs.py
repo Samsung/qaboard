@@ -486,6 +486,14 @@ def test_an_older_qa_lists_the_earlier_attempts_logs_without_their_runners(outpu
   assert output.data["attempt_logs"] == [1, 2] and "attempt_log_files" not in output.data
 
 
+def test_a_run_forgets_that_an_earlier_end_did_not_read_its_region(outputs_api, dummy_app):
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"region_not_read": True})
+  assert output.data["region_not_read"] is True
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"region_not_read": None})
+  assert "region_not_read" not in output.data
+
+
 def test_a_run_forgets_the_files_an_earlier_end_missed(outputs_api, dummy_app):
   """files_missing: how many files a run couldn't send, until it starts again, or ends with all of them"""
   output = outputs_api.test_output

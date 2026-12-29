@@ -34,6 +34,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union, 
 import click
 
 from .conventions import is_id
+from .matching import box_text, is_box
 
 
 class CollectionError(click.ClickException, ValueError):
@@ -505,8 +506,10 @@ def collections():
 def show(ref, project, as_json):
   """
   Print the inputs of a collection, one "database<TAB>path" per line, e.g. `qa collections show night/hard-cases@2`.
-  REF: name (the latest version), name@3, name@latest, or project:name@3.
+  Regions of inputs also have "<TAB>labels size and position". REF: name (the latest version), name@3, name@latest, or project:name@3.
   """
+  if not (project or parse_ref(ref)[0] or current_project()):
+    raise CollectionError(f"Which project's collection? Write group/repo:{ref}, give --project group/repo, or run from the folder of a project's qaboard.yaml.", ref=ref)
   collection = get(ref, project=project)
   if as_json:
     import json
@@ -515,4 +518,7 @@ def show(ref, project, as_json):
   owner = f"{collection.project}:" if collection.project and collection.project != (project or current_project()) else ""
   click.secho(f"{owner}{collection.pinned_ref}: {len(collection.inputs)} input{'s' if len(collection.inputs) != 1 else ''}", fg='cyan', err=True)
   for i in collection.inputs:
-    click.echo(f"{i.database}\t{i.path}")
+    region = ''
+    if is_box(i.region):
+      region = '\t' + ' '.join([*filter(None, [', '.join((i.region.get('annotation') or {}).get('labels') or [])]), box_text(i.region)])
+    click.echo(f"{i.database}\t{i.path}{region}")
