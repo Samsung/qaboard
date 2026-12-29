@@ -228,6 +228,8 @@ describe('when the app pauses it', () => {
     });
     const { rerender } = render(card(false, '/new.wav'));
     await screen.findByText(/8 kHz · stereo/);
+    // the player is created in an effect, after the text shows
+    await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: /^Play/ }));
     expect(screen.getByRole('button', { name: /^Pause/ })).toBeInTheDocument();
     expect(sources[0].stop).not.toHaveBeenCalled();
