@@ -450,7 +450,7 @@ export const regionBoxes = (regions, size, pane_size, transform) => {
 };
 
 // Labels of every region while they're few and large enough on screen, else of the active and hovered ones
-const MAX_LABELED = 25;
+const MAX_LABELED = 60;
 const MIN_LABELED_WIDTH = 28;
 const LABEL_ROOM = 48;
 
@@ -460,6 +460,34 @@ const labelStyle = ({ x, y, w, h }, corner = 0) => ({
   ...(corner % 2 ? { left: Math.max(0, x + w), transform: 'translateX(-100%)' } : { left: Math.max(0, x) }),
   top: corner < 2 ? (y >= LABEL_ROOM ? y - 18 : Math.max(0, y + h - 18)) : y + h + 2,
 });
+
+// Which regions have their label written (their indexes), of those that could: not over another one's, nor twice for the same thing, e.g. a
+// box that new and the reference both found. The active one first, then in the layers' order. The others say it under the pointer
+const LABEL_HEIGHT = 16;
+const labelWidth = region => Math.min(180, 12 + 6.3 * (region.label?.length ?? 2) + (region.description ? 10 : 0));
+const labelRect = (region, box) => {
+  const { left, top, transform } = labelStyle(box, region.corner);
+  const w = labelWidth(region);
+  return { x: transform ? left - w : left, y: top, w, h: LABEL_HEIGHT };
+};
+const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const SAME_BOX = 0.8; // of their union
+const sameBox = (a, b) => {
+  const both = overlap(a, b);
+  return both > 0 && both / (a.w * a.h + b.w * b.h - both) >= SAME_BOX;
+};
+const says = region => region.labels?.length ? region.labels.join(', ') : region.label;
+export const labeledRegions = (boxes, regions, active) => {
+  const written = [];
+  const first = boxes.filter(box => box.index === active);
+  const others = boxes.length <= MAX_LABELED ? boxes.filter(box => box.index !== active && box.w >= MIN_LABELED_WIDTH) : [];
+  for (const box of [...first, ...others]) {
+    const region = regions[box.index];
+    const rect = labelRect(region, box);
+    if (!written.some(other => overlap(rect, other.rect) > 0 || (region.layer !== other.region.layer && says(region) === says(other.region) && sameBox(box, other.box)))) written.push({ region, box, rect });
+  }
+  return new Set(written.map(({ box }) => box.index));
+};
 
 const halo = (region, box, state) => <rect key={box.index} className={`qiv-outline-halo ${state} ${isDark(region.color) ? 'qiv-outline-dark' : ''}`} x={box.x} y={box.y} width={box.w} height={box.h} />;
 const line = (region, box, state) => <rect
@@ -493,17 +521,16 @@ export const RegionOutlines = ({ controller, pane, regions, active, size, paneSi
     return controller.onDraw(update);
   }, [controller, pane]);
   const boxes = useMemo(() => regions?.length ? regionBoxes(regions, size, paneSize, transform) : [], [regions, size, paneSize, transform]);
+  const labeled = useMemo(() => labeledRegions(boxes, regions, active), [boxes, regions, active]);
   if (boxes.length === 0) return null;
-  const all_labels = boxes.length <= MAX_LABELED;
-  const has_label = box => box.index === active || (all_labels && box.w >= MIN_LABELED_WIDTH);
   return <div className={`qiv-outlines ${active !== null && active !== undefined ? 'qiv-outlines-focus' : ''}`} aria-hidden="true">
-    <Outlines boxes={boxes} regions={regions} active={active} all_labels={all_labels} onSelect={onSelect} />
-    <HoveredRegion controller={controller} pane={pane} boxes={boxes} regions={regions} active={active} hasLabel={has_label} onSelect={onSelect} />
+    <Outlines boxes={boxes} regions={regions} active={active} labeled={labeled} onSelect={onSelect} />
+    <HoveredRegion controller={controller} pane={pane} boxes={boxes} regions={regions} active={active} hasLabel={box => labeled.has(box.index)} onSelect={onSelect} />
   </div>;
 };
 
 // Apart from what follows the pointer: an image can have hundreds of regions
-const Outlines = ({ boxes, regions, active, all_labels, onSelect }) => {
+const Outlines = ({ boxes, regions, active, labeled, onSelect }) => {
   // the active one on top
   const order = box => box.index === active ? 3 : LINE_ORDER[regions[box.index].line] ?? 0;
   const ordered = [...boxes].sort((a, b) => order(a) - order(b));
@@ -513,7 +540,7 @@ const Outlines = ({ boxes, regions, active, all_labels, onSelect }) => {
       <g>{ordered.map(box => halo(regions[box.index], box, state(box)))}</g>
       <g>{ordered.map(box => line(regions[box.index], box, state(box)))}</g>
     </svg>
-    {ordered.filter(({ index, w }) => index === active || (all_labels && w >= MIN_LABELED_WIDTH))
+    {ordered.filter(({ index }) => labeled.has(index))
       .map(box => <OutlineLabel key={box.index} region={regions[box.index]} box={box} active={box.index === active} onSelect={onSelect} />)}
   </>;
 };

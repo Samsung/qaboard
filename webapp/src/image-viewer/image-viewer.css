@@ -753,6 +753,8 @@
   flex: 0 0 auto;
   flex-direction: column;
   align-items: center;
+  /* without thumbnails (an image server that can't), next to the names of the layers */
+  justify-content: center;
   gap: 2px;
   max-width: 120px;
   padding: 2px 4px;

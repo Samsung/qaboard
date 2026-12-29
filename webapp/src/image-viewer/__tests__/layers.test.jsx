@@ -6,7 +6,7 @@ import OpenSeadragon from 'openseadragon';
 
 import { ImageViewer } from '../index';
 import { coloredLayers, filterChoices, hiddenRegions, hiddenText, layerRegions, layerSections, shownState } from '../layers';
-import { RegionOutlines } from '../overlays';
+import { RegionOutlines, labeledRegions } from '../overlays';
 import { LayersMenu, RegionsStrip } from '../panels';
 
 const region = (label, fields) => ({ x: 0, y: 0, w: 10, h: 10, label, ...fields });
@@ -114,6 +114,33 @@ describe('the list of regions', () => {
     rerender(strip(many, { index: 100 }));
     expect(screen.getByRole('button', { name: 'r100' })).toHaveAttribute('aria-current', 'true');
     expect(screen.getByText('80 before')).toBeInTheDocument();
+  });
+});
+
+describe('the labels on the image', () => {
+  const box = (index, x, y, w = 100, h = 80) => ({ index, x, y, w, h });
+  const layered = (layer, corner, label, name) => ({ label, labels: [name], layer, corner });
+  const NEW = { id: 'new' }, REF = { id: 'ref' };
+  const labeled = (boxes, regions, active = null) => [...labeledRegions(boxes, regions, active)].sort((a, b) => a - b);
+
+  it('one for a box that new and the reference both found', () => {
+    const regions = [layered(NEW, 0, 'car 0.99', 'car'), layered(REF, 1, 'car 0.97', 'car')];
+    expect(labeled([box(0, 100, 100), box(1, 102, 101)], regions)).toEqual([0]);
+    // the one selected, whichever it is
+    expect(labeled([box(0, 100, 100), box(1, 102, 101)], regions, 1)).toEqual([1]);
+    // another place, or another label: both
+    expect(labeled([box(0, 100, 100), box(1, 260, 101)], regions)).toEqual([0, 1]);
+    expect(labeled([box(0, 100, 100, 200), box(1, 102, 101, 200)], [regions[0], layered(REF, 1, 'truck 0.5', 'truck')])).toEqual([0, 1]);
+  });
+
+  it('never over another, also with 30 boxes', () => {
+    // a row of parked cars, each over half of the one before
+    const boxes = Array.from({ length: 30 }, (_, i) => box(i, 30 * i, 200, 60, 50));
+    const shown = labeled(boxes, boxes.map(() => layered(NEW, 0, 'car 0.99', 'car')));
+    expect(shown.length).toBeGreaterThan(8);
+    expect(shown.every((index, n) => n === 0 || 30 * (index - shown[n - 1]) >= 60)).toBe(true);
+    // too narrow for a label: under the pointer
+    expect(labeled([box(0, 0, 200, 20)], [layered(NEW, 0, 'car', 'car')])).toEqual([]);
   });
 });
 

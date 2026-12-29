@@ -397,6 +397,8 @@ Sets of regions that show **together**, each on or off: the ground truth, a dete
 - **Colors**: a region's `color` always wins. Else its layer's, or its `labelColor` (a color per label) for an image that has regions in one layer
   only. Layers keep their color whatever shows. Their swatch has the color of their regions, when they all have the same.
   `line` (`solid`, `dashed`, `dotted`) tells layers apart without the colors.
+- **Labels** are written on the image for up to 60 regions, never one over another, and once for the same box with the same `labels` in several
+  layers. The others show under the pointer.
 - **What a region is**: pointing at it shows its layer and its `description` (plain text with line breaks). Selecting it, in the list or
   by its label, zooms in and shows them above the image.
 - **Filters**: when regions have `labels` (a list) or a `score`, the menu can hide a label, or the scores under a minimum, in all the layers.
