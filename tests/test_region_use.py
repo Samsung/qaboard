@@ -1,6 +1,5 @@
 """Runs about a region of their input whose code never reads which: qaboard/region_use.py"""
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -12,6 +11,7 @@ from unittest import mock
 from qaboard import region_use
 from qaboard.entrypoint import entrypoint_module_path
 from qaboard.run import RunContext
+from tests.environment import outside_ci
 
 REGION = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}
 
@@ -120,7 +120,7 @@ class TestCommands(unittest.TestCase):
 
   def qa(self, body, *args):
     (self.project / 'main.py').write_text(f"def run(context):\n{textwrap.indent(body, '  ')}\n")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(('QA', 'CI'))}
+    env = outside_ci(prefixes=('QA', 'CI'))
     done = subprocess.run([sys.executable, '-m', 'qaboard', '--offline', '--tuning', json.dumps({'input_region': REGION}), *args],
                           cwd=self.project, env={**env, 'NO_COLOR': '1'}, capture_output=True, encoding='utf-8')
     self.assertEqual(done.returncode, 'raise' in body, done.stderr)

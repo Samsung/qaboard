@@ -41,6 +41,23 @@ def test_as_user_raises_when_the_child_dies(me, temp_dir):
   assert list(temp_dir.iterdir()) == []
 
 
+def test_as_user_never_opens_its_result_as_the_user(me, temp_dir, monkeypatch):
+  """
+  With fs.protected_regular, users can't open for writing a file the server (not root) has in /tmp, whatever its mode:
+  the function ran, e.g. the file was copied, and as_user said "no result (Ran out of input)"
+  """
+  import builtins
+  real_open = builtins.open
+  def protected_open(path, mode='r', *args, **kwargs):
+    if str(path).startswith(str(temp_dir)) and 'w' in mode:
+      raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+    return real_open(path, mode, *args, **kwargs)
+  monkeypatch.setattr(builtins, 'open', protected_open)
+  assert as_user(me, lambda: 'done') == 'done'
+  # bigger than a pipe or a buffer
+  assert len(as_user(me, lambda: 'x' * 5_000_000)) == 5_000_000
+
+
 def test_as_user_says_when_the_server_cant_switch_users(temp_dir, monkeypatch):
   """
   E.g. uWSGI's workers after UWSGI_UID, without `cap`: a bare EPERM, without a path, that exports blamed on the user's

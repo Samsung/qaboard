@@ -120,6 +120,8 @@ admins offer more ([Export destinations](/docs/backend-admin/storage#export-dest
 - **It's too big**: export fewer runs or files, use a narrower pattern, or a destination without a limit. Runs whose files are in
   the project's [own bucket](/docs/storage/buckets) are downloaded into the folder, 2 GB at most.
 - **You can't read some files, or write in the folder**: copies are made as you. Export links instead.
+- **The server can't write in the folder**: links are made by the server. Export copies instead, e.g. into a folder only you
+  write in.
 - **"Disk read error" on Windows**: the files are on another disk than the export, and Windows often can't open such links. Export
   copies.
 - **Two files would get the same name**: the preview says which, and offers fixes.

@@ -885,7 +885,10 @@ const ExportDialog = ({
     <Heading look={4} level={3} style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px' }}>
       Preview {checking && <Spinner size={14} aria-label="Checking"/>}
     </Heading>
-    {preview.error && !preview.isFetching && <Callout intent="danger" icon="error">{errorMessage(preview.error)}</Callout>}
+    {preview.error && !preview.isFetching && <Callout intent="danger" icon="error">
+      {errorMessage(preview.error)}
+      {preview.error.response?.data?.reason === 'folder_not_writable' && type === 'link' && <Fixes fixes={[{ text: 'Export copies instead', fix: { type: 'copy' } }]} onFix={update}/>}
+    </Callout>}
     {p && <div style={{ opacity: is_current ? 1 : 0.6 }}>
       <dest.Summary p={p} type={type} email={email}/>
       {zip_error && <Callout intent="danger" icon="compressed" title="Too big to download" style={{ marginBottom: 8 }}>

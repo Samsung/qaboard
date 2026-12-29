@@ -155,6 +155,19 @@ describe('ExportPlugin', () => {
     expect(screen.queryByText("You can't write in this folder")).not.toBeInTheDocument();
   });
 
+  it("offers copies when the server can't write links in the folder", async () => {
+    const fetch = server({ preview: body => body.type === 'copy' ? plan({ type: 'copy' }) : {} });
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation((url, init) => url.startsWith('/api/v1/exports/preview') && JSON.parse(init.body).type === 'link'
+      ? json({ error: "Links are made by the QA-Board server, and it can't write in /mine.", reason: 'folder_not_writable' }, 403)
+      : answer(url, init));
+    open();
+    expect(await screen.findByText(/Links are made by the QA-Board server/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export copies instead' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeEnabled());
+    expect(previews(fetch).at(-1).type).toBe('copy');
+  });
+
   it("says when the server can't make copies at all, and offers links instead", async () => {
     server({ preview: body => body.type === 'copy'
       ? plan({ type: 'copy', copy_check: { user: 'alice', groups_known: true, nb_checked: 4, folder_error: null, unreadable: [],

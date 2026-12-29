@@ -40,6 +40,8 @@ Copies are made as the user (fs_utils.as_user), so that they own them. Before co
 the user, that they can write in the folder (if it exists) and read a few runs' files of each side: `copy_check`
 {user, groups_known, nb_checked, folder_error, unreadable: [{side, error}], error}. The export refuses a folder they can't
 write in, not one the filesystem doesn't say (`error`): permission calls often fail on NFS (fs_utils.can_write). `groups_known`: false when QA-Board only knows the user's primary group (accounts.groups_known).
+The server itself only needs to see what's in the folder (check_server_sees), e.g. a folder of the user's that nobody else
+writes in. It makes the links: for them, it must write there (check_server_writes, `folder_not_writable`).
 
 Files that fail are grouped by kind of problem (backend/export_problems.py): `problems` [{step, actor, code, about,
 count, examples, message, hint}], `nb_failed`, `nb_not_attempted` (when the first files all fail, we stop), and a
@@ -710,6 +712,13 @@ def describe_errors(plan):
   return [f"{message} ({count} files)" if count > 1 else message for message, count in plan['errors'].items()]
 
 
+def copy_new(source, dest):
+  """Copies a file, never over another: run as the user, who may see files the server doesn't (NFS caches, private folders)"""
+  if os.path.lexists(dest):
+    raise FileExistsError(errno.EEXIST, "File exists", str(dest))
+  shutil.copyfile(source, dest)
+
+
 def export_file(source, dest, type, user=None):
   """How it was exported: "link" (a hard link), "symlink" (hard links don't cross filesystems) or "copy"."""
   if type == "link":
@@ -722,7 +731,7 @@ def export_file(source, dest, type, user=None):
   elif type == "copy":
     if user is None:
       raise Exception("Need Login")
-    as_user(user.user_name, shutil.copyfile, str(source), str(dest))
+    as_user(user.user_name, copy_new, str(source), str(dest))
     return "copy"
   else:
     raise ValueError("Invalid type. Use 'link' or 'copy'.")
@@ -1161,16 +1170,31 @@ class FolderWriter(Writer):
     """
     Next to the files, if they're not there (replaced in our exports' folders). In a folder with an export already:
     0.export-<key>.csv, 0.export-<key>.json...
+    The files are there by now: a report that can't be written is logged, it doesn't fail the export.
     """
     reports = [name for name in files if name.startswith('0.export')]
     if not self.replace and any(os.path.lexists(self.export_dir / name) for name in reports):
       key = self.key or os.urandom(4).hex()
       files = {(f"0.export-{key}{name[len('0.export'):]}" if name in reports else name): text for name, text in files.items()}
     for name, text in files.items():
-      write_new(self.export_dir / name, text, replace=self.replace)
+      try:
+        self.write_text(self.export_dir / name, text)
+      except Exception as e:
+        logger.warning("Could not write %s in the export %s: %s", name, self.export_dir, e, exc_info=e)
+        continue
       if name.endswith('.csv'):
         self.mapping = name
     return ()
+
+  def write_text(self, path, text):
+    """In a folder people chose, next to copies: written by the user, like them. The server may not write there"""
+    if self.type == 'copy' and not self.replace and self.user is not None:
+      try:
+        return as_user(self.user.user_name, write_new, path, text)
+      except Exception as e:
+        # e.g. their quota is full: the report says so, if the server can write it
+        logger.info("Could not write %s as %s, the server tries: %s", path, self.user.user_name, e)
+    return write_new(path, text, replace=self.replace)
 
 
 def write_files(plan, writer: Writer, items=None, tick=None):
@@ -1304,7 +1328,13 @@ def write_new(path, text, replace=False):
     # e.g. a link someone put there: we remove the link, we don't write where it points
     path.unlink()
   with path.open('x') as f:
-    f.write(text)
+    try:
+      f.write(text)
+      f.flush()
+    except OSError:
+      # e.g. a full quota: no empty file left
+      path.unlink()
+      raise
   return True
 
 
@@ -1449,26 +1479,66 @@ def check_folder(export_dir):
   # e.g. to another project's runs, whose folders are listed as theirs
   if any(uploads.project_of(p) for p in {os.path.normpath(export_dir), os.path.realpath(export_dir)}):
     raise ExportError(f"ERROR: '{export_dir}' is where the server keeps the files runs send it: exports can't go there.", 403)
-  created = not os.path.lexists(export_dir)
+  try:
+    os.lstat(export_dir)
+    created = False
+  except PermissionError:
+    # not "it doesn't exist": we'd take someone's folder for one of our exports
+    raise unseen_folder(export_dir)
+  except OSError:
+    created = True
   if not created:
     if not export_dir.is_dir() or export_dir.is_symlink():
       raise ExportError(f"ERROR: '{export_dir}' is not a folder", 403)
-    writable, e = can_write(export_dir)
-    if writable is False:
-      raise ExportError(f"The export folder need to be writable by all users. Call 'chmod a+w {export_dir}'", 403)
-    if writable is None:
-      # permission calls often fail on network filesystems: we try, files that fail say why
-      logger.warning("Could not check if the server can write in %s: %s", export_dir, e)
   tracked = None if created else Export.query.filter(Export.path == str(export_dir), Export.deleted_at.is_(None)).first()
   # an export a scan found in a folder someone chose isn't ours: users may have other files there
   ours = created or (tracked is not None and not in_chosen_folder(tracked))
   return created, ours
 
 
-def create_folder(export_dir):
+def unseen_folder(export_dir):
+  return ExportError(f"The QA-Board server can't open {export_dir}, so it can't tell what's there already. Let it look: "
+                     "chmod a+x this folder and those it's in, or export into a new folder.", 403)
+
+
+def check_server_writes(export_dir):
+  """Links are made by the server: it must write in the folder. Raises ExportError"""
+  writable, e = can_write(export_dir)
+  if writable is False:
+    raise ExportError(f"Links are made by the QA-Board server, and it can't write in {export_dir}. Export copies instead: they're made as you. "
+                      f"Or let everyone write there: chmod a+w '{export_dir}'", 403, reason=Reason.FOLDER_NOT_WRITABLE)
+  if writable is None:
+    # permission calls often fail on network filesystems: we try, files that fail say why
+    logger.warning("Could not check if the server can write in %s: %s", export_dir, e)
+
+
+def check_server_sees(export_dir):
+  """Copies are made by the user, but the server says which files are there already. Raises ExportError"""
+  try:
+    os.stat(os.path.join(export_dir, '.'))
+  except PermissionError:
+    raise unseen_folder(export_dir)
+  except OSError as e:
+    logger.warning("Could not check if the server sees what's in %s: %s", export_dir, e)
+
+
+def make_new_folder(path):
+  """Run as the user. A folder that was there isn't our export's: people can delete those from QA-Board"""
+  if os.path.lexists(path):
+    raise FileExistsError(errno.EEXIST, "File exists", str(path))
+  mkdir_shared(path)
+
+
+def create_folder(export_dir, type='link', user=None):
   try:
     # all users write their exports there
-    mkdir_shared(export_dir)
+    try:
+      mkdir_shared(export_dir)
+    except PermissionError:
+      # in a folder only the user writes in: they make it, like their copies
+      if type != 'copy' or user is None:
+        raise
+      as_user(user.user_name, make_new_folder, export_dir)
   except Exception as e:
     raise ExportError(f"ERROR: When creating '{export_dir}': {e}", 403)
 
@@ -1507,6 +1577,11 @@ def run_export(req, export_dir, dry_run, collection=None, user_id=None):
   checking it can before anything is written (`collection_check`).
   """
   created, ours = check_folder(export_dir)
+  if not created:
+    if req.export_type == 'copy':
+      check_server_sees(export_dir)
+    else:
+      check_server_writes(export_dir)
   # the preview and the export plan the same way: the export is what was previewed
   plan = make_plan(req.items, req.pattern, req.template, req.separator, export_dir=None if created else export_dir, folder=export_dir, windows=req.windows,
                    file_in_names=req.file_in_names, whole_files=req.whole_files, folders=req.folders)
@@ -1533,7 +1608,7 @@ def run_export(req, export_dir, dry_run, collection=None, user_id=None):
                       "Export links, or into a folder you can write in.", 403)
   check_names(plan)
   if created:
-    create_folder(export_dir)
+    create_folder(export_dir, req.export_type, g.actor.user)
   writer = FolderWriter(export_dir, req.export_type, g.actor.user, replace=ours, key=req.key)
   # admins get the tracebacks, in the logs and Sentry, users a reference
   exported, skipped, problems, reference = drain(write_with_report(req, plan, writer, destination='folder', where=export_dir, folder=export_dir,
