@@ -472,7 +472,8 @@ export const icon_svg = (rows, colors) => {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges">${rects.join('')}</svg>`;
 };
 
-// Signs in the list of blocks and the header, in the color of the text around them (w: paper, c: the palette's color)
+// Signs in the list of blocks and the header, in the color of the text around them (w: paper, c: the palette's color,
+// f: filled while in use)
 export const small = {
   // a run stops there: a breakpoint
   stop: [
@@ -498,6 +499,25 @@ export const small = {
     '.d.d.d.d.d.',
     '.dd.d.d.dd.',
   ],
+  // the settings: a gear
+  gear: [
+    '......dddd......',
+    '..dd..dffd..dd..',
+    '.dffdddffdddffd.',
+    '.dffffffffffffd.',
+    '..dffffffffffd..',
+    '..dfffddddfffd..',
+    'dddffd....dffddd',
+    'dffffd....dffffd',
+    'dffffd....dffffd',
+    'dddffd....dffddd',
+    '..dfffddddfffd..',
+    '..dffffffffffd..',
+    '.dffffffffffffd.',
+    '.dffdddffdddffd.',
+    '..dd..dffd..dd..',
+    '......dddd......',
+  ],
   // two sheets of paper, as in old word processors
   copy: [
     'dddddd..........',
@@ -519,7 +539,7 @@ export const small = {
     '.......ddddddddd',
   ],
 };
-const sign_colors = { d: 'currentColor', w: 'var(--sim-field)', c: 'var(--sim-select)' };
+const sign_colors = { d: 'currentColor', w: 'var(--sim-field)', c: 'var(--sim-select)', f: 'var(--sign-fill, var(--sim-field))' };
 export const PixelSign = ({ name }) => <svg
   width={small[name][0].length} height={small[name].length} viewBox={`0 0 ${small[name][0].length} ${small[name].length}`}
   shapeRendering="crispEdges" aria-hidden

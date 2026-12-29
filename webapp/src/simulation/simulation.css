@@ -46,7 +46,7 @@ html[data-sim-palette="pink"] {
   --sim-caption-end: #fff1f7;
   --sim-dither: #ffe4f1;
   --sim-select: #c2186f;
-  --sim-worse: #0a5fc4;
+  --sim-worse: #1b86cc;
 }
 /* At night: an old terminal. One glowing color on black, thin lines, a pixel font, and what's selected inverted.
    `--night`: the text, `--night-strong`: lines and filled areas, `--night-dim`: the quiet lines */
@@ -267,7 +267,9 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 /* the button to choose them */
 .qa-sim .qa-sim-status > .qa-sim-gear { flex: none; align-self: center; margin-left: auto; padding: 0; box-shadow: none !important; }
 .qa-sim .qa-sim-status .qa-sim-gear .bp6-button { min-width: 30px; padding: 1px 6px; background: none !important; border-color: transparent; box-shadow: none !important; }
-.qa-sim .qa-sim-status .qa-sim-gear .bp6-button:is(:hover, [aria-expanded="true"], .bp6-active) .bp6-icon { color: var(--sim-select) !important; }
+.qa-sim .qa-sim-status .qa-sim-gear .bp6-button:is(:hover, [aria-expanded="true"], .bp6-active) { --sign-fill: var(--sim-select); }
+/* inside the images' window, its shadow too: as far from its right as from its bottom */
+.qa-sim-metrics-menu.bp6-popover { position: relative; right: 11px; bottom: 4px; }
 .qa-sim-choices { padding: 8px 10px; gap: 6px; min-width: 220px; font: var(--sim-size)/1.35 var(--sim-font); color: var(--sim-text); }
 .qa-sim-choices > [role="group"] { display: flex; flex-direction: column; min-height: 0; margin: 0 -5px; padding: 0 5px; overflow-y: auto; }
 .qa-sim-choices label { display: flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }

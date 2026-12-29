@@ -6,6 +6,7 @@ import { Button, PopoverNext } from "@blueprintjs/core";
 
 import { usePrefsStore } from "../stores/prefs";
 import { card_metric_keys, has_value } from "../metrics/metricFormat";
+import { PixelSign } from "./PixelIcons";
 import { Search, matches, search_from } from "./RunPickers";
 import { change_intent, delta_text, format_delta, format_metric } from "../metrics/metricFormat";
 import { metric_info } from "../metrics/metricDefinitions";
@@ -75,6 +76,6 @@ const Choices = ({ project, available_metrics, choices, chosen, own }) => {
   </div>;
 };
 
-export const MetricsSettings = props => <span className="qa-sim-gear"><PopoverNext placement="top-end" minimal popoverClassName="qa-sim-menu" content={<Choices {...props}/>}>
-  <Button size="small" variant="minimal" icon="cog" aria-label="Choose the metrics" title="Choose the metrics you see here. Others keep theirs"/>
+export const MetricsSettings = props => <span className="qa-sim-gear"><PopoverNext placement="top-end" minimal popoverClassName="qa-sim-menu qa-sim-metrics-menu" content={<Choices {...props}/>}>
+  <Button size="small" variant="minimal" icon={<PixelSign name="gear"/>} aria-label="Choose the metrics" title="Choose the metrics you see here. Others keep theirs"/>
 </PopoverNext></span>;
