@@ -35,7 +35,7 @@ export const fitInterval = ({ start, end }, { duration, frames }, fixed = 'start
   let b = clamp(nearestFrame(clamp(Math.max(start, end), 0, last), frames), 0, last);
   const after = t => Math.min(last, frames ? frames.next(t) : t + MIN_LENGTH);
   const before = t => Math.max(0, frames ? frames.at(t - SAME_TIME * 2) : t - MIN_LENGTH);
-  const short = () => frames ? b < after(a) - SAME_TIME : b - a < MIN_LENGTH - 1e-9;
+  const short = () => frames ? b <= a || b < after(a) - SAME_TIME : b - a < MIN_LENGTH - 1e-9;
   if (short()) {
     if (fixed === 'end') a = before(b);
     else b = after(a);
