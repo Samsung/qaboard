@@ -37,7 +37,7 @@ from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes
 from .auth import login_required, require_project_access, hidden_refusal
-from .inputs import error_response, current_user_info, readable_scope, shown_fact_sets, with_fact_counts
+from .inputs import error_response, current_user_info, readable_scope, shown_fact_sets, size_for, with_fact_counts
 from ..public_ids import resolves
 from ..models import Collection
 
@@ -162,6 +162,7 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
   for index, input_id, region in added:
     width, height = sizes.get(input_id, (None, None))
     if width is not None and height is not None and region.get('x') is not None:
+      width, height = sizes[input_id] = size_for(input_id, region, (width, height))
       sent = (region.get('image_width'), region.get('image_height'))
       if sent != (None, None) and sent != (width, height):
         raise CollectionError(f"inputs[{index}].region is in a {sent[0]}x{sent[1]} image, the input is {width}x{height}:"

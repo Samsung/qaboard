@@ -617,6 +617,29 @@ def probe_image_size(row) -> Optional[tuple]:
   return size
 
 
+def size_for(input_id: int, region: dict, known: Optional[tuple] = None) -> tuple:
+  """
+  The input's size as the server recorded it (`known`, when the caller has it), to check a region drawn on it. When its box is on
+  another size, or without one goes out of it, a video's size is read again: servers used to record it without its rotation
+  (phones' videos), and it's only recorded again with its thumbnail.
+  """
+  from ..thumbnails import is_video
+  known = known or known_image_size(input_id)
+  if region.get('x') is None or None in known:
+    return known
+  if region.get('image_width') is not None:
+    agrees = known == (region['image_width'], region['image_height'])
+  else:
+    agrees = region['x'] + region['w'] <= known[0] and region['y'] + region['h'] <= known[1]
+  if agrees:
+    return known
+  row = catalog.input_by_id(input_id)
+  if row is None or not is_video(row['path']) or (size := probe_image_size(row)) is None:
+    return known
+  record_image_size(input_id, size)
+  return size
+
+
 def input_seen_from(input_id: int, project_id: str, scope: List[str]):
   """
   (row, in_scope) of an input the project sees, else (None, False): runs of the project (or of its subprojects the

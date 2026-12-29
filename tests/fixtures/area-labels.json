@@ -49,6 +49,15 @@
       "labels": ["horn 0:01.5–0:02", "horn 1:01–1:02", "horn 0:01.5–0:02, 64×32 at (0, 5)", "horn"]
     },
     {
+      "name": "what can't be a time is said in seconds",
+      "runs": [
+        {"region": {"type": "interval", "start": 1.5, "end": 1.7976931348623157e308}},
+        {"region": {"type": "interval", "start": -1.5, "end": 10000000}},
+        {"region": {"type": "interval", "start": 0, "end": 10000000.5}}
+      ],
+      "labels": ["0:01.5–1.7976931348623157e+308 s", "-1.5 s–2777:46:40", "0:00–10000000.5 s"]
+    },
+    {
       "name": "a project's own input_region isn't an area",
       "runs": [{"region": "left"}, {"region": {"start": 1, "end": 2}}, {"region": {"type": "interval", "start": "a", "end": 2}}],
       "labels": [null, null, null]

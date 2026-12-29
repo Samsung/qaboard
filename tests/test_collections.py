@@ -351,7 +351,9 @@ class TestBatches(FakeServerTestCase):
     self.assertEqual(runs[0].annotations, [{'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3, 'region': time}])
     self.assertEqual(len({run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}), 4)
     # what isn't a region
-    for bad in ({'start': 2, 'end': 1}, {'start': 1}, {'start': -1, 'end': 1}, {'start': True, 'end': 2}, {'start': '1', 'end': 2}, {**time, 'x': 1}):
+    for bad in ({'start': 2, 'end': 1}, {'start': 1}, {'start': -1, 'end': 1}, {'start': True, 'end': 2}, {'start': '1', 'end': 2}, {**time, 'x': 1},
+                # later than the server takes: comparisons with such a run failed
+                {'start': 1, 'end': sys.float_info.max}, {'start': 1, 'end': 10**400}, {'start': 1, 'end': 10_000_001}):
       self.assertIsNone(region_of(bad), bad)
 
   def test_only_collections(self):

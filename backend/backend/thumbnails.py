@@ -48,7 +48,7 @@ from qaboard.thumbnails import to_8bit_rgb, site_decoders, _stretch, from_pixels
 from . import decode_slots
 from .decode_slots import Busy
 from .hybrid_cache import hybrid_cache
-from .images import allow_big_images
+from .images import allow_big_images, MAX_PIXELS
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +147,10 @@ def with_pillow(path: str, size: int):
   return image
 
 
+# Files can say any shape of pixels: over this, or over MAX_PIXELS once applied, it's a mistake (or an attack), not a video
+MAX_PIXEL_RATIO = 10
+
+
 def video_shown(stream) -> Optional[Tuple[int, int, int]]:
   """
   (width, height, rotation) of a video's frames as browsers show them (`videoWidth`, `videoHeight`), from its header: annotations
@@ -157,10 +161,10 @@ def video_shown(stream) -> Optional[Tuple[int, int, int]]:
   if not width or not height:
     return None
   ratio = stream.sample_aspect_ratio
-  if ratio and ratio > 1:
-    width = round(width * ratio)
-  elif ratio and ratio > 0:
-    height = round(height / ratio)
+  if ratio and ratio <= MAX_PIXEL_RATIO and ratio * MAX_PIXEL_RATIO >= 1:
+    square = (round(width * ratio), height) if ratio > 1 else (width, round(height / ratio))
+    if square[0] * square[1] <= MAX_PIXELS:
+      width, height = square
   # a 3x3 matrix of 32-bit integers, [a b _ c d _ _ _ _]: a turn has either a and d, or b and c
   matrix = (getattr(stream.codec_context, 'coded_side_data', None) or {}).get('display_matrix')
   a, b = struct.unpack('=2i', matrix[:8]) if matrix else (1, 0)
@@ -186,7 +190,9 @@ def with_av(path: str, size: int):
       width, height, rotation = shown
       as_saved = (height, width) if rotation in (90, 270) else (width, height)
       if image.size != as_saved:
-        image = image.resize(as_saved)
+        # straight to the thumbnail's size: with square pixels, the full size can be 10 times the decoded frame
+        scale = min(1, size / max(as_saved))
+        image = image.resize((max(1, round(as_saved[0] * scale)), max(1, round(as_saved[1] * scale))))
       if rotation:
         image = image.rotate(rotation, expand=True)
       image.info[SIZE_INFO] = (width, height)

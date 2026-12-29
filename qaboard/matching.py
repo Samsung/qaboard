@@ -26,7 +26,10 @@ def js_number(value) -> str:
   """String(number) in JavaScript (Number::toString in ECMAScript): 1.0 is "1", 1.5e-05 is "0.000015", 1e21 is "1e+21" """
   if isinstance(value, int) and abs(value) < 1e21:
     return str(value)
-  value = float(value)
+  try:
+    value = float(value)
+  except OverflowError: # an integer that no float can be
+    return 'null'
   if math.isnan(value) or math.isinf(value):
     return 'null' # like JSON.stringify
   if value == 0:
@@ -240,6 +243,8 @@ INPUT_REGION = 'input_region'
 # What a region is, its `type`: a box in a picture, or some time of a sound or a video, maybe with a box
 # (docs/design/annotations-editor.md). backend/backend/inputs/facts.py checks what each has
 REGION_TYPES = ('bbox', 'interval')
+# seconds: 115 days, where floats still have the microseconds. Later times are refused (iterators.region_of, the server's clean_times)
+MAX_TIME = 10_000_000
 
 def is_box(value) -> TypeGuard[Mapping]:
   """{x, y, w, h}: where in the picture. Intervals can have one too"""
@@ -307,7 +312,9 @@ def box_text(region: Mapping) -> str:
   return f"{js_number(region['w'])}×{js_number(region['h'])} at ({js_number(region['x'])}, {js_number(region['y'])})"
 
 def time_text(seconds: float) -> str:
-  """0:12.4, 1:02:03.5: minutes, seconds to the millisecond, and hours when there are some"""
+  """0:12.4, 1:02:03.5: minutes, seconds to the millisecond, and hours when there are some. 1e+300 s for what can't be a time"""
+  if not 0 <= seconds <= MAX_TIME:
+    return f"{js_number(seconds)} s" # sent by an SDK that didn't refuse them
   ms = math.floor(seconds * 1000 + 0.5) # not round(): JavaScript's
   minutes, ms = divmod(ms, 60_000)
   hours, minutes = divmod(minutes, 60)

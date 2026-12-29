@@ -3,7 +3,6 @@ Iterators over inputs, parameters...
 """
 import os
 import re
-import math
 import sys
 import json
 import numbers
@@ -26,6 +25,7 @@ from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_
 from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext, INPUT_REGION
+from .matching import MAX_TIME
 from . import pipelines
 
 
@@ -463,7 +463,7 @@ def region_of(region) -> dict | None:
     if any(isinstance(region[k], (bool, str)) for k in ('start', 'end')):
       return None
     start, end = (round(float(region[k]), 6) for k in ('start', 'end'))
-    if not (0 <= start < end < math.inf):
+    if not (0 <= start < end <= MAX_TIME):
       return None
     has_box = any(region.get(k) is not None for k in ('x', 'y', 'w', 'h'))
     return {'type': kind, 'start': start, 'end': end, **({k: int(region[k]) for k in ('x', 'y', 'w', 'h')} if has_box else {})}

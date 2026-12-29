@@ -12,6 +12,7 @@ from typing import Optional, Tuple, List, NamedTuple, Iterable, Dict
 from urllib.parse import quote, urlencode
 
 import yaml
+from qaboard.matching import MAX_TIME
 
 from ..access.policy import prefixes, is_valid_project_id
 from .metadata_sync import numeric_sql
@@ -98,8 +99,6 @@ REGION_KEYS = {
 }
 SAVED_WITH_REGION = 'annotation'
 MAX_COORDINATE = 1_000_000
-# seconds: 115 days, where floats still have the microseconds
-MAX_TIME = 10_000_000
 
 
 def clean_times(value: dict, current: Optional[dict] = None, where: str = '', error=CollectionError) -> dict:

@@ -741,19 +741,45 @@ def test_the_size_of_videos_recorded_sideways(apis, dummy_app, monkeypatch):
   apis.facts.create_fact.return_value = 41
   apis.sql.image_size_of.return_value = (640, 480)
   read, recorded = [], []
-  monkeypatch.setattr(apis.api, 'probe_image_size', lambda row: read.append(row['path']) or (480, 640))
-  monkeypatch.setattr(apis.api, 'record_image_size', lambda input_id, size: recorded.append((input_id, size)))
+  monkeypatch.setattr(apis.inputs, 'probe_image_size', lambda row: read.append(row['path']) or (480, 640))
+  monkeypatch.setattr(apis.inputs, 'record_image_size', lambda input_id, size: recorded.append((input_id, size)))
   upright = {'type': 'interval', 'start': 1.0, 'end': 2.0, 'x': 10, 'y': 500, 'w': 30, 'h': 40, 'image_width': 480, 'image_height': 640}
   apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'phone.mp4'}
   assert add(dummy_app, apis, {'set': 7, 'region': upright}).status_code == 201
   assert (read, recorded) == (['phone.mp4'], [(5, (480, 640))])
   assert apis.facts.create_fact.call_args[0][2]['region'] == upright
+  # a box that doesn't say its size, and goes out of the one recorded
+  box = {key: upright[key] for key in ('x', 'y', 'w', 'h')}
+  assert add(dummy_app, apis, {'set': 7, 'region': box}).status_code == 201
+  assert apis.facts.create_fact.call_args[0][2]['region'] == {**box, 'type': 'bbox', 'image_width': 480, 'image_height': 640}
+  assert add(dummy_app, apis, {'set': 7, 'region': {**box, 'y': 620}}).get_json()['reason'] == 'invalid_region'
+  del read[1:]
   # another size still isn't the input's
   assert add(dummy_app, apis, {'set': 7, 'region': {**upright, 'image_width': 960, 'image_height': 1280}}).get_json()['reason'] == 'image_size_mismatch'
   # images' are right
   apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'a.png'}
   assert add(dummy_app, apis, {'set': 7, 'region': upright}).get_json()['reason'] == 'image_size_mismatch'
   assert len(read) == 2
+
+
+@pytest.mark.parametrize('recorded', [(640, 480), (480, 640)])
+def test_boxes_saved_on_a_video_recorded_sideways_can_be_moved(apis, dummy_app, monkeypatch, recorded):
+  """Bug: once the video's size was right, moving a box saved with the wrong one was refused"""
+  apis.sql.image_size_of.return_value = recorded
+  apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'phone.mp4'}
+  monkeypatch.setattr(apis.inputs, 'probe_image_size', lambda row: (480, 640))
+  saved = {'type': 'interval', 'start': 1.0, 'end': 2.0, 'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}
+  apis.facts.fact_by_id.return_value = fact_row(region=saved)
+  def moved(region):
+    response = edit(dummy_app, apis, {'version': 3, 'region': region})
+    return apis.facts.change_fact.call_args[0][2]['region'] if response.status_code == 200 else response.get_json()['reason']
+  size = {'image_width': 480, 'image_height': 640}
+  assert moved({'y': 500, **size}) == {**saved, 'y': 500, **size}
+  assert moved({'y': 620, **size}) == 'invalid_region'
+  # its times alone: the box stays as it was saved
+  assert moved({'end': 3}) == {**saved, 'end': 3.0}
+  # a size that isn't the input's is ignored, like before
+  assert moved({'x': 11, 'image_width': 960, 'image_height': 1280}) == ('image_size_mismatch' if recorded == (480, 640) else {**saved, 'x': 11})
 
 
 def test_stale_and_deleted_boxes(apis, dummy_app):

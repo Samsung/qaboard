@@ -30,7 +30,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
 - **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image. [S, behaviour]
 - **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
-- **Lists of collections say "3 inputs" for three regions** (their page, the sidebar's panel, *Add to a collection*): keep the count of regions with the version. [S, behaviour]
+- **A phone's video whose size was recorded sideways** keeps it in `GET /inputs/<id>/facts` until its thumbnail is made again or a box doesn't fit it (`size_for`), and a box saved with it goes in a collection only once it's moved. [S, behaviour]
 - **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
 
 ### Python and `qa`
