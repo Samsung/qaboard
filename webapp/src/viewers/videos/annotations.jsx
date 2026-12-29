@@ -40,10 +40,14 @@ export const framesOf = controller => ({
     return frame === null ? time + 1 / 30 : controller.startOfFrame(frame + 1);
   },
 });
-// { start, end } in seconds => the frames it has, the last included. null: we don't know the frames
+// When the last frame ends, from the frames' times: for files that don't say how long they are. 0: we can't tell
+export const endOfFrames = times => times?.length > 1 ? times.at(-1) + (times.at(-1) - times[0]) / (times.length - 1) : 0;
+// { start, end } in seconds => the frames it has, the last included: the one shown just before the end. null: we don't know the frames
 export const framesIn = ({ start, end }, controller) => {
   const first = controller.frameAt(start);
-  return first === null ? null : { start: first, end: Math.max(first, controller.frameAt(end) - 1) };
+  if (first === null) return null;
+  const last = controller.frameAt(end);
+  return { start: first, end: Math.max(first, controller.startOfFrame(last) < end - 2 * SAME_TIME ? last : last - 1) };
 };
 
 // Which regions show now, and the box of the one selected when its time is another one: { boxes, whole, away }
@@ -107,7 +111,7 @@ export const WholeRegions = ({ controller, what, view, pane, media }) => {
 
 // The track, with its own time axis: all the video, or the part zoomed on. It renders at each frame: apart from the viewer.
 // zoomed, setZoomed: that part, null for everything. renderCard(region): what the app shows next to the region selected
-export const VideoTrack = ({ controller, what, duration, frames, zoomed, setZoomed, renderCard }) => {
+export const VideoTrack = ({ controller, what, duration, no_times, frames, zoomed, setZoomed, renderCard }) => {
   const { time, playing } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const root = useRef(null);
   const [element, setElement] = useState(null);
@@ -179,7 +183,7 @@ export const VideoTrack = ({ controller, what, duration, frames, zoomed, setZoom
       {/* jsdom lays out nothing */}
       <Timeline
         what={what} drag={drag} startDrag={startDrag} shown={shown} width={width || 600} time={time} guide={guide} onGuide={setGuide}
-        ruler onSeek={t => controller.seek(t)} describe={describe} loading={!duration}
+        ruler onSeek={t => controller.seek(t)} describe={describe} loading={!duration} unavailable={no_times}
         empty="Drag here to annotate a part of the video, or R then drag on the picture. I and O: start and end at the frame shown"
       />
     </div>

@@ -195,6 +195,49 @@ describe('SyncedPlayback', () => {
     expect(leader.frameTime()).toBeCloseTo(1 / 24);
   });
 
+  describe('while it learns the frame duration', () => {
+    const wait = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+    test('goes back to where it was', async () => {
+      const { leader, playback } = setup({ fps: 25, autoSeek: true });
+      playback.seek(4.02);
+      await wait();
+      const learning = playback.learnFrames();
+      // people don't see it move
+      expect(playback.getSnapshot().time).toBeCloseTo(4.02);
+      await learning;
+      await wait();
+      expect(playback.getSnapshot().frameDuration).toBeCloseTo(1 / 25);
+      expect(leader.currentTime).toBeCloseTo(4.02);
+    });
+
+    test('goes where people ask meanwhile, and learns from there', async () => {
+      const { leader, playback } = setup({ fps: 25, autoSeek: true });
+      leader.present();
+      const learning = playback.learnFrames();
+      playback.seek(7.02);
+      await learning;
+      await wait();
+      expect(playback.getSnapshot().frameDuration).toBeCloseTo(1 / 25);
+      expect(leader.currentTime).toBeCloseTo(7.02);
+      expect(playback.getSnapshot().time).toBeCloseTo(7.02);
+    });
+
+    test.each([false, true])('stops when people play, from where they were (Firefox: %s)', async echo => {
+      const { leader, playback } = setup({ fps: 25, autoSeek: true, echo });
+      playback.seek(3.02);
+      await wait();
+      const learning = playback.learnFrames();
+      // in Firefox: once it plays the first frames
+      for (let i = 0; echo && leader.paused && i < 50; i++) await wait(2);
+      playback.play();
+      await learning;
+      await wait();
+      expect(leader.paused).toBe(false);
+      expect(leader.currentTime).toBeCloseTo(3.02);
+      expect(playback.getSnapshot().playing).toBe(true);
+    });
+  });
+
   describe('in Firefox, that says the time asked for after a seek, not the timestamp of the frame', () => {
     test('says which frame shows', async () => {
       const { leader, follower, playback } = setup({ fps: 25, echo: true });

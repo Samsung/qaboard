@@ -11,6 +11,8 @@ const NUDGE_DELAY = 600;
 const MESSAGE_DELAY = 4000;
 const NO_REGIONS = [];
 
+const samePlace = (a, b) => ['start', 'end', 'x', 'y', 'w', 'h'].every(key => a[key] === b[key]);
+
 const useControllable = (value, initial, onChange) => {
   const [state, setState] = useState(initial);
   return [value !== undefined ? value : state, next => {
@@ -67,6 +69,7 @@ export const useKeysAround = (root, enabled, main, onKey) => {
 // - onSelect(id): people pick one, before the app knows
 // - nudge(region, key, { shift, alt }) => { start, end } or { x, y, w, h }. null when the key doesn't move it, true when it did
 //   something else, e.g. go to its time first. alt: its size or its end only
+// - no_times: why times can't be marked, when the file doesn't say its duration
 // - drawing_hint: what it says when people start drawing
 // - copyOf(region) => where a copy of a region without times goes, seekEnd(region): shows its end
 // Returns what the viewer and its track show, and what to call. onKey(event) => whether it was for the regions.
@@ -122,15 +125,22 @@ export const useTimeRegions = (props, player) => {
 
   // Moved with the arrows: shown at once, sent once people stop, or do anything else
   const [nudged, setNudged] = useState(null);
-  const nudging = useRef(null);
   const nudge_timer = useRef(null);
+  // A region just made gets another id once it's saved, maybe before the change is sent: it's the new one that is where it was
+  const nudgedIn = ({ id, from, known }) => {
+    const is_new = region => !known.has(region.id);
+    return all.find(region => region.id === id) ?? all.find(region => is_new(region) && samePlace(region, from)) ?? all.find(region => is_new(region) && region.id === selected_id);
+  };
+  // { id, from: where the region was, known: the ids there were, changes }
+  const nudging = useRef(null);
   const flush = () => {
     if (!nudging.current) return;
     clearTimeout(nudge_timer.current);
-    const { id, ...changes } = nudging.current;
+    const { id, changes } = nudging.current;
+    const now_id = nudgedIn(nudging.current)?.id ?? id;
     nudging.current = null;
     setNudged(null);
-    onRegionChange?.(id, changes, { reason: 'nudge' });
+    onRegionChange?.(now_id, changes, { reason: 'nudge' });
   };
   const flush_now = useRef(flush);
   useLayoutEffect(() => { flush_now.current = flush; });
@@ -147,7 +157,8 @@ export const useTimeRegions = (props, player) => {
     flush_now.current();
   }, []);
 
-  const regions = nudged ? all.map(region => region.id === nudged.id ? { ...region, ...nudged } : region) : all;
+  const moved = nudged && nudgedIn(nudged);
+  const regions = moved ? all.map(region => region === moved ? { ...region, ...nudged.changes } : region) : all;
   const selected = regions.find(region => region.id === selected_id) ?? null;
   // what the times' keys change: a region about the whole file has none, and stays so
   const timed = isTimed(selected) ? selected : null;
@@ -191,12 +202,18 @@ export const useTimeRegions = (props, player) => {
     else say(player.drawing_hint ?? 'Drag to mark a part, or press I and O while it plays. R or Esc to stop');
   };
   // drawn: with the pointer. Then Space plays it. Not when it's made at the playhead, where people go on
+  // null: it isn't made, e.g. we don't know how long the file is (yet)
   const create = (region, { drawn = false, by } = {}) => {
     if (!can_create) return null;
     flush();
     setPending(null);
+    const has_times = region.start !== undefined || region.end !== undefined;
+    const times = has_times ? fitInterval(region, limits) : {};
+    if (has_times && !isTimed(times)) {
+      say(player.no_times ?? null);
+      return null;
+    }
     say(null);
-    const times = isTimed(region) ? fitInterval(region, limits) : {};
     const id = onRegionCreate({ ...region, ...times, ...(by ? { by } : {}) }) ?? null;
     if (id !== null && props.selectedRegion === undefined) setSelected(id);
     if (drawn && isTimed(region) && !player.isPlaying()) player.seek(region.start);
@@ -210,17 +227,17 @@ export const useTimeRegions = (props, player) => {
     if (!onRegionDuplicate || !region) return;
     flush();
     const to = at ?? (isTimed(region) ? nextTo(region, limits) : player.copyOf?.(region));
-    if (!to) return;
+    if (!to || (to.start !== undefined && !isTimed(to))) return;
     const id = onRegionDuplicate(region.id, to) ?? null;
     if (id !== null && props.selectedRegion === undefined) setSelected(id);
     if (isTimed(to) && !player.isPlaying()) player.seek(to.start);
   };
   const nudge = (key, modifiers) => {
-    const current = nudging.current?.id === selected.id ? { ...selected, ...nudging.current } : selected;
-    const changes = canEdit(selected) ? player.nudge?.(current, key, modifiers) : null;
+    const before = nudging.current && nudgedIn(nudging.current)?.id === selected.id ? nudging.current : null;
+    const changes = canEdit(selected) ? player.nudge?.(before ? { ...selected, ...before.changes } : selected, key, modifiers) : null;
     if (!changes) return false;
     if (changes === true) return true;
-    nudging.current = { id: selected.id, ...changes };
+    nudging.current = before ? { ...before, changes: { ...before.changes, ...changes } } : { id: selected.id, from: selected, known: new Set(all.map(({ id }) => id)), changes };
     setNudged(nudging.current);
     clearTimeout(nudge_timer.current);
     nudge_timer.current = setTimeout(() => flush_now.current(), NUDGE_DELAY);
@@ -277,6 +294,7 @@ export const useTimeRegions = (props, player) => {
 
   // A press that wasn't a drag (useIntervalDrag's onClick), on a bar (region) or not
   const press = (event, { region = null, time }) => {
+    if (!(duration > 0)) return;
     if (region && event.shiftKey) return onRegionToggle?.(region.id);
     if (drawing && (!region || pending !== null)) return clickAt(time);
     if (region && region.id !== selected_id) return go(region);
@@ -397,7 +415,12 @@ export const useTimeRegions = (props, player) => {
     }
   };
   const onKey = event => {
-    if (!editing || !(duration > 0)) return false;
+    if (!editing) return false;
+    if (!(duration > 0)) {
+      if (!player.no_times || !can_create || event.ctrlKey || event.metaKey || event.altKey || !['r', 'i', 'o'].includes(event.key?.toLowerCase())) return false;
+      say(player.no_times);
+      return true;
+    }
     if (!event.ctrlKey && !event.metaKey && selected && event.key?.startsWith('Arrow') && nudge(event.key, { shift: event.shiftKey, alt: event.altKey })) return true;
     // another key: what the arrows did is over
     if (!['Shift', 'Control', 'Meta', 'Alt'].includes(event.key)) flush();

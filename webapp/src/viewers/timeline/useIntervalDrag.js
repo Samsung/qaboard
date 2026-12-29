@@ -14,12 +14,19 @@ export const useIntervalDrag = (what, axis, onClick) => {
   const latest = useRef({});
   useLayoutEffect(() => { latest.current = { what, axis, onClick }; });
   const stop = useRef(null);
+  // the pointer that drags
+  const dragging = useRef(null);
   useEffect(() => () => stop.current?.(), []);
 
   // stable: the bars don't render again for it
   const startDrag = useCallback((event, kind, region = null) => {
-    if (event.button !== 0) return;
+    // while it loads, the axis has no times
+    if (event.button !== 0 || !(latest.current.axis.duration > 0)) return;
+    // another finger, while the first one drags. A primary pointer is the first one: what the last did was lost
+    const pointer_id = event.pointerId;
+    if (stop.current && pointer_id !== dragging.current && !event.isPrimary) return;
     stop.current?.();
+    dragging.current = pointer_id;
     latest.current.what.flush();
     const timeAt = client_x => {
       const { element, shown } = latest.current.axis;
@@ -71,6 +78,7 @@ export const useIntervalDrag = (what, axis, onClick) => {
     };
 
     const onMove = event => {
+      if (event.pointerId !== pointer_id) return;
       pointer = { x: event.clientX, y: event.clientY };
       modifiers = event;
       if (!moved) {
@@ -83,14 +91,16 @@ export const useIntervalDrag = (what, axis, onClick) => {
     const finish = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKey, true);
       cancelAnimationFrame(frame);
       stop.current = null;
       setDrag(null);
     };
+    const onCancel = event => { if (event.pointerId === pointer_id) finish(); };
     const onUp = event => {
+      if (event.pointerId !== pointer_id) return;
       finish();
       const { what, onClick } = latest.current;
       // dragging what isn't selected doesn't move it: it only selects it, like a click
@@ -119,7 +129,7 @@ export const useIntervalDrag = (what, axis, onClick) => {
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', finish);
+    window.addEventListener('pointercancel', onCancel);
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
     stop.current = finish;

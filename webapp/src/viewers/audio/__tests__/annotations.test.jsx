@@ -120,6 +120,27 @@ describe('annotations on a sound', () => {
     expect(position()).toHaveAttribute('aria-valuetext', '0:03.000 of 0:10.000');
   });
 
+  it("leaves [ and ] to the page's parts until a region is selected", async () => {
+    const presets = [{ start: 1, end: 2, label: 'Intro' }, { start: 8, end: 9, label: 'Outro' }];
+    const { onRegionSelect, again } = await open({ editableRegions: regions, selectedRegion: null, regions: presets });
+    expect(key(']')).toBe(true);
+    expect(onRegionSelect).not.toHaveBeenCalled();
+    expect(position()).toHaveAttribute('aria-valuetext', '0:01.000 of 0:10.000');
+    again({ selectedRegion: 1 });
+    key(']');
+    expect(onRegionSelect).toHaveBeenLastCalledWith(2);
+  });
+
+  it('marks nothing while the sound is decoded', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const onRegionCreate = vi.fn();
+    const { container } = render(<AudioViewer src="/slow.wav" editableRegions={[]} drawing onDrawingChange={vi.fn()} onRegionCreate={onRegionCreate}/>);
+    const targets = container.querySelectorAll('.qa-audio-lane, .qa-timeline-lanes');
+    expect(targets.length).toBeGreaterThan(0);
+    targets.forEach(element => drag(element, 100, 300));
+    expect(onRegionCreate).not.toHaveBeenCalled();
+  });
+
   it('says what the keys do to screen readers', async () => {
     const { again } = await open({ editableRegions: regions, selectedRegion: null });
     const status = screen.getAllByRole('status').find(element => element.matches('.qa-timeline-status'));

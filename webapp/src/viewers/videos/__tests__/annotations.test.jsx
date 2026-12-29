@@ -1,7 +1,10 @@
 // The regions people mark on a video. Run with: cd webapp && npm test -- --run src/viewers/videos
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
+import { endOfFrames, framesIn } from '../annotations';
+import { SyncedPlayback } from '../syncedPlayback';
 import { VideoCompare } from '../VideoCompare';
+import { FakeVideo } from './fakeVideo';
 
 // 10 s at 25 fps. jsdom doesn't implement media playback, nor layout: the video's pixels are the page's
 const load = (video, { duration = 10, width = 400, height = 200 } = {}) => {
@@ -25,11 +28,11 @@ const regions = [
   { id: 2, start: 4, end: 6, label: 'Shaky' },
   { id: 3, x: 200, y: 20, w: 50, h: 50, label: 'Logo' },
 ];
-const open = async (props, { reference } = {}) => {
+const open = async (props, { reference, media } = {}) => {
   const calls = { onRegionSelect: vi.fn(), onRegionCreate: vi.fn(), onRegionChange: vi.fn(), onRegionDuplicate: vi.fn() };
   const node = extra => <VideoCompare video={{ url: '/a.mp4', info }} reference={reference && { url: '/b.mp4', info }} {...calls} {...props} {...extra}/>;
   const { container, rerender } = render(node());
-  container.querySelectorAll('video').forEach(video => load(video));
+  container.querySelectorAll('video').forEach(video => load(video, media));
   await act(async () => {});
   return { ...calls, container, again: extra => rerender(node(extra)) };
 };
@@ -165,6 +168,55 @@ describe('annotations on a video', () => {
     again({ pageKeys: true });
     expect(press()).toBe(true);
     expect(container.querySelector('video').currentTime).toBeCloseTo(0.06);
+  });
+
+  it('has its last frame when it goes to the end', async () => {
+    await open({ editableRegions: [{ id: 1, start: 9, end: 10, label: 'End' }] });
+    expect(screen.getByRole('button', { name: 'End, 0:09–0:10 · 1 s · 25 frames' })).toBeInTheDocument();
+    const controller = new SyncedPlayback();
+    controller.attach(new FakeVideo());
+    // estimated from their rate, also a slow one
+    for (const fps of [25, 2]) {
+      controller.setFps(fps);
+      expect(framesIn({ start: 9, end: 10 }, controller)).toEqual({ start: 9 * fps, end: 10 * fps - 1 });
+    }
+    controller.setFrameTimes(controller.leader, info.times);
+    expect(framesIn({ start: 9, end: 10 }, controller)).toEqual({ start: 225, end: 249 });
+    expect(framesIn({ start: 1, end: 2 }, controller)).toEqual({ start: 25, end: 49 });
+  });
+
+  const drawBox = () => {
+    const editor = document.querySelector('.qiv-editor');
+    fireEvent.pointerDown(editor, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(editor, { pointerId: 1, pointerType: 'mouse', clientX: 110, clientY: 70 });
+    fireEvent.pointerUp(editor, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 110, clientY: 70 });
+  };
+  it("ends with its last frame when the file doesn't say how long it is", async () => {
+    expect(endOfFrames(info.times)).toBeCloseTo(10);
+    const onMedia = vi.fn();
+    const { onRegionCreate } = await open({ editableRegions: [], drawing: true, onMedia }, { media: { duration: Infinity } });
+    expect(onMedia.mock.lastCall[0].duration).toBeCloseTo(10);
+    drawBox();
+    expect(onRegionCreate).toHaveBeenLastCalledWith(expect.objectContaining({ x: 10, start: 0, end: 0.04 }));
+  });
+
+  it("says that times can't be marked when we know neither", async () => {
+    const { onRegionCreate } = await open({ video: { url: '/a.webm' }, editableRegions: [], drawing: true }, { media: { duration: Infinity } });
+    expect(screen.getAllByText(/times can't be marked/).length).toBeGreaterThan(0);
+    key('i');
+    key('o');
+    drawBox();
+    expect(onRegionCreate).not.toHaveBeenCalled();
+  });
+
+  it('leaves [ and ] to the regions of a set until one is selected', async () => {
+    const regionSets = [{ id: 'presets', label: 'Crops', regions: [{ label: 'A', x: 0, y: 0, w: 50, h: 50 }, { label: 'B', x: 60, y: 0, w: 50, h: 50 }] }];
+    const { onRegionSelect, again } = await open({ editableRegions: regions, selectedRegion: null, regionSets });
+    expect(key(']')).toBe(true);
+    expect(onRegionSelect).not.toHaveBeenCalled();
+    again({ selectedRegion: 1 });
+    key(']');
+    expect(onRegionSelect).toHaveBeenCalledTimes(1);
   });
 
   it('copies in time what has one, else next to it', async () => {
