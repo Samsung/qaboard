@@ -72,22 +72,50 @@ export const change_label = ({ blocks, stop }, key, value) => {
 };
 
 /**
- * The list's rows: the blocks, with a title before those of a group ("FE" for ["FE", "START_0"]).
- * [{group, depth, id} | {block, index, depth}]
+ * The list's rows: the blocks, and the sub-chains they're in ("FE" for ["FE", "START_0"]), each before its blocks.
+ * [{group, id, depth, number, parents, members: [index], inputs, outputs} | {block, index, depth, number, parents}]
+ * `number`: "2" for a sub-chain, "2.1" for its first block. `parents`: the ids of the sub-chains it's in.
+ * A sub-chain's `inputs` are what it reads from the blocks before it, `outputs` what the blocks after it read, or without
+ * any what its last block writes: [{name, type, index}], `index` being its block that reads or writes it.
  */
 export const rows_from = blocks => {
   const rows = [];
-  let previous = [];
+  const counts = [];
+  let open = [];
+  const next_number = depth => {
+    counts.length = depth + 1;
+    counts[depth] = (counts[depth] ?? 0) + 1;
+    return counts.join('.');
+  };
   blocks.forEach((block, index) => {
     const groups = block.path.slice(0, -1);
-    groups.forEach((group, depth) => {
-      const path = groups.slice(0, depth + 1);
-      if (!starts_with(previous, path)) rows.push({ group, depth, id: `${id_of(path)}#${index}` });
-    });
-    previous = groups;
-    rows.push({ block, index, depth: groups.length });
+    const kept = open.findIndex((row, depth) => row.group !== groups[depth]);
+    if (kept >= 0) open = open.slice(0, kept);
+    while (open.length < groups.length) {
+      const depth = open.length;
+      const row = { group: groups[depth], id: `${id_of(groups.slice(0, depth + 1))}#${index}`, depth, number: next_number(depth), parents: open.map(r => r.id), members: [] };
+      rows.push(row);
+      open = [...open, row];
+    }
+    for (const row of open) row.members.push(index);
+    rows.push({ block, index, depth: groups.length, number: next_number(groups.length), parents: open.map(r => r.id) });
   });
-  return rows;
+  return rows.map(row => row.group ? { ...row, ...streams_of_group(blocks, row.members) } : row);
+};
+
+const streams_of_group = (blocks, members) => {
+  const inside = new Set(members);
+  const inputs = new Map();
+  const outputs = new Map();
+  blocks.forEach((block, index) => {
+    for (const { name, type } of block.inputs ?? []) {
+      const source = source_of(blocks, index, name);
+      if (inside.has(index) && !inside.has(source) && !inputs.has(name)) inputs.set(name, { name, type, index });
+      if (!inside.has(index) && inside.has(source)) outputs.set(name, { name, type: blocks[source].outputs.find(output => output.name === name).type, index: source });
+    }
+  });
+  const last = members.at(-1);
+  return { inputs: [...inputs.values()], outputs: outputs.size ? [...outputs.values()] : (blocks[last].outputs ?? []).map(({ name, type }) => ({ name, type, index: last })) };
 };
 
 /**

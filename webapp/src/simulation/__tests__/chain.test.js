@@ -100,3 +100,26 @@ it('groups get a title, again when others came between', () => {
   const rows = rows_from([at(['a']), at(['FE', 'b']), at(['FE', 'c']), at(['d']), at(['FE', 'e'])]);
   expect(rows.map(r => r.group ?? r.block.path.at(-1))).toEqual(['a', 'FE', 'b', 'c', 'd', 'FE', 'e']);
 });
+
+describe('sub-chains', () => {
+  const stream = name => ({ name });
+  const at = (path, inputs, outputs) => ({ path, id: path.join('/'), enabled: true, inputs: inputs.map(stream), outputs: outputs.map(stream) });
+  const rows = rows_from([
+    at(['sensor'], [], ['raw']), at(['FE', 'black'], ['raw'], ['raw', 'stats']), at(['FE', 'NR', 'denoise'], ['raw'], ['main']), at(['FE', 'sharpen'], ['main', 'lut'], ['main']),
+    at(['color'], ['main'], ['rgb']), at(['Tone', 'gamma'], ['rgb'], ['rgb', 'hist']),
+  ]);
+  const group = name => rows.find(row => row.group === name);
+
+  it('are numbered with their blocks', () => {
+    expect(rows.map(row => `${row.number} ${row.group ?? row.block.path.at(-1)}`)).toEqual(
+      ['1 sensor', '2 FE', '2.1 black', '2.2 NR', '2.2.1 denoise', '2.3 sharpen', '3 color', '4 Tone', '4.1 gamma']);
+    expect(rows.find(row => row.number === '2.2.1').parents).toEqual([group('FE').id, group('NR').id]);
+  });
+
+  it('read and write what goes in and out of them', () => {
+    expect(group('FE').inputs).toMatchObject([{ name: 'raw', index: 1 }, { name: 'lut', index: 3 }]);
+    expect(group('FE').outputs).toMatchObject([{ name: 'main', index: 3 }]);
+    // nothing reads it after: what its last block writes
+    expect(group('Tone').outputs).toMatchObject([{ name: 'rgb', index: 5 }, { name: 'hist', index: 5 }]);
+  });
+});

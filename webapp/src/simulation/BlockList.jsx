@@ -38,12 +38,18 @@ const Switch = ({ sign, on, label, title, is_selected, onClick }) => <button
 
 const why_shaded = block => !block.enabled ? 'This block is off' : block.bypassed ? "Runs skip this block: what it reads goes through it" : block.after_stop ? 'Runs stop before this block' : undefined;
 
-/** `blocks`: from blocks_of_run(). `onStop(block or null)`, when runs can stop after a block. `onBypass(block, on)` */
+/** `blocks`: from blocks_of_run(). `onStop(block or null)`, when runs can stop after a block. `onBypass(blocks, on)` */
 export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass }) => {
   const has_bypass = blocks.some(block => block.bypass);
   const has_signs = !!onStop || has_bypass;
   const rows = useMemo(() => rows_from(blocks), [blocks]);
   const { feeds, missing } = useMemo(() => connections(blocks, selected), [blocks, selected]);
+  // the sub-chains people closed, by id. A closed one stands for its blocks: it's selected with them
+  const [closed, setClosed] = useState(() => new Set());
+  const toggle = id => setClosed(closed => new Set(closed.has(id) ? [...closed].filter(other => other !== id) : [...closed, id]));
+  const shown = rows.filter(row => !row.parents.some(id => closed.has(id)));
+  const in_view = new Set(shown.map(row => row.index));
+  const has_groups = rows.some(row => row.group);
   // the stream under the pointer: {index, side, name}
   const [hovered, setHovered] = useState(null);
   const ends = useMemo(() => hovered ? stream_ends(blocks, hovered) : null, [blocks, hovered]);
@@ -54,9 +60,10 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     if (end.side === 'in' && end.index === selected) return missing.has(end.name) ? 'missing' : 'input';
     return pointed ? 'hover' : undefined;
   };
+  // (the streams of a sub-chain say which of its blocks reads or writes them)
   const streams_of = (index, side, streams) => (streams ?? []).map(stream => {
-    const end = { index, side, name: stream.name };
-    return <Stream key={stream.name} stream={stream} link={link_of(end)} onHover={on => setHovered(on ? end : null)} onSelect={() => onSelect(index)}/>;
+    const end = { index: stream.index ?? index, side, name: stream.name };
+    return <Stream key={stream.name} stream={stream} link={link_of(end)} onHover={on => setHovered(on ? end : null)} onSelect={() => onSelect(end.index)}/>;
   });
   const body = useRef(null);
   useEffect(() => {
@@ -70,10 +77,59 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    onSelect(Math.min(blocks.length - 1, Math.max(0, selected + step)));
+    // over the blocks in closed sub-chains
+    for (let index = selected + step; blocks[index]; index += step) if (in_view.has(index)) return onSelect(index);
   };
 
-  return <table className="qa-sim-blocks" aria-label="Blocks">
+  const row_of = ({ id, name, depth, number, is_last, is_selected, off, stops, bypassed, can_bypass, edited, arrow, inputs, outputs, index, ...on }) => {
+    return <tr key={id} {...on.row} data-depth={depth} data-last={is_last || undefined} data-off={off ? true : undefined} data-stop={stops || undefined} data-selected={is_selected || undefined}>
+      {has_signs && <td className="qa-sim-gutter">
+        {onStop && <Switch sign="stop" on={stops} is_selected={is_selected} label={`Stop after ${name}`} title={stops ? 'Runs stop here: click to run all the blocks' : `Stop after ${name}`} onClick={on.onStop}/>}
+        {can_bypass && <Switch sign="bypass" on={bypassed} is_selected={is_selected} label={`Bypass ${name}`} title={bypassed ? 'Bypassed: click to run it again' : `Bypass ${name}: runs skip it`} onClick={on.onBypass}/>}
+      </td>}
+      <td className="qa-sim-number">{number}</td>
+      <td className="qa-sim-block" style={{ '--depth': depth }}>
+        {/* it covers the row (simulation.css): a click anywhere selects the block, or opens and closes the sub-chain */}
+        <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{arrow && <PixelSign name={arrow}/>}{name}</button>
+        {edited && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"/>}
+      </td>
+      {has_streams && <>
+        <td>{streams_of(index, 'in', inputs)}</td>
+        <td>{streams_of(index, 'out', outputs)}</td>
+      </>}
+    </tr>;
+  };
+  const block_row = ({ block, index, depth, number, is_last }) => row_of({
+    id: block.id, name: block.name, depth, number, is_last, index, is_selected: index === selected,
+    off: why_shaded(block), stops: block.stops, bypassed: block.bypassed, can_bypass: !!block.bypass, edited: edited_blocks.has(block.id),
+    inputs: block.inputs, outputs: block.outputs,
+    row: { 'data-block': block.id },
+    button: { 'aria-pressed': index === selected },
+    onClick: () => onSelect(index),
+    onStop: () => onStop(block.stops ? null : block),
+    onBypass: () => onBypass([block], !block.bypassed),
+  });
+  // a sub-chain. Open, its blocks say the rest; closed, it stands for them
+  const group_row = ({ group, id, depth, number, is_last, members, inputs, outputs }) => {
+    const is_closed = closed.has(id);
+    const its_blocks = members.map(index => blocks[index]);
+    const can_skip = its_blocks.filter(block => block.bypass);
+    const bypassed = can_skip.length > 0 && can_skip.every(block => block.bypassed);
+    const stops = its_blocks.some(block => block.stops) && (is_closed || its_blocks.at(-1).stops);
+    return row_of({
+      id, name: group, depth, number, is_last, is_selected: is_closed && members.includes(selected),
+      off: its_blocks.every(why_shaded) ? why_shaded(its_blocks[0]) : undefined,
+      stops: is_closed && stops, bypassed, can_bypass: can_skip.length > 0, edited: is_closed && its_blocks.some(block => edited_blocks.has(block.id)),
+      arrow: is_closed ? 'closed' : 'open', inputs: is_closed ? inputs : null, outputs: is_closed ? outputs : null,
+      row: { 'data-group': id },
+      button: { 'aria-expanded': !is_closed },
+      onClick: () => toggle(id),
+      onStop: () => onStop(stops ? null : its_blocks.at(-1)),
+      onBypass: () => onBypass(can_skip, !bypassed),
+    });
+  };
+
+  return <table className="qa-sim-blocks" aria-label="Blocks" data-groups={has_groups || undefined}>
     <thead><tr>
       {has_signs && <th scope="col" className="qa-sim-gutter" aria-label="Stop, bypass">
         {onStop && <span className="qa-sim-sign" data-sign="stop" title="Where the run stops"><PixelSign name="stop"/></span>}
@@ -83,35 +139,6 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
       <th scope="col">Block</th>
       {has_streams && <><th scope="col">Streams in</th><th scope="col">Streams out</th></>}
     </tr></thead>
-    <tbody ref={body}>
-      {rows.map(row => {
-        const indent = { paddingLeft: 6 + 14 * row.depth };
-        if (row.group) return <tr key={row.id} data-group><td colSpan={(has_streams ? 4 : 2) + (has_signs ? 1 : 0)} style={{ paddingLeft: (has_signs ? 78 : 34) + 14 * row.depth }}>{row.group}</td></tr>;
-        const { block, index } = row;
-        const is_selected = index === selected;
-        return <tr
-          key={block.id}
-          data-block={block.id}
-          data-off={why_shaded(block) ? true : undefined}
-          data-stop={block.stops || undefined}
-          data-selected={is_selected || undefined}
-        >
-          {has_signs && <td className="qa-sim-gutter">
-            {onStop && <Switch sign="stop" on={block.stops} is_selected={is_selected} label={`Stop after ${block.name}`} title={block.stops ? 'Runs stop here: click to run all the blocks' : `Stop after ${block.name}`} onClick={() => onStop(block.stops ? null : block)}/>}
-            {block.bypass && <Switch sign="bypass" on={block.bypassed} is_selected={is_selected} label={`Bypass ${block.name}`} title={block.bypassed ? 'Bypassed: click to run it again' : `Bypass ${block.name}: runs skip it`} onClick={() => onBypass(block, !block.bypassed)}/>}
-          </td>}
-          <td className="qa-sim-number">{index + 1}</td>
-          <td style={indent}>
-            {/* it covers the row (simulation.css): a click anywhere selects the block */}
-            <button type="button" className="qa-sim-name" aria-pressed={is_selected} title={why_shaded(block)} onClick={() => onSelect(index)} onKeyDown={onKeyDown}>{block.name}</button>
-            {edited_blocks.has(block.id) && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"/>}
-          </td>
-          {has_streams && <>
-            <td>{streams_of(index, 'in', block.inputs)}</td>
-            <td>{streams_of(index, 'out', block.outputs)}</td>
-          </>}
-        </tr>;
-      })}
-    </tbody>
+    <tbody ref={body}>{shown.map((row, i) => (row.group ? group_row : block_row)({ ...row, is_last: row.depth > 0 && !(shown[i + 1]?.depth >= row.depth) }))}</tbody>
   </table>;
 };

@@ -499,6 +499,22 @@ export const small = {
     '.d.d.d.d.d.',
     '.dd.d.d.dd.',
   ],
+  // a sub-chain, closed and open
+  closed: [
+    'd...',
+    'dd..',
+    'ddd.',
+    'dddd',
+    'ddd.',
+    'dd..',
+    'd...',
+  ],
+  open: [
+    'ddddddd',
+    '.ddddd.',
+    '..ddd..',
+    '...d...',
+  ],
   // the settings: a gear
   gear: [
     '......dddd......',

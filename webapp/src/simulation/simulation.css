@@ -213,11 +213,16 @@ html.bp6-dark .qa-sim-thumb { background: var(--sim-text); }
 [data-sign="stop"] { color: var(--sim-select); }
 .qa-sim-switch { opacity: 0; cursor: pointer; }
 .qa-sim-blocks tr:hover .qa-sim-switch { opacity: 0.35; }
-.qa-sim-blocks tr[data-block] .qa-sim-switch:is([aria-pressed="true"], :hover, :focus-visible) { opacity: 1; }
+.qa-sim-blocks tr:is([data-block], [data-group]) .qa-sim-switch:is([aria-pressed="true"], :hover, :focus-visible) { opacity: 1; }
 .qa-sim-blocks tr[data-selected] .qa-sim-switch { color: var(--sim-select-text); }
 .qa-sim-switch:focus-visible { outline: 1px dotted currentColor; outline-offset: -1px; }
 @media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
-.qa-sim-blocks tr[data-group] td { font-weight: 700; }
+/* sub-chains: an arrow opens and closes them, and their blocks are numbered 2.1, 2.2... The arrows have their room on all the rows */
+.qa-sim-blocks .qa-sim-block { padding-left: calc(6px + 14px * var(--depth)); }
+.qa-sim-blocks[data-groups] .qa-sim-block { padding-left: calc(20px + 14px * var(--depth)); }
+.qa-sim-blocks[data-groups] .qa-sim-number { width: 36px; min-width: 36px; max-width: 36px; }
+.qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
+.qa-sim-name > svg { display: inline-block; width: 8px; margin: 0 5px 0 -13px; vertical-align: 1px; }
 .qa-sim-edited { display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; background: currentColor; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }

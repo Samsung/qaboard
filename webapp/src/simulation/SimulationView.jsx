@@ -238,7 +238,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           <ListScroll>
             {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index].id)} edited_blocks={edited_blocks}
               onStop={stop && (block => edit(stop, block?.id ?? ''))}
-              onBypass={(block, on) => edit(block.bypass, on)}
+              onBypass={(skipped, on) => skipped.forEach(block => edit(block.bypass, on))}
             />
               : <Missing {...{ user, loading, pending, error: error ?? catalog.errors[0] ?? answered.warnings[0] }}/>}
           </ListScroll>

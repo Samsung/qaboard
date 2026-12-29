@@ -345,7 +345,7 @@ writes, and shows each block's parameters and images:
 
 | Field | Required | What it is |
 |---|---|---|
-| `path` | yes | The block's name, after its groups if any: `["frontend", "denoise"]`. Parameters whose `path` starts with it are the block's |
+| `path` | yes | The block's name, after its sub-chains if any: `["frontend", "denoise"]`. Parameters whose `path` starts with it are the block's |
 | `inputs`, `outputs` | no | Its streams: names, or `{"name": ..., "type": ..., "file": ...}` |
 | `enabled` | no | `false` when this configuration turns the block off |
 | `bypass` | no | The key of the `Bool` parameter that makes a run skip the block |
