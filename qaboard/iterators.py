@@ -430,9 +430,9 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
       click.secho(f'WARNING: The input "{input_.path}" of the collection "{entry.ref}" (version {collection.version}) was not found under {database}', fg='yellow', err=True)
       continue
     context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
-    if region := region_of(input_):
+    if region := region_of(input_.region):
       # a member about a region of its input (a crop): the run's (RunContext.input_region), another run than the input's
-      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotations=annotations_of(input_))
+      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotations=annotations_of(input_.region))
     contexts.append(context)
   if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
     for context, metadata in zip(contexts, filter_metadata(contexts, qatools_config), strict=True):
@@ -447,9 +447,8 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
 
 
-def region_of(collection_input) -> dict | None:
-  """A collection member's region, {type: 'bbox', x, y, w, h} (the input's pixels), as runs get it; None for a whole input"""
-  region = getattr(collection_input, 'region', None)
+def region_of(region) -> dict | None:
+  """The region of a collection's member, {type: 'bbox', x, y, w, h} (the input's pixels), as runs get it; None for a whole input"""
   if not isinstance(region, dict):
     return None
   try:
@@ -459,17 +458,16 @@ def region_of(collection_input) -> dict | None:
     return None
 
 
-def annotations_of(collection_input) -> list[dict] | None:
+def annotations_of(region) -> list[dict] | None:
   """
-  The annotation a collection member's region came from, as saved with the collection: [{id, set, project, labels, description, color, version, region}]. Only its
+  The annotation the region of a collection's member came from, as saved with the collection: [{id, set, project, labels, description, color, version, region}]. Only its
   id and region from collections saved before servers kept the rest, None when the region wasn't an annotation's
   """
-  region = getattr(collection_input, 'region', None)
   if not isinstance(region, dict) or region.get('fact') is None:
     return None
   saved = region.get('annotation')
   size = {key: region[key] for key in ('image_width', 'image_height') if key in region}
-  return [{'id': region['fact'], **(saved if isinstance(saved, dict) else {}), 'region': {**(region_of(collection_input) or {}), **size}}]
+  return [{'id': region['fact'], **(saved if isinstance(saved, dict) else {}), 'region': {**(region_of(region) or {}), **size}}]
 
 
 def _only_filter(batch: dict):

@@ -185,6 +185,8 @@ active (the sets seen are per user).
   that tell runs apart or that are tuned, like `roi` and `view` (`is_hidden` in `webapp/src/configurations/tokens.js`, `HIDDEN_KEYS` in
   `qaboard/matching.py`). The lists of tuning parameters also leave out regions by their usual names, like the Tuning page (`describes_input`
   in `webapp/src/utils/runArea.js`).
+- **From Python**, `qaboard.start_run(item)` with an item of a collection, or `start_run(input, region={x, y, w, h})`, makes the same run
+  as `qa batch`: same parameter, same annotation. `run.region` has the region.
 - **Code that never reads its region** runs on the whole input, under the region's name: `qa` says it, once per batch, in the run's log, and
   the web app on its card and page (`data.region_not_read`). `qaboard/region_use.py` says how it knows, and when it stays silent: when unsure.
 - **Which annotations a run is about**: `qa batch` sends them with the collection (`RUN_DATA_FIELDS` in `qaboard/payloads.py`), and
