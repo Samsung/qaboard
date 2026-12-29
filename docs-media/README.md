@@ -455,6 +455,9 @@ shot('commit/pixel-tooltip', {
   `hoverImage()`, which measures the image once it stopped moving (`stableBox()`), and clips hover the images in their
   `actions`, so that the shift isn't recorded. The values can show later than two measures of a "stable" box (a busy
   runner): `commit/roi-histograms` waits for them before it measures, and fails if the image moved during its drag.
+- **Crops measured by a function** (`target: async page => ({ x, y, width, height })`) are measured until they stop moving, like elements:
+  a popover that opens grows. A shot's two themes must have the same size, or the dark one isn't published: when what's shown
+  depends on data made before each theme (a tooltip with measured numbers), give the crop a fixed size, as `commit/attempt-tag` does.
 - **Mouse wheel:** OpenSeadragon ignores a wheel event less than 50 ms after the last one it zoomed for
   (`minScrollDeltaTime`): `ui.wheel()` waits 80 ms between steps in stills (it waited 30 ms: steps were dropped or not
   depending on the machine's speed), and the page settles after each step in clips.
