@@ -1,5 +1,5 @@
 // /<project>/collections/<id>: a collection's inputs, its versions, and how to use it from Python and batch files.
-//   ?version=<n>: an older version (the latest by default), ?tab=python|yaml, ?q=<search>, ?input=<path>&region=<x,y,w,h>: the viewer (address.js)
+//   ?version=<n>: an older version (the latest by default), ?tab=python|yaml, ?q=<search>, ?input=<path>&region=<x,y,w,h, or 12.4-15s>: the viewer (address.js)
 // Editing removes inputs, or adds some from the Inputs page (?add_to=<id>), then saves the next version: older
 // versions never change. When someone saved meanwhile, the server answers 409: users reload, or save anyway.
 import { Fragment, useState } from "react";
@@ -19,13 +19,14 @@ import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { toaster } from "../toaster";
 import {
   collectionQuery, collectionInputsQuery, collection_ref, collection_path, inputs_path, pretty_name, python_snippet,
-  yaml_snippet, crop_snippet, batch_name, export_yaml_url, fetchMembers, member_of, members_words, next_members, is_conflict, pin_label, pin_key, is_pinned_for, creator_name,
+  yaml_snippet, crop_snippet, cut_snippet, batch_name, export_yaml_url, fetchMembers, member_of, members_words, next_members, is_conflict, pin_label, pin_key, is_pinned_for, creator_name,
   name_parts, input_name, collections_index_path, conflict_data, collection_keys,
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
 import { usePagedInputs } from "./usePaged";
 import { InputGrid, missing_badge, crop_badge, region_name } from "./InputGrid";
+import { is_interval } from "../utils/runArea";
 import { item_key } from "./gridSelection";
 import { InputViewer } from "./InputViewer";
 import { input_address, no_input } from "./address";
@@ -202,14 +203,15 @@ const RefChoice = ({ collection, version, value, onChange }) => <SegmentedContro
   aria-label="Version used"
 />;
 
-// `with_regions`: some members are about a region of their input: code gets the whole image, and crops it
-const PythonTab = ({ collection, version, project, with_regions }) => {
+// `with_regions`: some members are about a region of their input: code gets the whole input, and crops it. `with_times`: ...about some
+// time of it, and cuts it
+const PythonTab = ({ collection, version, project, with_regions, with_times }) => {
   const [which, setWhich] = useState('pinned');
   const ref = which === 'pinned' ? collection_ref(collection, version) : collection_ref(collection);
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
     <p style={{ margin: 0 }}>List its inputs from Python, with the server and credentials <code>qa</code> uses (<code>qa auth login</code>).</p>
     <RefChoice collection={collection} version={version} value={which} onChange={setWhich}/>
-    <Code code={python_snippet(ref, { with_regions })} language="python" what="the Python code" label="Python"/>
+    <Code code={python_snippet(ref, { with_regions, with_times })} language="python" what="the Python code" label="Python"/>
     <p className={Classes.TEXT_MUTED} style={{ margin: 0, fontSize: 13 }}>
       Outside of {project} and its subprojects, name the project: <code>collections.get("{collection_ref(collection, which === 'pinned' ? version : undefined)}", project="{collection.project ?? project}")</code>.
       From the shell: <code>qa collections show {ref}</code>.
@@ -217,7 +219,7 @@ const PythonTab = ({ collection, version, project, with_regions }) => {
   </div>;
 };
 
-const YamlTab = ({ collection, version, with_regions }) => {
+const YamlTab = ({ collection, version, with_regions, with_times }) => {
   const [which, setWhich] = useState('pinned');
   const ref = which === 'pinned' ? collection_ref(collection, version) : collection_ref(collection);
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -225,8 +227,8 @@ const YamlTab = ({ collection, version, with_regions }) => {
     <RefChoice collection={collection} version={version} value={which} onChange={setWhich}/>
     <Code code={yaml_snippet(ref, collection.name)} language="yaml" what="the YAML" label="qa/batches.yaml"/>
     {with_regions && <>
-      <p style={{ margin: 0 }}><strong>Its regions: one run each.</strong> A run gets the whole image, and which region it's about: crop it in <code>run()</code>, else its results are the whole image's.</p>
-      <Code code={crop_snippet} language="python" what="the crop's lines" label="qa/main.py"/>
+      <p style={{ margin: 0 }}><strong>Its regions: one run each.</strong> A run gets the whole input, and which region it's about: {with_times ? 'cut' : 'crop'} it in <code>run()</code>, else its results are the whole input's.</p>
+      <Code code={with_times ? cut_snippet : crop_snippet} language="python" what="the region's lines" label="qa/main.py"/>
     </>}
     <p className={Classes.TEXT_MUTED} style={{ margin: 0, fontSize: 13 }}>
       {which === 'pinned'
@@ -313,6 +315,7 @@ const CollectionPage = () => {
   const latest = collection.latest_version;
   const is_latest = version === latest;
   const versions = [...(collection.versions ?? [])].sort((a, b) => b.version - a.version);
+  const with_times = paged.items.some(input => is_interval(input?.region));
   const shown_version = collection.version ?? versions.find(v => v.version === version) ?? {};
   const is_other_project = collection.inherited ?? (!!collection.project && collection.project !== project);
   const can_write = user.is_logged && collection.can_edit !== false;
@@ -474,8 +477,8 @@ const CollectionPage = () => {
         </Tabs>
 
         <TabPanels parentId="collection-tabs" tabs={collection_tabs} selected={tab} className="qa-collection-tab">
-          {tab === 'python' && <PythonTab collection={collection} version={version} project={project} with_regions={shown_version.regions > 0}/>}
-          {tab === 'yaml' && <YamlTab collection={collection} version={version} with_regions={shown_version.regions > 0}/>}
+          {tab === 'python' && <PythonTab collection={collection} version={version} project={project} with_regions={shown_version.regions > 0} with_times={with_times}/>}
+          {tab === 'yaml' && <YamlTab collection={collection} version={version} with_regions={shown_version.regions > 0} with_times={with_times}/>}
           {tab === 'inputs' && <>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <InputGroup

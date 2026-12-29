@@ -439,9 +439,35 @@ print(json.dumps(str(run.output_dir)))
     run_json = json.loads((Path(runs[0][0]) / 'run.json').read_text())
     self.assertEqual(run_json['extra_parameters'], parameters[0])
 
-  def test_a_region_is_a_box(self):
-    result = self.python(code="import qaboard\nqaboard.start_run('a.jpg', region=[0, 0, 10, 10])")
-    self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, not [0, 0, 10, 10]", result.stderr)
+  def test_a_region_in_time(self):
+    """Some time of a sound or a video: from a collection, or given"""
+    server = self.server()
+    code = """
+import json, qaboard
+from qaboard.input_collections import CollectionInput
+annotation = {'set': 'alice/horns', 'labels': ['horn'], 'version': 2}
+item = CollectionInput(id=1, database='/data', path='street/a.wav', region={'type': 'interval', 'start': 12.4, 'end': 15.0, 'fact': 'abcdefghijklmnop', 'annotation': annotation})
+for i, region in ((item, None), ('street/a.wav', {'start': 12.4, 'end': 15}), ('street/a.wav', {'start': 12.4, 'end': 15, 'x': 1, 'y': 2, 'w': 30, 'h': 40})):
+  with qaboard.start_run(i, database='/data', region=region, experiment='horns', capture_output=False) as run: pass
+  print(json.dumps([str(run.output_dir), run.region, dict(run.params)]))
+"""
+    result = self.python(code=code, server=server, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    item, given, boxed = [json.loads(line) for line in result.stdout.splitlines()]
+    time = {'type': 'interval', 'start': 12.4, 'end': 15.0}
+    self.assertEqual(item[1:], [time, {'input_region': time}])
+    # region=: the same run as the collection's item
+    self.assertEqual(given, item)
+    self.assertEqual(boxed[1], {**time, 'x': 1, 'y': 2, 'w': 30, 'h': 40})
+    self.assertNotEqual(boxed[0], item[0])
+    ended = [body for body in server.outputs() if not body['is_pending']]
+    self.assertEqual(ended[0]['data']['annotations'], [{'id': 'abcdefghijklmnop', 'set': 'alice/horns', 'labels': ['horn'], 'version': 2, 'region': time}])
+
+  def test_a_region_is_a_box_or_some_time(self):
+    for region in ('[0, 0, 10, 10]', "{'start': 5, 'end': 5}", "{'start': 5}"):
+      result = self.python(code=f"import qaboard\nqaboard.start_run('a.jpg', region={region})")
+      self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, or in seconds, "
+                    f"like {{'start': 12.4, 'end': 15}}, not {region}", result.stderr)
 
 
 class TestMissedTargets(ActiveRunTestCase):
