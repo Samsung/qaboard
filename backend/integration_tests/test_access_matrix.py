@@ -117,7 +117,7 @@ READS = {
   'favorite_group': "the caller's favorites",
   'image_access': "tokens to read the images the caller can read",
   'import_milestones': "answers 200, with what it refused in `skipped`",
-  'create_fact_set': "anyone who reads the project makes personal sets, like personal collections: the caller's only (sharing needs collections.write)",
+  'create_fact_set': "anyone who reads the project makes sets of annotations: annotations are shared like the inputs",
 }
 # the project's owners' (or the objects' creator's), and admins'
 OWNED = {
@@ -218,7 +218,7 @@ def world(team, setting, make_client):
   assert milestone.status_code == 201, milestone.get_json()
   collection = alice.post('/api/v1/collections', json={"project": PROJECT, "name": "secret-collection", "inputs": [input_id]})
   assert collection.status_code == 201, collection.get_json()
-  fact_set = alice.post('/api/v1/fact-sets', json={"project": PROJECT, "name": "secret-set", "shared": True})
+  fact_set = alice.post('/api/v1/fact-sets', json={"project": PROJECT, "name": "secret-set", "kind": "project"})
   assert fact_set.status_code == 201, fact_set.get_json()
   fact = alice.post(f'/api/v1/inputs/{input_id}/facts', json={"set": fact_set.get_json()["id"], "region": {"x": 0, "y": 0, "w": 1, "h": 1}, "key": "secret-label"})
   assert fact.status_code == 201, fact.get_json()

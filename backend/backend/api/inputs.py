@@ -132,15 +132,14 @@ def filters_from_args() -> catalog.InputFilters:
 
 def shown_fact_sets(project_id: str, user_id: Optional[int], selected: Optional[int] = None) -> Optional[List[dict]]:
   """
-  The sets whose facts the Inputs page counts and filters by: those the user sees from the project (its and its
-  ancestors' shared sets, not archived, and the user's personal ones), and the set `selected` by a filter, even
-  archived. None if `selected` isn't one the user sees from the project.
+  The sets whose facts the Inputs page counts and filters by: those listed in the project (fact_catalog.sets_of), not
+  archived, and the set `selected` by a filter, even archived. None if `selected` isn't one the user sees from the project.
   """
-  from ..inputs.facts import is_visible_to
-  sets = fact_catalog.sets_of(prefixes(project_id), user_id)
+  from ..inputs.facts import sees
+  sets = fact_catalog.sets_of(prefixes(project_id), readable_scope(project_id), user_id)
   if selected is not None and selected not in {s['id'] for s in sets}:
     fact_set = fact_catalog.set_by_id(selected) if selected != MISSING else None
-    if fact_set is None or fact_set['project_id'] not in prefixes(project_id) or not is_visible_to(fact_set, user_id):
+    if fact_set is None or not sees(fact_set, project_id, user_id):
       return None
     sets = [*sets, fact_set]
   return sets

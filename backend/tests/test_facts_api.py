@@ -18,14 +18,18 @@ REGION = {'type': 'bbox', 'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640
 
 def set_row(**kwargs):
   return {
-    'id': 7, 'project_id': 'a', 'name': 'isp/cars', 'kind': 'project', 'shared': True, 'description': '',
+    'id': 7, 'project_id': 'a', 'name': 'isp/cars', 'kind': 'project', 'shared': True, 'others_can_edit': False, 'description': '',
     'created_at': DATE, 'updated_at': DATE, 'archived_at': None,
     'created_by_id': 1, 'created_by_user_name': 'alice', 'created_by_full_name': 'Alice A', **kwargs,
   }
 
 
+def everyones(**kwargs):
+  return set_row(**{'kind': 'everyone', 'project_id': None, **kwargs})
+
+
 def personal(**kwargs):
-  return set_row(kind='personal', shared=False, **kwargs)
+  return set_row(**{'kind': 'personal', 'shared': False, 'project_id': None, **kwargs})
 
 
 def fact_row(**kwargs):
@@ -42,14 +46,14 @@ def apis(monkeypatch):
   from backend.inputs import catalog, fact_catalog
   from backend.api import inputs, collections, input_facts
   permissions = Permissions()
-  # bob reads a and its subprojects, develops in a
-  permissions.grant('a', 'project.read', 'collections.write')
+  # bob reads a and its subprojects
+  permissions.grant('a', 'project.read')
   permissions.grant('a/b', 'project.read')
-  user = {'is_authenticated': True, 'user_id': 2, 'user_name': 'bob'}
+  user = {'is_authenticated': True, 'user_id': 2, 'user_name': 'bob', 'is_admin': False}
   modules = (inputs, collections, input_facts)
   for module in modules:
     monkeypatch.setattr(module, 'require_project_access', permissions.require)
-    monkeypatch.setattr(module, 'can', permissions.can)
+    monkeypatch.setattr(module, 'can', permissions.can, raising=False)
     monkeypatch.setattr(module, 'get_current_user', lambda to_jsonify=True: user, raising=False)
   db_session = MagicMock()
   audited = []
@@ -68,7 +72,7 @@ def apis(monkeypatch):
     monkeypatch.setattr(catalog, name, mock)
     setattr(fake, name, mock)
   facts = SimpleNamespace()
-  for name in ('sets_of', 'set_by_id', 'set_name_taken', 'create_set', 'update_set', 'facts_of_input', 'counts_on_input',
+  for name in ('sets_of', 'set_by_id', 'set_name_taken', 'create_set', 'update_set', 'facts_of_input', 'sets_on_input', 'sets_named', 'annotators', 'annotated_inputs',
                'fact_counts', 'count_live', 'fact_by_id', 'create_fact', 'change_fact', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(fact_catalog, name, mock)
@@ -84,11 +88,13 @@ def apis(monkeypatch):
   fake.groups_of.return_value = []
   fake.project_exists.return_value = True
   facts.sets_of.return_value = [set_row()]
-  facts.set_by_id.return_value = set_row()
+  # alice's: others edit it
+  facts.set_by_id.return_value = set_row(others_can_edit=True)
   facts.set_name_taken.return_value = None
   facts.fact_by_id.return_value = fact_row()
   facts.fact_counts.return_value = {}
-  facts.counts_on_input.return_value = {}
+  facts.sets_on_input.return_value = []
+  facts.sets_named.return_value = []
   facts.count_live.return_value = 0
   probed = []
   monkeypatch.setattr(input_facts, 'probe_image_size', lambda row: probed.append(row['id']) or None)
@@ -197,16 +203,30 @@ def test_labels_notes_methods():
       clean_method(method)
 
 
-def test_who_writes():
-  """Collections' rules: personal sets are their creator's, shared ones the project's developers'"""
-  from backend.inputs.facts import can_edit, is_visible_to
-  shared, mine = set_row(), personal()
-  assert can_edit(shared, 2, True) and not can_edit(shared, 2, False)
-  # its creator without the developer role: no more than the others
-  assert not can_edit(shared, 1, False)
-  assert can_edit(mine, 1, False) and not can_edit(mine, 2, True)
-  assert not can_edit(shared, None, True)
-  assert is_visible_to(shared, None) and is_visible_to(mine, 1) and not is_visible_to(mine, 2)
+def test_who_sees_and_edits():
+  from backend.inputs.facts import can_edit, can_share, sees
+  restricted, everyone, mine = set_row(), everyones(), personal()
+  # from its project and those under it, or from every project
+  assert sees(restricted, 'a', 2) and sees(restricted, 'a/b', None) and not sees(restricted, 'ab', 1)
+  assert sees(everyone, 'anything', None) and sees(everyone, 'a', 2)
+  assert sees(mine, 'anything', 1) and not sees(mine, 'a', 2) and not sees(mine, 'a', None)
+  # personal, made from a project before sets were seen from everywhere: still from there
+  assert sees(personal(project_id='a'), 'a/b', 1) and not sees(personal(project_id='a'), 'c', 1)
+  # who created it, unless they let the others
+  for fact_set in (restricted, everyone):
+    assert can_edit(fact_set, 1) and not can_edit(fact_set, 2) and not can_edit(fact_set, None)
+    open_to_all = {**fact_set, 'others_can_edit': True}
+    assert can_edit(open_to_all, 2) and not can_edit(open_to_all, None)
+    assert can_share(open_to_all, 1) and not can_share(open_to_all, 2)
+  # server admins too, e.g. when its creator left
+  assert can_edit(set_row(created_by_id=None), 3, is_admin=True) and can_share(everyone, 3, is_admin=True) and not can_edit(set_row(created_by_id=None), 3)
+
+
+def test_own_set_names():
+  from backend.inputs.facts import own_set_name, normalize_set_name
+  for user_name, expected in (('alice', 'alice/annotations'), ('alice.b@example.com', 'alice.b/annotations'), ('DOMAIN\\zoé m', 'DOMAIN-zo-m/annotations'),
+                              ('..', 'user-7/annotations'), (None, 'user-7/annotations'), ('x' * 300, 'x' * 100 + '/annotations')):
+    assert own_set_name(user_name, 7) == expected == normalize_set_name(expected)
 
 
 # ==========================================
@@ -214,26 +234,27 @@ def test_who_writes():
 # ==========================================
 
 def test_list_sets(apis, dummy_app):
-  apis.facts.sets_of.return_value = [set_row(public_id='aaaaaaaaaaaaaaaa'), set_row(id=8, project_id='a/b', name='mine', created_by_id=3)]
+  apis.facts.sets_of.return_value = [set_row(public_id='aaaaaaaaaaaaaaaa'), everyones(id=8, name='mine', created_by_id=2), everyones(id=9, others_can_edit=True)]
   data = call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=a/b').get_json()
-  # without counts: they scanned every fact of every set for each list
-  assert apis.facts.sets_of.call_args == ((['a/b', 'a'], 2), {'archived': False})
-  first, second = data['sets']
+  # the project and its ancestors, and the projects whose inputs bob sees from there
+  assert apis.facts.sets_of.call_args == ((['a/b', 'a'], ['a/b'], 2), {'archived': False})
+  first, second, third = data['sets']
   assert first == {
-    'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa', 'project': 'a', 'name': 'isp/cars', 'kind': 'project', 'shared': True, 'mine': False,
+    'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa', 'project': 'a', 'name': 'isp/cars', 'kind': 'project', 'shared': True, 'others_can_edit': False, 'mine': False,
     'description': '', 'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
     'created_at': '2026-11-26T10:30:00Z', 'updated_at': '2026-11-26T10:30:00Z', 'archived': False, 'archived_at': None,
-    'can_edit': True, 'inherited': True,
+    'can_edit': False, 'can_share': False, 'inherited': True,
   }
-  # bob only reads a/b: he doesn't write in its shared sets
-  assert (second['can_edit'], second['inherited'], 'count' in second) == (False, False, False)
-  # personal sets only, there
-  assert (data['can_create'], data['can_share']) == (True, False)
-  assert call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=a').get_json()['can_share'] is True
+  assert (second['project'], second['mine'], second['can_edit'], second['can_share'], second['inherited'], 'count' in second) == (None, True, True, True, False, False)
+  assert (third['mine'], third['can_edit'], third['can_share']) == (False, True, False)
+  assert (data['can_create'], data['own_set_name']) == (True, 'bob/annotations')
   call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=a&archived=1')
   assert apis.facts.sets_of.call_args[1]['archived'] is True
   assert call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=other').status_code == 403
   assert call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets').status_code == 400
+  apis.user['is_authenticated'] = False
+  data = call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=a').get_json()
+  assert (data['can_create'], data['own_set_name'], data['sets'][2]['can_edit']) == (False, None, False)
 
 
 def create_set(dummy_app, apis, body):
@@ -242,30 +263,38 @@ def create_set(dummy_app, apis, body):
 
 def test_create_sets(apis, dummy_app):
   apis.facts.create_set.return_value = 7
-  # personal by default: anyone who reads the project
-  apis.facts.set_by_id.return_value = personal(created_by_id=2)
+  # seen by everyone by default, edited by who created it: who reads the project makes them
+  apis.facts.set_by_id.return_value = everyones(created_by_id=2)
   response = create_set(dummy_app, apis, {'project': 'a/b', 'name': ' review / flare ', 'description': 'Flares'})
   assert response.status_code == 201, response.get_json()
-  assert apis.facts.create_set.call_args[0] == ('a/b', 'review/flare', 'Flares', False, 2)
-  assert (response.get_json()['shared'], response.get_json()['kind'], response.get_json()['mine'], response.get_json()['can_edit']) == (False, 'personal', True, True)
-  assert actions(apis) == ['fact_set.create'] and apis.audited[0][1]['project_id'] == 'a/b'
+  assert apis.facts.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, False, 2)
+  assert apis.facts.set_name_taken.call_args[0] == ('review/flare', 'everyone', 'a/b', 2)
+  answer = response.get_json()
+  assert (answer['kind'], answer['project'], answer['mine'], answer['can_edit']) == ('everyone', None, True, True)
+  assert actions(apis) == ['fact_set.create'] and apis.audited[0][1] == {'project_id': 'a/b', 'meta': {'kind': 'everyone', 'others_can_edit': False}}
   apis.db.commit.assert_called_once()
-  # shared with the project: collections.write
-  assert create_set(dummy_app, apis, {'project': 'a/b', 'name': 'x', 'shared': True}).status_code == 403
-  apis.facts.set_by_id.return_value = set_row()
-  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'shared': True}).status_code == 201
-  assert apis.facts.create_set.call_args[0] == ('a', 'x', '', True, 2)
-  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'shared': 'yes'}).status_code == 400
-  # teams are gone: a field it doesn't know is ignored
-  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'team': 5}).status_code == 201
+  # restricted to a project, edited by who sees it
+  assert create_set(dummy_app, apis, {'project': 'a/b', 'name': 'x', 'kind': 'project', 'others_can_edit': True}).status_code == 201
+  assert apis.facts.create_set.call_args[0] == ('x', '', 'project', 'a/b', True, 2)
+  # personal: nobody else to edit it
+  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'kind': 'personal', 'others_can_edit': True}).status_code == 201
+  assert apis.facts.create_set.call_args[0] == ('x', '', 'personal', None, False, 2)
+  for wrong in ({'kind': 'base'}, {'kind': True}, {'others_can_edit': 'yes'}):
+    assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', **wrong}).status_code == 400
+  assert create_set(dummy_app, apis, {'project': 'other', 'name': 'x'}).status_code == 403
 
 
 def test_create_sets_checks(apis, dummy_app):
-  # taken: by a set bob sees (its id), or someone's personal one
+  # taken: the answer says who has it, and what to do
   apis.facts.set_name_taken.return_value = 7
-  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json() == {'error': 'a already has a set named isp/cars.', 'reason': 'name_taken', 'id': 7, 'public_id': None}
-  apis.facts.set_by_id.return_value = personal()
-  assert 'id' not in create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()
+  apis.facts.set_by_id.return_value = everyones()
+  answer = create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()
+  assert (answer['error'], answer['reason']) == ('Alice A already has a set named isp/cars: pick another name, or ask them to let others edit it.', 'name_taken')
+  assert (answer['set']['id'], answer['set']['can_edit']) == (7, False)
+  apis.facts.set_by_id.return_value = everyones(others_can_edit=True)
+  assert 'use it, or pick another name' in create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()['error']
+  apis.facts.set_by_id.return_value = everyones(created_by_id=2, archived_at=DATE)
+  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()['error'] == 'You already have a set named isp/cars (archived).'
   apis.facts.set_name_taken.return_value = None
   apis.sql.project_exists.return_value = False
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x'}).status_code == 404
@@ -283,42 +312,65 @@ def edit_set(dummy_app, apis, body, set_id=7):
 
 
 def test_edit_sets(apis, dummy_app):
-  # a shared set of a: bob develops there
+  # alice's, that others edit: bob renames, describes, archives it
   response = edit_set(dummy_app, apis, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
   assert response.status_code == 200, response.get_json()
   assert apis.facts.update_set.call_args[0] == (7, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
   (action, *_), kwargs = apis.audited[-1]
   assert action == 'fact_set.update' and kwargs['changes']['name'] == {'from': 'isp/cars', 'to': 'isp/vehicles'}
   assert edit_set(dummy_app, apis, {'archived': 'yes'}).status_code == 400
-  apis.facts.set_name_taken.return_value = 8
-  assert edit_set(dummy_app, apis, {'name': 'taken'}).status_code == 409
+  apis.facts.set_name_taken.return_value = 7
+  assert edit_set(dummy_app, apis, {'name': 'taken'}).get_json()['reason'] == 'name_taken'
+  assert apis.facts.set_name_taken.call_args == (('taken', 'project', 'a', 1), {'except_id': 7})
   apis.facts.set_name_taken.return_value = None
-  # alice's: only she shares it or makes it personal
-  assert edit_set(dummy_app, apis, {'shared': False}).get_json()['reason'] == 'not_the_owner'
-  # a/b's: bob only reads it
-  apis.facts.set_by_id.return_value = set_row(project_id='a/b')
-  assert edit_set(dummy_app, apis, {'description': 'x'}).get_json()['reason'] == 'not_allowed'
+  # only alice says who sees it and who edits it
+  for body in ({'kind': 'everyone'}, {'kind': 'personal'}, {'others_can_edit': False}):
+    assert edit_set(dummy_app, apis, body).get_json()['reason'] == 'not_the_owner', body
+  # and edits it, unless she lets others
+  apis.facts.set_by_id.return_value = set_row()
+  answer = edit_set(dummy_app, apis, {'description': 'x'}).get_json()
+  assert answer == {'error': 'Only Alice A edits isp/cars. Draw in a set of yours, or ask them to let others edit it.', 'reason': 'not_allowed'}
+  # server admins do, but don't make it personal: nobody but alice would see it
+  apis.user['is_admin'] = True
+  assert edit_set(dummy_app, apis, {'kind': 'everyone', 'others_can_edit': True}).status_code == 200
+  assert edit_set(dummy_app, apis, {'kind': 'personal'}).get_json()['reason'] == 'not_the_owner'
 
 
-def test_personal_sets_are_their_creators(apis, dummy_app):
+def test_who_sees_a_set_is_its_creators_choice(apis, dummy_app):
+  # someone else's personal set: as if it didn't exist
   apis.facts.set_by_id.return_value = personal()
-  apis.permissions.grant('a', 'project.access')
-  # as if they didn't exist, even for owners
-  assert edit_set(dummy_app, apis, {'description': 'x'}).status_code == 404
-  assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels').status_code == 404
-  # bob's: he shares it, which needs collections.write on its project
-  apis.facts.set_by_id.return_value = personal(created_by_id=2)
-  response = edit_set(dummy_app, apis, {'shared': True})
-  assert response.status_code == 200
-  assert apis.facts.update_set.call_args[0] == (7, {'shared': True})
-  assert apis.audited[-1][1]['changes'] == {'shared': {'from': False, 'to': True}}
-  apis.sql.facts_changed.assert_called_with('a')
-  apis.facts.set_by_id.return_value = personal(created_by_id=2, project_id='a/b')
-  assert edit_set(dummy_app, apis, {'shared': True}).status_code == 403
-  # and makes it personal again
+  assert edit_set(dummy_app, apis, {'description': 'x', 'project': 'a'}).status_code == 404
+  assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels?project=a').status_code == 404
+  # bob's, seen from everywhere: restricted to the project he's in
+  apis.facts.set_by_id.return_value = everyones(created_by_id=2)
+  response = edit_set(dummy_app, apis, {'kind': 'project', 'project': 'a/b'})
+  assert response.status_code == 200, response.get_json()
+  assert apis.facts.update_set.call_args[0] == (7, {'kind': 'project', 'project_id': 'a/b'})
+  assert apis.audited[-1][1] == {'project_id': 'a/b', 'changes': {'kind': {'from': 'everyone', 'to': 'project'}, 'project_id': {'from': None, 'to': 'a/b'}}}
+  apis.sql.facts_changed.assert_called_once_with()
+  assert apis.facts.set_name_taken.call_args == (('isp/cars', 'project', 'a/b', 2), {'except_id': 7})
+  # which project he's in must be said: its set has none
+  response = edit_set(dummy_app, apis, {'kind': 'project'})
+  assert response.status_code == 404 and '`project`' in response.get_json()['error']
+  # the same kind again: nothing changes, from a subproject either
   apis.facts.set_by_id.return_value = set_row(created_by_id=2)
-  assert edit_set(dummy_app, apis, {'shared': False}).status_code == 200
-  assert apis.facts.update_set.call_args[0] == (7, {'shared': False})
+  assert edit_set(dummy_app, apis, {'kind': 'project', 'project': 'a/b'}).status_code == 200
+  assert apis.facts.update_set.call_args[0] == (7, {})
+  # to everyone, and others edit it; then only his: others don't edit it anymore
+  assert edit_set(dummy_app, apis, {'kind': 'everyone', 'others_can_edit': True}).status_code == 200
+  assert apis.facts.update_set.call_args[0] == (7, {'kind': 'everyone', 'project_id': None, 'others_can_edit': True})
+  apis.facts.set_by_id.return_value = set_row(created_by_id=2, others_can_edit=True)
+  assert edit_set(dummy_app, apis, {'kind': 'personal'}).status_code == 200
+  assert apis.facts.update_set.call_args[0] == (7, {'kind': 'personal', 'project_id': None, 'others_can_edit': False})
+  assert edit_set(dummy_app, apis, {'kind': 'team'}).status_code == 400
+
+
+def test_who_annotated_in_a_set(apis, dummy_app):
+  apis.facts.set_by_id.return_value = everyones(created_by_id=2)
+  apis.facts.annotators.return_value = [{'count': 3, 'created_by_id': 1, 'created_by_user_name': 'alice', 'created_by_full_name': 'Alice A'}, {'count': 1, 'created_by_id': None}]
+  data = call(dummy_app, apis.api.get_one_fact_set, 7, url='/api/v1/fact-sets/7?project=a').get_json()
+  assert data['name'] == 'isp/cars' and [(a['user'] and a['user']['user_name'], a['count']) for a in data['annotators']] == [('alice', 3), (None, 1)]
+  assert call(dummy_app, apis.api.get_one_fact_set, 7, url='/api/v1/fact-sets/7').status_code == 404
 
 
 def test_labels(apis, dummy_app):
@@ -338,15 +390,12 @@ def test_labels(apis, dummy_app):
 # ==========================================
 
 def test_an_inputs_facts(apis, dummy_app):
-  apis.facts.sets_of.return_value = [set_row(), set_row(id=8, name='old', archived_at=DATE), set_row(id=9, name='older', archived_at=DATE),
-                                     set_row(id=10, name='b-only', project_id='a/b')]
-  apis.facts.counts_on_input.return_value = {7: 1, 8: 1}
+  apis.facts.sets_on_input.return_value = [set_row(count=1, others_can_edit=True), everyones(id=8, name='old', archived_at=DATE, count=1)]
   apis.facts.facts_of_input.return_value = [fact_row(), fact_row(id=41, set_id=8)]
   data = call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a/b').get_json()
-  assert apis.facts.sets_of.call_args == ((['a/b', 'a'], 2), {'archived': True})
-  # archived sets only with facts on it
-  assert [(s['id'], s['count'], s['can_edit']) for s in data['sets']] == [(7, 1, True), (8, 1, True), (10, 0, False)]
-  assert apis.facts.facts_of_input.call_args[0] == (5, [7, 8, 10])
+  assert apis.facts.sets_on_input.call_args[0] == (5, ['a/b', 'a'], 2)
+  assert [(s['id'], s['count'], s['can_edit']) for s in data['sets']] == [(7, 1, True), (8, 1, False)]
+  assert apis.facts.facts_of_input.call_args[0] == (5, [7, 8]) and [f['can_edit'] for f in data['facts']] == [True, False]
   assert data['facts'][0] == {
     'id': 40, 'public_id': None, 'set_id': 7, 'set_public_id': None, 'input_id': 5, 'input_public_id': None, 'region': REGION,
     'key': 'car', 'value': None, 'method': 'manual', 'output_id': None, 'output_public_id': None,
@@ -373,13 +422,13 @@ def test_an_inputs_facts(apis, dummy_app):
   assert call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a&sets=x').status_code == 400
 
 
-def test_the_inputs_size_is_read_only_with_sets(apis, dummy_app):
-  """Without a set, nothing to show nor draw in: the viewers' requests don't read the input's file (NFS, site formats)"""
-  apis.facts.sets_of.return_value = []
+def test_the_inputs_size_is_read_only_when_its_needed(apis, dummy_app):
+  """Signed out, without facts: nothing to show, nor anyone to draw. The input's file isn't read (NFS, site formats)"""
+  apis.user['is_authenticated'] = False
   data = call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a').get_json()
   assert data == {'facts': [], 'sets': [], 'image_width': None, 'image_height': None}
-  assert apis.probed == [] and not apis.facts.counts_on_input.called
-  apis.facts.sets_of.return_value = [set_row()]
+  assert apis.probed == []
+  apis.user['is_authenticated'] = True
   call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a')
   assert apis.probed == [5]
   # known: not read
@@ -435,7 +484,7 @@ def test_add_boxes(apis, dummy_app):
   (action, kind, target, label), kwargs = apis.audited[-1]
   assert (action, kind, target, label, kwargs['project_id'], kwargs['meta']['input_id'], kwargs['meta']['labels']) == ('fact.create', 'fact', 40, 'isp/cars', 'a', 5, ['car', 'red'])
   apis.db.commit.assert_called_once()
-  apis.sql.facts_changed.assert_called_once_with('a')
+  apis.sql.facts_changed.assert_called_once_with()
   # the input must be seen from the set's project
   assert apis.sql.inputs_outside.call_args[0] == ([5], ['a', 'a/b'])
 
@@ -452,18 +501,56 @@ def test_add_boxes_checks(apis, dummy_app):
   apis.sql.inputs_outside.return_value = [5]
   assert add(dummy_app, apis, body).status_code == 404
   apis.sql.inputs_outside.return_value = []
-  apis.facts.set_by_id.return_value = set_row(archived_at=DATE)
+  apis.facts.set_by_id.return_value = set_row(created_by_id=2, archived_at=DATE)
   assert add(dummy_app, apis, body).get_json()['reason'] == 'archived_set'
-  # a shared set of a project bob only reads
-  apis.facts.set_by_id.return_value = set_row(project_id='a/b')
+  # alice's
+  apis.facts.set_by_id.return_value = set_row()
   assert add(dummy_app, apis, body).get_json()['reason'] == 'not_allowed'
-  # his personal set there: his
-  apis.facts.set_by_id.return_value = personal(project_id='a/b', created_by_id=2)
+  # his
+  apis.facts.set_by_id.return_value = set_row(created_by_id=2)
   apis.facts.create_fact.return_value = 40
   assert add(dummy_app, apis, body).status_code == 201
   apis.facts.set_by_id.return_value = None
   assert add(dummy_app, apis, body).status_code == 404
   assert actions(apis) == ['fact.create']
+
+
+def test_the_first_box_needs_no_set(apis, dummy_app):
+  """Without a set, it goes to one's own, made the first time and seen by everyone"""
+  own = lambda **kwargs: everyones(id=9, name='bob/annotations', created_by_id=2, **kwargs)
+  body = {'project': 'a/b', 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}}
+  apis.facts.create_set.return_value = 9
+  apis.facts.create_fact.return_value = 40
+  apis.facts.set_by_id.return_value = own()
+  assert add(dummy_app, apis, body).status_code == 201
+  assert apis.facts.create_set.call_args[0] == ('bob/annotations', '', 'everyone', None, False, 2) and apis.facts.create_fact.call_args[0][0] == 9
+  assert actions(apis) == ['fact_set.create', 'fact.create'] and [kwargs['project_id'] for _, kwargs in apis.audited] == ['a/b', 'a/b']
+  # then it's there, as he left it: e.g. personal
+  apis.facts.sets_named.return_value = [personal(id=9, created_by_id=2)]
+  assert add(dummy_app, apis, body).status_code == 201 and apis.facts.create_set.call_count == 1
+  # someone else's name, or one he archived or restricted to another project: the next one
+  taken = {'bob/annotations': [everyones(id=8)], 'bob/annotations-2': [own(archived_at=DATE)], 'bob/annotations-3': [set_row(created_by_id=2, project_id='z')]}
+  apis.facts.sets_named.side_effect = lambda name, user_id: taken.get(name, [])
+  assert add(dummy_app, apis, body).status_code == 201
+  assert apis.facts.create_set.call_args[0][0] == 'bob/annotations-4'
+  # nothing is made for a box that's refused
+  apis.facts.create_set.reset_mock()
+  assert add(dummy_app, apis, {**body, 'region': {'x': 1}}).status_code == 400
+  assert add(dummy_app, apis, {'region': body['region']}).get_json()['reason'] == 'set_required'
+  assert add(dummy_app, apis, {**body, 'project': 'other'}).status_code == 403
+  apis.sql.inputs_outside.return_value = [5]
+  assert add(dummy_app, apis, body).status_code == 404
+  apis.facts.create_set.assert_not_called()
+
+
+def test_the_inputs_with_facts(apis, dummy_app, monkeypatch):
+  apis.facts.annotated_inputs.return_value = ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb']
+  ask = lambda project='a': call(dummy_app, apis.api.inputs_with_facts, url=f'/api/v1/inputs/annotated?project={project}')
+  assert ask().get_json() == {'inputs': ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb']}
+  assert apis.facts.annotated_inputs.call_args[0] == (['a'], ['a', 'a/b'], 2)
+  monkeypatch.setattr(apis.api, 'MAX_ANNOTATED_INPUTS', 1)
+  assert ask().get_json() == {'inputs': None}
+  assert ask('other').status_code == 403
 
 
 def edit(dummy_app, apis, body, fact_id=40):
@@ -479,7 +566,7 @@ def test_edit_boxes(apis, dummy_app):
   assert apis.facts.fact_by_id.call_args_list[0][1] == {'for_update': True}
   (name, *_), kwargs = apis.audited[-1]
   assert name == 'fact.update' and set(kwargs['changes']) == {'region', 'value'}
-  apis.sql.facts_changed.assert_called_once_with('a')
+  apis.sql.facts_changed.assert_called_once_with()
   # the key alone keeps the value; the old key isn't in the labels
   apis.facts.fact_by_id.return_value = fact_row(value={'labels': ['red'], 'note': 'n'})
   assert edit(dummy_app, apis, {'version': 3, 'key': 'bus'}).status_code == 200
@@ -573,10 +660,10 @@ def test_history(apis, dummy_app):
 
 def test_a_set_of_the_parent_project_is_written_from_a_subproject(apis, dummy_app):
   """
-  Carol develops in a/b and doesn't read a: her personal set of `a`... can't exist; but a set of a/b's parent is seen
-  from a/b, and written from there by who has collections.write on its project (the web app sends `project`).
+  Carol reads a/b but not a: a set restricted to a is seen from a/b, and written from there when others can edit it (the web app
+  sends `project`).
   """
-  apis.permissions.allowed = {('a/b', 'project.read'), ('a', 'collections.write')}
+  apis.permissions.allowed = {('a/b', 'project.read')}
   apis.facts.labels_of_set.return_value = []
   assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels?project=a/b').status_code == 200
   assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels').status_code == 404
@@ -631,7 +718,7 @@ def test_inputs_filtered_and_counted_by_facts(apis, dummy_app):
   data = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&label=%20car%20&has_facts=1').get_json()
   filters = apis.sql.list_inputs.call_args[0][1]
   assert (filters.fact_sets, filters.fact_set, filters.label, filters.has_facts) == ([7, 8], None, 'car', True)
-  assert apis.facts.sets_of.call_args[0] == (['a'], 2)
+  assert apis.facts.sets_of.call_args[0] == (['a'], ['a', 'a/b'], 2)
   assert [i['facts'] for i in data['inputs']] == [3, 0]
   assert apis.facts.fact_counts.call_args[0] == ([5, 6], [7, 8])
   # by name

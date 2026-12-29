@@ -1,10 +1,10 @@
 """
 Facts about inputs, in sets (docs/rfcs/input-facts.md, docs/design/annotations.md). Step 1: boxes, labels and notes.
 
-- fact_sets: named like paths ("review/flare", "labels/pedestrians"), of a project (its subprojects see them, like
-  collections). Permissions are collections': personal (`shared` false, the default) sets are their creator's; shared
-  ones are seen by who reads the project and written by its developers (collections.write). `kind` is the set's place
-  in views (step 2 adds `base`, the project's runs' metadata): `personal` while not shared, `project` once shared.
+- fact_sets: named like paths ("noise/flat-areas", "review/flare"). They're shared like the inputs they're about: seen
+  from every project (`project_id` null), by who can open the input. Else restricted to a project (it and its subprojects
+  see them), or personal (`shared` false: their creator's only). `kind` says which: `everyone`, `project`, `personal`
+  (step 2 adds `base`, the project's runs' metadata). Their creator edits them, and everyone who sees them with `others_can_edit`.
 - facts: one fact says something about one input, in one set, optionally about a region of it. A box is a fact with
   a region: `key` its main label ('' for a box without labels), `value` {labels: [the others], note} (null without
   either). Deleting one hides it (deleted_at), never removes it. `version` grows by one per change: edits send the
@@ -13,7 +13,7 @@ Facts about inputs, in sets (docs/rfcs/input-facts.md, docs/design/annotations.m
 
 Sets and facts have public ids (backend/public_ids.py); changes don't (never in a route).
 
-The API reads and writes them with SQL (backend/inputs/fact_catalog.py). The migration a6c8e0f2b4d6 creates them: keep both
+The API reads and writes them with SQL (backend/inputs/fact_catalog.py). The migrations a6c8e0f2b4d6 and b8d0f2a4c6e8 create them: keep both
 the same, since new databases get the tables from these models (Base.metadata.create_all).
 Annotations of other apps, read-only, are backend/annotations.py's sources.
 """
@@ -22,7 +22,7 @@ from typing import Any
 
 from backend import clock
 
-from sqlalchemy import Integer, BigInteger, String, Text, Boolean, DateTime, ForeignKey, Index, UniqueConstraint, CheckConstraint, text
+from sqlalchemy import Integer, BigInteger, String, Text, Boolean, DateTime, ForeignKey, Index, CheckConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,8 +30,11 @@ from backend.database import Base
 from backend.public_ids import public_id_column
 
 
-# kind follows shared: personal sets aren't shared, project (and step 2's base) sets are
-FACT_SET_KIND_CHECK = "kind IN ('base', 'project', 'personal') AND (kind = 'personal') = (NOT shared)"
+# kind follows shared and project_id: personal sets aren't shared, the others are, `everyone`'s have no project
+FACT_SET_KIND_CHECK = """
+  kind IN ('base', 'project', 'everyone', 'personal') AND (kind = 'personal') = (NOT shared)
+  AND (kind = 'everyone') = (shared AND project_id IS NULL)
+"""
 
 
 class FactSet(Base):
@@ -40,13 +43,16 @@ class FactSet(Base):
   id: Mapped[int] = mapped_column(Integer, primary_key=True)
   # what URLs and answers use instead of `id` (backend/public_ids.py)
   public_id = public_id_column()
-  project_id: Mapped[str] = mapped_column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False)
+  # null: seen from every project. Else from this one and those under it
+  project_id: Mapped[str | None] = mapped_column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=True)
   # normalized like collections' names
   name: Mapped[str] = mapped_column(String(), nullable=False)
-  # personal | project (| base, step 2): see FACT_SET_KIND_CHECK
+  # everyone | project | personal (| base, step 2): see FACT_SET_KIND_CHECK
   kind: Mapped[str] = mapped_column(String(), nullable=False, default='personal', server_default='personal')
   # false: personal, seen and written by its creator only
   shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
+  # whether everyone who sees it edits it and its facts, not only who created it
+  others_can_edit: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
   description: Mapped[str] = mapped_column(Text(), nullable=False, default='', server_default='')
   created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
   created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
@@ -55,7 +61,10 @@ class FactSet(Base):
   archived_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
 
   __table_args__ = (
-    UniqueConstraint('project_id', 'name', name='uq_fact_sets_project_id_name'),
+    # names are unique among the sets seen from everywhere, in a project, and for each person
+    Index('uq_fact_sets_everyone_name', 'name', unique=True, postgresql_where=text('shared AND project_id IS NULL')),
+    Index('uq_fact_sets_project_name', 'project_id', 'name', unique=True, postgresql_where=text('shared AND project_id IS NOT NULL')),
+    Index('uq_fact_sets_personal_name', 'created_by', text("coalesce(project_id, '')"), 'name', unique=True, postgresql_where=text('NOT shared')),
     CheckConstraint(FACT_SET_KIND_CHECK, name='ck_fact_sets_kind'),
   )
 

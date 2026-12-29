@@ -12,6 +12,7 @@ import re
 from typing import Optional, List, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
+from ..access.policy import prefixes
 from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, MAX_NAME  # noqa: F401
 
 
@@ -26,6 +27,8 @@ MAX_DESCRIPTION = 20_000
 # coordinates: images are never this big, and it stays far from integer overflows
 MAX_COORDINATE = 1_000_000
 METHODS = ('manual', 'script', 'import')
+# Who sees a set, by default everyone who can open the input, from any project. Else from a project and those under it, or only its creator
+KINDS = ('everyone', 'project', 'personal')
 # labels autocomplete
 DEFAULT_LABELS = 20
 MAX_LABELS_LISTED = 200
@@ -307,29 +310,41 @@ def clean_label_filter(value) -> Optional[str]:
   return label or None
 
 
-# Who sees and writes what: collections' rules (input_collections is_shared, is_owner, is_visible_to). Personal sets
-# are their creator's; shared ones are seen by who reads the project, written by who has collections.write on it.
+# Who sees and writes what: sets are shared like the inputs they're about, their creator edits them
 
-def can_edit(fact_set, user_id: Optional[int], writable: bool) -> bool:
+def sees(fact_set, project_id: str, user_id: Optional[int]) -> bool:
   """
-  Writing facts in a set, renaming, describing or archiving it: personal sets, their creator; shared ones, who has
-  collections.write on its project (`writable`).
+  Whether a set is seen from the project: from everywhere, or from its project and those under it; personal ones by
+  their creator only. The same rule as fact_catalog.VISIBLE.
   """
-  if user_id is None:
-    return False
-  if not is_shared(fact_set):
-    return is_owner(fact_set, user_id)
-  return bool(writable)
+  return (fact_set['project_id'] is None or fact_set['project_id'] in prefixes(project_id)) and is_visible_to(fact_set, user_id)
 
 
-def kind_of(shared: bool) -> str:
-  """models/Fact.py FACT_SET_KIND_CHECK: personal sets aren't shared, project sets are"""
-  return 'project' if shared else 'personal'
+def can_share(fact_set, user_id: Optional[int], is_admin: bool = False) -> bool:
+  """Deciding who sees and who edits a set: its creator, and the server's admins (its creator may be gone)"""
+  return user_id is not None and (is_owner(fact_set, user_id) or is_admin)
+
+
+def can_edit(fact_set, user_id: Optional[int], is_admin: bool = False) -> bool:
+  """Writing facts in a set one sees, renaming, describing or archiving it: who shares it, else everyone if they said so"""
+  return can_share(fact_set, user_id, is_admin) or (user_id is not None and is_shared(fact_set) and bool(fact_set.get('others_can_edit')))
+
+
+def clean_kind(value) -> str:
+  if value not in KINDS:
+    raise FactError(f"`kind` must be one of {', '.join(KINDS)}: who sees the set")
+  return value
+
+
+def own_set_name(user_name: Optional[str], user_id: int) -> str:
+  """The set someone's boxes go to when they didn't pick one, in their own namespace: alice@example.com => alice/annotations"""
+  namespace = re.sub(r'[^A-Za-z0-9._-]+', '-', (user_name or '').split('@')[0]).strip('-.')[:MAX_NAME // 2]
+  return f"{namespace or f'user-{user_id}'}/annotations"
 
 
 # What we answer
 
-def serialize_set(row, project_id: Optional[str] = None, can_edit: bool = False, user_id: Optional[int] = None,
+def serialize_set(row, project_id: Optional[str] = None, user_id: Optional[int] = None, is_admin: bool = False,
                   count: Optional[int] = None) -> dict:
   """
   `row`: fact_catalog.SET_COLUMNS. `project_id`: where it's seen from (`inherited`). `count`: its facts where they're
@@ -341,10 +356,10 @@ def serialize_set(row, project_id: Optional[str] = None, can_edit: bool = False,
     'public_id': row.get('public_id'),
     'project': row['project_id'],
     'name': row['name'],
-    'kind': row.get('kind') or kind_of(is_shared(row)),
-    # false: personal, only its creator sees it
+    # who sees it (KINDS)
+    'kind': row['kind'],
     'shared': is_shared(row),
-    # its creator shares it, or makes it personal again
+    'others_can_edit': bool(row.get('others_can_edit')),
     'mine': is_owner(row, user_id),
     'description': row.get('description') or '',
     'created_by': user_of(row),
@@ -353,8 +368,11 @@ def serialize_set(row, project_id: Optional[str] = None, can_edit: bool = False,
     'archived': row.get('archived_at') is not None,
     'archived_at': iso(row.get('archived_at')),
     # write facts in it, rename, describe, archive
-    'can_edit': bool(can_edit),
-    'inherited': bool(project_id) and project_id != row['project_id'],
+    'can_edit': can_edit(row, user_id, is_admin),
+    # decide who sees it and who edits it
+    'can_share': can_share(row, user_id, is_admin),
+    # restricted to a parent of the project
+    'inherited': bool(project_id) and row['project_id'] not in (None, project_id),
   }
   if count is not None:
     answer['count'] = int(count)

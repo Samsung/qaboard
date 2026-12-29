@@ -1077,20 +1077,28 @@ export type Input = {
 };
 
 /**
- * A set of facts about inputs, of a project, seen from it and its subprojects. Like collections: personal (its
- * creator's only) until its creator shares it with the project; the project's developers write in shared sets.
+ * Who sees the set: `everyone` who can open the input, from any project; `project`, only from its project and those
+ * under it; `personal`, only its creator. (`base`: sets the project's runs write, later.)
+ */
+export type FactSetKind = "everyone" | "project" | "personal" | "base";
+
+/**
+ * A set of facts about inputs. Shared like the inputs: seen from every project, by who can open the input, unless
+ * it's restricted to a project or personal. Its creator edits it, and says whether everyone who sees it does.
  */
 export type FactSet = {
   id?: number;
   /** What links and clients use to name it. Endpoints take either. */
   public_id?: string | null;
-  project?: string;
+  /** The project it's restricted to: seen from it and its subprojects. Null: seen from every project. */
+  project?: string | null;
   name?: string;
-  /** `personal` until shared, then `project` (`base`: sets the project's runs write, later). */
-  kind?: "personal" | "project" | "base";
-  /** Shared with the project; false: personal. */
+  kind?: FactSetKind;
+  /** False: personal. */
   shared?: boolean;
-  /** You created it: you share it, or make it personal again. */
+  /** Everyone who sees it edits it, not only who created it. */
+  others_can_edit?: boolean;
+  /** You created it. */
   mine?: boolean;
   description?: string;
   created_by?: UserRef;
@@ -1100,7 +1108,9 @@ export type FactSet = {
   archived_at?: string | null;
   /** You add, change and delete its facts, rename, describe and archive it. */
   can_edit?: boolean;
-  /** It's an ancestor's set. */
+  /** You say who sees it and who edits it: you created it, or you're a server admin. */
+  can_share?: boolean;
+  /** It's restricted to an ancestor of the project you look from. */
   inherited?: boolean;
   /** Its facts on the input, with an input's facts only (lists of sets don't count them). */
   count?: number;

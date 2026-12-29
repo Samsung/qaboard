@@ -821,7 +821,7 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
       version = facets_version(projects)
     # the facts' facets apart: they change with every box drawn, the metadata facets don't
     facets = {**served_facets(projects, filters, with_metadata, with_folders, version),
-              **(cached_fact_facets(tuple(projects), filters.key(), version + facts_generation(filters.fact_sets))
+              **(cached_fact_facets(tuple(projects), filters.key(), version + facts_generation())
                  if with_facts else no_fact_facets(with_metadata))}
   else:
     facets = {**facets_of(scope, params, filters, with_metadata, with_folders),
@@ -849,7 +849,7 @@ def served_facets(projects: Sequence[str], filters: InputFilters, with_metadata:
   if version is None:
     version = facets_version(projects)
   if filters.has_fact_filters():
-    version = version + facts_generation(filters.fact_sets)
+    version = version + facts_generation()
   with timed('facets') as span:
     uses_store = with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS
     if uses_store and not metadata_store.ready(projects, version[:4]):
@@ -880,9 +880,9 @@ def served_facets(projects: Sequence[str], filters: InputFilters, with_metadata:
 FACETS_TTL = 24 * 3600
 FACETS_TTL_ALONE = 300
 METADATA_GENERATION = "qaboard:inputs:metadata-generation"
-# facts added, deleted, restored or relabeled in a set (facts_changed): a counter per project of the sets, which only the
-# facts' facets read (fact_facets_of), and the other facets when a facts filter is active
-FACTS_GENERATION = "qaboard:inputs:facts-generation:{}"
+# facts added, deleted, restored or relabeled (facts_changed): one counter, as sets are seen from every project. Only the
+# facts' facets read it (fact_facets_of), and the other facets when a facts filter is active
+FACTS_GENERATION = "qaboard:inputs:facts-generation"
 # apart: the metadata stores don't depend on the inputs' dates
 DATES_GENERATION = "qaboard:inputs:dates-generation"
 
@@ -915,45 +915,31 @@ def facets_version(projects: Sequence[str]) -> tuple:
 
 # metadata_changed in this process: without Redis, its own changes still reach its cached facets
 local_generation = [0]
-# facts_changed in this process, per project
-local_facts_generation: Dict[str, int] = {}
+# facts_changed in this process
+local_facts_generation = [0]
 
 
-def projects_of_sets(set_ids: Sequence[int]) -> List[str]:
-  """The projects of these sets, sorted"""
-  if not set_ids:
-    return []
-  return [row['project_id'] for row in rows_of(
-    "SELECT DISTINCT project_id FROM fact_sets WHERE id = ANY(CAST(:ids AS integer[])) ORDER BY project_id", {"ids": list(set_ids)})]
-
-
-def facts_generation(set_ids: Sequence[int]) -> tuple:
-  """
-  ((project, generation, local generation)...) of the projects of these sets: what their facts' facets depend on,
-  besides the inputs and filters. Changes in a project's sets don't touch other projects' cached facets.
-  """
+def facts_generation() -> tuple:
+  """What the facts' facets depend on, besides the sets, the inputs and the filters"""
   import time
-  projects = projects_of_sets(set_ids)
-  if not projects:
-    return ()
-  generations: list = [('alone', int(time.time() // FACETS_TTL_ALONE))] * len(projects)
+  generation: object = ('alone', int(time.time() // FACETS_TTL_ALONE))
   if redis_available():
     try:
-      generations = redis_client.mget([FACTS_GENERATION.format(project) for project in projects])
+      generation = redis_client.get(FACTS_GENERATION)
     except Exception:
       redis_failed()
-  return (tuple((project, generation, local_facts_generation.get(project, 0)) for project, generation in zip(projects, generations)),)
+  return (generation, local_facts_generation[0])
 
 
-def facts_changed(project_id: str):
+def facts_changed():
   """
-  Facts of a set of the project were added, deleted, restored or relabeled (or a set was shared or archived): the
-  cached facts' facets of the projects that see it are stale. After the commit. Best effort, like metadata_changed.
+  Facts were added, deleted, restored or relabeled (or who sees a set changed, or it was archived): the cached facts'
+  facets of every project are stale, they may see them. After the commit. Best effort, like metadata_changed.
   """
-  local_facts_generation[project_id] = local_facts_generation.get(project_id, 0) + 1
+  local_facts_generation[0] += 1
   if redis_available():
     try:
-      redis_client.incr(FACTS_GENERATION.format(project_id))
+      redis_client.incr(FACTS_GENERATION)
     except Exception:
       redis_failed()
 

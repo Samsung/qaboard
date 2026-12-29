@@ -12,7 +12,7 @@ import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from . import catalog
-from .facts import SNAPSHOT, kind_of
+from .facts import SNAPSHOT
 from ..public_ids import new_public_id
 from ..search import escape_like
 
@@ -23,11 +23,11 @@ def utcnow() -> datetime.datetime:
 
 # Sets
 
-# Personal sets are seen by their creator only
-VISIBLE = "(fs.shared OR fs.created_by = :user_id)"
+# The sets the user sees from :projects (a project and its ancestors): the same rule as facts.sees
+VISIBLE = "(fs.project_id IS NULL OR fs.project_id = ANY(:projects)) AND (fs.shared OR fs.created_by = :user_id)"
 
 SET_COLUMNS = """
-  fs.id, fs.public_id, fs.project_id, fs.name, fs.kind, fs.shared, fs.description, fs.created_at, fs.updated_at,
+  fs.id, fs.public_id, fs.project_id, fs.name, fs.kind, fs.shared, fs.others_can_edit, fs.description, fs.created_at, fs.updated_at,
   fs.archived_at, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name,
   u.full_name AS created_by_full_name
 """
@@ -37,16 +37,51 @@ SET_FROM = """
 """
 
 
-def sets_of(projects: Sequence[str], user_id: Optional[int] = None, archived: bool = False) -> List[dict]:
+def sets_of(projects: Sequence[str], scope: Sequence[str], user_id: Optional[int] = None, archived: bool = False) -> List[dict]:
   """
-  The sets of the projects (a project and its ancestors) the user sees, by name. Without their counts: counting every
-  fact of every set for each list scanned the table (an input's counts are counts_on_input's).
+  The sets to list in a project (`projects`: it and its ancestors), by name: the user's own, those restricted to the
+  project, and of those seen from everywhere, only the ones with facts about its inputs (`scope`: it and its
+  subprojects). Not the rest of the server's. Without their counts (an input's are sets_on_input's).
   """
   return catalog.rows_of(f"""
     SELECT {SET_COLUMNS} {SET_FROM}
-    WHERE fs.project_id = ANY(:projects) AND {VISIBLE} {'' if archived else 'AND fs.archived_at IS NULL'}
-    ORDER BY fs.name, fs.project_id
-  """, {"projects": list(projects), "user_id": user_id})
+    WHERE {VISIBLE} {'' if archived else 'AND fs.archived_at IS NULL'}
+      AND (fs.created_by = :user_id OR fs.project_id IS NOT NULL OR EXISTS (
+        SELECT 1 FROM facts f JOIN input_projects ip ON ip.test_input_id = f.input_id AND ip.project_id = ANY(:scope)
+        WHERE f.set_id = fs.id AND f.deleted_at IS NULL
+      ))
+    ORDER BY fs.name, fs.id
+  """, {"projects": list(projects), "scope": list(scope), "user_id": user_id})
+
+
+def sets_on_input(input_id: int, projects: Sequence[str], user_id: Optional[int] = None) -> List[dict]:
+  """The sets with facts of the input that the user sees from `projects`, archived ones too, each with its `count`"""
+  return catalog.rows_of(f"""
+    SELECT {SET_COLUMNS}, n.count {SET_FROM}
+    JOIN (SELECT set_id, count(*) AS count FROM facts WHERE input_id = :input_id AND deleted_at IS NULL GROUP BY set_id) n ON n.set_id = fs.id
+    WHERE {VISIBLE} ORDER BY fs.name, fs.id
+  """, {"input_id": input_id, "projects": list(projects), "user_id": user_id})
+
+
+def annotated_inputs(projects: Sequence[str], scope: Sequence[str], user_id: Optional[int], limit: int) -> List[str]:
+  """The public ids of the inputs of `scope` with facts the user sees from `projects`, at most `limit`"""
+  return [row['public_id'] for row in catalog.rows_of(f"""
+    SELECT DISTINCT ti.public_id FROM facts f
+    JOIN fact_sets fs ON fs.id = f.set_id
+    JOIN input_projects ip ON ip.test_input_id = f.input_id AND ip.project_id = ANY(:scope)
+    JOIN test_inputs ti ON ti.id = f.input_id
+    WHERE f.deleted_at IS NULL AND ti.public_id IS NOT NULL AND {VISIBLE} LIMIT :limit
+  """, {"projects": list(projects), "scope": list(scope), "user_id": user_id, "limit": limit})]
+
+
+def annotators(set_id: int) -> List[dict]:
+  """Who made the set's facts, and how many each, the most first"""
+  return catalog.rows_of("""
+    SELECT count(*) AS count, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name,
+           u.full_name AS created_by_full_name
+    FROM facts f LEFT JOIN users u ON u.id = f.created_by
+    WHERE f.set_id = :id AND f.deleted_at IS NULL GROUP BY u.id ORDER BY count(*) DESC, u.id
+  """, {"id": set_id})
 
 
 def set_by_id(set_id: int, for_update: bool = False) -> Optional[dict]:
@@ -55,47 +90,51 @@ def set_by_id(set_id: int, for_update: bool = False) -> Optional[dict]:
   return catalog.one_of(f"SELECT {SET_COLUMNS} {SET_FROM} WHERE fs.id = :id", {"id": set_id})
 
 
-def set_name_taken(project_id: str, name: str, except_id: Optional[int] = None) -> Optional[int]:
-  row = catalog.one_of("SELECT id FROM fact_sets WHERE project_id = :project AND name = :name AND id IS DISTINCT FROM :except_id",
-                       {"project": project_id, "name": name, "except_id": except_id})
+def set_name_taken(name: str, kind: str, project_id: Optional[str], user_id: Optional[int], except_id: Optional[int] = None) -> Optional[int]:
+  """The set that has the name among those of the kind: the ones seen from everywhere, the project's, or the person's own"""
+  among = {'everyone': "shared AND project_id IS NULL", 'project': "shared AND project_id = :project",
+           'personal': "NOT shared AND created_by = :user_id"}[kind]
+  row = catalog.one_of(f"SELECT id FROM fact_sets WHERE {among} AND name = :name AND id IS DISTINCT FROM :except_id LIMIT 1",
+                       {"project": project_id, "user_id": user_id, "name": name, "except_id": except_id})
   return row['id'] if row else None
 
 
-def create_set(project_id: str, name: str, description: str, shared: bool, user_id: Optional[int],
+def sets_named(name: str, user_id: int) -> List[dict]:
+  """The sets with that name that someone's own set can't take: theirs, and the one seen from everywhere"""
+  return catalog.rows_of(f"""
+    SELECT {SET_COLUMNS} {SET_FROM}
+    WHERE fs.name = :name AND (fs.created_by = :user_id OR (fs.shared AND fs.project_id IS NULL)) ORDER BY fs.id
+  """, {"name": name, "user_id": user_id})
+
+
+def create_set(name: str, description: str, kind: str, project_id: Optional[str], others_can_edit: bool, user_id: Optional[int],
                now: Optional[datetime.datetime] = None) -> int:
+  """`project_id`: for the kind `project` only, what the set is restricted to"""
   now = now or utcnow()
   row = catalog.inserted("""
-    INSERT INTO fact_sets (public_id, project_id, name, kind, shared, description, created_by, created_at, updated_at)
-    VALUES (:public_id, :project, :name, :kind, :shared, :description, CAST(:user_id AS integer), :now, :now) RETURNING id
-  """, {"public_id": new_public_id(), "project": project_id, "name": name, "kind": kind_of(bool(shared)), "shared": bool(shared),
-        "description": description, "user_id": user_id, "now": now})
+    INSERT INTO fact_sets (public_id, project_id, name, kind, shared, others_can_edit, description, created_by, created_at, updated_at)
+    VALUES (:public_id, :project, :name, :kind, :shared, :others_can_edit, :description, CAST(:user_id AS integer), :now, :now) RETURNING id
+  """, {"public_id": new_public_id(), "project": project_id if kind == 'project' else None, "name": name, "kind": kind,
+        "shared": kind != 'personal', "others_can_edit": others_can_edit, "description": description, "user_id": user_id, "now": now})
   return row['id']
 
 
 def update_set(set_id: int, fields: dict, now: Optional[datetime.datetime] = None):
-  """`fields`: name, description, shared (its kind follows), archived (True/False)"""
+  """`fields`: name, description, others_can_edit, archived (True/False), kind with project_id (None unless it's `project`)"""
   sets: List[str] = []
   params: Dict[str, Any] = {"id": set_id, "now": now or utcnow()}
-  for column in ('name', 'description', 'shared'):
+  if 'kind' in fields:
+    fields = {**fields, 'shared': fields['kind'] != 'personal'}
+  for column in ('name', 'description', 'others_can_edit', 'kind', 'project_id', 'shared'):
     if column in fields:
       sets.append(f"{column} = :{column}")
       params[column] = fields[column]
-  if 'shared' in fields:
-    sets.append("kind = :kind")
-    params['kind'] = kind_of(bool(fields['shared']))
   if 'archived' in fields:
     sets.append("archived_at = CASE WHEN :archived THEN coalesce(archived_at, :now) ELSE NULL END")
     params['archived'] = bool(fields['archived'])
   if not sets:
     return
   catalog.execute(f"UPDATE fact_sets SET {', '.join(sets)}, updated_at = :now WHERE id = :id", params)
-
-
-def visible_sets_exist(projects: Sequence[str], user_id: Optional[int] = None) -> bool:
-  """Whether the user sees any set from the project (archived ones too): the viewers ask for nothing without one"""
-  row = catalog.one_of(f"SELECT EXISTS (SELECT 1 FROM fact_sets fs WHERE fs.project_id = ANY(:projects) AND {VISIBLE}) AS found",
-                       {"projects": list(projects), "user_id": user_id})
-  return bool((row or {}).get('found'))
 
 
 # Facts
@@ -126,18 +165,6 @@ def facts_of_input(input_id: int, set_ids: Sequence[int]) -> List[dict]:
     WHERE f.input_id = :input_id AND f.deleted_at IS NULL AND f.set_id = ANY(CAST(:set_ids AS integer[]))
     ORDER BY f.set_id, f.id
   """, {"input_id": input_id, "set_ids": list(set_ids)})
-
-
-def counts_on_input(input_id: int, set_ids: Sequence[int]) -> Dict[int, int]:
-  """{set id: how many facts of the input it has}"""
-  if not set_ids:
-    return {}
-  rows = catalog.rows_of("""
-    SELECT f.set_id, count(*) AS count FROM facts f
-    WHERE f.input_id = :input_id AND f.deleted_at IS NULL AND f.set_id = ANY(CAST(:set_ids AS integer[]))
-    GROUP BY f.set_id
-  """, {"input_id": input_id, "set_ids": list(set_ids)})
-  return {row['set_id']: int(row['count']) for row in rows}
 
 
 def fact_counts(input_ids: Sequence[int], set_ids: Sequence[int]) -> Dict[int, int]:

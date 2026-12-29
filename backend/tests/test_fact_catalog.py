@@ -24,66 +24,122 @@ def labelled(*labels, note=None):
   return box(key=labels[0] if labels else '', value=value or None)
 
 
+def make_set(name, kind='everyone', project_id=None, user_id=1, others_can_edit=False, description=''):
+  return facts.create_set(name, description, kind, project_id, others_can_edit, user_id, NOW)
+
+
 @pytest.fixture
 def sets(db, inputs, people):
-  """a's shared sets cars (alice's) and night, a/b's own, bob's personal one in a, and ab's (not a's ancestor)"""
-  ids = SimpleNamespace(
-    cars=facts.create_set('a', 'isp/cars', 'Cars', True, 1, NOW),
-    night=facts.create_set('a', 'night', '', True, 1, NOW),
-    sub=facts.create_set('a/b', 'b-only', '', True, 2, NOW),
-    bobs=facts.create_set('a', 'sandbox', '', False, 2, NOW),
-    ab=facts.create_set('ab', 'elsewhere', '', True, 1, NOW),
+  """a's sets cars and night (alice's), a/b's own, bob's personal one, and ab's (not a's ancestor)"""
+  return SimpleNamespace(
+    cars=make_set('isp/cars', 'project', 'a', description='Cars'),
+    night=make_set('night', 'project', 'a'),
+    sub=make_set('b-only', 'project', 'a/b', user_id=2),
+    bobs=make_set('sandbox', 'personal', user_id=2),
+    ab=make_set('elsewhere', 'project', 'ab'),
   )
-  return ids
 
 
-def test_sets_seen_from_a_project(db, sets):
-  names = lambda rows: [r['name'] for r in rows]
-  # a project and its ancestors, personal ones their creator's only
-  assert names(facts.sets_of(['a/b', 'a'], user_id=1)) == ['b-only', 'isp/cars', 'night']
-  assert names(facts.sets_of(['a/b', 'a'], user_id=2)) == ['b-only', 'isp/cars', 'night', 'sandbox']
-  assert names(facts.sets_of(['a'])) == ['isp/cars', 'night']
-  night = facts.set_by_id(sets.night)
-  assert (night['kind'], night['shared'], night['created_by_user_name']) == ('project', True, 'alice')
+names = lambda rows: [r['name'] for r in rows]
+
+
+def test_sets_listed_in_a_project(db, inputs, sets):
+  # restricted to a project or its ancestors, and personal ones, their creator's only
+  scope = ['a', 'a/b']
+  assert names(facts.sets_of(['a/b', 'a'], ['a/b'], user_id=1)) == ['b-only', 'isp/cars', 'night']
+  assert names(facts.sets_of(['a/b', 'a'], ['a/b'], user_id=2)) == ['b-only', 'isp/cars', 'night', 'sandbox']
+  assert names(facts.sets_of(['a'], scope)) == ['isp/cars', 'night']
+  # seen from everywhere: one's own, and those with annotations on the project's inputs, not all the server's
+  shared = make_set('noise/flat', user_id=2)
+  assert 'noise/flat' in names(facts.sets_of(['c'], ['c'], user_id=2))
+  assert 'noise/flat' not in names(facts.sets_of(['a'], scope, user_id=1))
+  first = facts.create_fact(shared, inputs.street, box(), 2, NOW)
+  assert 'noise/flat' in names(facts.sets_of(['a'], scope, user_id=1)) and 'noise/flat' in names(facts.sets_of(['a'], scope))
+  assert names(facts.sets_of(['c'], ['c'], user_id=1)) == []
+  facts.change_fact(facts.fact_by_id(first), 'delete', {}, 2, NOW)
+  assert 'noise/flat' not in names(facts.sets_of(['a'], scope, user_id=1))
   bobs = facts.set_by_id(sets.bobs, for_update=True)
-  assert (bobs['kind'], bobs['shared']) == ('personal', False)
+  assert (bobs['kind'], bobs['shared'], bobs['project_id'], bobs['others_can_edit']) == ('personal', False, None, False)
   assert facts.set_by_id(999) is None
-  assert facts.visible_sets_exist(['a'], 1) and facts.visible_sets_exist(['a'], 2)
-  assert facts.visible_sets_exist(['a/b']) and not facts.visible_sets_exist(['c'])
 
 
-def test_rename_share_archive_and_names(db, sets):
-  assert facts.set_name_taken('a', 'night') == sets.night
-  assert facts.set_name_taken('a', 'night', except_id=sets.night) is None
-  assert facts.set_name_taken('a/b', 'night') is None
-  # personal sets' names are the project's too, like collections'
-  assert facts.set_name_taken('a', 'sandbox') == sets.bobs
-  db.cursor.execute("SAVEPOINT s")
-  with pytest.raises(Exception):
-    facts.create_set('a', 'night', '', True, 1, NOW)
-  db.cursor.execute("ROLLBACK TO SAVEPOINT s")
+def test_who_sees_a_set_in_sql_and_in_python(db, inputs, people):
+  """fact_catalog.VISIBLE and facts.sees are the same rule"""
+  from backend.access.policy import prefixes
+  from backend.inputs.facts import sees
+  for kind, project in (('everyone', None), ('project', 'a'), ('project', 'a/b'), ('project', 'ab'), ('personal', None)):
+    set_id = make_set(f"{kind}-{project}".replace('/', '-'), kind, project, user_id=2)
+    facts.create_fact(set_id, inputs.street, box(), 2, NOW)
+  # made before sets were seen from everywhere: personal, from a project
+  db.cursor.execute("UPDATE fact_sets SET project_id = 'a' WHERE kind = 'personal'")
+  every = [facts.set_by_id(row['id']) for row in catalog.rows_of("SELECT id FROM fact_sets", {})]
+  for project in ('a', 'a/b', 'ab', 'c'):
+    for user_id in (None, 1, 2):
+      found = facts.sets_on_input(inputs.street, prefixes(project), user_id)
+      assert {s['id'] for s in found} == {s['id'] for s in every if sees(s, project, user_id)}, (project, user_id)
+  assert names(facts.sets_on_input(inputs.street, ['c'], 1)) == ['everyone-None']
+
+
+def test_rename_restrict_archive_and_names(db, sets):
+  taken = facts.set_name_taken
+  assert taken('night', 'project', 'a', 1) == sets.night and taken('night', 'project', 'a', 1, except_id=sets.night) is None
+  # names are unique among the sets the same people see
+  assert taken('night', 'project', 'a/b', 1) is None and taken('night', 'everyone', None, 1) is None
+  assert taken('sandbox', 'personal', None, 2) == sets.bobs and taken('sandbox', 'personal', None, 1) is None and taken('sandbox', 'everyone', None, 2) is None
+  everyone = make_set('night')
+  assert taken('night', 'everyone', 'c', 2) == everyone
+  assert [r['id'] for r in facts.sets_named('night', 1)] == [sets.night, everyone] and [r['id'] for r in facts.sets_named('night', 2)] == [everyone]
+  for again in (('night', 'project', 'a'), ('night',), ('sandbox', 'personal', None, 2)):
+    db.cursor.execute("SAVEPOINT s")
+    with pytest.raises(Exception, match='duplicate key'):
+      make_set(*again)
+    db.cursor.execute("ROLLBACK TO SAVEPOINT s")
+  make_set('sandbox', 'personal', user_id=1)
   later = NOW + datetime.timedelta(hours=1)
   facts.update_set(sets.night, {'name': 'night/street', 'description': 'Lights', 'archived': True}, later)
   row = facts.set_by_id(sets.night)
   assert (row['name'], row['description'], row['archived_at'], row['updated_at']) == ('night/street', 'Lights', later, later)
-  assert [r['name'] for r in facts.sets_of(['a'])] == ['isp/cars']
-  assert [r['name'] for r in facts.sets_of(['a'], archived=True)] == ['isp/cars', 'night/street']
+  assert names(facts.sets_of(['a'], ['a'])) == ['isp/cars']
+  assert names(facts.sets_of(['a'], ['a'], archived=True)) == ['isp/cars', 'night/street']
   # archiving again keeps the date
   facts.update_set(sets.night, {'archived': True}, later + datetime.timedelta(hours=1))
   assert facts.set_by_id(sets.night)['archived_at'] == later
   facts.update_set(sets.night, {'archived': False}, NOW)
   assert facts.set_by_id(sets.night)['archived_at'] is None
-  # shared: its kind follows
-  facts.update_set(sets.bobs, {'shared': True}, NOW)
-  assert (facts.set_by_id(sets.bobs)['kind'], facts.set_by_id(sets.bobs)['shared']) == ('project', True)
-  facts.update_set(sets.bobs, {'shared': False}, NOW)
-  assert facts.set_by_id(sets.bobs)['kind'] == 'personal'
+  # who sees it: `shared` and the project follow the kind
+  def shape(set_id):
+    row = facts.set_by_id(set_id)
+    return row['kind'], row['shared'], row['project_id'], row['others_can_edit']
+  facts.update_set(sets.bobs, {'kind': 'project', 'project_id': 'a', 'others_can_edit': True}, NOW)
+  assert shape(sets.bobs) == ('project', True, 'a', True)
+  facts.update_set(sets.bobs, {'kind': 'everyone', 'project_id': None}, NOW)
+  assert shape(sets.bobs) == ('everyone', True, None, True)
+  facts.update_set(sets.bobs, {'kind': 'personal', 'project_id': None, 'others_can_edit': False}, NOW)
+  assert shape(sets.bobs) == ('personal', False, None, False)
   facts.update_set(sets.night, {})
-  # a kind that doesn't follow shared: refused
-  db.cursor.execute("SAVEPOINT s")
-  with pytest.raises(Exception, match='ck_fact_sets_kind'):
-    db.cursor.execute("UPDATE fact_sets SET kind = 'personal' WHERE id = %s", (sets.night,))
-  db.cursor.execute("ROLLBACK TO SAVEPOINT s")
+  # a kind that doesn't follow the others: refused
+  for wrong in ("kind = 'personal'", "kind = 'everyone'", "project_id = NULL"):
+    db.cursor.execute("SAVEPOINT s")
+    with pytest.raises(Exception, match='ck_fact_sets_kind'):
+      db.cursor.execute(f"UPDATE fact_sets SET {wrong} WHERE id = %s", (sets.night,))
+    db.cursor.execute("ROLLBACK TO SAVEPOINT s")
+
+
+def test_annotated_inputs_and_annotators(db, inputs, sets):
+  db.cursor.execute("UPDATE test_inputs SET public_id = 'input-' || id")
+  everyone = make_set('noise/flat', user_id=2)
+  facts.create_fact(everyone, inputs.street, box(), 1, NOW)
+  facts.create_fact(everyone, inputs.street, box(), 2, NOW)
+  facts.create_fact(everyone, inputs.rain1, box(), 2, NOW)
+  facts.create_fact(sets.cars, inputs.rain2, box(), 1, NOW)
+  facts.create_fact(sets.bobs, inputs.other, box(), 2, NOW)
+  found = lambda projects, scope, user_id=1, limit=100: sorted(facts.annotated_inputs(projects, scope, user_id, limit))
+  ids = lambda *of: sorted(f'input-{i}' for i in of)
+  assert found(['a'], ['a', 'a/b']) == ids(inputs.street, inputs.rain1, inputs.rain2)
+  # not those of a's set from another project, nor inputs that the project doesn't use
+  assert found(['c'], ['a']) == ids(inputs.street, inputs.rain1) and found(['c'], ['c']) == []
+  assert len(found(['a'], ['a'], limit=1)) == 1
+  assert [(row['created_by_user_name'], row['count']) for row in facts.annotators(everyone)] == [('bob', 2), ('alice', 1)]
 
 
 def test_facts_and_their_history(db, inputs, sets):
@@ -100,7 +156,7 @@ def test_facts_and_their_history(db, inputs, sets):
   assert (f['created_by_user_name'], f['updated_by_user_name'], f['created_at'], f['deleted_at']) == ('alice', 'alice', NOW, None)
   assert (found[1]['method'], found[1]['key'], found[1]['value']) == ('model:yolo', '', None)
   assert facts.facts_of_input(inputs.street, []) == []
-  assert facts.counts_on_input(inputs.street, [sets.cars, sets.night, sets.sub]) == {sets.cars: 2, sets.night: 1}
+  assert {s['id']: s['count'] for s in facts.sets_on_input(inputs.street, ['a/b', 'a'])} == {sets.cars: 2, sets.night: 1}
   assert facts.count_live(sets.cars, inputs.street) == 2
 
   # bob moves it and relabels it
@@ -172,7 +228,7 @@ def test_deleting_inputs_sets_and_users(db, inputs, sets):
   db.cursor.execute("DELETE FROM ci_commits WHERE project_id = 'a/b'")
   db.cursor.execute("DELETE FROM projects WHERE id = 'a/b'")
   assert facts.set_by_id(sets.sub) is None
-  assert facts.counts_on_input(inputs.b_only, [sets.sub]) == {}
+  assert facts.sets_on_input(inputs.b_only, ['a/b', 'a'], 2) == []
 
 
 def test_facts_by_ref(db, inputs, sets):
@@ -319,7 +375,7 @@ def test_fact_filters_count_with_the_other_facets(db, inputs, annotated):
 
 def test_cached_facets_and_facts(db, inputs, annotated, monkeypatch):
   """
-  The facts' facets are cached apart, by their sets' projects' generation: a box drawn doesn't recount the metadata
+  The facts' facets are cached apart, with their own generation: a box drawn doesn't recount the metadata
   facets of every project, and the sets the user sees are in the metadata facets' key only when a facts filter is on
   """
   shown = [annotated.cars, annotated.night, annotated.sub]
@@ -327,12 +383,11 @@ def test_cached_facets_and_facts(db, inputs, annotated, monkeypatch):
   assert InputFilters(fact_sets=shown).key(facts=False) == InputFilters(fact_sets=[annotated.cars]).key(facts=False) == InputFilters().key(facts=False)
   assert InputFilters(fact_sets=shown, label='car').key(facts=False) != InputFilters(fact_sets=shown).key(facts=False)
   assert InputFilters.from_key(InputFilters(fact_sets=shown, label='car').key()).label == 'car'
-  # per project: a's changes don't touch the generation of ab's sets
+  # facts are seen from every project: one generation
   monkeypatch.setattr(catalog, 'redis_available', lambda: False)
-  a, ab = catalog.facts_generation([annotated.cars]), catalog.facts_generation([annotated.ab])
-  catalog.facts_changed('a')
-  assert catalog.facts_generation([annotated.cars]) != a and catalog.facts_generation([annotated.ab]) == ab
-  assert catalog.facts_generation([]) == ()
+  before = catalog.facts_generation()
+  catalog.facts_changed()
+  assert catalog.facts_generation() != before
 
   catalog.cached_facets.cache_clear()
   catalog.cached_fact_facets.cache_clear()
@@ -349,7 +404,7 @@ def test_cached_facets_and_facts(db, inputs, annotated, monkeypatch):
   assert counted == ['facets', 'facts', 'facts']
   # a box drawn: only the facts' facets are counted again
   facts.create_fact(annotated.cars, inputs.rain1, labelled('truck'), 1, NOW)
-  catalog.facts_changed('a')
+  catalog.facts_changed()
   found = listed()
   assert counted == ['facets', 'facts', 'facts', 'facts']
   assert {'label': 'truck', 'count': 1} in found['labels']

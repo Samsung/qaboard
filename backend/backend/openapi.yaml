@@ -2362,10 +2362,10 @@ paths:
       operationId: listInputFacts
       summary: List an input's facts (boxes)
       description: >-
-        The input's facts (not deleted) in the sets you see from the project: its and its ancestors' shared sets, and
-        your personal ones. Only for inputs that runs of the project (or of its subprojects you read) used, or in its
-        collections. A run's input is its `test_input_public_id`: ask with the run's project. Without any set, the
-        answer is empty and the server doesn't read the input's file for its size.
+        The input's facts (not deleted) in the sets you see from the project: facts are shared like the input, whichever
+        project they were made in, unless their set is restricted to another project or personal. Only for inputs that
+        runs of the project (or of its subprojects you read) used, or in its collections. A run's input is its
+        `test_input_public_id`: ask with the run's project.
       parameters:
         - $ref: "#/components/parameters/inputId"
         - $ref: "#/components/parameters/project"
@@ -2373,8 +2373,8 @@ paths:
       responses:
         "200":
           description: >-
-            Its facts, the sets seen from the project (not archived, and archived ones that have facts on it) with
-            `count`, their facts on this input, and the input's size when the server knows it: boxes are in its pixels.
+            Its facts, the sets that have some (archived ones too) with `count`, their facts on this input, and the
+            input's size when the server knows it: boxes are in its pixels.
           content:
             application/json:
               schema:
@@ -2397,8 +2397,9 @@ paths:
         `h` above 0, inside the image. When the server knows the input's size (`image_width` of `Input`), a region sent
         with another size is refused (`image_size_mismatch`: send the input's pixels, not a preview's), and one sent
         without a size gets the input's. Its labels: the main one in `key` (`""` for a box without labels), the others
-        and a note in `value`. You write in personal sets you created, and in shared sets with the developer role on
-        their project. At most 10,000 boxes per input and set (`413`). `409` (`archived_set`) in an archived set.
+        and a note in `value`. You write in the sets you created, and in those whose creator lets others edit them.
+        Without `set`, the box goes to a set of your own (`own_set_name` in `GET /fact-sets`), made the first time and
+        seen by everyone who can open the input: the answer's `set_id` says which. At most 10,000 boxes per input and set (`413`). `409` (`archived_set`) in an archived set.
       parameters:
         - $ref: "#/components/parameters/inputId"
       requestBody:
@@ -2407,10 +2408,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [set, region]
+              required: [region]
               properties:
-                set: {description: "The set's integer or public id.", oneOf: [{type: integer}, {type: string}]}
-                project: {type: string, description: "The project you look from, a subproject of the set's (default: the set's own)."}
+                set: {description: "The set's integer or public id. Default: your own set.", oneOf: [{type: integer}, {type: string}]}
+                project: {type: string, description: "The project you look from. Required without `set`, and for sets seen from every project."}
                 region: {$ref: "#/components/schemas/FactRegion"}
                 key: {$ref: "#/components/schemas/FactKey"}
                 value: {$ref: "#/components/schemas/FactValue"}
@@ -2428,14 +2429,36 @@ paths:
         "409": {description: "The set is archived (`archived_set`)."}
         "413": {description: "Too many boxes on this input in this set (`too_many_facts`), or a note too long (`too_long`)."}
 
+  /inputs/annotated:
+    get:
+      tags: [Facts]
+      operationId: listAnnotatedInputs
+      summary: List the inputs that have facts
+      description: The project's inputs with facts you see, to ask only for theirs.
+      parameters:
+        - $ref: "#/components/parameters/project"
+      responses:
+        "200":
+          description: Their public ids.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inputs: {type: [array, "null"], items: {type: string}, description: "Null when there are more than 10,000."}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /fact-sets:
     get:
       tags: [Facts]
       operationId: listFactSets
       summary: List the sets a project sees
       description: >-
-        The shared sets of the project and of its ancestors, and your personal ones, by name. Archived ones only with
-        `archived=1`. Without counts: an input's are in `GET /inputs/{input_id}/facts`.
+        By name: your own sets, those restricted to the project or to an ancestor, and of the sets seen from every
+        project, those with facts about the project's inputs. Archived ones only with `archived=1`. Without counts: an
+        input's are in `GET /inputs/{input_id}/facts`.
       parameters:
         - $ref: "#/components/parameters/project"
         - {name: archived, in: query, description: "`1`: also the archived sets.", schema: {type: string, enum: ["0", "1"], default: "0"}}
@@ -2448,8 +2471,8 @@ paths:
                 type: object
                 properties:
                   sets: {type: array, items: {$ref: "#/components/schemas/FactSet"}}
-                  can_create: {type: boolean, description: "You can create sets: personal ones, and shared ones if `can_share`."}
-                  can_share: {type: boolean, description: You can share sets with the project (the developer role).}
+                  can_create: {type: boolean, description: "You're signed in: you can create sets."}
+                  own_set_name: {type: [string, "null"], example: alice/annotations, description: "The set your boxes go to when you don't name one, made the first time."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -2458,9 +2481,9 @@ paths:
       operationId: createFactSet
       summary: Create a set
       description: >-
-        Names like collections' (`review/flare`), unique in the project, personal sets included. Personal by default:
-        only you see it and write in it, and anyone who reads the project makes them. `shared: true` shares it with the
-        project (the developer role). `409` (`name_taken`) if the project has a set with this name.
+        Anyone who reads the project makes them. By default everyone who can open an input sees its boxes, from any
+        project, and only you edit them. Names are like paths (`noise/flat-areas`), unique among the sets seen from every
+        project, in a project for those restricted to it, and among your personal ones. `409` (`name_taken`) says which `set` has it.
       requestBody:
         required: true
         content:
@@ -2472,7 +2495,8 @@ paths:
                 project: {type: string}
                 name: {type: string, maxLength: 200}
                 description: {type: string, maxLength: 20000}
-                shared: {type: boolean, default: false}
+                kind: {$ref: "#/components/schemas/FactSetKind"}
+                others_can_edit: {type: boolean, default: false, description: "Everyone who sees it edits it."}
       responses:
         "201":
           description: The set.
@@ -2483,18 +2507,44 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/NameTaken"}
+        "409": {$ref: "#/components/responses/FactSetNameTaken"}
 
   /fact-sets/{set_id}:
+    get:
+      tags: [Facts]
+      operationId: getFactSet
+      summary: Get a set, and who annotated in it
+      description: E.g. before you restrict who sees it.
+      parameters:
+        - $ref: "#/components/parameters/factSetId"
+        - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
+      responses:
+        "200":
+          description: The set.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/FactSet"
+                  - type: object
+                    properties:
+                      annotators:
+                        type: array
+                        description: Who made its facts, the most first.
+                        items: {type: object, properties: {user: {$ref: "#/components/schemas/UserRef"}, count: {type: integer}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
     patch:
       tags: [Facts]
       operationId: editFactSet
-      summary: Rename, describe, share or archive a set
+      summary: Rename, describe or archive a set, say who sees it and who edits it
       description: >-
-        Who writes in it renames, describes and archives it (personal sets: their creator; shared ones: the project's
-        developers). Its creator shares it (the developer role) or makes it personal again (`not_the_owner` for the
-        others). Archived sets are hidden from lists and pickers; their facts stay readable. `POST` does the same, for
-        proxies that drop the body of `PATCH`.
+        Who edits it renames, describes and archives it. Its creator, or a server admin, says who sees it (`kind`) and
+        whether others edit it (`not_the_owner` for the others); only its creator makes it personal. Runs and
+        collections that used its facts keep their copy, whoever sees it. Archived sets are hidden from lists and pickers;
+        their facts stay readable. `POST` does the same, for proxies that drop the body of `PATCH`.
       parameters:
         - $ref: "#/components/parameters/factSetId"
       requestBody:
@@ -2506,9 +2556,10 @@ paths:
               properties:
                 name: {type: string, maxLength: 200}
                 description: {type: string, maxLength: 20000}
-                shared: {type: boolean}
+                kind: {$ref: "#/components/schemas/FactSetKind"}
+                others_can_edit: {type: boolean, description: "Everyone who sees it edits it. Always false for personal sets."}
                 archived: {type: boolean}
-                project: {type: string, description: "The project you look from (by default the set's)."}
+                project: {type: string, description: "The project you look from: the one `kind: project` restricts it to. Required for sets seen from every project."}
       responses:
         "200":
           description: The set.
@@ -2519,7 +2570,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/NameTaken"}
+        "409": {$ref: "#/components/responses/FactSetNameTaken"}
 
   /fact-sets/{set_id}/labels:
     get:
@@ -2531,7 +2582,7 @@ paths:
         - $ref: "#/components/parameters/factSetId"
         - {name: q, in: query, schema: {type: string, maxLength: 100}}
         - {name: limit, in: query, schema: {type: integer, default: 20, maximum: 200}}
-        - {name: project, in: query, required: false, description: "The project you look from: the set's, or a subproject (a team working there writes in a set of the parent project). By default the set's.", schema: {type: string}}
+        - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
       responses:
         "200":
           description: The labels.
@@ -2567,7 +2618,7 @@ paths:
               required: [version]
               properties:
                 version: {type: integer}
-                project: {type: string, description: "The project you look from (by default the set's)."}
+                project: {type: string, description: "The project you look from. Required for sets seen from every project."}
                 region: {type: object, description: "Some of x, y, w, h.", properties: {x: {type: integer, minimum: 0}, y: {type: integer, minimum: 0}, w: {type: integer, minimum: 1}, h: {type: integer, minimum: 1}}}
                 key: {$ref: "#/components/schemas/FactKey"}
                 value: {$ref: "#/components/schemas/FactValue"}
@@ -2590,7 +2641,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/factId"
         - {name: version, in: query, required: true, description: The version you saw., schema: {type: integer}}
-        - {name: project, in: query, required: false, description: "The project you look from: the set's, or a subproject. By default the set's.", schema: {type: string}}
+        - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
       responses:
         "200":
           description: The fact, with `deleted_at`.
@@ -2617,7 +2668,7 @@ paths:
               type: object
               properties:
                 version: {type: integer, description: "The version you saw (optional)."}
-                project: {type: string, description: "The project you look from (by default the set's)."}
+                project: {type: string, description: "The project you look from. Required for sets seen from every project."}
       responses:
         "200":
           description: The fact.
@@ -2637,7 +2688,7 @@ paths:
       description: Every change, the latest first, with who made it and what it was before. Deleted facts too.
       parameters:
         - $ref: "#/components/parameters/factId"
-        - {name: project, in: query, required: false, description: "The project you look from: the set's, or a subproject. By default the set's.", schema: {type: string}}
+        - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
       responses:
         "200":
           description: Its changes.
@@ -9224,6 +9275,15 @@ components:
                 properties:
                   version: {type: integer}
                   fact: {$ref: "#/components/schemas/Fact"}
+    FactSetNameTaken:
+      description: The name is taken (`name_taken`), by `set`.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - {type: object, properties: {set: {$ref: "#/components/schemas/FactSet"}}}
+
     NameTaken:
       description: "The project has a collection with this name (`name_taken`): `id` is its id."
       content:
@@ -10346,19 +10406,28 @@ components:
           description: "In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input."
           allOf: [{$ref: "#/components/schemas/Region"}]
 
+    FactSetKind:
+      type: string
+      enum: [everyone, project, personal, base]
+      default: everyone
+      description: >-
+        Who sees the set: `everyone` who can open the input, from any project; `project`, only from its project and those
+        under it; `personal`, only its creator. (`base`: sets the project's runs write, later.)
+
     FactSet:
       type: object
       description: >-
-        A set of facts about inputs, of a project, seen from it and its subprojects. Like collections: personal (its
-        creator's only) until its creator shares it with the project; the project's developers write in shared sets.
+        A set of facts about inputs. Shared like the inputs: seen from every project, by who can open the input, unless it's
+        restricted to a project or personal. Its creator edits it, and says whether everyone who sees it does.
       properties:
         id: {type: integer}
         public_id: {type: [string, "null"], description: What links and clients use to name it. Endpoints take either.}
-        project: {type: string}
+        project: {type: [string, "null"], description: "The project it's restricted to: seen from it and its subprojects. Null: seen from every project."}
         name: {type: string, example: review/flare}
-        kind: {type: string, enum: [personal, project, base], description: "`personal` until shared, then `project` (`base`: sets the project's runs write, later)."}
-        shared: {type: boolean, description: "Shared with the project; false: personal."}
-        mine: {type: boolean, description: "You created it: you share it, or make it personal again."}
+        kind: {$ref: "#/components/schemas/FactSetKind"}
+        shared: {type: boolean, description: "False: personal."}
+        others_can_edit: {type: boolean, description: "Everyone who sees it edits it, not only who created it."}
+        mine: {type: boolean, description: You created it.}
         description: {type: string}
         created_by: {$ref: "#/components/schemas/UserRef"}
         created_at: {type: string, format: date-time}
@@ -10366,7 +10435,8 @@ components:
         archived: {type: boolean}
         archived_at: {type: [string, "null"], format: date-time}
         can_edit: {type: boolean, description: "You add, change and delete its facts, rename, describe and archive it."}
-        inherited: {type: boolean, description: "It's an ancestor's set."}
+        can_share: {type: boolean, description: "You say who sees it and who edits it: you created it, or you're a server admin."}
+        inherited: {type: boolean, description: "It's restricted to an ancestor of the project you look from."}
         count: {type: integer, description: "Its facts on the input, with an input's facts only (lists of sets don't count them)."}
 
     Fact:

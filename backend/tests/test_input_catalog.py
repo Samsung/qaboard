@@ -104,15 +104,18 @@ def db(request, monkeypatch):
         value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
       ) ON COMMIT DROP;
 
-      -- the migration a6c8e0f2b4d6 (docs/rfcs/input-facts.md)
+      -- the migrations a6c8e0f2b4d6 and b8d0f2a4c6e8 (docs/rfcs/input-facts.md)
       CREATE TEMPORARY TABLE fact_sets (
-        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text NOT NULL REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
-        kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '',
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
+        kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, others_can_edit boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '',
         created_by integer REFERENCES users (id) ON DELETE SET NULL,
         created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
-        CONSTRAINT uq_fact_sets_project_id_name UNIQUE (project_id, name),
-        CONSTRAINT ck_fact_sets_kind CHECK (kind IN ('base', 'project', 'personal') AND (kind = 'personal') = (NOT shared))
+        CONSTRAINT ck_fact_sets_kind CHECK (kind IN ('base', 'project', 'everyone', 'personal') AND (kind = 'personal') = (NOT shared)
+          AND (kind = 'everyone') = (shared AND project_id IS NULL))
       ) ON COMMIT DROP;
+      CREATE UNIQUE INDEX ON fact_sets (name) WHERE shared AND project_id IS NULL;
+      CREATE UNIQUE INDEX ON fact_sets (project_id, name) WHERE shared AND project_id IS NOT NULL;
+      CREATE UNIQUE INDEX ON fact_sets (created_by, (coalesce(project_id, '')), name) WHERE NOT shared;
       CREATE TEMPORARY TABLE facts (
         id bigserial PRIMARY KEY, public_id varchar(32) UNIQUE, set_id integer NOT NULL REFERENCES fact_sets (id) ON DELETE CASCADE,
         input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,

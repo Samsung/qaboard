@@ -832,6 +832,12 @@ def test_crops_say_which_box_they_came_from(apis, dummy_app):
     for claim in ({}, {'annotation': {'labels': ['mine'], 'set': 'other', 'version': 99}}):
       assert create({**region, 'fact': ref, **claim}).status_code == 201
       assert apis.sql.create_collection.call_args[0][3] == [(5, saved)]
+  # someone else's set, seen from every project: it has none to name
+  restricted = apis.sql.facts_set_by_id.return_value
+  apis.sql.facts_set_by_id.return_value = {**restricted, 'project_id': None, 'created_by_id': 3}
+  assert create({**region, 'fact': 40}).status_code == 201
+  assert apis.sql.create_collection.call_args[0][3][0][1]['annotation'] == {'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'version': 3}
+  apis.sql.facts_set_by_id.return_value = restricted
   # a region that isn't a box's says nothing of one
   assert create({**region, 'annotation': {'labels': ['mine']}}).status_code == 201
   assert apis.sql.create_collection.call_args[0][3] == [(5, region)]

@@ -173,7 +173,8 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
       if fact is None or fact['input_id'] != input_id:
         raise CollectionError(f"inputs[{index}].region.fact: no box {region['fact']} on this input", reason='fact_not_found')
       region = {**region, 'fact': fact.get('public_id') or fact['id'],
-                SAVED_WITH_REGION: {'labels': labels_of(fact), 'set': fact['set_name'], 'project': fact['set_project'], 'version': fact['version']}}
+                SAVED_WITH_REGION: {'labels': labels_of(fact), 'set': fact['set_name'], 'version': fact['version'],
+                                   **({'project': fact['set_project']} if fact['set_project'] else {})}}
     checked[index] = region
   def saved(index, input_id, region):
     if region is None:
@@ -187,13 +188,13 @@ def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
   if not refs:
     return {}
   from ..inputs import fact_catalog
-  from ..inputs.facts import is_visible_to
+  from ..inputs.facts import sees
   sets: dict = {}
   found = {}
   for fact in fact_catalog.facts_by_ref(refs):
     if fact['set_id'] not in sets:
       fact_set = fact_catalog.set_by_id(fact['set_id'])
-      seen = fact_set is not None and fact_set['project_id'] in prefixes(project_id) and is_visible_to(fact_set, user_id)
+      seen = fact_set is not None and sees(fact_set, project_id, user_id)
       sets[fact['set_id']] = fact_set if seen else None
     if fact_set := sets[fact['set_id']]:
       fact = {**fact, 'set_name': fact_set['name'], 'set_project': fact_set['project_id']}

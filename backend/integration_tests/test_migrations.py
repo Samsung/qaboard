@@ -502,6 +502,42 @@ def test_input_edges(alembic):
   assert tables() == {'input_edges'}
 
 
+def test_sets_of_annotations_seen_from_everywhere(alembic, make_user):
+  """b8d0f2a4c6e8: existing sets keep who sees them, and are edited by their creator; back down, every set has a project"""
+  from sqlalchemy.exc import IntegrityError
+  make_user('alice'), make_user('bob')
+  alembic('downgrade', 'a6c8e0f2b4d6')
+  # tables the app creates have no defaults for the dates
+  for table in ('fact_sets', 'facts'):
+    sql(f"ALTER TABLE {table} ALTER created_at SET DEFAULT now(), ALTER updated_at SET DEFAULT now()")
+  sql("INSERT INTO projects (id) VALUES ('a'), ('b')")
+  sql("""INSERT INTO fact_sets (id, project_id, name, kind, shared, created_by) VALUES
+         (1, 'a', 'shared', 'project', true, 1), (2, 'a', 'mine', 'personal', false, 1), (3, 'b', 'mine', 'personal', false, 1), (4, 'b', 'left', 'project', true, NULL)""")
+  rows = lambda: [tuple(r) for r in sql("SELECT id, project_id, name, kind, shared FROM fact_sets ORDER BY id")]
+  before = rows()
+  alembic('upgrade', 'head')
+  assert rows() == before
+  assert [r[0] for r in sql("SELECT others_can_edit FROM fact_sets")] == [False] * 4
+  # names, among the sets the same people see
+  sql("""INSERT INTO fact_sets (id, project_id, name, kind, shared, others_can_edit, created_by) VALUES
+         (5, NULL, 'shared', 'everyone', true, true, 1), (6, NULL, 'mine', 'personal', false, false, 2), (7, NULL, 'mine', 'personal', false, false, 1),
+         (8, NULL, 'noise/flat', 'everyone', true, false, 2)""")
+  for taken in ("(NULL, 'shared', 'everyone', true, 2)", "('a', 'shared', 'project', true, 2)", "(NULL, 'mine', 'personal', false, 2)", "(NULL, 'x', 'project', true, 2)"):
+    with pytest.raises(IntegrityError):
+      sql(f"INSERT INTO fact_sets (project_id, name, kind, shared, created_by) VALUES {taken}")
+  # created by the app, then stamped before it: upgrading again changes nothing
+  alembic('stamp', 'a6c8e0f2b4d6')
+  alembic('upgrade', 'head')
+  # 8's annotations are about an input of b: it goes there, the others to the first project
+  sql("INSERT INTO test_inputs (id, database, path) VALUES (900, '/d', 'x.png')")
+  sql("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES ('b', 900, 1, now(), now())")
+  sql("INSERT INTO facts (set_id, input_id) VALUES (8, 900)")
+  alembic('downgrade', 'a6c8e0f2b4d6')
+  assert rows() == [*before, (5, 'a', 'shared-5', 'project', True), (6, 'a', 'mine-6', 'personal', False), (7, 'a', 'mine-7', 'personal', False), (8, 'b', 'noise/flat', 'project', True)]
+  alembic('upgrade', 'head')
+  assert len(rows()) == 8
+
+
 def test_agents_accounts_become_developers(alembic, make_user):
   """9d1e4c7a2b35: agents need runs.ingest where they run batches: their accounts' viewer roles there become developer"""
   ids = {name: make_user(name).id for name in ('everywhere', 'scoped', 'wider', 'owner', 'not_agent', 'revoked')}
