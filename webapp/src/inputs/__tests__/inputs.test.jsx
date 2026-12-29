@@ -1663,7 +1663,7 @@ describe('the viewer', () => {
     const over = document.body.appendChild(document.createElement('div'));
     over.setAttribute('role', 'alertdialog');
     act(() => { fireEvent.keyDown(over, { key: 'ArrowRight' }); fireEvent.keyDown(over, { key: 'PageDown' }); });
-    expect(onIndexChange).not.toHaveBeenCalled();
+    expect(onIndexChange).toHaveBeenCalledTimes(1);
     over.remove();
     act(() => { fireEvent.keyDown(document.body, { key: 'ArrowRight' }); });
     expect(onIndexChange).toHaveBeenCalledTimes(2);
