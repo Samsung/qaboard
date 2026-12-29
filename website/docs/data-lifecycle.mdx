@@ -17,7 +17,9 @@ known about it: your files stay where they are.
 | Filter inputs by scene, sensor, ISO... | [Metadata](#describe) |
 | Pick inputs with a query, sample them, save the list | [`qaboard.inputs.find()`, `qaboard.collections.create()`](#curate) |
 | Read a collection in a training or a notebook | [`qaboard.collections.get()`](#run) |
-| Import boxes, or export files to a labeling tool | [Annotate with other tools](#annotation-tools) |
+| Read what people marked | [`qaboard.annotations.find()`](#regions) |
+| Import labels, e.g. a COCO file | [Import labels](#import-labels) |
+| Label in another tool | [Annotate with other tools](#annotation-tools) |
 | Give a tool a folder instead of a list | [Get a collection as a folder](#folders) |
 
 ## Runs register their inputs {/* #register */}
@@ -39,16 +41,18 @@ import qaboard
 qaboard.inputs.add(["night/0001.raw", "night/0002.raw"], database="/mnt/data", metadata={"sensor": "imx766"})
 ```
 
+With absolute paths and no `database`, it uses the one your project's inputs are in, and says which.
+
 Registering copies nothing: QA-Board records the path. To show thumbnails and open inputs in the viewer, the server
 must read the folder: administrators add it to the [data folders](/docs/backend-admin/storage#data-folders), and
-install [thumbnail decoders](/docs/backend-admin/thumbnails) for formats like raw sensor files. Inputs the server
+install [an image reader](/docs/backend-admin/thumbnails) for formats like raw sensor files. Inputs the server
 doesn't read, like those in your repository, show the preview their runs sent.
 
 <details>
 <summary>Who can register, and what an input's identity is</summary>
 
 - Registering before any run needs the [developer role](/docs/user-guide/project-access) on the project.
-- An input is its database and its path in it. The same file reached by two paths is two inputs; a file that
+- QA-Board knows an input by its database and its path, not by its content. The same file reached by two paths is two inputs; a file that
   moves is a new input, and the old entry keeps its runs.
 - Inputs are shared by the projects that use them: a project sees the inputs its runs used, those it registered,
   and those of the collections it can use.
@@ -92,9 +96,25 @@ collection = collection.save([*collection, *new], notes="Added December's captur
 ```
 
 - **It's yours only** until you share it: `shared=True` shares it with the project.
-- **A collection's [regions](/docs/user-guide/annotations#crops) stay regions**: `[*collection, *new]` keeps them. `find()` gives whole inputs.
 - **`find()`** also takes `search` (words of the path), `folder` and `database`. It leaves out the inputs
   whose file was deleted ([missing files](/docs/user-guide/inputs-and-collections#missing-files)): `missing_files=True` keeps them.
+
+### Regions people marked {/* #regions */}
+`qaboard.annotations.find()` gives the regions of a set of [annotations](/docs/user-guide/annotations), as items you can save as a collection, crop to
+train on, or compare with what your code finds:
+
+```python
+import qaboard
+from PIL import Image
+
+cyclists = list(qaboard.annotations.find("review/missed", label="cyclist"))
+qaboard.collections.create("street/cyclists", cyclists)
+
+for item in cyclists:
+    x, y, w, h = (item.region[key] for key in "xywh")    # in the input's pixels
+    crop = Image.open(item.absolute_path).crop((x, y, x + w, y + h))
+    print(crop.size, item.region["annotation"]["labels"], item.region["annotation"].get("description"))
+```
 
 ### From runs' outputs {/* #from-runs */}
 Runs can make data: a simulator's flat maps and ground truth, the crops of a reviewed batch. On the commit page,
@@ -122,13 +142,13 @@ for item in qaboard.collections.get("night/hard-cases@2"):
     print(item.absolute_path, item.metadata, item.sidecars)
 ```
 
-For a [region of an input](/docs/user-guide/annotations#crops), `item.region` says which: `{type: 'bbox', x, y, w, h}` in the input's pixels, else
-`None`. `item.absolute_path` is the path on the machine that runs the script: on Windows, your site's path mappings turn
+For a [region of an input](/docs/user-guide/annotations#crops), `item.region` says which, [with its labels](#regions), else it's `None`.
+`item.absolute_path` is the path on the machine that runs the script: on Windows, your site's path mappings turn
 `/mnt/data/...` into the share's path. `item.database` and `item.path` are the input's name in QA-Board, the same
 everywhere.
 
-From the shell, `qa collections show night/hard-cases@2` prints the paths. Each run records the collection and
-the version it ran on.
+From the shell, `qa collections show night/hard-cases@2` prints the paths. On the commit page, each batch says
+the collection and the version it ran on.
 
 ## When files change or go {/* #retire */}
 - **Files change or move**: QA-Board doesn't watch your storage. A collection's version keeps listing the same
@@ -140,7 +160,7 @@ the version it ran on.
   [runs' outputs](/docs/storage/deleting-old-data).
 
 ## Annotate with other tools {/* #annotation-tools */}
-QA-Board has [boxes with labels and descriptions](/docs/user-guide/annotations), for reviews. To label a training set, or for polygons and masks,
+QA-Board has [regions with labels and descriptions](/docs/user-guide/annotations), for reviews. To label a training set, or for polygons and masks,
 use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same files.
 
 1. **Give the tool the collection's files.** They stay where they are: point the tool at the paths.
@@ -155,8 +175,7 @@ use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same file
    For tools that take a list of files, write `item.absolute_path` one per line. Keep `item.id` or the path with
    each image: it is how results find their input again.
 2. **Annotate there.** The tool keeps the annotations: it is their source of truth.
-3. **Bring back the boxes** worth seeing in reviews, as a set of [annotations](/docs/user-guide/annotations): they show on the inputs, and on
-   the runs' images under what your detector found. [This script](/docs/http-api#annotations) imports a COCO file.
+3. **Bring back the boxes** worth seeing in reviews: [import them](#import-labels) as a set of annotations.
 4. **Bring back what filters need** as metadata: your entrypoint's `metadata()` reads the tool's export (a file next to the input, or
    one file for the dataset), or a script sends it:
 
@@ -169,6 +188,95 @@ use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same file
 
    The **Inputs** page then filters by these keys, and `qaboard.inputs.find(only={"pedestrians": ">=10"})` finds
    them. Remember that metadata is shared by the projects that use an input, and that runs' `metadata()` replaces it.
+
+## Import labels {/* #import-labels */}
+Labels you already have, e.g. in a COCO file, become a set of [annotations](/docs/user-guide/annotations): the ground truth under your detector's
+boxes. Save the script below, change `PROJECT`, `SET` and `IMAGES`, then run it next to *labels.json*:
+
+```bash
+export QABOARD_URL=https://qaboard.example.com QABOARD_TOKEN=$(qa auth token)
+uv run import_labels.py
+```
+
+**When the labels change, run it again**: it adds, updates and deletes boxes to follow the file. What people changed or drew in QA-Board stays as they
+left it, except a box they deleted: it comes back. It sends a request per box, about 10 minutes for 10,000.
+
+<details>
+<summary>import_labels.py</summary>
+
+```python title="import_labels.py"
+# /// script
+# dependencies = ["qaboard", "requests"]
+# ///
+import json
+import os
+from collections import defaultdict
+
+import qaboard
+import requests
+
+PROJECT, SET = "kitefin/detector", "labels/road-users"
+IMAGES = "/mnt/datasets/street"    # the folder of the COCO file's images
+
+api = requests.Session()
+api.headers["Authorization"] = f"Bearer {os.environ['QABOARD_TOKEN']}"
+
+def call(method, path, ok=(200, 201), **kwargs):
+    url = f"{os.environ['QABOARD_URL']}/api/v1/{path}"
+    response = api.request(method, url, timeout=60, **kwargs)
+    if response.status_code not in ok:
+        raise SystemExit(f"{path}: {response.text}")
+    return response.json()
+
+coco = json.load(open("labels.json"))
+names = {category["id"]: category["name"] for category in coco["categories"]}
+labels = defaultdict(dict)    # {image id: {box id: [x, y, w, h, label]}}
+for box in coco["annotations"]:
+    x, y, w, h = (int(value) for value in box["bbox"])    # whole pixels
+    labels[box["image_id"]][box["id"]] = [x, y, w, h, names[box["category_id"]]]
+
+made = call("POST", "fact-sets", ok=(201, 409),
+            json={"project": PROJECT, "name": SET, "color": "#32a467"})
+set_id = made.get("set", made)["id"]    # 409: the set exists, and the answer has it
+
+def fields(box_id, box):
+    # keeps the box as imported: to find it next time, and see what changed since
+    return {"project": PROJECT, "region": dict(zip("xywh", box)), "key": box[4],
+            "value": {"attributes": {"coco": {"id": box_id, "box": box}}}}
+
+done = defaultdict(int)
+# finds the images in QA-Board, or registers them
+paths = [f"{IMAGES}/{image['file_name']}" for image in coco["images"]]
+for image, item in zip(coco["images"], qaboard.inputs.add(paths, project=PROJECT)):
+    boxes = labels[image["id"]]
+    seen = call("GET", f"inputs/{item.id}/facts", params={"project": PROJECT, "sets": set_id})
+    for fact in seen["facts"]:
+        value = fact["value"] or {}
+        imported = value.get("attributes", {}).get("coco")
+        if not imported:
+            continue    # someone drew it
+        box = boxes.pop(imported["id"], None)
+        now = [*(fact["region"][k] for k in "xywh"), fact["key"]]
+        if now != imported["box"] or list(value) != ["attributes"]:
+            done["changed in QA-Board, left as they are"] += 1
+        elif box is None:
+            call("DELETE", f"facts/{fact['id']}",
+                 params={"project": PROJECT, "version": fact["version"]})
+            done["deleted"] += 1
+        elif box != now:
+            call("PATCH", f"facts/{fact['id']}",
+                 json={**fields(imported["id"], box), "version": fact["version"]})
+            done["updated"] += 1
+    for box_id, box in boxes.items():
+        call("POST", f"inputs/{item.id}/facts",
+             json={**fields(box_id, box), "set": set_id, "method": "import"})
+        done["added"] += 1
+print(dict(done) or "nothing to change")
+```
+
+What it calls is in the [HTTP API](/docs/http-api#annotations).
+
+</details>
 
 ## Get a collection as a folder {/* #folders */}
 Some tools want a folder. Make one when you need it, with links to the files:

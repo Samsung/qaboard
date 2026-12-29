@@ -2,47 +2,72 @@
 id: thumbnails
 sidebar_label: Thumbnails
 title: Thumbnails of inputs
-description: "Show thumbnails of inputs in formats only your site reads, like raw sensor files, with a thumbnail decoder: a small Python function."
+description: "Show inputs in formats only your site reads, like raw sensor files, with an image reader: a small Python module that gives thumbnails, previews and pixel values."
 ---
 The [Inputs page](/docs/user-guide/inputs-and-collections) shows thumbnails of the inputs. Out of the box, QA-Board
 makes them for the image formats Pillow reads, for videos, and for [folder inputs](/docs/user-guide/inputs-and-collections#folders)
-from a few of their images. For other formats, like raw sensor files,
-install a **thumbnail decoder**: a Python function, in a package installed with the backend, that reads your format.
+from a few of their images. For other formats, install one of these, in a package installed with the backend:
 
-## Write a decoder
-It gets the input's absolute path and the size wanted, and returns a Pillow image, or `None` when it doesn't read
-that file:
+| Your files | Install | It gives |
+|---|---|---|
+| Images, like raw sensor files | [An image reader](#image-reader) | Thumbnails, of folders of these images too, previews sent by runs, and the image viewer's pixel values |
+| Something to draw: point clouds, meshes, tables... | [A thumbnail decoder](#thumbnail-decoder) | Thumbnails and previews |
 
-```python title="my_site/thumbnails.py"
-from PIL import Image
+## Read your image formats {/* #image-reader */}
+An image reader is a module that says which files it reads, and returns their pixel values:
 
-def thumbnail(path, size):
-  if not path.endswith(".raw"):
-    return None                      # the next decoder tries
-  pixels = read_my_raw(path)         # e.g. a numpy array, demosaiced and tone-mapped to 8 bits
-  image = Image.fromarray(pixels)    # can be bigger than size: QA-Board downscales it
-  image.info["qaboard_size"] = (width, height)   # the raw's own size, as shown: annotations are in its pixels
-  return image
+```python title="my_site/images.py"
+EXTENSIONS = {".raw", ".hex"}
+
+def read_image(path):                    # a pathlib.Path
+  import my_raw_library                  # here, not above: it's only loaded when an image is read
+  values, info = my_raw_library.read(path)
+  return values, info                    # a numpy array, and a dict of what's known of the image
 ```
 
-**Say the image's size** in `image.info["qaboard_size"]`, `(width, height)`: the full image's, as it's shown (rotated
-if your format has an orientation), not the size of the image you return. People draw
-[annotations](/docs/user-guide/annotations) on the preview, and QA-Board saves them in the input's own pixels: without
-the size, they can't draw on inputs only your decoder reads. `qaboard.thumbnails.from_pixels` sets it for you.
+- **The values**: the sensor's, as they are in the file, not tone-mapped. The array is `(height, width)` or
+  `(height, width, bands)`. QA-Board makes the thumbnails from it.
+- **The information**: a dict, `{}` when there is none. The image viewer shows it, and uses what it knows of it, e.g. the CFA's `pattern`.
 
-Declare it with an entry point, in the `qaboard.thumbnails` group, in your [site package](/docs/installation#with-your-organizations-site-package)
+Declare the module with an entry point, in the `qaboard.images` group, in your [site package](/docs/installation#with-your-organizations-site-package)
 or any package installed in the backend's image:
 
 ```toml title="pyproject.toml"
-[project.entry-points."qaboard.thumbnails"]
-raw = "my_site.thumbnails:thumbnail"
+[project.entry-points."qaboard.images"]
+raw = "my_site.images"
 ```
 
-Restart the backend. Several decoders can be installed: they're tried in turn, then Pillow, then video frames.
+Restart the backend. A reader is used before QA-Board's own for its extensions, in any case, and only for them.
 
-Runs use the same decoders for the [previews they send](#previews-sent-by-runs) of inputs the server doesn't read, so
-install the package where runs run too, and import only what is there. `qaboard.thumbnails.from_pixels` turns a
-reader's pixel values, raw sensor data included, into the image to return.
+Extensions listed in [`QABOARD_IMAGE_SERVERS`](/docs/deploy#optional-environment-variables) are images too: a folder of them shows
+as a sequence. Their thumbnails still need a reader, since QA-Board doesn't ask your image server for them.
+
+## Draw other files {/* #thumbnail-decoder */}
+A thumbnail decoder is a function that gets the input's absolute path and the size wanted, and returns a Pillow image, or
+`None` when it doesn't read that file:
+
+```python title="my_site/thumbnails.py"
+def thumbnail(path, size):
+  if not path.endswith(".pcd"):
+    return None                      # the next decoder tries
+  return draw_points(path, size)     # a Pillow image. Can be bigger than size: QA-Board downscales it
+```
+
+If your files are images, set `image.info["qaboard_size"] = (width, height)`: the full image's size, as it's shown, not that of the image
+you return. Without it, people can't draw [annotations](/docs/user-guide/annotations), which are in the input's own pixels. Image readers don't need it.
+
+Declare it in the `qaboard.thumbnails` group:
+
+```toml title="pyproject.toml"
+[project.entry-points."qaboard.thumbnails"]
+points = "my_site.thumbnails:thumbnail"
+```
+
+Several can be installed: thumbnail decoders are tried first, then image readers, then Pillow, then video frames.
+
+## Good to know
+Runs use the same readers and decoders for the [previews they send](#previews-sent-by-runs) of inputs the server doesn't
+read, so install the package where runs run too, and import only what is there.
 
 <details>
 <summary>How QA-Board calls it</summary>
@@ -50,7 +75,7 @@ reader's pixel values, raw sensor data included, into the image to return.
 - Thumbnails are made once, at most 1024 pixels on their longest side: when the web app first shows them, or in the
   background for inputs added with `qa inputs add`. They're kept in the backend's data volume
   (`QABOARD_THUMBNAILS_DIR`, by default `/var/qaboard/thumbnails`), up to 10 GB (`QABOARD_THUMBNAILS_MAX_GB`), the least
-  recently used removed first. A new version of the file, or a new decoder, makes them again. Files no decoder reads
+  recently used removed first. A new version of the file, or a new reader or decoder, makes them again. Files no decoder reads
   are remembered for a day.
 - A decoder that raises (out of memory, a corrupt file) doesn't mean "no preview for this format": the thumbnail is
   tried again alone, then shows *Preview failed* with the error, and is tried again 15 minutes later. The backend's
@@ -75,7 +100,7 @@ reader's pixel values, raw sensor data included, into the image to return.
 ## Previews sent by runs {/* #previews-sent-by-runs */}
 The server makes thumbnails of the files it reads. It can't read the others: inputs in a project's repository, or in a
 storage only the machines that run see. For these, it asks runs for a preview when they start, and `qa` sends a small
-image. `qa` makes it with your decoders above when they're installed there, else with Pillow
+image. `qa` makes it with your readers and decoders above when they're installed there, else with Pillow
 ([what users see](/docs/user-guide/inputs-and-collections#previews-sent-by-runs)).
 
 - Previews need a token that can send results to the project, whatever `ingest.auth` says.

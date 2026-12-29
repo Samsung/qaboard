@@ -24,8 +24,21 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 | The inputs used the most, or the most recently | **Sort** |
 | Whose files they are | **Sort** by **File owner**: see [who owns a file](#owner) |
 
-In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Filters on several keys keep the inputs that match them
-all. When each input has its own value, like a capture id, search it. The page's link keeps your filters: copy it to share what you see.
+In **Date**, drag the slider's handles under the timeline to keep a range, click a bar to keep only its days, or pick exact days.
+
+In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Keys with more than a few values also have a text box: type part of the
+value to keep the inputs that have it. Every word must match, in any order:
+
+| Type | To keep the inputs whose value |
+|---|---|
+| `night street` | has both words |
+| `night -rain` | has *night*, not *rain* |
+| `"parking lot"` | has these words together |
+| `imx*v2` | has *imx*, then *v2* somewhere after |
+
+The box also lists the values it found. Tick some to keep only those.
+
+Filters on several keys keep the inputs that match them all. The page's link keeps your filters: copy it to share what you see.
 
 **An input is missing?** The page hides those whose [file is gone](#missing-files), or that are
 [not on the server](#not-on-the-server): above the grid, click how many are hidden to show them. It also hides those whose runs were
@@ -33,7 +46,7 @@ deleted, until you turn off **Hide inputs whose runs were deleted**.
 
 ### Open an input {/* #open-an-input */}
 Double-click an input to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and
-its recent runs. **Files with it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your
+its recent runs. The page's address says its path, like `?input=night/street.png`: you can write such links by hand. **Files with it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your
 site configured ([sidecar files](/docs/backend-admin/thumbnails#sidecars)).
 
 ### Smart search {/* #smart-search */}
@@ -49,12 +62,13 @@ use the box above the folders.
 ## Save a collection {/* #save-a-collection */}
 1. Filter the inputs, then select some, with <kbd>Shift</kbd>-click for a range. To take every input that matches, also those not
    loaded yet, click **Select all N matching**.
-2. Click **Save as collection**, or **Add to collection…** if it exists.
+2. Click **Save as collection**, or **Add to collection…** if it exists. When you filter by [annotations](/docs/user-guide/annotations#find), choose what to
+   save: the images, or **Their regions**.
 3. Type a name: `/` makes groups, e.g. `night/hard-cases`. The **Notes** already say how you chose the inputs.
 4. Click **Save**.
 
-**Who sees it**: only you, at first. To let everyone on the project use it, click **Share with the project** in its
-page's <kbd>…</kbd> menu. That needs the [developer role](/docs/user-guide/project-access), and developers can then change it. Only
+**Who sees it**: only you, unless you choose otherwise when you save it. To let everyone on the project use it later, click **Share with the
+project** in its page's <kbd>…</kbd> menu. Share those your CI runs on. That needs the [developer role](/docs/user-guide/project-access), and developers can then change it. Only
 you can make it personal again.
 
 A collection holds at most 50,000 inputs. To sample inputs, or balance several groups,
@@ -62,12 +76,12 @@ A collection holds at most 50,000 inputs. To sample inputs, or balance several g
 
 ### Versions {/* #versions */}
 Collections never change behind your back: each change saves a new **version**, and older versions stay as they were. To change a
-collection, open it and click **Edit**. Its version picker shows what each version had, who saved it, and when.
+collection, open it and click **Edit**. Under **Versions**, each says who saved it, when, and what it changed: click **+1 −2** to see which inputs.
 
 ### Regions of inputs {/* #crops */}
 A collection can also hold regions of inputs, rather than whole ones: a defect, a face, a flat area. You make them from annotations:
 see [run tests on regions](/docs/user-guide/annotations#crops). Its page shows each region cut out of its input, and the same input can be there
-several times, once per region. When you edit the collection, removing a region leaves the others.
+several times, once per region. When someone redraws or relabels a region, the page says so, and updates it [in one click](/docs/user-guide/annotations#redrawn).
 
 ### The Collections page {/* #find-collections */}
 **Collections**, under **Data**, lists those your project can use, also those of its parent projects.
@@ -89,7 +103,8 @@ hard-cases:
     - night/hard-cases@2   # version 2
 ```
 
-Without `@2`, batches use the latest version when they start. Pin a version in CI, so that results stay comparable.
+Without `@2`, batches use the latest version when they start. Pin a version in CI, so that results stay comparable. On the commit page, the
+batch says which version it ran on, and the latest.
 More in [running on many inputs](/docs/batches-running-on-multiple-inputs#collections).
 
 From Python:
@@ -107,7 +122,8 @@ Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `ab
 that runs the script finds the file (on Windows, the share's path). For a [region](/docs/user-guide/annotations#run-on-regions), `item.region` says which. Scripts
 also find inputs and save collections: see [data from scripts](/docs/data-lifecycle#curate).
 
-From the shell: `qa collections show night/hard-cases@2` prints the inputs, one per line.
+From the shell: `qa collections show night/hard-cases@2` prints the inputs, one per line, and each region with its labels, size and position.
+Outside of the project's folder, start with its name: `kitefin/detector:night/hard-cases@2`.
 
 ## Add inputs before any run {/* #add-inputs */}
 New data doesn't need runs to show here. From the project's folder, add the inputs a batch would run on, or paths relative to the
@@ -131,7 +147,7 @@ inputs needs the [developer role](/docs/user-guide/project-access). When runs us
 
 Hover the placeholder for the reason. What to do about it:
 - **No preview**: QA-Board reads the image formats of browsers and Pillow, videos' frames, and folders with images. Raw
-  sensor files need a small plugin your administrators install ([thumbnail decoders](/docs/backend-admin/thumbnails)).
+  sensor files need a small plugin your administrators install ([an image reader](/docs/backend-admin/thumbnails)).
 - **Folder not readable**: administrators add your data's folder in **Admin → Storage → Data folders**
   ([data folders](/docs/backend-admin/storage#data-folders)).
 - **File not found**: the file moved, or its folder isn't mounted on the server.
@@ -145,7 +161,7 @@ Inputs open in the viewer of their kind:
 
 | Input | Its tile | Full screen |
 |---|---|---|
-| An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
+| An image | Its thumbnail; raw formats need your site's [image reader](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
 | A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
 | Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
 | Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
@@ -198,7 +214,7 @@ those the server can't read, like those in your repository, those whose account 
 those it hasn't read yet.
 
 ### Made from runs {/* #made-from */}
-Inputs can be outputs of runs: a simulator's ground truth, crops of a reviewed batch. When you save runs' files as a
+Inputs can be outputs of runs: a simulator's ground truth, parts of a reviewed batch's images. When you save runs' files as a
 collection from the commit page's [Export](/docs/user-guide/sharing#export-to-collection), each file becomes an input
 that remembers what made it. Open such an input: **Made from** links to the input of the run and to the run, on its
 commit page, with the file it was in the run and the region for crops. The run's input, in turn, lists under **Used to
@@ -241,7 +257,7 @@ input wasn't committed as it was: they can't be reproduced from their commit ([i
 ### Previews sent by runs {/* #previews-sent-by-runs */}
 When the server can't read an input, QA-Board asks the run for a small preview when it starts. `qa run`, `qa batch` and
 `qaboard.start_run()` send it by themselves, without slowing the run: for images, a picture of folders, and the formats your
-site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
+site's [image readers](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
 
 To send none, set `inputs.previews: false` in *qaboard.yaml*, or `QA_INPUT_PREVIEWS=0`. Administrators can
 [turn them off](/docs/backend-admin/thumbnails#previews-sent-by-runs) for the whole server.
