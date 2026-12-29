@@ -622,6 +622,26 @@ export class Comparison {
     viewer.viewport.applyConstraints();
   }
 
+  // Moves the image by (dx, dy) CSS pixels at once, like a drag, e.g. when something else than the image is dragged near its edge
+  panByPixels(pane, dx, dy) {
+    const name = this.geometry(pane);
+    const viewport = this.viewers[name]?.viewport;
+    if (!viewport) return;
+    this.lead(name);
+    viewport.panBy(viewport.deltaPointsFromPixels(new OpenSeadragon.Point(-dx, -dy), true), true);
+    viewport.applyConstraints(true);
+  }
+
+  // Zooms by `factor` at once, around a point of the pane, e.g. when two fingers pinch what's over the image
+  pinchAt(pane, clientX, clientY, factor) {
+    const name = this.geometry(pane);
+    const viewport = this.viewers[name]?.viewport;
+    if (!viewport) return;
+    this.lead(name);
+    viewport.zoomBy(factor, this.pointAt(pane, clientX, clientY) ?? undefined, true);
+    viewport.applyConstraints(true);
+  }
+
   unhover() {
     this.hovered = null;
     if (this.pointer?.pinned) return;
