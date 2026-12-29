@@ -214,8 +214,8 @@ def export_to_folder():
       return jsonify(e.body()), e.status
   else:
     # all in one place if admins chose it (storage.exports_root), else next to the commit's runs
-    from ..exports import default_dir
-    export_dir = default_dir(g.user['user_name'], project_id, m) or new_commit.repo_outputs_dir / 'share' / m[:8]
+    from ..exports import default_dir, dir_next_to_runs
+    export_dir = default_dir(g.user['user_name'], project_id, m) or dir_next_to_runs(new_commit, m[:8])
   try:
     check_storage_path(export_dir)
   except UnsafePathError as e:

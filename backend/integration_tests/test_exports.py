@@ -79,6 +79,33 @@ def test_preview_then_export(setup, storage):
   assert again["folder_exists"] and again["existing_policy"] == "replace" and again["nb_existing"] == 4
 
 
+def test_next_to_the_runs_when_the_default_storage_is_not_ours(setup, admin, monkeypatch):
+  """
+  Bug: a project without a `storage` (its runs send their files) was said to be in /mnt/qaboard, also on servers with other
+  $QABOARD_STORAGE_ROOTS: the folder proposed by default was refused
+  """
+  import sys
+  from pathlib import Path
+  alice, new, ref = setup
+  root = os.environ['QABOARD_STORAGE_ROOTS'].split(':')[0]
+  assert admin.post('/api/v1/admin/settings', json={"storage.exports_root": None}).status_code == 200
+  project = sys.modules['backend.models.Project']
+  monkeypatch.setattr(project, 'default_outputs_root', Path('/not/ours'))
+  project._storage_roots.cache_clear()
+  try:
+    result = alice.post('/api/v1/exports?project=proj', json=body(new, ref))
+  finally:
+    project._storage_roots.cache_clear()
+  assert result.status_code == 200, result.get_json()
+  folder = Path(result.get_json()["folder"])
+  assert folder.is_relative_to(Path(root) / 'proj') and folder.parent.name == 'share'
+  # one we can't write in: which ones we can
+  refused = alice.post('/api/v1/exports/preview?project=proj', json=body(new, ref, folder={"path": "/home/alice/exports"}))
+  assert refused.status_code == 403
+  error = refused.get_json()["error"]
+  assert "/home/alice/exports" in error and root in error
+
+
 def test_names_must_be_unique(setup, storage):
   alice, new, ref = setup
   same_names = body(new, ref, template="{file}", folder={"id": "1111aaaa"})
