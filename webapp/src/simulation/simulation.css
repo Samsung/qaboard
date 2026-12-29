@@ -153,7 +153,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
 .qa-sim-panel > h3 small { font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
 .qa-sim-scroll { flex: 1; min-height: 0; overflow: auto; }
-.qa-sim-panel:first-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
+.qa-sim-panel:first-child .qa-sim-scroll { background-color: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-note { margin: 0; padding: 10px; color: var(--sim-muted); }
 
 /* the list of blocks */
@@ -162,7 +162,11 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-blocks th::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
 .qa-sim-blocks td { height: 20px; padding: 0 6px; white-space: nowrap; border-bottom: 1px solid var(--sim-line); }
 .qa-sim-blocks td + td { border-left: 1px solid var(--sim-line); }
-.qa-sim-blocks :is(td, th):is(:first-child, .qa-sim-gutter + *):not([colspan], :has(.qa-sim-name)) { width: 1%; text-align: right; font-variant-numeric: tabular-nums; }
+/* the signs and the numbers have their columns: their lines go down to the end of the panel */
+.qa-sim-blocks .qa-sim-gutter { width: 44px; min-width: 44px; max-width: 44px; padding: 0; font-size: 0; }
+.qa-sim-blocks .qa-sim-number { width: 28px; min-width: 28px; max-width: 28px; padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.qa-sim-scroll:has(.qa-sim-number) { --sim-column: linear-gradient(var(--sim-line) 0 0) no-repeat; background: var(--sim-column) 28px 0 / 1px 100%, var(--sim-field); }
+.qa-sim-scroll:has(.qa-sim-gutter) { background: var(--sim-column) 44px 0 / 1px 100%, var(--sim-column) 72px 0 / 1px 100%, var(--sim-field); }
 .qa-sim-blocks tr[data-block] { position: relative; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name::after { content: ""; position: absolute; inset: 0; }
@@ -172,14 +176,14 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 /* what doesn't run is in the shade: thin lines leaning left, like drawn over it, and a light text */
 .qa-sim-blocks tr[data-off] { --sim-hatch: color-mix(in srgb, var(--sim-text) 13%, transparent); color: var(--sim-shaded); background: repeating-linear-gradient(45deg, transparent 0 4px, var(--sim-hatch) 4px 5px); }
 .qa-sim-blocks tr[data-off][data-selected] { --sim-hatch: color-mix(in srgb, var(--sim-select-text) 28%, transparent); color: color-mix(in srgb, var(--sim-select-text) 78%, var(--sim-select)); background-color: var(--sim-select); }
-/* where runs stop: a breakpoint on the left, and a line under the last block that runs */
-.qa-sim-blocks .qa-sim-gutter { width: 18px !important; padding: 0; text-align: center; }
-.qa-sim-blocks td.qa-sim-gutter + td { border-left: 0; }
+/* a line under the last block that runs */
 .qa-sim-blocks tr[data-stop] td { border-bottom-color: var(--sim-select); }
-/* the switches of a block: faint until they're on, and only on the row people look at */
-.qa-sim-switch { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 19px; padding: 0; vertical-align: top; color: var(--sim-select); background: none; border: 0; opacity: 0; cursor: pointer; }
-.qa-sim-switch[data-sign="bypass"] { float: right; margin: -2px 0; width: 22px; color: var(--sim-text); }
-.qa-sim-blocks tr:is(:hover, [data-selected]) .qa-sim-switch { opacity: 0.35; }
+/* where runs stop, and the blocks they skip: signs under those of the title, faint on the row under the pointer until they're on */
+.qa-sim-switch, .qa-sim-sign { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 19px; padding: 0; vertical-align: top; color: var(--sim-text); background: none; border: 0; }
+.qa-sim-sign { height: 16px; }
+[data-sign="stop"] { color: var(--sim-select); }
+.qa-sim-switch { opacity: 0; cursor: pointer; }
+.qa-sim-blocks tr:hover .qa-sim-switch { opacity: 0.35; }
 .qa-sim-blocks tr[data-block] .qa-sim-switch:is([aria-pressed="true"], :hover, :focus-visible) { opacity: 1; }
 .qa-sim-blocks tr[data-selected] .qa-sim-switch { color: var(--sim-select-text); }
 .qa-sim-switch:focus-visible { outline: 1px dotted currentColor; outline-offset: -1px; }

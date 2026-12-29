@@ -485,18 +485,18 @@ const small = {
     '.dddddd.',
     '..dddd..',
   ],
-  // bypass: an arrow hops over the block
+  // bypass: a ghost, the data goes through it
   bypass: [
-    '...ddddd.......',
-    '..d.....d......',
-    '.d.......d.....',
-    '.d.......d.....',
-    'd......ddddd...',
-    'd.......ddd....',
-    'd........d.....',
-    '...ddd.........',
-    '...ddd.........',
-    '...ddd.........',
+    '...ddddd...',
+    '..d.....d..',
+    '.d.......d.',
+    '.d.d..d..d.',
+    '.d.d..d..d.',
+    '.d.......d.',
+    '.d.......d.',
+    '.d.......d.',
+    '.d.d.d.d.d.',
+    '.dd.d.d.dd.',
   ],
 };
 export const PixelSign = ({ name }) => <svg
