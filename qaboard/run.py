@@ -12,6 +12,7 @@ from .attempts import latest_dir
 from .payloads import sent_input_metadata
 from .utils import merge
 from .entrypoint import input_metadata
+from .pipelines import PIPELINE_INPUT, PIPELINE_TYPE, is_step
 
 def _win_normalize(p: Path) -> Path:
     """Strip Windows extended-length prefixes (`\\\\?\\UNC\\` -> `\\\\`, `\\\\?\\` -> ``) so resolved paths compare with .relative_to(); for path COMPARISON only (plain form may exceed MAX_PATH)."""
@@ -190,9 +191,12 @@ class RunContext:
             # (without the `\\?\UNC\` prefix resolve() can keep on Windows, or the server stores two names for one database)
             ctx.obj["database"] = _win_normalize(database)
         input_path_absolute = (database / input_path).resolve()
+        # pipelines that give no input work on what their steps say
+        is_pipeline_input = ctx.obj.get('input_type') == PIPELINE_TYPE and input_path_absolute.name == PIPELINE_INPUT
         # an input in a bucket: downloaded now, if this machine doesn't have it yet (qaboard/bucket_inputs.py)
-        _fetch_bucket_input(database, input_path)
-        if not input_path_absolute.exists():
+        if not is_pipeline_input:
+            _fetch_bucket_input(database, input_path)
+        if not input_path_absolute.exists() and not is_pipeline_input:
             from .ui import fail
             fail(f"The input {input_path} doesn't exist: no {input_path_absolute}",
                  hint=f"Inputs are relative to the database ({database}): give another --input, or --database.")
@@ -242,7 +246,7 @@ class RunContext:
         # FIXME: SIRC-specific workaround, inputs with /tv/ in their path skip metadata() and get no input_metadata.
         #        It's an easy fix on SIRC's side, then we remove this special case.
         #        Nothing else in qaboard depends on it. Note that `qa batch` still calls metadata() for those inputs when filtering.
-        if "/tv/" not in str(input_path):
+        if "/tv/" not in str(input_path) and not (is_pipeline_input and not input_path_absolute.exists()):
             run_context.input_metadata = sent_input_metadata(input_metadata(run_context, config))
 
         # for backward compatibility we need obj to behave nicely as the run_context...
@@ -280,7 +284,8 @@ class RunContext:
         # TODO: cache it in self._parameters? but needs to ensure sync..
         parameters = {}
         for c in self.configs:
-            if isinstance(c, dict):
+            # a pipeline's steps are not parameters: {run} would be a step's command
+            if isinstance(c, dict) and not (self.type == PIPELINE_TYPE and is_step(c)):
                 parameters = merge(c, parameters)
         return parameters
 

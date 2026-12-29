@@ -1086,8 +1086,11 @@ def pipeline_batches(batches, merged_batches):
         if not isinstance(batch_context, dict) or batch_context.get('type', " ") != 'pipeline':
             continue
         for key in batch_context.keys():
-            if key.lower() in ['configuration', 'configurations', 'configs']:
-                for step in batch_context.get(key, []) or []:
+            if key.lower() in ['steps', 'configuration', 'configurations', 'configs']:
+                steps = batch_context.get(key, []) or []
+                # YAML anchors can give lists of steps: - *common-steps
+                steps = [s for item in (steps if isinstance(steps, list) else [steps]) for s in (item if isinstance(item, list) else [item])]
+                for step in steps:
                     if isinstance(step, dict) and 'batch' in step.keys():
                         step_config = step.get('batch')
                         if isinstance(step_config, str): batches.append(step_config)

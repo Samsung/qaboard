@@ -4,6 +4,7 @@
 //   BENCH_BUILD_DIR=path/to/other/build compares with another build
 // E2E_BROWSERS=firefox,webkit runs them in other browsers (chromium, firefox, webkit, or `all`): they need Playwright's
 //   builds of these browsers. tests/realworld/browsers/run.sh runs them in Playwright's image, that has all three
+// Docs stand-ins (e2e/standins/, pictures for the docs without the demo stack): see docs-media/standins/README.md
 // E2E_PORT=4273 serves the build on another port: a server already on the port is reused (except in CI)
 import { defineConfig, devices } from '@playwright/test';
 
@@ -29,7 +30,7 @@ if (unknown.length || !names.length)
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: process.env.BENCH ? '**/*.bench.js' : '**/*.spec.js',
+  testMatch: process.env.BENCH ? '**/*.bench.js' : process.env.STANDINS ? '**/*.standin.js' : '**/*.spec.js',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['junit', { outputFile: 'e2e-junit.xml' }]] : 'list',

@@ -237,6 +237,8 @@ const sidebars: SidebarsConfig = {
             'coming-from-other-tools',
           ],
         },
+        // Batches and scripts, one after the other
+        'pipelines',
         // What code local runs ran: their changes compared with their commit
         'local-changes',
         'using-the-qa-cli',

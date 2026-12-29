@@ -60,16 +60,19 @@ const undeclared_metric = key => {
 /** @type {(available_metrics: Record<string, MetricInfo> | null | undefined, key: string) => MetricInfo} */
 export const metric_info = (available_metrics, key) => available_metrics?.[key] ?? undeclared_metric(key);
 
-// Run statuses, not metrics. Projects can declare them (`qa init` used to): views don't pick them by default even so
+// Run statuses, not metrics. Projects can declare them (`qa init` used to): views don't pick them by default even so.
+// Also the steps' statuses that the pipelines projects run in their own run() return, `"step 2: {'batch': ...}": "SUCCESS"`:
+// cards show them as steps (components/PipelineSteps.jsx)
 const not_metrics = new Set(['is_failed']);
+const pipeline_step_status = /^step \d+: [{[]/;
 /** @type {(key: string) => boolean} */
-export const is_run_status = key => not_metrics.has(key);
+export const is_run_status = key => not_metrics.has(key) || pipeline_step_status.test(key);
 
 // The definitions of all the metrics runs have: the declared ones, then the others in alphabetical order
 /** @type {(available_metrics: Record<string, MetricInfo> | undefined, used_metrics?: Iterable<string> | null) => Record<string, MetricInfo>} */
 export const with_undeclared_metrics = (available_metrics = {}, used_metrics) => {
   const undeclared = [...(used_metrics ?? [])]
-    .filter(key => available_metrics[key] === undefined && !not_metrics.has(key) && !key.startsWith('.'))
+    .filter(key => available_metrics[key] === undefined && !is_run_status(key) && !key.startsWith('.'))
     .sort();
   if (undeclared.length === 0) return available_metrics;
   return { ...available_metrics, ...Object.fromEntries(undeclared.map(key => [key, undeclared_metric(key)])) };
