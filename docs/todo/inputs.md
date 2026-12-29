@@ -51,14 +51,6 @@ What each section means: [README.md](README.md).
 
 ## To decide
 
-### Annotations
-- Annotations are shared like the inputs they're on, across projects: someone who can open an input but not a project can learn
-  the names of its sets, their authors, and the project's when a run used a set restricted to it (`data.annotations`). Accepted for
-  on-premise servers, whose people read the same storage. To clarify for servers where they don't: hide them like `made_from` hides
-  runs (`backend/inputs/lineage.py`), or share by namespace like `inputs.shared_by`. [S, behaviour]
-- Set names are like paths, but nobody owns a prefix: anyone can make `alice/annotations` before alice does (her first box then goes
-  to `alice/annotations-2`). Reserve people's names? [S, behaviour]
-
 ### Collections from runs, lineage
 - Exported files saved as a collection (`backend/export_collections.py`) live in the export's folder: deleting the
   export (Storage usage → Exports, or by hand) leaves the collection with missing files, found by thumbnails and
@@ -112,12 +104,6 @@ What each section means: [README.md](README.md).
 
 ## To check
 
-### Annotations and crops
-- The facts' facets join every match's facts (an EXISTS per input for the filters, a join for the counts), not measured
-  on 100k annotated inputs. They're cached apart from the metadata facets, by the facts' generation, one for the server.
-- The editor (`webapp/src/image-viewer/regionEditor.jsx`) was tried in Chromium only: drawing, moving and resizing on a
-  touch screen, in Firefox and Safari, and in full screen.
-
 ## Waiting
 
 ### Inputs and collections
@@ -126,24 +112,12 @@ What each section means: [README.md](README.md).
 
 ## Known limits
 
-### Annotations and crops (`backend/api/input_facts.py`, design: `docs/design/annotations.md`)
+### Inputs and collections
 - Every thumbnail is decoded again once after the upgrade: thumbnails now apply the EXIF orientation, and the disk
   cache's keys and the ETags carry `thumbnails.THUMBNAILS_VERSION` so that unrotated ones don't mix with rotated ones.
 - Inputs only a site decoder reads, without `image.info['qaboard_size']`: their size stays unknown, and nobody draws on
   their preview. The viewer's preview is decoded once more per process to learn it (`sizes_unknown`); header reads that
   said nothing aren't tried again for the same file version (`probes_failed`, per process).
-- Nobody draws on a folder input's pictures (which file would a box be on?), nor on the preview of an input in a bucket
-  when browsers can't decode its format (the server doesn't record those files' sizes).
-- Names are unique among the sets the same people see: from a project, one restricted to it and one seen from everywhere can have
-  the same name. `view.images.annotations` then shows both.
-- `GET /fact-sets` lists the sets that everyone sees only once they have a box on one of the project's inputs. To draw in someone else's before,
-  type its name in **New set…**: the answer offers it.
-- A crop's run is a parameter (`input_region` in `extra_parameters`), for its folder and its identity: the filter box searches it, not the
-  annotation's labels, and Trends draw one line per input and configurations, whichever its crop.
-- Facts of an input deleted (`test_inputs` row removed) go with it (ON DELETE CASCADE); crops of a collection keep the
-  input, and the public id of the box they came from, which may be gone.
-
-### Inputs and collections
 - Inputs' metadata has two filter forms, both SQL in one query (`input_catalog.InputFilters`): `only`/`exclude`,
   batch files' filters (`input_collections.match_sql`, checked against `iterators.match` by
   `backend/integration_tests/test_input_filters.py`), that scripts send; and the web app's `meta` (exact values to
