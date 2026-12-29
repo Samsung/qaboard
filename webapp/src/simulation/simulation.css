@@ -183,7 +183,7 @@ html.bp6-dark[data-sim-palette] :is(.qa-comparison-header, .qa-sim .qa-sim-bar) 
 html.bp6-dark .qa-sim-thumb { background: var(--sim-text); }
 .qa-sim-track:is(:hover, :active) .qa-sim-thumb { border-color: var(--sim-select); }
 .qa-sim-list[data-scrolls] .qa-sim-blocks :is(td, th):last-child { padding-right: 28px; }
-.qa-sim-panel:first-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
+.qa-sim-panel:first-child .qa-sim-scroll { background: var(--sim-field); }
 .qa-sim-note { margin: 0; padding: 10px; color: var(--sim-muted); }
 
 /* the list of blocks */
