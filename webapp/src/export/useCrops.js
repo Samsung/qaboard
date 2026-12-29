@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 
 import { useSiteConfig, useUser } from '../hooks/server';
-import { annotationProvider, regionProviders } from '../viewers/images/regionProviders';
+import { annotationProvider, regionProviders, regions_on_image } from '../viewers/images/regionProviders';
 import { regionsQuery, sizeKey } from '../viewers/images/regionSearch';
 import { useRegionSetStore } from '../viewers/images/regionSetStore';
 import { useDiffSize } from '../viewers/images/DiffSize';
@@ -70,9 +70,11 @@ export const useCrops = ({ enabled, picked: chosen, shown = [], files, new_batch
     if (!contexts.some(c => !provider.available || provider.available(c))) return provider.diff_type ? 'These runs have no reference to compare with' : 'Not available for these runs';
     return null;
   };
+  // the images' sizes aren't known here: the server reads them when it crops
+  const placed = (provider, list, output) => regions_on_image(provider, list, output, null) ?? [];
   const has_presets = () => {
     const presets = providers.find(p => p.id === 'presets');
-    return !!presets?.regions && contexts.some(c => presets.regions(c)?.length);
+    return !!presets?.regions && contexts.some(c => placed(presets, presets.regions(c), c.output_new).length);
   };
   const picked = chosen ?? (shown.length > 0 ? shown : has_presets() ? ['presets'] : []);
   const finders = enabled ? providers.filter(p => !p.regions && p.find && picked.includes(p.id) && !disabled_of(p)) : [];
@@ -96,7 +98,7 @@ export const useCrops = ({ enabled, picked: chosen, shown = [], files, new_batch
       let runs = 0, count = 0;
       for (const c of contexts) {
         if (provider.available && !provider.available(c)) continue;
-        const list = provider.regions(c) ?? [];
+        const list = placed(provider, provider.regions(c), c.output_new);
         if (list.length) { runs++; count += list.length; }
         if (is_picked) add(c.output_new.id, provider.id, list, null);
       }
@@ -113,7 +115,7 @@ export const useCrops = ({ enabled, picked: chosen, shown = [], files, new_batch
       if (result.fetchStatus === 'fetching') fetching++;
       if (result.data) {
         searched++;
-        const all = as_regions(result.data);
+        const all = placed(provider, as_regions(result.data), context.output_new);
         const list = automatic ? all.slice(0, max_found) : all;
         found += all.length;
         if (list.length) { runs++; count += list.length; }

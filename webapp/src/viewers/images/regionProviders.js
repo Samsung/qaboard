@@ -17,6 +17,7 @@
 //     // Optional: its section in the regions menu (by default "Regions of interest"). `auto`: `find` runs as soon as
 //     // the viewer shows, not when users pick the set (for cheap ones: the regions button says how many there are).
 //     // `overview`: picking the set shows the whole image with its regions outlined, not the first region.
+//     // `on_input`: its regions are in the input's pixels: who shows them places them on the run's image, with regions_on_image.
 //     // `key(context)`: what its regions depend on, if not the image pair, `staleTime`: when to find them again.
 //     section: 'Annotations', auto: true, overview: true,
 //   }
@@ -37,6 +38,7 @@
 import { http } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
 import { is_time_region, run_view } from '../runView';
+import { place_on_image } from './regionPlacement';
 import { LABEL_COLORS, colorIndex } from '../media/media';
 import { resetAfterEachTest } from '../../testState';
 import { inputs_path } from '../../inputs/api';
@@ -67,6 +69,7 @@ const presets = {
   id: 'presets',
   label: 'Presets',
   description: "The regions of the input's metadata (roi), and of the configurations",
+  on_input: true,
   regions: ({ output_new }) => {
     const regions = presetRegions(output_new);
     return regions.length > 0 ? regions : null;
@@ -154,6 +157,7 @@ const qaboard_annotations = {
   description: "The annotations of the run's input in QA-Board's sets. Draw and edit them in the Inputs page's viewer",
   section: 'Annotations',
   noun: 'annotations',
+  on_input: true,
   auto: true,
   overview: true,
   staleTime: 60 * 1000,
@@ -247,6 +251,7 @@ export const annotationProvider = ({ id, label, description, group_noun }) => ({
   description: description ?? `The annotations of the run's input in ${label}`,
   section: 'Annotations',
   noun: 'annotations',
+  on_input: true,
   auto: true,
   overview: true,
   staleTime: 5 * 60 * 1000,
@@ -300,6 +305,9 @@ export const annotationsToRegions = ({ groups = [], annotations = [] }, source_l
 
 // The groups users see: what they picked, else those shown by default (QA-Board's), else theirs
 export const isGroupShown = (group, choices) => choices?.[group.id] ?? group.shown ?? !!group.mine;
+
+// A provider's regions on the run's image: `size` is the image's, null when it isn't known (regionPlacement.js)
+export const regions_on_image = (provider, regions, output, size) => provider.on_input ? place_on_image(regions, output, size) : regions;
 
 export const registerRegionProvider = provider => {
   const index = providers.findIndex(p => p.id === provider.id);

@@ -27,7 +27,7 @@ import {
   candidatesGroup, COMPARE_SCOPES, comparedChoice, compareCandidates, INPUT, inputChoice, notReadCandidate, parse_reference_file, REFERENCE,
   reference_file, resolve_reference_file, useComparedStore, useNewPageKey,
 } from './compareWith';
-import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
+import { annotationProvider, isGroupShown, regionProviders, regions_on_image } from './regionProviders';
 import { annotationGroupsQuery } from '../../inputs/annotations';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
@@ -308,7 +308,8 @@ const SIGN_IN_SEARCH = 'Sign in (in the sidebar) to find where the images differ
 
 // The regions of interest of the providers. Those found on demand are shared by the page (regionSearch.js): a search
 // for all the runs fills each viewer.
-const useRegionSets = (context, signed_in, onDiffSizeChange) => {
+// `size`: the image's, once it's known: where the input's regions are on it
+const useRegionSets = (context, signed_in, onDiffSizeChange, size) => {
   const queryClient = useQueryClient();
   // the site's annotations, e.g. from the app where people mark defects
   const { annotation_sources } = useSiteConfig();
@@ -328,6 +329,7 @@ const useRegionSets = (context, signed_in, onDiffSizeChange) => {
     const base = { id: provider.id, label: typeof provider.label === 'function' ? provider.label(context) : provider.label, description: provider.description, section: provider.section, overview: provider.overview };
     if (provider.auto) {
       const { data, error, fetchStatus } = found[finders.indexOf(provider)];
+      const regions = regions_on_image(provider, data?.regions, context.output_new, size);
       const shown = new Set(data?.groups.filter(group => isGroupShown(group, group_choices?.[provider.source])).map(group => group.id));
       const failed = error && !isAbort(error) ? errorMessage(error) : undefined;
       sets.push({
@@ -335,11 +337,12 @@ const useRegionSets = (context, signed_in, onDiffSizeChange) => {
         announce: true,
         noun: provider.noun,
         // all of them, the regions button says how many there are
-        total: data?.regions.length,
-        regions: data?.regions.filter(region => shown.has(region.group)),
+        total: regions?.length,
+        regions: regions?.filter(region => shown.has(region.group)),
         loading: fetchStatus === 'fetching' && !data,
         error: failed,
         empty: !data?.regions.length ? provider.empty
+          : !regions.length ? `${provider.label}: none in this region of the input`
           : shown.size === 0 ? `Pick the ${provider.group_noun}s to show`
           : `No annotations in these ${provider.group_noun}s`,
         settings: data?.groups.length ? <AnnotationGroups source={provider.source} groups={data.groups} noun={provider.group_noun} label={provider.label} /> : undefined,
@@ -349,7 +352,7 @@ const useRegionSets = (context, signed_in, onDiffSizeChange) => {
       continue;
     }
     if (provider.regions) {
-      const regions = provider.regions(context);
+      const regions = regions_on_image(provider, provider.regions(context), context.output_new, size);
       if (regions?.length) sets.push({ ...base, regions });
       continue;
     }
@@ -537,7 +540,8 @@ const ImageViewerForRuns = ({
     : instead
     ? { output_new, output_ref: instead.output, path, path_ref: instead.path, diff_size, boxes, names, project }
     : { output_new, output_ref: has_reference ? output_ref : null, path, path_ref, diff_size, boxes, boxes_ref: has_reference ? boxes_ref : undefined, names, project };
-  const region_sets = useRegionSets(region_context, signed_in, setDiffSize);
+  const [image_size, setImageSize] = useState(null);
+  const region_sets = useRegionSets(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null);
   const page = usePageKey();
   const chosen = useRegionSetStore(state => state.by_path[path]);
   const setChosen = useRegionSetStore(state => state.set);
@@ -636,6 +640,7 @@ const ImageViewerForRuns = ({
     // the same input's images are synced, e.g. the other runs', or the other visualizations of a run
     syncKey={output_new.test_input_path ?? null}
     regionSets={region_sets}
+    onImageSize={size => setImageSize({ ...size, path })}
     regionSet={region_set}
     onRegionSetChange={value => { if (value) use(String(value).startsWith('annotations-') ? 'annotations' : 'region'); setRegionSet(value); }}
     regionActions={region_actions}

@@ -14,6 +14,7 @@ import { is_same_data } from '../../utils/sameData';
 import { file_url, run_file_url } from '../../utils/paths';
 import { candidatesGroup, COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, inputChoice, isVideoFile, notReadCandidate, useComparedStore, useNewPageKey } from '../images/compareWith';
 import { presetRegions } from '../images/regionProviders';
+import { place_on_image } from '../images/regionPlacement';
 import { frame_moment_of } from '../moment';
 import { run_view } from '../runView';
 import '../images/image-viewer-theme.css';
@@ -227,7 +228,7 @@ const VideoViewer = ({
     empty: 'No difference found',
   };
   const region_sets = [];
-  const presets = presetRegions(output_new);
+  const presets = place_on_image(presetRegions(output_new), output_new);
   if (presets.length) region_sets.push({ id: 'presets', label: 'Presets', description: "The regions of the input's metadata (roi), and of the configurations", regions: presets });
   if (comparing && !animation) {
     region_sets.push({
