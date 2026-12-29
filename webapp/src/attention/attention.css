@@ -7,7 +7,7 @@
 .qa-kind[data-kind="regressed"] { --kind: var(--qa-kind-regressed); }
 .qa-kind[data-kind="changed"] { --kind: var(--qa-kind-changed); }
 .qa-kind[data-kind="improved"] { --kind: var(--qa-kind-improved); }
-.qa-kind[data-kind="unmatched"] { --kind: var(--qa-kind-unmatched); }
+.qa-kind:is([data-kind="area"], [data-kind="unmatched"]) { --kind: var(--qa-kind-unmatched); }
 .qa-kind[data-kind="uncompared"] { --kind: var(--qa-kind-uncompared); }
 .qa-kind[data-kind="pending"] { --kind: var(--qa-kind-pending); }
 .qa-kind[data-kind="small"] { --kind: var(--qa-kind-small); }
@@ -25,7 +25,7 @@
 /* as warnings: a triangle */
 .qa-kind[data-kind="missed"] .qa-kind-dot { border-radius: 0; clip-path: polygon(50% 4%, 100% 94%, 0 94%); transform: scale(1.15); }
 /* nothing to compare with: a ring */
-.qa-kind:is([data-kind="unmatched"], [data-kind="uncompared"], [data-kind="pending"]) .qa-kind-dot {
+.qa-kind:is([data-kind="area"], [data-kind="unmatched"], [data-kind="uncompared"], [data-kind="pending"]) .qa-kind-dot {
   background: none;
   border: 2px solid var(--kind);
 }

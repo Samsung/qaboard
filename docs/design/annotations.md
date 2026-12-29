@@ -198,7 +198,8 @@ active (the sets seen are per user).
   or says `false` (`asked_images` in `viewers/images/askedView.js`, like the other keys of `view.images`). Room to grow: regions have a `type`,
   entries are mappings (a name is short for `{set: name}`), and web apps skip the types and entries they don't know, one by one.
 - **Its reference run** is the same annotation's, even redrawn since: the comparison then says *area redrawn*, as the numbers
-  are about two areas. Else (older collections, a set drawn again) the same box's, else none: it's a new area. Never the closest
+  are about two areas: they aren't compared. The run is neither worse nor better (its own section, *Not the same area*), its metrics show no change, and
+  averages and counts of runs leave the pair out (`compared_run` in the web app, `is_other_area` in `qa mcp`, `compare_outputs`), like the gate. Else (older collections, a set drawn again) the same box's, else none: it's a new area. Never the closest
   coordinates, nor the whole input's run. `area_rank` in `qaboard/matching.py` and `webapp/src/utils/runArea.js`, tested
   on `tests/fixtures/matching.json`.
 

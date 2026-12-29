@@ -85,6 +85,10 @@ export const area_labels = runs => {
 /** @type {(mismatch: Mismatch | null | undefined) => string | null} */
 export const area_change = mismatch => !mismatch?.region ? null : mismatch.region.redrawn ? 'area redrawn' : 'other area';
 
+// The reference run a run's numbers are compared with: none when it's about another area. Its images still show next to it
+/** @type {<R>(run: { reference_mismatch?: Mismatch | null } | null | undefined, reference: R) => R | undefined} */
+export const compared_run = (run, reference) => run?.reference_mismatch?.region ? undefined : reference;
+
 // Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`,
 // `crop_x`, `roi_width`)
 const REGION = /(^|\.)(input_region|rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)([._](x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;

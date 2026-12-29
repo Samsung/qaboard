@@ -2,6 +2,7 @@
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
 import { is_same_value, diff_cell, is_absolute } from "../../utils/compare";
 import { with_thousands } from "../../utils/numbers";
+import { compared_run } from "../../utils/runArea";
 import { is_number } from "../../utils/types";
 
 
@@ -128,7 +129,7 @@ const table_cache = (outputs, ref_batch) => {
   const key = ref_batch ?? no_reference;
   if (!by_ref.has(key)) by_ref.set(key, {
     // looked up once for all the columns
-    refs: outputs.map(([, o]) => ref_batch?.outputs?.[o.reference_id]),
+    refs: outputs.map(([, o]) => compared_run(o, ref_batch?.outputs?.[o.reference_id])),
     kpi: new WeakMap(),
     diff: new WeakMap(),
   });
@@ -181,7 +182,7 @@ export const diff_column_stats = (outputs, ref_batch, metric) => {
 // Whether any of the metrics changed between the run and its reference run, for "Only runs that changed"
 export const has_changes = (output, output_ref, metrics) => metrics.some(m => {
   const value = output.metrics?.[m.key];
-  const value_ref = output_ref?.metrics?.[m.key];
+  const value_ref = compared_run(output, output_ref)?.metrics?.[m.key];
   if (value === undefined || value === null || value_ref === undefined || value_ref === null) return false;
   return is_number(value) && is_number(value_ref) ? value !== value_ref : !is_same_value(value, value_ref);
 });

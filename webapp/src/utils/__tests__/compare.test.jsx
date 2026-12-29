@@ -103,6 +103,19 @@ describe('the Summary', () => {
     expect(compared_values(summary_outputs(new_batch, batch([])), { key: 'm' })).toEqual({ new_values: sides.new, ref_values: [] });
   });
 
+  it('leaves out areas redrawn since the reference ran: their numbers are about two areas', () => {
+    const { boxes_ref, new: new_values, ref: ref_values, average, sum } = fixture.expected.redrawn;
+    const batch = runs => ({ outputs: Object.fromEntries(runs.map(run => [run.id, run])), filtered: { outputs: runs.map(run => run.id) } });
+    const [x, y, w, h] = boxes_ref[1];
+    const new_batch = batch(new_values.map((m, i) => ({ id: i, reference_id: `ref-${i}`, reference_mismatch: i === 1 ? { region: { x, y, w, h, redrawn: true } } : null, metrics: { m } })));
+    const ref_batch = batch(ref_values.map((m, i) => ({ id: `ref-${i}`, metrics: { m } })));
+    for (const [aggregation, expected] of Object.entries({ average, sum })) {
+      const metric = { key: 'm', aggregation };
+      const { new_values, ref_values } = compared_values(summary_outputs(new_batch, ref_batch), metric);
+      expect({ new: summary_stats(new_values, ref_values, metric).new_value, ref: summary_stats(new_values, ref_values, metric).ref_value }).toEqual(expected);
+    }
+  });
+
   it('shows the change relative to the magnitude of the reference', () => {
     // a metric that is negative: going from -2 to -1 is +50%, not -50%
     expect(summary_stats([-1], [-2], { smaller_is_better: true }).delta_relative).toBe(0.5);

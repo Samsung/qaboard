@@ -7,8 +7,9 @@ import { automatic_metrics } from "../metrics/keyMetrics";
 import { missed_of } from "../metrics/missed";
 import { metric_info } from "../metrics/metricDefinitions";
 import { is_number } from "../utils/types";
+import { compared_run } from "../utils/runArea";
 
-/** @import { AttentionKind, Attention, MetricChange, MetricInfo, Metrics, NoRun, Run } from "../api/types" */
+/** @import { AttentionKind, Attention, ComparedRun, MetricChange, MetricInfo, Metrics, NoRun, Run } from "../api/types" */
 /** @typedef {NonNullable<Attention["reasons"]>[number]} Reason */
 /** @typedef {{ smaller_is_better?: boolean | null, target?: number | null } | undefined} Direction */
 
@@ -22,6 +23,8 @@ export const attention_kinds = {
   // metrics that don't say which way is better
   changed: { label: 'Changed' },
   improved: { label: 'Improved' },
+  // its area was redrawn since the reference ran, or it's another one: the numbers are about two crops
+  area: { label: 'Not the same area' },
   // no matching run in the reference: a new test, another configuration...
   unmatched: { label: 'Without a reference run' },
   // they have a reference run, but no metric in common: nothing says whether they changed
@@ -126,7 +129,7 @@ const missed_result = (result, { reasons, output, output_ref, keys, available_me
  * - like_reference: it failed or misses its targets, and so did its reference run, for the same reasons: nothing new.
  * - fixed: it works, and its reference run failed.
  * keys: attention_metrics(). available_metrics: their definitions (smaller_is_better, target).
- * @type {(output: Run, output_ref: Run | NoRun | undefined, keys: string[], available_metrics?: Record<string, MetricInfo>) => Attention}
+ * @type {(output: Run & Partial<Pick<ComparedRun, "reference_mismatch">>, output_ref: Run | NoRun | undefined, keys: string[], available_metrics?: Record<string, MetricInfo>) => Attention}
  */
 export const attention_of = (output, output_ref, keys, available_metrics = {}) => {
   /** @type {(kind: AttentionKind, rest?: Partial<Attention>) => Attention} */
@@ -134,8 +137,9 @@ export const attention_of = (output, output_ref, keys, available_metrics = {}) =
   if (output.is_failed) return result('failed', { like_reference: !!output_ref?.is_failed });
   if (output.is_pending || output.is_running) return result('pending');
   const reasons = missed_of(output);
-  if (reasons.length > 0) return missed_result(result, { reasons, output, output_ref, keys, available_metrics });
+  if (reasons.length > 0) return missed_result(result, { reasons, output, output_ref: compared_run(output, output_ref), keys, available_metrics });
   if (!output_ref || output_ref.id === undefined) return result('unmatched');
+  if (!compared_run(output, output_ref)) return result('area');
   // it works again
   if (output_ref.is_failed) return result('improved', { fixed: true });
   if (output_ref.is_pending || output_ref.is_running) return result('uncompared');

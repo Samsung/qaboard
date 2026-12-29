@@ -403,8 +403,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   matches = [matches_by_id[o['id']] for o in new]
   # the runs in the numbers, each with its reference run if that one counts too
   counted_ids = {o['id'] for o in new_counted}
-  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) else None)
-             for o, (output_ref, _) in zip(new, matches) if o['id'] in counted_ids]
+  # and it's about the same area: not one redrawn since
+  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) and not (mismatch or {}).get('region') else None)
+             for o, (output_ref, mismatch) in zip(new, matches) if o['id'] in counted_ids]
   matched = list({output_ref['id']: output_ref for _, output_ref in counted if output_ref}.values())
 
   keys = metrics_with_numbers(new) if metrics is None else list(metrics)

@@ -32,7 +32,7 @@ from .base import (
 from .base import sign_test  # noqa: F401 (imported from here)
 from ..metric_directions import undeclared_definition
 from ..key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
-from ..matching import area_label, with_area, without_region
+from ..matching import area_label, is_other_area, with_area, without_region
 from ..metrics import DEFAULT_AGGREGATION, aggregation_of
 from ..results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from ..targets import count_text, describe as describe_missed, missed_targets
@@ -384,7 +384,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None]) or 1
   # failed runs are left out of the averages by the server, unless the project counts them. Older servers don't say, and count them
   counts_failed = data.get('count_failed_runs') is not False
-  counted = [t for t in tests if counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))]
+  counted = [t for t in tests if (counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))) and not is_other_area(t)]
   rows: List[Dict[str, Any]] = []
   for name in order:
     info = infos[name]
@@ -588,12 +588,12 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"Reruns: {passed_after} run(s) only passed after an attempt that failed or didn't finish: say so when you report them.")
   if unmatched:
     lines.append(f"{len(unmatched)} test(s) have no run in the reference.")
-  redrawn = [t for t in mismatched if t['reference_mismatch'].get('region')]
+  redrawn = [t for t in mismatched if is_other_area(t)]
   others = [t for t in mismatched if any(value is not None for key, value in t['reference_mismatch'].items() if key != 'region')]
   if others:
     lines.append(f"{len(others)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
   if redrawn:
-    lines.append(f"{len(redrawn)} test(s) are about an annotation whose box was redrawn since the reference ran: their numbers are about two areas.")
+    lines.append(f"{len(redrawn)} test(s) are about an annotation whose box was redrawn since the reference ran: their numbers are about two areas, and aren't compared.")
   lines.append('')
   lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")

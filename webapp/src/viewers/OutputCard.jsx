@@ -56,6 +56,7 @@ import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
 import { useIsCurrentRun } from "../routing/currentRun";
 import { ref as run_ref } from "../publicIds";
+import { compared_run } from "../utils/runArea";
 
 
 
@@ -616,7 +617,7 @@ const OutputCard = memo(function OutputCard(props) {
             available_metrics={available_metrics}
             metrics_new={output_new.metrics ?? {}}
             added_metrics={output_new.added_metrics}
-            metrics_ref={output_ref?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
+            metrics_ref={compared_run(output_new, output_ref)?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
           />}
       {/* one visualization under the other, with room between them */}
       <div className="output-card-views">{ordered_views.map(render_view)}</div>

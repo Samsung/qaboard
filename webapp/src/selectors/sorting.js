@@ -9,6 +9,7 @@ import { get as _get } from "es-toolkit/compat";
 import { runName, is_pipeline } from "../utils/runName";
 import { configurationSummary } from "../configurations/tokens";
 import { diff_cell, is_absolute } from "../utils/compare";
+import { compared_run } from "../utils/runArea";
 import { misses_targets } from "../metrics/missed";
 import { compare_attention } from "./attention";
 /** @import { Attention, ComparedRun, MetricInfo, Run, RunRef } from "../api/types" */
@@ -117,7 +118,7 @@ export const sort_value = (output, id, sort_by, ref_outputs, spread, available_m
   const changed = changed_metric(sort_by);
   if (changed !== null) {
     const output_ref = ref_outputs?.[/** @type {RunRef} */ (output.reference_id)];
-    return spread ? spread(output, output_ref, changed) : change_size(output.metrics?.[changed], output_ref?.metrics?.[changed], available_metrics?.[changed]);
+    return spread ? spread(output, output_ref, changed) : change_size(output.metrics?.[changed], compared_run(output, output_ref)?.metrics?.[changed], available_metrics?.[changed]);
   }
   const metric = output.metrics?.[sort_by];
   if (metric !== undefined && metric !== null) return metric;

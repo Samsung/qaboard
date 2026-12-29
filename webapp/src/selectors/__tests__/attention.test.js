@@ -103,6 +103,19 @@ describe('runs that miss their targets', () => {
   });
 });
 
+describe('a reference run about another area', () => {
+  // its annotation was redrawn since, or people picked the run: the numbers are about two crops
+  const mismatch = { region: { x: 1, y: 2, w: 3, h: 4, redrawn: true } };
+  test("isn't a regression, nor an improvement", () => {
+    expect(of({ psnr: 30 }, { psnr: 40 }, { reference_mismatch: mismatch })).toMatchObject({ kind: 'area', change: null });
+    expect(of({ psnr: 44 }, { psnr: 40 }, { reference_mismatch: mismatch })).toMatchObject({ kind: 'area' });
+  });
+  test('a run that fails or misses its targets still says it', () => {
+    expect(of({}, { psnr: 40 }, { is_failed: true, reference_mismatch: mismatch }).kind).toBe('failed');
+    expect(of({ psnr: 30 }, { psnr: 40 }, { missed: [{ reason: 'dark' }], reference_mismatch: mismatch })).toMatchObject({ kind: 'missed', change: null });
+  });
+});
+
 describe('attention_metrics', () => {
   test("the project's summary metrics, else its main ones, else its default one, else all", () => {
     const available = { available_metrics: { a: {}, b: {}, compute_time: {} } };

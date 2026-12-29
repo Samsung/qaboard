@@ -38,10 +38,11 @@ export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = fals
   /** @param {Run} run */
   const counts = run => count_failed || !run.is_failed;
   const rows = outputs_new.map(output => side_runs(sides, output, ref_batch?.outputs?.[/** @type {number} */ (output.reference_id)])
-    .map(({ output }) => output && !output.is_pending ? output : undefined));
+    .map(({ output, mismatch }) => output && !output.is_pending ? { output, other_area: !!mismatch?.region } : undefined));
   return sides.map((side, index) => {
-    const finished = rows.map(row => row[index]);
-    const runs = finished.map(run => run && counts(run) ? run : undefined);
+    const finished = rows.map(row => row[index]?.output);
+    // a run about another area isn't compared, nor missing
+    const runs = finished.map((run, i) => run && counts(run) && !rows[i][index]?.other_area ? run : undefined);
     const matched = /** @type {Run[]} */ (runs.filter(Boolean));
     const distinct = new Set(matched);
     const unmatched = side.is_new ? [] : side.is_compared

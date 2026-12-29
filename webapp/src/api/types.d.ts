@@ -675,7 +675,7 @@ export type Comparison = ComputedBatches & ComputedConfig & {
 };
 
 /** What a run needs: a look first, or nothing (attention_of in selectors/attention.js) */
-export type AttentionKind = "failed" | "missed" | "regressed" | "changed" | "improved" | "unmatched" | "uncompared" | "pending" | "small" | "same";
+export type AttentionKind = "failed" | "missed" | "regressed" | "changed" | "improved" | "area" | "unmatched" | "uncompared" | "pending" | "small" | "same";
 
 /** What changed in a run vs its reference run (attention_of) */
 export type Attention = {
