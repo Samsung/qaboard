@@ -1,6 +1,8 @@
 // What people chose to see over the images of a project: which layers, and which labels and scores (runLayers.js says what the choices are).
 // One memory for all the runs of the project's pages: the cards' thumbnails, the image viewers, the exports.
 //
+// It isn't in the selection nor in the comparison: what people turn on renders the viewers, not the page.
+//
 // The links people copy have it (`?layers=`): who opens one sees the same, as long as they stay with the link. What they change then is in the
 // address too, never in their own choices, which come back with "Back to my own layers", or on any page without `layers`.
 import { useMemo, useSyncExternalStore } from 'react';
@@ -38,7 +40,13 @@ export const layers_from_query = value => {
   }));
 };
 
-const link_layers = () => parse_query(window.location.search).layers;
+// All the viewers of the page ask, at each change of its address: read once
+let last_read = { search: '', layers: undefined };
+const link_layers = () => {
+  const { search } = window.location;
+  if (search !== last_read.search) last_read = { search, layers: parse_query(search).layers };
+  return last_read.layers;
+};
 const subscribe = onChange => history.listen(() => onChange());
 export const useLayerChoices = project => {
   const from_link = useSyncExternalStore(subscribe, link_layers);

@@ -75,6 +75,8 @@ test('what renders again: the page for its options, its cards only for what they
   await act(() => new Promise(resolve => setTimeout(resolve, 0)));
 
   expect(await rendered(() => history.replace(`${url}&run=7`))).toEqual({ page: 0, card: 0 });
+  // the layers over the images, that the link people opened has: each viewer reads them (viewers/images/layerChoices.js)
+  expect(await rendered(() => history.replace(`${url}&run=7&layers=-logged-ref`))).toEqual({ page: 0, card: 0 });
   const filtered = await rendered(() => history.replace(`${url}&run=7&filter=b`));
   expect(comparison.new_batch.filtered.outputs).toHaveLength(1);
   expect(filtered.page).toBeGreaterThan(0);

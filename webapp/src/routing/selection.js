@@ -212,8 +212,10 @@ const text_param = value => (value == null ? "" : typeof value === 'string' ? va
 export const selection_from_url = (match, search) => {
   const { path, params } = match;
   // not the run people are on (src/routing/currentRun.js): it changes at each step, and the selection renders the page
+  // nor the layers shown over the images (src/viewers/images/layerChoices.js): each viewer reads them
   const query = parse_query(search);
   delete query[url_keys.current_run];
+  delete query.layers;
   const route = route_info(path, params);
   const project = decode(params.project_id) ?? one(query.project) ?? null;
 
