@@ -73,12 +73,12 @@ const AudioFileViewer = ({
     difference={(chosen.audio_difference ?? mode === 'difference') === true}
     onDifferenceChange={value => choose({ audio_difference: value })}
     region={isRegion(linked_region) ? linked_region : undefined}
-    onRegionChange={saveRegion}
+    onSelectionChange={saveRegion}
     regions={timeRegions(output_new)}
   />;
 };
 
-// A file that isn't a run's, by its URL: an input (src/inputs/InputViewer.jsx)
-export const AudioUrlViewer = ({ src, name, height }) => <AudioViewer {...useAudioPrefs()} src={src} labels={useLabels({ new: name })} height={height}/>;
+// A file that isn't a run's, by its URL: an input (src/inputs/InputViewer.jsx). The other props are the annotations' (AudioViewer's)
+export const AudioUrlViewer = ({ src, name, height, ...annotations }) => <AudioViewer {...annotations} {...useAudioPrefs()} src={src} labels={useLabels({ new: name })} height={height}/>;
 
 export default AudioFileViewer;

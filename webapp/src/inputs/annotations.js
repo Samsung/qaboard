@@ -1,16 +1,17 @@
-// Annotations of inputs: boxes on inputs, with labels, a description and a color, in sets named like paths ("review/flare"), with their
-// history. On the server they are facts about inputs in sets (docs/rfcs/input-facts.md): a box is a fact whose
-// `region` is the box, whose `key` is its main label and whose `value` holds its other labels, a description and a color. The API is
+// Annotations of inputs: regions (a box on an image, a time in a sound, both in a video), with labels, a description and a color, in sets
+// named like paths ("review/flare"), with their history. On the server they are facts about inputs in sets (docs/rfcs/input-facts.md): a region is a fact whose
+// `region` is the box or the interval, whose `key` is its main label and whose `value` holds its other labels, a description and a color. The API is
 // backend/backend/api/input_facts.py, documented in backend/backend/openapi.yaml.
 //
-// In the web app, an annotation is the box as the image viewer and the panel use it: {id, group, input, x, y, w, h,
-// image_width, image_height, labels, description, color, ...}; the conversion is here (from_fact, fact_changes). Sets are "groups"
+// In the web app, an annotation is the region as the viewers and the panel use it: {id, group, input, x, y, w, h,
+// image_width, image_height, start, end (seconds), labels, description, color, ...}, null for what it doesn't have (docs/design/annotations-editor.md); the conversion is here (from_fact, fact_changes). Sets are "groups"
 // in the code, like the groups of regions of the image viewer's providers, and "sets" in what users read.
 // Edits send the version they saw: 409 `stale_version` answers the current fact (`fact`).
 import { queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 import { is_color } from "../viewers/media/media";
+import { interval_words } from "../utils/runArea";
 import { max_name_length } from "./api";
 
 
@@ -19,8 +20,15 @@ import { max_name_length } from "./api";
 // A box's labels: its key (the main one), then its value's
 const labels_of_fact = fact => [fact?.key, ...(Array.isArray(fact?.value?.labels) ? fact.value.labels : [])].filter(Boolean);
 
-// Regions are typed: this app draws boxes, and skips the types it doesn't know (a newer server's)
-export const is_box = fact => !!fact?.region && (fact.region.type ?? 'bbox') === 'bbox';
+// Regions are typed: this app draws those, and skips the types it doesn't know (a newer server's)
+const REGION_TYPES = ['bbox', 'interval'];
+export const is_region = fact => !!fact?.region && REGION_TYPES.includes(fact.region.type ?? 'bbox');
+
+// What an annotation has: a time, a box in the picture, or both
+export const has_time = a => Number.isFinite(a?.start) && Number.isFinite(a?.end);
+export const has_box = a => [a?.x, a?.y, a?.w, a?.h].every(Number.isFinite);
+const BOX = ['x', 'y', 'w', 'h'], TIME = ['start', 'end'];
+export const REGION_FIELDS = [...BOX, ...TIME];
 
 // The server's fact => the app's annotation. Its set and input are named by `set_id` and `input_id` (with their public
 // ids next to them; servers that hide integer ids send the public ones there, as the sets' `id`).
@@ -31,7 +39,8 @@ export const from_fact = fact => {
     ...fact,
     group: fact.set_id ?? fact.group,
     input: fact.input_id ?? fact.input,
-    x: region.x, y: region.y, w: region.w, h: region.h,
+    x: region.x ?? null, y: region.y ?? null, w: region.w ?? null, h: region.h ?? null,
+    start: region.start ?? null, end: region.end ?? null,
     image_width: region.image_width ?? null, image_height: region.image_height ?? null,
     labels: labels_of_fact(fact),
     description: typeof fact.value?.description === 'string' ? fact.value.description : '',
@@ -54,11 +63,11 @@ export const key_value = ({ labels = [], description = '', color, attributes } =
   return { key, value: Object.keys(value).length ? value : null };
 };
 
-// What PATCH /facts/<id> takes for changes of {x, y, w, h, labels, description, color}. `base`: the annotation they apply to, for the
+// What PATCH /facts/<id> takes for changes of {x, y, w, h, start, end, labels, description, color}. `base`: the annotation they apply to, for the
 // labels, description and color sent together (the server keeps what isn't sent of key and value, but value is one object)
 export const fact_changes = (changes, base = {}) => {
   const body = {};
-  const region = Object.fromEntries(['x', 'y', 'w', 'h'].filter(k => k in changes).map(k => [k, changes[k]]));
+  const region = Object.fromEntries(REGION_FIELDS.filter(k => k in changes).map(k => [k, changes[k]]));
   if (Object.keys(region).length) body.region = region;
   if (['labels', 'description', 'color'].some(key => key in changes)) {
     Object.assign(body, key_value({ labels: changes.labels ?? base.labels ?? [], description: changes.description ?? base.description ?? '', color: 'color' in changes ? changes.color : base.color, attributes: base.value?.attributes }));
@@ -100,7 +109,7 @@ export const annotatedInputsQuery = project => queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
-// {annotations: [Annotation], groups: [Set], image_width, image_height}: an input's boxes, in the sets seen from the
+// {annotations: [Annotation], groups: [Set], image_width, image_height}: an input's regions, in the sets seen from the
 // project, the sets that have some, and the input's size when the server knows it (boxes are in its pixels)
 export const inputAnnotationsKey = (input_id, project) => ['input-facts', String(input_id), project ?? null];
 export const inputAnnotationsQuery = (input_id, project) => queryOptions({
@@ -108,8 +117,8 @@ export const inputAnnotationsQuery = (input_id, project) => queryOptions({
   queryFn: async ({ signal }) => {
     const data = (await http.get(`/api/v1/inputs/${input_id}/facts`, { params: { project }, signal })).data;
     return {
-      // boxes only: facts about the whole input (later) aren't drawn
-      annotations: (data?.facts ?? []).filter(is_box).map(from_fact), groups: (data?.sets ?? []).map(from_set),
+      // regions only: facts about the whole input (later) aren't drawn
+      annotations: (data?.facts ?? []).filter(is_region).map(from_fact), groups: (data?.sets ?? []).map(from_set),
       image_width: data?.image_width ?? null, image_height: data?.image_height ?? null,
     };
   },
@@ -134,23 +143,28 @@ export const annotationHistoryQuery = (id, version, project) => queryOptions({
 export const groupLabelsQuery = (group_id, q = '', project) => queryOptions({
   queryKey: ['fact-labels', group_id, q.trim(), project ?? null],
   queryFn: async ({ signal }) => (await http.get(`/api/v1/fact-sets/${group_id}/labels`, { params: { q: q.trim() || undefined, project: project || undefined }, signal })).data?.labels ?? [],
-  enabled: group_id !== undefined && group_id !== null,
+  // not the set that the first region makes (OWN_GROUP)
+  enabled: is_saved_id(group_id),
   staleTime: 60 * 1000,
 });
 
 
 // -- Changes: they answer what the server saved. `project`: the project they're made from (see annotationHistoryQuery)
 
-export const createAnnotation = async (input_id, { group, x, y, w, h, labels, description, color, attributes, method = 'manual', image_width, image_height }, project) =>
+const region_of = ({ x, y, w, h, start, end, image_width, image_height }) => ({
+  ...(has_time({ start, end }) ? { type: 'interval', start, end } : {}),
+  ...(has_box({ x, y, w, h }) ? { x, y, w, h, ...(image_width && image_height ? { image_width, image_height } : {}) } : {}),
+});
+export const createAnnotation = async (input_id, { group, labels, description, color, attributes, method = 'manual', ...region }, project) =>
   from_fact((await http.post(`/api/v1/inputs/${input_id}/facts`, {
     // without a set, the server makes the user's own
     set: group === OWN_GROUP ? undefined : group,
-    region: { x, y, w, h, ...(image_width && image_height ? { image_width, image_height } : {}) },
+    region: region_of(region),
     ...key_value({ labels, description, color, attributes }),
     method,
     project: project || undefined,
   })).data);
-// changes: some of {x, y, w, h, labels, description, color}; `base`: the annotation they apply to (fact_changes)
+// changes: some of {x, y, w, h, start, end, labels, description, color}; `base`: the annotation they apply to (fact_changes)
 export const updateAnnotation = async (id, version, changes, project, base) =>
   from_fact((await http.patch(`/api/v1/facts/${id}`, { ...fact_changes(changes, base), version, project: project || undefined })).data);
 // in the query string: proxies may drop the body of DELETEs
@@ -204,7 +218,7 @@ export const group_name_problem = name => {
 
 // Who sees a set, the widest first. `project`: the one a set is restricted to, or would be
 export const SEEN_BY = [
-  { kind: 'everyone', icon: 'globe', label: () => 'Everyone who can open the image' },
+  { kind: 'everyone', icon: 'globe', label: () => 'Everyone who can open the input' },
   { kind: 'project', icon: 'projects', label: project => `Only ${project}` },
   { kind: 'personal', icon: 'person', label: () => 'Only me' },
 ];
@@ -220,10 +234,10 @@ export const whose_set = group => person(group?.created_by) ? `${group_owner(gro
 // Who annotated in a set besides who made it (annotationGroupQuery)
 export const other_annotators = group => (group?.annotators ?? []).filter(a => !a.user || String(a.user.id) !== String(group.created_by?.id));
 
-// "Everyone who can open the image sees it. Only you edit it."
+// "Everyone who can open the input sees it. Only you edit it."
 export const sharing_words = group => {
   if (group.kind === 'personal') return 'Only you see it.';
-  const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the image sees it';
+  const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the input sees it';
   if (!group.others_can_edit) return `${seen}. Only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it.`;
   return group.kind === 'project' ? `${seen}. Everyone who sees it can edit its annotations.` : `${seen}, and can edit its annotations.`;
 };
@@ -291,12 +305,15 @@ export const annotation_label = annotation => (annotation?.labels ?? []).join(',
 // An annotation as the viewer draws it. `fallback_size`: its image's size when it doesn't say (the input's)
 export const annotation_region = (annotation, { color, fallback_size, editable = true } = {}) => ({
   id: annotation.id,
-  x: annotation.x,
-  y: annotation.y,
-  w: annotation.w,
-  h: annotation.h,
-  imageWidth: annotation.image_width ?? fallback_size?.width ?? undefined,
-  imageHeight: annotation.image_height ?? fallback_size?.height ?? undefined,
+  ...(has_box(annotation) ? {
+    x: annotation.x,
+    y: annotation.y,
+    w: annotation.w,
+    h: annotation.h,
+    imageWidth: annotation.image_width ?? fallback_size?.width ?? undefined,
+    imageHeight: annotation.image_height ?? fallback_size?.height ?? undefined,
+  } : {}),
+  ...(has_time(annotation) ? { start: annotation.start, end: annotation.end } : {}),
   label: annotation_label(annotation),
   description: annotation.description || undefined,
   color,
@@ -332,7 +349,7 @@ export const method_label = method => {
 
 // Copies say what they are copies of, in the attributes that tools and scripts also use: {copied_from: {id, set, by}}
 export const copy_fields = (annotation, from_group, group) => ({
-  group: group.id, method: 'manual', x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h,
+  group: group.id, method: 'manual', x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h, start: annotation.start, end: annotation.end,
   image_width: annotation.image_width, image_height: annotation.image_height,
   labels: annotation.labels, description: annotation.description, color: annotation.color,
   attributes: { ...annotation.value?.attributes, copied_from: { id: annotation.public_id ?? annotation.id, ...(from_group ? { set: from_group.name } : {}), ...(person(annotation.created_by) ? { by: person(annotation.created_by) } : {}) } },
@@ -351,13 +368,25 @@ export const person = user => user?.full_name || user?.user_name || (typeof user
 export const change_done = (before, after, group) => {
   const name = annotation_label(before) || 'the region';
   const labels = describe_labels(before, after);
-  const words = before.w !== after.w || before.h !== after.h ? `Resized ${name}`
-    : before.x !== after.x || before.y !== after.y ? `Moved ${name}`
+  const { moved, resized } = region_change(before, after);
+  const words = resized ? `Resized ${name}`
+    : moved ? `Moved ${name}`
+    : labels && !before.labels?.length ? `Labeled ${annotation_label(after)}`
     : labels ? `Labels of ${name}: ${labels}` : null;
   return words && group && !group.mine ? `${words}, in ${whose_set(group)}` : words;
 };
 
-const rect_text = r => `${r.w}×${r.h} at (${r.x}, ${r.y})`;
+// Another size, or length; else another place. A microsecond isn't a change: seconds are floats
+const length_of = a => has_time(a) ? a.end - a.start : 0;
+const region_change = (before, after) => {
+  const resized = before.w !== after.w || before.h !== after.h || Math.abs(length_of(before) - length_of(after)) > 2e-6;
+  return { resized, moved: resized || before.x !== after.x || before.y !== after.y || before.start !== after.start };
+};
+
+// "0:12.4–0:15", "800×600 at (20, 10)", or both
+export const region_words = a => [has_time(a) && interval_words(a), has_box(a) && `${a.w}×${a.h} at (${a.x}, ${a.y})`].filter(Boolean).join(', ');
+// Shorter, for lists: "0:12.4–0:15", "800×600"
+export const size_words = a => has_time(a) ? interval_words(a) : `${a.w}×${a.h}`;
 // "+street −day", '' for the same labels
 const describe_labels = (before, after) => {
   const old_labels = new Set(before.labels ?? []), new_labels = new Set(after.labels ?? []);
@@ -365,15 +394,14 @@ const describe_labels = (before, after) => {
 };
 // What a change did: ['Created 120×80 at (10, 20), labels night'] ['Moved to (12, 20)', 'Labels: +street −day']
 export const describe_change = ({ action, before, after }) => {
-  if (action === 'create') return [`Created ${after ? rect_text(after) : ''}${after?.labels?.length ? `, labels ${after.labels.join(', ')}` : ''}`.trim()];
+  if (action === 'create') return [`Created ${after ? region_words(after) : ''}${after?.labels?.length ? `, labels ${after.labels.join(', ')}` : ''}`.trim()];
   if (action === 'delete') return ['Deleted'];
   if (action === 'restore') return ['Restored'];
   if (!before || !after) return ['Changed'];
   const lines = [];
-  const moved = before.x !== after.x || before.y !== after.y;
-  const resized = before.w !== after.w || before.h !== after.h;
-  if (resized) lines.push(`Resized to ${rect_text(after)}`);
-  else if (moved) lines.push(`Moved to (${after.x}, ${after.y})`);
+  const { moved, resized } = region_change(before, after);
+  if (resized) lines.push(`Resized to ${region_words(after)}`);
+  else if (moved) lines.push(`Moved to ${has_time(after) ? region_words(after) : `(${after.x}, ${after.y})`}`);
   const labels = describe_labels(before, after);
   if (labels) lines.push(`Labels: ${labels}`);
   if ((before.color ?? null) !== (after.color ?? null)) lines.push(after.color ? `Color: ${after.color}` : 'Color: automatic');

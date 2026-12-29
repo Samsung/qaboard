@@ -117,6 +117,9 @@ for item in cyclists:
     print(crop.size, item.region["annotation"]["labels"], item.region["annotation"].get("description"))
 ```
 
+Regions of [sounds and videos](/docs/user-guide/annotations#time) have a `start` and an `end`, in seconds, and no box unless it was drawn in a video:
+`{"type": "interval", "start": 12.4, "end": 15.0}`.
+
 ### From runs' outputs {/* #from-runs */}
 Runs can make data: a simulator's flat maps and ground truth, the crops of a reviewed batch. On the commit page,
 **Export** the files you want from the (filtered) runs and turn on **Save the exported files as a collection**
@@ -161,7 +164,7 @@ the collection and the version it ran on.
   [runs' outputs](/docs/storage/deleting-old-data).
 
 ## Annotate with other tools {/* #annotation-tools */}
-QA-Board has [regions with labels and descriptions](/docs/user-guide/annotations), for reviews. To label a training set, or for polygons and masks,
+QA-Board has [regions with labels and descriptions](/docs/user-guide/annotations), for reviews. To label a training set, or for polygons, masks and tracks,
 use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same files.
 
 1. **Give the tool the collection's files.** They stay where they are: point the tool at the paths.
