@@ -83,7 +83,6 @@ Optional site settings for the backend:
 
 Optional site settings for the CLI (env vars, or defaults from a site package):
 - `QABOARD_UPGRADE_COMMAND`, `QABOARD_LATEST_VERSION_URL`: how we check for and suggest updates (default: PyPI)
-- `QABOARD_IDB_BACKLOG_DIR` (SIRC only)
 
 All Dockerfiles now build cleanly with no build args (proxy/cert blocks
 are skipped when args are empty).

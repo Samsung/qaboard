@@ -243,8 +243,8 @@ class RunContext:
             type=ctx.obj['input_type'],
             click_context=ctx,
         )
-        # FIXME: SIRC-specific workaround, inputs with /tv/ in their path skip metadata() and get no input_metadata.
-        #        It's an easy fix on SIRC's side, then we remove this special case.
+        # FIXME: workaround for one project, inputs with /tv/ in their path skip metadata() and get no input_metadata.
+        #        It's an easy fix on its side, then we remove this special case (docs/todo/deployments.md).
         #        Nothing else in qaboard depends on it. Note that `qa batch` still calls metadata() for those inputs when filtering.
         if "/tv/" not in str(input_path) and not (is_pipeline_input and not input_path_absolute.exists()):
             run_context.input_metadata = sent_input_metadata(input_metadata(run_context, config))

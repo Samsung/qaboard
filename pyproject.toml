@@ -195,8 +195,8 @@ include = ["qaboard"]
 # Optional dependencies (extras, site packages, a user's project), imported where they're used, often not installed:
 # like mypy's --ignore-missing-imports, but other unresolved imports (a typo in a qaboard module) are still errors
 allowed-unresolved-imports = [
-    "anyio.**", "billiard.**", "cde.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
-    "dask_kubernetes.**", "distributed.**", "faster_coco_eval.**", "git.**", "idb_client.**", "jsonschema.**", "kombu.**", "kubernetes.**",
+    "anyio.**", "billiard.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
+    "dask_kubernetes.**", "distributed.**", "faster_coco_eval.**", "git.**", "jsonschema.**", "kombu.**", "kubernetes.**",
     "mcap.**", "mcap_protobuf.**", "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pycocotools.**", "pydantic.**", "pynvml", "referencing.**", "rosbags.**",
     "starlette.**", "torch.**", "uvicorn.**", "wandb.**",
 ]

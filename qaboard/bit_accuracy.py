@@ -29,9 +29,9 @@ from .attempts import latest_dir
 from .iterators import iter_inputs
 from .matching import run_distance
 from .run import RunContext
-from .same_content import same_content
+from .same_content import EXPECTED_IMAGE_ATTRS, same_content
 from .utils import PathType
-from .manifests import checked_cde_attrs, file_info
+from .manifests import file_info
 
 
 def default_cmp(file_1, file_2):
@@ -66,11 +66,11 @@ if custom_cmp:
 
 def is_same_content(filename, meta_1, meta_2) -> bool | None:
   """Whether the files are the same, None if the manifests can't tell: they have no hashes (see same_content.py)"""
-  # RAWs don't all have an .imgprops, and .hex files' attributes need packages some sites don't have: we only warn
+  # RAWs don't all have metadata next to them, and it takes a site package to read it (manifests.py): we only warn
   if filename.endswith(('.hex', '.raw')):
     missing_attrs = [
       attr
-      for attr in checked_cde_attrs
+      for attr in EXPECTED_IMAGE_ATTRS
       if (attr not in meta_1 or attr not in meta_2) and not (filename.endswith('.raw') and attr == 'md5_data')
     ]
     if missing_attrs:

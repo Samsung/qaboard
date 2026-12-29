@@ -478,7 +478,7 @@ def commit_dir_name(commit_id: str) -> Path:
   return Path(f'{commit_id[:2]}/{commit_id[2:16]}')
 
 
-# backward compatibility for the CI of HW_ALG (tools/ci_scripts/find_valid_build.py) and has to exist for tof/swip_tof's runs
+# backward compatibility: projects' CI scripts and runs import it
 def get_commit_ci_dir(ci_dir, commit):
   return ci_dir / get_commit_dirs(commit)
 

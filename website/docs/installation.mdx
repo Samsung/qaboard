@@ -86,6 +86,25 @@ POSIX command line whose values are quoted for a POSIX shell: a runner that give
 quotes each word again for that shell. The web app can't stop or start runs of site runners: their batches are started
 from a terminal or the CI.
 
+### Code to run after each run {/* #site-after-run */}
+To tell another system of yours about each run, e.g. a database of images, declare a function in the `qaboard.hooks`
+entry points, with a name that starts with `after_run`:
+
+```toml title="pyproject.toml"
+[project.entry-points."qaboard.hooks"]
+after_run = "qaboard_site_mysite.hooks:after_run"
+```
+
+```python title="qaboard_site_mysite/hooks.py"
+def after_run(context, input_files, outputs_manifest):
+  ...
+```
+
+`qa run` and `qa postprocess` call it once the results are saved and sent, with the `context` that `run()` got, and the run's
+[manifests](/docs/bit-accuracy#input-and-output-manifests): each file's size and hash. It's called for failed and
+`--offline` runs too (`context.obj['offline']`). If it raises an exception, `qa` prints a warning and the run isn't affected.
+Runs that your code starts with `start_run()` don't call it.
+
 ## Connect to your server {/* #connecting-to-a-custom-qa-board-server */}
 `qa` finds your server's address in these environment variables:
 

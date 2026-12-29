@@ -27,7 +27,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-from .site_config import site_config, site_entry_points
+from .site_config import ignores_site, site_config, site_entry_points
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,9 @@ def clean_extension(extension: str) -> str:
 
 @lru_cache(maxsize=None)
 def site_readers() -> tuple[Reader, ...]:
-  """The readers installed here. Those that don't load are skipped."""
+  """The readers installed here, none with QABOARD_IGNORE_SITE. Those that don't load are skipped."""
+  if ignores_site():
+    return ()
   readers = []
   for entry_point in site_entry_points("qaboard.images"):
     try:
