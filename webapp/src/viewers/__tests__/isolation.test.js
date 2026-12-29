@@ -91,6 +91,16 @@ const viewers = {
     adapter: '../csv-viewer.jsx',
     lazy: { file: '../OutputViewer.jsx', specifier: './csv-viewer' },
   },
+  binary: {
+    sources: import.meta.glob(['../binary/*.{js,jsx}', '!../binary/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
+    css: stylesheets('binary'),
+    packages: ['react', '@blueprintjs/core', '../../image-viewer', '../../image-viewer/colormaps'],
+    prefixes: ['qa-binary'],
+    adapter: '../binary-viewer.jsx',
+    // reads runs' files by ranges (binaryFile.js)
+    shared: ['binary/source'],
+    lazy: { file: '../OutputViewer.jsx', specifier: './binary-viewer' },
+  },
   parallel: {
     sources: import.meta.glob(['../parallel/*.{js,jsx}', '!../parallel/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
     css: stylesheets('parallel'),
@@ -135,7 +145,7 @@ describe.each(Object.entries(viewers))('the %s viewer', (folder, { sources, css,
     expect(Object.keys(css).length).toBeGreaterThan(0);
     for (const [file, source] of Object.entries(css)) {
       expect(source.length).toBeGreaterThan(100);
-      const rules = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@container[^{]*\{/g, '').match(/[^{}]+(?=\{)/g) ?? [];
+      const rules = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@(container|media)[^{]*\{/g, '').match(/[^{}]+(?=\{)/g) ?? [];
       for (const selectors of rules) {
         for (const selector of selectors.split(',').map(s => s.trim()).filter(Boolean)) {
           // a dark theme ancestor is fine; the selector must then be about the viewer's classes

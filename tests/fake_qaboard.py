@@ -126,6 +126,17 @@ JUNIT_REFERENCE = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
+def sensor_frames() -> tuple:
+  """A matrix of 12-bit values, 160x120, without a header, as C code dumps them: 24x16 pixels are brighter in the new one"""
+  reference = (Path(__file__).parent / 'fixtures' / 'binary' / 'sensor.u12.bin').read_bytes()
+  new = bytearray(reference)
+  for y in range(40, 56):
+    for x in range(100, 124):
+      at = 2 * (y * 160 + x)
+      new[at:at + 2] = (int.from_bytes(new[at:at + 2], 'little') + 300).to_bytes(2, 'little')
+  return bytes(new), reference
+
+
 def figure(recall) -> str:
   return json.dumps({'data': [{'name': 'recall', 'type': 'scatter', 'x': [0, 1, 2], 'y': recall}, {'type': 'bar', 'y': [3, 4]}],
                      'layout': {'title': {'text': 'Recall per epoch'}}})
@@ -145,6 +156,7 @@ FILES = {
   'figure.plotly.json': {'st_size': 200, 'md5': 'iii'},
   # a type given in qaboard.yaml (PROJECT_DATA)
   'timings.txt': {'st_size': 700, 'md5': 'jjj'},
+  'sensor.bin': {'st_size': 38400, 'md5': 'lll'},
   # like real manifests (outputs_manifest in qaboard/manifests.py), without log.txt
 }
 # (the new runs', the reference runs'): text, or bytes
@@ -161,6 +173,7 @@ TEXTS = {
   'drive.events.jsonl': (fixture('events/new.events.jsonl'), fixture('events/reference.events.jsonl')),
   'figure.plotly.json': (figure([0.5, 0.6, 0.7]), figure([0.5, 0.6, 0.65])),
   'timings.txt': (fixture('benchmarks/go-bench.txt'),) * 2,
+  'sensor.bin': sensor_frames(),
 }
 PROJECT_DATA = {
   'qatools_metrics': {'main_metrics': ['psnr'], 'available_metrics': {'psnr': {'smaller_is_better': False, 'suffix': ' dB'}}},
@@ -512,7 +525,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.answer(200, LOGS.get(run['id'], 'ok\n').encode(), 'text/plain')
       if name in TEXTS:
         content = TEXTS[name][0 if run['id'] < 10 else 1]
-        return self.answer(200, content if isinstance(content, bytes) else content.encode(), 'text/plain')
+        content = content if isinstance(content, bytes) else content.encode()
+        # like nginx, a part of the file: only for binary files, the others are also read from servers that don't
+        part = re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers.get('Range') or '')
+        if part and name.endswith('.bin'):
+          start, end = int(part[1]), min(len(content), int(part[2]) + 1)
+          if start >= len(content):
+            return self.answer(416, b'', 'text/plain')
+          return self.answer(206, content[start:end], 'application/octet-stream', {'Content-Range': f"bytes {start}-{end - 1}/{len(content)}"})
+        return self.answer(200, content, 'text/plain')
       return self.answer(404, b'', 'text/plain')
     if path.startswith('/iiif/2/'):
       if self.headers.get('Origin'):

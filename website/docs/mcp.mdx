@@ -114,7 +114,7 @@ Clients that show MCP prompts offer three procedures as commands: **did_my_chang
 |---|---|
 | `compare` | Is this commit better than its reference? Per metric: the numbers of the **Summary** and their change, the median change per test, how many tests got better and worse and whether consistently, the tests that moved most, failed runs and runs that miss their targets (new or not, and why), and the link to the **Metrics diff**. |
 | `failures` | Why runs failed: the failed runs grouped by the error at the end of their logs, with an excerpt, and whether the same test failed in the reference. Then the runs that miss their targets: they worked, so there is nothing to find in their logs. |
-| `look_at_output` | A run's files and their types, the changed ones first; any of them next to the reference's, by its type, like the web app's viewers: images (whole, and where they differ most, in any format the image viewer opens), benchmarks, flame graphs, series such as training curves, test reports (JUnit XML, `go test -json`, TRX, CTRF, TAP), Plotly figures, logged media, [events](/docs/viewers#events); text files as a diff; the end of the log. |
+| `look_at_output` | A run's files and their types, the changed ones first; any of them next to the reference's, by its type, like the web app's viewers: images (whole, and where they differ most, in any format the image viewer opens), benchmarks, flame graphs, series such as training curves, test reports (JUnit XML, `go test -json`, TRX, CTRF, TAP), Plotly figures, logged media, [events](/docs/viewers#events); [binary files](/docs/viewers#binary-files): what they may be, what changed, and matrices as images; text files as a diff; the end of the log. |
 | `compare_files` | What changed between any two files, given by their paths or URLs, compared like `look_at_output` does. They don't need to be a run's: see [compare two files](#compare-files). |
 | `look_at_run` | One run in full: its status and why it failed, each metric next to the reference's and its target, the parameters that differ, how it was started and on which machine, its uncommitted changes, the end of its log, its files. |
 | `find_runs` | Runs across a project's commits: by input, words, label, status, a parameter or a metric (`denoise=2`, `psnr<25`), the best or the worst first. How did this input do before? Which run was ever the best? |
@@ -168,7 +168,8 @@ JPEG, WebP, GIF, BMP, TIFF, PPM, JPEG 2000 and AVIF.
   *.git*) in them. What it reads goes to your agent's model: give it folders you'd show it.
 - **Your private URLs**: it sends no credentials. Your QA-Board's own MCP server only reads URLs on the internet, and on
   the hosts [your admin allows](/docs/backend-admin/mcp-clients#urls).
-- **Large files**: 64 MB for an image, 32 MB for the other formats. Text is compared in its first 256 kB.
+- **Large files**: 64 MB for an image, 32 MB for the other formats. Text is compared in its first 256 kB. Binary files over 16 MB are
+  compared in parts, and the answer says so.
 :::
 
 ### Your work, and new tunings {/* #your-work */}
@@ -229,10 +230,12 @@ Outputs open next to the reference's:
 - **Logged media**, step by step. **Audio** with its waveform and spectrogram. **Videos**, played together.
 - **Plotly figures**, on the same axes as the reference's or side by side. The view asks your QA-Board for Plotly the
   first time: where the client doesn't let it, you get the figure's summary.
+- **Binary files**: matrices dumped by C code as images, arrays of structs as tables, and the bytes. When the agent guesses wrong, tell it what your
+  code writes ("it's `uint16 640x480` after a header of 32 bytes"), or paste the C struct.
 - **Text files** as a diff, unified or side by side, with the unchanged lines folded.
 
 Point clouds, trajectories in 3D, recordings (`.mcap`, `.rrd`) and HTML reports only open in the web app: each file has the link. Files
-larger than 4 MB don't open in the view either: you get their summary, and the link.
+larger than 4 MB don't open in the view either: you get their summary, and the link. Binary files do, the view reads them in parts.
 
 The view is part of your QA-Board server, which `qa mcp` asks for it: a server older than the view gives the same
 answers as text, and an older `qa` gives a view without the pages to browse. It loads nothing from the internet.

@@ -26,7 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import quote, unquote, urlsplit
 
 from . import outputs as evidence_outputs
-from .answers import APP_BYTES, CONVERTED, TEXT_BYTES, Image, decode_text, image_services, images_answer, text_diff
+from .answers import APP_BYTES, CONVERTED, TEXT_BYTES, Image, asked_part, binary_sizes, bytes_answer, decode_text, image_services, images_answer, text_diff
 from .base import Answer, Api, EvidenceError, TooLarge, code, extension, files_line, format_bytes, one_line
 from .outputs import FORMATS, FORMAT_BYTES, Context, OutputType
 from ..http_client import ResultsError
@@ -55,6 +55,14 @@ class File:
   read: Callable[[int, bool], bytes]           # (at most this many bytes, cut or raise TooLarge)
   link: Optional[str] = None                   # where people open it
   served: Optional[str] = None                 # its path on QA-Board's server, /s/...
+  read_part: Optional[Callable[[int, int], Tuple[bytes, int]]] = None
+
+  def part(self, start: int, end: int) -> Tuple[bytes, int]:
+    """(The bytes from `start` to `end`, excluded, the file's size)"""
+    if self.read_part:
+      return self.read_part(start, end)
+    content = self.read(IMAGE_BYTES, False)
+    return content[start:end], len(content)
 
   @property
   def run(self) -> Dict[str, Any]:
@@ -137,7 +145,15 @@ class Files:
       except OSError as e:
         raise EvidenceError(f"Can't read {code(place)}: {e.strerror}.") from e
       return limited(content, most, cut)
-    return File(real.name, place, read), None
+
+    def read_part(start: int, end: int) -> Tuple[bytes, int]:
+      try:
+        with open(real, 'rb') as f:
+          f.seek(start)
+          return f.read(max(0, end - start)), os.fstat(f.fileno()).st_size
+      except OSError as e:
+        raise EvidenceError(f"Can't read {code(place)}: {e.strerror}.") from e
+    return File(real.name, place, read, read_part=read_part), None
 
   def on_the_server(self, path: str) -> File:
     served = f"/s{quote(path)}"
@@ -145,6 +161,7 @@ class Files:
     folder, name = posixpath.split(path)
     file = File(name, path, lambda most, cut: self.api.fetch(served, max_bytes=most, truncate=cut), link=f"{self.api.public_url}{served}")
     file.served = f"/s{quote(folder).rstrip('/')}/{name}"
+    file.read_part = lambda start, end: self.api.fetch_part(served, start, end)
     return file
 
   # ---- URLs
@@ -216,6 +233,10 @@ def type_of(file: File, declared: Optional[str]) -> OutputType:
   kind = evidence_outputs.output_type(file.name, [])
   if kind.kind not in ('text', 'binary'):
     return kind
+  head = file.part(0, 65536)[0]
+  if kind.kind == 'binary' and head[:2] != b'\x1f\x8b' and b'\x00' in head[:8000]:
+    # its start says enough: it may have gigabytes
+    return OutputType(kind_of_content(head, file.name) or 'binary')
   try:
     found = kind_of_content(evidence_outputs.gunzipped(file.read(FORMAT_BYTES, False)), file.name)
   except (TooLarge, OSError, EOFError, zlib.error):
@@ -247,16 +268,24 @@ def kind_of_content(content: bytes, name: str) -> Optional[str]:
 # ---------------------------------------------------------------------------- answers
 
 def compare_files(files: Files, new: str, reference: str, type: Optional[str] = None, where: str = 'differences',
-                  region: Optional[Sequence[int]] = None, max_size: int = 768, top: int = 10) -> Answer:
-  """Two files, by their type: what changed from `reference` to `new`"""
+                  region: Optional[Sequence[int]] = None, max_size: int = 768, top: int = 10, layout: Optional[str] = None) -> Answer:
+  """Two files, by their type: what changed from `reference` to `new`. layout: how to read binary files (qaboard/binary.py)"""
   a, b = files.find(new), files.find(reference)
   header = f"## {code(a.shown)} vs {code(b.shown)}"
   links = {name: link for name, link in (('file', a.link), ('reference_file', b.link)) if link}
   # `compared`: what the app asks compare_files_content for
   data: Dict[str, Any] = {'version': 1, 'path': a.name, 'links': links, 'compared': {'new': new, 'reference': reference, **({'type': type} if type else {})},
                           'names': {'new': a.shown, 'reference': b.shown}}
+
+  def as_binary() -> Optional[Answer]:
+    from . import binaries
+    return binaries.look(binaries.Source(a.part), binaries.Source(b.part), header, [], data, path=a.name, layout=layout, where=where, region=region, max_size=max_size, top=top)
   try:
-    kind = type_of(a, type)
+    kind = OutputType('binary', 'binary') if layout else type_of(a, type)
+    if kind.kind in ('binary', 'other'):
+      answer = as_binary()
+      if answer:
+        return answer
     if kind.kind == 'image':
       return compare_images(files, a, b, header, data, where, region, max_size)
     notes: List[str] = []
@@ -267,14 +296,14 @@ def compare_files(files: Files, new: str, reference: str, type: Optional[str] = 
         return evidence_outputs.compared(kind, *contents, context, header, notes, data, top)
       except ValueError as e:
         notes.append(f"Not both {form.label} files QA-Board reads ({one_line(str(e), 200)}): compared as text.")
-    return compare_text(a, b, header, notes, data)
+    return compare_text(a, b, header, notes, data, as_binary)
   except TooLarge as e:
     raise EvidenceError(f"Too large to compare here: {e}.") from e
   except ResultsError as e:
     raise EvidenceError(f"QA-Board's server doesn't give one of the files: {e}") from e
 
 
-def compare_text(a: File, b: File, header: str, notes: List[str], data: Dict[str, Any]) -> Answer:
+def compare_text(a: File, b: File, header: str, notes: List[str], data: Dict[str, Any], as_binary: Callable[[], Optional[Answer]]) -> Answer:
   contents = []
   for file in (a, b):
     content = file.read(FORMAT_BYTES, True)
@@ -289,6 +318,9 @@ def compare_text(a: File, b: File, header: str, notes: List[str], data: Dict[str
     return Answer('\n'.join(lines), {**data, 'view': 'identical'})
   texts = [decode_text(content[:TEXT_BYTES]) for content in contents]
   if texts[0] is None or texts[1] is None:
+    answer = as_binary()
+    if answer:
+      return answer
     first = next((i for i, (x, y) in enumerate(zip(*contents)) if x != y), min(map(len, contents)))
     lines += [f"Binary files, different from byte {first} on ({sizes}).", *files_line(data['links'])]
     return Answer('\n'.join(lines), {**data, 'view': 'binary'})
@@ -327,6 +359,16 @@ def compare_images(files: Files, a: File, b: File, header: str, data: Dict[str, 
                          "the largest average difference there, as a share of the values' range", "" if difference is None or difference.changed else "The images are the same.")
 
 
+def files_part(files: Files, place: str, part: Sequence[int]) -> Answer:
+  """Some bytes of one of the files, for the app's viewer of binary files, like output_part for runs"""
+  start, end = asked_part(part)
+  try:
+    content, size = files.find(place).part(start, end)
+  except ResultsError as e:
+    raise EvidenceError(f"Can't read {code(one_line(place, 200))}: {e}") from e
+  return bytes_answer(content, size, start)
+
+
 def files_content(files: Files, new: str, reference: str, type: Optional[str] = None) -> Answer:
   """
   The two files for the viewers of the app (webapp/src/mcp-app/), like output_content and image_access for runs: text
@@ -343,6 +385,10 @@ def files_content(files: Files, new: str, reference: str, type: Optional[str] = 
       if a.served and b.served:
         return Answer(said, {**base, **stream(files.api, a, b)})
       return Answer(said, {**base, 'view': 'image_files', 'new': image_file(a), 'reference': image_file(b)})
+    if kind.kind in ('binary', 'other'):
+      sizes = binary_sizes([a.part, b.part], True)
+      if sizes:
+        return Answer(said, {**base, 'view': 'content', 'kind': 'binary', 'declared': kind.declared, 'sizes': {'new': sizes[0], 'reference': sizes[1]}, 'notes': []})
     # formats are parsed whole; text can be cut
     cut, truncated, texts = kind.kind not in FORMATS and kind.kind != 'other', False, []
     for file in (a, b):

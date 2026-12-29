@@ -1,0 +1,21 @@
+{
+ "_": "C structs as people paste them: their size, [name, type, offset, count] of their fields, and those that are refused, with a word of why",
+ "read": [
+  ["struct Point { float x, y; uint8_t id; double score; };", 24, [["x", "float32", 0, 1], ["y", "float32", 4, 1], ["id", "uint8", 8, 1], ["score", "float64", 16, 1]]],
+  ["#pragma pack(1)\nstruct { char name[8]; uint32_t n; uint8_t flag; uint64_t t; }", 21, [["name", "char", 0, 8], ["n", "uint32", 8, 1], ["flag", "uint8", 12, 1], ["t", "uint64", 13, 1]]],
+  ["unsigned short a; // the first\n/* not\nthis */ int b[2][3];", 28, [["a", "uint16", 0, 1], ["b", "int32", 4, 6]]],
+  ["f32 v[4]; bool ok;", 20, [["v", "float32", 0, 4], ["ok", "uint8", 16, 1]]]
+ ],
+ "inferred": [
+  ["points.bin", 24, "struct {\n  uint64_t time1;\n  float f1;\n  float f2;\n  int32_t i1;\n  int32_t i2;\n}"],
+  ["pairs.bin", 12, "struct {\n  uint16_t n1;\n  uint16_t n2;\n  float f1;\n  int32_t i1;\n}"]
+ ],
+ "refused": [
+  ["struct { float x : 3; }", "bit fields"],
+  ["struct { char *name; }", "pointer"],
+  ["struct { struct { int a; } b; int c; }", "Structs inside structs"],
+  ["struct { Color c; }", "Color"],
+  ["float x[N];", "number"],
+  ["", "fields"]
+ ]
+}

@@ -53,7 +53,7 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | Files | `type` | Viewer | In the user guide |
 |---|---|---|---|
 | *.png*, *.jpg*, *.jpeg*, *.bmp*, *.avif*, *.tif*, *.tiff*, *.pdf* | `image/*` | **Image**: side by side, wipe, difference, pixel values | [The image viewer](/docs/user-guide/image-viewer) |
-| *.raw*, *.dng*, *.hex* | `image/*` | **Image**, if the image server reads these raw formats (not included) | [The image viewer](/docs/user-guide/image-viewer) |
+| *.raw*, *.dng*, *.hex* | `image/*` | **Image**, if the image server reads these raw formats (not included). Else *.raw* files open as binary files | [The image viewer](/docs/user-guide/image-viewer) |
 | *.mp4*, *.webm*, *.mov*, *.mkv*..., animated *.webp* and *.gif* | `video/*` | **Video**: in sync, frame by frame | [The video viewer](/docs/user-guide/video-viewer) |
 | *.plotly.json*, *.plotly.html* | `plotly/json`, `plotly/html` | **Plot**, on the same axes or side by side | [Plots](/docs/user-guide/other-viewers#plots) |
 | *.csv*, *.tsv*, *.xvg* | `csv` | **Curves or table**: signals on the reference's axes, or rows matched with its rows | [CSV files and tables](/docs/user-guide/other-viewers#csv) |
@@ -69,6 +69,7 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | *.npy*, *.npz*, *.nc*, *.fits*, *.tif* with floats or elevations | `field` | **Field of numbers**: the values as colors, the same as the reference's, and their difference in their own unit | [Fields](/docs/user-guide/other-viewers#fields) |
 | *.nii*, *.mrc*, *.map*, gzipped too | `volume` | **Volume**: slices of a 3D scan or map, with the reference's, label maps and a ground truth | [Volumes](/docs/user-guide/other-viewers#volumes) |
 | *.tum*, others with the `type` | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
+| *.bin*, *.dat*, and any file that isn't text | `binary` | **Binary file**: what it may be, and what changed. Matrices as images, arrays of structs as tables, bytes | [Binary files](/docs/user-guide/other-viewers#binary-files) |
 | any | `pointcloud/txt` | A time-of-flight camera's frames: point clouds and depth maps (legacy layout) | |
 | anything else: *.txt*, *.json*, *.log*... | `text` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
 
