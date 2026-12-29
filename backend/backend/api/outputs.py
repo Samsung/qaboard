@@ -115,7 +115,8 @@ def update_run_data(output, data: dict) -> None:
   if 'annotations' in kept:
     kept['annotations'] = annotations_of_run(kept['annotations']) or None
   # a run started without a collection says so with nulls (qaboard/payloads.py RUN_DATA_FIELDS): it forgets the one of before
-  for key in ('collection', 'collection_version', 'collection_id', 'annotations', 'input_git', 'artifacts'):
+  # `region_not_read`: its code didn't read which region of its input the run is about (qaboard/region_use.py)
+  for key in ('collection', 'collection_version', 'collection_id', 'annotations', 'input_git', 'artifacts', 'region_not_read'):
     if key in kept and kept[key] is None:
       del kept[key]
       output.data.pop(key, None)

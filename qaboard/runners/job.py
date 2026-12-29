@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
-from .. import stopped
+from .. import region_use, stopped
+from ..matching import INPUT_REGION
 from ..run import RunContext 
 from ..signals import ignored_signals
 from ..api import url_to_dir, get_outputs, get_output, notify_qa_database
@@ -73,6 +74,15 @@ class Job:
       if output and 'missed' in output and not output.get('is_pending'):
         return output['missed'] or []
       return misses(saved_metrics(self.run_context), self.metrics_definitions())
+
+    def region_not_read(self) -> bool:
+      """Whether the run is about a region of its input that its code never read (qaboard/region_use.py), once it ended"""
+      if INPUT_REGION not in self.run_context.extra_parameters:
+        return False
+      output = self.qaboard_output
+      if output and not output.get('is_pending'):
+        return bool((output.get('data') or {}).get('region_not_read'))
+      return region_use.noted(self.run_context.output_dir)
 
 
 
