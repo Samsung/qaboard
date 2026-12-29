@@ -556,13 +556,15 @@ html[data-sim-palette] .qa-sim .qa-sim-docked .qiv-sensor-tool > .qiv-button { f
 .qa-sim .qa-sim-docked .qa-sim-sign-fold { display: grid; place-items: center; width: 21px; height: 21px; margin: 0 0 0 auto; padding: 0; color: var(--sim-text); background: none; border: 0; cursor: pointer; }
 .qa-sim-sign-fold:hover { --sign-fill: var(--sim-tint); }
 .qa-sim-sign-fold:focus-visible { outline: 1px dotted var(--sim-text); }
-.qa-sim .qa-sim-docked .qa-sim-analysis { height: 258px; }
+.qa-sim .qa-sim-docked .qa-sim-analysis { height: 274px; }
 .qa-sim-values { flex: none; padding: 3px 6px 6px; }
 .qa-sim-values:empty { display: none; }
-.qa-sim .qa-sim-docked .qiv-fields { flex-wrap: nowrap; justify-content: space-between; gap: 6px; padding: 0 2px; font-size: 11px; }
+.qa-sim .qa-sim-docked .qiv-fields { flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 0 2px; font-size: 11px; }
 .qa-sim .qa-sim-docked .qiv-fields > div { gap: 4px; }
-.qa-sim .qa-sim-docked .qiv-fields dd { min-width: 46px; }
-.qa-sim .qa-sim-docked .qiv-fields > div:first-child dd { min-width: 58px; }
+.qa-sim .qa-sim-docked .qiv-fields dd { min-width: 38px; }
+.qa-sim .qa-sim-docked .qiv-fields > div:first-child dd { min-width: 46px; }
+/* 160×120 says what it is */
+.qa-sim .qa-sim-docked .qiv-fields > div:last-child:not(:first-child) dt { display: none; }
 
 /* narrow windows: one panel under the other, the page scrolls */
 @media (max-width: 1100px) {
