@@ -1,4 +1,5 @@
 // A section of the runs (src/selectors/groups.js): a header that folds it, and stays in view while its runs scroll.
+// What reads them on the page: sectionElements.js
 import { Icon } from "@blueprintjs/core";
 
 import { attention_kinds, attention_order } from "../selectors/attention";
@@ -32,24 +33,31 @@ const Hint = ({ section, attention, available_metrics, reference }) => {
 // versus: "new vs main", when the page shows other results too
 const of_change = new Set(['regressed', 'improved', 'changed', 'small', 'same']);
 // position: where people are among its runs, and buttons to go through them (SectionPosition), when it's unfolded
-export const RunsSection = ({ section, folded, onFold, attention, available_metrics, reference, versus, position, children }) => (
+// joined: folded after another folded one, they read as a list
+export const RunsSectionHeader = ({ section, folded, onFold, attention, available_metrics, reference, versus, position, joined = false }) => <>
+  {/* where the section starts, wherever its header is */}
+  <div className="qa-runs-section-start" data-joined={joined ? '' : undefined}/>
+  <Heading look={5} className="qa-kind qa-runs-section-header" data-kind={section.kind ?? undefined} data-folded={folded ? '' : undefined}>
+    <button type="button" className="qa-runs-section-toggle" aria-expanded={!folded} onClick={() => onFold(!folded)}>
+      <Icon icon="chevron-right" size={14} className="qa-runs-section-chevron"/>
+      {section.kind && <KindDot/>}
+      <span className="qa-runs-section-label">{section.label}</span>
+      <span className="qa-runs-section-count">{section.ids.length}</span>
+      <span className="qa-runs-section-hint">{!!versus && section.kind && of_change.has(section.kind) && `${versus} · `}<Hint {...{ section, attention, available_metrics, reference }}/></span>
+    </button>
+    {!folded && position}
+  </Heading>
+</>;
+
+// ...with its runs, as tiles or rows. The cards are after the headers in one list: they stay when the sections change
+export const RunsSection = ({ children, ...props }) => (
   <section
     className="qa-kind qa-runs-section"
-    data-kind={section.kind ?? undefined}
-    data-folded={folded ? '' : undefined}
-    data-section={section.key}
-    aria-label={`${section.label}: ${section.ids.length} run${section.ids.length === 1 ? '' : 's'}`}
+    data-kind={props.section.kind ?? undefined}
+    data-folded={props.folded ? '' : undefined}
+    aria-label={`${props.section.label}: ${props.section.ids.length} run${props.section.ids.length === 1 ? '' : 's'}`}
   >
-    <Heading look={5} className="qa-runs-section-header">
-      <button type="button" className="qa-runs-section-toggle" aria-expanded={!folded} onClick={() => onFold(!folded)}>
-        <Icon icon="chevron-right" size={14} className="qa-runs-section-chevron"/>
-        {section.kind && <KindDot/>}
-        <span className="qa-runs-section-label">{section.label}</span>
-        <span className="qa-runs-section-count">{section.ids.length}</span>
-        <span className="qa-runs-section-hint">{!!versus && section.kind && of_change.has(section.kind) && `${versus} · `}<Hint {...{ section, attention, available_metrics, reference }}/></span>
-      </button>
-      {!folded && position}
-    </Heading>
-    {!folded && <div className="qa-runs-cards">{children}</div>}
+    <RunsSectionHeader {...props}/>
+    {!props.folded && <div className="qa-runs-cards">{children}</div>}
   </section>
 );

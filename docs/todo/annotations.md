@@ -16,6 +16,8 @@ inputs and collections in general are in [inputs.md](inputs.md).
 ## To fix
 
 ### Results' pages
+- **A batch on another project's collection only says `@3`**: no name, no link, nor that a newer version exists. A test set shared by several teams is the case that matters. [S, behaviour]
+- **On a crowded image, pointing at a region gives its set and author, not its label**, which isn't drawn either. Say it first. And when a run's box and an annotation are at the same place, only the box's shows. [S, behaviour]
 - **Two crops of a redrawn area are still compared pixel by pixel**: the viewer offers Difference and Wipe on two places of the input. Say "another area", and open side by side. [S, behaviour]
 - **The strip of regions above an image** lists the layers one after the other: with four on, the last ones are out of sight. A chip per layer first, that hides or shows it. [M, behaviour]
 - **Thumbnails don't say what an annotation is** (`webapp/src/viewers/media/ImageGrid.jsx`): no label nor description on hover, only the large image has them. [S, behaviour]
@@ -25,10 +27,14 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
 
 ### Inputs page and collections
+- **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
+- **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image, "Undone" what was undone. [S, behaviour]
 - **Lists of collections say "3 inputs" for three regions** (their page, the sidebar's panel, *Add to a collection*): keep the count of regions with the version. [S, behaviour]
 - **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
 
 ### Python and `qa`
+- **A new project can't start with its labels**: adding inputs or annotations needs a project that had a run. [S, behaviour]
+- **`start_run(item)` doesn't say when the code never crops**, as `qa batch` does: code may crop from `item.region`, which it can't see. [S, behaviour]
 - **`qa --json batch` and `qa mcp` don't say which runs never read their region** (`region_not_read`): an agent sees "passed". [S, API]
 - **`qaboard.annotations.find()` sends a request per annotated image**: an endpoint that lists a set's facts, by page, would make it one. [S, no change]
 - **`start_run(input="/abs/path")` and `qa batch /abs/path` register the input under `/`**, unlike `qaboard.inputs.add()`. The database is part of a run's identity: warn first. [S, behaviour]
@@ -74,6 +80,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
   a rule (a color filter's pattern) too. [L, behaviour]
 
 ## To check
+- **"Made from"**, for files exported as a collection, on a server that knows people's Unix accounts: none of the testers could try it.
 - **A real touch screen, Firefox, Safari, a screen reader**: only tried in Chromium, and with a phone emulated.
 - **100,000 annotated inputs**: the counts by set and label were measured with 50,000 annotations (125 ms).
 - **The score's slider with hundreds of viewers on the page**: each step draws them all again.

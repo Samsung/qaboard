@@ -181,6 +181,20 @@ test('plays a video without reference', async ({ page }) => {
   await expect.poll(() => video.evaluate(v => v.paused)).toBe(true);
 });
 
+test('stops playing when a filter leaves its run out', async ({ page }) => {
+  await setup(page, { manifests: { new: { 'video.mp4': { st_size: videos.new.length, md5: 'new' } }, ref: {} } });
+  const video = page.locator('video');
+  await loaded(video);
+  // else the short video may end by itself before
+  await page.getByRole('button', { name: 'Play the videos' }).click();
+  await expect.poll(() => video.evaluate(v => v.paused)).toBe(false);
+  await video.evaluate(v => { v.playbackRate = 0.1; });
+  await page.getByRole('textbox', { name: 'Filter runs', exact: true }).fill('nothing like it');
+  await expect(page.getByRole('heading', { name: /^No run matches/ })).toBeVisible();
+  await expect.poll(() => video.evaluate(v => v.paused)).toBe(true);
+  expect(await video.evaluate(v => v.ended)).toBe(false);
+});
+
 // What the server reads from the fixtures (backend/videos.py)
 const fixtureInfo = {
   container: 'mov,mp4,m4a,3gp,3g2,mj2', codec: 'av1', profile: 'Main', pix_fmt: 'yuv420p', bit_depth: 8,

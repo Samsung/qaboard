@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Callout, Classes, Intent, SegmentedControl, Slider, Switch, Tag, Tooltip } from '@blueprintjs/core';
 
 import './audio.css';
+import { BrowserAudio } from './BrowserAudio';
 import { useDark, useNear, usePlayback, useTrack, useWidth } from './hooks';
 import { CompactAudioViewer } from './CompactAudio';
 import { regionIn, sameRegion, stepRegion } from './regions';
@@ -83,10 +84,11 @@ const Shortcuts = ({ onClose }) => <div className="qa-audio-help" role="dialog" 
 //   onRegionChange(region, or null): when people select one, or change whether it loops. Not while they drag or play
 // - regions: [{ label, start, end }], presets to select in a click
 // - waveform_db, onWaveformDb(on): whether waveforms are in dB, for apps that remember it
+// - paused: it pauses when it becomes true, e.g. when the page hides it
 export const FullAudioViewer = ({
   src, src_ref, labels, caption, caption_ref, height = 96, onError, onCollapse, version, version_ref, live,
   view: page_view, onViewChange, difference: page_difference, onDifferenceChange, region: first_region, onRegionChange, regions: presets = no_regions,
-  waveform_db, onWaveformDb,
+  waveform_db, onWaveformDb, paused,
 }) => {
   const root = useRef(null);
   const position = useRef(null);
@@ -153,7 +155,7 @@ export const FullAudioViewer = ({
   }, [differing, aligns, near, is_computed, track_new, track_ref]);
   const track_diff = differing && is_computed ? computed.track : null;
   const computing_difference = differing && !track_diff;
-  const playback = usePlayback({ new: track_new, reference: track_ref, difference: track_diff }, { match_loudness, loop: first_region?.loop === false ? null : selected });
+  const playback = usePlayback({ new: track_new, reference: track_ref, difference: track_diff }, { match_loudness, loop: first_region?.loop === false ? null : selected, paused });
   const { duration, time, heard, playing } = playback;
   // a link's can be from a longer file
   const region = regionIn(selected, duration);
@@ -314,8 +316,7 @@ export const FullAudioViewer = ({
     </Callout>
     {[[src, 'new'], [src_ref, 'reference']].filter(([url]) => url).map(([url, side]) => <div key={side} className="qa-audio-fallback">
       {src_ref && <span className="qa-audio-name"><span className="qa-audio-dot" style={{ background: colorOf(labels, side, dark) }}/>{nameOf(labels, side)}</span>}
-      {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- files that runs wrote have no captions */}
-      <audio controls preload="metadata" src={url} aria-label={`Play ${nameOf(labels, side)}`}/>
+      <BrowserAudio paused={paused} preload="metadata" src={url} aria-label={`Play ${nameOf(labels, side)}`}/>
     </div>)}
   </div>;
 

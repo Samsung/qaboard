@@ -133,6 +133,8 @@ export const VideoCompare = ({
   // why there's no info, when nothing failed: e.g. visitors have to sign in
   infoUnavailable,
   maxHeight = window_height => window_height - 300,
+  // the videos pause when it becomes true, e.g. when the page hides them
+  paused = false,
   // the frame to go to: { frame }, its number. Again when the object changes
   goTo,
   notice,
@@ -767,6 +769,8 @@ export const VideoCompare = ({
     return u >= 0 && u < 1 && v >= 0 && v < 1 ? { u, v } : null;
   })() : null);
   const playback = usePlayback(controller);
+  const onPaused = useEffectEvent(() => { if (playback.playing) controller.pause(); });
+  useEffect(() => { if (paused) onPaused(); }, [paused]);
   // The frames whose decoded values we read: the very frames shown, once paused
   const decodedFrame = (which, presented) => {
     const source = which === 'new' ? video : reference;

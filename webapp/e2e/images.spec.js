@@ -34,7 +34,7 @@ const output = (id, hexsha, metadata = {}, run = null) => ({
 // the runs' ids: the batch's, or batch * 100 + their index
 const runOutputs = (hexsha, batch_id, metadata, runs) => Object.fromEntries(runs.length === 1 && !runs[0]
   ? [[batch_id, output(batch_id, hexsha, metadata)]]
-  : runs.map((run, i) => [batch_id * 100 + i, output(batch_id * 100 + i, hexsha, metadata, run)]));
+  : runs.map((run, i) => [batch_id * 100 + i, output(batch_id * 100 + i, hexsha, typeof metadata === 'function' ? metadata(run) : metadata, run)]));
 // the commit of a run's folder (hexsha-run)
 const hexshaOf = folder => folder.split('-')[0];
 const commit = (hexsha, batch_id, message, metadata, qatools_config, runs = [null]) => ({
@@ -60,7 +60,7 @@ const rawValue = (image, x, y) => {
 };
 const RAW_SENSOR = { cfa: { pattern: 'GBRG', block: 1 }, bit_depth: 10, white_level: 1023, black_level: 64, fields: { pattern: 'GBRG', imageType: 'UI10', pedestal: 64 } };
 
-// slow: ms before some paths are answered, by the end of the path
+// metadata: of the runs' inputs, or run => its own. slow: ms before some paths are answered, by the end of the path
 const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, facts = {}, media = null, slow = {} } = {}) => {
   const api = {
     '/api/v1/config': annotations ? { annotation_sources: [{ id: 'iqe', label: 'IQE', group_noun: 'workspace' }] } : {},
@@ -586,6 +586,51 @@ test('keeps the zoom of the cards that people scroll away from', async ({ page }
   await card.scrollIntoViewIfNeeded();
   expect(await zoom_of_card()).toBe(zoomed);
   expect(await viewer.evaluate(element => element.is_the_same)).toBe(true);
+});
+
+test('keeps the zoom of a card when the runs are sorted, its section folded, or a filter leaves it out', async ({ page }) => {
+  await setup(page, { runs: ['A', 'B', 'C', 'D'], metadata: run => ({ scene: run < 'C' ? 'day' : 'night' }) });
+  const url = `/${project}/commit/new?reference=ref&selected_views=output-list`;
+  const card = page.locator('.output-card[data-output-id="101"]');
+  await expect(loadedLabel(card, 'new')).toBeVisible();
+  const viewer = card.locator('.openseadragon-container').first();
+  const zoom_of_card = async () => parseFloat(await card.locator('.qiv-zoom').textContent());
+  const before = await zoom_of_card();
+  await viewer.hover();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+  await expect.poll(zoom_of_card).toBeGreaterThan(before * 1.5);
+  let zoomed = 0;
+  await expect.poll(async () => { const last = zoomed; zoomed = await zoom_of_card(); return last === zoomed; }, { intervals: [250] }).toBe(true);
+  await viewer.evaluate(element => { element.is_the_same = true; });
+  const is_kept = async () => {
+    await expect(card).toBeVisible();
+    expect(await viewer.evaluate(element => element.is_the_same)).toBe(true);
+    expect(await zoom_of_card()).toBe(zoomed);
+  };
+
+  const headers = page.locator('.qa-runs-section-toggle');
+  await expect(headers).toHaveCount(0);
+  await navigate(page, `${url}&group_by=meta.scene`);
+  await expect(headers).toHaveCount(2);
+  await is_kept();
+  await navigate(page, `${url}&sort_by=psnr`);
+  await expect(headers).toHaveCount(0);
+  await is_kept();
+  await navigate(page, `${url}&group_by=meta.scene`);
+  await expect(headers).toHaveCount(2);
+  await is_kept();
+  await headers.first().click();
+  await expect(card).toHaveCount(0);
+  await headers.first().click();
+  await is_kept();
+  for (const filter of ['A.png', 'nothing like it']) {
+    await navigate(page, `${url}&filter=${encodeURIComponent(filter)}`);
+    await expect(card).toHaveCount(0);
+    // the shortcuts don't go to a viewer that nobody sees, even the last one used
+    await page.keyboard.press('+');
+  }
+  await navigate(page, url);
+  await is_kept();
 });
 
 test('the cards follow the width of the window, also those that nobody scrolled to', async ({ page }) => {

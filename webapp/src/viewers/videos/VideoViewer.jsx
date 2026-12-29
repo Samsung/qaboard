@@ -15,6 +15,7 @@ import { candidatesGroup, COMPARE_SCOPES, comparedFor, compareCandidates, INPUT,
 import { presetRegions } from '../images/regionProviders';
 import { place_on_image } from '../images/regionPlacement';
 import { frame_moment_of } from '../moment';
+import { usePutAway } from '../putAway';
 import { run_view } from '../runView';
 import '../images/image-viewer-theme.css';
 import { describeWhen } from './loops';
@@ -119,6 +120,7 @@ const VideoViewer = ({
   labels: labels_,
 }) => {
   const labels = useLabels(labels_);
+  const put_away = usePutAway();
   const queryClient = useQueryClient();
   const signed_in = useUser().is_logged;
   const path_reference = path_ref ?? path;
@@ -251,6 +253,7 @@ const VideoViewer = ({
   return <VideoCompare
     className="qaboard-image-viewer qaboard-video-viewer"
     style={{ width: fullscreen ? '100%' : at_most(style?.width), maxWidth: '100%' }}
+    paused={put_away}
     video={video}
     reference={reference}
     same={same && output_ref?.id !== output_new.id}

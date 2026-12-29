@@ -86,8 +86,8 @@ export function useNear(element) {
 }
 
 // Playback of { new, reference, difference } tracks: what's heard, where, at what volume, matched loudness, a loop.
-// loop: the one it starts with, from its start. Changing the tracks (e.g. showing the difference) keeps the position, and pauses.
-export function usePlayback(tracks, { match_loudness = false, loop: first_loop = null } = {}) {
+// loop: the one it starts with, from its start. paused: it pauses when it becomes true. Changing the tracks (e.g. showing the difference) keeps the position, and pauses.
+export function usePlayback(tracks, { match_loudness = false, loop: first_loop = null, paused = false } = {}) {
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(first_loop?.start ?? 0);
   const [heard_, setHeard] = useState('new');
@@ -151,6 +151,8 @@ export function usePlayback(tracks, { match_loudness = false, loop: first_loop =
     setPlaying(false);
     if (player.current) setTime(player.current.time());
   };
+  // the playhead sees that it stopped, above
+  useEffect(() => { if (paused) player.current?.pause(); }, [paused]);
   return {
     playing, time, volume, loop, error, duration, gains: { new: gain_new, reference: gain_ref },
     // what's heard, if it's still there
