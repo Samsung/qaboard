@@ -299,7 +299,8 @@ def mosaic(source: Disk, names: List[str], versions: List[int], size: int) -> Op
   cache = thumbnails.disk_cache()
   file = None
   if cache is not None:
-    version = int(hashlib.sha1(json.dumps([names, versions]).encode()).hexdigest()[:15], 16)
+    videos = [thumbnails.VIDEO_THUMBNAILS_VERSION] if any(map(thumbnails.is_video, names)) else []
+    version = int(hashlib.sha1(json.dumps([names, versions, *videos]).encode()).hexdigest()[:15], 16)
     file = cache.key(f"mosaic|{RULES}|{source.root}", version, size)
     hit, data = cache.get(file)
     if hit and isinstance(data, bytes):
