@@ -149,21 +149,80 @@ def test_regions():
 
 
 def test_regions_are_typed():
-  """Every region says what it is, a box when clients don't say; the others are refused by name until we have them"""
+  """Every region says what it is, a box when clients don't say; those we don't have are refused by name"""
   from backend.inputs.facts import clean_region, FactError
   from backend.inputs.collections import clean_region as clean_member_region, CollectionError
   box = {'x': 0, 'y': 1, 'w': 2, 'h': 3}
   for sent in (box, {**box, 'type': 'bbox'}):
     assert clean_region(sent) == clean_member_region(sent) == {'type': 'bbox', **box}
   assert clean_region({'x': 5}, {'type': 'bbox', **box}) == {'type': 'bbox', **box, 'x': 5}
-  with pytest.raises(FactError) as e:
-    clean_region({'type': 'interval', 'start': 1, 'end': 2.5})
-  assert e.value.reason == 'unknown_region_type'
   for clean, error in ((clean_region, FactError), (clean_member_region, CollectionError)):
     for kind in ('polygon', ['bbox'], 1):
       with pytest.raises(error) as e:
         clean({**box, 'type': kind})
       assert e.value.reason == 'unknown_region_type'
+
+
+def test_intervals():
+  """Some time of a sound or a video, in seconds, with a box or not: the same rules for annotations and collections' members"""
+  from backend.inputs.facts import clean_region, FactError
+  from backend.inputs.collections import clean_region as clean_member_region, region_key, CollectionError
+  time = {'type': 'interval', 'start': 12.4, 'end': 15.0}
+  box = {'x': 0, 'y': 1, 'w': 2, 'h': 3}
+  size = {'image_width': 640, 'image_height': 480}
+  for clean, error in ((clean_region, FactError), (clean_member_region, CollectionError)):
+    assert clean(time) == time
+    # floats, to the microsecond
+    cleaned = clean({'type': 'interval', 'start': 0, 'end': 1.23456789})
+    assert cleaned == {'type': 'interval', 'start': 0.0, 'end': 1.234568} and isinstance(cleaned['start'], float)
+    # all of the box or none of it. Without one, there's no size to say
+    assert clean({**time, **box}) == {**time, **box}
+    assert clean({**time, **box, **size}) == {**time, **box, **size}
+    assert clean({**time, **dict.fromkeys('xywh')}) == clean({**time, **size}) == time
+    for bad in ({'start': None}, {'end': None}, {'start': -0.1}, {'start': 15}, {'start': 16}, {'start': '12'}, {'start': True}, {'start': float('nan')},
+                {'end': float('inf')}, {'end': 1e8}, {'end': 12.4000001}, {'x': 1}, {'x': 1, 'y': 1, 'w': 1}, {**box, 'w': 0}, {**box, 'x': 1.5},
+                {**box, 'image_width': 640}, {**box, 'x': 639, **size}, {'frames': 3}):
+      with pytest.raises(error) as e:
+        clean({**time, **bad})
+      assert e.value.reason == 'invalid_region', bad
+    # a box has no times
+    with pytest.raises(error) as e:
+      clean({**box, 'start': 1, 'end': 2})
+    assert 'unknown keys: start, end' in str(e.value)
+  with pytest.raises(FactError) as e:
+    clean_region({'type': 'interval', 'start': 1})
+  assert '`region.end` is required' in str(e.value)
+  # members: the same input at two times, or with two boxes, is two members
+  assert len({region_key(r) for r in (None, box, {**box, 'type': 'bbox'}, time, {**time, 'end': 16.0}, {**time, **box}, dict(time))}) == 5
+
+
+def test_edited_intervals():
+  """PATCH merges: what isn't sent stays"""
+  from backend.inputs.facts import clean_region, with_input_size, changes_since, FactError
+  time = {'type': 'interval', 'start': 12.4, 'end': 15.0}
+  box = {'x': 0, 'y': 1, 'w': 20, 'h': 3}
+  size = {'image_width': 640, 'image_height': 480}
+  both = {**time, **box, **size}
+  assert clean_region({'end': 16}, time) == {**time, 'end': 16.0}
+  assert clean_region({'end': 16}, both) == {**both, 'end': 16.0}
+  assert clean_region({'x': 5}, both) == {**both, 'x': 5}
+  # a box is added whole, and taken off whole
+  assert clean_region({**box, **size}, time) == both
+  assert clean_region(dict.fromkeys('xywh'), both) == clean_region({**dict.fromkeys('xywh'), 'type': 'interval'}, time) == time
+  assert clean_region({**dict.fromkeys('xywh'), 'start': 1}, both) == {**time, 'start': 1.0}
+  for sent, current in (({'x': 5}, time), ({'x': None}, both), ({'x': None, 'y': 2}, both), ({'end': 12}, time), ({'start': 'x'}, time), ({'x': 630}, both),
+                        ({'type': 'bbox', **box}, time), ({'type': 'interval', 'start': 1, 'end': 2}, {'type': 'bbox', **box}), ({'start': 1}, {'type': 'bbox', **box})):
+    with pytest.raises(FactError) as e:
+      clean_region(sent, current)
+    assert e.value.reason == 'invalid_region', sent
+  # the input's size is about boxes
+  assert with_input_size(dict(time), 640, 480) == time
+  assert with_input_size({**time, **box}, 640, 480) == both
+  # what collections say changed since
+  fact = lambda region: {'region': region, 'key': 'car', 'value': None, 'version': 1, 'deleted_at': None}
+  saved = lambda region: {**region, 'annotation': {'labels': ['car'], 'version': 1}}
+  assert changes_since(saved(time), fact(time)) == []
+  assert changes_since(saved(time), fact({**time, 'end': 16.0})) == changes_since(saved(time), fact(both)) == changes_since(saved(both), fact(time)) == ['moved']
 
 
 def test_attributes():
@@ -641,6 +700,44 @@ def test_moved_boxes_are_checked_against_the_inputs_size(apis, dummy_app):
   # facts about the whole input have no box to move
   apis.facts.fact_by_id.return_value = fact_row(region=None)
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}}).get_json()['reason'] == 'invalid_region'
+
+
+def test_edit_intervals(apis, dummy_app):
+  time = {'type': 'interval', 'start': 1.5, 'end': 4.0}
+  apis.facts.create_fact.return_value = 41
+  apis.sql.image_size_of.return_value = (640, 480)
+  assert add(dummy_app, apis, {'set': 7, 'region': time}).status_code == 201
+  assert apis.facts.create_fact.call_args[0][2]['region'] == time
+  apis.facts.fact_by_id.return_value = fact_row(region=time)
+  def moved(region):
+    response = edit(dummy_app, apis, {'version': 3, 'region': region})
+    return apis.facts.change_fact.call_args[0][2]['region'] if response.status_code == 200 else response.get_json()['reason']
+  assert moved({'end': 5}) == {**time, 'end': 5.0}
+  assert moved({'end': 1}) == 'invalid_region'
+  boxed = moved({'x': 10, 'y': 20, 'w': 30, 'h': 40})
+  assert boxed == {**time, **REGION, 'type': 'interval'}
+  apis.facts.fact_by_id.return_value = fact_row(region=boxed)
+  assert moved({'x': None, 'y': None, 'w': None, 'h': None}) == time
+
+
+def test_the_size_of_videos_recorded_sideways(apis, dummy_app, monkeypatch):
+  """Bug: servers recorded the size of phones' videos before they're turned. Boxes drawn on them were refused: it's read again"""
+  apis.facts.create_fact.return_value = 41
+  apis.sql.image_size_of.return_value = (640, 480)
+  read, recorded = [], []
+  monkeypatch.setattr(apis.api, 'probe_image_size', lambda row: read.append(row['path']) or (480, 640))
+  monkeypatch.setattr(apis.api, 'record_image_size', lambda input_id, size: recorded.append((input_id, size)))
+  upright = {'type': 'interval', 'start': 1.0, 'end': 2.0, 'x': 10, 'y': 500, 'w': 30, 'h': 40, 'image_width': 480, 'image_height': 640}
+  apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'phone.mp4'}
+  assert add(dummy_app, apis, {'set': 7, 'region': upright}).status_code == 201
+  assert (read, recorded) == (['phone.mp4'], [(5, (480, 640))])
+  assert apis.facts.create_fact.call_args[0][2]['region'] == upright
+  # another size still isn't the input's
+  assert add(dummy_app, apis, {'set': 7, 'region': {**upright, 'image_width': 960, 'image_height': 1280}}).get_json()['reason'] == 'image_size_mismatch'
+  # images' are right
+  apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'a.png'}
+  assert add(dummy_app, apis, {'set': 7, 'region': upright}).get_json()['reason'] == 'image_size_mismatch'
+  assert len(read) == 2
 
 
 def test_stale_and_deleted_boxes(apis, dummy_app):

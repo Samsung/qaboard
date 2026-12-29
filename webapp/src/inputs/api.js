@@ -11,6 +11,7 @@ import { is_audio } from "../viewers/fileTypes";
 import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
 import { is_number } from "../utils/types";
 import { plural_number } from "../utils/plural";
+import { is_box } from "../utils/runArea";
 
 
 // -- Inputs
@@ -503,8 +504,17 @@ export const inputs_path = (project, query = {}) => {
 };
 
 // Python, for the collection's page
-// `with_regions`: some of its members are about a region of their input
-export const python_snippet = (ref, { with_regions = false } = {}) => (with_regions ? [
+// `with_regions`: some of its members are about a region of their input. `with_times`: about some time of it
+export const python_snippet = (ref, { with_regions = false, with_times = false } = {}) => (with_times ? [
+  'from qaboard import collections',
+  '',
+  `collection = collections.get("${ref}")`,
+  'print(collection.version, len(collection))',
+  'for item in collection:',
+  '    if item.region:',
+  '        start, end = item.region["start"], item.region["end"]  # in seconds',
+  '        print(item.absolute_path, start, end)',
+] : with_regions ? [
   'from PIL import Image',
   'from qaboard import collections',
   '',
@@ -533,6 +543,14 @@ export const crop_snippet = [
   '    if region := context.input_region:',
   '        x, y, w, h = (region[key] for key in "xywh")',
   '        image = image.crop((x, y, x + w, y + h))',
+].join('\n');
+// ...of regions in time: of a sound, once it's read
+export const cut_snippet = [
+  'def run(context):',
+  '    samples, sample_rate = read(context.input_path)  # with your library',
+  '    if region := context.input_region:',
+  '        start, end = region["start"], region["end"]  # in seconds',
+  '        samples = samples[int(start * sample_rate):int(end * sample_rate)]',
 ].join('\n');
 
 // A batch name from a collection's: "night/hard-cases" => "hard-cases"
@@ -577,9 +595,15 @@ export const collectionQuery = (id, version, project) => queryOptions({
 export const collection_keys = collection => [String(collection?.id ?? ''), collection?.public_id].filter(Boolean);
 
 // The inputs of a version, in their order. The server answers {inputs, total}, or a list
-// -- Members of a collection's version: an input, or a region of it (a crop: `region`, {x, y, w, h} in the input's
-// pixels). The same input with two regions is two members: the grid and the editing key them by `member_key`.
-export const region_text = region => ['x', 'y', 'w', 'h'].map(k => region?.[k]).join(',');
+// -- Members of a collection's version: an input, or a region of it (`region`: a crop, {x, y, w, h} in the input's pixels, or
+// some time of a sound or a video, {type: 'interval', start, end} in seconds, maybe with a box). The same input with two
+// regions is two members: the grid and the editing key them by `member_key`.
+// "x,y,w,h", "12.4-15s", or "12.4-15s,x,y,w,h": also in addresses (address.js)
+export const region_text = region => {
+  const box = ['x', 'y', 'w', 'h'].map(k => region?.[k]);
+  if (region?.type !== 'interval') return box.join(',');
+  return [`${region.start}-${region.end}s`, ...(is_box(region) ? box : [])].join(',');
+};
 export const member_key = input => input?.region ? `${input.id}@${region_text(input.region)}` : input?.id;
 // what POST /collections and /versions take for it: its id, or {input, region}
 export const member_of = input => input?.region ? { input: input.id, region: input.region } : input.id;
@@ -615,7 +639,7 @@ export const fetchMembers = async (id, version, { page = 5000, project } = {}) =
 // ...as POST /versions takes them back (member_of): input ids, and {input, region} for crops, to save the next version with all of them
 export const fetchMemberIds = async (id, version, options) => (await fetchMembers(id, version, options)).map(member_of);
 
-// "3 regions of 1 image", "12 inputs", "2 inputs and 3 regions". `members`: ids, {input, region} or Inputs, or how many a version
+// "3 regions of 1 input", "12 inputs", "2 inputs and 3 regions". `members`: ids, {input, region} or Inputs, or how many a version
 // has: {size, regions, region_inputs} (without `regions`: not counted, all are called inputs)
 export const members_words = members => {
   const counts = Array.isArray(members) ? {
@@ -626,7 +650,7 @@ export const members_words = members => {
   if (!regions) return plural_number(size, 'input');
   const words = plural_number(regions, 'region');
   if (size > regions) return `${plural_number(size - regions, 'input')} and ${words}`;
-  return region_inputs ? `${words} of ${plural_number(region_inputs, 'image')}` : words;
+  return region_inputs ? `${words} of ${plural_number(region_inputs, 'input')}` : words;
 };
 
 // What a version changed of the one before, from their Inputs: {added, removed: [{input}], changed: [{input, was}]}. `changed`:

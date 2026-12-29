@@ -161,7 +161,7 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
   checked = {}
   for index, input_id, region in added:
     width, height = sizes.get(input_id, (None, None))
-    if width is not None and height is not None:
+    if width is not None and height is not None and region.get('x') is not None:
       sent = (region.get('image_width'), region.get('image_height'))
       if sent != (None, None) and sent != (width, height):
         raise CollectionError(f"inputs[{index}].region is in a {sent[0]}x{sent[1]} image, the input is {width}x{height}:"
@@ -172,7 +172,7 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
     if region.get('fact') is not None:
       fact = facts.get(region['fact'])
       if fact is None or fact['input_id'] != input_id:
-        raise CollectionError(f"inputs[{index}].region.fact: no box {region['fact']} on this input", reason='fact_not_found')
+        raise CollectionError(f"inputs[{index}].region.fact: no annotation {region['fact']} on this input", reason='fact_not_found')
       region = {**region, 'fact': fact.get('public_id') or fact['id'],
                 SAVED_WITH_REGION: {**said_of_box(fact, fact['set']), 'set': fact['set']['name'],
                                    **({'project': fact['set']['project_id']} if fact['set']['project_id'] else {})}}
@@ -306,7 +306,7 @@ def create_collection():
   """
   {project, name, description?, inputs: [id or {input, region}], notes?, shared?} => the Collection, 201. 409 if the
   name is taken. `shared` (default true): with the project, needs collections.write. false: personal, anyone who
-  reads the project. A `region` ({x, y, w, h}, in the input's pixels): the member is about that region of the input.
+  reads the project. A `region` ({x, y, w, h} in the input's pixels, or an interval's {type, start, end} in seconds): the member is about that region of the input.
   """
   _, user_id = current_user_info()
   if not user_id:

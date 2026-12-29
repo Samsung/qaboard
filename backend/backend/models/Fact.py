@@ -79,7 +79,8 @@ class Fact(Base):
   set_id: Mapped[int] = mapped_column(Integer, ForeignKey('fact_sets.id', ondelete='CASCADE'), nullable=False)
   input_id: Mapped[int] = mapped_column(Integer, ForeignKey('test_inputs.id', ondelete='CASCADE'), nullable=False)
   # null: about the whole input. Else {type: 'bbox', x, y, w, h, image_width, image_height}: integers in the input's pixels, as the
-  # image is shown (EXIF orientation applied), and the input's size when it was drawn
+  # image is shown (EXIF orientation applied), and the input's size when it was drawn. Or {type: 'interval', start, end}, in seconds,
+  # with a box too or not (inputs/facts.py: clean_region)
   region: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), nullable=True)
   # a label ("flare"); '' for a box without labels. Metadata keys in step 2
   key: Mapped[str] = mapped_column(Text(), nullable=False, default='', server_default='')

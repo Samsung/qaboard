@@ -1919,7 +1919,7 @@ def version_changes(collection_id: int) -> Dict[int, dict]:
   rows = rows_of("""
     WITH members AS (
       SELECT v.version, m.test_input_id, m.region IS NOT NULL AS is_region,
-             concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h') AS box,
+             concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h', m.region ->> 'start', m.region ->> 'end') AS box,
              concat(m.region #>> '{annotation,labels}', '|', m.region #>> '{annotation,description}') AS said
       FROM collection_versions v JOIN collection_members m ON m.version_id = v.id
       WHERE v.collection_id = :id AND v.version >= :oldest

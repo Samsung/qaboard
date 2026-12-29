@@ -167,8 +167,8 @@ const said_of = said => ({
   ...(is_color(said?.color) ? { color: said.color } : {}),
 });
 
-// What the viewer draws of an annotation's region, by its type: boxes. null for a type this version doesn't know, and for facts
-// about the whole input
+// What the viewer draws of an annotation's region, by its type: boxes. null for some time of a sound or a video (their viewers show them), for a type
+// this version doesn't know, and for facts about the whole input
 const drawn_region = region => {
   switch (region?.type ?? 'bbox') {
     case 'bbox': return is_box(region) ? { x: region.x, y: region.y, w: region.w, h: region.h } : null;

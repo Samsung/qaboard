@@ -432,7 +432,7 @@ class RunPlan:
   database: Path
   configurations: tuple[Any, ...]
   platform: str
-  # the region of the input it's about, {type, x, y, w, h}, and the annotation it came from, as `qa batch` sends them (iterators.annotations_of)
+  # the region of the input it's about (iterators.region_of), and the annotation it came from, as `qa batch` sends them (iterators.annotations_of)
   region: Mapping[str, Any] | None
   annotations: list[dict[str, Any]] | None
   # shown in the web app; `offline`: the server isn't told about it
@@ -476,7 +476,7 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
   from .iterators import annotations_of, region_of
   region = jsonable(region)
   if region is not None and region_of(region) is None:
-    raise TypeError(f"start_run(region=...) is a region of the input, in its pixels, like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, not {region!r}")
+    raise TypeError(f"start_run(region=...) is a region of the input, in its pixels, like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, or in seconds, like {{'start': 12.4, 'end': 15}}, not {region!r}")
   about = region_of(region)
   configurations = list(configs) if configs is not None and not isinstance(configs, (str, Mapping)) else ([configs] if configs is not None else [])
   for c in configurations:
@@ -643,7 +643,8 @@ def start_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence
     the same input and configurations are compared from a commit to the next. Default: the script's name.
     Or an item of a collection, `for item in qaboard.collections.get("street/cars"): start_run(item)`: its path, its
     database, and the region it is about, if any.
-  - `region`: the region of the input the run is about, `{"x": 0, "y": 0, "w": 256, "h": 128}` in its pixels. It
+  - `region`: the region of the input the run is about, `{"x": 0, "y": 0, "w": 256, "h": 128}` in its pixels, or
+    `{"start": 12.4, "end": 15}` in seconds for a sound or a video (with `x`, `y`, `w`, `h` too for a part of the picture). It
     makes the run: another region of the input is another run, named and compared like those of `qa batch`. Your code
     does the crop, from `run.region`.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
@@ -828,7 +829,7 @@ class ActiveRun:
     # the experiment, as named: the batch without "@you| ", the Runs page's tree
     self.experiment = raw_batch
     self.input = input
-    # the region of the input the run is about, {type: 'bbox', x, y, w, h}, like context.input_region in run(). None: the whole input
+    # the region of the input the run is about, like context.input_region in run(): {type: 'bbox', x, y, w, h} or {type: 'interval', start, end}. None: the whole input
     self.region: dict[str, Any] | None = dict(region) if region else None
     self._annotations = annotations
     # what start_run(metadata=) said of the input, for all its runs

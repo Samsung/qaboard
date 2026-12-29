@@ -4,8 +4,8 @@ what clients send (set names, regions, labels, descriptions, colors, methods), w
 SQL is in backend/inputs/fact_catalog.py, the API in api/input_facts.py, the tables in models/Fact.py.
 Annotations of other apps (read-only sources a site installs) are backend/annotations.py's.
 
-Step 1 writes boxes only: a fact with a region, its main label in `key` ('' for a box without labels), the other
-labels, a description (why the box is there, what to look at) and a color in `value` ({labels, description, color}, null
+Step 1 writes "boxes" only: facts with a region (a box, or some time of a sound or a video), its main label in `key` ('' for a box without labels), the other
+labels, a description (why it's there, what to look at) and a color in `value` ({labels, description, color}, null
 without any).
 """
 import json
@@ -14,7 +14,8 @@ from typing import Optional, List, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
-from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, MAX_NAME  # noqa: F401
+from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
+from qaboard.matching import REGION_TYPES
 
 
 # per input and set, of those not deleted: more answers 413
@@ -36,14 +37,18 @@ MAX_LABELS_LISTED = 200
 MAX_LABEL_QUERY = 100
 # what the history keeps, before and after each change
 SNAPSHOT = ('region', 'key', 'value', 'method')
-# What a region is, `type` in every region: so that clients skip those they don't know when others come (an `interval`
-# of seconds in a sound, `frames` of a video, a `span` of a text). Each type has its own keys: a box's are below
-REGION_TYPES = ('bbox',)
-REGION_COORDINATES = ('x', 'y', 'w', 'h')
+# What a region is, `type` in every region (REGION_TYPES): so that clients skip those they don't know when others come (a `span`
+# of a text...). Each type has its own keys:
+# - bbox: x, y, w, h, in the input's pixels as shown (of a video: during all of it)
+# - interval: start, end, in seconds, of a sound or a video. With x, y, w, h too, or none of them for the whole picture
 # facts of tools and scripts can say more: {occluded: true, score: 0.9}
 MAX_ATTRIBUTES = 50
 MAX_ATTRIBUTES_SIZE = 10_000
 REGION_SIZE = ('image_width', 'image_height')
+REGION_KEYS = {
+  'bbox': (*REGION_COORDINATES, *REGION_SIZE),
+  'interval': (*REGION_TIMES, *REGION_COORDINATES, *REGION_SIZE),
+}
 
 
 class FactError(CollectionError):
@@ -126,19 +131,32 @@ def clean_region(value, current: Optional[dict] = None) -> dict:
   {type: 'bbox', x, y, w, h} (integers, w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
   or with `current` (the region edited) those sent; edits keep the size it was drawn on. Inside the image when its
   size is known.
+  {type: 'interval', start, end} (seconds) the same way, with or without a box: x, y, w, h all null take it off.
   """
   if not isinstance(value, dict):
-    raise FactError("`region` must be {x, y, w, h} in the input's pixels: boxes have one", reason='invalid_region')
-  kind = region_type(value)
-  unknown = [str(k) for k in value if k not in ('type', *REGION_COORDINATES, *REGION_SIZE)]
+    raise FactError("`region` must be {x, y, w, h} in the input's pixels, or an interval's {type, start, end} in seconds", reason='invalid_region')
+  kind = region_type(value) if value.get('type') or current is None else current.get('type') or 'bbox'
+  if current is not None and kind != (current.get('type') or 'bbox'):
+    raise FactError(f"This region is of type {current.get('type') or 'bbox'}: a region's type doesn't change, add another region", reason='invalid_region')
+  unknown = [str(k) for k in value if k not in ('type', *REGION_KEYS[kind])]
   if unknown:
-    raise FactError(f"`region` has unknown keys: {', '.join(unknown[:5])}", reason='invalid_region')
+    raise FactError(f"`region` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(REGION_KEYS[kind])}", reason='invalid_region')
   region: dict = {'type': kind}
+  if kind == 'interval':
+    region.update(clean_times(value, current, 'region.', FactError))
+    sent = [key for key in REGION_COORDINATES if value.get(key) is not None]
+    removed = [key for key in REGION_COORDINATES if key in value and value[key] is None]
+    if current is not None and removed and len(removed) < len(REGION_COORDINATES):
+      raise FactError("Send `x`, `y`, `w`, `h` all null to take the box off, else only those that change", reason='invalid_region')
+    if current is not None and (removed or current.get('x') is None):
+      current = None  # its box goes, or is new
+    if not sent and current is None:
+      return region  # the whole picture: no size to say
   for key, minimum in (('x', 0), ('y', 0), ('w', 1), ('h', 1)):
     if value.get(key) is not None:
       region[key] = integer(value[key], key, minimum)
     elif current is None:
-      raise FactError(f"`region.{key}` is required: x, y, w, h in the input's pixels", reason='invalid_region')
+      raise FactError(f"`region.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
     else:
       region[key] = current[key]
   if current is None:
@@ -156,9 +174,9 @@ def with_input_size(region: dict, width: Optional[int], height: Optional[int]) -
   """
   A region checked against the input's size as the server recorded it (None: unknown): a region drawn on another size
   (a preview's pixels: a client that didn't convert them) is refused, one without a size gets the input's, and it
-  must be inside it. Raises FactError.
+  must be inside it. Nothing to check of an interval without a box. Raises FactError.
   """
-  if width is None or height is None:
+  if width is None or height is None or region.get('x') is None:
     return region
   sent = (region.get('image_width'), region.get('image_height'))
   if sent != (None, None) and sent != (width, height):
@@ -283,7 +301,7 @@ def changes_since(saved: dict, fact) -> List[str]:
     return ['deleted']
   then, now = saved.get('annotation'), said_of_box(fact, {})
   changes = []
-  if any(saved.get(key) != (fact.get('region') or {}).get(key) for key in REGION_COORDINATES):
+  if any(saved.get(key) != (fact.get('region') or {}).get(key) for key in (*REGION_COORDINATES, *REGION_TIMES)):
     changes.append('moved')
   if isinstance(then, dict):
     if (then.get('labels') or []) != now['labels']:
@@ -480,7 +498,7 @@ def serialize_change(row) -> dict:
 
 def stale_error(row, can_edit: bool = False) -> dict:
   return {
-    "error": f"Someone changed this box meanwhile (version {row['version']}): reload it, or apply your change to it.",
+    "error": f"Someone changed this annotation meanwhile (version {row['version']}): reload it, or apply your change to it.",
     "reason": "stale_version",
     "version": row['version'],
     "fact": serialize_fact(row, can_edit),

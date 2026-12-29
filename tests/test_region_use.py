@@ -101,6 +101,14 @@ class TestWhatRunReads(unittest.TestCase):
       self.assertIs(type(context), RunContext)
       self.assertFalse(region_use.not_read(context))
 
+  def test_regions_in_time(self):
+    context = self.context(input_region={'type': 'interval', 'start': 12.4, 'end': 15.0})
+    self.assertTrue(region_use.not_read(context))
+    self.assertIn('region["start"]', region_use.how_to_read(context))
+    self.assertIn('"xywh"', region_use.how_to_read(self.context(input_region=REGION)))
+    self.assertEqual(context.input_region['start'], 12.4)
+    self.assertFalse(region_use.not_read(context))
+
   def test_the_code_gets_the_same_values(self):
     context = self.context(input_region=REGION)
     self.assertIsInstance(context, RunContext)

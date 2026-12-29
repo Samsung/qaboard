@@ -1,5 +1,5 @@
-// What to save as a collection when a set or a label filters the Inputs page: the images shown, or their regions. Saving
-// the whole images without a word surprised everyone who looked for regions.
+// What to save as a collection when a set or a label filters the Inputs page: the inputs shown, or their regions. Saving
+// the whole inputs without a word surprised everyone who looked for regions.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Classes, FormGroup, Intent, Radio, RadioGroup } from "@blueprintjs/core";
@@ -34,7 +34,7 @@ export const useImagesOrRegions = ({ project, ids, inputs, notes, filters }) => 
         {isPending ? <span className={Classes.SKELETON}>Their 100 regions {words}</span>
           : <>{ids.length === 1 ? 'Its' : 'Their'} <strong>{plural_number(regions.length, 'region')}</strong> {words}: a run each, about the region</>}
       </Radio>
-      <Radio value="images">The <strong>{ids.length === 1 ? 'image' : `${ids.length.toLocaleString('en')} images`}</strong>, whole</Radio>
+      <Radio value="images">The <strong>{ids.length === 1 ? 'input' : `${ids.length.toLocaleString('en')} inputs`}</strong>, whole</Radio>
     </RadioGroup>
     {data?.too_many && <Callout compact intent={Intent.WARNING}>These filters match more than {data.max?.toLocaleString('en')} regions, the most a collection holds: narrow them to save regions.</Callout>}
     {error && <Callout compact intent={Intent.WARNING}>Could not list the regions: {errorMessage(error)}</Callout>}

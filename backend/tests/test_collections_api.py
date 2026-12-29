@@ -811,6 +811,23 @@ def test_crops_are_members_with_a_region(apis, dummy_app):
   assert apis.sql.add_version.call_args[0][2] == [(6, right), (5, None)]
 
 
+def test_intervals_are_members(apis, dummy_app):
+  """Some time of a sound or a video, with a box or not: the input's size is about the box"""
+  apis.sql.create_collection.return_value = 3
+  def create(*regions):
+    return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST',
+                json={'project': 'a', 'name': 'horns', 'inputs': [{'input': 5, 'region': region} for region in regions]})
+  time, box = {'type': 'interval', 'start': 1.5, 'end': 4.0}, {'x': 0, 'y': 0, 'w': 10, 'h': 10}
+  apis.sql.image_sizes_of.return_value = [{'id': 5, 'image_width': 100, 'image_height': 80}]
+  size = {'image_width': 100, 'image_height': 80}
+  response = create(time, {**time, 'end': 5}, dict(time), {**time, **box})
+  assert response.status_code == 201, response.get_json()
+  assert apis.sql.create_collection.call_args[0][3] == [(5, time), (5, {**time, 'end': 5.0}), (5, {**time, **box, **size})]
+  assert create({**time, **box, 'image_width': 1000, 'image_height': 800}).get_json()['reason'] == 'image_size_mismatch'
+  for bad in ({**time, 'end': 1}, {**time, 'x': 1}, {'type': 'interval', 'start': 1}):
+    assert create(bad).get_json()['reason'] == 'invalid_region', bad
+
+
 def test_crops_in_a_collections_pages_and_for_batches(apis, dummy_app):
   apis.sql.members.return_value = {"inputs": [
     {'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}, 'position': 0, 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}, 'image_width': 100, 'image_height': 80},

@@ -918,7 +918,7 @@ def busy_response():
 @app.route("/api/v1/inputs/<ref:input_id>/thumbnail", methods=['GET'])
 @resolves(TestInput, 'input_id')
 def input_thumbnail(input_id):
-  from ..thumbnails import thumbnail_of, THUMBNAILS_VERSION
+  from ..thumbnails import thumbnail_of, version_of
   path, project_id, error, row = input_path(input_id)
   if error:
     # a file the server doesn't read (in the repository, not in the storage...): what the project's runs sent of it
@@ -969,8 +969,8 @@ def input_thumbnail(input_id):
     if sizes and (row.get('image_width'), row.get('image_height')) != tuple(sizes[-1]):
       record_image_size(input_id, sizes[-1])
     return data
-  # thumbnails.THUMBNAILS_VERSION: browsers don't keep thumbnails made differently before (e.g. not rotated by EXIF)
-  etag = hashlib.sha1(f"{THUMBNAILS_VERSION}:{path}:{stat.st_mtime_ns}:{size}".encode()).hexdigest()
+  # thumbnails.version_of: browsers don't keep thumbnails made differently before (e.g. not rotated by EXIF)
+  etag = hashlib.sha1(f"{version_of(str(path))}:{path}:{stat.st_mtime_ns}:{size}".encode()).hexdigest()
   return send_thumbnail(etag, size, make, always=decode)
 
 
@@ -1038,7 +1038,7 @@ def folder_thumbnail(input_id, source: input_folders.Disk):
   side for cameras and sets of images, or with ?frame= one of those its tile goes through (backend/inputs/folders.py).
   Every file served is one the server found in the folder, and is checked like any file: links lead anywhere.
   """
-  from ..thumbnails import Busy, DecodeFailed, THUMBNAILS_VERSION
+  from ..thumbnails import Busy, DecodeFailed, version_of
   size = thumbnail_size(request.args.get('size'))
   frame = frame_asked()
 
@@ -1071,7 +1071,7 @@ def folder_thumbnail(input_id, source: input_folders.Disk):
     versions = [version for name in names if (version := source.version(name)) is not None]
     if len(versions) < len(names):
       return no_thumbnail("The folder's image doesn't exist (anymore?).", is_folder=True, folder=info)
-    etag = hashlib.sha1(":".join([str(THUMBNAILS_VERSION), source.root, *names, *map(str, versions), str(size), json.dumps(info)]).encode()).hexdigest()
+    etag = hashlib.sha1(":".join([str(version_of(*names)), source.root, *names, *map(str, versions), str(size), json.dumps(info)]).encode()).hexdigest()
     make = (lambda: source.thumbnail(names[0], size)) if len(names) == 1 else (lambda: input_folders.mosaic(source, names, versions, size))
     response = send_thumbnail(etag, size, make, or_else=lambda: no_thumbnail("QA-Board can't make a thumbnail of this folder's images.", is_folder=True, folder=info))
   except buckets.BucketError as e:
@@ -1093,7 +1093,7 @@ def bucket_input_thumbnail(input_id, path: str, project_id: str, row):
   The thumbnail of an input in a bucket: made from a copy of it (of a folder: of its images), kept like the others.
   A file's version is its ETag: a HEAD answers 304 and cache hits, the file is only copied to make one.
   """
-  from ..thumbnails import thumbnail_of_copy, THUMBNAILS_VERSION
+  from ..thumbnails import thumbnail_of_copy, version_of
   from .. import bucket_files
   size = thumbnail_size(request.args.get('size'))
 
@@ -1118,7 +1118,7 @@ def bucket_input_thumbnail(input_id, path: str, project_id: str, row):
   if info['is_folder']:
     return folder_thumbnail(input_id, input_folders.Bucket(path))
   version = input_folders.bucket_version(info)
-  etag = hashlib.sha1(f"{THUMBNAILS_VERSION}:{path}:{version}:{size}".encode()).hexdigest()
+  etag = hashlib.sha1(f"{version_of(path)}:{path}:{version}:{size}".encode()).hexdigest()
   try:
     return send_thumbnail(etag, size, lambda: thumbnail_of_copy(path, version, size, lambda: bucket_files.local_copy(path)),
                           or_else=lambda: preview_response(input_id))

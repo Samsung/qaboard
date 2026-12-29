@@ -1,7 +1,8 @@
 // The address of an opened input, on the Inputs page and a collection's: people see in it which input it is.
 //   ?input=night/street.png            its path in its database
 //   &in=/data/street                   its database, when the project has this path in several (not `database`: the page's filter)
-//   &region=2000,1000,800,800          a collection's page: the member about this region (x,y,w,h in the input's pixels)
+//   &region=2000,1000,800,800          a collection's page: the member about this region (x,y,w,h in the input's pixels),
+//   &region=12.4-15s                   or about some time of it (region_text)
 //   ?input=12, ?input=abcdefgh234567xy the ids of older links: they work forever, and the page then writes the path
 // Never wrong about which is which: what looks like an id is an id. A path that does ("0042"), an empty one, or one that
 // starts with "./" is written with "./" before it, which reading takes off.

@@ -61,7 +61,8 @@ Annotations are in the input's pixels, but the Inputs viewer shows the server's 
 browsers don't decode (raws). An earlier version saved rectangles drawn on a raw's preview in the preview's pixels. Now:
 - **The server records each input's size** (`test_inputs.image_width`, `image_height`, nullable, no default) when it
   decodes the input for a thumbnail (`backend/thumbnails.py`, `on_size`): Pillow's header size before `draft()`, with
-  the EXIF orientation applied (and the thumbnail transposed the same way); a video's frame size; site decoders say it
+  the EXIF orientation applied (and the thumbnail transposed the same way); a video's frame size as browsers show it (`video_shown`: turned like phones say,
+  with square pixels); site decoders say it
   with `image.info['qaboard_size'] = (width, height)` (`qaboard.thumbnails.from_pixels` sets it from the values).
   Missing (inputs decoded before): `GET /inputs/<id>/facts` reads the header (`thumbnails.image_size`, no decode) when
   the user sees sets on it, or can draw (else it reads nothing), and a header that said nothing isn't read again for the same file version
@@ -69,7 +70,8 @@ browsers don't decode (raws). An earlier version saved rectangles drawn on a raw
   per process and file version. `GET /inputs/<id>` answers what's recorded: it doesn't read the file nor commit. Not
   audited: like missing files' marks, it records what the file is.
 - Thumbnails now apply the EXIF orientation: `thumbnails.THUMBNAILS_VERSION` is in the disk cache's keys and the
-  ETags, so that thumbnails made before don't mix with rotated ones.
+  ETags, so that thumbnails made before don't mix with rotated ones. Videos' have a version of their own (`version_of`). The
+  size recorded before for a phone's video is read again when a box says another one (`size_for` in `api/input_facts.py`).
 - `Input` answers have `image_width`, `image_height`.
 - **The web app converts** rectangles drawn on a preview to the input's pixels (`to_input_pixels`), and never takes the
   preview's frame for the input's: without the input's size it doesn't draw or move on a preview, doesn't place
