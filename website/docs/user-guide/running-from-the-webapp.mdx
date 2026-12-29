@@ -109,6 +109,8 @@ your way when you do: it goes away once the new one does everything you need.
 **Tweak**, on a run's card, opens the simulation of that run:
 - **Blocks**: the blocks of the pipeline in the order they run, with the streams each one reads and writes. Select a
   block, with a click or the arrow keys: the outputs that feed it are marked. Point at a stream to see where it comes from or goes.
+  Click left of a block's number to stop the run after it, like a breakpoint, and again to run them all. The arrow next to its name
+  bypasses it: the run skips it. The blocks that won't run are in the shade.
 - **Parameters**: the values of the selected block, as the run had them. Changed values are highlighted; the arrow
   next to one brings back the run's.
 - **Images**: what the block read and wrote, a tab per stream, in the [image viewer](/docs/user-guide/image-viewer). The
@@ -128,7 +130,7 @@ is done. The checkboxes on the left are what your project lets you choose, e.g. 
 **History** lists what you ran from there, with the values changed. Pick one to see it again and to continue from its
 values. They are runs of the commit like others, in a batch named after the run (`sim-...`).
 
-The project has to [describe its parameters and blocks](/docs/tuning-from-the-webapp#describe-your-blocks).
+The project has to [describe its parameters and blocks](/docs/tuning-from-the-webapp#describe-your-blocks), and [say how to stop or bypass them](/docs/tuning-from-the-webapp#stop-and-bypass).
 
 ## Look at the results {/* #tuning-analysis */}
 Pick the new batch, `int8-nms`, in the **new** row's batch selector. Its runs show up as they start. When it tried several

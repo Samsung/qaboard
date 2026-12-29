@@ -12,20 +12,27 @@ const id_of = path => path.join('/');
 export const param_label = param => param.label ?? param.key.split('.').pop();
 
 /**
- * {blocks: [{id, path, name, inputs, outputs, enabled, sections: [{name, params}]}], flags: [param], has_streams}.
+ * {blocks: [{id, path, name, inputs, outputs, enabled, bypass, sections: [{name, params}]}], flags: [param], stop, has_streams}.
+ * `bypass`: the key of the parameter that makes runs skip the block, `stop`: of the one that says after which block they
+ * stop. Undefined when the project doesn't have them: the list then doesn't offer it.
  * `inputs` and `outputs` are null when the project doesn't say. Without `blocks`, they come from the parameters' paths,
  * in the order they're described. Parameters of no listed block get their own, at the end.
  */
 export const chain_from = (described_blocks, params) => {
   const all = [...params];
   const flags = all.filter(p => p.flag && p.type === 'Bool');
+  const stop = all.find(p => p.stop && p.type === 'String')?.key;
+  const switches = new Set(all.filter(p => p.type === 'Bool' && !p.readonly).map(p => p.key));
   const blocks = (described_blocks ?? []).map(b => ({
-    path: b.path, inputs: b.inputs ?? null, outputs: b.outputs ?? null, enabled: b.enabled !== false, params: [],
+    path: b.path, inputs: b.inputs ?? null, outputs: b.outputs ?? null, enabled: b.enabled !== false,
+    bypass: switches.has(b.bypass) ? b.bypass : undefined, params: [],
   }));
+  // what the list of blocks shows isn't repeated in their parameters
+  const in_list = new Set([stop, ...blocks.map(b => b.bypass)]);
   // the longest path first: ["FE", "START_0"] before ["FE"]
   const block_of = path => blocks.reduce((best, b) => starts_with(path, b.path) && b.path.length > (best?.path.length ?? 0) ? b : best, null);
   for (const param of all) {
-    if (flags.includes(param)) continue;
+    if (flags.includes(param) || in_list.has(param.key)) continue;
     const path = path_of(param);
     let block = block_of(path);
     if (!block) {
@@ -36,6 +43,7 @@ export const chain_from = (described_blocks, params) => {
   }
   return {
     flags,
+    stop,
     has_streams: blocks.some(b => b.inputs || b.outputs),
     blocks: blocks.map(({ params: own, ...block }) => {
       const sections = new Map();
@@ -43,6 +51,24 @@ export const chain_from = (described_blocks, params) => {
       return { ...block, id: id_of(block.path), name: block.path.at(-1), sections: [...sections].map(([name, params]) => ({ name, params })) };
     }),
   };
+};
+
+/**
+ * The blocks as a run with these values does them: with `bypassed`, and `after_stop` for those after the block where it
+ * stops. `values`: {key: value}
+ */
+export const blocks_of_run = ({ blocks, stop }, values) => {
+  const last = blocks.findIndex(block => stop && block.id === values[stop]);
+  return blocks.map((block, index) => ({
+    ...block, bypassed: !!block.bypass && values[block.bypass] === true, stops: index === last, after_stop: last >= 0 && index > last,
+  }));
+};
+
+/** A change of a run in words: "bypass denoise", "stop after sharpen". Others: null */
+export const change_label = ({ blocks, stop }, key, value) => {
+  if (key === stop) return value ? `stop after ${blocks.find(block => block.id === value)?.name ?? value}` : 'no stop';
+  const block = blocks.find(block => block.bypass === key);
+  return block ? `${value ? 'bypass' : 'no bypass of'} ${block.name}` : null;
 };
 
 /**
@@ -66,12 +92,16 @@ export const rows_from = blocks => {
 
 /**
  * The block that makes what `blocks[index]` reads: the nearest one before it that is enabled and writes a stream with
- * that name. Its index, or -1: nothing makes it.
+ * that name. Without any, one that is bypassed: what it reads goes through it. Its index, or -1: nothing makes it.
  */
 export const source_of = (blocks, index, stream) => {
-  for (let i = index - 1; i >= 0; i--)
-    if (blocks[i].enabled && blocks[i].outputs?.some(output => output.name === stream)) return i;
-  return -1;
+  let through = -1;
+  for (let i = index - 1; i >= 0; i--) {
+    if (!blocks[i].enabled || !blocks[i].outputs?.some(output => output.name === stream)) continue;
+    if (!blocks[i].bypassed) return i;
+    if (through < 0) through = i;
+  }
+  return through;
 };
 
 /**

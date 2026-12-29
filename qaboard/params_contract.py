@@ -7,7 +7,7 @@ configuration with the context of its first test, and prints what the hook answe
 
   {"version": 1, "available": true,
    "configurations": [{"configs": [...], "tests": 40, "params": [{"key", "type", "value", ...}],
-                       "blocks"?: [{"path": ["denoise"], "inputs"?, "outputs"?, "enabled"?}], "error"?: "..."}],
+                       "blocks"?: [{"path": ["denoise"], "inputs"?, "outputs"?, "enabled"?, "bypass"?}], "error"?: "..."}],
    "warnings": [...]}
 
 The answer is a menu for the web app's form only: runs never read it, and `qa batch` runs as before.
@@ -49,6 +49,8 @@ OPTIONAL: dict[str, Callable[[Any], bool]] = {
   # the simulation screen: a name to show, and Bools shown as checkboxes next to its Run button
   'label': lambda v: isinstance(v, str),
   'flag': lambda v: isinstance(v, bool),
+  # ...and the String that says after which block a run stops: its path joined with "/", or "" to run them all
+  'stop': lambda v: isinstance(v, bool),
 }
 MAX_BLOCKS = 5_000
 # At most that many parameters per configuration: the form stays usable, the answer small
@@ -138,7 +140,8 @@ def check_blocks(blocks: Any) -> tuple[list[dict], list[str]]:
   """
   The optional `blocks` of a hook's answer: the pipeline's blocks, in the order they run, with the streams they read
   and write. `path` is the block's groups then its name; a parameter whose `path` starts with it is the block's.
-  A stream's `file` is where a run saves it, relative to its output folder.
+  A stream's `file` is where a run saves it, relative to its output folder. `bypass` is the key of the Bool parameter
+  that makes runs skip the block.
   """
   if blocks is None:
     return [], []
@@ -170,6 +173,8 @@ def check_blocks(blocks: Any) -> tuple[list[dict], list[str]]:
         kept[field] = streams
     if isinstance(block.get('enabled'), bool):
       kept['enabled'] = block['enabled']
+    if isinstance(block.get('bypass'), str) and block['bypass']:
+      kept['bypass'] = block['bypass']
     seen.add(tuple(path))
     checked.append(kept)
   return checked, warnings

@@ -7,6 +7,7 @@ html[data-sim-palette] {
   --sim-field: #ffffff;       /* fields and lists */
   --sim-text: #1a1a1a;
   --sim-muted: #5a5a5a;
+  --sim-shaded: #a3a3a0;      /* the blocks that don't run */
   --sim-line: #e4e4e2;        /* the list's grid */
   --sim-light: #ffffff;       /* the lit and shaded edges of what's raised */
   --sim-shade: #bdbdba;
@@ -59,6 +60,7 @@ html.bp6-dark[data-sim-palette] {
   --sim-text: var(--night);
   --sim-muted: color-mix(in srgb, var(--night) 72%, var(--night-black));
   --sim-line: var(--night-dim);
+  --sim-shaded: color-mix(in srgb, var(--night) 45%, var(--night-black));
   --sim-light: transparent;
   --sim-shade: var(--night-strong);
   --sim-edge: var(--night-strong);
@@ -160,14 +162,28 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-blocks th::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
 .qa-sim-blocks td { height: 20px; padding: 0 6px; white-space: nowrap; border-bottom: 1px solid var(--sim-line); }
 .qa-sim-blocks td + td { border-left: 1px solid var(--sim-line); }
-.qa-sim-blocks :is(td, th):first-child:not([colspan]) { width: 1%; text-align: right; font-variant-numeric: tabular-nums; }
+.qa-sim-blocks :is(td, th):is(:first-child, .qa-sim-gutter + *):not([colspan], :has(.qa-sim-name)) { width: 1%; text-align: right; font-variant-numeric: tabular-nums; }
 .qa-sim-blocks tr[data-block] { position: relative; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name::after { content: ""; position: absolute; inset: 0; }
 .qa-sim-blocks button.qa-sim-name:focus-visible { outline: none; }
 .qa-sim-blocks button.qa-sim-name:focus-visible::after { outline: 1px dotted var(--sim-select-text); outline-offset: -2px; }
 .qa-sim-blocks tr[data-selected] { color: var(--sim-select-text); background: var(--sim-select); }
-.qa-sim-blocks tr[data-off] .qa-sim-name { opacity: 0.65; text-decoration: line-through; }
+/* what doesn't run is in the shade: thin lines leaning left, like drawn over it, and a light text */
+.qa-sim-blocks tr[data-off] { --sim-hatch: color-mix(in srgb, var(--sim-text) 13%, transparent); color: var(--sim-shaded); background: repeating-linear-gradient(45deg, transparent 0 4px, var(--sim-hatch) 4px 5px); }
+.qa-sim-blocks tr[data-off][data-selected] { --sim-hatch: color-mix(in srgb, var(--sim-select-text) 28%, transparent); color: color-mix(in srgb, var(--sim-select-text) 78%, var(--sim-select)); background-color: var(--sim-select); }
+/* where runs stop: a breakpoint on the left, and a line under the last block that runs */
+.qa-sim-blocks .qa-sim-gutter { width: 18px !important; padding: 0; text-align: center; }
+.qa-sim-blocks td.qa-sim-gutter + td { border-left: 0; }
+.qa-sim-blocks tr[data-stop] td { border-bottom-color: var(--sim-select); }
+/* the switches of a block: faint until they're on, and only on the row people look at */
+.qa-sim-switch { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 19px; padding: 0; vertical-align: top; color: var(--sim-select); background: none; border: 0; opacity: 0; cursor: pointer; }
+.qa-sim-switch[data-sign="bypass"] { float: right; margin: -2px 0; width: 22px; color: var(--sim-text); }
+.qa-sim-blocks tr:is(:hover, [data-selected]) .qa-sim-switch { opacity: 0.35; }
+.qa-sim-blocks tr[data-block] .qa-sim-switch:is([aria-pressed="true"], :hover, :focus-visible) { opacity: 1; }
+.qa-sim-blocks tr[data-selected] .qa-sim-switch { color: var(--sim-select-text); }
+.qa-sim-switch:focus-visible { outline: 1px dotted currentColor; outline-offset: -1px; }
+@media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
 .qa-sim-blocks tr[data-group] td { font-weight: 700; }
 .qa-sim-edited { display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; background: currentColor; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }

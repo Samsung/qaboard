@@ -54,7 +54,8 @@ export const ImagesWindow = ({ id, project, commit, config }) => {
   </div>;
 };
 
-/** The images of a view, or that its run isn't done: the same in the window and in the simulation */
+/** The images of a view, or why there are none (its run isn't done, or stopped before the block): the same in the window and in the simulation */
 export const StreamsOf = ({ view, ...props }) => view.output.is_pending
   ? <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>{view.label} {is_running(view.output) ? 'is running' : 'waits to start'}…</div>
+  : view.not_run ? <p className="qa-sim-note">{view.not_run}</p>
   : <StreamImages {...view} {...props}/>;

@@ -3,8 +3,11 @@
 // - "from": the outputs that feed the block selected, always shown
 // - "to": an output of the block selected and the inputs that read it, while the pointer is on one of them
 // - "hover": both ends of a stream of another block, while the pointer is on it
+// On the left, like a breakpoint, the block after which runs stop. Blocks can also be bypassed. The rows of those that
+// don't run are shaded.
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { PixelSign } from "./PixelIcons";
 import { connections, end_key, rows_from, stream_ends } from "./chain";
 
 // (a button, over the one that covers the row: it takes the pointer, and a click selects the block too)
@@ -21,7 +24,22 @@ const Stream = ({ stream, link, onHover, onSelect }) => <button
   {stream.name}{stream.type && ` (${stream.type})`}
 </button>;
 
-export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks }) => {
+// (over the button that covers the row, like Stream. With Tab, only those of the block selected)
+const Switch = ({ sign, on, label, title, is_selected, onClick }) => <button
+  type="button"
+  tabIndex={is_selected ? undefined : -1}
+  className="qa-sim-switch"
+  data-sign={sign}
+  aria-pressed={on}
+  aria-label={label}
+  title={title}
+  onClick={onClick}
+><PixelSign name={sign}/></button>;
+
+const why_shaded = block => !block.enabled ? 'This block is off' : block.bypassed ? "Runs skip this block: what it reads goes through it" : block.after_stop ? 'Runs stop before this block' : undefined;
+
+/** `blocks`: from blocks_of_run(). `onStop(block or null)`, when runs can stop after a block. `onBypass(block, on)` */
+export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass }) => {
   const rows = useMemo(() => rows_from(blocks), [blocks]);
   const { feeds, missing } = useMemo(() => connections(blocks, selected), [blocks, selected]);
   // the stream under the pointer: {index, side, name}
@@ -40,10 +58,10 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
   });
   const body = useRef(null);
   useEffect(() => {
-    const button = body.current?.querySelector('button[aria-pressed="true"]');
+    const button = body.current?.querySelector('.qa-sim-name[aria-pressed="true"]');
     button?.closest('tr').scrollIntoView?.({ block: 'nearest' });
     // the arrows move the focus with the selection, only from the list
-    if (body.current?.contains(document.activeElement)) button?.focus({ preventScroll: true });
+    if (document.activeElement?.matches('.qa-sim-name') && body.current?.contains(document.activeElement)) button?.focus({ preventScroll: true });
   }, [selected]);
 
   const onKeyDown = event => {
@@ -55,6 +73,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
 
   return <table className="qa-sim-blocks" aria-label="Blocks">
     <thead><tr>
+      {onStop && <th scope="col" className="qa-sim-gutter" aria-label="Stop"/>}
       <th scope="col">#</th>
       <th scope="col">Block</th>
       {has_streams && <><th scope="col">Streams in</th><th scope="col">Streams out</th></>}
@@ -62,20 +81,25 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     <tbody ref={body}>
       {rows.map(row => {
         const indent = { paddingLeft: 6 + 14 * row.depth };
-        if (row.group) return <tr key={row.id} data-group><td colSpan={has_streams ? 4 : 2} style={{ paddingLeft: 34 + 14 * row.depth }}>{row.group}</td></tr>;
+        if (row.group) return <tr key={row.id} data-group><td colSpan={(has_streams ? 4 : 2) + (onStop ? 1 : 0)} style={{ paddingLeft: 34 + 14 * row.depth }}>{row.group}</td></tr>;
         const { block, index } = row;
         const is_selected = index === selected;
         return <tr
           key={block.id}
           data-block={block.id}
-          data-off={block.enabled ? undefined : true}
+          data-off={why_shaded(block) ? true : undefined}
+          data-stop={block.stops || undefined}
           data-selected={is_selected || undefined}
         >
+          {onStop && <td className="qa-sim-gutter">
+            <Switch sign="stop" on={block.stops} is_selected={is_selected} label={`Stop after ${block.name}`} title={block.stops ? 'Runs stop here: click to run all the blocks' : `Stop after ${block.name}`} onClick={() => onStop(block.stops ? null : block)}/>
+          </td>}
           <td>{index + 1}</td>
           <td style={indent}>
             {/* it covers the row (simulation.css): a click anywhere selects the block */}
-            <button type="button" className="qa-sim-name" aria-pressed={is_selected} title={block.enabled ? undefined : 'This block is off'} onClick={() => onSelect(index)} onKeyDown={onKeyDown}>{block.name}</button>
+            <button type="button" className="qa-sim-name" aria-pressed={is_selected} title={why_shaded(block)} onClick={() => onSelect(index)} onKeyDown={onKeyDown}>{block.name}</button>
             {edited_blocks.has(block.id) && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"/>}
+            {block.bypass && <Switch sign="bypass" on={block.bypassed} is_selected={is_selected} label={`Bypass ${block.name}`} title={block.bypassed ? 'Bypassed: click to run it again' : `Bypass ${block.name}: runs skip it`} onClick={() => onBypass(block, !block.bypassed)}/>}
           </td>
           {has_streams && <>
             <td>{streams_of(index, 'in', block.inputs)}</td>
