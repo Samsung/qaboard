@@ -22,7 +22,7 @@ html[data-sim-look="clean"][data-sim-palette="pink"]:not(.bp6-dark) {
   --sim-caption-end: #fff2f8;
 }
 /* captions and bars: outlined where the other look fills them */
-html[data-sim-look="clean"]:not(.bp6-dark) :is(.qa-sim-bar:first-child, .qa-sim-panel > h3, .qa-sim-status > *) { box-shadow: var(--sim-outline); }
+html[data-sim-look="clean"]:not(.bp6-dark) :is(.qa-sim-bar:first-child, .qa-sim-panel > h3, .qa-sim-status) { box-shadow: var(--sim-outline); }
 html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) #qa-sider > :is(:first-child, :last-child) { box-shadow: var(--sim-outline); }
 /* fields: no shadow inside */
 html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim :is(.qa-sim-scroll, .qa-sim-control :is(input, select):not([type="range"]), dd) { box-shadow: none; }

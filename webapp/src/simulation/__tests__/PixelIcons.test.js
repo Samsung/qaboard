@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { icon_svg, ink, pixel_icons } from "../PixelIcons";
+import { icon_svg, ink, pixel_icons, small } from "../PixelIcons";
 
 describe('pixel icons', () => {
   it.each(Object.entries(pixel_icons))('%s is 24 by 24 pixels, in the colors of both palettes', (_name, rows) => {
@@ -8,6 +8,10 @@ describe('pixel icons', () => {
     for (const row of rows) expect(row).toHaveLength(24);
     const colors = new Set(rows.join('').replaceAll('.', ''));
     for (const palette of Object.values(ink)) expect(Object.keys(palette)).toEqual(expect.arrayContaining([...colors]));
+  });
+
+  it.each(Object.entries(small))('the sign %s has rows of one width', (_name, rows) => {
+    expect(new Set(rows.map(row => row.length)).size).toBe(1);
   });
 
   it('draws a run of pixels as one rectangle', () => {

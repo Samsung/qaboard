@@ -20,6 +20,8 @@ html[data-sim-palette] {
   --sim-error: #c40000;
   --sim-error-field: #ffd9d6;
   --sim-edited: var(--sim-select);
+  --sim-tint: #c0e8ff;        /* the palette's light tone, in both looks */
+  --sim-worse: #c2186f;       /* metrics that got worse: the other palette's color */
   /* captions end dithered, one pixel out of two */
   --sim-caption-fill: linear-gradient(90deg, var(--sim-caption) 60%, transparent),
     conic-gradient(var(--sim-dither) 25%, transparent 0 50%, var(--sim-dither) 0 75%, transparent 0) right / 4px 4px,
@@ -45,6 +47,8 @@ html[data-sim-palette="pink"] {
   --sim-caption-end: #fff1f7;
   --sim-dither: #ffe4f1;
   --sim-select: #c2186f;
+  --sim-tint: #ffdbec;
+  --sim-worse: #1b86cc;
 }
 /* At night: an old terminal. One glowing color on black, thin lines, a pixel font, and what's selected inverted.
    `--night`: the text, `--night-strong`: lines and filled areas, `--night-dim`: the quiet lines */
@@ -71,6 +75,8 @@ html.bp6-dark[data-sim-palette] {
   --sim-error: #ff6b61;
   --sim-error-field: #3a0b0b;
   --sim-edited: #ffffff;
+  --sim-tint: var(--night-dim);
+  --sim-worse: var(--sim-text);
   --sim-font: VT323, "Lucida Console", Consolas, monospace;
   --sim-size: 17px;
   --sim-round-window: 0;
@@ -93,11 +99,11 @@ html.bp6-dark[data-sim-palette="pink"] {
 }
 html.bp6-dark[data-sim-palette] .qa-sim { text-shadow: var(--sim-glow); }
 /* filled: what's open, the main button, and the row selected */
-html.bp6-dark[data-sim-palette] :is(.qa-sim-status > :first-child, .qa-sim-bar .bp6-button.bp6-intent-primary, .qa-sim-blocks tr[data-selected], .qa-sim-image h4 button[aria-pressed="true"]) { color: var(--sim-select-text); background: var(--sim-select); text-shadow: none; }
+html.bp6-dark[data-sim-palette] :is(.qa-sim-bar .bp6-button.bp6-intent-primary, .qa-sim-blocks tr[data-selected], .qa-sim-image h4 button[aria-pressed="true"]) { color: var(--sim-select-text); background: var(--sim-select); text-shadow: none; }
 html.bp6-dark[data-sim-palette] :is(.qa-sim-bar:first-child, .qa-sim-panel > h3) { border-bottom: 1px solid var(--sim-edge); }
 html.bp6-dark[data-sim-palette] .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: inherit; }
 html.bp6-dark[data-sim-palette] .qa-sim-panel { border-color: var(--sim-edge); }
-html.bp6-dark[data-sim-palette] .qa-sim-status > .qa-sim-metrics { border: 1px solid var(--sim-edge); }
+html.bp6-dark[data-sim-palette] .qa-sim-status { border: 1px solid var(--sim-edge); }
 html.bp6-dark[data-sim-palette] .qa-sim :is(.bp6-control, .qa-sim-param .bp6-button, .bp6-button .bp6-icon) { color: inherit; }
 html.bp6-dark[data-sim-palette] .qa-sim .bp6-tag { font-size: 15px; }
 /* the images keep their own colors: no glow over them */
@@ -127,6 +133,9 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-run span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qa-sim-end { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-left: auto; }
 
+/* what to run: apart from the history */
+.qa-sim-flags { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: 28px; }
+
 /* raised buttons, pushed in while pressed */
 .qa-sim :is(.qa-sim-bar, .qa-sim-status) .bp6-button { min-height: 22px; padding: 1px 9px; font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); }
 .qa-sim :is(.qa-sim-bar, .qa-sim-status) .bp6-button .bp6-icon { color: inherit; }
@@ -136,6 +145,10 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary { font-weight: 700; outline: 1px solid var(--sim-edge); }
 .qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: var(--sim-select); }
 .qa-sim .bp6-button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
+/* the menus of the header and the history: the light tone while open, without a frame */
+html[data-sim-palette] .qa-comparison-header .bp6-button:hover:not(:disabled) { background: var(--sim-caption-end); }
+html[data-sim-palette] :is(.qa-comparison-header .bp6-button, .qa-sim .qa-sim-bar .qa-sim-history)[aria-expanded="true"] { background: var(--sim-tint) !important; border-color: transparent !important; box-shadow: none !important; }
+html.bp6-dark[data-sim-palette] :is(.qa-comparison-header, .qa-sim .qa-sim-bar) .bp6-button[aria-expanded="true"] :is(*, .bp6-text-muted) { color: var(--sim-text) !important; }
 /* the window's button, at the end of its caption */
 .qa-sim .qa-sim-bar .bp6-button.qa-sim-full-screen { min-width: 24px; padding: 1px 3px; }
 /* the colors, squares of paint: the one in use is pushed in */
@@ -248,27 +261,61 @@ html.bp6-dark .qa-sim-thumb { background: var(--sim-text); }
 .qa-sim-image h4 .qa-sim-stream { padding-bottom: 2px; font-weight: 400; }
 .qa-sim-image .output-card { box-shadow: none; background: none; border-radius: 0; }
 
-/* the status bar: a sunken cell for each thing it says */
-.qa-sim-status { display: flex; flex-wrap: wrap; align-items: stretch; gap: 2px; margin-top: 3px; }
-.qa-sim-status > * { display: flex; align-items: center; min-height: 24px; padding: 1px 10px; border-radius: var(--sim-round-caption); box-shadow: var(--sim-sunken); }
+/* the status bar: one frame around all it says, and the button to choose the metrics */
+.qa-sim-status { min-height: 30px; display: flex; flex-wrap: wrap; align-items: stretch; gap: 2px; margin-top: 3px; padding: 0 4px; border-radius: var(--sim-round-caption); box-shadow: var(--sim-sunken); }
+.qa-sim-status > * { display: flex; align-items: center; min-height: 24px; padding: 1px 10px; }
 /* the metrics share the width: a name, a field, and how it changed */
-.qa-sim-status > .qa-sim-metrics { flex: 1; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 4px 12px; }
-.qa-sim-metrics > div { display: flex; flex: 1 1 150px; align-items: center; gap: 8px; max-width: 260px; }
+.qa-sim-status > .qa-sim-metrics { flex: 1; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 4px 8px; }
+.qa-sim-metrics > div { display: flex; flex: 1 1 210px; align-items: center; gap: 8px; max-width: 320px; }
 .qa-sim-metrics dt { flex: none; font-weight: 400; color: var(--sim-text); }
 .qa-sim-metrics dd { flex: 1; min-width: 60px; margin: 0; padding: 0 5px; font: 700 var(--sim-size)/19px var(--sim-font); font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
-.qa-sim-metrics dd.qa-sim-delta { flex: none; min-width: 52px; padding: 0; background: none; border: 0; box-shadow: none; }
-/* better or worse, without colors that aren't the palette's */
+.qa-sim-metrics :is(dd.qa-sim-delta, dd.qa-sim-before) { flex: none; min-width: 0; padding: 0; background: none; border: 0; box-shadow: none; }
+.qa-sim-metrics dd.qa-sim-before { font-weight: 400; color: var(--sim-muted); }
+.qa-sim-metrics dd.qa-sim-delta { min-width: 52px; }
+/* the button to choose them */
+.qa-sim .qa-sim-status > .qa-sim-gear { flex: none; align-self: center; margin-left: auto; padding: 0; }
+.qa-sim .qa-sim-status .qa-sim-gear .bp6-button { min-width: 30px; padding: 1px 6px; background: none !important; border-color: transparent; box-shadow: none !important; }
+/* signs that are buttons: the light tone under the pointer, the dark one while pressed or open (the copy one: a second) */
+.bp6-button.qa-sim-copy { background: none !important; }
+.bp6-button.qa-sim-copy path { transition: fill 0.15s; }
+:is(.qa-sim-copy, .qa-sim-gear .bp6-button):hover { --sign-fill: var(--sim-tint); }
+:is(.qa-sim-copy, .qa-sim-gear .bp6-button):is(:active, [data-clicked], [aria-expanded="true"]) { --sign-fill: var(--sim-select); --sign-line: var(--sim-tint); }
+/* inside the images' window, its shadow too: as far from its right as from its bottom */
+.qa-sim-metrics-menu.bp6-popover { position: relative; right: 8px; bottom: 4px; }
+.qa-sim-choices { padding: 8px 10px; gap: 6px; min-width: 220px; font: var(--sim-size)/1.35 var(--sim-font); color: var(--sim-text); }
+.qa-sim-choices > [role="group"] { display: flex; flex-direction: column; min-height: 0; margin: 0 -5px; padding: 0 5px; overflow-y: auto; }
+.qa-sim-choices label { display: flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
+.qa-sim-choices input[type="checkbox"] { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0; appearance: none; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: 50%; cursor: pointer; }
+.qa-sim-choices input[type="checkbox"]:checked { background: var(--sim-select); border-color: var(--sim-select); }
+.qa-sim-choices input[type="checkbox"]:checked::before { content: ""; width: 8px; height: 4px; margin-top: -2px; border: solid var(--sim-select-text); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.qa-sim-choices input[type="checkbox"]:focus-visible { outline: 1px solid var(--sim-select); outline-offset: 1px; }
+/* a click leaves no ring, only the keyboard shows one */
+.qa-sim-choices input[type="checkbox"]:focus:not(:focus-visible) { outline: none !important; }
+.qa-sim-choices .bp6-button { font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); }
+.qa-sim-choices .bp6-button:disabled { opacity: 0.55; }
+/* better: the palette's color, worse: the other palette's */
 .qa-sim-delta[data-intent="success"] { color: var(--sim-edited); }
 .qa-sim-delta[data-intent="success"]::after { content: " ✓"; }
+.qa-sim-delta[data-intent="danger"] { color: var(--sim-worse); }
 .qa-sim-delta[data-intent="danger"]::after { content: " ✗"; }
 
-/* the history's menu, on top of the page */
+/* the menus of the history and of the header, on top of the page */
 .qa-sim-menu.bp6-popover { border-radius: var(--sim-round); box-shadow: 3px 3px rgb(0 0 0 / 25%); }
+html.bp6-dark .qa-sim-menu .bp6-popover-content.bp6-popover-content { background: var(--sim-face); }
+/* plain windows, not speech bubbles */
+.qa-sim-menu .bp6-popover-arrow { display: none; }
 .qa-sim-menu .bp6-popover-content { border-radius: var(--sim-round); background: var(--sim-face); border: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); }
 .qa-sim-menu .bp6-menu { padding: 3px; font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: none; border-radius: 0; }
 .qa-sim-menu .bp6-menu-item { padding: 2px 6px; font-size: var(--sim-size); color: var(--sim-text); border-radius: var(--sim-round-mark); }
 .qa-sim-menu .bp6-menu-item .bp6-menu-item-label { font: var(--sim-size)/20px var(--sim-font); color: var(--sim-muted); }
 .qa-sim-menu .bp6-menu-item:is(:hover, :focus-visible, .bp6-active), .qa-sim-menu .bp6-menu-item:is(:hover, :focus-visible, .bp6-active) .bp6-menu-item-label { color: var(--sim-select-text); background: var(--sim-select); }
+.qa-sim-menu .qa-sim-picker { display: flex; flex-direction: column; max-width: min(620px, calc(100vw - 24px)); max-height: min(420px, 60vh); }
+.qa-sim-menu .qa-sim-picker .bp6-menu { overflow-y: auto; max-width: none; }
+.qa-sim-menu .qa-sim-picker .bp6-input-group { flex: none; margin: 5px 5px 2px; }
+.qa-sim-menu .qa-sim-picker .bp6-input { font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: none; }
+.qa-sim-menu .bp6-menu-header { padding: 4px 6px 2px; border: 0; }
+.qa-sim-menu .bp6-menu-header > .bp6-heading { padding: 0; font: 700 var(--sim-size) var(--sim-font); color: var(--sim-muted); }
+.qa-sim-menu .bp6-menu-item.bp6-disabled { opacity: 0.6; }
 
 /* narrow windows: one panel under the other, the page scrolls */
 @media (max-width: 1100px) {

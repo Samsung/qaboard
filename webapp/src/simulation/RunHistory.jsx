@@ -1,8 +1,9 @@
-// The run's simulations, next to the flags: which one is open, and the others to go back to.
+// The run's simulations, before the flags: which one is open, and the others to go back to.
 import { Button, Classes, Menu, MenuDivider, MenuItem, PopoverNext } from "@blueprintjs/core";
 
 import { compact_json } from "../components/tuning/values";
 import { run_status } from "../runs/runStatus";
+import { PixelSign } from "./PixelIcons";
 
 const short = text => text.length > 40 ? `${text.slice(0, 38)}…` : text;
 const changes_text = (changes, labelOf) => {
@@ -24,7 +25,7 @@ export const RunHistory = ({ simulations, opened, onOpen, labelOf }) => <Popover
   {simulations.length > 0 && <MenuDivider/>}
   <MenuItem icon="blank" text="Original run" active={!opened} onClick={() => onOpen(null)}/>
 </Menu>}>
-  <Button size="small" variant="minimal" icon="history" endIcon="caret-down" disabled={simulations.length === 0} data-testid="simulation-history">
+  <Button size="small" variant="minimal" icon={<PixelSign name="clock"/>} className="qa-sim-history" endIcon="caret-down" disabled={simulations.length === 0} data-testid="simulation-history">
     History{simulations.length > 0 && <span className={Classes.TEXT_MUTED}> · {opened ? `Run ${opened.number}` : 'original'}</span>}
   </Button>
 </PopoverNext>;

@@ -472,8 +472,9 @@ export const icon_svg = (rows, colors) => {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges">${rects.join('')}</svg>`;
 };
 
-// Small signs in the list of blocks, in the color of the text around them
-const small = {
+// Signs in the list of blocks and the header, in the color of the text around them (c: lines and f: paper, that
+// take the palette's colors while in use)
+export const small = {
   // a run stops there: a breakpoint
   stop: [
     '..dddd..',
@@ -498,12 +499,67 @@ const small = {
     '.d.d.d.d.d.',
     '.dd.d.d.dd.',
   ],
+  // the settings: a gear
+  gear: [
+    '......dddd......',
+    '..dd..dffd..dd..',
+    '.dffdddffdddffd.',
+    '.dffffffffffffd.',
+    '..dffffffffffd..',
+    '..dfffddddfffd..',
+    'dddffd....dffddd',
+    'dffffd....dffffd',
+    'dffffd....dffffd',
+    'dddffd....dffddd',
+    '..dfffddddfffd..',
+    '..dffffffffffd..',
+    '.dffffffffffffd.',
+    '.dffdddffdddffd.',
+    '..dd..dffd..dd..',
+    '......dddd......',
+  ],
+  // the history: a clock, as small as the run button's arrow
+  clock: [
+    '...ddddd...',
+    '..dfffffd..',
+    '.dfffdfffd.',
+    'dffffdffffd',
+    'dffffdffffd',
+    'dffffdddffd',
+    'dfffffffffd',
+    'dfffffffffd',
+    '.dfffffffd.',
+    '..dfffffd..',
+    '...ddddd...',
+  ],
+  // two sheets of paper, as in old word processors
+  copy: [
+    'dddddd..........',
+    'dffffdd.........',
+    'dffffdfd........',
+    'dfccfdddd.......',
+    'dfffffffd.......',
+    'dfccccfdddddd...',
+    'dffffffdffffdd..',
+    'dfccccfdffffdfd.',
+    'dffffffdfccfdddd',
+    'dfccccfdfffffffd',
+    'dffffffdfcccccfd',
+    'ddddddddfffffffd',
+    '.......dfcccccfd',
+    '.......dfffffffd',
+    '.......dfcccccfd',
+    '.......dfffffffd',
+    '.......ddddddddd',
+  ],
 };
+const sign_colors = { d: 'currentColor', c: 'var(--sign-line, currentColor)', f: 'var(--sign-fill, var(--sim-field))' };
 export const PixelSign = ({ name }) => <svg
   width={small[name][0].length} height={small[name].length} viewBox={`0 0 ${small[name][0].length} ${small[name].length}`}
-  shapeRendering="crispEdges" fill="currentColor" aria-hidden
+  shapeRendering="crispEdges" aria-hidden
 >
-  <path d={small[name].flatMap((row, y) => [...row.matchAll(/d+/g)].map(({ 0: { length }, index }) => `M${index} ${y}h${length}v1h-${length}z`)).join('')}/>
+  {Object.entries(sign_colors).filter(([color]) => small[name].some(row => row.includes(color))).map(([color, fill]) =>
+    <path key={color} fill={fill} d={small[name].flatMap((row, y) => [...row.matchAll(new RegExp(`${color}+`, 'g'))].map(({ 0: { length }, index }) => `M${index} ${y}h${length}v1h-${length}z`)).join('')}/>)}
 </svg>;
 
 const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';

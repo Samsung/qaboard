@@ -115,12 +115,14 @@ your way when you do: it goes away once the new one does everything you need.
   next to one brings back the run's.
 - **Images**: what the block read and wrote.
 
-The line at the top says which run it is: its commit, batch, input and configuration. **Runs** goes back to the others.
-The run's metrics are at the bottom, with how they changed from the original run. At the top right, pick an old
+The bar at the top says which run it is. **Run** opens another run of the commit, and **Commit** the same input and
+configuration on another commit of the branch. **Branch** goes to the latest commit of another branch that has runs. Values you changed but didn't run are lost. **All runs** goes back to the commit's page.
+The run's metrics are at the bottom, those of the runs' cards and how long it took, with the original run's values and how they changed.
+The gear next to them chooses which ones you see in this project. Owners choose the [key metrics](/docs/user-guide/project-gate#metrics) that everyone sees. At the top right, pick an old
 or a clean look, blue or pink colors, or the night look, or make the simulation full screen.
 
 Change values, then click **Run chain**. Only this run is run again, and its images show next to the original's when it
-is done. The checkboxes on the left are what your project lets you choose, e.g. which parts to run.
+is done. The checkboxes next to the history are what your project lets you choose, e.g. which parts to run.
 
 **History** lists what you ran from there, with the values changed. Pick one to see it again and to continue from its
 values. They are runs of the commit like others, in a batch named after the run (`sim-...`).
