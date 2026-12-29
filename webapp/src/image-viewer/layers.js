@@ -7,11 +7,26 @@
 //
 // Filters, over all the layers: { hiddenLabels, minScore }, on the regions' `labels` and `score`. What they hide is said too.
 //
-// A region's color: its own (`color`), else its layer's when several show, so that color says which layer it's from. When
-// one shows, its `labelColor` first: a color per label.
+// A region's color: its own (`color`), else its layer's, so that color says which layer it's from. For an image that has regions in one layer
+// only, its `labelColor` first: a color per label. It depends on what the image has, not on what shows: layers keep their color.
 
 // solid, or the strokes and gaps, in pixels. Color alone doesn't tell layers apart
 export const LINES = { solid: undefined, dashed: '7 4', dotted: '3 2.5' };
+
+// The color all the regions say, undefined when they don't say the same
+export const sameColor = (regions, key) => regions.every(region => region[key] && region[key] === regions[0][key]) ? regions[0]?.[key] : undefined;
+// The layers with the `color` of their regions, for their swatch: undefined when the regions have several
+export const coloredLayers = layers => {
+  const by_label = layers.filter(layer => layer.regions?.length > 0).length === 1;
+  return layers.map(layer => {
+    const { regions } = layer;
+    if (!regions?.length) return layer;
+    const same = sameColor(regions, 'color');
+    if (same) return { ...layer, color: same };
+    if (!by_label || !regions.some(region => region.labelColor)) return layer;
+    return { ...layer, color: sameColor(regions, 'labelColor'), by_label: true, own_color: layer.color };
+  });
+};
 
 export const NO_FILTERS = Object.freeze({ hiddenLabels: Object.freeze([]), minScore: 0 });
 // Which filter hides a region: one of its labels, SCORE, or null. Regions without a label or a score pass
@@ -27,11 +42,10 @@ const hiddenBy = (region, { hiddenLabels = [], minScore = 0 }) => {
 // boxes around the same thing overlap, their labels don't
 export const layerRegions = (layers, shown, filters = NO_FILTERS) => {
   const visible = layers.filter(layer => shown.includes(layer.id) && layer.regions?.length > 0);
-  const several = visible.length > 1;
   const left = layer => layer.regions.map((region, layer_index) => ({ region, layer_index })).filter(({ region }) => hiddenBy(region, filters) === null);
   return visible.flatMap((layer, corner) => left(layer).map(({ region, layer_index }, _, { length }) => ({
     ...region,
-    color: region.color ?? (several ? layer.color ?? region.labelColor : region.labelColor ?? layer.color),
+    color: region.color ?? (layer.by_label ? region.labelColor ?? layer.own_color : layer.color ?? region.labelColor),
     line: region.line ?? layer.line,
     layer,
     layer_shown: length,

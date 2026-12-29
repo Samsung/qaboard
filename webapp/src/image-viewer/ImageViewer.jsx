@@ -10,7 +10,7 @@ import { Tile } from './tiles';
 import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
-import { NO_FILTERS, hiddenRegions, layerRegions } from './layers';
+import { NO_FILTERS, coloredLayers, hiddenRegions, layerRegions } from './layers';
 import { clipRegion, regionAsYaml } from './regions';
 import { NUDGE, nudgeRect, regionAt, regionFrame } from './regionEditing';
 import { RegionEditor } from './regionEditor';
@@ -173,7 +173,7 @@ export const ImageViewer = ({
   onRegionSetChange,
   regionActions = [],
   // Layers: regions that show together, each layer on or off (layers.js). See README.md.
-  layers = NO_LAYERS,
+  layers: given_layers = NO_LAYERS,
   shownLayers: shown_layers_prop,
   defaultShownLayers = NO_LAYERS,
   onShownLayersChange,
@@ -556,6 +556,7 @@ export const ImageViewer = ({
   const [selected_set, setSelectedSet] = useControllable(region_set_prop, defaultRegionSet, onRegionSetChange);
   const active_set = selected_set ? regionSets.find(set => set.id === selected_set) ?? null : null;
   // Layers show whatever the set: together, and under a search
+  const layers = useMemo(() => coloredLayers(given_layers), [given_layers]);
   const [shown_layers, setShownLayers] = useControllable(shown_layers_prop, defaultShownLayers, onShownLayersChange);
   const [layer_filters, setLayerFilters] = useControllable(layer_filters_prop, defaultLayerFilters, onLayerFiltersChange);
   const layer_regions = useMemo(() => layerRegions(layers, shown_layers, layer_filters), [layers, shown_layers, layer_filters]);

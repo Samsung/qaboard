@@ -29,7 +29,7 @@ import {
 } from './compareWith';
 import { annotationProvider, regionProviders, regions_on_image, QABOARD_ANNOTATIONS } from './regionProviders';
 import { changeLayerChoices, useLayerChoices } from './layerChoices';
-import { annotation_layers, filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, source_layers, with_choice, with_filters } from './runLayers';
+import { annotation_layers, filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, source_layers, with_choice, with_distinct_colors, with_filters } from './runLayers';
 import { annotatedInputsQuery } from '../../inputs/annotations';
 import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
@@ -364,7 +364,7 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   const about_the_run = layers.some(layer => layer.by_default && layer.regions?.length);
   // what shows by default is what people look for: hidden, the viewer says it
   const listed = layers.map(layer => ({ ...layer, expected: layer.by_default, ...(layer.id === 'presets' ? { by_default: !about_the_run } : {}) }));
-  const all = [...listed, ...missing_layers(listed, choices), ...failed];
+  const all = [...with_distinct_colors(listed, Object.values(context.colors)), ...missing_layers(listed, choices), ...failed];
   return {
     layers: all,
     sets,

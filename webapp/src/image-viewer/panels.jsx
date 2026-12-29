@@ -840,7 +840,8 @@ export const RegionsMenu = ({ sets, selected, actions = [], onSelect, onCopy, cl
 </div>;
 
 // A line of the color and style of a layer's outlines
-export const LayerSwatch = ({ color, line = 'solid' }) => <span className={`qiv-layer-swatch qiv-line-${line}`} style={{ borderColor: color }} aria-hidden="true" />;
+// without a color, its regions have several
+export const LayerSwatch = ({ color = 'var(--qiv-text-muted)', line = 'solid' }) => <span className={`qiv-layer-swatch qiv-line-${line}`} style={{ borderColor: color }} aria-hidden="true" />;
 
 const Check = ({ state, onChange, children, title, className = '' }) => {
   const input = useRef(null);

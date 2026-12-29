@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import OpenSeadragon from 'openseadragon';
 
 import { ImageViewer } from '../index';
-import { filterChoices, hiddenRegions, hiddenText, layerRegions, layerSections, shownState } from '../layers';
+import { coloredLayers, filterChoices, hiddenRegions, hiddenText, layerRegions, layerSections, shownState } from '../layers';
 import { RegionOutlines } from '../overlays';
 import { LayersMenu, RegionsStrip } from '../panels';
 
@@ -15,13 +15,26 @@ const detected = { id: 'new', label: 'Boxes of new', color: 'blue', regions: [re
 const empty = { id: 'none', label: 'noise/flat', regions: [] };
 
 describe('what is drawn', () => {
-  it('one layer: a color per label. Several: a color per layer, but for the regions that have their own', () => {
-    const colors = shown => layerRegions([truth, detected, empty], shown).map(r => r.color);
-    expect(colors(['new'])).toEqual(['orange']);
-    expect(colors(['gt', 'new'])).toEqual(['green', 'red', 'blue']);
+  it("an image's only layer: a color per label. Several: a color per layer, whatever shows, but for the regions that have their own", () => {
+    const colors = (layers, shown) => layerRegions(coloredLayers(layers), shown).map(r => r.color);
     // a layer without regions isn't one more
-    expect(colors(['new', 'none'])).toEqual(['orange']);
-    expect(colors([])).toEqual([]);
+    expect(colors([detected, empty], ['new', 'none'])).toEqual(['orange']);
+    const all = [truth, detected, empty];
+    expect(colors(all, ['gt', 'new'])).toEqual(['green', 'red', 'blue']);
+    expect(colors(all, ['new'])).toEqual(['blue']);
+    expect(colors(all, [])).toEqual([]);
+  });
+
+  it("the swatch has the regions' color, when they all have the same", () => {
+    const swatch = (regions, more = []) => coloredLayers([{ ...detected, regions }, ...more])[0].color;
+    expect(swatch([region('a', { color: 'red' }), region('b', { color: 'red' })], [truth])).toBe('red');
+    expect(swatch([region('a', { color: 'red' }), region('b')], [truth])).toBe('blue');
+    // a color per label
+    expect(swatch([region('a', { labelColor: 'red' }), region('b', { labelColor: 'green' })])).toBeUndefined();
+    expect(swatch([region('a', { labelColor: 'red' })])).toBe('red');
+  });
+
+  it('knows the layer and the place of each region', () => {
     expect(layerRegions([truth, detected], ['new', 'gt']).map(r => [r.layer.id, r.layer_index, r.line])).toEqual([['gt', 0, 'dotted'], ['gt', 1, 'dotted'], ['new', 0, undefined]]);
   });
 

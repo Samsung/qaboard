@@ -191,7 +191,7 @@ export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width
   const href = project && input_id !== undefined && input_id !== null ? inputs_path(project, { input: input_id }) : undefined;
   const by_id = Object.fromEntries(annotated.map(set => [set.id, set]));
   return {
-    groups: annotated.map(set => ({ ...set, label: set.name, color: set_color(set), count: counts[set.id], url: href })),
+    groups: annotated.map(set => ({ ...set, label: set.name, color: set_color(set), own_color: set.color, count: counts[set.id], url: href })),
     regions: boxes.filter(a => by_id[a.group]).map(a => ({
       id: a.id,
       public_id: a.public_id,

@@ -394,7 +394,8 @@ Sets of regions that show **together**, each on or off: the ground truth, a dete
 
 - The toolbar's **Layers** menu lists them, by `section`, with how many regions each has. Layers with the same `group` are under it, with
   a checkbox for all of them. Region sets, if you give some too, are under **Find regions**: picked one at a time, over the layers.
-- **Colors**: a region's `color` always wins. Else its layer's when several layers show, or its `labelColor` when one shows (a color per label).
+- **Colors**: a region's `color` always wins. Else its layer's, or its `labelColor` (a color per label) for an image that has regions in one layer
+  only. Layers keep their color whatever shows. Their swatch has the color of their regions, when they all have the same.
   `line` (`solid`, `dashed`, `dotted`) tells layers apart without the colors.
 - **What a region is**: pointing at it shows its layer and its `description` (plain text with line breaks). Selecting it, in the list or
   by its label, zooms in and shows them above the image.

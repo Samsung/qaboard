@@ -216,8 +216,11 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
   all the runs, also in full screen. They filter every layer: a class hidden in the boxes and not in the ground truth reads as "missed".
 - **Hidden is said, where the boxes would be**: what shows by default and that people turned off, and what the filters hide, over the thumbnails, on each one
   and over the image, with a click to show it (`hiddenRegions` in `image-viewer/layers.js`). A set that's off isn't "hidden": it's listed.
-- **Colors**: a region's own; else its layer's when several show; else, for logged boxes alone, their label's. The new run's and the
-  reference's boxes have the page's colors of sides. **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
+- **Colors hold**: a region's own; else its layer's; else, for an image with logged boxes in one group and nothing else, their label's. They depend on what the
+  image has, never on what shows or is filtered. The new run's and the reference's boxes have the page's colors of sides: those of the group that is what the run
+  found (by its name, `is_found`), the other groups have one per name. Automatic colors that look the same on an image are changed for the newest
+  set's (`viewers/images/layerColors.js`), as long as there are enough: about 7. The swatch has the boxes' own color when they all have the same.
+  **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
 - A set turned on doesn't ask the server for inputs that have none (`GET /inputs/annotated`).
 - **Searches** (where the images differ) aren't layers: they find places to go to, one at a time, over the layers.
 - Later, masks and other types: a region has a `type`, one place reads them (`drawn_region` in `regionProviders.js`), one draws them (`RegionOutlines`).

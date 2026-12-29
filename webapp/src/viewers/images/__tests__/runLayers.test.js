@@ -4,7 +4,7 @@
  * Run with: cd webapp && npm test -- runLayers
  */
 import { qaboardAnnotationsToRegions } from '../regionProviders';
-import { annotation_layers, box_filters, filters_of, hidden_groups, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters, without_hidden } from '../runLayers';
+import { annotation_layers, box_filters, filters_of, hidden_groups, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_distinct_colors, with_filters, without_hidden } from '../runLayers';
 
 const box = (x, y = 0) => ({ type: 'bbox', x, y, w: 10, h: 10 });
 const run = (...annotations) => ({ data: annotations.length ? { annotations } : {} });
@@ -94,6 +94,41 @@ describe('what people choose', () => {
   test('what an image has nothing of stays in the list, with 0', () => {
     const choices = { [FLAT]: { on: true, name: 'noise/flat' }, 'set:gone': { on: true, name: 'lens/dust' }, 'set:x': { on: false, name: 'x' }, 'ns:truth/': { on: true, name: 'truth/' }, used: on };
     expect(missing_layers(layers, choices).map(({ label, group, regions }) => [label, group, regions.length])).toEqual([['lens/dust', 'lens/', 0], ['truth/', undefined, 0]]);
+  });
+});
+
+describe('colors that hold', () => {
+  const set = (id, color_index, fields) => ({ id, public_id: `set${id}`, name: `s${id}`, color_index, created_by: bob, ...fields });
+  const colors_of = (...sets) => Object.fromEntries(with_distinct_colors(layers_of(run(), {
+    sets: qaboardAnnotationsToRegions({ sets, facts: sets.map(({ id }) => ({ id: id * 100, set_id: id, region: box(id) })), image_width: 100, image_height: 50 }),
+  })).map(layer => [layer.label, layer.color]));
+
+  test('sets on the same image have different colors: the newer one takes another', () => {
+    // the same automatic color, then orange and amber, that look the same as thin lines
+    const [first, second] = [set(1, 3), set(12, 13)];
+    const colors = colors_of(second, first);
+    expect(colors.s1).toBe('#f5498b');
+    expect(colors.s12).not.toBe('#f5498b');
+    const near = colors_of(set(1, 1), set(2, 6));
+    expect([near.s1, near.s2]).toEqual(['#fbb360', expect.not.stringMatching(/#fbb360|#fbd065|#ff9980/)]);
+    // a color people chose doesn't change, the others go around it
+    expect(colors_of(set(1, 3), set(2, 0, { color: '#f5498b' }))).toEqual({ s1: expect.not.stringMatching('#f5498b'), s2: '#f5498b' });
+    expect(new Set(Object.values(colors_of(...[1, 2, 3, 4, 5, 6].map(id => set(id, 0))))).size).toBe(6);
+  });
+
+  test('groups of boxes: by their name, apart from the colors of new and the reference', () => {
+    const boxes = groups => groups.map((group, x) => ({ x, y: 0, w: 5, h: 5, label: 'car', group }));
+    const colors = { new: '#2d72d2', reference: '#9752fe' };
+    const of = (groups, groups_ref = []) => Object.fromEntries(with_distinct_colors(logged_layers({ boxes: boxes(groups), boxes_ref: boxes(groups_ref).map(b => ({ ...b, y: 9 })), colors }), Object.values(colors)).map(layer => [layer.id, layer.color]));
+    const all = of(['found', 'missed', 'false alarm'], ['found', 'missed']);
+    expect(all).toMatchObject({ 'logged:found': '#2d72d2', 'logged-ref:found': '#9752fe' });
+    expect(all['logged:missed']).toBe(all['logged-ref:missed']);
+    expect(new Set(Object.values(all)).size).toBe(4);
+    // an image where nothing was found, or where that comes last
+    expect(of(['missed'])['logged:missed']).toBe(all['logged:missed']);
+    expect(of(['missed', 'found'])['logged:found']).toBe('#2d72d2');
+    // the only group, whatever its name
+    expect(of(['yolo'], ['yolo'])).toEqual({ 'logged:yolo': '#2d72d2', 'logged-ref:yolo': '#9752fe' });
   });
 });
 

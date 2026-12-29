@@ -140,7 +140,7 @@ export interface Region {
   color?: string;
   imageWidth?: number;
   imageHeight?: number;
-  /** In a layer: its color when the layer shows alone, e.g. its label's */
+  /** In a layer: its color when the image has no other layer with regions, e.g. its label's */
   labelColor?: string;
   /** In a layer: what users can hide it by (`layerFilters`) */
   labels?: string[];
@@ -192,7 +192,7 @@ export interface RegionLayer {
   section?: string;
   /** Layers of the same group are listed under it, and checked together */
   group?: string;
-  /** Its regions' when several layers show (a CSS color), but for those with their own */
+  /** Its regions' (a CSS color), but for those with their own */
   color?: string;
   /** Default: solid */
   line?: 'solid' | 'dashed' | 'dotted';
