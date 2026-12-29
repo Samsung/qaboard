@@ -67,12 +67,16 @@ browsers don't decode (raws). An earlier version saved rectangles drawn on a raw
   Missing (inputs decoded before): `GET /inputs/<id>/facts` reads the header (`thumbnails.image_size`, no decode) when
   the user sees sets on it, or can draw (else it reads nothing), and a header that said nothing isn't read again for the same file version
   (`probes_failed`); for formats only a site decoder reads, the viewer's preview (≥ 512 px) is decoded once more, once
-  per process and file version. `GET /inputs/<id>` answers what's recorded: it doesn't read the file nor commit. Not
+  per process and file version. `GET /inputs/<id>` answers what's recorded, and doesn't commit. Not
   audited: like missing files' marks, it records what the file is.
 - Thumbnails now apply the EXIF orientation: `thumbnails.THUMBNAILS_VERSION` is in the disk cache's keys and the
   ETags, so that thumbnails made before don't mix with rotated ones. Videos' have a version of their own (`version_of`). The
   size recorded before for a phone's video is read again when a box says another one (`size_for` in `api/input_facts.py`).
 - `Input` answers have `image_width`, `image_height`.
+- The viewer shows big inputs with the image server's tiles only when `GET /inputs/<id>` says `tiles`: their pixels are
+  stored upright (`thumbnails.is_upright`: reads the header, and the end of PNGs; kept per process and file version).
+  Cantaloupe 5.0.8 doesn't mirror images (EXIF 2, 4, 5, 7), ignores the orientation of PNGs, and refuses some tiles of
+  images on their side (6, 8): regions would be saved in other pixels than those browsers show. Others are downloaded whole.
 - **The web app converts** rectangles drawn on a preview to the input's pixels (`to_input_pixels`), and never takes the
   preview's frame for the input's: without the input's size it doesn't draw or move on a preview, doesn't place
   annotations that don't say their size, and says why (`annotation_frame` in `useAnnotationEditor.js`). A preview of
