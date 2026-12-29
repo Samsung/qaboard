@@ -247,7 +247,7 @@ def look_at_run(api: Api, run_id: RunRef, reference_run_id: Optional[RunRef] = N
     lines.append(f"Reference: run {data['reference_run_id']} on {str(ref['commit'])[:8]} (label `{ref['batch']}`), {ref['status']}"
                  + (f", {format_seconds(ref['seconds'])}" if ref['seconds'] is not None else '') + '.')
     if ref['other_area']:
-      lines.append("The run is about an annotation whose box was redrawn since the reference ran: their numbers are about two areas, and aren't compared.")
+      lines.append("The run and its reference aren't about the same area (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
   else:
     lines.append("No reference run of the same test: give `reference_run_id` or `reference` to compare with one.")
   metrics = data['metrics']

@@ -245,7 +245,7 @@ def is_box(value) -> TypeGuard[Mapping]:
 @dataclass(frozen=True)
 class Area:
   """The region of its input a run is about"""
-  box: tuple                    # its type, x, y, w, h
+  box: tuple                    # its type, x, y, w, h, and 'not read' when the run ran on the whole input
   annotation: Any = None        # the id of the annotation, when the run says which it's about (`annotations`, qaboard/payloads.py)
 
 def _box(region: Mapping) -> tuple:
@@ -266,7 +266,10 @@ def area_of(run: Mapping) -> Area | None:
   region = (run.get('extra_parameters') or {}).get(INPUT_REGION)
   if not is_box(region):
     return None
-  return Area(_box(region), (_annotation(run) or {}).get('id'))
+  # its code never read which region (region_use.py): its results are the whole input's, so not the same area's
+  data = run.get('data')
+  not_read = isinstance(data, Mapping) and data.get('region_not_read') is True
+  return Area((*_box(region), 'not read') if not_read else _box(region), (_annotation(run) or {}).get('id'))
 
 def area_rank(area: Area | None, reference: Area | None) -> int | None:
   """
@@ -280,11 +283,11 @@ def area_rank(area: Area | None, reference: Area | None) -> int | None:
   return 1 if area.box == reference.box else None
 
 def is_redrawn(area: Area | None, reference: Area | None) -> bool:
-  """Whether the box of the annotation was moved or resized between two runs about it (area_rank 0)"""
+  """Whether two runs about an annotation (area_rank 0) aren't about the same area: its box was moved or resized, or one of them never read it"""
   return area is not None and reference is not None and area.box != reference.box
 
 def is_other_area(test: Mapping) -> bool:
-  """Whether a run of a comparison goes with a reference run about another area: its annotation was redrawn since. Their numbers aren't compared"""
+  """Whether a run of a comparison goes with a reference run about another area: its annotation was redrawn since, or one of the two never read its region. Their numbers aren't compared"""
   return bool((test.get('reference_mismatch') or {}).get('region'))
 
 def box_text(region: Mapping) -> str:

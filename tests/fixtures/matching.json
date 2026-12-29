@@ -129,6 +129,33 @@
       "differs": []
     },
     {
+      "name": "the run's code never read which region (data.region_not_read): its numbers are the whole input's",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}], "region_not_read": true}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}}
+      ],
+      "reference_id": 1,
+      "differs": ["region"]
+    },
+    {
+      "name": "...or the reference's didn't",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}], "region_not_read": true}}
+      ],
+      "reference_id": 1,
+      "differs": ["region"]
+    },
+    {
+      "name": "neither did: both are about the whole input",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}], "region_not_read": true}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}], "region_not_read": true}}
+      ],
+      "reference_id": 1,
+      "differs": []
+    },
+    {
       "name": "the reference doesn't say which annotation: the same box, not a closer setting",
       "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
       "references": [

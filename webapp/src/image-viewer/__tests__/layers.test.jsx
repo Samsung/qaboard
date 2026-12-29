@@ -167,6 +167,12 @@ describe('under the pointer', () => {
     outlines({ ...here, remote: true });
     expect(screen.queryByText('Behind the tree')).toBeNull();
   });
+  it("not on an image of another shape, e.g. a crop next to the whole image: they'd be at a wrong place", () => {
+    const at = (pane, paneSize) => render(<RegionOutlines controller={controller(null)} pane={pane} regions={layerRegions([detected], ['new'])} active={null} size={size} paneSize={paneSize} onSelect={() => {}} />).container.querySelectorAll('.qiv-outline-line');
+    expect(at('b', { width: 100, height: 40 })).toHaveLength(0);
+    // the same image, smaller
+    expect(at('b', { width: 50, height: 50 })).toHaveLength(1);
+  });
   it('the lines differ, not only the colors', () => {
     const { container } = outlines(null);
     // those with gaps are over the solid ones: at the same place, both show

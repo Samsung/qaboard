@@ -44,14 +44,23 @@ const match_score = (output, o) =>
   4 * (/** @type {any} */ ((o.configurations_str !== output.configurations_str)) | 0) +
   2 * (/** @type {any} */ ((o.platform !== output.platform)) | 0) +
   1 * (/** @type {any} */ (!same_parameters(output, o)) | 0);
-// `region`: the reference run's, when it's about another area: its annotation was redrawn, or people picked the run
+/** @type {(output: Run, o: Run) => NonNullable<Mismatch["region"]>} */
+const region_of = (output, o) => {
+  const not_read = o.data?.region_not_read === true;
+  return {
+    ...(not_read ? {} : area_of(o)?.region),
+    redrawn: not_read === (output.data?.region_not_read === true) && area_rank(area_of(output), area_of(o)) === 0,
+  };
+};
+// `region`: the reference run's, when it's about another area: its annotation was redrawn, people picked the run, or one of the two
+// runs never read its region (data.region_not_read). Without a box: the whole input
 /** @type {(output: Run, o: Run, score: number) => Mismatch} */
 const mismatch_of = (output, o, score) => ({
   test_input_path: score & 8 ? o.test_input_path : null,
   configurations: score & 4 ? o.configurations : null,
   platform: score & 2 ? o.platform : null,
   extra_parameters: score & 1 ? o.extra_parameters : null,
-  ...(score & 16 && { region: { ...area_of(o)?.region, redrawn: area_rank(area_of(output), area_of(o)) === 0 } }),
+  ...(score & 16 && { region: region_of(output, o) }),
 });
 
 // Kinds of reference runs, the likeliest first: paired by users' name rules, on the same input, with the same
@@ -284,8 +293,9 @@ export const index_outputs = batch => {
 };
 
 // A run without reference run, though the reference ran its input: it's about an area that the reference didn't run
+// Or it's about the whole input, and the reference only ran areas of it. No name to pair then: it would be with another input
 /** @type {(output: Run, index: RunIndex) => boolean} */
-export const is_new_area = (output, index) => !!area_of(output) && index.by_test_input_path.has(output.test_input_path);
+export const is_new_area = (output, index) => index.by_test_input_path.has(output.test_input_path);
 
 // Whether a run can be compared with a reference run: not pending, not a tuning iteration nor a batch's own run
 /** @param {Run} output */

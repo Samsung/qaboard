@@ -27,7 +27,9 @@ const annotation_of = (annotations, region) => {
 export const area_of = run => {
   const region = run?.extra_parameters?.[INPUT_REGION];
   if (!is_box(region)) return null;
-  return { box: box_key(region), region, annotation: annotation_of(run?.data?.annotations, region) };
+  // its code never read which region (qaboard/region_use.py): its results are the whole input's, so not the same area's
+  const box = run?.data?.region_not_read === true ? `${box_key(region)} not read` : box_key(region);
+  return { box, region, annotation: annotation_of(run?.data?.annotations, region) };
 };
 
 // Whether a reference run on the same input can be compared with a run: 0 for the same annotation, even redrawn since, then 1
