@@ -669,7 +669,7 @@ const ImageViewerForRuns = ({
       {/* no tooltips: they wouldn't show in full screen */}
       {same_data && !other && !together && (pixels_only
         ? <Tag minimal icon="duplicate" title="Same pixels as the reference, but the files differ (e.g. their metadata): bit-accuracy checks report a difference">same pixels as the reference</Tag>
-        : <Tag minimal icon="duplicate" title="The new and reference files have the same hash">same as the reference</Tag>)}
+        : <Tag minimal icon="duplicate" title="The new and reference files have the same hash. What the runs found on them can differ">same image as the reference</Tag>)}
       {same_as_other && <Tag minimal icon="duplicate" title={`${path} and ${compareTag(other)} have the same hash`}>same data as {other.source.id === 'new' ? '' : `${other.source.label}'s `}{other.path.split('/').pop()}</Tag>}
       {/* runs done again in place keep their paths: the browser, the viewer and the image server cache images by path */}
       {maybe_stale && <Tag minimal icon="warning-sign" intent="warning" title={`${maybe_stale} ${STALE_WARNING}`}>may be stale</Tag>}

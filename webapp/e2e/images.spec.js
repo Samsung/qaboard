@@ -1019,7 +1019,7 @@ test('shows one image when the reference is the same file', async ({ page }) => 
     new: { 'image.png': { st_size: 1000, md5: 'same' } },
     ref: { 'image.png': { st_size: 1000, md5: 'same' } },
   } });
-  await expect(page.getByText('same as the reference')).toBeVisible();
+  await expect(page.getByText('same image as the reference')).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: 'Compare' })).toHaveCount(0);
   await expect(page.locator('.qiv-readout')).toContainText('512×384');
 });
