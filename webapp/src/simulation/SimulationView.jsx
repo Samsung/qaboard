@@ -22,7 +22,7 @@ import { check_value } from "../components/tuning/values";
 import { no_catalog } from "../components/tuning/params";
 import { blocks_of_run, chain_from, change_label, input_streams } from "./chain";
 import { close_simulation, find_run, same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
-import { BallScroll } from "./BallScroll";
+import { ListScroll } from "./ListScroll";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { PalettePicker, useLook, usePalette } from "./Palette";
@@ -214,13 +214,13 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
       <div className="qa-sim-panels">
         <div className="qa-sim-panel">
           <h3>Blocks</h3>
-          <BallScroll>
+          <ListScroll>
             {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index].id)} edited_blocks={edited_blocks}
               onStop={stop && (block => edit(stop, block?.id ?? ''))}
               onBypass={(block, on) => edit(block.bypass, on)}
             />
               : <Missing {...{ user, loading, pending, error: error ?? catalog.errors[0] ?? answered.warnings[0] }}/>}
-          </BallScroll>
+          </ListScroll>
         </div>
         <div className="qa-sim-panel">
           <h3>Parameters {block && <small>{block.name}</small>}</h3>

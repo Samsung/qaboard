@@ -4,7 +4,7 @@
  */
 import { fireEvent, render } from '@testing-library/react';
 
-import { BallScroll } from '../BallScroll';
+import { ListScroll } from '../ListScroll';
 
 // jsdom has no layout: the test says the sizes, and calls what the browser would
 const show = sizes => {
@@ -16,7 +16,7 @@ const show = sizes => {
     }
     disconnect() {}
   });
-  const { container } = render(<BallScroll><p>blocks</p></BallScroll>);
+  const { container } = render(<ListScroll><p>blocks</p></ListScroll>);
   return { list: container.querySelector('.qa-sim-scroll'), lane: () => container.querySelector('.qa-sim-lane') };
 };
 afterEach(() => vi.unstubAllGlobals());
