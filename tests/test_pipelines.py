@@ -354,12 +354,18 @@ one-image:
   inputs: [cli_tests/a.jpg]
   database: .
 
+tuned-image:
+  inputs: [cli_tests/a.jpg]
+  database: .
+  configs: [{gain: 2}]
+
 two-batches:
   type: pipeline
   steps:
-  - batch: [images, one-image]
+  # not one-image: its run is one of images', and one `qa batch` doesn't do a run twice
+  - batch: [images, tuned-image]
     label: pipeline-two-batches
-  - run: echo {steps.images+one-image.output_dirs} > {output_dir}/dirs.txt
+  - run: echo {steps.images+tuned-image.output_dirs} > {output_dir}/dirs.txt
 
 matrix-configs:
   type: pipeline
@@ -591,8 +597,8 @@ class TestPipelinesCli(unittest.TestCase):
     (output_dir,), result = self.run_pipeline('two-batches')
     batches = json.loads((output_dir / 'batches.json').read_text())
     # the key of the first implementation, and one per batch
-    self.assertEqual(sorted(batches), ['--batch "images" --batch "one-image"', 'images', 'one-image'])
-    self.assertEqual((len(batches['images']), len(batches['one-image'])), (3, 1))
+    self.assertEqual(sorted(batches), ['--batch "images" --batch "tuned-image"', 'images', 'tuned-image'])
+    self.assertEqual((len(batches['images']), len(batches['tuned-image'])), (3, 1))
     self.assertEqual(len((output_dir / 'dirs.txt').read_text().split()), 4)
 
   def test_matrix_of_configurations(self):

@@ -27,6 +27,11 @@ What each section means: [README.md](README.md).
 - The web app's gate settings keep the project's `accept` and don't show it: only the API sets it (`webapp/src/projectAdmin/rules.js`). [S, behaviour]
 
 ### CLI
+- `qa batch` with two batches that list the same run (same input, configurations and label, e.g. `--batch images
+  --batch one-image` where both have `a.jpg`) starts it twice. Where runs done again get a new folder (CI, shared
+  runs), the second goes to `_attempt2` while the first one's job is checked in the first folder, and fails ("no
+  metrics.json"). Fix: start each run once, and list it under each batch. Found by the pipelines' tests (December
+  2026). [S, behaviour]
 - `qa upload estimate.tum ate.json` counts the files it uploads as uncommitted changes when git doesn't ignore them ("6 files, +803"): on a
   first try, the commit page starts with a banner about them. [S, behaviour]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
