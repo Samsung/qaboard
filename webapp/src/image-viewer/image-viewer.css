@@ -915,7 +915,7 @@
   z-index: 2;
   display: none;
   width: max-content;
-  max-width: 280px;
+  max-width: min(280px, 100%);
   padding: 4px 7px;
   border-radius: 2px;
   background: rgba(17, 20, 24, 0.92);
@@ -926,6 +926,12 @@
 :hover > .qiv-outlines > .qiv-outline-tip,
 :hover > .qiv-editor > .qiv-outline-tip {
   display: block;
+}
+/* touch screens don't hover: what a tap says stays, like the pixel's values */
+@media (hover: none) {
+  .qiv-outline-tip.qiv-tapped {
+    display: block;
+  }
 }
 .qiv-outline-tip .qiv-muted {
   color: rgba(255, 255, 255, 0.72);

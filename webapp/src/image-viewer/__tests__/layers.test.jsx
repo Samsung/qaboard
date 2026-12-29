@@ -157,6 +157,12 @@ describe('under the pointer', () => {
     expect(screen.getByText('truth/cars · by Bob')).toBeInTheDocument();
     expect(screen.getByText('Behind the tree')).toBeInTheDocument();
   });
+  it('on touch screens, a tap says it: on the image tapped', () => {
+    const { container, rerender } = outlines({ ...here, pinned: true, pane: 'a' });
+    expect(container.querySelector('.qiv-outline-tip')).toHaveClass('qiv-tapped');
+    rerender(<RegionOutlines controller={controller({ ...here, pinned: true, pane: 'b' })} pane="a" regions={layerRegions([truth, detected], ['gt', 'new'])} active={null} size={size} paneSize={size} onSelect={() => {}} />);
+    expect(container.querySelector('.qiv-outline-tip')).not.toHaveClass('qiv-tapped');
+  });
   it("not for another viewer's pointer", () => {
     outlines({ ...here, remote: true });
     expect(screen.queryByText('Behind the tree')).toBeNull();

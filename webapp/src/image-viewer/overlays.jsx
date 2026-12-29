@@ -559,7 +559,7 @@ export const HoveredRegion = ({ controller, pane, boxes, regions, active, hasLab
     <svg width="100%" height="100%" className="qiv-outlines-hovered"><g>{halo(region, hovered, 'qiv-outline-hovered')}</g><g>{line(region, hovered, 'qiv-outline-hovered')}</g></svg>
     {!hasLabel(hovered) && <OutlineLabel region={region} box={hovered} onSelect={onSelect} />}
     {/* another viewer's pointer, synced: the label is enough. The one users are on: it's said above the image */}
-    {!pointer.remote && hovered.index !== active && (region.layer || region.description) && <div className="qiv-outline-tip" style={{ left: `max(0px, min(${hovered.x}px, 100% - 288px))`, top: `min(${hovered.y + 4}px, 100% - 60px)` }}>
+    {!pointer.remote && hovered.index !== active && (region.layer || region.description) && <div className={`qiv-outline-tip ${pointer.pinned && (pointer.pane ?? pane) === pane ? 'qiv-tapped' : ''}`} style={{ left: `max(0px, min(${hovered.x}px, 100% - 288px))`, top: `min(${hovered.y + 4}px, 100% - 60px)` }}>
       {region.layer && <div className="qiv-muted">{region.layer.label}{region.layer.owner && ` · ${region.layer.owner}`}</div>}
       {region.description && <div className="qiv-outline-description">{region.description}</div>}
     </div>}
