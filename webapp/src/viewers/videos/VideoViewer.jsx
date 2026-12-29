@@ -7,8 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
 import { useInputBuckets, useServerReadsFolders, useUser } from '../../hooks/server';
-import { useLabels } from '../../comparison/useComparison';
-import { useSelected } from '../../routing/selection';
+import { useLabels, usePage } from '../../comparison/useComparison';
 import { at_most } from '../../utils/atMost';
 import { is_same_data } from '../../utils/sameData';
 import { file_url, run_file_url } from '../../utils/paths';
@@ -130,7 +129,7 @@ const VideoViewer = ({
   // What it's compared with: the reference, or another video picked in the "vs" menu, the same for every run of the
   // page (or for this run only), like the image viewer's
   const reads_folders = useServerReadsFolders();
-  const input_buckets = useInputBuckets(useSelected().project, output_new?.test_input_database);
+  const input_buckets = useInputBuckets(usePage()?.project, output_new?.test_input_database);
   const others = animation ? [] : otherVideos({ output_new, path, manifests, reads_folders, buckets: input_buckets, labels });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();

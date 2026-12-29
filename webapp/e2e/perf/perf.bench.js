@@ -4,10 +4,11 @@
 // Each scenario runs in a fresh page. Times are wall-clock milliseconds, "blocking" is the
 // main-thread time spent in tasks above 50ms (the Total Blocking Time definition), "script" is
 // the time spent running JavaScript (Chrome's ScriptDuration), "cpu" the main thread's busy time (ThreadTime):
-// on a busy machine it varies much less than wall-clock times.
+// on a busy machine it varies much less than wall-clock times. "renders": how many components rendered.
 import fs from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { test } from '@playwright/test';
+import { countRenders } from './countRenders';
 import { make_api, project } from './fixtures';
 
 const nb_outputs = Number(process.env.BENCH_OUTPUTS ?? 1000);
@@ -32,6 +33,7 @@ const setup = async page => {
   });
   // the output files cards fetch (manifests...)
   await page.route('**/s/**', route => route.fulfill({ json: {} }));
+  await page.addInitScript(countRenders);
   await page.addInitScript(() => {
     // the "What's new" dialog would steal the focus
     localStorage.setItem('qaboard.release-notes.last-seen', '2999-01-01');
@@ -46,12 +48,12 @@ const setup = async page => {
 
 const metrics = async cdp => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
 
-// Waits until the main thread had no long task for `quiet` ms (at most 60s)
+// Waits until nothing rendered and the main thread had no long task for `quiet` ms (at most 60s)
 const settle = async (page, quiet = 1000) => {
   await page.waitForFunction(quiet => {
     const last = window.__long_tasks.at(-1);
     const last_end = last ? last.start + last.duration : 0;
-    return performance.now() - last_end > quiet;
+    return performance.now() - Math.max(last_end, window.__rendered_at) > quiet;
   }, quiet, { polling: 100, timeout: 60_000 }).catch(() => console.warn('the page did not settle'));
 };
 
@@ -59,7 +61,7 @@ const measure = async (page, cdp, action) => {
   await settle(page, 500);
   const before = await metrics(cdp);
   // after a navigation, the page has a new document, with its own clock and long tasks
-  const page_t0 = await page.evaluate(() => { window.__same_document = true; return performance.now() });
+  const page_t0 = await page.evaluate(() => { window.__same_document = true; window.__renders = 0; return performance.now() });
   const t0 = performance.now();
   await action();
   const time = performance.now() - t0;
@@ -74,6 +76,7 @@ const measure = async (page, cdp, action) => {
     blocking: Math.round(blocking),
     script: Math.round((after.ScriptDuration - before.ScriptDuration) * 1000),
     cpu: Math.round((after.ThreadTime - before.ThreadTime) * 1000),
+    renders: await page.evaluate(() => window.__renders),
     heap_mb: Math.round(after.JSHeapUsedSize / 1e6),
   };
 };
@@ -142,7 +145,7 @@ const scenarios = {
     // the header's row of the reference compared is the baseline, and the Summary compares with it
     const shows = async id => {
       await page.getByRole('button', { name: `${id} is the baseline` }).waitFor({ timeout: 60_000 });
-      await page.getByText(`the change vs ${id}, the baseline`).waitFor({ timeout: 60_000 });
+      await page.getByText(new RegExp(`the change vs .*${id}, the baseline`)).waitFor({ timeout: 60_000 });
     };
     const first = await measure(page, cdp, async () => {
       await page.keyboard.press('r');
@@ -164,6 +167,49 @@ const scenarios = {
       await page.getByRole('radio', { name: 'Table', exact: true }).click();
       // the table's first rows
       await page.locator(':has(> * > h2:text-is("Metrics")) tbody tr').nth(10).waitFor({ timeout: 60_000 });
+    });
+  },
+  'commit page: next runs (j)': async page => {
+    const cdp = await setup(page);
+    await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=visualizations`);
+    await page.locator('.output-card').nth(10).waitFor({ timeout: 60_000 });
+    return measure(page, cdp, async () => {
+      for (let i = 0; i < 3; i++) {
+        const before = page.url();
+        await page.keyboard.press('j');
+        // the URL has it once people pause
+        await page.waitForURL(url => url.href !== before);
+      }
+    });
+  },
+  'commits list: search': async page => {
+    const cdp = await setup(page);
+    await page.goto(`/${project}/commits`);
+    await page.getByText('Commit c0000').first().waitFor({ timeout: 60_000 });
+    await page.getByPlaceholder(/search|filter/i).first().focus();
+    return measure(page, cdp, () => page.keyboard.type('Commit', { delay: 120 }));
+  },
+  'commit page: refresh, one run changed': async page => {
+    const cdp = await setup(page);
+    const commit = structuredClone(api['/api/v1/commit/c0000']);
+    commit.batches.default.pending_outputs = 1;
+    const run = Object.values(commit.batches.default.outputs)[3];
+    let fetched = 0;
+    await page.route(url => url.pathname === '/api/v1/commit/c0000', route => {
+      fetched += 1;
+      run.metrics.psnr = fetched;
+      return route.fulfill({ json: commit });
+    });
+    await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=visualizations`);
+    await page.locator('.output-card').nth(10).waitFor({ timeout: 60_000 });
+    // once the commit is stale (staleTime), reconnecting refreshes it
+    await page.waitForTimeout(10_500);
+    return measure(page, cdp, async () => {
+      const before = fetched;
+      await page.context().setOffline(true);
+      await page.context().setOffline(false);
+      for (let i = 0; fetched === before && i < 600; i++)
+        await page.waitForTimeout(50);
     });
   },
   // While runs wait, the page refreshes the commit. When nothing changed, the server answers 304 to its ETag

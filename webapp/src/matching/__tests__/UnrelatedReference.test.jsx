@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { ComparisonContext } from '../../comparison/useComparison';
+import { ProvideComparison } from '../../comparison/useComparison';
 import { compute_batches } from '../../selectors/batches';
 import { history } from '../../routing/router';
 import { renderWithProviders } from '../../test-utils';
@@ -24,10 +24,10 @@ const show = (new_inputs, ref_inputs, { same_inputs = [], selected: more = {} } 
     references: [{ project: 'p', commit_id: 'bbb', batch: 'default', filter: '', label: '' }], ...more,
   };
   const comparison = { selected, labels: { new: 'new', reference: 'main' }, new_commit, ref_commit, ...compute_batches({ new_commit, ref_commit, selected: { ...selected, rules: selected.reference_rules }, metrics: {} }) };
-  renderWithProviders(<HistoryRouter history={history}><ComparisonContext value={comparison}>
+  renderWithProviders(<HistoryRouter history={history}><ProvideComparison value={comparison}>
     <UnrelatedReference/>
     {Object.values(comparison.new_batch.outputs).map(output => <ReferenceMatchTag key={output.id} output={output}/>)}
-  </ComparisonContext></HistoryRouter>);
+  </ProvideComparison></HistoryRouter>);
 };
 const line = () => screen.queryByTestId('unrelated-reference');
 const night_v1 = { id: 9, label: 'night-v1', project: 'p', commit: { id: 'ccc' }, same_inputs: { shared: 2, total: 2 } };

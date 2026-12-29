@@ -3,7 +3,7 @@ import {
   Button,
 } from "@blueprintjs/core";
 
-import { useComparison } from "../comparison/useComparison";
+import { useLabels } from "../comparison/useComparison";
 import { useSiteConfig } from "../hooks/server";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
@@ -77,10 +77,10 @@ export const preloadViewers = views => {
 const OutputViewer = props_ => {
     const [image_viewer, setImageViewer] = useState('image')
     const { docs_root } = useSiteConfig();
-    const comparison = useComparison();
+    const labels = useLabels(props_.labels);
 
     const { type, output_ref, others, ...props_rest } = props_;
-    const props = { ...props_rest, labels: props_.labels ?? comparison?.labels };
+    const props = { ...props_rest, labels };
     const maybe_output_ref = (props_.show_reference === undefined || props_.show_reference) ? output_ref : undefined;
     const maybe_others = props_.show_reference === undefined || props_.show_reference ? others : undefined;
     let shown;

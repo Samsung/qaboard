@@ -1,8 +1,13 @@
 // @ts-check
 // What the project's pages compare: the new commit, its references, their batches and metrics, computed once
-// (ComparisonProvider) and read with useComparison(), useSides(), useLabels()...
-import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState } from "react";
+// (ComparisonProvider).
+// - useComparison() has it all, and renders again with each change of the URL: for the parts of the page.
+// - usePage(), useLabels(), useSides(), useReferencesTogether() only change with what they give: for run cards and their
+//   viewers, there are hundreds.
+// - useComparisonStore() doesn't render: for handlers.
+import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createStore } from "zustand";
 
 import { commitQuery, commitSummaryQuery, findCachedCommit } from "../api/queries";
 import { useReferenceNames } from "./useReferenceNames";
@@ -11,6 +16,7 @@ import { changed_metric } from "../selectors/sorting";
 import { has_unfinished, nb_moved } from "../selectors/attention";
 import { usePrefsStore } from "../stores/prefs";
 import { useSelected, updateSelected } from "../routing/selection";
+import { useRouter } from "../routing/router";
 import { reference_names, side_colors, is_default_name } from "./references";
 import { available_batch, compute_batches, compute_config, reference_matcher } from "../selectors/batches";
 import { shared_rules } from "../matching/rules";
@@ -26,7 +32,8 @@ import { useProjectData } from "../hooks/projects";
 
 /** @import { ReactNode } from "react" */
 /** @import { UseQueryResult } from "@tanstack/react-query" */
-/** @import { Attention, Commit, Comparison, Labels, LoadingCommit, Metrics, Milestone, ProjectSelection, Reference, ReferenceRules, ShownSide, Side, TogetherReference } from "../api/types" */
+/** @import { StoreApi } from "zustand" */
+/** @import { Attention, Commit, Comparison, Labels, LoadingCommit, Metrics, Milestone, Page, ProjectSelection, Reference, ReferenceRules, ShownSide, Side, TogetherReference } from "../api/types" */
 /** @import { Milestones, Naming } from "./useReferenceNames" */
 
 // The keys of a Set of metrics, as a string that only changes when they do
@@ -227,6 +234,7 @@ function useTogether(references, rules) {
 function useComparisonState() {
   const selected = /** @type {ProjectSelection} */ (useSelected());
   const { project, new_project, route } = selected;
+  const { pathname } = useRouter().location;
   const project_data = useProjectData(project);
   const new_project_data = useProjectData(new_project);
 
@@ -303,9 +311,11 @@ function useComparisonState() {
   // it changes only with the data, not when users filter or sort outputs
   const { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, group_by, selected_metrics } = selected;
   const raw_new_batch = new_commit?.batches?.[available_batch(new_commit, selected_batch_new)];
+  // only from their `data`: runs that finish change the batch and the commit, not how their metrics show
+  const new_batch_data = raw_new_batch?.data, new_commit_data = new_commit?.data;
   const config = useMemo(
-    () => compute_config({ new_batch: raw_new_batch, new_commit, project_data: new_project_data, selected: { selected_metrics } }),
-    [raw_new_batch, new_commit, new_project_data, selected_metrics],
+    () => compute_config({ new_batch: { data: new_batch_data }, new_commit: { data: new_commit_data }, project_data: new_project_data, selected: { selected_metrics } }),
+    [new_batch_data, new_commit_data, new_project_data, selected_metrics],
   );
   // how runs find their reference run: the same object while the rules are the same (rules_from_query)
   const reference_rules = selected.reference_rules;
@@ -371,8 +381,8 @@ function useComparisonState() {
   );
 
   return useMemo(
-    () => ({ selected, project, project_data, list: searched_list, unsearched_list: default_list, new_commit, ref_commit, ...batches, ...config, metrics, moved, reorder, selected_views, default_views, references, compared, labels, together, together_mode, sides }),
-    [selected, project, project_data, searched_list, default_list, new_commit, ref_commit, batches, config, metrics, moved, reorder, selected_views, default_views, references, compared, labels, together, together_mode, sides],
+    () => ({ selected, project, pathname, project_data, list: searched_list, unsearched_list: default_list, new_commit, ref_commit, ...batches, ...config, metrics, moved, reorder, selected_views, default_views, references, compared, labels, together, together_mode, sides }),
+    [selected, project, pathname, project_data, searched_list, default_list, new_commit, ref_commit, batches, config, metrics, moved, reorder, selected_views, default_views, references, compared, labels, together, together_mode, sides],
   );
 }
 
@@ -384,13 +394,35 @@ export const TogetherContext = createContext(no_together);
 // ...and the results shown, with the base (useComparison().sides). None without a comparison.
 export const SidesContext = createContext(/** @type {ShownSide[] | null} */ (null));
 
-/** @param {{ children?: ReactNode }} props */
-export const ComparisonProvider = ({ children }) => {
-  const comparison = useComparisonState();
-  return createElement(ComparisonContext.Provider, { value: comparison },
-    createElement(TogetherContext.Provider, { value: comparison.together },
-      createElement(SidesContext.Provider, { value: comparison.sides }, children)));
+// ...and what else run cards need: see Page in src/api/types.d.ts. null without a comparison.
+const PageContext = createContext(/** @type {Page | null} */ (null));
+// The comparison as it was last shown, see useComparisonStore()
+/** @type {(comparison: Comparison | null) => StoreApi<Comparison | null>} */
+const comparison_store = comparison => createStore(() => comparison);
+const StoreContext = createContext(comparison_store(null));
+
+// Tests and playgrounds give a part of the comparison: what their components read
+/** @param {{ value: Comparison, children?: ReactNode }} props */
+export const ProvideComparison = ({ value, children }) => {
+  const { project, pathname, labels, new_batch, ref_batch, ref_lookup, unrelated_reference, selected, together = no_together, sides = null } = value;
+  const reference_rules = selected?.reference_rules;
+  const new_key = `${pathname} ${new_batch?.id}`;
+  const key = `${new_key} ${ref_batch?.id}`;
+  const page = useMemo(
+    () => ({ project, labels, ref_batch, ref_lookup, unrelated_reference, reference_rules, new_key, key }),
+    [project, labels, ref_batch, ref_lookup, unrelated_reference, reference_rules, new_key, key],
+  );
+  const [store] = useState(() => comparison_store(value));
+  useLayoutEffect(() => store.setState(value, true), [store, value]);
+  return createElement(ComparisonContext.Provider, { value },
+    createElement(StoreContext.Provider, { value: store },
+      createElement(PageContext.Provider, { value: page },
+        createElement(TogetherContext.Provider, { value: together },
+          createElement(SidesContext.Provider, { value: sides }, children)))));
 };
+
+/** @param {{ children?: ReactNode }} props */
+export const ComparisonProvider = ({ children }) => createElement(ProvideComparison, { value: useComparisonState() }, children);
 
 // useComparison().together, or none without a comparison (e.g. the Trends page's previews)
 /** @type {() => TogetherReference[]} */
@@ -398,6 +430,15 @@ export const useReferencesTogether = () => useContext(TogetherContext);
 // useComparison().sides, or null without a comparison
 /** @type {() => ShownSide[] | null} */
 export const useSides = () => useContext(SidesContext);
+
+// What run cards and their viewers need of the page, or null without a comparison
+/** @type {() => Page | null} */
+export const usePage = () => useContext(PageContext);
+
+// The comparison shown when people act: useComparisonStore().getState() in handlers, null without a comparison. To render
+// from it, useStore() with a selector: it's a render late, only for what stands alone, like a count.
+/** @type {() => StoreApi<Comparison | null>} */
+export const useComparisonStore = () => useContext(StoreContext);
 
 // Everything about the comparison of the new and reference commits: commits, batches, configuration and metrics
 /** @type {() => Comparison | null} */
@@ -411,8 +452,8 @@ export const useComparison = () => useContext(ComparisonContext);
  * @returns {L | Labels | undefined}
  */
 export const useLabels = labels => {
-  const comparison = useContext(ComparisonContext);
-  return labels ?? comparison?.labels;
+  const page = usePage();
+  return labels ?? page?.labels;
 };
 
 // The commits listed on the current page. With `ignore_search`, the list without the search from the URL
