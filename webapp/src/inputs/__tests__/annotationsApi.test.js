@@ -17,7 +17,6 @@ import { member_key, member_of, next_members, key_of_member } from '../api';
 import { crop_view } from '../InputGrid';
 import { inputs_filters_from_query, inputs_params, describe_filters, filters_key } from '../api';
 import { qaboardAnnotationsToRegions, regionProviders, set_color } from '../../viewers/images/regionProviders';
-import { LABEL_COLORS } from '../../viewers/media/media';
 
 
 // Answers the API calls (the longest matching prefix; a function answers [status, body]), and records them
@@ -126,7 +125,7 @@ describe('the API', () => {
     expect(fact_changes({ color: null }, base)).toEqual({ key: 'car', value: { description: 'why' } });
     expect(set_color({ color: 'tomato', color_index: 2 })).toBe('tomato');
     // automatic: the same wherever the set shows
-    expect([0, 1].map(color_index => set_color({ color: null, color_index }))).toEqual(LABEL_COLORS.slice(0, 2));
+    expect([0, 1].map(color_index => set_color({ color: null, color_index }))).toEqual(['#fbb360', '#ee66ee']);
   });
 
   test('several boxes relabeled: one label for another is a correction, in its place', () => {

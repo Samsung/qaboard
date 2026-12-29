@@ -6,11 +6,8 @@
 //   other browsers). It's kept by what the layer is, never by run or image: { [key]: { on, name } }, for a layer or a namespace.
 //   It wins over the defaults and over what runs ask.
 // - So are the labels they hide (`label:person`) and the lowest score they want to see (`score`), in all the layers.
-import { sameColor } from '../../image-viewer/layers';
-import { LABEL_COLORS, colorIndex, is_color } from '../media/media';
-import { distinct_colors } from './layerColors';
 import { group_owner } from '../../inputs/annotations';
-import { USED_GROUP, run_annotations } from './regionProviders';
+import { USED_GROUP, automatic_color, run_annotations } from './regionProviders';
 
 const THIS_RUN = 'This run';
 const ANNOTATIONS = 'Annotations';
@@ -54,12 +51,12 @@ export const logged_layers = ({ boxes = [], boxes_ref = [], names = {}, colors =
   const sides = [by_group(boxes ?? []), by_group(boxes_ref ?? [])];
   const groups = [...new Set(sides.flatMap(side => [...side.keys()]))];
   const [name_new, name_ref] = [names.new ?? 'new', names.reference ?? 'reference'];
-  // the side's color is for what the run found. The truth, and other groups, have the color of their name
+  // the side's color is for what the run found. The truth, and other groups, have the color of their name: the same on all the images
   const main = main_group(groups);
-  const color_of = (group, side) => group === main && colors[side] ? { color: colors[side] } : { color: LABEL_COLORS[colorIndex(group)], auto: `logged:${group}` };
+  const color_of = (group, side) => group === main && colors[side] ? colors[side] : automatic_color(group);
   const compared = sides[1].size > 0;
   const layer = (group, side, regions, fields) => ({
-    id: logged_key(group, side === 'reference'), section: THIS_RUN, by_default: true, regions, ...color_of(group, side), line: side === 'reference' ? 'dashed' : 'solid',
+    id: logged_key(group, side === 'reference'), section: THIS_RUN, by_default: true, regions, color: color_of(group, side), line: side === 'reference' ? 'dashed' : 'solid',
     description: `The boxes ${side === 'reference' ? name_ref : name_new} logged with this image`, ...fields,
   });
   return groups.flatMap(group => {
@@ -71,18 +68,6 @@ export const logged_layers = ({ boxes = [], boxes_ref = [], names = {}, colors =
       ...(of_ref ? [layer(group, 'reference', of_ref, { label: label(name_ref) })] : []),
     ];
   });
-};
-
-// `auto`: the color is automatic, the same for the layers that have the same `auto`. In their final colors, that differ as long as there are
-// enough: the oldest sets first, so that a new one doesn't change the others'. `layers`: all those of the image, on or off.
-// reserved: the colors of new and the reference, also where they logged nothing
-export const with_distinct_colors = (layers, reserved = []) => {
-  const order = layer => layer.section === THIS_RUN ? '' : String(layer.set_id ?? layer.id);
-  // boxes that all have a color of their own don't need one
-  const own = layers.map(layer => sameColor(layer.regions ?? [], 'color'));
-  const auto = layers.filter((layer, i) => layer.auto && !own[i]).toSorted((a, b) => order(a).localeCompare(order(b), 'en', { numeric: true }));
-  const colors = distinct_colors(Object.fromEntries(auto.map(layer => [layer.auto, layer.color])), [...reserved, ...layers.map((layer, i) => own[i] ?? (layer.auto ? null : layer.color))]);
-  return layers.map(({ auto, set_id: _set_id, ...layer }, i) => own[i] ? { ...layer, color: own[i] } : auto ? { ...layer, color: colors[auto] } : layer);
 };
 
 // Those of an app's source, or QA-Board's sets: { groups, regions } as layers
@@ -97,16 +82,16 @@ export const annotation_layers = (found, output, asked, choices) => {
   const used_layer = { id: USED_GROUP, by_default: asked !== false };
   const names = new Set((asked || []).map(({ set }) => set));
   return group_layers(run_annotations(found, output, is_layer_on(used_layer, choices)), group => group.id === USED_GROUP
-    ? { ...used_layer, section: THIS_RUN, label: 'Used by this run', color: group.color, auto: USED_GROUP, description: 'The annotations this run used, as they were then' }
+    ? { ...used_layer, section: THIS_RUN, label: 'Used by this run', color: group.color, description: 'The annotations this run used, as they were then' }
     : {
-      id: set_key(group), section: ANNOTATIONS, label: group.label, group: namespace_of(group.label), color: group.color, ...(is_color(group.own_color) ? {} : { auto: set_key(group), set_id: group.id }), by_default: names.has(group.label),
+      id: set_key(group), section: ANNOTATIONS, label: group.label, group: namespace_of(group.label), color: group.color, by_default: names.has(group.label),
       owner: group.mine ? 'yours' : `by ${group_owner(group)}`, description: group.description || undefined,
     });
 };
 
 // provider: a site's source (annotationProvider)
 export const source_layers = (provider, found) => group_layers(found ?? {}, group => ({
-  id: `${provider.source}:${group.id}`, section: provider.label, label: group.label, owner: group.mine ? 'yours' : group.detail, color: group.color, auto: `${provider.source}:${group.id}`,
+  id: `${provider.source}:${group.id}`, section: provider.label, label: group.label, owner: group.mine ? 'yours' : group.detail, color: group.color,
 }));
 
 // The labels hidden and the lowest score, for the image viewer (`layerFilters`)

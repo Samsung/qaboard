@@ -216,7 +216,8 @@ active (the sets seen are per user).
   entries are mappings (a name is short for `{set: name}`), and web apps skip the types and entries they don't know, one by one.
 - **Its reference run** is the same annotation's, even redrawn since: the comparison then says *area redrawn*, as the numbers
   are about two areas: they aren't compared. The run is neither worse nor better (its own section, *Not the same area*), its metrics show no change, and
-  averages and counts of runs leave the pair out (`compared_run` in the web app, `is_other_area` in `qa mcp`, `compare_outputs`), like the gate. Else (older collections, a set drawn again) the same box's, else none: it's a new area. Never the closest
+  averages and counts of runs leave the pair out (`compared_run` in the web app, `is_other_area` in `qa mcp`, `compare_outputs`), like the gate. The same when one of the two runs never read its region (`data.region_not_read`):
+  it ran on the whole input. Else (older collections, a set drawn again) the same box's, else none: it's a new area. Never the closest
   coordinates, nor the whole input's run. `area_rank` in `qaboard/matching.py` and `webapp/src/utils/runArea.js`, tested
   on `tests/fixtures/matching.json`.
 
@@ -237,8 +238,9 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
   and over the image, with a click to show it (`hiddenRegions` in `image-viewer/layers.js`). A set that's off isn't "hidden": it's listed.
 - **Colors hold**: a region's own; else its layer's; else, for an image with logged boxes in one group and nothing else, their label's. They depend on what the
   image has, never on what shows or is filtered. The new run's and the reference's boxes have the page's colors of sides: those of the group that is what the run
-  found (by its name, `is_found`), the other groups have one per name. Automatic colors that look the same on an image are changed for the newest
-  set's (`viewers/images/layerColors.js`), as long as there are enough: about 7. The swatch has the boxes' own color when they all have the same.
+  found (by its name, `is_found`), the other groups have one per name. An automatic color only depends on the
+  set (`color_index`), never on the others of the image, the project or those people see: one color everywhere, for everyone. Ten sets made in a row have ten
+  colors that are easy to tell apart (`set_color` in `regionProviders.js`). Two sets can have the same: the line and the name remain, and people can choose one's. The swatch has the boxes' own color when they all have the same.
   **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
 - **On the run's own images**: boxes logged with an image also show on the run's output that is the same file, by its path or the hashes of the manifest
   (`viewers/media/loggedBoxes.js`), e.g. `output.png` when the code logs `qaboard.Image("output.png", boxes=)`. Never by the size: a flipped image, or another

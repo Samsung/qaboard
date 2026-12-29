@@ -1,11 +1,11 @@
 // The layers of a card's logged images, for its thumbnails: the same as in the image viewer (../images/runLayers.js). The thumbnails draw the
 // boxes themselves, by label (media.js); of the layers, they draw the sets of annotations.
-import { layerRegions } from "../../image-viewer/layers";
+import { coloredLayers, layerRegions } from "../../image-viewer/layers";
 import { input_page_of } from "../../inputs/runInput";
 import { useAnnotationLayers } from "../images/annotationLayers";
 import { asked_images } from "../images/askedView";
 import { OWN_LAYERS, changeLayerChoices, useLayerChoices, useLayersOfLink } from "../images/layerChoices";
-import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_distinct_colors, with_filters } from "../images/runLayers";
+import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters } from "../images/runLayers";
 import { run_view } from "../runView";
 import { boxRegions } from "./media";
 
@@ -18,7 +18,7 @@ export const useCardLayers = ({ output_new, project, items, items_ref, names, co
   const asked = asked_images(run_views !== false ? run_view(output_new).images : null).annotations;
   const annotations = useAnnotationLayers({ output_new, project }, asked);
   const logged = logged_layers({ boxes: items.flatMap(boxRegions), boxes_ref: items_ref.flatMap(boxRegions), names, colors });
-  const of_input = with_distinct_colors([...logged, ...annotations.layers], [colors.new, colors.reference]);
+  const of_input = [...logged, ...annotations.layers];
   const layers = [...of_input, ...missing_layers(of_input, choices, asked)];
   const shown = layers.filter(layer => is_layer_on(layer, choices)).map(layer => layer.id);
   const filters = filters_of(choices);
@@ -29,7 +29,8 @@ export const useCardLayers = ({ output_new, project, items, items_ref, names, co
     menu: {
       actions: input_page ? [{ id: 'input', icon: 'draw-rectangle', label: input_page.text, title: input_page.title, onClick: input_page.open }] : [],
       close: () => {},
-      layers, shown, filters, groupsKept: shown_groups(choices),
+      // with the colors of their swatches, like in the viewer
+      layers: coloredLayers(layers), shown, filters, groupsKept: shown_groups(choices),
       onChange: (on, { layer, group }) => changeLayerChoices(project, latest => with_choice(latest, layers, { shown: on, layers: [layer], group })),
       onFiltersChange: next => changeLayerChoices(project, latest => with_filters(latest, next)),
       resetText: of_link ? OWN_LAYERS : undefined,

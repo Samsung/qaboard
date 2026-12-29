@@ -191,7 +191,7 @@ export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width
   const href = project && input ? input_link(project, input) : undefined;
   const by_id = Object.fromEntries(annotated.map(set => [set.id, set]));
   return {
-    groups: annotated.map(set => ({ ...set, label: set.name, color: set_color(set), own_color: set.color, count: counts[set.id], url: href })),
+    groups: annotated.map(set => ({ ...set, label: set.name, color: set_color(set), count: counts[set.id], url: href })),
     regions: boxes.filter(a => by_id[a.group]).map(a => ({
       id: a.id,
       public_id: a.public_id,
@@ -241,7 +241,7 @@ export const run_annotations = (found, output, used_on = true) => {
     };
   });
   return {
-    groups: [...(used.length ? [{ id: USED_GROUP, label: 'Used by this run', count: used.length, color: LABEL_COLORS[colorIndex(USED_GROUP)] }] : []), ...(found?.groups ?? [])],
+    groups: [...(used.length ? [{ id: USED_GROUP, label: 'Used by this run', count: used.length, color: automatic_color(USED_GROUP) }] : []), ...(found?.groups ?? [])],
     regions: [...regions, ...(found?.regions ?? []).filter(region => since.get(region) !== 'same')
       .map(region => since.has(region) ? { ...region, label: `${region.label} (now)` } : region)],
   };
@@ -309,8 +309,13 @@ export const groupColors = groups => {
   }));
 };
 
-// The color of a set of annotations: people's, else an automatic one, the same everywhere for the set
-export const set_color = set => is_color(set?.color) ? set.color : LABEL_COLORS[(set?.color_index ?? colorIndex(set?.id)) % LABEL_COLORS.length];
+// The color of a set of annotations: people's, else an automatic one. It only depends on the set, never on the others of the image, the project
+// or those people see: a set has one color, everywhere and for everyone. So two sets can have the same: people choose one's.
+// `color_index`: the server gives ten sets made in a row the ten colors, easy to tell apart as thin lines, also from those of new and the reference
+const SET_COLORS = ['#fbb360', '#ee66ee', '#72ca9b', '#f5498b', '#d1f26d', '#c0b0ff', '#bb8877', '#50b8f5', '#22d022', '#80f8f8'];
+// ...of a name, e.g. a group of boxes
+export const automatic_color = name => SET_COLORS[colorIndex(name, SET_COLORS.length)];
+export const set_color = set => is_color(set?.color) ? set.color : Number.isInteger(set?.color_index) ? SET_COLORS[set.color_index % SET_COLORS.length] : automatic_color(set?.id);
 
 // { groups, annotations } (from the server) as { groups, regions } (for the viewer). Groups get a color, their count,
 // and the user's first (mine), then the largest
