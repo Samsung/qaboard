@@ -904,6 +904,8 @@ shot('commit/histogram-range', {
     await zoom(ui, scope, { x: 82, y: 42 }, 4);
     await openAnalysis(ui, scope, 'Histogram');
     await ui.click(analysisPanel(scope).getByRole('button', { name: 'Y', exact: true }));
+    // the panel opens under the window's bottom, where a drag does nothing
+    await panelInView(ui, scope);
     const plot = analysisPanel(scope).getByRole('slider', { name: /^Histograms of the displayed images/ });
     const box = await stableBox(plot);
     const at = (value: number) => ({ x: box.x + box.width * (value + 0.5) / 256, y: box.y + box.height * 0.6 });

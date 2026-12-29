@@ -36,7 +36,8 @@ shot('project-admin/gate', {
     + 'reference\'s qaboard.yaml, then the project rules: p99 10% for every run, throughput 5% only for qa batch capacity, '
     + 'and "Fail the gate" when a commit loosens its rules.',
   caption: 'What the project measures, and what blocks a change. Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.',
-  viewport: { width: 1440, height: 1600 },
+  // the whole page: the crop stops at the window's bottom, and the project rules are under the 15 metrics
+  viewport: { width: 1440, height: 2700 },
   actions: async ui => {
     await ui.page.getByRole('table', { name: 'Metrics' }).waitFor();
     await ui.page.getByRole('heading', { name: 'Project rules' }).waitFor();

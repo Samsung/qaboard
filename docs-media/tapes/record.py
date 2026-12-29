@@ -244,6 +244,8 @@ def record(tape: Path, facts: dict) -> Path:
     if project in PROJECT_IDS:
         venv = workspace(project, home, facts, head_commit(facts, project, tape_env)) / ".venv"
         path.insert(1, str(venv / "bin"))
+        # HEAD is on a commit the workspace doesn't have: `git status` fails, and qa would warn about it at each run
+        tape_env.setdefault("QA_LOCAL_CHANGES", "off")
     name = PEOPLE.get(user, user)
     env = {
         **{k: v for k, v in os.environ.items() if not SCRUBBED_ENV.match(k)},
