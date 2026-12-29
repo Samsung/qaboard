@@ -20,6 +20,7 @@ html[data-sim-palette] {
   --sim-error: #c40000;
   --sim-error-field: #ffd9d6;
   --sim-edited: var(--sim-select);
+  --sim-worse: #c2186f;       /* metrics that got worse: the other palette's color */
   /* captions end dithered, one pixel out of two */
   --sim-caption-fill: linear-gradient(90deg, var(--sim-caption) 60%, transparent),
     conic-gradient(var(--sim-dither) 25%, transparent 0 50%, var(--sim-dither) 0 75%, transparent 0) right / 4px 4px,
@@ -45,6 +46,7 @@ html[data-sim-palette="pink"] {
   --sim-caption-end: #fff1f7;
   --sim-dither: #ffe4f1;
   --sim-select: #c2186f;
+  --sim-worse: #0a5fc4;
 }
 /* At night: an old terminal. One glowing color on black, thin lines, a pixel font, and what's selected inverted.
    `--night`: the text, `--night-strong`: lines and filled areas, `--night-dim`: the quiet lines */
@@ -71,6 +73,7 @@ html.bp6-dark[data-sim-palette] {
   --sim-error: #ff6b61;
   --sim-error-field: #3a0b0b;
   --sim-edited: #ffffff;
+  --sim-worse: var(--sim-text);
   --sim-font: VT323, "Lucida Console", Consolas, monospace;
   --sim-size: 17px;
   --sim-round-window: 0;
@@ -276,9 +279,10 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-choices input[type="checkbox"]:focus:not(:focus-visible) { outline: none !important; }
 .qa-sim-choices .bp6-button { font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); }
 .qa-sim-choices .bp6-button:disabled { opacity: 0.55; }
-/* better or worse, without colors that aren't the palette's */
+/* better: the palette's color, worse: the other palette's */
 .qa-sim-delta[data-intent="success"] { color: var(--sim-edited); }
 .qa-sim-delta[data-intent="success"]::after { content: " ✓"; }
+.qa-sim-delta[data-intent="danger"] { color: var(--sim-worse); }
 .qa-sim-delta[data-intent="danger"]::after { content: " ✗"; }
 
 /* the menus of the history and of the header, on top of the page */
