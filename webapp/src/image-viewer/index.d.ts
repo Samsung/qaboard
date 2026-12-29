@@ -388,6 +388,11 @@ export interface ImageViewerProps {
   compareWith?: CompareWithItem[];
   /** The id of the item of compareWith the image is compared with, null for the reference. Controlled with onComparedChange, or not */
   compared?: string | null;
+  /** Users can also add images of compareWith next to those compared, one by one, up to this many images in all */
+  maxImages?: number | null;
+  /** The ids of those they added. Controlled with onAddedChange, or not */
+  added?: string[];
+  onAddedChange?: (ids: string[]) => void;
   defaultCompared?: string | null;
   onComparedChange?: (id: string | null) => void;
   /**

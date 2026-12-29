@@ -13,6 +13,9 @@ export const tileColor = (image, index) => ({
 // the list, which looks like one more reference
 export const otherColor = image => image.color ? image : { ...image, color: 'var(--qiv-other)', textColor: '#fff' };
 
+// ...and those they add one by one, each its own
+export const addedColor = (image, i) => image.color || i === 0 ? otherColor(image) : { ...image, color: i === 1 ? '#5e17cd' : '#738091', textColor: '#fff' };
+
 // What to call an image: its label, else "new", "reference", then "image 3"...
 export const tileName = (image, index) => image?.label ?? (index === 0 ? 'new' : index === 1 ? 'reference' : `image ${index + 1}`);
 

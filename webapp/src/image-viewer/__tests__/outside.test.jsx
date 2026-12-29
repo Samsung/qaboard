@@ -133,4 +133,21 @@ describe('outside', () => {
     fireEvent.click(page.getByRole('radio', { name: '3 images' }));
     expect(page.getByText('How far apart')).toBeTruthy();
   });
+
+  it('adds images next to those compared, up to maxImages', async () => {
+    const outside = place();
+    const others = ['one', 'two', 'three'].map(id => ({ id, image: { url: `/${id}.png` }, label: `${id}.png` }));
+    render(<ImageViewer image="/new.png" reference="/reference.png" compareWith={others} maxImages={4} outside={outside} defaultShowAnalysis/>);
+    await act(async () => {});
+    const tools = within(outside.tools);
+    fireEvent.click(outside.tools.querySelector('.qiv-compare-button'));
+    fireEvent.click(tools.getByRole('button', { name: 'Add one.png' }));
+    fireEvent.click(tools.getByRole('button', { name: 'Add two.png' }));
+    expect(within(outside.analysis).getByRole('radio', { name: '4 images' })).toBeTruthy();
+    expect(tools.getByRole('button', { name: 'Add three.png' }).disabled).toBe(true);
+    fireEvent.click(tools.getByRole('button', { name: 'Remove one.png' }));
+    expect(within(outside.analysis).getByRole('radio', { name: '3 images' })).toBeTruthy();
+    fireEvent.click(tools.getByRole('button', { name: 'Without the images added' }));
+    expect(within(outside.analysis).queryByRole('radio', { name: /images$/ })).toBeNull();
+  });
 });

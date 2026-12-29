@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 
 import { Comparison, touchFirst } from './comparison';
 import { ComparePanel, useDistances } from './comparePanel';
-import { formatDistance, formatSize, gridLayout, hasSource, nextShown, otherColor, sizesDiffer, tileColor, tileName } from './grid';
+import { formatDistance, formatSize, gridLayout, hasSource, nextShown, addedColor, otherColor, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
 import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
@@ -140,6 +140,10 @@ export const ImageViewer = ({
   compared: compared_prop,
   defaultCompared = null,
   onComparedChange,
+  // Users can also add images of compareWith next to those compared, up to this many in all: the ids of those added
+  maxImages = null,
+  added: added_prop,
+  onAddedChange,
   // What the image picked is when there's a reference too: 'image' (it takes the reference's place) or 'target' (the
   // image and its reference are both compared with it: see compareWith.jsx)
   comparedAs: compared_as_prop,
@@ -233,14 +237,18 @@ export const ImageViewer = ({
   // difference shows how far each is from it, and for two images which is further.
   const [compared_as_setting, setComparedAs] = useControllable(compared_as_prop, defaultComparedAs, onComparedAsChange);
   const compared_as = normalizeComparedAs(compared_as_setting);
+  // More of the app's images, that users added next to those, one by one (maxImages: up to how many in all)
+  const [added_ids, setAdded] = useControllable(added_prop, [], onAddedChange);
+  const added = maxImages ? added_ids.map(id => compareWith.find(candidate => candidate.id === id)).filter(candidate => candidate && !candidate.unavailable && candidate.id !== compared_id) : [];
   const target = alternative && compared_as === 'target' && sources[1] ? pickedImage(alternative) : null;
   const several = sources.filter(Boolean).length > 2;
   const beside = !!alternative && !target && (several || (compared_as === 'beside' && !!sources[1]));
-  const given = (!alternative || target ? sources
+  const picked = (!alternative || target ? sources
     : beside ? [...sources, otherColor(pickedImage(alternative))]
     : [sources[0], pickedImage(alternative)]).filter(Boolean);
+  const given = [...picked, ...added.slice(0, Math.max(0, (maxImages ?? 0) - picked.length)).map((candidate, i) => addedColor(pickedImage(candidate), i))];
   // the images aren't all the same file: each says which it is
-  const files = !!alternative && !target;
+  const files = (!!alternative && !target) || added.length > 0;
   // more than two: each has its name and its color, also when two of them show alone
   const everything = given.length > 2 ? given.map((entry, index) => ({ ...entry, label: tileName(entry, index), ...tileColor(entry, index) })) : given;
   // Users can look at two of them alone, e.g. from how far apart they are (pair: the images, by their key: they stay
@@ -638,6 +646,18 @@ export const ImageViewer = ({
       notify(`${alternative_name} is the target: the images are compared with it`);
       if (mode !== 'difference') setMode('difference');
     } else notify(value === 'beside' ? `Showing ${alternative_name} too` : `Comparing with ${alternative_name}`);
+  };
+  const canAdd = maxImages ? given.length < maxImages : false;
+  const toggleAdded = id => {
+    const tag = compareTag(compareWith.find(candidate => candidate.id === id));
+    if (!added.some(candidate => candidate.id === id)) {
+      if (!canAdd) return;
+      setAdded([...added.map(candidate => candidate.id), id]);
+      notify(`Showing ${tag} too`);
+    } else {
+      setAdded(added.map(candidate => candidate.id).filter(other => other !== id));
+      notify(`Without ${tag} again`);
+    }
   };
   const toggleCompared = () => {
     if (compared_id != null) return pickCompared(null);
@@ -1059,7 +1079,7 @@ export const ImageViewer = ({
             : several ? 'Show another image too, e.g. another file of a run (c: the image picked last)'
             : `Compare with ${alternative_name ?? (reference ? the_reference : 'another image')}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
         >
-          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
+          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}{added.length > 0 && picked.length > 1 && <span className="qiv-compare-note">+{added.length}</span>}</> : 'Compare with…'}
           <Icon icon="chevron-down" size={12} />
         </Button>}>
           {({ close }) => <CompareWithMenu
@@ -1076,9 +1096,19 @@ export const ImageViewer = ({
             onScopeChange={setCompareScope}
             as={compared_as}
             onAsChange={pickComparedAs}
+            added={maxImages ? added.map(candidate => candidate.id) : null}
+            onToggleAdded={toggleAdded}
+            cantAdd={canAdd ? null : `At most ${maxImages} images: remove one first`}
           />}
         </Popover>
-        {alternative && !hidden && <Button
+        {added.length > 0 && !hidden && <Button
+          icon="undo"
+          text={caption('Back')}
+          title={`Without the ${added.length > 1 ? `${added.length} images` : 'image'} added`}
+          label="Without the images added"
+          onClick={() => setAdded([])}
+        />}
+        {alternative && added.length === 0 && !hidden && <Button
           icon="undo"
           text={caption('Back')}
           title={beside ? `Without ${alternative_name} (c)` : reference ? `Back to ${the_reference} (c)` : 'Show the image alone (c)'}

@@ -83,6 +83,7 @@ const ValueRow = ({ entry, number, point, tiles, base, anchorDisplay, anchorValu
       : !point ? <span className="qiv-muted" title={formatSize(size) ?? undefined}>{name}{sizesDiffer(size, anchorSize) ? ` ${formatSize(size)}` : ''}</span>
       : <ImageValues label={name} intent="neutral" pixel={pixel} display={display} image={value} base={base} />}
     {entry.anchor && <span className="qiv-compare-anchor" title="The baseline: the other images are compared with it"><Icon icon="alignment-bottom" size={12} /></span>}
+    {image?.note}
     {delta && <span className="qiv-readout-image qiv-compare-delta" title={`${name} − the baseline${own_delta ? '' : ', as displayed'}`}>
       <span className="qiv-readout-label">Δ</span> <Values values={delta} signed />
     </span>}
@@ -122,11 +123,11 @@ export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distanc
       </div>
       <table className="qiv-distances">
         <thead>
-          <tr><td aria-label="Images" />{entries.map((entry, i) => <th key={entry.index} scope="col"><Square entry={entry} number={i + 1} /></th>)}</tr>
+          <tr><td aria-label="Images" />{entries.map((entry, i) => <th key={entry.index} scope="col"><Square entry={entry} number={i + 1} /><span className="qiv-distance-name" title={entry.name}>{entry.name}</span></th>)}</tr>
         </thead>
         <tbody>
           {entries.map((row, i) => <tr key={row.index}>
-            <th scope="row"><Square entry={row} number={i + 1} /></th>
+            <th scope="row"><Square entry={row} number={i + 1} /><span className="qiv-distance-name" title={row.name}>{row.name}</span></th>
             {entries.map((column, j) => {
               // each pair once
               if (j <= i) return <td key={column.index} className="qiv-distance-self" aria-label={i === j ? 'The same image' : 'See above'} />;

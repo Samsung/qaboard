@@ -1924,6 +1924,46 @@
   text-align: left;
   cursor: pointer;
 }
+.qiv-compare-addable {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.qiv-compare-addable > .qiv-compare-item {
+  flex: 1;
+  min-width: 0;
+}
+.qiv-compare-addable > .qiv-compare-item > .qiv-hidden {
+  display: none;
+}
+.qiv-compare-add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 6px;
+  border: 1px solid var(--qiv-border);
+  border-radius: 4px;
+  background: var(--qiv-surface);
+  color: inherit;
+  cursor: pointer;
+}
+.qiv-compare-add .qiv-icon {
+  fill: currentColor;
+}
+.qiv-compare-add:hover:not(:disabled) {
+  background: var(--qiv-hover);
+}
+.qiv-compare-add[aria-pressed="true"] {
+  border-color: var(--qiv-accent);
+  color: var(--qiv-accent);
+}
+.qiv-compare-add:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
 .qiv-compare-item.qiv-compare-unavailable {
   cursor: help;
   opacity: 0.7;
@@ -2274,6 +2314,10 @@
   padding: 1px;
   font-weight: 400;
   text-align: center;
+}
+/* only their numbers, but where there is room */
+.qiv-distance-name {
+  display: none;
 }
 .qiv-distance {
   display: block;

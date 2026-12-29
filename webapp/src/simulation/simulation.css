@@ -442,9 +442,20 @@ html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-inp
 .qa-sim-room .qiv:has(.qiv-tile) .qiv-header:not(:has(.qiv-names)) .qiv-notes { position: static; height: 0; }
 .qa-sim-room .qiv:has(.qiv-tile) .qiv-header:not(:has(.qiv-names)) .qiv-notes .qiv-toast { position: absolute; z-index: 6; top: auto; bottom: 4px; right: calc((100% - var(--images, 100%)) / 2 + 4px); }
 /* three images or more: their values, and how far apart they are */
-.qa-sim .qiv-outside-analysis .qiv-compare { gap: 4px 56px; padding: 0; font-size: var(--sim-size); }
-.qa-sim .qiv-outside-analysis .qiv-compare-values { flex: 0 1 auto; }
-.qa-sim .qiv-outside-analysis .qiv-compare-delta { padding-left: 24px; }
+.qa-sim .qiv-outside-analysis .qiv-compare { flex-wrap: nowrap; gap: 56px; padding: 4px 6px 0; font-size: 14px; }
+.qa-sim .qiv-outside-analysis .qiv-compare-title { height: 30px; font-size: 14px; }
+.qa-sim .qiv-outside-analysis .qiv-compare-values { flex: 1 1 0; }
+.qa-sim .qiv-outside-analysis .qiv-compare-row { gap: 12px; height: 34px; border-top: 1px solid color-mix(in srgb, var(--sim-edge) 35%, transparent); }
+.qa-sim .qiv-outside-analysis .qiv-compare-distances { flex: 1.3 1 0; }
+.qa-sim .qiv-outside-analysis .qiv-square { width: 22px; height: 22px; font-size: 13px; line-height: 22px; border-radius: var(--sim-round-mark); }
+.qa-sim .qiv-outside-analysis .qiv-distances { width: 100%; table-layout: fixed; }
+.qa-sim .qiv-outside-analysis .qiv-distances :is(th, td) { height: 34px; padding: 2px 3px; text-align: center; }
+.qa-sim .qiv-outside-analysis .qiv-distances tr > :first-child { text-align: left; }
+.qa-sim .qiv-outside-analysis .qiv-distances th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--sim-font); }
+.qa-sim .qiv-outside-analysis .qiv-distance-name { display: inline; margin-left: 8px; vertical-align: middle; }
+.qa-sim .qiv-outside-analysis .qiv-distance { height: 30px; font-size: 15px; font-weight: 600; border-radius: var(--sim-round-mark); }
+/* each pair once: neither a column for the first image, nor a row for the last */
+.qa-sim .qiv-outside-analysis .qiv-distances tr > :nth-child(2), .qa-sim .qiv-outside-analysis .qiv-distances tbody > tr:last-child { display: none; }
 .qa-sim .qiv-outside-analysis .qiv-histogram-header:not(:has(.qiv-analysis-values)) { min-height: 0; }
 /* the sensor: a square before the groups of tools, that opens all about it. In the color of their titles, as high as what's under them */
 .qa-sim .qiv-sensor-tool { flex: none; align-self: flex-end; }

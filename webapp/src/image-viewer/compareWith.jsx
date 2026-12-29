@@ -106,7 +106,7 @@ export const candidateSources = candidates => [...new Map(candidates.filter(c =>
 
 // The menu: a search box, whose files to list, the reference, then the app's images by group. Arrows and Enter pick one.
 // several: with more than two images, their names. The first line then shows them only, without another image.
-export const CompareWithMenu = ({ reference, referenceName, theReference = 'the reference', several = null, candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image', as, onAsChange }) => {
+export const CompareWithMenu = ({ reference, referenceName, theReference = 'the reference', several = null, candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image', as, onAsChange, added = null, onToggleAdded, cantAdd = null }) => {
   const [query, setQuery] = useState('');
   // Whose files are listed. Searching finds everyone's, these first.
   const sources = candidateSources(candidates);
@@ -123,7 +123,8 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
     if (twin && twin.id !== selected) onSelect(twin.id);
   };
   const same_file = normalizeImage(reference)?.name;
-  const roles = several ? COMPARED_AS_SEVERAL : COMPARED_AS;
+  // added: the ids of the images added next to the others, with the + of each: the one picked is then never one more
+  const roles = several ? COMPARED_AS_SEVERAL : added ? COMPARED_AS.filter(option => option.value !== 'beside') : COMPARED_AS;
   const role = roles.find(option => option.value === normalizeComparedAs(as)) ?? roles[0];
   const shown = matches.slice(0, LIMIT);
   const groups = groupCandidates(shown);
@@ -164,6 +165,19 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
     {content}
     <Icon icon="tick" size={14} className={id === (selected ?? null) ? '' : 'qiv-hidden'} />
   </button>;
+
+  // its + adds it next to the others. The menu stays open, to add another
+  const withAdd = (candidate, option) => {
+    if (!added || candidate.id === selected) return option;
+    const is_added = added.includes(candidate.id);
+    const action = is_added ? 'Remove it from the images shown' : cantAdd ?? 'Add it next to the images shown';
+    return <div key={candidate.id} className="qiv-compare-addable" data-added={is_added || undefined}>
+      {option}
+      <button type="button" className="qiv-compare-add" title={action} aria-label={`${is_added ? 'Remove' : 'Add'} ${compareTag(candidate)}`} aria-pressed={is_added} disabled={!is_added && !!cantAdd} onClick={() => onToggleAdded(candidate.id)}>
+        <Icon icon={is_added ? 'tick' : 'plus'} size={14} />
+      </button>
+    </div>;
+  };
 
   return <div className="qiv-compare-menu">
     <label className="qiv-compare-search">
@@ -210,13 +224,13 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
               {candidate.detail && <span className="qiv-compare-detail">{candidate.detail}</span>}
             </span>
           </div>
-          : item(candidate.id, <>
+          : withAdd(candidate, item(candidate.id, <>
           <Thumbnail image={candidate.image} icon={noun === 'video' ? 'video' : 'media'} />
           <span className="qiv-compare-text">
             <PathLabel text={candidateLabel(candidate)} query={query} />
             {candidate.detail && <span className="qiv-compare-detail">{candidate.detail}</span>}
           </span>
-        </>, { title: candidate.title ?? compareTag(candidate) }))}
+        </>, { title: candidate.title ?? compareTag(candidate) })))}
       </div>)}
       {order.length === 0 && !shown.some(candidate => candidate.unavailable) && <div className="qiv-hint">
         {candidates.length === 0 ? `No other ${noun} to compare with` : <>No {noun} matches “{query}”</>}
@@ -234,6 +248,7 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
       <span className="qiv-compare-scope-hint">{role.title}</span>
     </div>}
     <div className="qiv-hint qiv-compare-footer">
+      {added && <>Click an image to compare with it, <b>+</b> to add it next to the others<br /></>}
       <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> to pick · <kbd>c</kbd> {several ? `hides or shows the ${noun} picked last` : `switches between ${theReference} and the ${noun} picked last`}
     </div>
   </div>;

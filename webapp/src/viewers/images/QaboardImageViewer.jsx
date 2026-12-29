@@ -501,7 +501,11 @@ const ImageViewerForRuns = ({
   const compared_page = useNewPageKey();
   // what was picked in the page, else what the run asks for: a file, or its input
   const asked_compared = asked.file ? { file: asked_file(asked.file, path, !!input), as: asked.as } : null;
-  const { compared: chosen_compared, as: compared_as, alone, from_run } = comparedChoice(compared_entry, output_new.id, compared_page, asked_compared);
+  const { compared: chosen_compared, as: chosen_as, alone, from_run } = comparedChoice(compared_entry, output_new.id, compared_page, asked_compared);
+  // where there is room, images are added one by one, next to those compared: the one picked isn't one more
+  const can_add = !!outside && !together;
+  const [added, setAdded] = useState([]);
+  const compared_as = can_add && chosen_as === 'beside' ? 'image' : chosen_as;
   const compared = resolve_reference_file(chosen_compared, references.map(({ id }) => id), together ? sides.find(side => side.primary)?.id : REFERENCE);
   const setCompared = useComparedStore(state => state.set);
   const setComparedAs = useComparedStore(state => state.setAs);
@@ -522,6 +526,8 @@ const ImageViewerForRuns = ({
     ...(compared !== null && !picked ? missingFile(compared, references) : []),
   ];
   if (is_beside) side_ids.push(...(together ? [] : [REFERENCE]), 'other');
+  // by their place: flipping through the images goes through them too
+  if (added.length > 0) side_ids.push('added-1', 'added-2', 'added-3');
   const manifest_of_other = other?.output && (other.source.id === 'new' ? manifests?.new : references.find(({ id }) => id === other.source.id)?.manifest);
   const same_as_other = !!manifest_of_other && is_same_data(path, manifests?.new?.[path], manifest_of_other[other.path]);
   const signed_in = useUser().is_logged;
@@ -616,6 +622,9 @@ const ImageViewerForRuns = ({
     compareWith={compare_with}
     compared={compared}
     onComparedChange={value => { use('compare'); setCompared(path, output_new.id, value, compared_page); }}
+    maxImages={can_add ? 4 : null}
+    added={added}
+    onAddedChange={setAdded}
     comparedAs={compared_as}
     onComparedAsChange={value => { use('compare-target'); setComparedAs(path, output_new.id, value, compared_page); }}
     compareScopes={COMPARE_SCOPES}
