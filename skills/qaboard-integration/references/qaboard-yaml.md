@@ -64,7 +64,8 @@ Reuse with YAML anchors; select inputs by metadata; several files: https://samsu
 A `view` mapping in `configs` (or in an input's metadata) says what the run's card opens on:
 `{view: {show: [Histogram], images: {mode: difference, target: input, diff: {method: deltaE, max: 3, scale: log}}}}`.
 `show`: visualization names; `images.mode` (`side-by-side`, `wipe`, `single`, `difference`), `images.analysis`
-(`histogram`, `profiles`, `stats`), `images.roi`; `images.compare` / `images.target`: what images are compared with
+(`histogram`, `profiles`, `stats`), `images.roi`; `images.annotations`: sets of annotations to show besides those the run used
+(`[noise/flat-areas]`, short for `[{set: noise/flat-areas}]`; `false`: none); `images.compare` / `images.target`: what images are compared with
 instead of the reference, or as the target both are compared with (`input`, or a run file like `gt/{name}`; no need to
 save difference images); `images.diff`: `{method, max | gain, scale: linear | log, aggregation: max | rms | mean}`.
 `videos.first_frame` / `videos.frame_step`: how the videos' frames are numbered, for clips cut from a recording. A number, or one per

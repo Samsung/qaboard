@@ -178,6 +178,7 @@ defaults, like before.
 | `images.target` | The same values, as the [target](/docs/user-guide/image-viewer#compare-both-with-a-target): the image and its reference are both compared with it, and the images open on their **Difference** unless `mode` says otherwise. It wins over `compare`. |
 | `images.diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference) until people change them: `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). Given whole: the last `diff` replaces the others. |
 | `images.analysis` | Opens the analysis panel under the run's images, on `histogram`, `profiles` (rows and columns) or `stats`. |
+| `images.annotations` | The [annotations](/docs/user-guide/annotations#in-runs) the run's images open on, besides those the run used: a list of sets, like `[noise/flat-areas]` or `[{set: noise/flat-areas}]`. `false`: none, not even those it used. Sets you can't see are ignored, and so are entries QA-Board doesn't know. |
 | `images.roi` | [Regions of interest](#regions-of-interest). A `roi` key next to `view` does the same. |
 | `videos.first_frame`, `videos.frame_step` | How the frames of the run's videos are [numbered](/docs/viewers#frame-numbers), e.g. from 1200 for a clip cut from a recording. |
 

@@ -443,7 +443,7 @@ export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
 // On the tiles of collections' members about a region of their input: the labels its annotation had when the collection was saved,
 // else its size
 export const crop_badge = input => input?.region
-  ? <Tag minimal icon="widget" className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{labels_text(input.region.annotation) || `${input.region.w}×${input.region.h}`}</Tag>
+  ? <Tag icon="widget" className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{labels_text(input.region.annotation) || `${input.region.w}×${input.region.h}`}</Tag>
   : null;
 
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)

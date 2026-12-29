@@ -185,6 +185,10 @@ active (the sets seen are per user).
   `area_rank` below, tested on `tests/fixtures/area-labels.json`). Two areas of an input with the same labels get their size and position too.
 - **On its images**, regions given in the input's pixels (sets, sites' annotations, `roi`) are moved by the crop's corner:
   `place_on_image` in `webapp/src/viewers/images/regionPlacement.js`. Code can also write the whole image: the image's size says which.
+- **What its images open on**: `data.annotations`, without a request, not the whole sets. `view.images.annotations` in its configurations, its
+  input's metadata or its `params` adds sets, or says `false` (`asked_images` in `viewers/images/askedView.js`, like the other keys of
+  `view.images`; `run_annotations` in `regionProviders.js`). Room to grow: regions have a `type`, entries are mappings (a name is short
+  for `{set: name}`), and web apps skip the types and entries they don't know, one by one.
 - **Its reference run** is the same annotation's, even redrawn since: the comparison then says *area redrawn*, as the numbers
   are about two areas. Else (older collections, a set drawn again) the same box's, else none: it's a new area. Never the closest
   coordinates, nor the whole input's run. `area_rank` in `qaboard/matching.py` and `webapp/src/utils/runArea.js`, tested
