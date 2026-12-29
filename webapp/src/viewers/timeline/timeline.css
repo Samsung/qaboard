@@ -76,6 +76,9 @@
   cursor: pointer;
   touch-action: pan-y;
 }
+.qa-timeline-narrow > .qa-timeline-bar {
+  padding: 0;
+}
 /* narrow bars are easier to grab than they look */
 .qa-timeline-bar::before {
   content: '';
@@ -165,10 +168,11 @@
   box-shadow: 0 0 0 1px var(--qa-timeline-text);
 }
 .qa-timeline-handle-start::after {
-  right: calc(var(--qa-timeline-inner) - 2px);
+  /* around the narrow ones, not over them */
+  right: max(var(--qa-timeline-inner) - 2px, 0px);
 }
 .qa-timeline-handle-end::after {
-  left: calc(var(--qa-timeline-inner) - 2px);
+  left: max(var(--qa-timeline-inner) - 2px, 0px);
 }
 @media (pointer: coarse) {
   .qa-timeline-bar::before {
