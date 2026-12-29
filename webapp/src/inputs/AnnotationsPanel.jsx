@@ -990,7 +990,7 @@ export const AnnotationsPanel = ({ editor }) => {
       <QaboardGroups editor={editor}/>
       {editor.external.map(source => <ExternalSource key={source.source} editor={editor} source={source}/>)}
     </div>
-    {editor.annotation && <AnnotationDetails key={editor.annotation.id} editor={editor} annotation={editor.annotation}/>}
+    {editor.annotation && <AnnotationDetails key={editor.selected_key} editor={editor} annotation={editor.annotation}/>}
     {editor.external_selected && <ExternalDetails key={editor.selected} editor={editor} selected={editor.external_selected}/>}
     {/* at the bottom of what's seen of the panel: the list can be long */}
     <PickedRegions project={editor.project} ticks={editor.ticks} editor={editor} style={{ position: 'sticky', bottom: -16, zIndex: 1, margin: '0 -16px', padding: '10px 16px', background: Colors.DARK_GRAY3, borderTop: '1px solid rgba(255, 255, 255, 0.12)' }}/>

@@ -499,6 +499,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const shared_paths = useSharedPaths();
   const has_previous = index > 0;
   const has_next = index < count - 1;
+  const shell = useRef(null);
   const previous = () => has_previous && onIndexChange(index - 1);
   const next = () => {
     if (!has_next) return;
@@ -512,6 +513,9 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   useEffect(() => {
     const onKeyDown = event => {
       if (event.defaultPrevented) return;
+      // in a dialog over the viewer: its own
+      const dialog = event.target.closest?.('[role="dialog"], [role="alertdialog"]');
+      if (dialog && dialog !== shell.current) return;
       const plain = !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
       const go = plain && ({ PageDown: next, PageUp: previous, ...(is_image ? { j: next, k: previous } : {}) })[event.key];
       // the page keys also work from a label being typed: it's saved, like when people click elsewhere
@@ -522,6 +526,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       if (is_typing(event.target) || event.target.closest?.('input[type="range"], [role="slider"], [role="menu"], [role="listbox"]')) return;
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v' && can_annotate) {
         event.preventDefault();
+        if (event.repeat) return;
         return annotations.copyFrom(index > 0 ? item_at(index - 1) : null);
       }
       if (plain && (event.key === 'Delete' || event.key === 'Backspace') && annotations.selected === null && annotations.removeTicked()) return event.preventDefault();
@@ -539,7 +544,6 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
 
   const editing = { ...annotations.viewer, renderSelectedRegion: () => <RegionLabel editor={annotations}/> };
   const name = input ? input_name(input) : '';
-  const shell = useRef(null);
   // The keys are always for the viewer: what had the focus may go away (a region deleted, a field saved), and leave it to the page
   const keep_focus = () => {
     const root = shell.current;

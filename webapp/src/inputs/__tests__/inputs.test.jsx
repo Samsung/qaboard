@@ -1659,6 +1659,12 @@ describe('the viewer', () => {
     expect(screen.getByRole('button', { name: 'Previous input' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Next input' }));
     expect(onIndexChange).toHaveBeenCalledWith(1);
+    // a dialog over the viewer has its own keys
+    const over = document.body.appendChild(document.createElement('div'));
+    over.setAttribute('role', 'alertdialog');
+    act(() => { fireEvent.keyDown(over, { key: 'ArrowRight' }); fireEvent.keyDown(over, { key: 'PageDown' }); });
+    expect(onIndexChange).not.toHaveBeenCalled();
+    over.remove();
     act(() => { fireEvent.keyDown(document.body, { key: 'ArrowRight' }); });
     expect(onIndexChange).toHaveBeenCalledTimes(2);
     const run = await screen.findByRole('link', { name: /abcdef12/ });

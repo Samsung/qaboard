@@ -75,6 +75,8 @@ export const useHeld = regions => {
     return () => clearTimeout(timer);
   }, [held]);
   const region = held ? regions.find(r => r.id === held.id) : null;
+  // the app moved it: over for good, or an undo would show it where it was held
+  if (region && !sameRect(region, held.was)) setHeld(null);
   return [region && sameRect(region, held.was) ? held : null, (r, rect) => setHeld({ id: r.id, rect, was: { x: r.x, y: r.y, w: r.w, h: r.h } })];
 };
 
@@ -421,6 +423,8 @@ export const RegionEditor = ({
     setHovered(over ? labelOf(event) ?? stackAt(event)[0] ?? null : null);
   };
 
+  // The region being dragged. One just drawn gets its id from the server meanwhile: it's the one at the same place
+  const dragged = ({ id, original }) => regions.find(r => r.id === id) ?? (original && regions.find(r => !r.readOnly && sameRect(r, original)));
   const onUp = event => {
     fingers.current.delete(event.pointerId);
     on_panel.current = null;
@@ -460,7 +464,7 @@ export const RegionEditor = ({
     }
     setDrag(null);
     if (!current.moved) return click(event, { label: current.label, body: current.kind === 'move' });
-    const region = regions.find(r => r.id === current.id);
+    const region = dragged(current);
     if (!region || !rect || sameRect(rect, current.original)) return;
     if (current.kind === 'move' && current.alt && onDuplicate) return void onDuplicate(region.id, rect);
     hold(region, rect);
@@ -593,8 +597,9 @@ export const RegionEditor = ({
     return () => over.removeAttribute('data-over-region');
   }, [cursor]);
 
+  const dragged_id = drag?.original ? dragged(drag)?.id : undefined;
   const rectOf = region => {
-    if (drag?.id === region.id && ready) return dragRect(drag, transform) ?? region;
+    if (dragged_id !== undefined && ready && dragged_id === region.id) return dragRect(drag, transform) ?? region;
     if (draft?.id === region.id) return draft.rect;
     return held?.id === region.id ? held.rect : region;
   };
@@ -640,7 +645,7 @@ export const RegionEditor = ({
     {!hidden && <Outlines surface={surface} regions={regions} width={size.width} height={size.height} except={active ? selected : undefined} dimmed={!!active} />}
     {pointed && <Standing box={boxOf(pointed)} region={pointed} state="qiv-outline-hovered" className={drawing ? 'qiv-while-drawing' : ''} />}
     {!hidden && <Labels
-      regions={regions} size={size} transform={transform} pane={pane} except={drag?.id} selected={selected} pointed={pointed?.id ?? null}
+      regions={regions} size={size} transform={transform} pane={pane} except={dragged_id} selected={selected} pointed={pointed?.id ?? null}
       active_box={drag?.id === undefined ? active_box : null} layout={editable ? layout : null} pad={pad} onPick={pick}
     />}
     {pointed && !drawing && hovered === pointed.id && (pointed.layer || pointed.description) && <RegionTip region={pointed} box={boxOf(pointed)} />}

@@ -1,9 +1,9 @@
 // The editable regions' overlay (regionEditor.jsx): drawing, moving, resizing, selecting, with a fake viewer.
 import { describe, it, expect, vi } from 'vitest';
 import { createRef, useState } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 
-import { RegionEditor } from '../regionEditor';
+import { RegionEditor, useHeld } from '../regionEditor';
 import { Shortcuts } from '../panels';
 
 // The image (1000x500) is drawn at half its size, from the pane's top-left corner: 1 CSS pixel is 2 image pixels
@@ -35,7 +35,7 @@ const click = (element, at, more = {}) => { down(element, at, more); up(element,
 
 const setup = (props = {}) => {
   const callbacks = { onSelect: vi.fn(), onCreate: vi.fn(), onChange: vi.fn() };
-  const view = render(<RegionEditor
+  const element = more => <RegionEditor
     surface={surface}
     regions={regions}
     selected={null}
@@ -44,8 +44,10 @@ const setup = (props = {}) => {
     canEdit={region => !region.readOnly}
     {...callbacks}
     {...props}
-  />);
-  return { ...callbacks, ...view, editor: screen.getByTestId('qiv-region-editor') };
+    {...more}
+  />;
+  const view = render(element());
+  return { ...callbacks, ...view, rerender: more => view.rerender(element(more)), editor: screen.getByTestId('qiv-region-editor') };
 };
 
 describe('editable regions', () => {
@@ -147,6 +149,26 @@ describe('editable regions', () => {
     fireEvent.pointerUp(body, { clientX: 90, clientY: 60, pointerId: 1 });
     expect(onChange).not.toHaveBeenCalled();
     expect(container.querySelector('.qiv-edit-body').style.left).toBe('50px');
+  });
+
+  it('a region gets its id from the server while it is dragged: the drag goes on', () => {
+    const { container, editor, onChange, rerender } = setup({ selected: 1 });
+    const { x, y, w, h } = regions.find(r => r.id === 1);
+    const from = [(x + w / 2) / 2, (y + h / 2) / 2], to = [from[0] + 10, from[1]];
+    down(container.querySelector('.qiv-edit-body'), from);
+    move(editor, to, { buttons: 1 });
+    rerender({ regions: regions.map(r => r.id === 1 ? { ...r, id: 'saved' } : r), selected: 'saved' });
+    up(editor, to);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('saved', expect.objectContaining({ x: x + 20, y, w, h }), { reason: 'move' });
+  });
+
+  it('undone at once: it shows where it is, not where it was put', () => {
+    const { result, rerender } = renderHook(({ list }) => useHeld(list), { initialProps: { list: [{ id: 1, x: 0, y: 0, w: 5, h: 5 }] } });
+    act(() => result.current[1]({ id: 1, x: 0, y: 0, w: 5, h: 5 }, { x: 9, y: 0, w: 5, h: 5 }));
+    expect(result.current[0]).not.toBeNull();
+    rerender({ list: [{ id: 1, x: 9, y: 0, w: 5, h: 5 }] });
+    rerender({ list: [{ id: 1, x: 0, y: 0, w: 5, h: 5 }] });
+    expect(result.current[0]).toBeNull();
   });
 
   it('says when a drag starts: a nudge waiting to be saved is saved first, never after the drag (and over it)', () => {

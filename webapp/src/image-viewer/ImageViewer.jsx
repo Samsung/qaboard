@@ -902,7 +902,7 @@ export const ImageViewer = ({
       return true;
     }
     if (event.shiftKey || !editor_shown) return false;
-    if (key === 'd' && selected_region && onRegionDuplicate) {
+    if (key === 'd' && selected_region && onRegionDuplicate && Number.isFinite(selected_region.x)) {
       // held, it doesn't make a pile of them
       if (!event.repeat) duplicateRegion();
       return true;
@@ -926,7 +926,8 @@ export const ImageViewer = ({
       return true;
     }
     if (!editor_shown) return false;
-    if (NUDGE_KEYS.has(event.key) && can_edit(selected_region)) {
+    // (an annotation of the whole image has no place to move)
+    if (NUDGE_KEYS.has(event.key) && can_edit(selected_region) && Number.isFinite(selected_region.x)) {
       nudge(event.key, event.shiftKey, event.altKey);
       return true;
     }

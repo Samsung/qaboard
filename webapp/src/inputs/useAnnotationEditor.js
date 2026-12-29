@@ -3,7 +3,7 @@
 // - QA-Board's sets ("groups" here, like the image viewer's) first: editable when users write in the set, else read-only
 // - then the site's external sources (backend/annotations.py), read-only, like in run viewers (regionProviders.js)
 // Region ids: QA-Board annotations keep theirs (a number, or "new-N" while being saved), external ones are "ext:<source>:<id>".
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create as createStore } from "zustand";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
@@ -77,15 +77,16 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const user = useUser();
   const { annotation_sources } = useSiteConfig();
   const [selected_id, setSelected] = useState(null);
+  // (ids people selected, labeled... may be the temporary one of a region saved since: `saved_id`)
   // stays on from input to input
   const [drawing, setDrawingState] = useState(false);
   // the label of the next regions, picked with its key: they're drawn with it
   const [active_label, setActiveLabel] = useState(null);
   // the last one drawn with it: the keys then change the next region's label, not its own, until people select it
-  const [drawn_labeled, setDrawnLabeled] = useState(null);
+  const [drawn_labeled_id, setDrawnLabeled] = useState(null);
   // the region whose label field is open next to it: {id, key}
-  const [labeling, setLabeling] = useState(null);
-  const [hovered, setHovered] = useState(null);
+  const [labeling_field, setLabeling] = useState(null);
+  const [hovered_id, setHovered] = useState(null);
   // {id}: shown large, or played from its start. A new object each time
   const [focus, setFocus] = useState(null);
   // the image the viewer shows: its size, and whether it's the server's preview (InputPicture says it)
@@ -119,19 +120,19 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     user: me,
     own_set_name: group_info.own_set_name,
     set_of: a => group_of(a.group),
-    // the rectangle drawn is selected: it keeps its selection once it has its id
     onSaved: (temporary, saved, made) => {
-      setSelected(current => current === temporary ? saved.id : current);
-      setDrawnLabeled(current => current === temporary ? saved.id : current);
-      setLabeling(current => current?.id === temporary ? { ...current, id: saved.id } : current);
-      setHovered(current => current === temporary ? saved.id : current);
       if (!made) return;
       label_keys.move(made);
       pickGroup(made.id);
     },
   });
+  const saved_id = id => store.ids[id] ?? id;
+  const labeling = labeling_field && { ...labeling_field, id: saved_id(labeling_field.id) };
+  const hovered = saved_id(hovered_id);
+  const drawn_labeled = saved_id(drawn_labeled_id);
+  const now_selected = saved_id(selected_id);
   // a box that isn't there anymore (undone, deleted by someone else) isn't selected
-  const selected = is_external_id(selected_id) || store.annotations.some(a => a.id === selected_id) ? selected_id : null;
+  const selected = is_external_id(now_selected) || store.annotations.some(a => a.id === now_selected) ? now_selected : null;
 
   // QA-Board's groups: the input's (with their counts), and the others users can draw into
   const own = own_group(group_info.own_set_name, me);
@@ -166,7 +167,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   // sounds have no frame; a video's is the one it plays in, which the viewer knows
   const frame = annotation_frame({ known, shown: image_size, preview: media === 'image' ? preview : null });
   const can_write = !!draw_group || can_create_groups;
-  const can_draw = !!input && can_write && (media !== 'image' || !!frame.size);
+  // (not before we know what's there: the regions copied would be there twice)
+  const can_draw = !!input && can_write && !store.isPending && (media !== 'image' || !!frame.size);
   const label_keys = useLabelKeys(project, draw_group);
   // Whose each region is, or what it is. Labels on the keys each have a color; the others', from their name, may be the same as another's
   const color_by = usePrefsStore(state => state.annotationColorBy);
@@ -249,7 +251,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   });
 
   const can_edit = a => a.can_edit !== false && !!group_of(a.group)?.can_edit && (media !== 'image' || !!frame.size);
-  const find = id => store.annotations.find(a => a.id === id);
+  // (viewers may still say the temporary id of a region just saved)
+  const find = id => store.annotations.find(a => a.id === saved_id(id));
   const editable = id => {
     const a = find(id);
     return !!a && can_edit(a);
@@ -289,7 +292,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   // Selected by people: its label field is closed, and the keys are for it
   const select = id => {
     setSelected(id);
-    setLabeling(current => current?.id === id ? current : null);
+    setLabeling(current => current && saved_id(current.id) === id ? current : null);
     setDrawnLabeled(null);
   };
   const editLabel = id => {
@@ -442,13 +445,22 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     return true;
   };
   // The regions of another input, the one before, in the set drawn into: for a camera that doesn't move
+  const copying = useRef(false);
   const copyFrom = async other => {
-    if (!other || !can_draw || !draw_group) return;
-    const { annotations } = await queryClient.fetchQuery(inputAnnotationsQuery(other.id, project));
-    const theirs = annotations.filter(a => String(a.group) === String(draw_group.id) && fits(plain_copy(a)));
-    const missing = theirs.map(a => placed({ ...plain_copy(a), group: draw_group.id })).filter(fields => !store.annotations.some(a => a.group === draw_group.id && same_region(a, fields)));
-    if (missing.length === 0) return store.say(theirs.length ? 'It already has the regions of the previous input' : `The previous input has no regions in ${draw_group.name}`);
-    store.createMany(missing, `Copied ${plural_number(missing.length, 'region')} from the previous input`);
+    if (!other || !can_draw || !draw_group || copying.current) return;
+    copying.current = true;
+    try {
+      const { annotations } = await queryClient.fetchQuery(inputAnnotationsQuery(other.id, project));
+      const theirs = annotations.filter(a => String(a.group) === String(draw_group.id) && fits(plain_copy(a)));
+      const here = store.latest();
+      const missing = theirs.map(a => placed({ ...plain_copy(a), group: draw_group.id })).filter(fields => !here.some(a => a.group === draw_group.id && same_region(a, fields)));
+      if (missing.length === 0) return store.say(theirs.length ? 'It already has the regions of the previous input' : `The previous input has no regions in ${draw_group.name}`);
+      store.createMany(missing, `Copied ${plural_number(missing.length, 'region')} from the previous input`);
+    } catch (error) {
+      toaster.show({ message: `Could not copy the regions of the previous input: ${errorMessage(error)}`, intent: Intent.WARNING, timeout: 8000 });
+    } finally {
+      copying.current = false;
+    }
   };
   // -- Those ticked, on any image
   const copyMany = async picks => {
@@ -503,6 +515,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     external,
     annotation,
     external_selected,
+    // the same before and after the region selected gets its id: its fields keep what's typed, and the focus
+    selected_key: Object.keys(store.ids).find(id => store.ids[id] === selected) ?? selected,
     selected,
     // the arrows move it, Delete deletes it: only then do they not go to the viewer's other uses
     selected_editable: !is_external_id(selected) && selected !== null && editable(selected),

@@ -1,27 +1,30 @@
 // The regions people ticked in the Annotations panel, to save them as a collection, copy them to a set, relabel or delete them
 // together. They stay when people go from image to image, or close the viewer, until they're cleared (or the page is reloaded).
-import { create } from "zustand";
+import { create, useStore } from "zustand";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { inputAnnotationsKey } from "./annotations";
+import { pending_annotations } from "./pendingAnnotations";
 import { member_key } from "./api";
 import { is_box } from "../utils/runArea";
 
 // project => [{input, annotation, frame}], in the order they were ticked. `frame`: the input's size, when it doesn't say
 const usePickedStore = create()(() => ({}));
 
-const id_of = pick => String(pick.annotation.id);
-
 export const usePicked = project => {
   const queryClient = useQueryClient();
+  const pending = pending_annotations(queryClient, project);
+  useStore(pending.store);
+  // a region ticked before it was saved got another id since
+  const id_of = pick => String(pending.keyOf(pick.annotation.id));
   const ticked = usePickedStore(state => state[project]) ?? none;
   const set = change => usePickedStore.setState(state => ({ [project]: change(state[project] ?? none) }));
   // as the page knows them now: moved, relabeled, or deleted since they were ticked
   const picked = ticked.map(pick => {
-    const known = queryClient.getQueryData(inputAnnotationsKey(pick.input.id, project))?.annotations;
-    if (!known) return pick;
-    const annotation = known.find(a => String(a.id) === id_of(pick));
-    return annotation ? { ...pick, annotation } : null;
+    const annotation = pending.find(pick.input.id, pick.annotation.id);
+    if (annotation) return { ...pick, annotation };
+    const gone = pending.is_deleted(pick.annotation.id) || !!queryClient.getQueryData(inputAnnotationsKey(pick.input.id, project));
+    return gone ? null : pick;
   }).filter(Boolean);
   const ids = new Set(picked.map(id_of));
   return {

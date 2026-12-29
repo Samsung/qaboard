@@ -79,10 +79,10 @@ const LabelField = ({ editor, annotation }) => {
   useLayoutEffect(() => { latest.current = () => save(labels_left()); });
   useEffect(() => () => { if (!over.current) latest.current?.(); }, []);
 
-  const close = () => {
+  // `to_viewer`: the keys are the viewer's again. Not when people went to another field, that has them
+  const close = ({ to_viewer = true } = {}) => {
     over.current = true;
-    // the keys are the viewer's again
-    root.current?.closest('[role="dialog"]')?.focus({ preventScroll: true });
+    if (to_viewer) root.current?.closest('[role="dialog"]')?.focus({ preventScroll: true });
     editor.stopLabeling();
   };
   // `event`: a key that goes on to the viewer
@@ -163,7 +163,8 @@ const LabelField = ({ editor, annotation }) => {
   // out of both fields: saved. Not when the page itself loses the focus
   const onBlur = event => {
     if (root.current?.contains(event.relatedTarget) || !document.hasFocus() || over.current) return;
-    done(labels_left());
+    save(labels_left());
+    close({ to_viewer: !event.relatedTarget });
   };
 
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys of both fields

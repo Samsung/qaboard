@@ -112,15 +112,27 @@ export const annotatedInputsQuery = project => queryOptions({
 // {annotations: [Annotation], groups: [Set], image_width, image_height}: an input's regions, in the sets seen from the
 // project, the sets that have some, and the input's size when the server knows it (boxes are in its pixels)
 export const inputAnnotationsKey = (input_id, project) => ['input-facts', String(input_id), project ?? null];
+// When the server's answer about an input was asked, to compare with when we learnt that it saved something (pendingAnnotations.js):
+// a count, as clocks can go back. Not in the answer: the same one again must be the same object
+let asks = 0;
+export const asked_now = () => ++asks;
+const asked = new Map();
+export const answer_asked = (input_id, project) => asked.get(inputAnnotationsKey(input_id, project).join('/')) ?? 0;
+export const fetchInputAnnotations = async (input_id, project, signal) => {
+  const data = (await http.get(`/api/v1/inputs/${input_id}/facts`, { params: { project }, signal })).data;
+  return {
+    // regions only: facts about the whole input (later) aren't drawn
+    annotations: (data?.facts ?? []).filter(is_region).map(from_fact), groups: (data?.sets ?? []).map(from_set),
+    image_width: data?.image_width ?? null, image_height: data?.image_height ?? null,
+  };
+};
 export const inputAnnotationsQuery = (input_id, project) => queryOptions({
   queryKey: inputAnnotationsKey(input_id, project),
   queryFn: async ({ signal }) => {
-    const data = (await http.get(`/api/v1/inputs/${input_id}/facts`, { params: { project }, signal })).data;
-    return {
-      // regions only: facts about the whole input (later) aren't drawn
-      annotations: (data?.facts ?? []).filter(is_region).map(from_fact), groups: (data?.sets ?? []).map(from_set),
-      image_width: data?.image_width ?? null, image_height: data?.image_height ?? null,
-    };
+    const now = asked_now();
+    const answer = await fetchInputAnnotations(input_id, project, signal);
+    asked.set(inputAnnotationsKey(input_id, project).join('/'), now);
+    return answer;
   },
   enabled: input_id !== undefined && input_id !== null && !!project,
   staleTime: 30 * 1000,

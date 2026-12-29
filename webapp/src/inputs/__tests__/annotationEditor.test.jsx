@@ -271,6 +271,30 @@ describe('the keys 1-9', () => {
     expect(editor.current.removeTicked()).toBe(false);
   });
 
+  test('of those ticked, twice before the server answers, then Delete twice: each is done, once', async () => {
+    const { facts, calls } = await open(serve({ 5: [fact(9), fact(10)] }, { labels: ['car', 'truck'] }));
+    await screen.findByRole('button', { name: /2\s*truck/ });
+    act(() => { viewer().onRegionToggle(9); });
+    act(() => { viewer().onRegionToggle(10); });
+    act(() => { viewer().onRegionLabelKey(1); });
+    expect(editor.current.annotations.map(a => a.labels)).toEqual([['car'], ['car']]);
+    act(() => { viewer().onRegionLabelKey(2); });
+    await saved();
+    expect(labels_of(facts[5])).toEqual(['truck', 'truck']);
+    act(() => { editor.current.removeTicked(); });
+    expect(editor.current.annotations).toEqual([]);
+    expect(editor.current.removeTicked()).toBe(false);
+    await saved();
+    expect(calls.filter(c => c.method === 'DELETE')).toHaveLength(2);
+    // the last three things, one by one
+    act(() => { editor.current.undoLast(); });
+    await saved();
+    expect(editor.current.annotations.map(a => a.labels)).toEqual([['truck'], ['truck']]);
+    act(() => { editor.current.undoLast(); });
+    await saved();
+    expect(labels_of(facts[5])).toEqual(['car', 'car']);
+  });
+
   test('a digit in the field: a label, or the start of one', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { facts } = await open(serve({}, { labels: ['car', 'truck', 'bus', 'bike', 'tram'] }));
@@ -308,6 +332,18 @@ describe('the keys 1-9', () => {
     fireEvent.keyDown(field(), { key: 'Escape' });
     await saved();
     expect(labels_of(facts[5])).toEqual(['tram', '50 Hz hum', 'truck', 'car', '']);
+  });
+
+  test('moved with its temporary id, once it has the one of the server', async () => {
+    const { facts } = await open(serve({}));
+    let id;
+    act(() => { id = viewer().onRegionCreate({ x: 1, y: 0, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    await saved();
+    expect(viewer().editableRegions[0].id).not.toBe(id);
+    act(() => { viewer().onRegionChange(id, { x: 7, y: 0, w: 20, h: 20 }); });
+    await saved();
+    expect(facts[5][0].region.x).toBe(7);
   });
 
   test('colors by label: each key has its own', async () => {
@@ -486,5 +522,58 @@ describe('in time: sounds and videos', () => {
     act(() => { viewer().onRegionCreate({ x: 1, y: 2, w: 3, h: 4, imageWidth: 640, imageHeight: 480, start: 1, end: 2 }); });
     await saved();
     expect(calls[0].body.region).toEqual({ type: 'interval', x: 1, y: 2, w: 3, h: 4, image_width: 640, image_height: 480, start: 1, end: 2 });
+  });
+});
+
+describe('going fast', () => {
+  it('Ctrl+Z twice at once after a delete: it is back, then where it was', async () => {
+    const { facts } = await open(serve({ 5: [fact(1)] }));
+    act(() => { viewer().onRegionChange(1, { x: 50, y: 20, w: 30, h: 40 }); });
+    act(() => { viewer().onRegionDelete(1); });
+    await saved();
+    act(() => { editor.current.undoLast(); editor.current.undoLast(); });
+    await saved();
+    expect(facts[5].map(f => [f.id, f.region.x])).toEqual([[1, 10]]);
+    expect(editor.current.annotations.map(a => a.x)).toEqual([10]);
+    expect(toaster.show).not.toHaveBeenCalled();
+  });
+
+  it('Ctrl+Shift+V twice: the regions of the previous input are there once', async () => {
+    const { facts } = await open(serve({ 4: [fact(1, { input_id: 4 })], 5: [] }));
+    await act(async () => { await Promise.all([editor.current.copyFrom(photo(4)), editor.current.copyFrom(photo(4))]); });
+    await saved();
+    expect(facts[5]).toHaveLength(1);
+  });
+
+  it('the viewer closed and opened again while a region is being saved: it can still be changed', async () => {
+    const server = serve({ 5: [] });
+    const { unmount, queryClient } = await open(server);
+    const answer = vi.mocked(fetch).getMockImplementation();
+    let go;
+    const wait = new Promise(resolve => { go = resolve; });
+    vi.mocked(fetch).mockImplementation(async (url, init) => { if (init?.method === 'POST') await wait; return answer(url, init); });
+    const id = draw(0);
+    unmount();
+    renderWithProviders(<Harness input={photo(5)}/>, { user: alice, siteConfig: {}, queryClient });
+    await waitFor(() => expect(editor.current.annotations.map(a => a.id)).toEqual([id]));
+    act(() => { editor.current.label(id, { labels: ['car'] }); });
+    go();
+    await saved();
+    await waitFor(() => expect(labels_of(server.facts[5])).toEqual(['car']));
+    expect(editor.current.annotations.map(a => a.labels)).toEqual([['car']]);
+  });
+
+  it('another field clicked while a label is typed: the label is saved, and the field keeps the focus', async () => {
+    const { facts } = await open(serve({ 5: [] }));
+    draw(0);
+    type('car', null);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const other = screen.getAllByRole('textbox').find(element => !element.closest('[data-label-field]'));
+    act(() => other.focus());
+    await waitFor(() => expect(field()).toBeNull());
+    await saved();
+    await waitFor(() => expect(labels_of(facts[5])).toEqual(['car']));
+    // the region has its id now: it's still the same field
+    expect(document.activeElement).toBe(other);
   });
 });
