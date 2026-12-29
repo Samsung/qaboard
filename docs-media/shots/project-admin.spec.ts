@@ -50,7 +50,7 @@ shot('project-admin/metrics', {
   actions: loaded,
   target: page => [page.getByRole('heading', { name: 'Quality', exact: true }), page.getByRole('button', { name: 'Save the metrics' })],
   padding: 16,
-  mask: page => page.getByText(/^The latest results of/),
+  mask: page => [page.getByText(/^The latest results of/)],
 });
 
 shot('project-admin/gate', {
@@ -66,5 +66,5 @@ shot('project-admin/gate', {
   target: page => [page.getByRole('heading', { name: 'Rules in qaboard.yaml' }), page.getByRole('button', { name: 'Save', exact: true })],
   padding: 16,
   // the padding reaches the top of that line
-  mask: page => page.getByText('Last changed by'),
+  mask: page => [page.getByText('Last changed by')],
 });
