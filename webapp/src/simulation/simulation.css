@@ -151,16 +151,20 @@ html[data-sim-palette] :is(.qa-comparison-header .bp6-button, .qa-sim .qa-sim-ba
 html.bp6-dark[data-sim-palette] :is(.qa-comparison-header, .qa-sim .qa-sim-bar) .bp6-button[aria-expanded="true"] :is(*, .bp6-text-muted) { color: var(--sim-text) !important; }
 /* the window's button, at the end of its caption */
 .qa-sim .qa-sim-bar .bp6-button.qa-sim-full-screen { min-width: 24px; padding: 1px 3px; }
-/* the colors, squares of paint: the one in use is pushed in */
-.qa-sim-palette { display: flex; gap: 3px; margin-left: auto; }
-.qa-sim-palette button { color: var(--sim-text); width: 22px; height: 22px; padding: 0; background: var(--sim-face) content-box; border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
-.qa-sim-palette button:is([data-color], [data-look])::before { content: ""; display: block; width: 12px; height: 12px; margin: auto; border-radius: calc(var(--sim-round) / 2); border: 1px solid var(--sim-edge); }
-.qa-sim-palette button[data-look="aged"]::before { background: #bdbdba; }
-.qa-sim-palette button[data-look="clean"]::before { background: #ffffff; }
-.qa-sim-palette button[data-color="blue"]::before { background: #8fd0f7; }
-.qa-sim-palette button[data-color="pink"]::before { background: #f08cb9; }
-.qa-sim-palette button[aria-pressed="true"] { background: var(--sim-field); box-shadow: var(--sim-sunken); }
-.qa-sim-palette button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: 1px; }
+/* the colors: pairs on a strip, with a button that slides under the one in use */
+.qa-sim-palette { display: flex; gap: 8px; margin-left: auto; }
+.qa-sim-pair { position: relative; box-sizing: border-box; display: flex; width: 46px; height: 22px; background: var(--sim-desk); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); }
+.qa-sim-pair::before { content: ""; position: absolute; top: -1px; bottom: -1px; left: -1px; width: 24px; box-sizing: border-box; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); transition: left 0.15s; }
+.qa-sim-pair:has(> :last-child[aria-pressed="true"])::before { left: 21px; }
+html.bp6-dark[data-sim-palette] .qa-sim-pair::before { background: var(--sim-tint); }
+.qa-sim-pair button { position: relative; flex: 1; display: grid; place-items: center; padding: 0; color: var(--sim-text); background: none; border: 0; border-radius: var(--sim-round); cursor: pointer; }
+.qa-sim-pair [data-paint]::before { content: ""; box-sizing: border-box; width: 12px; height: 12px; border: 1px solid var(--sim-edge); border-radius: calc(var(--sim-round) / 2); }
+.qa-sim-pair [data-paint="aged"]::before { background: #bdbdba; }
+.qa-sim-pair [data-paint="clean"]::before { background: #ffffff; }
+.qa-sim-pair [data-paint="blue"]::before { background: #8fd0f7; }
+.qa-sim-pair [data-paint="pink"]::before { background: #f08cb9; }
+.qa-sim-pair button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .qa-sim-pair::before { transition: none; } }
 
 .qa-sim[data-full-screen] { border-radius: 0; }
 .qa-sim-panels { display: grid; grid-template-columns: minmax(350px, 1.15fr) minmax(280px, 1fr) minmax(340px, 1.5fr); grid-template-rows: minmax(0, 1fr); gap: 3px; flex: 1; min-height: 300px; }

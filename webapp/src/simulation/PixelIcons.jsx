@@ -549,6 +549,31 @@ export const small = {
     '...ddddd...',
   ],
   // two sheets of paper, as in old word processors
+  sun: [
+    '.....d.....',
+    '.d.......d.',
+    '....ddd....',
+    '...dfffd...',
+    '..dfffffd..',
+    'd.dfffffd.d',
+    '..dfffffd..',
+    '...dfffd...',
+    '....ddd....',
+    '.d.......d.',
+    '.....d.....',
+  ],
+  moon: [
+    '...ddd.....',
+    '..dfd......',
+    '.dffd......',
+    '.dfd.......',
+    'dffd.......',
+    'dffdd......',
+    'dfffdd...dd',
+    '.dfffdddfd.',
+    '.ddfffffdd.',
+    '...ddddd...',
+  ],
   // a message to the admins: an envelope
   mail: [
     'ddddddddddddddddd',
