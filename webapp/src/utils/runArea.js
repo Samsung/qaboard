@@ -43,10 +43,15 @@ export const area_rank = (area, reference) => {
 /** @type {(region: Box) => string} */
 export const box_text = ({ x, y, w, h }) => `${w}×${h} at (${x}, ${y})`;
 
-// What to call it, after the input's name: its annotation's labels ("flat-dark, sky"), else its size and position
-/** @type {(area: Area) => string} */
-const own_label = ({ annotation, region }) =>
-  (Array.isArray(annotation?.labels) ? annotation.labels.filter(label => typeof label === 'string' && label) : []).join(', ') || box_text(region);
+// "flat-dark, sky", '' without labels. Of a run's annotation, or a collection's member's (`region.annotation`)
+/** @type {(annotation: { labels?: string[] } | null | undefined) => string} */
+export const labels_text = annotation =>
+  Array.isArray(annotation?.labels) ? annotation.labels.filter(label => typeof label === 'string' && label).join(', ') : '';
+// What to call it, after the input's name: its annotation's labels, else its size and position
+/** @type {(area: { annotation?: { labels?: string[] } | null, region: Box }) => string} */
+const own_label = ({ annotation, region }) => labels_text(annotation) || box_text(region);
+/** @type {(region: Box & { annotation?: { labels?: string[] } }) => string} */
+export const region_label = region => own_label({ annotation: region.annotation, region });
 /** @typedef {Partial<Pick<Run, "extra_parameters" | "data" | "area_label" | "test_input_database" | "test_input_path">>} AreaRun */
 // null for the whole input. Every name of a run's area comes from here: runs' names, tiles, the comparison's words
 /** @type {(run: AreaRun | null | undefined) => string | null} */

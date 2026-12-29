@@ -205,7 +205,7 @@ A member of a collection can be a region of an input rather than the whole input
 them from [annotations](/docs/user-guide/annotations#crops): tick boxes in the viewer's **Annotations** panel,
 then **Save as collection** or **Add to collection…**. Two regions of the same input are two members.
 
-The collection's page shows each region cropped, with its size on the tile. Removing a crop while editing removes only
+The collection's page shows each region cropped, with the labels it had when you saved it on the tile, or its size without labels. Removing a crop while editing removes only
 that region. Batches on the collection run once per member: each run gets its region (below), and is compared with the reference's run
 about the same annotation. Runs are named after their
 region's labels, like *street_042.raw · flat-dark, sky*, or its size and position without labels. If someone redrew the box since, the run says **Area redrawn**; without a run about this area, **new area**.

@@ -245,7 +245,7 @@ test("a collection's crops: two regions of one input are two tiles, each its reg
   const input = { ...inputs[0], image_width: 4000, image_height: 2000 };
   const crops = [
     { ...input, position: 0, region: { x: 100, y: 200, w: 400, h: 300, image_width: 4000, image_height: 2000 } },
-    { ...input, position: 1, region: { x: 2000, y: 1000, w: 800, h: 800, image_width: 4000, image_height: 2000 } },
+    { ...input, position: 1, region: { x: 2000, y: 1000, w: 800, h: 800, image_width: 4000, image_height: 2000, fact: 'abcdefghijklmnop', annotation: { labels: ['flat-dark', 'sky'], set: 'noise/flat', version: 1 } } },
     { ...inputs[1], position: 2 },
   ];
   await page.route('**/api/v1/collections/7/inputs**', route => route.fulfill({ json: { inputs: crops, total: 3 } }));
@@ -255,6 +255,8 @@ test("a collection's crops: two regions of one input are two tiles, each its reg
   const regions = page.getByRole('img', { name: /^A region of the input/ });
   await expect(regions).toHaveCount(2);
   await expect(regions.first()).toHaveAttribute('viewBox', '100 200 400 300');
+  // the labels its annotation had, else its size
   await expect(page.getByText('400×300', { exact: true })).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: / · flat-dark, sky$/ }).getByText('flat-dark, sky', { exact: true })).toBeVisible();
   if (process.env.E2E_SCREENSHOTS) await page.getByRole('grid').screenshot({ path: `${process.env.E2E_SCREENSHOTS}/crops.png` });
 });

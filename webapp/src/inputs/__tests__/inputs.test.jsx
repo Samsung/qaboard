@@ -19,7 +19,7 @@ import {
   selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
 } from '../api';
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
-import { grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
+import { crop_badge, grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
 import { check_summary } from '../CheckFiles';
 import InputsPage from '../InputsPage';
 import { facet_kind } from '../Metadata';
@@ -1470,6 +1470,17 @@ describe('thumbnails', () => {
     fireEvent.error(second.container.querySelector('img'));
     expect(await screen.findByText('Not on the server')).toHaveAttribute('title', expect.stringContaining('/home/bob'));
     fetch.mockRestore();
+  });
+
+  test('three crops of an input say which is which: their labels, else their size', async () => {
+    const crop = (x, annotation) => ({ ...input(1), image_width: 100, image_height: 100, region: { x, y: 0, w: 10, h: 20, ...(annotation && { fact: `box${x}`, annotation }) } });
+    const items = [crop(0, { labels: ['flat-dark', 'sky'], set: 'noise/flat', version: 1 }), crop(20, { labels: [], version: 1 }), crop(40)];
+    renderWithProviders(<HistoryRouter history={history}><InputGrid project="p" count={3} item_at={i => items[i]} badge={crop_badge}/></HistoryRouter>, { user: alice });
+    const tiles = await screen.findAllByRole('gridcell');
+    expect(tiles.map(tile => tile.getAttribute('aria-label'))).toEqual(['IMG_0001.raw · flat-dark, sky', 'IMG_0001.raw · 10×20 at (20, 0)', 'IMG_0001.raw · 10×20 at (40, 0)']);
+    expect(within(tiles[0]).getByText('flat-dark, sky')).toBeInTheDocument();
+    expect(within(tiles[1]).getByText('10×20')).toBeInTheDocument();
+    expect(within(tiles[2]).getByText('10×20')).toBeInTheDocument();
   });
 
   test('above the grid: why thumbnails fail, an example, and what admins do', async () => {

@@ -13,6 +13,7 @@ import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprint
 import { Link } from "../routing/router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks/server";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, item_key } from "./gridSelection";
+import { labels_text, region_label } from "../utils/runArea";
 import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
 import { folder_words, folder_details } from "./folders";
 import FolderPicture, { useFolder } from "./FolderPicture";
@@ -161,6 +162,10 @@ const Grid = styled.div`
     position: absolute;
     bottom: 6px;
     right: 6px;
+    max-width: calc(100% - 12px);
+  }
+  .qa-input-crop-label {
+    max-width: 100%;
   }
   /* opens the input: under the pointer, or when the tile has the focus */
   .qa-input-open {
@@ -413,7 +418,7 @@ export const crop_view = (region, input) => {
   if (!region || !width || !height || !(region.w > 0) || !(region.h > 0)) return null;
   return { viewBox: `${region.x} ${region.y} ${region.w} ${region.h}`, width, height };
 };
-const region_words = region => `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px`;
+const region_words = region => [labels_text(region.annotation), `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px`].filter(Boolean).join(': ');
 
 // The tile's image: the thumbnail, or for a crop the region of it (a bigger preview when the region is small)
 export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
@@ -435,9 +440,10 @@ export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
   </svg>;
 };
 
-// On the tiles of collections' members about a region of their input
+// On the tiles of collections' members about a region of their input: the labels its annotation had when the collection was saved,
+// else its size
 export const crop_badge = input => input?.region
-  ? <Tag minimal icon="widget" title={`A region of the input: ${region_words(input.region)}`}>{input.region.w}×{input.region.h}</Tag>
+  ? <Tag minimal icon="widget" className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{labels_text(input.region.annotation) || `${input.region.w}×${input.region.h}`}</Tag>
   : null;
 
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
@@ -607,7 +613,9 @@ export const InputGrid = ({
             <div className={`qa-input-thumb ${Classes.SKELETON}`} style={{ height: Math.round(tile * 0.75) }}/>
             <div className="qa-input-caption"><span className={`qa-input-name ${Classes.SKELETON}`}>loading</span></div>
           </div>;
-          const name = input_name(input);
+          const file_name = input_name(input);
+          // three crops of an input have three names, like their runs. The badge shows it: the caption has little room
+          const name = input.region ? `${file_name} · ${region_label(input.region)}` : file_name;
           const is_selected = selection.selected.has(item_key(input));
           const is_removed = removed?.has(item_key(input));
           const tile_badge = is_removed ? <Tag intent="danger">removed</Tag> : badge?.(input);
@@ -656,7 +664,7 @@ export const InputGrid = ({
             {tile_badge && <span className="qa-input-badge" id={`${tile_id}-badge`}>{tile_badge}</span>}
             </div>
             <div className="qa-input-caption">
-              <span className="qa-input-name">{name}</span>
+              <span className="qa-input-name">{file_name}</span>
               <span id={`${tile_id}-meta`} className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
             </div>
           </div>;
