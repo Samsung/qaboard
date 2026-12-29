@@ -16,6 +16,12 @@ describe('reference tags', () => {
     expect(describe_match(run(1, 'a_05.png'), null, undefined, lookup([run(2, 'a_03.png')]), rules)).toMatchObject({ text: 'no reference · 1 similar', quiet: true, clickable: true });
   });
 
+  it("says that a run is about a new area, when the reference ran other areas of its input", () => {
+    const area = (id, path, x) => ({ ...run(id, path), extra_parameters: { input_region: { type: 'bbox', x, y: 0, w: 8, h: 8 } } });
+    expect(describe_match(area(1, 'a.png', 0), null, undefined, lookup([area(2, 'a.png', 9)]), rules)).toMatchObject({ text: 'new area', quiet: true, clickable: true });
+    expect(describe_match(area(1, 'night/x.png', 0), null, undefined, lookup([area(2, 'a.png', 9)]), rules)).toMatchObject({ text: 'no reference' });
+  });
+
   it('says how other inputs were found, and when there is a choice', () => {
     const output = run(1, 'imx766/a.png', { id: 'a' });
     expect(describe_match(output, { by: 'id', others: 0, tied: 0 }, run(2, 'imx586/a.png'), lookup([]), rules).text).toBe('≈ a');

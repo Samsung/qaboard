@@ -283,6 +283,10 @@ export const index_outputs = batch => {
   return { outputs, by_input_path, by_test_input_path, by_metadata_id, by_id, exact };
 };
 
+// A run without reference run, though the reference ran its input: it's about an area that the reference didn't run
+/** @type {(output: Run, index: RunIndex) => boolean} */
+export const is_new_area = (output, index) => !!area_of(output) && index.by_test_input_path.has(output.test_input_path);
+
 // Whether a run can be compared with a reference run: not pending, not a tuning iteration nor a batch's own run
 /** @param {Run} output */
 export const can_have_reference = output =>

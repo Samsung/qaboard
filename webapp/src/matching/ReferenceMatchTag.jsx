@@ -7,10 +7,9 @@ import { Classes, Intent, PopoverNext, Spinner, Tag } from "@blueprintjs/core";
 import { useComparison } from "../comparison/useComparison";
 import { useReferencePicker } from "./pickerStore";
 import { started_from_code } from "../viewers/runView";
-import { can_have_reference } from "./match";
+import { can_have_reference, is_new_area } from "./match";
 import { name_changes, paired_name, rule_of_change, similar_positions } from "./names";
 import { fact_text, run_facts } from "./rules";
-import { area_of } from "../utils/runArea";
 
 const ReferencePicker = lazy(() => import("./ReferencePicker"));
 
@@ -24,7 +23,7 @@ export const describe_match = (output, match, reference, ref_lookup, rules) => {
   // Started from code, e.g. a sweep: other settings than the reference's are what people try, and the tags of its settings say
   // them. Its menu picks another reference run.
   if (started_from_code(output) && (!match || (match.by === 'input' && !match.preferred))) return null;
-  if (!match && area_of(output) && ref_lookup?.by_test_input_path.has(output.test_input_path)) return {
+  if (!match && ref_lookup && is_new_area(output, ref_lookup)) return {
     // never compared with another area of the input, however close
     text: 'new area', icon: 'widget', quiet: true, clickable: true,
     title: 'The reference has no run about this area: neither its annotation, nor the same box. Click to pick any reference run.',

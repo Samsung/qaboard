@@ -11,7 +11,7 @@ import { toaster } from "../toaster";
 import { plural } from "../utils/plural";
 import { TextChange } from "../configurations/ConfigurationsTags";
 import { is_from_code } from "../comparison/sameInputs";
-import { can_have_reference } from "./match";
+import { can_have_reference, is_new_area } from "./match";
 import { suggest_pairs, rule_text, name_changes, rule_of_change, paired_by } from "./names";
 import { add_rules, fact_text } from "./rules";
 import { save_rules } from "./save";
@@ -36,7 +36,8 @@ export const useReferenceMatching = () => {
     // (UnrelatedReference.jsx says it)
     if (!new_batch || !rules || !ref_lookup?.outputs?.length || unrelated_reference) return null;
     const outputs = (new_batch.filtered?.outputs ?? []).map(id => new_batch.outputs[id]).filter(o => o && can_have_reference(o));
-    const without = outputs.filter(o => !o.reference_match);
+    // a new area of an input that the reference ran: its tag says it, no name to pair
+    const without = outputs.filter(o => !o.reference_match && !is_new_area(o, ref_lookup));
     const tied = outputs.filter(o => o.reference_match?.tied > 0 && o.reference_match.by !== 'pin' && !o.reference_match.preferred).length;
     // picks for runs shown here: those of other runs (another batch, filtered out) or of reference runs gone don't apply
     const picked = outputs.filter(o => o.reference_match?.by === 'pin').length;
