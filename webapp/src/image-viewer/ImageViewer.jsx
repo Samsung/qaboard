@@ -250,7 +250,7 @@ export const ImageViewer = ({
   // the images aren't all the same file: each says which it is
   const files = (!!alternative && !target) || added.length > 0;
   // more than two: each has its name and its color, also when two of them show alone
-  const everything = given.length > 2 ? given.map((entry, index) => ({ ...entry, label: tileName(entry, index), ...tileColor(entry, index) })) : given;
+  const everything = given.length > 2 ? given.map((entry, index) => ({ ...entry, label: tileName(entry, index), ...(outside?.tileColors?.[index] ?? tileColor(entry, index)) })) : given;
   // Users can look at two of them alone, e.g. from how far apart they are (pair: the images, by their key: they stay
   // the same two when the app reorders the images)
   const [pair, setPair] = useState(null);

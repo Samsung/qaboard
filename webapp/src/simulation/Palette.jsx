@@ -10,6 +10,12 @@ import { PixelSign } from "./PixelIcons";
 
 export const palettes = [['blue', 'Blue'], ['pink', 'Pink']];
 
+// More than two images compared: shades of the other palette's color, apart from the screen's own
+const dark = '#0c1a2b';
+const blues = [{ color: '#0a5fc4', textColor: '#ffffff' }, { color: '#12305c', textColor: '#ffffff' }, { color: '#4aa3e8', textColor: dark }, { color: '#b5e0fb', textColor: dark }];
+const pinks = [{ color: '#c2186f', textColor: '#ffffff' }, { color: '#6b0f3f', textColor: '#ffffff' }, { color: '#ee6ca8', textColor: dark }, { color: '#ffc4de', textColor: dark }];
+export const tile_colors = { pink: blues, blue: pinks };
+
 // On images, the simulation's label and the original's: the palette's color, and a dark one of the same hue
 export const image_colors = {
   blue: { new: { hex: '#0a5fc4', hex_dark: '#0a5fc4', text: '#ffffff', css: '#0a5fc4' }, reference: { hex: '#213150', hex_dark: '#213150', text: '#ffffff', css: '#213150' } },

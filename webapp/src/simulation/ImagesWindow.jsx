@@ -2,13 +2,13 @@
 // output, as large as the window. It covers the page it's in.
 // Under its caption, one toolbar for the image selected: its viewer puts its tools there, its analysis under the images
 // and its values in the last line (`outside`). The input is large, small on the left, or folded in a strip along the side.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Button, Spinner } from "@blueprintjs/core";
 
 import { is_running } from "../runs/runStatus";
 import { usePrefsStore } from "../stores/prefs";
 import { ImageViewerOutside } from "../viewers/images/outside";
-import { PalettePicker, useLook, usePalette } from "./Palette";
+import { PalettePicker, tile_colors, useLook, usePalette } from "./Palette";
 import { PixelSign } from "./PixelIcons";
 import { OnlyTheseRuns, StreamFile, StreamImages, StreamTabs, has_files, pick_key, shownStream, useCardProps } from "./StreamImages";
 import { useSimulationView } from "./imagesWindow";
@@ -95,10 +95,10 @@ const useRoom = () => {
 
 // An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
 // `on_sheet`: the page's tab is its title, and the streams are tabs of the image's sheet, like the names of images compared
-const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, ...streams }) => {
+const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, tileColors, ...streams }) => {
   const [room, height] = useRoom();
   const [width, onStageWidth] = useState(null);
-  const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, evenly: true, onStageWidth }), [selected, outside]);
+  const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, evenly: true, tileColors, onStageWidth }), [selected, outside, tileColors]);
   const select = event => { if (!event.target.closest('.qa-sim-folds')) onSelect(); };
   return <section ref={room} className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={streams.shown && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
     <h3><strong className={on_sheet ? 'qa-sim-page-tab' : undefined}>{title}</strong>{!on_sheet && <StreamTabs {...streams}/>}{after}</h3>
@@ -134,6 +134,18 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
     const key = pick_key(side, block);
     return { title, name: block?.name, streams, shown: shownStream(streams, picks[key]), onPick: stream => onPick({ [key]: stream }), selected: selected === side, onSelect: () => setSelection(side), outside };
   };
+  // Without the panel, a large input would leave the output as small, in the middle of empty space: it's small meanwhile
+  const has_panel = !!(showAnalysis || showRegions);
+  const had_panel = useRef(has_panel);
+  const shrunk = useRef(false);
+  const fitInput = useEffectEvent(() => {
+    if (had_panel.current === has_panel) return;
+    had_panel.current = has_panel;
+    if (!has_panel && size === 'large') setSize('small');
+    else if (has_panel && shrunk.current && size === 'small') setSize('large');
+    shrunk.current = !has_panel && size === 'large';
+  });
+  useEffect(() => fitInput(), [has_panel]);
   const resize = (to, arrow, title) => <button type="button" className="qa-sim-fold" title={title} aria-label={title} onClick={() => setSize(to)}><Arrow to={arrow}/></button>;
   return <OnlyTheseRuns labels={card_props.labels}>
     <div className="qa-sim-tools" ref={setTools}/>
@@ -153,10 +165,11 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
       {size === 'closed' && <button type="button" className="qa-sim-strip" title="Show the input" onClick={() => setSize('small')}><Arrow to="right"/>Input</button>}
       <Frame
         {...frame_of('Output', 'out', block?.outputs ?? [])}
+        tileColors={tile_colors[palette]}
         card_props={card_props}
       />
     </div>
-    <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!showAnalysis && !showRegions}>
+    <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!has_panel}>
       <button type="button" className="qa-sim-fold" title="Fold this panel: the images get larger. Histogram, in the tools, opens it again" aria-label="Fold the panel" onClick={() => {
         onShowRegionsChange(false);
         onShowAnalysisChange(false);
