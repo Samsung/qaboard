@@ -57,9 +57,9 @@ What each section means: [README.md](README.md).
   count the inputs and commits of a server with millions.
 
 ### Buckets projects bring
-Checked on seven real servers (MinIO, Silo, Garage, SeaweedFS, Ceph, RustFS, VersityGW, December 2026): `realworld/s3`,
+Checked on seven real servers (MinIO, Silo, Garage, SeaweedFS, Ceph, RustFS, VersityGW, December 2026): `tests/realworld/s3`,
 with our nginx configuration, 4 uWSGI processes and the image server's Docker image. What it can't tell:
-- **Amazon S3 and Cloudflare R2**: never tried, they need an account. Point `realworld/s3/providers.py` at one (a
+- **Amazon S3 and Cloudflare R2**: never tried, they need an account. Point `tests/realworld/s3/providers.py` at one (a
   `Provider` whose `start` makes nothing). To look at there: virtual-host addressing, AWS's default; a role assumed by a
   real identity (VersityGW's STS checks the external id and took what AWS documents; ours was signed wrong before, so it
   never worked on a server that checks); R2's "all parts but the last the same size" (we do); ETags with SSE-KMS; what S3
@@ -146,7 +146,7 @@ with our nginx configuration, 4 uWSGI processes and the image server's Docker im
   run left half sent stays after the run is deleted (`buckets.abort_uploads`), until the server drops it (24 h by default).
   Remembering the uploads each plan starts would find them.
 - **The connection test doesn't try to break the rules**: a storage that ignores checksums or sizes passes (Ceph ignored
-  SHA-256s until we named the algorithm). `realworld/s3` checks the servers we name.
+  SHA-256s until we named the algorithm). `tests/realworld/s3` checks the servers we name.
 - **A delegate script that doesn't load breaks every image** (Cantaloupe answers 500, it has no fallback):
   `tests/test_cantaloupe_config.py` runs it with `ruby` (skipped without ruby) and the image copies it where the
   properties say. Sites that mount their own `cantaloupe.properties` keep the filesystem only.

@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+- type: markdown
+  attributes:
+    value: "Thanks for telling us. A security problem? Please don't report it here: follow the [security policy](https://github.com/Samsung/qaboard/security/policy)."
+- type: textarea
+  id: what
+  attributes:
+    label: What happened?
+    description: And what did you expect instead? Screenshots help.
+  validations:
+    required: true
+- type: textarea
+  id: how
+  attributes:
+    label: How can we see it too?
+    description: The steps, the `qa` command, the parts of *qaboard.yaml* that matter... Remove what's confidential.
+  validations:
+    required: true
+- type: dropdown
+  id: where
+  attributes:
+    label: Where?
+    multiple: true
+    options:
+    - The web app
+    - The qa CLI or the Python SDK
+    - The server (API, jobs, storage)
+    - Deployment (Docker Compose, Helm)
+    - The docs
+- type: input
+  id: version
+  attributes:
+    label: Versions
+    description: "`qa --version`, the server's (Admin → Overview), your browser and OS, those that matter."
+- type: textarea
+  id: logs
+  attributes:
+    label: Logs
+    description: What the CLI, the server or the browser's console say. They may have tokens, paths or host names, read them first.
+    render: text

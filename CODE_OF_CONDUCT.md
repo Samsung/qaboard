@@ -19,6 +19,9 @@ Examples of unacceptable behavior by participants include:
 - The use of sexualized language or imagery and unwelcome sexual attention or advances.
 - Other conduct which could reasonably be considered inappropriate in a professional setting.
 
+## Reporting
+Write to arthur.flam@samsung.com to report unacceptable behavior.
+
 ## Corporate sponsorship
 QA-Board is currently an open-source project sponsored by Samsung. Maintainers will keep the project open-source friendly by using public tools as the main communication channels. They will keep these open and friendly.
 

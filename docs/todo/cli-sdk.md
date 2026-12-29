@@ -27,6 +27,11 @@ What each section means: [README.md](README.md).
 - The web app's gate settings keep the project's `accept` and don't show it: only the API sets it (`webapp/src/projectAdmin/rules.js`). [S, behaviour]
 
 ### CLI
+- `qa batch` with two batches that list the same run (same input, configurations and label, e.g. `--batch images
+  --batch one-image` where both have `a.jpg`) starts it twice. Where runs done again get a new folder (CI, shared
+  runs), the second goes to `_attempt2` while the first one's job is checked in the first folder, and fails ("no
+  metrics.json"). Fix: start each run once, and list it under each batch. Found by the pipelines' tests (December
+  2026). [S, behaviour]
 - `qa upload estimate.tum ate.json` counts the files it uploads as uncommitted changes when git doesn't ignore them ("6 files, +803"): on a
   first try, the commit page starts with a banner about them. [S, behaviour]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
@@ -111,6 +116,11 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ## To decide
 
+### Pipelines
+- **Make QA-Board's pipeline engine the default** (`pipelines.engine: builtin`, `qaboard/pipelines.py`). It's opt-in
+  while projects that ran pipelines in their own `run()` (HW_ALG's wrapper) check it on their pipelines; their old
+  branches keep running in CI. The web app shows every pipeline's steps either way. [S, behaviour]
+
 ### CLI
 - `qa check-bit-accuracy --batch <batch>` warns and passes when the batch exists but none of its inputs do ("There are
   no runs to compare"), like `qa batch` does. Failing would break the CI jobs that pass this way today. [S, behaviour]
@@ -163,12 +173,17 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ## To check
 
+### Pipelines
+- `commit:` on a batch step (lists another commit's results by setting `CI_COMMIT_SHA` for `qa batch --list
+  --action-on-existing=assert-exists`: it needs a server) and `runner: windows` on a run step (needs the Jenkins
+  Windows runner) were ported from the first implementation without a test. [S, behaviour]
+
 ### Quality gate
 - `/qa accept` on GitHub (`docs/rfcs/gate-accept.md`) worked on real pull requests: status, comment, acceptance, blocking again, and the workflow of the docs that runs
   the gate's job again (green 43 s after the comment). A merge commit's pull request is found from it (`commits/{sha}/pulls`). Not tried: a fork's read-only token,
   comments from GitHub's mobile app and `gh` (without `performed_via_github_app`?), what `commits/{sha}/pulls` answers after a squash, a rebase and in a merge
   queue, `updated_at` when a comment is hidden or gets a reaction, GitHub Enterprise.
-- GitLab's statuses, comments and **Pipelines must succeed** are checked on a real GitLab CE 19.7 (`realworld/gitlab`, by hand). Not there: merged
+- GitLab's statuses, comments and **Pipelines must succeed** are checked on a real GitLab CE 19.7 (`tests/realworld/gitlab`, by hand). Not there: merged
   results pipelines and merge trains (Premium), where the status goes on the pipeline's temporary commit (`gitlab_pipeline` in `qaboard/git_hosts.py`,
   written from GitLab's documentation), gitlab.com, and older versions.
 
@@ -352,3 +367,25 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   nor the unpushed commits' patch of a run without uncommitted changes, whenever it answers. [S, behaviour]
 - With a storage shared with the server, `qa` writes the patches itself: `runs.local_changes` is followed by `qa`,
   not enforced. Only uploads are refused. [M, behaviour]
+
+### Pipelines (`qaboard/pipelines.py`)
+- **The pipeline's run waits for its batches**: on LSF and the like it holds a job slot while it only waits, and the
+  machine it runs on must be able to start runs (`runner: local` on the pipeline runs it where it was started).
+- **Where runs went** comes from `qa batch --save-runs`, written once the batch is done: never from a `--list` made
+  before (it says where a run *would* go, and runs reused or pending elsewhere stay where they were). `commit:` steps
+  still use `--list`: they start nothing. A batch that crashes before saving its runs fails its step.
+- **Kept for compatibility**: a step's `batches_file` is also given to the next steps; *batches.json* is keyed by
+  batch name, so a batch run twice keeps only its last runs there (the steps' `runs.json` don't have this problem);
+  `PIPELINE_OUTPUT_DIR` and `PIPELINE_TUNING_FILE` are set in the process' environment (postprocess code read them);
+  a list of commands is joined with `&&`; `{{output_dir}}` ends up replaced too, since commands are formatted until
+  they stop changing.
+- **Interpolation exposes the environment**: `{ANY_ENV_VAR}` works, like `$ANY_ENV_VAR`. Commands are written by the
+  people who can already run code in the project, so it's not a new trust boundary.
+- **Steps are not runs**: the web app reads them from `pipeline.json` (or the definition, for pipelines a project's
+  own `run()` does). No comparison of a step with the reference's pipeline, no "rerun from this step"
+  (`docs/dag-pipelines-proposal.md`). Editing a step changes the pipeline's folder (its configurations), so
+  `use_cache` misses on batch steps whose `configs`/`database` use `{output_dir}`.
+- **Tuning Analysis** leaves pipelines out when their batch also has other runs; `qa optimize` on a pipeline would
+  mix the runs of its batch steps into its objective (they share the `label|iterN` label): give them their own label.
+- **Matrices**: siblings that run the same batch step at the same time use each other's pending runs
+  (`--action-on-pending=sync`); without a server (`--offline`) they can't see them and run them each.

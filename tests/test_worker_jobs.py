@@ -1,6 +1,6 @@
 """
 Tests for the dask runner's worker jobs (qaboard/runners/worker_jobs.py) and for what QA-Board is told of the runs they
-take with them. The logs and answers of schedulers are those of real ones: realworld/schedulers/ runs `qa batch` on them.
+take with them. The logs and answers of schedulers are those of real ones: tests/realworld/schedulers/ runs `qa batch` on them.
 """
 import gc
 import json

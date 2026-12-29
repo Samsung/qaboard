@@ -63,7 +63,7 @@ def differences(schema, answer):
 def test_answers_are_what_is_documented(client, storage):
   """
   The answers the web app is made of have the types of their schemas, and their `required` fields. The web app's own types
-  are generated from them (scripts/api_types.py)
+  are generated from them (tests/scripts/api_types.py)
   """
   from .test_jobs import World
   from backend.api.openapi import load_spec

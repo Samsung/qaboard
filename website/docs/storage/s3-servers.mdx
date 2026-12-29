@@ -127,10 +127,10 @@ long-running servers.
 
 ### Run the checks {/* #run-the-checks */}
 They are in the repository, with every server's detailed results in
-[*realworld/s3*](https://github.com/Samsung/qaboard/tree/master/realworld/s3). They need Docker, `uv` and Linux:
+[*tests/realworld/s3*](https://github.com/Samsung/qaboard/tree/master/tests/realworld/s3). They need Docker, `uv` and Linux:
 
 ```bash
-realworld/s3/run.sh garage   # about 3 minutes; without a name: all of them, about 10
+tests/realworld/s3/run.sh garage   # about 3 minutes; without a name: all of them, about 10
 ```
 
 To try another server, add it to *providers.py*: its image, how it starts, and its key.

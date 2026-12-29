@@ -1,4 +1,4 @@
-"""scripts/docs_for_change.py: the pages a change may have to update, on small repositories"""
+"""tests/scripts/docs_for_change.py: the pages a change may have to update, on small repositories"""
 import importlib.util
 import subprocess
 import tempfile
@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("docs_for_change", ROOT / "scripts" / "docs_for_change.py")
+spec = importlib.util.spec_from_file_location("docs_for_change", ROOT / "tests" / "scripts" / "docs_for_change.py")
 assert spec and spec.loader
 docs_for_change = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(docs_for_change)

@@ -626,7 +626,7 @@ def upload_request(options: dict, key: str, size: int, sha256: Optional[str] = N
   headers = {"Content-Type": 'application/octet-stream'}
   if sha256 and options.get('checksums', True) is not False:
     # with the algorithm's name: Ceph takes the checksum alone without checking it (v20.2: any bytes are accepted; fixed in v21).
-    # realworld/s3 tries it on real storages, moto doesn't care
+    # tests/realworld/s3 tries it on real storages, moto doesn't care
     params.update(ChecksumAlgorithm='SHA256', ChecksumSHA256=base64.b64encode(bytes.fromhex(sha256)).decode())
     headers.update({"x-amz-sdk-checksum-algorithm": 'SHA256', "x-amz-checksum-sha256": params["ChecksumSHA256"]})
   return params, headers
