@@ -530,24 +530,26 @@ const CommitsEvolutionPerTest = props => {
       </div>
       {!aggregation && !!hovered_output && !same && <>
         <div style={{display: 'flex', flex: '0 0 auto'}}>{controls_switches}</div>
-        <OutputCard
-          project={project}
-          config={qatools_config}
-          metrics={project_data.data?.qatools_metrics}
-          commit={commit}
-          output_new={hovered_output}
-          output_ref={output_ref?.id ? output_ref : undefined}
-          mismatch={mismatch}
-          style={{ width: '100%', maxWidth: '1180px', height: '300px' }}
-          no_header={true}
-          type={show_bit_accuracy ? 'bit_accuracy' : undefined}
-          show_all_files={props.show_all_files}
-          expand_all={props.expand_all}
-          collapse_runs={props.collapse_runs}
-          files_filter={props.files_filter}
-          controls={controls}
-          onControlsChange={changes => updateControls(controls => ({ ...controls, ...changes }))}
-        />
+        <div style={{ maxWidth: 1180 }}>
+          <OutputCard
+            project={project}
+            config={qatools_config}
+            metrics={project_data.data?.qatools_metrics}
+            commit={commit}
+            output_new={hovered_output}
+            output_ref={output_ref?.id ? output_ref : undefined}
+            mismatch={mismatch}
+            style={{ width: '100%', height: '300px' }}
+            no_header={true}
+            type={show_bit_accuracy ? 'bit_accuracy' : undefined}
+            show_all_files={props.show_all_files}
+            expand_all={props.expand_all}
+            collapse_runs={props.collapse_runs}
+            files_filter={props.files_filter}
+            controls={controls}
+            onControlsChange={changes => updateControls(controls => ({ ...controls, ...changes }))}
+          />
+        </div>
       </>}
     </>;
   }

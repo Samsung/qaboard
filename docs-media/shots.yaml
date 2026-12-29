@@ -1609,10 +1609,19 @@ shots:
     needs: the next runs are computed from T0 (the server computes them from its own clock), see admin.spec.ts
     phase: 3
     status: published
+  - id: project-admin/metrics
+    kind: still
+    project: serving-latency
+    shows: 'Admin → Quality of the inference gateway, as its owner, down to its rules: the table of its metrics, those with a star first, with which way is better, their tolerance, latest value on main, target and rules.'
+    pages: [user-guide/project-gate]
+    needs: the demo stack's admin
+    phase: 3
+    status: planned
+    experimental: true
   - id: project-admin/gate
     kind: still
     project: serving-latency
-    shows: 'Admin → Quality of the inference gateway, as its owner: the table of its metrics with their latest values and rules, the rules of the reference''s qaboard.yaml, then the project rules (p99 for every run, throughput only for `qa batch capacity`), the batches the gate waits for, and "Fail the gate" when a commit loosens its own rules.'
+    shows: 'Admin → Quality of the inference gateway, as its owner, under its metrics: the rules of the reference''s qaboard.yaml, then the project rules (p99 for every run, throughput only for `qa batch capacity`), the batches the gate waits for, and "Fail the gate" when a commit loosens its own rules.'
     pages: [use-cases/software-quality, user-guide/project-gate]
     needs: the demo stack's admin; project-admin.spec.ts saves the project rules before the shot and removes them after
     phase: 3

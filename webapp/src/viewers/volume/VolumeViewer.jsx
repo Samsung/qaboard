@@ -9,6 +9,7 @@ import { useLabels } from "../../comparison/useComparison";
 import { loadable } from "../../utils/loadable";
 import { run_file_url } from "../../utils/paths";
 import { LevelInput } from "../LevelInput";
+import { px } from "../room";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { LabelsTable } from "./LabelsTable";
 import { measure_labels } from "./measures";
@@ -22,11 +23,6 @@ const TextViewer = loadable(() => import('../textViewer'), { fallback: () => <Vi
 const GROUNDTRUTH = Colors.GREEN4;
 const GAP = 8;
 const MAX_ZOOM = 32;
-
-const px = (value, fallback) => {
-  const number = parseFloat(String(value ?? '').replace(/px$/, ''));
-  return Number.isFinite(number) ? number : fallback;
-};
 
 // Read in a Web Worker (tasks.js): only the volume is cached, not the file's bytes
 const useVolume = (url, running, kind) => {

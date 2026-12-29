@@ -96,7 +96,7 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
     <PlotComparison
       sides={sides}
       missing={[...(has_ref && !figure_ref ? [labels.reference] : []), ...others.filter((other, i) => !files_others[i]?.data).map(other => other.label)]}
-      width={fit(px(width, '840px'))}
+      width={fit(px(width, 840, room))}
       room={style?.width ? undefined : room}
       fit={fit}
       layout={layout}
