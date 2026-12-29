@@ -1,6 +1,6 @@
 """
-The SQL of facts about inputs (backend/fact_catalog.py), the Inputs page's filters by facts, the sizes of inputs and
-the regions of collections' members (backend/input_catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL.
+The SQL of facts about inputs (backend/inputs/fact_catalog.py), the Inputs page's filters by facts, the sizes of inputs and
+the regions of collections' members (backend/inputs/catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL.
 Same temporary tables as test_input_catalog.py, in a transaction that is rolled back.
 """
 import datetime
@@ -8,9 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import fact_catalog as facts
-from backend import input_catalog as catalog
-from backend.input_catalog import InputFilters
+from backend.inputs import catalog, fact_catalog as facts
+from backend.inputs.catalog import InputFilters
 from .test_input_catalog import db, inputs, people, one, add_input, add_run, NOW, paths
 
 
@@ -264,7 +263,7 @@ def test_public_ids(db, inputs, sets):
   row = facts.fact_by_id(fact_id)
   assert len(row['public_id']) == 16 and row['set_public_id'] == fact_set['public_id']
   assert row['input_public_id'] is None  # inputs added by the test have none: the API sends their integer id
-  from backend.input_facts import serialize_fact, serialize_set
+  from backend.inputs.facts import serialize_fact, serialize_set
   answer = serialize_fact(row)
   assert (answer['set_id'], answer['set_public_id'], answer['input_id'], answer['public_id']) == (sets.cars, fact_set['public_id'], inputs.street, row['public_id'])
   # the sets' lists don't count facts (a scan per request): only one input's do

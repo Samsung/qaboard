@@ -233,8 +233,8 @@ def cases():
 
 def run(args):
   import backend  # noqa: F401
-  from backend import app, db_session
-  from backend.database import engine, Base
+  from backend.flask_app import app
+  from backend.database import db_session, engine, Base
   from backend.models import User
   from backend import tokens as tokens_lib
   from backend import run_activity

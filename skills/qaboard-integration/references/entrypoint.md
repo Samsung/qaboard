@@ -58,6 +58,9 @@ def run(context):
     }
 ```
 
+`params` can have a `view`: what the run's card opens on, and how its videos' frames are numbered when they are a clip of a
+recording (`{"view": {"videos": {"first_frame": 1200, "frame_step": 2}}}`): see *qaboard-yaml.md*.
+
 ## Metrics
 - A dict. Numbers are plotted and compared; strings are tags, up to 500 characters; `is_failed` is a boolean. Nested dicts are
   named with "/": `{"latency": {"p99": 12}}` is `latency/p99`. NaN is null. Lists aren't metrics: save a file. Rules:

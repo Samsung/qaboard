@@ -15,12 +15,13 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 - **One order, one current run, for every view.** Going from Metrics diff to Visualizations, or from Cards to Tiles,
   keeps the filter, the order and the run people are on.
 - **Every run says why it is where it is**: "PSNR −1.8 dB (−5%)", "misses its target ≥ 30 dB", "failed, like main".
+  Once: a card leaves out what its section and its metrics' tags say, and says nothing of small or no changes.
 - **Hide nothing silently.** Folded sections keep a header with their count and, for small changes, the largest one.
   When nothing needs a look, the page says so, and shows the runs.
 - **Say only what we know.** "Same metrics" is not "identical": the page knows the files of the cards that loaded theirs.
   Nor do we say "within noise": we don't measure it. We say "within the tolerance", which the project chose (`docs/rfcs/metrics.md`).
 - **Red is worse, green is better**, as in the Metrics diff and the cards' tags. Amber is for runs that miss their targets
-  (`webapp/src/missed.js`), with a triangle: they worked. Failed runs differ by their icon and a
+  (`webapp/src/metrics/missed.js`), with a triangle: they worked. Failed runs differ by their icon and a
   darker red, not by another hue. Colors never speak alone: a word, a sign or an icon says the same.
 
 ## The kinds, in order

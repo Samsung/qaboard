@@ -4,14 +4,14 @@
 //
 // The suggestions don't guess: they group the runs' files that differ only by their numbers, or by one folder, into
 // the paths visualizations use (`frame_:frame.png`, `:folder/output.jpg`), and rank them by how many runs have them.
-import { matchPath } from "../router";
+import { matchPath } from "../routing/router";
 import { config_visualizations } from "./controls";
 import { is_audio, is_benchmarks, is_csv, is_field, is_flame_graph, is_test_report, is_recording, is_touchstone, is_trajectory, is_transcript, is_surely_volume } from "./fileTypes";
 
 // what the viewers show well, by how much people want them: images first
 // (not .exr: the image viewer doesn't open it by its name, and Cantaloupe, our image server, doesn't read it)
 const KINDS = [
-  { kind: 'image', is: path => /\.(png|jpe?g|bmp|tiff?|pdf|dng)$/i.test(path) },
+  { kind: 'image', is: path => /\.(png|jpe?g|bmp|avif|tiff?|pdf|dng)$/i.test(path) },
   { kind: 'video', is: path => /\.(mp4|m4v|mov|webm|mkv|gif|webp)$/i.test(path) },
   { kind: 'plot', is: path => /plotly\.(json|html)$/i.test(path) || /\.(html?|svg)$/i.test(path) },
   { kind: 'report', is: path => is_test_report(path) || is_benchmarks(path) || is_flame_graph(path) || is_transcript(path) },

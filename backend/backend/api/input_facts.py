@@ -1,6 +1,6 @@
 """
 Facts about inputs, in sets, with their history (docs/rfcs/input-facts.md): step 1, boxes with labels and a note.
-The rules are in backend/input_facts.py, the SQL in backend/fact_catalog.py. Annotations of other apps (read-only
+The rules are in backend/inputs/facts.py, the SQL in backend/inputs/fact_catalog.py. Annotations of other apps (read-only
 sources a site installs) are api/annotations.py's.
 
 GET          /api/v1/fact-sets?project=&archived=0      the project's and its ancestors' shared sets, and the user's personal ones
@@ -27,11 +27,11 @@ from typing import Any, Dict, Optional
 from flask import request, jsonify
 from sqlalchemy.exc import IntegrityError
 
-from backend import app, db_session
-from .. import input_catalog as catalog
-from .. import fact_catalog as facts
-from ..input_collections import CollectionError, clean_project, clean_text, flag
-from ..input_facts import (
+from backend.flask_app import app
+from backend.database import db_session
+from ..inputs import catalog, fact_catalog as facts
+from ..inputs.collections import CollectionError, clean_project, clean_text, flag
+from ..inputs.facts import (
   FactError, normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_key_value, clean_method,
   clean_version, clean_label_query, is_visible_to, is_owner, is_shared, can_edit, serialize_set, serialize_fact,
   serialize_change, stale_error, snapshot, labels_of, MAX_FACTS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED,

@@ -2,8 +2,8 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 
-import { ComparisonContext } from '../../hooks';
-import { history } from '../../router';
+import { ComparisonContext } from '../../comparison/useComparison';
+import { history } from '../../routing/router';
 import { usePrefsStore } from '../../stores/prefs';
 import { RunsSection } from '../RunsSection';
 import { RunsToolbar } from '../RunsToolbar';
@@ -147,4 +147,24 @@ test('cards say why a run needs a look, unless they say it already', () => {
   expect(screen.queryByTestId('run-reason')).toBeNull();
   rerender(<Reason attention={{ kind: 'failed', like_reference: true }} reference="main"/>);
   expect(screen.getByTestId('run-reason')).toHaveTextContent('Fails in main too');
+});
+
+test("cards don't repeat their section, their metrics' tags, or that nothing changed", () => {
+  const props = { available_metrics: { psnr }, reference: 'main' };
+  const reason = () => screen.queryByTestId('run-reason');
+  const shown_metrics = new Set(['psnr']);
+  const { rerender } = renderWithProviders(<Reason {...props} attention={attention[1]} in_kind/>);
+  expect(reason()).toHaveTextContent('Regressed: PSNR -2 dB');
+  expect(screen.getByText('Regressed:')).toHaveClass('qa-sr-only');
+  rerender(<Reason {...props} attention={attention[1]} shown_metrics={shown_metrics}/>);
+  expect(reason()).toHaveTextContent(/^Regressed$/);
+  rerender(<Reason {...props} attention={attention[1]} in_kind shown_metrics={shown_metrics}/>);
+  expect(reason()).toBeNull();
+  rerender(<Reason {...props} attention={attention[3]}/>);
+  expect(reason()).toBeNull();
+  rerender(<Reason {...props} attention={{ ...attention[1], kind: 'small' }}/>);
+  expect(reason()).toBeNull();
+  // among the improved ones
+  rerender(<Reason {...props} attention={{ kind: 'improved', change: null, others: [], fixed: true }} in_kind/>);
+  expect(reason()).toHaveTextContent('FixedFailed in main');
 });

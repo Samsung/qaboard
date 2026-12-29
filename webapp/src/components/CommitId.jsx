@@ -2,7 +2,7 @@
 import { Button, Classes, Icon, MenuItem } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
-import { is_placeholder_commit, placeholder_hint } from "../utils";
+import { is_placeholder_commit, placeholder_hint } from "../utils/commits";
 
 
 // as git knows it in people's clones, without the remote's name
@@ -11,7 +11,7 @@ const copy_branch = branch => copyWithToast(branch, { what: `the branch name ${b
 const copy_id = id => copyWithToast(id, { what: `the commit id ${id.slice(0, 7)}` });
 
 // The short id: click to copy the full one. Before it, a button for the branch: rows don't always have room to name it.
-// `id`: the commit's, also while it loads
+// `id`: the commit's, also while it loads. null: not shown
 export const CommitId = ({ commit, id = commit?.id }) => {
   if (!id) return <span className="qa-row-sha"/>;
   // runs outside git: no commit id to copy, the row says whose runs they are

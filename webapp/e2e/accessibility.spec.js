@@ -1,7 +1,7 @@
 // Accessibility: axe on a few key pages, against a mocked API, light and dark. Checks only the rules fixed since
 // November 2026 (docs/todo/webapp.md, "Accessibility"), so that they don't regress; the ones left open there aren't checked.
 // AXE_ALL=1 npm run e2e -- accessibility logs every rule's violations instead, to see what's left.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const RULES = [

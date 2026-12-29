@@ -7,8 +7,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Classes, HTMLTable, Icon, Intent, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
-import { useSiteConfig } from "../hooks";
+import { Link } from "../routing/router";
+import { useSiteConfig } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Loading } from "../components/states";

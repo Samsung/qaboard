@@ -1,5 +1,5 @@
 """
-The values the backend's processes share in Redis (hybrid_cache.py, metadata_store.py): pickled, and signed.
+The values the backend's processes share in Redis (hybrid_cache.py, inputs/metadata_store.py): pickled, and signed.
 
 Unpickling runs what the pickle says. Redis only has the network between it and the other services: whoever reaches it
 writes there. So we only unpickle what a process with the server's secret key wrote, for that key of the cache: a value
@@ -15,7 +15,7 @@ SIGNATURE_BYTES = hashlib.sha256().digest_size
 
 
 def _signature(key: str, value) -> bytes:
-  from . import app
+  from backend.flask_app import app
   secret = app.secret_key if isinstance(app.secret_key, bytes) else str(app.secret_key).encode()
   signing_key = hmac.digest(secret, b'qaboard-cache-values', 'sha256')
   # the key's digest: a fixed length, so that no key ends with the start of another's value

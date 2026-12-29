@@ -66,7 +66,7 @@ class FakeServer:
     until they are completed (POST .../upload-plan/complete) or dropped (`aborted`)
   - parts_errors: [(status, body), ...]: what it answers to the next requests for more parts' URLs
   - input_preview: the id of the run's input, when the server doesn't read its file: its answer to the run's start
-    asks for a preview (backend/input_previews.py), PUT /api/v1/inputs/<id>/preview?project= keeps it in `previews`
+    asks for a preview (backend/inputs/previews.py), PUT /api/v1/inputs/<id>/preview?project= keeps it in `previews`
   - public_id: the run's public id in its answers (backend/public_ids.py) when the server chooses it. None: a server
     from before public ids
   - client_ids: like the server, a new run takes the public id the client sent. False: a server from before it (it

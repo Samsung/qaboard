@@ -8,7 +8,7 @@ import { NewProjectDialog } from '../NewProjectDialog';
 import { ProjectLifecycle } from '../Lifecycle';
 import { projectIdProblem } from '../api';
 import { renderWithProviders } from '../../test-utils';
-import { history } from '../../router';
+import { history } from '../../routing/router';
 
 const json = (data, status = 200) => Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } }));
 const mockApi = routes => vi.spyOn(globalThis, 'fetch').mockImplementation((url, init = {}) => {

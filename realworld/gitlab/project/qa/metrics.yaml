@@ -1,0 +1,10 @@
+available_metrics:
+  psnr:
+    label: PSNR
+    suffix: dB
+    smaller_is_better: false
+  latency:
+    label: Latency
+    suffix: ms
+    smaller_is_better: true
+main_metrics: [psnr, latency]

@@ -6,7 +6,7 @@ import { screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ExportPlugin } from '../ExportPlugin';
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { renderWithProviders } from '../../test-utils';
 import { usePrefsStore } from '../../stores/prefs';
 import { setPathMappings } from '../../utils/paths';

@@ -3,9 +3,9 @@
 // A group's own page, /group: ./GroupPage.jsx.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import styled from "styled-components";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 
 import { DateTime } from 'luxon';
 
@@ -35,20 +35,23 @@ import { WhatsNewLink } from '../releaseNotes/ReleaseNotes'
 import { ThemeButton } from '../components/ThemeButton'
 import { PaletteButton } from '../palette/CommandPalette'
 import Footer, { repository_url } from '../components/Footer'
-import { usePrefetchProject, useProjects, useSiteConfig, useUser } from '../hooks'
+import { usePrefetchProject } from "../hooks/commits";
+import { useProjects } from "../hooks/projects";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { usePrefsStore } from '../stores/prefs'
-import { project_web_url } from "../utils"
+import { project_web_url } from "../git";
 import { build_tree, filter_projects, flat_node, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { Welcome, useFeaturedProjects } from "./Welcome"
 import { FeaturedShowcases } from "./ThingsToTry"
-import { useAppPageTitle } from "../pageTitle";
+import { useAppPageTitle } from "../routing/pageTitle";
 import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 import { ViewError, NonIdealState } from "../components/states";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Brand } from "../components/Brand";
 import { toRelative, formatDateTime } from '../utils/dates';
+import { plural } from "../utils/plural";
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -70,7 +73,6 @@ export const QuietTag = () => <Tooltip content={quiet_tooltip} placement="top">
   <Tag minimal round icon="moon" style={{ cursor: 'help' }} tabIndex={0} aria-label={`Quiet: ${quiet_tooltip}`}>quiet</Tag>
 </Tooltip>;
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // As tall as their skeletons. They wrap at phone width.
 const card_style = { margin: '0 0 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 12px', minHeight: 84, padding: '12px 16px' };

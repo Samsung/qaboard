@@ -14,11 +14,13 @@ import download_icon from "@blueprintjs/icons/lib/esm/generated/16px/paths/downl
 import Plot, { downloadPlot, hoverPlot, relayoutPlotLikeUsers, restylePlotLikeUsers, unhoverPlot } from "../../components/Plot";
 import { copyWithToast } from "../../utils/clipboard";
 import { usePrefsStore } from "../../stores/prefs";
+import { STEP_CURSOR_COLOR } from "../../design/sideColors";
 import { createPlotMember } from "../plotlySync";
 import { align_figures } from "./align";
 import { comparison_plan } from "./compare";
 import { ALL_PLOTS, plot_yaml, usePlotChoice } from "./choice";
 import { axis_id, axis_key, layout_value, title_text } from "./figure";
+import { clicked_frame, frame_axes, mark_frame } from "./frames";
 import { same_points } from "./hover";
 import { merge_figures } from "./merge";
 import styles from "./plotly.module.css";
@@ -26,7 +28,15 @@ import styles from "./plotly.module.css";
 
 // A figure that zooms and pans with the others of its group
 // axes: { [its axis]: the group's name for it }, for a figure whose subplots are elsewhere
-const SyncedPlot = ({ group, axes, onDrawn, ...props }) => {
+// frames: { axis, frame, onPick }, for the plots by frame of a run with videos (frames.js). axis: qaboard.yaml's frame_axis
+const SyncedPlot = ({ group, axes, onDrawn, frames, layout, ...props }) => {
+  const by_frame = frames ? frame_axes({ data: props.data, layout }, frames.axis) : null;
+  const picks = by_frame?.size > 0 ? {
+    onClick: event => {
+      const frame = clicked_frame(event, by_frame);
+      if (frame !== undefined) frames.onPick(frame);
+    },
+  } : undefined;
   const [member] = useState(() => createPlotMember({ relayout: relayoutPlotLikeUsers }));
   const graph_div = useRef(null);
   const drawn = (figure, gd) => {
@@ -38,7 +48,7 @@ const SyncedPlot = ({ group, axes, onDrawn, ...props }) => {
     if (graph_div.current) member.drawn(graph_div.current, group, axes);
     return () => member.detach();
   }, [member, group, axes]);
-  return <Plot {...props} onInitialized={drawn} onUpdate={drawn} onRelayout={event => member.relayouted(event)}/>;
+  return <Plot {...props} {...picks} layout={picks ? mark_frame({ data: props.data, layout }, by_frame, frames.frame, STEP_CURSOR_COLOR) : layout} onInitialized={drawn} onUpdate={drawn} onRelayout={event => member.relayouted(event)}/>;
 };
 
 const icon = path => ({ width: 16, height: 16, path: path.join(' ') });
@@ -272,8 +282,9 @@ const no_hidden = new Set();
 //    (id: 'groundtruth'). `color`: the page's color for the result, in the theme.
 // missing: the names of the references without this plot.
 // width: the plot's. room: what there is for several next to each other, when nothing says how wide plots are. layout, side_by_side: qaboard.yaml's. plot: what people's choice is about, for all the runs.
+// frames: SyncedPlot's.
 // yaml_of(side_by_side): what to paste in qaboard.yaml. group: the figures it zooms with.
-const PlotComparison = ({ sides, missing, width: one_width, room, fit, layout, side_by_side, project, plot, name, config, path, group, is_dark, together }) => {
+const PlotComparison = ({ sides, missing, width: one_width, room, fit, layout, side_by_side, project, plot, name, config, path, group, is_dark, together, frames }) => {
   const [hidden_, setHidden] = useState(no_hidden);
   const choice = usePlotChoice(project, plot);
   const background = is_dark ? '#1c2127' : '#ffffff';
@@ -305,7 +316,7 @@ const PlotComparison = ({ sides, missing, width: one_width, room, fit, layout, s
   }, [is_overlay, sides, results, background, layout]);
 
   const plot_config = useMemo(() => ({ modeBarButtonsToAdd: [link_button(together)] }), [together]);
-  const synced = { group, config: plot_config, revision: together ? 'together' : 'own' };
+  const synced = { group, frames, config: plot_config, revision: together ? 'together' : 'own' };
 
   if (merged && merged.data.length === 0 && sides.length === 1) return null;
   const same = merged ? sides.slice(1).filter(side => !hidden.has(side.id)).map(side => ({ side, names: merged.sides.find(s => s.id === side.id).same })).filter(({ names }) => names.length > 0) : [];
@@ -315,6 +326,8 @@ const PlotComparison = ({ sides, missing, width: one_width, room, fit, layout, s
     ...(merged?.missing.length > 0 ? [`Not on these axes: ${list([...new Set(merged.missing.map(m => m.name))])}, see it side by side.`] : []),
     ...(missing?.length > 0 ? [`No such plot for ${list(missing)}.`] : []),
   ];
+  const goes_to_frames = !!frames && (merged ? [merged] : figures.map(({ figure }) => figure)).some(figure => frame_axes(figure, frames.axis).size > 0);
+  if (goes_to_frames) notes.push('Click a point to show its frame in the video.');
   return <div className={styles.comparison}>
     {sides.length > 1 && <div className={styles.toolbar} style={{ maxWidth: width }}>
       {is_overlay ? <Key sides={sides} merged={merged} hidden={hidden} setHidden={setHidden}/> : <span/>}

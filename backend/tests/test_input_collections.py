@@ -1,5 +1,5 @@
 """
-The rules of inputs and collections, without the database (backend/input_collections.py): names, references, the
+The rules of inputs and collections, without the database (backend/inputs/collections.py): names, references, the
 projects a reference looks in, what clients send, and what we answer.
 """
 import datetime
@@ -8,12 +8,13 @@ import json
 import pytest
 import yaml
 
-from backend.input_collections import (
+from backend.inputs.collections import (
   CollectionError, normalize_name, clean_text, clean_input_ids, clean_version, clean_project, clean_group_id, parse_ref, Ref,
-  lookup_projects, is_visible_from, ref_of, like_escape, search_tokens, normalize_folder, clean_metadata_filters, full_path, clean_page, clean_sort, flag,
+  lookup_projects, is_visible_from, ref_of, search_tokens, normalize_folder, clean_metadata_filters, full_path, clean_page, clean_sort, flag,
   thumbnail_size, iso, input_file, serialize_input, thumbnail_url, serialize_collection, serialize_version, batch_name, export_yaml,
   stale_error, MAX_INPUTS, MAX_LIMIT,
 )
+from backend.search import escape_like
 
 
 def error_of(function, *args):
@@ -114,8 +115,8 @@ class TestRefs:
 
 
 class TestSearchesAndPages:
-  def test_like_escape(self):
-    assert like_escape("a_b%c\\d") == "a\\_b\\%c\\\\d"
+  def test_escape_like(self):
+    assert escape_like("a_b%c\\d") == "a\\_b\\%c\\\\d"
 
   def test_tokens(self):
     assert search_tokens(" night  street ") == ["night", "street"]

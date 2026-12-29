@@ -1,6 +1,6 @@
 // What runs log while they run (run.log() in Python): their series show on their card, without anything in
 // qaboard.yaml, next to the reference run's. Against a mocked API and storage.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = {};

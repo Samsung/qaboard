@@ -6,7 +6,7 @@ import {
   changes_lines, changes_sentence, download_name, fetch_capped_text, git_commands, group_local_changes, index_patch, omitted_message,
   patch_url, redo_local_note, restore_command, state_key, unpushed_commit, unpushed_text,
 } from '../localChanges';
-import { filter_batch } from '../../../utils';
+import { filter_batch } from '../../../utils/runFilters';
 import { language } from '../../../viewers/text';
 import { is_patch } from '../../../viewers/fileTypes';
 

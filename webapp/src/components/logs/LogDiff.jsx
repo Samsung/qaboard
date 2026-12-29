@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Classes, HTMLSelect, Icon, Intent, Spinner, Switch, Tag } from "@blueprintjs/core";
 
-import { isPhone } from "../../siderState";
+import { isPhone } from "../../sider/siderState";
 import { MonacoDiffEditor, preloadMonaco } from "../MonacoEditor";
 import { NonIdealState } from "../states";
 import { formatBytes } from "./LogViewer";

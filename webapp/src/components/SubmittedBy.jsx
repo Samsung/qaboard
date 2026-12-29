@@ -2,8 +2,8 @@
 // `data.submitted_by` the user the server authenticated, from their token or session (design/user-management.md §11.2).
 import { Classes, Icon, Intent, MenuItem, Tag, Tooltip } from "@blueprintjs/core";
 
-import { useSiteConfig } from "../hooks";
-import { Link } from "../router";
+import { useSiteConfig } from "../hooks/server";
+import { Link } from "../routing/router";
 import { person_url } from "../people/api";
 
 

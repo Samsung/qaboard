@@ -873,7 +873,7 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
     {!set.loading && !set.error && regions.length === 0 && <span className="qiv-muted">
       {set.regions ? set.empty ?? 'No regions' : set.load ? <Button text="Find regions" onClick={onRetry} /> : null}
     </span>}
-    {regions.length > 0 && <Button
+    {regions.length > 0 && onOutlinesChange && <Button
       icon={outlines ? 'eye-open' : 'eye-off'}
       title={`${outlines ? 'Hide' : 'Show'} the outlines of the regions on the images (o)`}
       active={outlines}

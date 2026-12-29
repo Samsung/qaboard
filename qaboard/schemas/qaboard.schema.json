@@ -431,7 +431,7 @@
         "max_missed_runs": {"type": ["integer", "null"], "description": "How many runs may miss their targets (metrics with target_passfail, or `missed`). Default: not checked."},
         "max_missing_tests": {"type": ["integer", "null"], "minimum": 0, "description": "How many tests of the reference may not run in the new commit. Default: not checked, but always listed."},
         "require_bit_accuracy": {"enum": [true, false, "strict"], "description": "true: fail when a run's output files differ from its reference run's. strict: also when some of the reference's files are missing."},
-        "accept": {"enum": ["write", "others", "never", null], "description": "Who may accept a regression with `/qa accept` in a comment on the pull request: write (the default), anyone who can write to the repository. others: those of them who didn't open the pull request. never: nobody. The stricter of this and the project's settings wins."}
+        "accept": {"enum": ["write", "others", "never", null], "description": "Who may accept a regression with `/qa accept` in a comment on the pull request: write (the default), anyone who can write to the repository, or on GitLab merge into the target branch. others: those of them who didn't open the pull request. never: nobody. The stricter of this and the project's settings wins."}
       },
       "additionalProperties": false
     },

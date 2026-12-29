@@ -7,19 +7,19 @@ import { useLocation } from "react-router";
 import { Button, Classes, Collapse, Intent, Spinner, Switch, Tag, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link, useRouter, history } from "../router";
+import { Link, useRouter, history } from "../routing/router";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { UserAvatar } from "../components/avatars";
 import { CannotShow, LinkButton } from "../components/states";
 import { LoadMore } from "../components/LoadMore";
-import { BatchStatus, DefaultMetric } from "../BatchList";
+import { BatchStatus, DefaultMetric } from "../commitLists/BatchList";
 import { BatchRow, Empty, LoadError, Rows, Section, SkeletonRows } from "../home/parts";
-import { is_running } from "../home/logic";
-import { metrics_fill_defaults } from "../utils";
+import { is_running, default_metric_of } from "../home/logic";
 import { Time } from "../settings/format";
-import { useAppPageTitle } from "../pageTitle";
+import { useAppPageTitle } from "../routing/pageTitle";
 import { personQuery, personProjectsQuery, personRunningQuery, personWorkQuery, person_project_url } from "./api";
 import { BatchEndIcon } from "../components/MissedTags";
+import { plural } from "../utils/plural";
 
 
 const decode = value => {
@@ -46,7 +46,6 @@ const Columns = styled.div`
   @media (max-width: 860px) { grid-template-columns: minmax(0, 1fr); }
 `;
 
-const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
 const PersonHeader = ({ person }) => {
   const name = person.full_name || person.user_name;
@@ -93,12 +92,6 @@ const Running = ({ person }) => {
   </Section>;
 };
 
-
-// The server says how to show each batch's default metric: we don't fetch every project
-const default_metric_of = batch => ({
-  default_metric: batch.default_metric,
-  available_metrics: batch.default_metric_info ? metrics_fill_defaults({ [batch.default_metric]: batch.default_metric_info }) : {},
-});
 
 const setCi = ci => {
   const params = new URLSearchParams(window.location.search);

@@ -1,7 +1,7 @@
 // How often what shows runs waiting or running is refreshed
 import { QueryClient } from '@tanstack/react-query';
 
-import { batchesPagesQuery, commitQuery, commitCountsQuery, commitsQuery, findCachedCommit, manifestQuery } from '../queries';
+import { batchesPagesQuery, commitQuery, commitCountsQuery, commitsPagesQuery, commitsQuery, findCachedCommit, manifestQuery } from '../queries';
 
 const minutes = 60 * 1000;
 const commit = ({ pending = 1, valid = 9 } = {}) => ({
@@ -69,6 +69,35 @@ test('commits are found in the lists of the cache, next to the counts', () => {
   expect(findCachedCommit(queryClient, 'p', 'abc')).toBeUndefined();
   queryClient.setQueryData(commitsQuery({ project: 'p' }).queryKey, [commit()]);
   expect(findCachedCommit(queryClient, 'p', 'abc')?.id).toBe('abc');
+});
+
+// Lists ask for each qaboard.yaml and its metrics once: commits with the same as one before them say which one
+describe('lists of commits with the same configuration', () => {
+  const config = { qatools_config: { project: { name: 'p' } }, qatools_metrics: { available_metrics: { psnr: { target: 30 } }, main_metrics: ['psnr'] } };
+  const list = [
+    { id: 'a', data: { ...config, commit_branch: 'main' }, batches: {} },
+    { id: 'b', data: { commit_branch: 'dev' }, same_config_as: 'a', batches: {} },
+    // it declares a metric in its code, too
+    { id: 'c', data: { metrics_definitions: { ssim: { target: 1 } } }, same_config_as: 'a', batches: {} },
+    { id: 'd', data: {}, batches: {} },
+  ];
+  const fetched = async options => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(list))));
+    const data = await queryClient['initialPageParam' in options ? 'fetchInfiniteQuery' : 'fetchQuery'](options);
+    const [request] = fetch.mock.calls[0];
+    expect(new URL(request.url ?? request, 'http://localhost').searchParams.get('config')).toBe('once');
+    return data.pages ? data.pages[0].commits : data;
+  };
+
+  test.each([['all', commitsQuery], ['by page', commitsPagesQuery]])('they all have it: %s', async (_, query) => {
+    const [a, b, c, d] = await fetched(query({ project: 'p' }));
+    expect(b.data).toEqual({ ...a.data, commit_branch: 'dev' });
+    expect(b).not.toHaveProperty('same_config_as');
+    expect(c.data.qatools_config).toEqual(config.qatools_config);
+    expect(Object.keys(c.data.qatools_metrics.available_metrics).sort()).toEqual(['psnr', 'ssim']);
+    expect(Object.keys(a.data.qatools_metrics.available_metrics)).toEqual(['psnr']);
+    expect(d.data).toEqual({});
+  });
 });
 
 // The server tags commits with an ETag: refreshes send it back, and keep what they have when it answers 304

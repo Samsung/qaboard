@@ -1,6 +1,6 @@
 """
 Collections: named, versioned lists of inputs of a project (docs/design/inputs-and-collections.md).
-The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py.
+The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalog.py.
 
 GET          /api/v1/collections?project=&archived=0     the project's and its ancestors'
 POST         /api/v1/collections                          create one, with its version 1
@@ -24,12 +24,13 @@ from typing import Optional
 from flask import request, jsonify, Response, g, has_request_context
 from sqlalchemy.exc import IntegrityError
 
-from backend import app, db_session
-from .. import input_catalog as catalog
-from ..input_collections import (
-  CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref,
-  lookup_projects, is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version,
-  serialize_input, export_yaml, stale_error, is_shared, is_owner, is_visible_to, name_taken_message, region_key, MAX_DESCRIPTION, MAX_NOTES,
+from backend.flask_app import app
+from backend.database import db_session
+from ..inputs import catalog
+from ..inputs.collections import (
+  CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref, lookup_projects,
+  is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
+  is_shared, is_owner, is_visible_to, name_taken_message, region_key, MAX_DESCRIPTION, MAX_NOTES,
 )
 from ..access import can
 from ..audit import audit, capped, diff
@@ -182,8 +183,8 @@ def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
   """{ref: fact} of the facts named by `refs` (integer or public ids) whose set the user sees from the project"""
   if not refs:
     return {}
-  from .. import fact_catalog
-  from ..input_facts import is_visible_to
+  from ..inputs import fact_catalog
+  from ..inputs.facts import is_visible_to
   sets: dict = {}
   found = {}
   for fact in fact_catalog.facts_by_ref(refs):

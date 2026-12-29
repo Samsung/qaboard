@@ -137,7 +137,7 @@ def create(user_name):
   The account of the pending sign-in, named `user_name`, and its session. Raises PendingError, or SignInError when the
   sign-in can't make an account (limits, blocked domains...). => (user, next page). Commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from . import identities, profiles
   from .accounts import create_account, finish
   pending = load()

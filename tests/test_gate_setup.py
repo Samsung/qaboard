@@ -7,10 +7,10 @@ from pathlib import Path
 
 import yaml
 
-from qaboard import gate_backtest, gate_explain, gate_init, gate_junit
-from qaboard.gate_config import parse_config
-from qaboard.gate_report import json_safe
-from qaboard.gate_sentences import other_checks, rule_sentences
+from qaboard.gate import backtest as gate_backtest, explain as gate_explain, init as gate_init, junit as gate_junit
+from qaboard.gate.config import parse_config
+from qaboard.gate.report import json_safe
+from qaboard.gate.sentences import other_checks, rule_sentences
 from qaboard.junit import read_junit
 
 from .test_gate import SHA, TestGateCommand as GateCommand

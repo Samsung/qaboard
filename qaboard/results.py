@@ -6,7 +6,7 @@ QA-Board's runs from Python: the runs a web app page shows, as `Run` objects.
         print(run.input, run.metrics.get("psnr"), run.output_dir / "output.png")
 
 The URL is the one in the browser: `runs()` reads the project, commit, batch and filter from it like the web app
-(webapp/src/selection.js) and asks the server for the runs, filtered like the web app does (qaboard/filters.py).
+(webapp/src/routing/selection.js) and asks the server for the runs, filtered like the web app does (qaboard/filters.py).
 `qa runs <url>` does the same from the shell.
 
 `run.log_metrics({...})` adds metrics to a run: the server merges them and remembers who added them, with which
@@ -38,6 +38,7 @@ from .metrics import declared_metrics, merge_definitions, normalize
 from .series import Point
 # how we talk to the server, shared with qaboard/upload.py, commit_artifacts.py, run_files.py...
 from .http_client import ResultsError, request_json, request as http_request  # noqa: F401 (ResultsError: imported from here)
+from .payloads import plain
 
 
 # Runs of `qa optimize`'s iterations: the web app doesn't show them with the batch's runs
@@ -88,7 +89,7 @@ def _strip_prefix(path: str, prefix: str) -> str | None:
 def parse_url(url: str, server: str | None = None) -> _Selection:
   """
   Reads a web app URL like `https://qaboard/<project>/commit/<commit>?batch=ci&filter=night&reference=<id>&batch_ref=…`,
-  the way the web app does (webapp/src/selection.js).
+  the way the web app does (webapp/src/routing/selection.js).
 
   The project is everything before `/commit/` (project ids contain slashes). `/<project>/commit` is the latest commit
   with results (on `?branch=` if given). Give `server` when QA-Board is served under a path prefix, e.g.
@@ -145,7 +146,7 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
       return None
     path = stripped
   segments = [s for s in path.split('/') if s]
-  # like the web app's routes (webapp/src/route_paths.js): the project is everything before the last "runs"
+  # like the web app's routes (webapp/src/routing/route_paths.js): the project is everything before the last "runs"
   index = next((i for i in reversed(range(len(segments))) if segments[i] == 'runs'), None)
   if index is None or index == 0:
     return None
@@ -187,7 +188,7 @@ MAX_IDS = 200
 MAX_DAYS = 3650
 # With the CI's runs
 MAX_DAYS_WITH_CI = 90
-# The web app's project routes matched before the Runs page (webapp/src/route_paths.js)
+# The web app's project routes matched before the Runs page (webapp/src/routing/route_paths.js)
 FIRST_ROUTES = ('committer', 'commits', 'commit', 'dashboard', 'trends', 'history', 'milestone')
 # a run in the Runs page's address: its public id, or its integer id
 RUN_REF = re.compile(r'[a-z2-7]{16}|\d+')
@@ -210,15 +211,6 @@ def _exact_route(segments: list[str]) -> bool:
 
 # Run's fields given as read-only mappings
 _MAPPINGS = ('extra_parameters', 'params', 'metrics', 'input_metadata', 'data')
-
-
-def _plain(value: Any) -> Any:
-  """A copy of `value` with plain dicts and lists, for JSON"""
-  if isinstance(value, Mapping):
-    return {k: _plain(v) for k, v in value.items()}
-  if isinstance(value, (list, tuple)):
-    return [_plain(v) for v in value]
-  return value
 
 
 def run_filter(id: Any, public_id: str | None = None) -> str | None:
@@ -492,7 +484,7 @@ class Run:
 
   def to_dict(self) -> dict[str, Any]:
     """The run as JSON-friendly data: what `qa runs --json` prints"""
-    d = {f.name: _plain(getattr(self, f.name)) for f in fields(self)}
+    d = {f.name: plain(getattr(self, f.name)) for f in fields(self)}
     d['output_dir'] = str(self.output_dir) if self.output_dir else None
     d['state'] = self.state
     d['status'] = self.status

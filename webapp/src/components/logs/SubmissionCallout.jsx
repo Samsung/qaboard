@@ -3,8 +3,8 @@ import styled from "styled-components";
 import { DateTime } from "luxon";
 import { Button, Classes, Intent, Spinner, Tooltip } from "@blueprintjs/core";
 
-import { useAgents, waitText } from "../../agents";
-import { updateSelected } from "../../selection";
+import { useAgents, waitText } from "../../batches/agents";
+import { updateSelected } from "../../routing/selection";
 import { withCode } from "./LsfReport";
 import { lsfHint, lsfKilled, lsfReason } from "./lsf";
 import { batchSubmissions, is_final, useSubmissionStatus, whereItRuns } from "./submissions";

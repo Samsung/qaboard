@@ -1,6 +1,6 @@
 /**
  * Which viewer the app of `qa mcp` opens for a file, from what the server's `read_output` answers
- * (output_content in qaboard/evidence.py). Run with: cd webapp && npm test -- mcp-app
+ * (output_content in qaboard/evidence/answers.py). Run with: cd webapp && npm test -- mcp-app
  */
 import fs from 'node:fs';
 import path from 'node:path';

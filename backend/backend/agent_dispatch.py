@@ -126,7 +126,11 @@ def send_form(url: str, data: dict):
 
 def _problem(response, gitlab: bool = False) -> str:
   try:
-    detail = str(response.json().get('message') or '')[:200]
+    message = response.json().get('message') or ''
+    if isinstance(message, dict):
+      # GitLab's {"base": ["Reference not found"]}
+      message = ', '.join(str(text) for texts in message.values() for text in (texts if isinstance(texts, list) else [texts]))
+    detail = str(message)[:200]
   except Exception:
     detail = ''
   if gitlab:
@@ -153,7 +157,7 @@ def save(project: str, body: dict, user) -> "Tuple[AgentDispatch, bool]":
   that the workflow is there. Without `token`, the saved one is kept when the host and repository are the same.
   (row, created). Raises DispatchError. The caller audits and commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import AgentDispatch
   text = lambda key: body[key].strip() if isinstance(body.get(key), str) else ''
   repo, workflow, ref, token = text('repo'), text('workflow'), text('ref'), text('token')
@@ -262,7 +266,7 @@ def dispatch(request) -> Optional[str]:
 
 
 def delete(project: str) -> bool:
-  from backend import db_session
+  from backend.database import db_session
   from .models import AgentDispatch
   row = AgentDispatch.query.filter(AgentDispatch.project == project).one_or_none()
   if row is None:

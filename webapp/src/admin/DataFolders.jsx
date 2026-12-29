@@ -7,7 +7,7 @@ import { Alert, Button, Classes, HTMLTable, InputGroup, Intent, Switch, Tag, Too
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";

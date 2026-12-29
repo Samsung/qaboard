@@ -880,7 +880,7 @@ class TestRunsPageUrl(unittest.TestCase):
     with mock_get(commit_response()) as get:
       runs("https://qaboard/ml/runs/commit/abc?batch=ci")
     self.assertEqual(get.call_args.args[1], 'https://qaboard/api/v1/commit/abc')
-    # pages matched before the Runs page when they end the address (webapp/src/route_paths.js exact_route_names)
+    # pages matched before the Runs page when they end the address (webapp/src/routing/route_paths.js exact_route_names)
     from qaboard.results import _runs_page
     for url in ('https://q/ml/runs/x/access', 'https://q/ml/runs/x/inputs', 'https://q/ml/runs/x/admin/gate',
                 'https://q/ml/runs/x/collections/abcdefghijklmnop', 'https://q/ml/runs/x/trends/main'):

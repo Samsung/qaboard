@@ -5,7 +5,7 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { SessionsTab, describeUserAgent } from '../SessionsTab';
 import { SignInTab } from '../SignInTab';
 import { renderWithProviders } from '../../test-utils';

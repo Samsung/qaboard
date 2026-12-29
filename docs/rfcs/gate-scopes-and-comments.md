@@ -1,6 +1,6 @@
 # RFC: the gate per label and per batch, and one comment that several jobs share
 
-Status: implemented, November 2026 (`qaboard/gate.py`, `tests[].batch` in `backend/backend/compare.py`, the Quality
+Status: implemented, November 2026 (`qaboard/gate/command.py`, `tests[].batch` in `backend/backend/compare.py`, the Quality
 gate page). Extends `website/docs/quality-gate.mdx` (experimental) and `docs/rfcs/project-admin.md` (project rules).
 What the gate compares doesn't change: a commit's results against the reference's, as today. Decided while building
 it: a rule's `label` isn't shown in the tables (the section is the label's); `expect_batches` is one check per label

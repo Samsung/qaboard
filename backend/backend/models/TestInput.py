@@ -14,7 +14,7 @@ from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.exc import IntegrityError
 
 from qaboard.conventions import slugify_hash
-from backend.models import Base
+from backend.database import Base
 from backend.public_ids import public_id_column
 
 
@@ -37,7 +37,7 @@ class TestInput(Base):
   path: Mapped[str] = mapped_column(String(), index=True, nullable=False)
   database: Mapped[str] = mapped_column(String(), index=True, nullable=False)
   # Who shares the input: '' every project, 'ns/<namespace>', 'repo/<root project>'. Decided by the server
-  # (backend/input_scopes.py), never sent by clients.
+  # (backend/inputs/scopes.py), never sent by clients.
   scope: Mapped[str] = mapped_column(Text(), nullable=False, default='', server_default='')
   __table_args__ = (
     Index('uq_test_inputs_scope_database_path', 'scope', 'database', 'path', unique=True),
@@ -65,17 +65,17 @@ class TestInput(Base):
     return self.path.split('/')[-1]
 
   data: Mapped[dict[str, Any]] = mapped_column(JSON(), nullable=False, default=dict, server_default='{}')
-  # Stored, for the Inputs page's filters and facets (backend/input_catalog.py): data.metadata as jsonb (NULL unless
+  # Stored, for the Inputs page's filters and facets (backend/inputs/catalog.py): data.metadata as jsonb (NULL unless
   # it's an object), and the full path users see (database/path). PostgreSQL computes them: never write them.
   # Same expressions as the migration d2f4a6c8e0b1.
   meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), Computed("CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END", persisted=True))
   full_path: Mapped[str | None] = mapped_column(Text(), Computed("CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END", persisted=True))
 
-  # When the server found the input's file missing, while its folder was reachable (backend/input_files.py): the Inputs
+  # When the server found the input's file missing, while its folder was reachable (backend/inputs/files.py): the Inputs
   # page hides these inputs. NULL: found, or never checked. Cleared when the file is found again or a run records it.
   file_missing_since: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
 
-  # Its dates, for the Inputs page's filters (backend/input_dates.py): when it was recorded, as the clock said there (no
+  # Its dates, for the Inputs page's filters (backend/inputs/dates.py): when it was recorded, as the clock said there (no
   # time zone); when its file was created, at the latest (UTC), and last modified (UTC). NULL: unknown. Read by the input_dates job, at dates_checked_at:
   # set to NULL to have them read again (its metadata, which may say when it was recorded, changed).
   recorded_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
@@ -108,7 +108,7 @@ class TestInput(Base):
   def get_or_create(session, database, path, autocommit=False, scope=''):
     """`scope`: input_scopes.scope_of(project, database)"""
     if scope:
-      from backend.input_scopes import ensure_scoped_uniqueness
+      from backend.inputs.scopes import ensure_scoped_uniqueness
       ensure_scoped_uniqueness(session)
     try:
       test_input = (session
@@ -138,7 +138,7 @@ class TestInput(Base):
 class UnreachableFolder(Base):
   """
   A folder of inputs the server doesn't see: not mounted in its container, or an empty mount point
-  (backend/input_files.py). The Inputs page hides the inputs under it. Removed once the folder is back.
+  (backend/inputs/files.py). The Inputs page hides the inputs under it. Removed once the folder is back.
   """
   __tablename__ = 'unreachable_folders'
   folder: Mapped[str] = mapped_column(Text(), primary_key=True)

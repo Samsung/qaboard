@@ -7,7 +7,8 @@ Changing them needs project.access, like its Access page: owners, and the server
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import retention
 from ..audit import audit, diff
 from ..access import authorize, can, denied

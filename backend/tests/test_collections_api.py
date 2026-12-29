@@ -1,5 +1,5 @@
 """
-The API of inputs and collections (api/inputs.py, api/collections.py) with the SQL mocked (backend/input_catalog.py):
+The API of inputs and collections (api/inputs.py, api/collections.py) with the SQL mocked (backend/inputs/catalog.py):
 permissions, validation, the answers. The SQL itself is tested in test_input_catalog.py. See tests/TESTING.md.
 """
 import datetime
@@ -48,7 +48,7 @@ class Permissions:
 
 @pytest.fixture
 def apis(monkeypatch):
-  from backend import input_catalog as catalog
+  from backend.inputs import catalog
   from backend.api import inputs, collections
   permissions = Permissions()
   # bob reads a and its subprojects, develops in a
@@ -92,8 +92,8 @@ def apis(monkeypatch):
   fake.image_size_of.return_value = (None, None)
   fake.record_image_size.return_value = True
   fake.member_regions.return_value = []
-  # the sets the Inputs page and collections count facts in (backend/fact_catalog.py)
-  from backend import fact_catalog
+  # the sets the Inputs page and collections count facts in (backend/inputs/fact_catalog.py)
+  from backend.inputs import fact_catalog
   for name in ('sets_of', 'fact_counts', 'set_by_id', 'facts_by_ref'):
     mock = MagicMock(name=f"facts.{name}")
     monkeypatch.setattr(fact_catalog, name, mock)
@@ -644,7 +644,7 @@ def test_stale_versions(apis, dummy_app):
     return call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST', json=body)
   response = save({'inputs': [1], 'base_version': 1})
   assert (response.status_code, response.get_json()['reason'], response.get_json()['latest_version']) == (409, 'stale_version', 2)
-  from backend.input_catalog import StaleVersion
+  from backend.inputs.catalog import StaleVersion
   apis.sql.add_version.side_effect = StaleVersion(3)
   response = save({'inputs': [1], 'base_version': 2})
   assert (response.status_code, response.get_json()['latest_version']) == (409, 3)

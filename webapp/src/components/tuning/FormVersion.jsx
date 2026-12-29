@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Checkbox, Classes, Dialog, DialogBody, DialogFooter, Intent, TextArea } from "@blueprintjs/core";
 
 import { usePrefsStore } from "../../stores/prefs";
-import { track } from "../../analytics";
+import { track } from "../../telemetry/analytics";
 import { toaster } from "../../toaster";
 import { Callout } from "../headings";
 

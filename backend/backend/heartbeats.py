@@ -19,7 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.orm.attributes import flag_modified
 
 from . import config
-from .attempts import iso_utc
+from .clock import iso
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ def started(output, data: dict, now: Optional[datetime.datetime] = None) -> None
 
 def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:
   """Fails the running runs that send heartbeats and stayed silent too long. Returns how many."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import Output
   if not config.silent_run_timeout_minutes:
     return 0
@@ -74,7 +74,7 @@ def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:
   for output in silent:
     # like the runs "Fail stuck runs" fails (backend/run_activity.py:fail_runs), shown in Runs activity
     reason = f"Stopped reporting at {output.reported_at.strftime('%Y-%m-%d %H:%M')} UTC, e.g. its machine was killed or lost the network: marked as failed after {config.silent_run_timeout_minutes:g} minute{'' if config.silent_run_timeout_minutes == 1 else 's'}."
-    output.data = {**(output.data or {}), 'silent_since': iso_utc(output.reported_at), 'failed_reason': reason}
+    output.data = {**(output.data or {}), 'silent_since': iso(output.reported_at), 'failed_reason': reason}
     flag_modified(output, 'data')
     output.is_failed = True
     output.set_status(False, False, now=now)

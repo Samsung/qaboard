@@ -14,9 +14,9 @@ All for who reads the project (and the tokens of its batches): what they'd see i
 """
 from flask import request, jsonify
 
-from backend import app
+from backend.flask_app import app
 from .. import bucket_inputs, buckets
-from ..input_collections import CollectionError, clean_project
+from ..inputs.collections import CollectionError, clean_project
 from .auth import require_project_access
 
 

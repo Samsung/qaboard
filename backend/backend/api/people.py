@@ -11,7 +11,9 @@ import datetime
 from flask import jsonify, request, g
 from sqlalchemy import func
 
-from backend import app, db_session, clock
+from backend.flask_app import app
+from backend.database import db_session
+from backend import clock
 from .auth import login_required
 from ..models import User, Batch, CiCommit
 from ..mine import user_named, strict_identity_of, Identity, batch_is_mine
@@ -183,7 +185,7 @@ def get_person_projects(name):
     seen(row, latest)
 
   if identity.emails:
-    from .api import commit_is_listed
+    from .commit_lists import commit_is_listed
     commits = (db_session.query(CiCommit.project_id, func.count(CiCommit.id), func.max(CiCommit.authored_datetime))
                .filter(CiCommit.author_email.in_(sorted(identity.emails)), commit_is_listed())
                .filter(CiCommit.authored_datetime >= since.replace(tzinfo=datetime.timezone.utc))

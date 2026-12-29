@@ -54,7 +54,7 @@ class FakeServer:
     path = url.split('/api/v1/')[1]
     if (method, path) == ('GET', 'inputs'):
       offset, limit = int(params.get('offset', 0)), int(params['limit'])
-      # like the server (backend/input_collections.py match_sql, checked against `match` on PostgreSQL)
+      # like the server (backend/inputs/collections.py match_sql, checked against `match` on PostgreSQL)
       from qaboard.iterators import match
       only, exclude = (json_module.loads(params[k]) if params.get(k) else None for k in ('only', 'exclude'))
       searched = lambda i: {**(i['data'].get('metadata') or {}), "input_path": f"{i['database']}/{i['path']}", "rel_input_path": i['path']}

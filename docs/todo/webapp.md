@@ -11,6 +11,8 @@ What each section means: [README.md](README.md).
 
 ### Pages and viewers
 - **Crops open the whole input** (`src/inputs/CollectionPage.jsx`): a collection member about a region opens the input in the viewer without outlining the region; show it there as a read-only region. [S, behaviour]
+- **The home of a project that doesn't exist, or that people can't see, stays blank** (`/dev/nope`): its requests answer 403, and nothing says so.
+  Its other pages do ("You don't have access to dev/nope", `NoProjectAccess`): `src/runs/ProjectHome.jsx` should too. Seen in the three browsers. [S, behaviour]
 - **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit
   page's metrics, Trends and `qa mcp` still take the last finite value as the run's result. [M, behaviour]
 - **The commit page's header** (December 2026, reviews by four personas), left to do:
@@ -58,9 +60,11 @@ What each section means: [README.md](README.md).
   that the code had uncommitted changes. With **Hide the CI**, a commit shows a local batch's averages without its name. [S, behaviour]
 - On a phone, the comparison's header doesn't name the batch, and cuts the reference's name. [S]
 
-### The app of qa mcp
-- **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't
-  use. It loads in a quarter of a second anyway; pruning it by the classes the bundle names would halve it. [S, MCP]
+### Covers of runs
+- **Behind some proxies, the covers of the Tiles and Rows layouts load whole images**: `layouts/cover.js` asks the image server for
+  `/full/!320,320/0/...`, and a server behind a CDN answered 400 *Invalid size* to every size with a `!` (likely sent on as `%21`:
+  not proven). The cover then falls back to the file itself, up to many MB each. `qa mcp` had it too, and now asks by width (`320,`). Do the
+  same, with the height capped in CSS, or decode the size in the image server's delegate. [S, Viewers]
 
 ### Performance
 - **JUnit reports still move the commit page as they open** (December 2026, layout shift around 0.11; other pages are under
@@ -131,8 +135,11 @@ What each section means: [README.md](README.md).
 - **Flame graphs on a canvas**: d3-flame-graph 5 still renders SVG recursively, so `viewers/flamegraph/profile.js` drops narrow and deep frames. Our own canvas renderer, like `viewers/parallel/`, would lift those limits (3-4 days).
 
 ### The app of qa mcp
-- **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
-  Plotly (4 MB). Audio and video don't open. [L, MCP]
+- **Starting and changing things from the app** (`docs/rfcs/mcp-server.md`, "third version"): a batch or a tuning, milestones, annotations,
+  archiving. They are links to the web app: `qa mcp` only reads, with tokens that can only read. Doing it in the chat needs the
+  `act` scope for chat clients, and a confirmation that a model or a host can't give in the person's place. [L, MCP]
+- **What still only opens in the web app**: point clouds and trajectories in 3D, recordings, HTML reports (they'd run in a frame that hosts
+  don't allow), files over 4 MB. And small versions of the inputs in the Inputs table: the server has them (`input_previews`). [M, MCP]
 
 - **Fields of numbers in the image viewer's other places** (`webapp/src/viewers/fields/`): with several references, only the one compared
   shows (the image viewer's `numeric` isn't in its tiles, `tiles.jsx`). No row and column profiles nor histogram: the analysis panel is off, its
@@ -155,13 +162,17 @@ What each section means: [README.md](README.md).
   Not reproduced. The URL is read as local days (`date_range_from_query`), and the picker now reads typed dates in
   the browser's locale (`parse_local_date`, it used `new Date(str)`, US order only). If it's seen again, note the
   browser's locale and time zone.
-- **Check the viewers on staging after the state migration**: images (OpenSeadragon/IIIF, auto-ROIs, crops), ToF point clouds, SLAM, flame graphs, bit-accuracy trees, the tuning forms. They now fetch files with TanStack Query and `fetch` instead of axios, and most were rewritten as function components. Unit tests cover their logic, not their rendering. The ToF viewer also draws on demand since October 2026, checked with synthetic point clouds in Chromium only: try orbiting (it keeps moving a little after a drag), zooming, changing frames, the mesh/points switch and reopening.
-- **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): checked in Chromium only. Check in Firefox and Safari that a tooltip created under the pointer closes when it leaves, and on a real touch screen that tapping a tag shows its tooltip.
-- **List of events** (`src/viewers/events/`): checked in Chromium, with made-up missions and the log of two simulated Nav2 runs. Try it on a real robot's log, with a screen reader, and in Firefox and Safari (its columns use `subgrid`).
-- **Recording viewer** (`src/viewers/rerun/`): its loading, sizes and first view were only tried in Chromium, with CPU rendering (SwiftShader). Try a real GPU, Firefox and Safari: the sizes in `files.js` (when it asks, what's too large) were measured in Chromium on Linux, with point clouds, raw images and JPEG images. In CI, `takeScreenshot` never answers (not reproduced elsewhere, cause unknown): after 5 s `aspectOf` (`sync.js`) estimates the view's shape. See if it happens in people's browsers. **S**
+- **Check the viewers on staging after the state migration**: images (OpenSeadragon/IIIF, auto-ROIs, crops), ToF point clouds, SLAM, flame graphs, bit-accuracy trees, the tuning forms. They now fetch files with TanStack Query and `fetch` instead of axios, and most were rewritten as function components. Unit tests cover their logic, not their rendering. The ToF viewer also draws on demand since October 2026, checked with synthetic point clouds: `e2e/tof.spec.js` changes frames and switches to points in the three engines. Try orbiting (it keeps moving a little after a drag), zooming and reopening.
+- **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): hover and an emulated tap work in Chromium, Firefox and WebKit (`realworld/browsers`). Never tried on a real touch screen: that tapping a tag shows its tooltip.
+- **List of events** (`src/viewers/events/`): checked with made-up missions and the log of two simulated Nav2 runs, its columns (`subgrid`) in the three engines too. Try it on a real robot's log, and with a screen reader.
+- **Recording viewer** (`src/viewers/rerun/`): loads, syncs and follows events in Chromium, Firefox and WebKit, with CPU rendering (`e2e/recordings.spec.js`, `E2E_BROWSERS`). Try a real GPU and Safari itself: the sizes in `files.js` (when it asks, what's too large) were measured in Chromium on Linux, with point clouds, raw images and JPEG images. In CI, `takeScreenshot` never answers (not reproduced elsewhere, cause unknown): after 5 s `aspectOf` (`sync.js`) estimates the view's shape. See if it happens in people's browsers. **S**
+- **Safari itself, on a Mac and an iPhone**: the web app only ran in WebKit on Linux (Playwright's, `realworld/browsers/FACTS.md`). What can differ there: which
+  codecs play and which frame `requestVideoFrameCallback` says (`viewers/videos/syncedPlayback.js`: if Safari's badge says "Frame 42?" for H.264, it adds B-frames'
+  delay like WebKit on Linux), sounds after a tap, WebGL's memory on phones, that commits are asked for once (`earlyLoad.js` skips the hints when `navigator.vendor` is
+  Apple's), copying links and images, the keyboard over text boxes, pinching images. [S, with the devices]
 
 ### Accessibility
-- Re-run: a seeded server (`docs-media/seed.py`, e.g. `--story docs-media/tests/fixture/story.yaml` and `--project software-quality`), then `@axe-core/playwright` over the app's routes (`src/route_paths.js`) and the commit page's views (`?selected_views=`). `e2e/accessibility.spec.js` checks the rules fixed (landmarks, names, lists, links in text, contrast, the sidebar's roles, tabs and their panels) on a few pages of the mocked API, light and dark: add a rule there once it's fixed everywhere. `AXE_ALL=1 npm run e2e -- accessibility` lists all of them on those pages.
+- Re-run: a seeded server (`docs-media/seed.py`, e.g. `--story docs-media/tests/fixture/story.yaml` and `--project software-quality`), then `@axe-core/playwright` over the app's routes (`src/routing/route_paths.js`) and the commit page's views (`?selected_views=`). `e2e/accessibility.spec.js` checks the rules fixed (landmarks, names, lists, links in text, contrast, the sidebar's roles, tabs and their panels) on a few pages of the mocked API, light and dark: add a rule there once it's fixed everywhere. `AXE_ALL=1 npm run e2e -- accessibility` lists all of them on those pages.
 
 ### Code, tests and dependencies
 - Tests' order and load (November 2026, with shuffled runs: `npm test -- --run --sequence.shuffle --sequence.seed=N`,
@@ -204,6 +215,11 @@ What each section means: [README.md](README.md).
   only a text. When the recordings only open one at a time, an event that is gone doesn't switch to the reference's: that would open it. Playing
   a recording doesn't move the plots' line. An *.rrd* without `log_time` nor another timeline of times doesn't move, and nothing says why. Videos, Plotly figures, CSV
   files and trajectories don't follow: we don't know that their time is the recording's.
+- **Videos and plots by frame** (`viewers/videos/numbering.js`, `plotly/frames.js`): clips that start at different frames of a recording are
+  compared from the start of their files, not at the same frame of the recording: `first_frame` only changes the numbers. The
+  plots' line is where people clicked, it doesn't follow the video. Logged series don't go to a video's frame: their axis is steps.
+  Nor do clicks on a video's plot saved as HTML. The metadata of an input is shared by all its runs: two tests that cut one
+  input differently say it in their configurations or in what `run()` returns.
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
   200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.
@@ -222,7 +238,7 @@ What each section means: [README.md](README.md).
   `a/:frame.png` hidden and `b/:frame.png` shown, frames only `a` has are offered, and cards show the closest one.
   [S, behaviour]
 - **The charts of a metric over commits leave out early extreme values only** (`rangeWithoutEarlyOutliers` in
-  `webapp/src/evolutionAxis.js`): at most the first 5 commits shown, when the others would have less than a fifth of the
+  `webapp/src/commitLists/evolutionAxis.js`): at most the first 5 commits shown, when the others would have less than a fifth of the
   height. A spike later on still flattens the rest, on purpose: it's what people look for. [S, behaviour]
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the baseline's are compared at
@@ -239,9 +255,15 @@ What each section means: [README.md](README.md).
   for the run to have the file. [M, behaviour]
 - **The image server refuses names with a `%`**: Cantaloupe's web server answers 400 to any `%25` ("Ambiguous URI path
   encoding"). Browsers then show the file itself, when they can: not a TIFF or a raw.
+- **What the video viewer can't warn about** (`viewers/videos/`, `backend/backend/videos.py`): a damaged file decodes to wrong frames
+  that FFmpeg mostly doesn't flag (2 of 13 in our test), and QA-Board shows them like the others. HEVC and AV1 files don't say
+  cheaply whether they're lossless: *may be lossy*. For H.264 and VP9, `is_lossless` reads frames at 3 places, not all.
+- **Loops on videos with few keyframes** start again slowly (over 1 s with one every 300 frames, Full HD, software decoding): browsers
+  decode from the keyframe before the loop. The docs say to write one a second. Keeping the loop's frames in memory would fix it. [M, feature]
 - **The video viewer has no target** (`webapp/src/viewers/videos/`): it plays and compares two videos, so `target` on a
   visualization of videos does nothing, and the "vs" menu puts the file picked in the reference's place. It needs a third
-  video in sync and a second difference. A run can't say what its videos open with either (`view.images` is for images), nor
+  video in sync and a second difference. A run can't say what its videos open with either (`view.images` is for images, `view.videos`
+  only numbers the frames), nor
   a visualization their difference's settings (`diff`). [L, feature]
 - **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
   `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
@@ -290,7 +312,7 @@ What each section means: [README.md](README.md).
 
 ### Performance
 - **In-app clicks** (December 2026; `npm run bench` only measures page loads). React shows what a `lazy()` component loads 300 ms after its `Suspense` placeholder at the earliest, even when the code arrives in 30 ms. So pages, the run cards' viewers and Monaco load with `loadable()` (`src/utils/loadable.tsx`: our placeholder, shown until the code is there; the two main pages are fetched when idle), and the commit page's views share one boundary that stays (`CiCommitResults.jsx`). First open, 50 Mbit/s: Logs 400 -> 250 ms, Tuning analysis 390 -> 190 ms, Test lists 330 -> 80 ms, a card's text viewer 300 -> 30 ms after its placeholder. Use `loadable()` rather than `lazy()` wherever a new `Suspense` boundary would show: other `lazy()` left are behind a click (dialogs, popovers, the batches editor) or in views (`Plot`, logged media's tables). Left: a commit already in the cache takes 220-300 ms to show from the list, all of it rendering (1000 runs; 120-150 ms the second time), with no single hot spot in a profile.
-- Measured in October 2026, not worth changing: the IndexedDB restore (4-13 ms with 600 projects; restoring before the first render delayed the first paint), lazy-loading the command palette (Rolldown splits the modules it shares into chunks that are still preloaded), lazy Home/Explore (`/` shows 200-500 ms later), `@popperjs/core` (Blueprint's `Tooltip` needs it), debouncing `TuningForm`'s saves to localStorage (under 0.1 ms per keystroke with 50 kB of preferences, 30 ms with 2 MB). `qs` stays: `src/selection.js` relies on nested keys (`compare[1][commit]=b`).
+- Measured in October 2026, not worth changing: the IndexedDB restore (4-13 ms with 600 projects; restoring before the first render delayed the first paint), lazy-loading the command palette (Rolldown splits the modules it shares into chunks that are still preloaded), lazy Home/Explore (`/` shows 200-500 ms later), `@popperjs/core` (Blueprint's `Tooltip` needs it), debouncing `TuningForm`'s saves to localStorage (under 0.1 ms per keystroke with 50 kB of preferences, 30 ms with 2 MB). `qs` stays: `src/routing/selection.js` relies on nested keys (`compare[1][commit]=b`).
 - The commit page's chunk (`CiCommitResults`, 59 kB gzip in late November 2026), if it needs to shrink again: `ViewOptionsPanel` + `SidePanel` (30 kB raw, shown on results views), `LegacyExportPlugin` (9 kB, until it's removed).
 
 ### Accessibility
@@ -299,9 +321,9 @@ What each section means: [README.md](README.md).
 
 ### Code, tests and dependencies
 - oxlint: `correctness` and the few other rules turned on are errors, there are no warnings. Next candidates, by violations (`npx oxlint -A all -W <rule>`, November 2026): `no-unmodified-loop-condition` (3, false positives: changed in callbacks), `unicorn/no-array-reverse` (8, off: its fix, `toReversed()`, needs Firefox 115 and Vite 8's default build target is Firefox 114; our `reverse()` calls are on copies), `no-extra-boolean-cast` (29, off: `!!x &&` in JSX is deliberate). `no-autofocus` (inputs and dialogs users open) and `prefer-tag-over-role` (the image and video viewers' widgets) stay off, a few lines are disabled with a reason (`oxlint-disable`).
-- Routes keep our own matching (`src/router.jsx`): `/:project_id+/...` can't be expressed with react-router's or TanStack Router's patterns.
+- Routes keep our own matching (`src/routing/router.jsx`): `/:project_id+/...` can't be expressed with react-router's or TanStack Router's patterns.
 - New files in TypeScript (`.tsx`); `npm run typecheck` already runs in CI.
-- Stay as they are: date-fns 2 (Blueprint's datetime and react-day-picker 8 need it, our `en-US` locale must be theirs), `history` (`src/router.jsx`'s browser history, used outside React and by `unstable_HistoryRouter` in tests), path-to-regexp 1 (react-router@5's matching, project configs rely on it) and 6 (`src/utils/dynamicOptions.js`'s `parse`/`compile`: from 7 there are no regex groups like `(.*)`, which project configs use; v1's `compile` encodes `/` and validates values, so it can't replace v6 as is).
+- Stay as they are: date-fns 2 (Blueprint's datetime and react-day-picker 8 need it, our `en-US` locale must be theirs), `history` (`src/routing/router.jsx`'s browser history, used outside React and by `unstable_HistoryRouter` in tests), path-to-regexp 1 (react-router@5's matching, project configs rely on it) and 6 (`src/utils/dynamicOptions.js`'s `parse`/`compile`: from 7 there are no regex groups like `(.*)`, which project configs use; v1's `compile` encodes `/` and validates values, so it can't replace v6 as is).
 - **Recording viewer** (`src/viewers/rerun/`), what comes from Rerun:
   - It reads files over HTTP whole, and keeps them in memory. It reads *local* `.rrd` files in parts, from the browser's storage: when it does so for URLs (on its roadmap), larger files can open. Converting MCAP files to `.rrd` doesn't help today: larger, and no faster. If people have recordings that don't fit (usage event `recording_open`), `qa` can make a light copy for the page first (images compressed, fewer point clouds, the topics people look at), or a cut around each error: that opens faster too.
   - Out of memory while it reads a file (WebAssembly's 4 GiB), its code stops but `ready` stays true: `onWasmError` (`RerunPane.jsx`) says so to people. One MCAP of raw images opened at 1.1 GB although `files.js` offers only its download (`TRY_BELOW`).

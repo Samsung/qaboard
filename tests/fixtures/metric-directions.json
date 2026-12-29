@@ -1,5 +1,5 @@
 {
-  "about": "Which way is better for metrics nobody declared, guessed from their names: qaboard/metric_directions.py and webapp/src/metricDirections.js.",
+  "about": "Which way is better for metrics nobody declared, guessed from their names: qaboard/metric_directions.py and webapp/src/metrics/metricDirections.js.",
   "lower": [
     "rmse",
     "RMSE",

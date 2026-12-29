@@ -24,13 +24,15 @@ import {
   Tooltip,
 } from "@blueprintjs/core";
 
-import { history } from "../router";
-import { updateSelected, useSelected } from "../selection";
+import { history } from "../routing/router";
+import { updateSelected, useSelected } from "../routing/selection";
 import { usePrefsStore } from "../stores/prefs";
-import { Link } from "../router";
-import { useUser, useComparison } from "../hooks";
-import { match_query, pretty_label } from "../utils";
-import { missed_text } from "../missed";
+import { Link } from "../routing/router";
+import { useUser } from "../hooks/server";
+import { useComparison } from "../comparison/useComparison";
+import { match_query } from "../utils/runFilters";
+import { pretty_label } from "../utils/batchName";
+import { missed_text } from "../metrics/missed";
 import { copyWithToast } from "../utils/clipboard";
 import {
   milestone_name, milestone_url, milestone_path, owner_name, relative_date, results_project, milestone_location,

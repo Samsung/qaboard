@@ -5,7 +5,7 @@ import {
   Alignment, Button, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { userQuery, logged_out_user } from "../api/queries";
 import { ViewError, NonIdealState } from "./states";
 import AuthButton from "./authentication/Auth";
@@ -15,7 +15,7 @@ import { loginUrl } from "../login/api";
 import { ThemeButton } from "./ThemeButton";
 import Footer from "./Footer";
 import EmptyLoading from "./EmptyLoading";
-import { useAppPageTitle } from "../pageTitle";
+import { useAppPageTitle } from "../routing/pageTitle";
 import { Brand } from "./Brand";
 
 

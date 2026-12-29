@@ -16,7 +16,7 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 
-from backend import app
+from backend.flask_app import app
 
 pytestmark = pytest.mark.usefixtures('storage_in_tmp', 'signed_in')
 

@@ -11,10 +11,10 @@ import { clean_comparison_choice, comparison_traces, hidden_runs, logged_once_te
 import { ComparisonPlot, series_query, useHighlight } from "./series/plots";
 import { started_from_code } from "./runView";
 import { Callout, Heading } from "../components/headings";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { runs_path } from "../runs/state";
 import { experiment_of } from "../runs/tree";
-import { misses_targets } from "../missed";
+import { misses_targets } from "../metrics/missed";
 
 // More lines than that can't be told apart, and each run is a request: people filter the runs
 export const MAX_RUNS = 40;

@@ -1,6 +1,6 @@
 """
 Who looked at which project, and when: Explore lets projects nobody looks at fade (webapp/src/explore/), and it can
-tell users what they viewed recently. One row per user and project, written at most once an hour (api/api.py: post_project_view).
+tell users what they viewed recently. One row per user and project, written at most once an hour (api/project_lists.py: post_project_view).
 """
 import datetime
 
@@ -9,7 +9,7 @@ from backend import clock
 from sqlalchemy import Integer, String, DateTime, ForeignKey, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 
 
 class ProjectView(Base):

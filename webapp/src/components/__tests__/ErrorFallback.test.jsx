@@ -2,7 +2,7 @@ import { vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 
 const analytics = vi.hoisted(() => ({ captureFeedback: vi.fn(() => true), reportsErrors: vi.fn(() => false) }));
-vi.mock('../../analytics', () => analytics);
+vi.mock('../../telemetry/analytics', () => analytics);
 
 import { renderWithProviders } from '../../test-utils';
 import { PageErrorFallback, ViewerErrorFallback } from '../ErrorFallback';

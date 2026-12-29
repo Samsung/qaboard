@@ -1,6 +1,6 @@
 """
 The inputs of a project, that runs used or that were added before any run, for a project's Inputs tab (docs/design/inputs-and-collections.md).
-The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py, thumbnails in backend/thumbnails.py.
+The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalog.py, thumbnails in backend/thumbnails.py.
 
 GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&origin=runs&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
                   &fact_set=&label=&has_facts=1     filters by facts, e.g. boxes (docs/rfcs/input-facts.md)
@@ -16,12 +16,12 @@ GET /api/v1/inputs/<id>?project=         an input, with the project's latest run
 GET /api/v1/inputs/<id>/thumbnail?project=&size=  a JPEG, 404 when no decoder reads the input, 422 when one failed on it
 GET /api/v1/inputs/<id>/thumbnail?...&frame=3     of a folder input: one of the few pictures its tile goes through. Without
                                          `frame`, the picture that shows it, or several side by side. What the folder is
-                                         (backend/input_folders.py) comes with the answer, in X-QABoard-Folder
+                                         (backend/inputs/folders.py) comes with the answer, in X-QABoard-Folder
                                          (for files the server doesn't read: the preview the project's runs sent)
-PUT /api/v1/inputs/<id>/preview?project=          that preview, sent by `qa` and the SDK (backend/input_previews.py)
+PUT /api/v1/inputs/<id>/preview?project=          that preview, sent by `qa` and the SDK (backend/inputs/previews.py)
 GET /api/v1/inputs/<id>/file?project=             the input's file, when browsers read its format
 POST /api/v1/inputs/check-files {project, filters, after?}   whether the files of the inputs that match are still there,
-                                         a chunk per request (backend/input_files.py)
+                                         a chunk per request (backend/inputs/files.py)
 """
 import hashlib
 import json
@@ -35,18 +35,19 @@ from flask import request, jsonify, send_file, make_response, g
 
 from qaboard.api import dir_to_url
 
-from backend import app, db_session
-from .. import input_catalog as catalog
-from .. import fact_catalog
-from ..input_collections import (
-  CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size,
-  serialize_input, thumbnail_url, input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS, MAX_RUNS,
+from backend.flask_app import app
+from backend.database import db_session
+from ..inputs import catalog, fact_catalog
+from ..inputs.collections import (
+  CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
+  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS, MAX_RUNS,
 )
 from ..access import can
 from ..access.policy import prefixes
 from .. import locations, projects, storage
 from ..audit import audit
-from .. import bucket_inputs, buckets, input_dates, input_files, input_folders, input_lineage, input_previews
+from .. import bucket_inputs, buckets
+from ..inputs import dates as input_dates, files as input_files, folders as input_folders, lineage as input_lineage, previews as input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
 from .files import readable_file, check_read_access
 from ..server_timing import timed
@@ -104,7 +105,7 @@ def filters_from_args() -> catalog.InputFilters:
   reach = request.args.get('unreachable') or 'show'
   if reach not in catalog.REACH_FILTERS:
     raise CollectionError(f"`unreachable` is one of: {', '.join(catalog.REACH_FILTERS)}")
-  # where inputs come from: `runs`, those made from runs (exported files saved as a collection, backend/input_lineage.py)
+  # where inputs come from: `runs`, those made from runs (exported files saved as a collection, backend/inputs/lineage.py)
   origin = request.args.get('origin') or None
   if origin is not None and origin not in input_lineage.ORIGINS:
     raise CollectionError(f"`origin` is one of: {', '.join(input_lineage.ORIGINS)}")
@@ -135,7 +136,7 @@ def shown_fact_sets(project_id: str, user_id: Optional[int], selected: Optional[
   ancestors' shared sets, not archived, and the user's personal ones), and the set `selected` by a filter, even
   archived. None if `selected` isn't one the user sees from the project.
   """
-  from ..input_facts import is_visible_to
+  from ..inputs.facts import is_visible_to
   sets = fact_catalog.sets_of(prefixes(project_id), user_id)
   if selected is not None and selected not in {s['id'] for s in sets}:
     fact_set = fact_catalog.set_by_id(selected) if selected != MISSING else None
@@ -158,7 +159,7 @@ def with_fact_filters(filters: catalog.InputFilters, project_id: str):
   (filters with the facts' filters of the query string, the sets shown, None), or (None, None, an error response):
   ?fact_set= (an integer or public id), ?label=, ?has_facts=1, on the sets the user sees.
   """
-  from ..input_facts import clean_ref, clean_label_filter
+  from ..inputs.facts import clean_ref, clean_label_filter
   try:
     set_ref = request.args.get('fact_set')
     set_id = None
@@ -497,7 +498,7 @@ def get_input(input_id):
   collections = [{"id": c['id'], "public_id": c.get('public_id'), "name": c['name'], "project": c['project'], "latest_version": c['latest_version'],
                   "versions": int(c['versions']), "in_latest": bool(c['in_latest'])}
                  for c in catalog.input_collections(input_id, prefixes(project_id), user_id)]
-  # lineage (backend/input_lineage.py): runs of projects the user doesn't read are hidden
+  # lineage (backend/inputs/lineage.py): runs of projects the user doesn't read are hidden
   made_from = input_lineage.made_from(input_id, lambda project: can('project.read', project),
                                       lambda parent_id: input_seen_from(parent_id, project_id, scope)[0] is not None)
   used_to_make = input_lineage.used_to_make(input_id, scope)
@@ -767,7 +768,7 @@ CHECK_SECONDS = 10
 def check_files():
   """
   Whether the files of the inputs that match the filters (the query string of GET /inputs) are still there: marks
-  those missing (when their folder is reachable, backend/input_files.py) and clears those found again. One chunk per
+  those missing (when their folder is reachable, backend/inputs/files.py) and clears those found again. One chunk per
   request, by id: {after} => {checked, found, missing, unknown, marked, cleared, after, done, unreachable}: call again
   with `after` until `done`. `unreachable`: a few folders whose inputs weren't checked, as they look unmounted.
   The `missing` filter is ignored: the inputs already marked are checked too, to find those that are back.
@@ -997,7 +998,7 @@ def frame_asked() -> Optional[int]:
 def folder_thumbnail(input_id, source: input_folders.Disk):
   """
   The thumbnail of a folder input the user can read, on the server's disks or in a bucket: a picture of it, several side by
-  side for cameras and sets of images, or with ?frame= one of those its tile goes through (backend/input_folders.py).
+  side for cameras and sets of images, or with ?frame= one of those its tile goes through (backend/inputs/folders.py).
   Every file served is one the server found in the folder, and is checked like any file: links lead anywhere.
   """
   from ..thumbnails import Busy, DecodeFailed, THUMBNAILS_VERSION
@@ -1090,7 +1091,7 @@ def bucket_input_thumbnail(input_id, path: str, project_id: str, row):
 
 def preview_response(input_id):
   """
-  The preview that the project's runs sent of an input (backend/input_previews.py), for who reads the project and
+  The preview that the project's runs sent of an input (backend/inputs/previews.py), for who reads the project and
   sees the input from it, else None. Not the file: the file rules don't apply, the project's access does.
   """
   try:

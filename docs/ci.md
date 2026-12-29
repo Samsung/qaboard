@@ -42,7 +42,8 @@ From the repository's root. The end-to-end jobs need docker, and kind, kubectl a
   To find tests that depend on each other or on time: `uv run python .github/scripts/shuffled_tests.py --repeat 3`
   (`--load 4` alongside busy processes; a failure prints the seed to run again with `--seed`)
 - **webapp**: `cd webapp && npm ci && npm run lint && npm run typecheck && npm test -- --run && npm run build && npm run e2e`
-  (the first time: `npx playwright install chromium`). CI runs it in 3 parallel parts: the unit tests in 2 shards
+  (the first time: `npx playwright install chromium`). `E2E_BROWSERS=firefox,webkit npm run e2e` runs the Playwright tests in other browsers, which CI
+  doesn't, on purpose: `realworld/browsers/run.sh --e2e` has them, in Playwright's image. CI runs it in 3 parallel parts: the unit tests in 2 shards
   (`--shard=1/2`, `--shard=2/2`), and lint, types, build and the Playwright tests, then the app of `qa mcp` in an MCP
   Apps host (`tests/mcp_app/README.md`).
 

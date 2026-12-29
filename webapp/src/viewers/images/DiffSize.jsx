@@ -2,7 +2,7 @@
 // that size only (e.g. small defects, not a whole sky that changed). Remembered by project.
 import { useState } from 'react';
 
-import { useSelected } from '../../hooks';
+import { useSelected } from '../../routing/selection';
 import { usePrefsStore } from '../../stores/prefs';
 
 // { min, max } of the project, or null

@@ -173,7 +173,7 @@
     ]
   },
   "viewer_type": {
-    "_": "Not names of files: the `type` of qaboard.yaml's visualizations. webapp/src/viewers/OutputViewer.jsx opens a viewer for them, qaboard/evidence_outputs.py has_viewer",
+    "_": "Not names of files: the `type` of qaboard.yaml's visualizations. webapp/src/viewers/OutputViewer.jsx opens a viewer for them, qaboard/evidence/outputs.py has_viewer",
     "yes": [
       "image/*",
       "image/png",

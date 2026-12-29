@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import styled from "styled-components";
 
@@ -29,14 +29,13 @@ import {
 } from "@blueprintjs/core";
 
 import { http, errorMessage, buildUrl } from "../api/http";
-import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from '../utils'
-import { hasPathMappings, is_windows_path, likely_windows, pasted_path, windows_roots, windows_to_linux } from '../utils/paths'
+import { hasPathMappings, is_windows_path, likely_windows, pasted_path, windows_roots, windows_to_linux, linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from '../utils/paths'
 import { toaster } from "../toaster"
-import { track } from "../analytics"
-import { Link } from "../router"
+import { track } from "../telemetry/analytics"
+import { Link } from "../routing/router"
 import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore } from "../stores/prefs";
-import { useSiteConfig, useSharedPaths, useExportDestinations } from "../hooks";
+import { useSiteConfig, useSharedPaths, useExportDestinations } from "../hooks/server";
 import { parse_template, file_name_parts, render_parts, FIELDS } from "../export/names";
 import {
   LAYOUTS, SEPARATORS, SETTINGS_FORMATS, SETTINGS_ASSIGN, SETTINGS_JOIN, CONFIGURATIONS, PLATFORM, BATCH, DATABASE, ABSENT,
@@ -44,7 +43,7 @@ import {
   saved_settings, presets_for, preset_fit, may_be_images, SIDE_SEPARATORS, side_separator, with_side_separator,
   bucket_downloads, human_size,
 } from "../export/plan";
-import { reportUrl } from "../errors";
+import { reportUrl } from "../feedback/errors";
 import { FieldDot, NameAnatomy, NameParts } from "../export/NameParts";
 import { ExportProblems } from "../export/ExportProblems";
 import { useCrops, useShownRegionSets, DEFAULT_MAX_FOUND, MAX_FOUND } from "../export/useCrops";
@@ -59,8 +58,10 @@ import { ExportLaterStatus, useExportsBucket } from "../export/ExportLater";
 import { ref } from "../publicIds";
 import { watchExport } from "../export/watched";
 import { WHERE, where_of, refusal_title } from "../export/destinations";
-import { useAgents } from "../agents";
+import { useAgents } from "../batches/agents";
 import { export_targets } from "../export/agentTargets";
+import { plural } from "../utils/plural";
+import { useDebounced } from "../utils/useDebounced";
 
 
 // By default we export the files of the first visualization
@@ -128,14 +129,6 @@ const signature = text => {
   return `${text.length}-${(h >>> 0).toString(16)}`;
 };
 
-const useDebounced = (value, delay) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timeout = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timeout);
-  }, [value, delay]);
-  return debounced;
-};
 
 // the form, and what it does: side by side on wide screens
 const Columns = styled.div`
@@ -176,7 +169,6 @@ const Parts = styled.div`
   .part-action { margin-left: 4px; vertical-align: baseline; }
 `;
 
-const plural = (n, word, words) => `${n} ${n === 1 ? word : (words ?? `${word}s`)}`;
 // a few values, and how many more
 const Values = ({ values, max = 4, color }) => {
   const shown = values.slice(0, max);

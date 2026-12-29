@@ -3,7 +3,7 @@
 import { Button, Classes, Tag } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
-import { reportUrl, scrubUrl } from "../errors";
+import { reportUrl, scrubUrl } from "../feedback/errors";
 
 // QA-Board's own issue tracker, the default support address, is public: reports there would show the folders' paths
 const public_tracker = /^https:\/\/github\.com\/samsung\/qaboard\/issues\/?$/i;

@@ -7,13 +7,13 @@
 //   on, and the evolution strip, are the card's (controls.media_focus, with the run's id): the address shares them
 // While the run goes on, new steps show up.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { is_running } from "../../runStatus";
+import { is_running } from "../../runs/runStatus";
 import { useInView } from "react-intersection-observer";
 import { Button, Classes, Dialog, DialogBody, Tag, Tooltip } from "@blueprintjs/core";
 
-import { useLabels } from "../../hooks";
-import { plot_colors } from "../../sideColors";
-import { useIsDark } from "../../theme";
+import { useLabels } from "../../comparison/useComparison";
+import { plot_colors } from "../../design/sideColors";
+import { useIsDark } from "../../design/theme";
 import { usePrefsStore } from "../../stores/prefs";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { parse_series, sorted_keys } from "../series/series";

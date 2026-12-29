@@ -12,7 +12,7 @@ What we measure:
 - memory: the resident memory (RSS) of the run's processes, its own and its subprocesses', summed: what schedulers
   like LSF count (pages forked workers share count for each). Samples miss spikes shorter than the interval: at the
   end we also have the exact peak of the biggest process (getrusage), when the run made it grow. When the run has its
-  own cgroup (a Kubernetes pod, an LSF or Slurm job with cgroups) we read the cgroup's peak, limit and kills too:
+  own cgroup (a Kubernetes pod, an LSF or Slurm job with cgroups, not a Dask worker's) we read the cgroup's peak, limit and kills too:
   what the kernel kills the job for. Its usage counts the files' cache: its working set doesn't.
 - cpu: how many cores the run's processes used (1.0 = one core busy), between samples at least a second apart, and
   on average over the run. Our own nvidia-smi doesn't count.
@@ -216,6 +216,10 @@ def _read_int(path: Path) -> int | None:
     return None
 
 
+# Set for the runs of runners whose jobs do many of them (the dask runner's workers)
+SHARED_JOB = 'QABOARD_SHARED_JOB'
+
+
 def in_container() -> bool:
   return Path('/.dockerenv').exists() or Path('/run/.containerenv').exists() or 'KUBERNETES_SERVICE_HOST' in os.environ
 
@@ -279,8 +283,11 @@ def job_cgroup(proc_cgroup: Path = Path('/proc/self/cgroup'), root: Path = Path(
   """
   The run's cgroup, if it's the job's own: a container's (its cgroup is "/" in its namespace, or under kubepods),
   an LSF job's (its path has the job's id), a Slurm job's (job_<id>). Else None: e.g. a desktop session's cgroup
-  holds everything its user runs.
+  holds everything its user runs. None too when the job does other runs (SHARED_JOB): the peak and the kills of its
+  cgroup, counted since the job started, may be theirs.
   """
+  if environ.get(SHARED_JOB):
+    return None
   try:
     lines = proc_cgroup.read_text().splitlines()
   except OSError:

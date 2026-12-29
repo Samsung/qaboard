@@ -26,7 +26,7 @@ from .http_client import ResultsError, RETRY_DELAYS, download
 
 logger = logging.getLogger(__name__)
 
-# Runs' manifests: the hashes of their files (qaboard/utils.py save_outputs_manifest)
+# Runs' manifests: the hashes of their files (qaboard/manifests.py save_outputs_manifest)
 MANIFESTS = ('manifest.outputs.json', 'manifest.inputs.json')
 # In a folder of fetched manifests, once they all are there: what run they are of
 FETCHED_MARKER = '.qaboard-fetched-manifests'
@@ -125,7 +125,7 @@ def _name_in_run(name: str | os.PathLike) -> str:
 def _listed(server: str, run: dict[str, Any], base: Path, token: str | None) -> dict[str, Any]:
   """
   What the run's manifest lists (name -> size and hashes), {} without one. Its hashes can't check downloads: text
-  files are hashed with their line ends normalized (qaboard/utils.py file_info).
+  files are hashed with their line ends normalized (qaboard/manifests.py file_info).
   """
   manifest = base / '.qaboard' / MANIFESTS[0]
   try:
@@ -188,7 +188,7 @@ def _check_size(server: str, run: dict[str, Any], name: str, target: Path, token
   """
   A finished run's file, against the size its manifest lists: a copy that is shorter isn't the run's file (removed
   here, ResultsError). Sizes only: the manifest's hashes, and its sizes for text files, are of the text with its line
-  ends normalized (qaboard/utils.py file_info), which can only be shorter than the file (or a byte longer: the last
+  ends normalized (qaboard/manifests.py file_info), which can only be shorter than the file (or a byte longer: the last
   line's end).
   """
   entry = _listed(server, run, target.parents[len(Path(name).parts) - 1], token).get(name)

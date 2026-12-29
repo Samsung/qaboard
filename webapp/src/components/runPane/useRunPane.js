@@ -1,15 +1,15 @@
 // The run pane of the commit page: the run it shows, what changed in it, and its room next to the View options.
 import { useCallback, useEffect, useMemo } from "react";
 
-import { openRun, closeRun, useCurrentRunStore, useShownRuns } from "../../currentRun";
+import { openRun, closeRun, useCurrentRunStore, useShownRuns } from "../../routing/currentRun";
 import { is_named, ref } from "../../publicIds";
-import { is_running } from "../../runStatus";
+import { is_running } from "../../runs/runStatus";
 import { usePrefsStore } from "../../stores/prefs";
-import { is_metrics_view } from "../../views";
+import { is_metrics_view } from "../../routing/views";
 import { is_dense } from "../../layouts/layout";
 import { matching_output } from "../../matching/match";
 import { attention_metrics, attention_of } from "../../selectors/attention";
-import { useIsPhone } from "../../siderState";
+import { useIsPhone } from "../../sider/siderState";
 import { useContentWidth, useSidePanelExpanded, useSidePanelWidth } from "../SidePanel";
 import { pane_layout } from "./layout";
 

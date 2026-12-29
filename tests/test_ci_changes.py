@@ -46,9 +46,11 @@ class TestDecide(unittest.TestCase):
 
   def test_shared_fixtures(self):
     self.assertEqual(runs(["tests/fixtures/series/a.json"])[1], {"python", "webapp", "docker"})
+    # generated: a Python test checks it is up to date
+    self.assertEqual(runs(["webapp/src/api/schema.d.ts"])[1] & {"python", "webapp"}, {"python", "webapp"})
     self.assertEqual(runs(["qaboard/schemas/batches.schema.json"])[1], {"python", "webapp", "docker", "site-directory"})
     # the app of `qa mcp` is checked with its tools, in the web app's job
-    for path in ("qaboard/evidence.py", "qaboard/mcp_server.py", "tests/fake_qaboard.py", "tests/mcp_app/check.js"):
+    for path in ("qaboard/evidence/answers.py", "qaboard/mcp_server.py", "tests/fake_qaboard.py", "tests/mcp_app/check.js"):
       self.assertIn("webapp", runs([path])[1], path)
 
   def test_qaboard_package(self):

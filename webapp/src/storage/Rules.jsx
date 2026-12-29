@@ -3,10 +3,10 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Classes, Collapse, Icon, Intent, PopoverNext, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
 import { Time } from "../settings/format";
-import { useUser } from "../hooks";
+import { useUser } from "../hooks/server";
 import { rulesQuery } from "./api";
 import { Callout, Heading } from "../components/headings";
 

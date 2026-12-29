@@ -1,5 +1,5 @@
 """
-The SQL of inputs and collections (backend/input_catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
+The SQL of inputs and collections (backend/inputs/catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
 (postgresql://user:password@host/db). It works in temporary tables, in a transaction that is rolled back: nothing is
 written. The tables are those of the migrations b8d0f2a4c6e1 and a6c8e0f2b4d6, and the columns of the others that the SQL reads.
 """
@@ -11,16 +11,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import input_catalog as catalog
-from backend import metadata_store
-from backend.input_catalog import InputFilters
-from backend.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
+from backend.inputs import catalog
+from backend.inputs import metadata_store
+from backend.inputs.catalog import InputFilters
+from backend.inputs.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
 
 
 NOW = datetime.datetime(2026, 11, 20, 12, 0, 0)
 
 
-# the metadata facets, counted in memory (backend/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
+# the metadata facets, counted in memory (backend/inputs/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
 # same answers
 @pytest.fixture(params=['memory', 'sql'])
 def db(request, monkeypatch):
@@ -132,7 +132,7 @@ def db(request, monkeypatch):
       ) ON COMMIT DROP;
       CREATE INDEX ON fact_changes (fact_id, version);
     """)
-    # the triggers that fill input_metadata (backend/metadata_sync.py), on the temporary test_inputs
+    # the triggers that fill input_metadata (backend/inputs/metadata_sync.py), on the temporary test_inputs
     cursor.execute(sync_sql('pg_temp.'))
 
     class Result:
@@ -150,7 +150,7 @@ def db(request, monkeypatch):
     # the live filter, refreshed for every query: tests add runs with SQL, which live_changed() doesn't see. In the
     # test's transaction, rolled back after it
     monkeypatch.setattr(catalog, "ensure_hidden", lambda projects: [catalog.refresh_hidden(p) for p in projects])
-    # the metadata facets' stores (backend/metadata_store.py): this test's, built from its tables. Not shared through
+    # the metadata facets' stores (backend/inputs/metadata_store.py): this test's, built from its tables. Not shared through
     # Redis: tests' versions (counts, ids) repeat
     monkeypatch.setattr(metadata_store, "_stores", {})
     monkeypatch.setattr(metadata_store, "SHARED", False)
@@ -271,8 +271,8 @@ def test_add_inputs_before_any_run(db, inputs):
 
 
 def test_added_inputs_are_those_of_their_scope(db, inputs, monkeypatch):
-  """inputs.shared_by: namespace (backend/input_scopes.py): the same path is an input per namespace, with its metadata"""
-  from backend import input_scopes
+  """inputs.shared_by: namespace (backend/inputs/scopes.py): the same path is an input per namespace, with its metadata"""
+  from backend.inputs import scopes as input_scopes
   monkeypatch.setattr(input_scopes, "scope_of", lambda project_id, database: f"repo/{project_id}" if input_scopes.is_relative(database) else f"ns/{project_id[0]}")
   monkeypatch.setattr(input_scopes, "ensure_scoped_uniqueness", lambda session: None)
   sent = [{"database": "/data", "path": "night/street.png", "metadata": {"by": "a"}}, {"database": "tests/data", "path": "x.png", "metadata": None}]
@@ -679,7 +679,7 @@ def test_pages_with_the_live_filter_keep_their_order(db, inputs):
 
 
 def test_inputs_whose_file_is_missing(db, inputs, people, monkeypatch):
-  from backend import input_files
+  from backend.inputs import files as input_files
   monkeypatch.setattr(input_files, "execute", catalog.execute)
   assert input_files.save({inputs.rain1: input_files.MISSING, inputs.rain2: input_files.UNKNOWN, inputs.street: input_files.FOUND}, now=NOW) == {"marked": 1, "cleared": 0}
   # marked once: the date it was first found missing stays
@@ -720,8 +720,8 @@ def test_the_missing_filter(db):
 
 
 def test_inputs_made_from_runs(db, inputs):
-  """The Origin filter (input_edges, backend/input_lineage.py): inputs made from runs, and how many"""
-  from backend import input_lineage
+  """The Origin filter (input_edges, backend/inputs/lineage.py): inputs made from runs, and how many"""
+  from backend.inputs import lineage as input_lineage
   c = db.cursor
   output = add_run(c, 'a', inputs.rain1, days_ago=1)
   made = catalog.add_inputs('a', [{"database": "/exports/x", "path": "rain1_gt.png"}, {"database": "/exports/x", "path": "rain1.png"}])
@@ -1017,7 +1017,7 @@ def test_favorites_and_pins(db, inputs, people):
   assert catalog.group_exists(6) and not catalog.group_exists(7)
 
 
-# The metadata as rows (backend/metadata_sync.py), and the facets counted in memory (backend/metadata_store.py)
+# The metadata as rows (backend/inputs/metadata_sync.py), and the facets counted in memory (backend/inputs/metadata_store.py)
 
 def metadata_rows(cursor, input_id):
   cursor.execute("""

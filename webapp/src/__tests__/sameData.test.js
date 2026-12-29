@@ -1,4 +1,4 @@
-import { compare_data, is_same_data, same_pixels_only } from "../utils";
+import { compare_data, is_same_data, same_pixels_only } from "../utils/sameData";
 
 // The viewers show one image when the pixels are the same: say when `qa check-bit-accuracy`, which compares the
 // files, wouldn't call them identical

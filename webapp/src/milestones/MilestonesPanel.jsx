@@ -1,4 +1,4 @@
-// The list of a project's milestones, to pick one in the sidebar. (The commit page's rows have their own picker: components/HeaderPickers.jsx)
+// The list of a project's milestones, to pick one in the sidebar. (The commit page's rows have their own picker: commitPage/HeaderPickers.jsx)
 // Your favorites first, then your milestones, the project's shared milestones, and the references from qaboard.yaml.
 // Milestones are listed by group ("tuning/denoiser" nests), and the search box matches everything they say.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,10 +20,12 @@ import {
 } from "@blueprintjs/core";
 
 import AuthButton from "../components/authentication/Auth";
-import { useUser, useComparison } from "../hooks";
-import { useIsPhone } from "../siderState";
+import { useUser } from "../hooks/server";
+import { useComparison } from "../comparison/useComparison";
+import { useIsPhone } from "../sider/siderState";
 import { usePrefsStore } from "../stores/prefs";
-import { match_query, pretty_label } from "../utils";
+import { match_query } from "../utils/runFilters";
+import { pretty_label } from "../utils/batchName";
 import { copyWithToast } from "../utils/clipboard";
 import {
   milestone_name, milestone_url, owner_name, relative_date, results_project, group_parts,

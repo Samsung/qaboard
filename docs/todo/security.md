@@ -74,7 +74,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## Known limits
 
-- **`compare_files` of `qa mcp` reads URLs a model writes** (`qaboard/public_hosts.py`, `evidence_files.py`): text in a
+- **`compare_files` of `qa mcp` reads URLs a model writes** (`qaboard/public_hosts.py`, `qaboard/evidence/files.py`): text in a
   log can ask the model to put what it read in a URL's query. What guards against it: chat apps show a tool's arguments
   and ask, tools' answers are quoted as data, and admins turn URLs off for the remote server
   (`QABOARD_MCP_URL_HOSTS=none`). On a person's computer it also reads what their network shows without signing in. Through an
@@ -132,7 +132,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   404 for runs, batches, milestones and collections that exist and can't be seen as for missing ones, public ids of
   runs, `projects.hide_from_outsiders`, `users.directory`, avatars only with their hash, `/health` without the
   database's error). What is left:
-  - **`GET /api/v1/config` still tells anonymous callers a little of the setup** (`SIGNED_IN_ONLY` in `api/api.py`
+  - **`GET /api/v1/config` still tells anonymous callers a little of the setup** (`SIGNED_IN_ONLY` in `api/site_config.py`
     leaves out path mappings, git hosts, annotation sources, pip requirements, the avatar and WebCDE URLs, the server
     actions, and the image servers where sign-in is required): the Sentry DSN and PostHog key (meant for browsers: the
     web app reports from the sign-in page), `ingest.auth`, `runs.local_changes` and whether uploads are on (`qa doctor`

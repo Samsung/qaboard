@@ -4,9 +4,9 @@
  */
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
-import { BatchStatusMessages } from '../messages';
+import { BatchStatusMessages } from '../../commitPage/messages';
 import { OutputTags } from '../tags';
-import { match_query, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, filter_batch } from '../../utils';
+import { match_query, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, filter_batch } from '../../utils/runFilters';
 
 const run = (id, path, more = {}) => ({ id, test_input_path: path, test_input_database: 'db', configurations: [], is_failed: true, output_dir_url: `/s/${id}`, ...more });
 const batch_of = runs => ({

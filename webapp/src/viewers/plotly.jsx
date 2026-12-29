@@ -10,9 +10,11 @@ import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { plot_height } from "./loadingRoom";
 import { OUTPUT_FRAME_SANDBOX } from "./htmlDocument";
 import { run_file_url } from "../utils/paths";
-import { plot_color } from "../sideColors";
-import { useIsDark } from "../theme";
-import { useLabels, useSiteConfig } from "../hooks";
+import { plot_color } from "../design/sideColors";
+import { useIsDark } from "../design/theme";
+import { useLabels } from "../comparison/useComparison";
+import { useSiteConfig } from "../hooks/server";
+import { plot_frames } from "./moment";
 import { px, useRoom } from "./room";
 
 
@@ -26,7 +28,8 @@ const files_of = queries => queries.map(({ data, isPending, isFetching }) => ({ 
 // others: the references shown together with the one compared (see OutputCard), with their run and its files.
 // name, project, config: of the visualization, to remember how people want to see it. config_path: its path in
 // qaboard.yaml when it isn't the file's, e.g. for logged media.
-const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_ref = path, path_groundtruth, style, side_by_side, layout, labels: labels_, project, config, name, config_path }) => {
+// frame_axis: whether the horizontal axes are frames of the run's videos, when their titles don't say it (plotly/frames.js).
+const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_ref = path, path_groundtruth, style, side_by_side, layout, labels: labels_, project, config, name, config_path, frame_axis, moment, manifests, onControlsChange }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const together = usePrefsStore(state => state.plotsZoomTogether !== false);
@@ -106,6 +109,7 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
       config={config}
       group={together ? `plotly:${path}` : `plotly-card:${card_id}:${url_new}:${url_ref}`}
       together={together}
+      frames={plot_frames({ output: output_new, manifest: manifests?.new, moment, axis: frame_axis, onControlsChange })}
       is_dark={is_dark}
     />
   </>;

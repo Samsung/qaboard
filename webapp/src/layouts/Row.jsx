@@ -3,9 +3,9 @@
 import { Fragment, memo } from "react";
 import { Icon } from "@blueprintjs/core";
 
-import { useIsCurrentRun } from "../currentRun";
+import { useIsCurrentRun } from "../routing/currentRun";
 import { ref } from "../publicIds";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { distinctSettings } from "../configurations/tokens";
 import { RunName, runLabel, useRunNameShown } from "../components/runNames";
 import { metric_cell } from "./metrics";
@@ -44,7 +44,7 @@ export const Row = memo(function Row({ list, output, output_ref, attention, in_k
     {list.has_images && <RunCover
       className={styles.thumbnail}
       {...{ output, side, ratio }}
-      config={list.config} facts={list.cover_facts} controls={list.controls} onRegisterOutputOptions={list.onRegisterOutputOptions}
+      config={list.config} facts={list.cover_facts} controls={list.controls} views_order={list.views_order} onRegisterOutputOptions={list.onRegisterOutputOptions}
       fallback={icon && <Icon icon={icon} size={14} aria-hidden/>}
     />}
     {/* without the menu of the run's name, that would open over the rows people go through: the pane has it */}

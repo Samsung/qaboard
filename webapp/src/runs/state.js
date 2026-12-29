@@ -1,11 +1,11 @@
 // What the Runs page shows, from its address: /<project>/runs/<experiment>?scope=mine&days=7&status=running...
-// The address is the only source of truth, like on the other pages (src/selection.js): links can be shared and
+// The address is the only source of truth, like on the other pages (src/routing/selection.js): links can be shared and
 // reloads keep everything, down to the runs hidden and selected. qaboard.runs(url) in Python reads the same keys
 // (qaboard/results.py _runs_page): keep them in sync.
 // Only the ids of many runs aren't in it: servers refuse longer addresses. They are in the history entry's state, which
 // reloads and Back keep in this tab, and the address says how many it doesn't name (nb_selected, nb_hidden).
-import { history } from "../router";
-import { parse_query, path_segment, stringify_query } from "../selection";
+import { history } from "../routing/router";
+import { parse_query, path_segment, stringify_query } from "../routing/selection";
 import { default_options } from "../viewers/series/series";
 import { parse_ref } from "../publicIds";
 

@@ -1,7 +1,7 @@
 // In the run's menu: opens the reference picker on the run's card (ReferenceMatchTag), when the run can have one
 import { MenuItem } from "@blueprintjs/core";
 
-import { useComparison } from "../hooks";
+import { useComparison } from "../comparison/useComparison";
 import { useReferencePicker } from "./pickerStore";
 import { can_have_reference } from "./match";
 

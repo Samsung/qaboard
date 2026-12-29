@@ -11,7 +11,7 @@ from sqlalchemy import Integer, String, Text, DateTime, ForeignKey, UniqueConstr
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.models import Base
+from backend.database import Base
 from backend.public_ids import public_id_column
 
 

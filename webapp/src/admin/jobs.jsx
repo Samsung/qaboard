@@ -3,6 +3,7 @@ import { Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 
 import { parseDate } from "../settings/format";
 import { ref } from "../publicIds";
+import { plural_number } from "../utils/plural";
 
 
 // Decimal units, like IT's quotas
@@ -65,7 +66,6 @@ export const JobStatus = ({ job }) => {
 };
 
 export const number = value => (value ?? 0).toLocaleString('en-US');
-const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's'}`;
 
 // One line: what the job did so far
 export const progressSummary = job => {
@@ -74,43 +74,43 @@ export const progressSummary = job => {
   if (progress.bytes_deleted && ['hard_delete', 'delete_artifacts', 'garbage_collect'].includes(job.kind))
     parts.push(`${formatBytes(progress.bytes_deleted)} ${job.dry_run ? 'to free' : 'freed'}`);
   if (job.kind === 'hard_delete') {
-    parts.push(`${plural(progress.runs_deleted ?? 0, 'run')} ${job.dry_run ? 'to delete' : 'deleted'}`);
+    parts.push(`${plural_number(progress.runs_deleted ?? 0, 'run')} ${job.dry_run ? 'to delete' : 'deleted'}`);
     if (progress.runs_protected) parts.push(`${number(progress.runs_protected)} kept in milestones`);
   } else if (job.kind === 'delete_artifacts') {
-    parts.push(`artifacts of ${plural(progress.commits_deleted ?? 0, 'commit')} ${job.dry_run ? 'to delete' : 'deleted'}`);
-    if (progress.artifacts_files) parts.push(`${plural(progress.artifacts_files, 'file')}`);
+    parts.push(`artifacts of ${plural_number(progress.commits_deleted ?? 0, 'commit')} ${job.dry_run ? 'to delete' : 'deleted'}`);
+    if (progress.artifacts_files) parts.push(`${plural_number(progress.artifacts_files, 'file')}`);
   } else if (job.kind === 'garbage_collect') {
-    parts.push(`${plural(progress.outputs ?? 0, 'run')} ${job.dry_run ? 'to clean' : 'cleaned'}`);
-    if (progress.artifacts) parts.push(`artifacts of ${plural(progress.artifacts, 'commit')}`);
+    parts.push(`${plural_number(progress.outputs ?? 0, 'run')} ${job.dry_run ? 'to clean' : 'cleaned'}`);
+    if (progress.artifacts) parts.push(`artifacts of ${plural_number(progress.artifacts, 'commit')}`);
   } else if (job.kind === 'scan_storage') {
-    parts.push(`${formatBytes(progress.bytes ?? 0)} in ${plural(progress.files ?? 0, 'file')}`);
-    if (progress.folders_total) parts.push(`${number(progress.folders_done ?? 0)}/${plural(progress.folders_total, 'folder')}`);
-    if (progress.dirs_explored) parts.push(`${plural(progress.dirs_explored, 'folder')} read`);
+    parts.push(`${formatBytes(progress.bytes ?? 0)} in ${plural_number(progress.files ?? 0, 'file')}`);
+    if (progress.folders_total) parts.push(`${number(progress.folders_done ?? 0)}/${plural_number(progress.folders_total, 'folder')}`);
+    if (progress.dirs_explored) parts.push(`${plural_number(progress.dirs_explored, 'folder')} read`);
   } else if (job.kind === 'measure_deleted') {
-    parts.push(`${plural(progress.runs_checked ?? 0, 'run')} measured, ${formatBytes(progress.bytes_left ?? 0)} left`);
+    parts.push(`${plural_number(progress.runs_checked ?? 0, 'run')} measured, ${formatBytes(progress.bytes_left ?? 0)} left`);
   } else if (job.kind === 'fail_stuck_runs') {
-    parts.push(`${plural(progress.runs_failed ?? 0, 'run')} ${job.dry_run ? 'to mark as failed' : 'marked as failed'}`);
+    parts.push(`${plural_number(progress.runs_failed ?? 0, 'run')} ${job.dry_run ? 'to mark as failed' : 'marked as failed'}`);
   } else if (['delete_runs', 'delete_exports', 'delete_paths'].includes(job.kind)) {
     parts.push(`${formatBytes(progress.bytes_deleted ?? 0)} freed`);
   } else if (job.kind === 'export') {
-    parts.push(progress.files !== undefined ? `${plural(progress.files, 'file')}, ${formatBytes(progress.bytes ?? 0)}` : `${plural(progress.files_planned ?? 0, 'file')} to export`);
+    parts.push(progress.files !== undefined ? `${plural_number(progress.files, 'file')}, ${formatBytes(progress.bytes ?? 0)}` : `${plural_number(progress.files_planned ?? 0, 'file')} to export`);
   } else if (job.kind === 'import_runs') {
-    parts.push(`${plural(progress.runs_imported ?? 0, 'run')} added`);
+    parts.push(`${plural_number(progress.runs_imported ?? 0, 'run')} added`);
   } else if (job.kind === 'index_inputs') {
-    parts.push(`${plural(progress.inputs_indexed ?? 0, 'input')} indexed`);
+    parts.push(`${plural_number(progress.inputs_indexed ?? 0, 'input')} indexed`);
     if (progress.inputs_without_image) parts.push(`${number(progress.inputs_without_image)} without an image`);
     if (progress.inputs_left !== undefined) parts.push(progress.inputs_left ? `${number(progress.inputs_left)} left` : 'none left');
   } else if (job.kind === 'input_dates') {
-    parts.push(`${plural(progress.inputs_checked ?? 0, 'input')} checked`);
+    parts.push(`${plural_number(progress.inputs_checked ?? 0, 'input')} checked`);
     if (progress.inputs_changed) parts.push(`${number(progress.inputs_changed)} with new dates`);
     if (progress.inputs_left) parts.push(`${number(progress.inputs_left)} left`);
   } else if (job.kind === 'clean_history') {
-    parts.push(`${plural(progress.scans_deleted ?? 0, 'scan')} and ${plural(progress.jobs_deleted ?? 0, 'job')} ${job.dry_run ? 'to delete' : 'deleted'}`);
+    parts.push(`${plural_number(progress.scans_deleted ?? 0, 'scan')} and ${plural_number(progress.jobs_deleted ?? 0, 'job')} ${job.dry_run ? 'to delete' : 'deleted'}`);
     if (progress.database_bytes_freed) parts.push(`the database is ${formatBytes(progress.database_bytes_freed)} smaller`);
   } else if (job.kind === 'sync_groups' && progress.users !== undefined) {
-    parts.push(`${plural(progress.users_changed ?? 0, 'user')} changed groups`);
+    parts.push(`${plural_number(progress.users_changed ?? 0, 'user')} changed groups`);
   }
-  if (progress.projects_total) parts.push(`${number(progress.projects_done ?? 0)}/${plural(progress.projects_total, 'project')}`);
+  if (progress.projects_total) parts.push(`${number(progress.projects_done ?? 0)}/${plural_number(progress.projects_total, 'project')}`);
   return parts.join(', ');
 };
 

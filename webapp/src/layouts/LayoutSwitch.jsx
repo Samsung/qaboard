@@ -2,7 +2,7 @@
 // looking at when they change it.
 import { SegmentedControl, Tooltip } from "@blueprintjs/core";
 
-import { run_element, useCurrentRunStore } from "../currentRun";
+import { run_element, useCurrentRunStore } from "../routing/currentRun";
 import { setRunsLayout } from "./layout";
 
 const about = {

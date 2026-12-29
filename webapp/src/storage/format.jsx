@@ -17,7 +17,6 @@ export const formatBytes = bytes => {
 };
 
 export const formatNumber = value => (value ?? 0).toLocaleString('en-US');
-export const plural = (count, word, words = `${word}s`) => `${formatNumber(count)} ${count === 1 ? word : words}`;
 
 const Bar = styled.div`
   height: 6px;

@@ -9,8 +9,8 @@
 //   `best_metrics`, and since Optuna: `optimization_status`, `optimization_config` (search space, objective, sampler...),
 //   `importances`, `pareto_front`, `evaluations_completed`, `evaluations_failed`.
 // Batches tuned before Optuna have no status, config nor importances: we infer what we can.
+import { is_number } from '../../utils/types';
 
-const is_number = x => typeof x === 'number' && Number.isFinite(x);
 
 // The evaluations, by iteration: [{iteration, objective, failed, params, metrics}]
 export const iterations = outputs => Object.values(outputs ?? {})

@@ -100,7 +100,7 @@ Signature: `audit(action, target_type, target_id, target_label, project_id=, cha
 - Public HTTP API (reading results, tuning...), and every route of the admin pages, projects' settings, storage and
   accounts: `backend/backend/openapi.yaml` (`backend/tests/test_openapi.py` checks the ones under `DOCUMENTED_PREFIXES`, or
   say why not in `NOT_DOCUMENTED`); if people script it, `website/docs/http-api.mdx`; if it changes how a server is set up,
-  `skills/qaboard-server-setup/`.
+  `skills/qaboard-server-setup/`. A new or changed field of an answer: `uv run scripts/api_types.py`, the web app's types come from it.
 - Local changes, reference branch, file formats: the other pairs listed there.
 - A metric: `backend/backend/monitoring.py`, listed in `website/docs/backend-admin/monitoring.mdx` (`backend/CLAUDE.md`).
 

@@ -3,7 +3,7 @@
 import { Button, Classes, PopoverNext } from "@blueprintjs/core";
 
 import { Heading } from "../components/headings";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 
 const Help = ({ label, title, children, anchor, page = 'log-from-code', width = 380 }) => {
   const { docs_root } = useSiteConfig();

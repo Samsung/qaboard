@@ -5,6 +5,7 @@
 // shown and compared like the others, but they're kept apart from the configuration's (`source: 'tuning'`).
 // Pure functions: the commit page calls them for each of its 1000s of runs, so they're memoized.
 // config_distance is ported to Python in qaboard/matching.py, both are tested against tests/fixtures/config-distance.json.
+import { is_object } from '../utils/types';
 
 // Some configuration keys are used and shown by viewers - we don't display them as settings
 export const hidden_keys = ["badges", "roi", "auto_rois", "view"];
@@ -32,7 +33,6 @@ const param_token = (key, value, item, source) => {
   };
 };
 
-const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const has_objects = array => array.some(v => is_object(v) && Object.keys(v).length > 0);
 
 // Each leaf is a setting. Lists of objects (e.g. layers: [{type: "conv", ...}, ...]) have a setting per leaf too,

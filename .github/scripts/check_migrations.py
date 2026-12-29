@@ -33,7 +33,7 @@ def git(*args: str) -> str:
 
 
 # Tables with a row per run, input, batch or commit: changing all their rows takes minutes
-BIG_TABLES = ("outputs", "test_inputs", "batches", "ci_commits", "input_metadata", "input_projects", "audit_events", "usage_events")
+BIG_TABLES = ("outputs", "test_inputs", "batches", "batch_run_counts", "ci_commits", "input_metadata", "input_projects", "audit_events", "usage_events")
 
 INDEX = "an index built without CONCURRENTLY blocks the table's writes: postgresql_concurrently=True, in an autocommit_block()"
 TYPE = "changing a column's type rewrites the table: add a column, fill it in small transactions, then swap them (like d3f5b7c9e1a4)"

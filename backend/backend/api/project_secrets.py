@@ -7,7 +7,8 @@ The secrets of a project or folder, for its integrations (backend/project_secret
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import project_secrets
 from ..access import authorize, denied
 from ..access.grants import AccessError, clean_path

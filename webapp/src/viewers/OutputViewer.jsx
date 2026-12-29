@@ -3,7 +3,8 @@ import {
   Button,
 } from "@blueprintjs/core";
 
-import { useComparison, useSiteConfig } from "../hooks";
+import { useComparison } from "../comparison/useComparison";
+import { useSiteConfig } from "../hooks/server";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
 import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_trajectory, is_events, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
@@ -100,7 +101,7 @@ const OutputViewer = props_ => {
         shown =  <LoadableImageViewer {...props} output_ref={maybe_output_ref} others={others}/>
       }
     } else
-    // the types it knows: also VIEWER_TYPES in qaboard/evidence_outputs.py, for `qa doctor`
+    // the types it knows: also VIEWER_TYPES in qaboard/evidence/outputs.py, for `qa doctor`
     if (!!type) {
       if (type === "6dof/txt")
         shown =  <LoadableSlamViewer {...props} output_ref={maybe_output_ref}/>

@@ -69,6 +69,7 @@ export const is_image = visualization => {
          path.endsWith('jpg') ||
          path.endsWith('jpeg')||
          path.endsWith('bmp') ||
+         path.endsWith('avif') ||
          path.endsWith('pdf') ||
          path.endsWith('tif') ||
          path.endsWith('tiff')||

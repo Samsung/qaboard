@@ -67,6 +67,10 @@ A `view` mapping in `configs` (or in an input's metadata) says what the run's ca
 (`histogram`, `profiles`, `stats`), `images.roi`; `images.compare` / `images.target`: what images are compared with
 instead of the reference, or as the target both are compared with (`input`, or a run file like `gt/{name}`; no need to
 save difference images); `images.diff`: `{method, max | gain, scale: linear | log, aggregation: max | rms | mean}`.
+`videos.first_frame` / `videos.frame_step`: how the videos' frames are numbered, for clips cut from a recording. A number, or one per
+file: `{front.mp4: 1200}`. When the code knows it, `run()` returns it: `{"params": {"view": {"videos": {"first_frame": 1200}}}}`.
+Title the x axis of plots by frame *Frame* (or set `frame_axis: true`): a click then shows the frame in the video.
+https://samsung.github.io/qaboard/docs/viewers#frame-numbers
 Docs: https://samsung.github.io/qaboard/docs/visualizations#per-test-views
 
 ## artifacts
@@ -88,8 +92,8 @@ Start with `qa gate --init >> qaboard.yaml`, check with `qa gate --explain`, cho
 - `max_failed_runs` (default 0; failed runs aren't in the medians and other aggregates, unless the project's owners turn on
   **Count failed runs** in **Admin → Quality**), `max_missed_runs` (runs that miss their targets), `max_missing_tests` (tests of
   the reference that didn't run): not checked by default. `require_bit_accuracy`: true, or `strict` when no file may be missing.
-- `accept`: who may accept a regression, with `/qa accept` in a comment on the GitHub pull request: `write` (default, people who can write to the
-  repository), `others` (not the pull request's author) or `never`. It's a person's decision: never post it, propose the change of `accept` instead of making it.
+- `accept`: who may accept a regression, with `/qa accept` in a comment on the pull request: `write` (default, people who can write to the
+  repository, or on GitLab merge into the target branch), `others` (not the pull request's author) or `never`. It's a person's decision: never post it, propose the change of `accept` instead of making it.
 
 What isn't in https://samsung.github.io/qaboard/docs/quality-gate is in https://samsung.github.io/qaboard/docs/quality-gate-reference
 (`qa` from before August 2027 knows fewer of these keys, and stops with an error for the others).

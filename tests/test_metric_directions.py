@@ -1,4 +1,4 @@
-"""Directions guessed from metrics' names, the same as the web app's (webapp/src/__tests__/metricDirections.test.js)"""
+"""Directions guessed from metrics' names, the same as the web app's (webapp/src/metrics/__tests__/metricDirections.test.js)"""
 import json
 import unittest
 from pathlib import Path

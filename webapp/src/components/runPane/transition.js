@@ -1,11 +1,11 @@
 // Tiles grow into the run pane, and the pane goes back to the tile of the run people ended on: it says which one it was
 // after they went through a few. From one run to the next nothing moves: people hold the arrows.
 // The browser's View Transitions, not React's <ViewTransition>: it only sees updates made in a React transition, and those
-// of stores (src/currentRun.js) never are. Without them, or for people who prefer less motion, the pane slides in as it
+// of stores (src/routing/currentRun.js) never are. Without them, or for people who prefer less motion, the pane slides in as it
 // does from the tables, and closes at once.
 import { flushSync } from "react-dom";
 
-import { useCurrentRunStore } from "../../currentRun";
+import { useCurrentRunStore } from "../../routing/currentRun";
 import "./transition.css";
 
 const name = 'qa-run';

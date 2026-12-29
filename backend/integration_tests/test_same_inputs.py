@@ -1,4 +1,4 @@
-"""The batches that ran the same inputs as another: GET /api/v1/batches?same_inputs_as= (backend/same_inputs.py)"""
+"""The batches that ran the same inputs as another: GET /api/v1/batches?same_inputs_as= (backend/inputs/same_inputs.py)"""
 from .conftest import login
 from .test_ingest import PROJECT
 from .test_mine import batch, run

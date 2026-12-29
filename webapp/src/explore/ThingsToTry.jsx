@@ -3,9 +3,9 @@
 import { Button, Classes, Icon } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
-import { project_url } from "../selection";
-import { track } from "../analytics";
+import { Link } from "../routing/router";
+import { project_url } from "../routing/selection";
+import { track } from "../telemetry/analytics";
 import { usePrefsStore } from "../stores/prefs";
 import { Heading } from "../components/headings";
 import { showcase_icon, useShowcases } from "./showcases";

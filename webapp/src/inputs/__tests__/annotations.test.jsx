@@ -9,8 +9,8 @@ import { useEffect } from 'react';
 import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { RouteMatch, history } from '../../router';
-import { route_paths } from '../../route_paths';
+import { RouteMatch, history } from '../../routing/router';
+import { route_paths } from '../../routing/route_paths';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
 import { useAnnotationEditor } from '../useAnnotationEditor';

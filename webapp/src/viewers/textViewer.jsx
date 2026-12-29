@@ -1,5 +1,5 @@
 import GenericTextViewer from "./text";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { loadable } from "../utils/loadable";
 import { run_file_url } from "../utils/paths";
 import { ViewerLoading } from "./ViewerStates";

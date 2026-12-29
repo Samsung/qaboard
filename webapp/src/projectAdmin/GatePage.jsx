@@ -12,14 +12,13 @@ import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
-import { useSelected } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { useSelected } from "../routing/selection";
+import { useSiteConfig } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { projectQuery } from "../api/queries";
-import { toaster } from "../toaster";
 import { parseDate } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { ProjectMetrics } from "./MetricsTable";
 import { RuleEditor } from "./RuleEditor";
@@ -31,6 +30,7 @@ import {
   bit_accuracy_choices, bit_accuracy_text,
 } from "./rules";
 import { Callout, Heading } from "../components/headings";
+import { showSuccess } from "../utils/toasts";
 
 
 // Below the fixed navbar, like the Access page
@@ -79,7 +79,6 @@ const Counts = styled.div`
   }
 `;
 
-const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
 
 
 // "only `qa batch perf`, only the label nightly"

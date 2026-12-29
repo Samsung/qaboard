@@ -156,7 +156,7 @@ active (the sets seen are per user).
 ## Crops in collections
 - A member is `(input, region)`; `region` null is the whole input. The same input with two regions is two members;
   duplicates (same input, same x, y, w, h: the web app's `member_key`) are kept once. `clean_members`
-  (`backend/input_collections.py`) validates regions (integers, inside the image when its size is known: the input's
+  (`backend/inputs/collections.py`) validates regions (integers, inside the image when its size is known: the input's
   recorded size wins, as for boxes). A new version checks the crops it adds only: those of the version it starts from
   are kept as they were saved, so an input whose size changed since doesn't block new versions.
 - A crop's `fact` (the box it came from) must be a box on that input in a set the user sees from the project: it's

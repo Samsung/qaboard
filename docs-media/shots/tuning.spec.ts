@@ -291,7 +291,7 @@ clip('tuning/launch-to-analysis', {
     await ui.click(picker);
     await ui.click(page.locator('.bp6-popover .bp6-menu-item', { hasText: EXPERIMENT }).first());
     await ui.caption('Its Tuning analysis compares the runs');
-    // the sidebar's item (webapp/src/views.js)
+    // the sidebar's item (webapp/src/routing/views.js)
     await ui.click(page.getByText(/^Tuning analysis$/i).first());
     // from its title: the page kept the form's scroll
     await page.evaluate(() => window.scrollTo(0, 0));

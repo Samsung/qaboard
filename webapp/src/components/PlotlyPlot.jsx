@@ -1,8 +1,8 @@
 // The prebuilt bundle is already minified, it keeps our builds fast
 import Plotly from "plotly.js/dist/plotly.min.js";
 import createPlotlyComponent from "react-plotly.js/factory";
-import { useIsDark } from "../theme";
-import { useIsPhone } from "../siderState";
+import { useIsDark } from "../design/theme";
+import { useIsPhone } from "../sider/siderState";
 
 // Plotly draws synchronously. When many plots change at once (e.g. switching the reference on the commit page),
 // react-plotly.js would draw them all in one long task, and the page would freeze until they're done. We draw them
@@ -19,12 +19,16 @@ const drawNext = () => {
   queue.shift()();
   schedule();
 };
+// Plotly's logo is a link, a stop for the Tab key, that only has a picture: screen readers read its address
+const name_logo = gd => gd.querySelector?.('a.plotlyjsicon')?.setAttribute('aria-label', 'Produced with Plotly.js');
 const react = (gd, figure) => new Promise((resolve, reject) => {
   queue.push(() => {
     // unmounted while waiting
     if (!gd.isConnected) return resolve(gd);
     try {
-      resolve(Plotly.react(gd, figure));
+      const drawn = Plotly.react(gd, figure);
+      name_logo(gd);
+      resolve(drawn);
     } catch (error) {
       reject(error);
     }

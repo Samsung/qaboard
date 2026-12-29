@@ -4,7 +4,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Classes, Intent, PopoverNext, Spinner, Tag } from "@blueprintjs/core";
 
-import { useComparison } from "../hooks";
+import { useComparison } from "../comparison/useComparison";
 import { useReferencePicker } from "./pickerStore";
 import { started_from_code } from "../viewers/runView";
 import { can_have_reference } from "./match";

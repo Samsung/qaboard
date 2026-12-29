@@ -5,8 +5,8 @@
 // The unit is the *parameter set*: the runs that share the same values of the parameters that change in the batch.
 // Each parameter set usually ran on several tests (an input with its configurations): its metrics are aggregated over
 // them, so that a set that ran on more tests doesn't weigh more.
+import { is_number } from '../../utils/types';
 
-const is_number = x => typeof x === 'number' && Number.isFinite(x);
 const is_plain = v => typeof v === 'object' && v !== null && !Array.isArray(v);
 const MISSING = '\u0000';
 const value_key = v => v === undefined ? MISSING : JSON.stringify(v);

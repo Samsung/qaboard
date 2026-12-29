@@ -341,7 +341,7 @@ def test_running_runs_are_pending(alembic):
 
 
 def test_input_metadata_is_backfilled_and_kept(alembic):
-  """c4e6a8b0d2f4: the inputs' metadata as rows (backend/metadata_sync.py), filled, then kept by triggers"""
+  """c4e6a8b0d2f4: the inputs' metadata as rows (backend/inputs/metadata_sync.py), filled, then kept by triggers"""
   def rows():
     return sql("""
       SELECT t.path, k.key, v.value, im.type FROM input_metadata im JOIN test_inputs t ON t.id = im.test_input_id
@@ -372,7 +372,7 @@ def test_input_metadata_is_backfilled_and_kept(alembic):
 def test_inputs_get_a_scope(alembic):
   """d6f8b0c2e4a7: inputs are unique per (scope, database, path); those that exist are shared by the server"""
   from sqlalchemy.exc import IntegrityError
-  from backend import input_scopes
+  from backend.inputs import scopes as input_scopes
   # as before the migration: tests of inputs with scopes dropped the constraint (input_scopes.ensure_scoped_uniqueness),
   # which is checked again by the next one
   sql('ALTER TABLE test_inputs DROP CONSTRAINT IF EXISTS "_database_path"')
@@ -588,3 +588,32 @@ def test_branches_of_commits(alembic):
   assert git_refs.fill(db_session) == 2 and git_refs.fill(db_session) == 0
   assert git_refs.all_saved(db_session, ['group/repo'])
   assert [tuple(r) for r in sql("SELECT r.repo, r.kind, r.name, count(*) FROM git_refs r JOIN commit_refs c ON c.ref_id = r.id GROUP BY 1, 2, 3")] == [('group/repo', 'branch', 'main', 2)]
+
+
+def test_runs_from_before_are_counted(alembic):
+  """c7e9a1b3d5f8: batch_run_counts has the runs from before and after it, also when the app created the table first"""
+  from backend import run_counts
+  from backend.database import db_session
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  sql("INSERT INTO ci_commits (hexsha, project_id, authored_datetime, committer_name, data) VALUES ('a', 'p', now(), 'Bob', '{}')")
+  # ids in several of its chunks, and some past the last of the 1000
+  for id in (1, 1000, 1001, 2500):
+    sql("INSERT INTO batches (id, ci_commit_id, label, created_date, data) VALUES (:id, (SELECT id FROM ci_commits), :label, now(), '{}')", id=id, label=f'{id}')
+  def insert(batch):
+    sql("INSERT INTO outputs (batch_id, created_date, data, configurations, extra_parameters, is_pending, is_running, is_failed, metrics) "
+        "VALUES (:batch, now(), '{}', '[]', '{}', false, false, false, '{\"loss\": 1}')", batch=batch)
+  def counted():
+    db_session.remove()
+    return {id: counts['valid'] for id, counts in run_counts.read(db_session, [1, 1000, 1001, 2500]).items()}
+  alembic('downgrade', 'a9c1e3f5b7d2')
+  assert sql("SELECT to_regclass('batch_run_counts'), (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'outputs_counts_%')") == [(None, 0)]
+  for batch in (1, 1000, 1001, 1001, 2500):
+    insert(batch)
+  alembic('upgrade', 'head')
+  assert counted() == {1: 1, 1000: 1, 1001: 2, 2500: 1}
+  insert(1)
+  assert counted() == {1: 2, 1000: 1, 1001: 2, 2500: 1}
+  # again, on a database that has it all: like after a migration that stopped, or a table the app created
+  alembic('stamp', 'a9c1e3f5b7d2')
+  alembic('upgrade', 'head')
+  assert counted() == {1: 2, 1000: 1, 1001: 2, 2500: 1}

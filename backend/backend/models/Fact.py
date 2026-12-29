@@ -13,7 +13,7 @@ Facts about inputs, in sets (docs/rfcs/input-facts.md, docs/design/annotations.m
 
 Sets and facts have public ids (backend/public_ids.py); changes don't (never in a route).
 
-The API reads and writes them with SQL (backend/fact_catalog.py). The migration a6c8e0f2b4d6 creates them: keep both
+The API reads and writes them with SQL (backend/inputs/fact_catalog.py). The migration a6c8e0f2b4d6 creates them: keep both
 the same, since new databases get the tables from these models (Base.metadata.create_all).
 Annotations of other apps, read-only, are backend/annotations.py's sources.
 """
@@ -26,7 +26,7 @@ from sqlalchemy import Integer, BigInteger, String, Text, Boolean, DateTime, For
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 from backend.public_ids import public_id_column
 
 

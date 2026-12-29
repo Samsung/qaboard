@@ -15,14 +15,17 @@ import {
 } from "@blueprintjs/core";
 
 import { Breadcrumbs } from "../components/Breadcrumbs";
-import { history, useRouter } from "../router";
-import { useProjectData, useSelected, useSiteConfig, useUser, useUrlText } from "../hooks";
+import { history, useRouter } from "../routing/router";
+import { useProjectData } from "../hooks/projects";
+import { useSiteConfig, useUser } from "../hooks/server";
+import { useUrlText } from "../hooks/useUrlText";
 import { errorMessage } from "../api/http";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { CopyLinkButton } from "../components/CopyLinkButton";
 import { ProjectViews, useProjectView } from "../components/ProjectViews";
 import { usePrefsStore } from "../stores/prefs";
-import { format_local_date, parse_local_date } from "../selection";
+import { format_local_date, parse_local_date } from "../utils/dateRange";
+import { useSelected } from "../routing/selection";
 import { LoadMore } from "../components/LoadMore";
 import { SectionErrorBoundary } from "../components/ErrorFallback";
 import { copyWithToast } from "../utils/clipboard";

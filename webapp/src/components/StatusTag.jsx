@@ -1,8 +1,8 @@
 import { Classes, Icon, Intent, Spinner, Tag } from "@blueprintjs/core";
 
 import { missed_reason_text } from "../attention/text";
-import { missed_of } from "../missed";
-import { run_status, why_failed } from "../runStatus";
+import { missed_of } from "../metrics/missed";
+import { run_status, why_failed } from "../runs/runStatus";
 
 // A run's status, quiet when it went fine. The same width for all statuses: the names next to it line up.
 const status_style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 26 };

@@ -2,11 +2,11 @@
 Inputs and collections (docs/design/inputs-and-collections.md).
 
 - input_projects: which projects used which input. The Inputs tab reads only this table; it is upserted when runs
-  are created (api/outputs.py, backend/input_catalog.py:record_run).
+  are created (api/outputs.py, backend/inputs/catalog.py:record_run).
 - collections: named lists of inputs of a project, versioned. Versions never change once written. Collections are
   archived, never deleted. Subprojects see their ancestors' collections.
 
-The API reads and writes them with SQL (backend/input_catalog.py). The migration b8d0f2a4c6e1 creates them: keep both
+The API reads and writes them with SQL (backend/inputs/catalog.py). The migration b8d0f2a4c6e1 creates them: keep both
 the same, since new databases get the tables from these models (Base.metadata.create_all).
 """
 import datetime
@@ -18,7 +18,7 @@ from sqlalchemy import Integer, String, Text, Boolean, DateTime, ForeignKey, Ind
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 from backend.public_ids import public_id_column
 
 
@@ -128,7 +128,7 @@ class CollectionPin(Base):
 class InputEdge(Base):
   """
   Lineage: an input was made from another input, by a run (docs/design/export-to-collection.md, docs/data-plan.md).
-  Written when exported files of runs are saved as a collection (api/export_files.py, backend/input_lineage.py).
+  Written when exported files of runs are saved as a collection (api/export_files.py, backend/inputs/lineage.py).
   `producer` keeps what made it, so the edge still says something once the run or the source are deleted.
   The migration e7b3d9f1a5c2 creates it: keep both the same.
   """

@@ -8,7 +8,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 import { TuningForm } from '../forms';
 import { usePrefillLink } from '../LinkPrefill';
 import { prefill_link } from '../prefill_link';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
 import { usePrefsStore } from '../../../stores/prefs';
 

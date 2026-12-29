@@ -6,7 +6,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { Button, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, ProgressBar, Spinner } from '@blueprintjs/core';
 
 import { errorMessage, isAbort } from '../../api/http';
-import { useComparison } from '../../hooks';
+import { useComparison } from '../../comparison/useComparison';
 import { formatDifference, regionProviders } from './regionProviders';
 import { limiter, regionsKey, regionsQuery, runPairs, sizeKey, useStartedSearches } from './regionSearch';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';

@@ -1,6 +1,6 @@
 // The Metrics' Summary compares the runs matched with the new ones, and counts all the reference's runs if people ask. The
 // page's link keeps it. Against a mocked API.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_metrics = { available_metrics: { psnr: { label: 'PSNR', smaller_is_better: false, suffix: 'dB', target: 30 } }, summary_metrics: ['psnr'] };

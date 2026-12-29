@@ -18,7 +18,7 @@ from pathlib import Path
 
 from flask import Response, jsonify, redirect, request, send_from_directory
 
-from backend import app
+from backend.flask_app import app
 
 
 SPEC_PATH = Path(__file__).resolve().parent.parent / 'openapi.yaml'

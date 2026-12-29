@@ -93,7 +93,7 @@ They can use `encodeURIComponent()` and its siblings, `String()`, `Number()`, an
 don't change them (`slice`, `split`, `join`, `replace`, `padStart`...). Anything else, like the browser's globals or
 your own functions, hides the item, like a missing value: a *qaboard.yaml* can't run code in the browsers of people
 who open your commits. The code is
-[`webapp/src/templates.js`](https://github.com/Samsung/qaboard/blob/master/webapp/src/templates.js).
+[`webapp/src/integrations/templates.js`](https://github.com/Samsung/qaboard/blob/master/webapp/src/integrations/templates.js).
 
 </details>
 
@@ -173,7 +173,7 @@ the project.
 The server uses its own token, so it limits what it shows and plays. It only shows and plays the jobs of the project's
 repository, for users who can access the project. It only plays the jobs that a *qaboard.yaml* lists: the project's (from
 its reference branch), or the one of the commit the job is played for. An integration added on a branch therefore works
-on its commits. The QA-Board server needs a GitLab token with the `api` scope to
+on its commits. The QA-Board server needs a GitLab token with the `api` scope, and the Maintainer role for jobs of protected branches, to
 play jobs (`read_api` is enough to show their status). See [Git hosts](/docs/backend-admin/git-hosts#tokens).
 
 ### Jenkins builds {/* #trigger-jenkins-builds */}

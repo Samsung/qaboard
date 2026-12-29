@@ -3,8 +3,8 @@
 import { Classes, Icon } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
 
 
 export const project_admin_pages = project => [

@@ -22,10 +22,13 @@ Here is what to reach for, and when:
 | To... | Use |
 |---|---|
 | Find the frames that changed, and where | [**Differences**](#where-the-videos-differ), then <kbd>n</kbd> |
+| Watch a change again and again | [Pick its region](#loops): it plays in a loop |
 | Step through both videos, frame by frame | <kbd>←</kbd> <kbd>→</kbd>, or [slower](#play-and-step) |
+| Go to a frame someone mentions | Its number, or [<kbd>g</kbd>](#play-and-step) |
+| See the frame behind a point of a plot | [Click the point](#from-a-plot) |
 | Spot a small change by eye | [**Single**](#comparison-modes), and flip with <kbd>t</kbd> |
 | Know whether the encoder explains a difference | [**What's in the files**](#video-properties) |
-| Be sure both videos show the same frame | [the badge](#which-frames-you-are-looking-at) at their bottom left |
+| Be sure both videos show the same frame | Pause: [a badge](#which-frames-you-are-looking-at) warns you when they don't |
 | Read exact values, also in 10 bits | [pixel values](#pixel-values) |
 | Compare with the input or a ground truth | [the **vs** menu](#compare-with-another-file) (<kbd>c</kbd>) |
 | See noise in the shadows, or clipping | [adjustments and the histogram](#adjust-the-display) |
@@ -44,18 +47,18 @@ PSNR went from 20.5 to 20.7 dB. Was it better, frame by frame? Open the commit's
 batch in both bars, the new one and the reference's, and look at the *clips/aisle-drive.yaml* card:
 
 1. Click **Differences**, at the right of the timeline. In about a second, the server compares all 72 decoded frames:
-   *Differ in 72 of 72 frames · most at frame 12 (Δ 99, PSNR 31.0 dB)*. Bars over the timeline show how much each
+   *Differ in 72 of 72 frames · most at frame 12 (by 99, PSNR 31.0 dB)*. Bars over the timeline show how much each
    frame differs: here, all of them, since a new denoiser changes every frame. See
    [where the videos differ](#where-the-videos-differ).
-2. Open the regions button and pick **Differences, whole video**. The first region, *#1 · Δ 39% · frames 0–71*,
-   zooms on where the videos differ most, at frame 12. Press <kbd>]</kbd> for the next one.
-3. Check the badge at the bottom left of the videos: *✓ Frame 12 · both* means both videos show their frame 12, decoded
-   from the files. See [which frames you are looking at](#which-frames-you-are-looking-at).
+2. Open the regions button and pick **Differences, whole video**. The first region, *#1 · diff 39% · every frame, most at
+   12*, zooms on where the videos differ most, and plays in a loop. Press <kbd>]</kbd> for the next one. See
+   [play a difference in a loop](#loops).
+3. Press <kbd>l</kbd> for **Worst frame**: the videos pause on frame 12, where this region differs most.
 4. Press <kbd>3</kbd> for **Single**, then <kbd>t</kbd>: new, reference, and again. Edges that flash
    when you flip are what changed; on the white packages, the new denoiser draws dark rims. See
    [comparing two videos](#comparison-modes).
 5. Hover a pixel on a rim: the line above the videos shows its decoded Y′, Cb and Cr in both frames, and their
-   difference. See [pixel values](#pixel-values).
+   difference. Zoom in all the way to read them on the pixels. See [pixel values](#pixel-values).
 6. Open **What's in the files**. Both are VP9, `yuv420p` (8-bit, chroma 4:2:0), and lossy, so part of every difference
    is the encoder's. The new file's bit rate is higher, highlighted: 6.5 Mb/s against 5.1 Mb/s. See
    [what's in the files](#video-properties).
@@ -87,21 +90,33 @@ New and reference play as one: when one is still downloading, the other waits. P
 - **Go slower** with <kbd>&lt;</kbd>, down to 0.1×: a 30 fps video then shows 3 frames a second.
 - **Jump** by a second with <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd>, or to the first and last frames with <kbd>Home</kbd> and
   <kbd>End</kbd>.
+- **Go to a frame**: click its number, or press <kbd>g</kbd>, type another one and press <kbd>Enter</kbd>.
 
 If the frame rate looks wrong, hover the frame's number to see where it comes from. The project can set it, with `fps` in
 *qaboard.yaml*.
 
+### From a plot to its frame {/* #from-a-plot */}
+When a run has a plot of a value per frame, like the PSNR of each, **click a point**: the run's videos go to that frame, and a line on
+the plot marks it. The page's link keeps it, so you can send someone the worst frame. The line shows the frame you clicked: it
+doesn't follow the video when it plays.
+
+Your clicks do nothing? The plot may not say that its axis is frames: see
+[plots by frame](/docs/viewers#plots-by-frame).
+
+### Frames that don't start at 0 {/* #frame-numbers */}
+A video can be a clip of a longer recording. When the project says where it starts, the viewer counts like the recording:
+*frame 1242 in 1200–1499*. Every number uses it: the loops, the differences, the frames you save and those you type. Hover the
+number to see its position in the file. Not the case in your project? See
+[how to number the frames](/docs/viewers#frame-numbers).
+
 ## Which frames you are looking at {/* #which-frames-you-are-looking-at */}
-Browsers can skip frames while they play, so **pause before you compare**. The badge at the bottom left of the videos then says
-what each one shows:
+Browsers can skip frames while they play, so **pause before you compare**. Both videos then show the frame written next to the
+timeline. When you can't rely on it, a badge at the bottom left of the videos says so:
 
 | Badge | What it means |
 |---|---|
-| *✓ Frame 42 · both* | Both videos show their frame 42, as decoded from the files. |
 | *Frame 42?* | An estimate from the frame rate, e.g. when you're signed out. |
-| *new 42 · reference 21* | Different frames, e.g. because the frame rates differ: the videos are compared at the same time. |
-
-**I** marks a keyframe, stored whole. After **Differences**, **P** and **B** mark the frames predicted from others.
+| *new 42 · reference 21* | Different frames, e.g. because the frame rates differ: the videos are compared at the same time. Or the runs [number their frames](#frame-numbers) differently: hover the badge to know. |
 
 ## What's in the files {/* #video-properties */}
 **A lossy codec changes the values your code wrote**, so part of a difference can be the encoder's, not your algorithm's.
@@ -127,24 +142,37 @@ play lossless VP9: see [video formats](/docs/viewers#videos).
 
 ## Pixel values: decoded or displayed {/* #pixel-values */}
 Hover a pixel to read its values in both videos, and their difference, **Δ**. Click it to pin it: its values stay while you step
-through frames. In **Single**, use <kbd>Shift</kbd>+click. There are two kinds of values:
+through frames. In **Single**, use <kbd>Shift</kbd>+click. Pause and zoom in, and the values are written on the pixels. There are
+two kinds of values:
 
 - **decoded**: the frame's own values, as the codec stores them, e.g. Y′, Cb and Cr in 10 bits. They show when the videos are
   paused. In 4:2:0, four neighboring pixels share the same Cb and Cr.
 - **display**: the 8-bit RGB on your screen, after your browser converted the frame.
 
-**Δ** is the difference of the decoded values when the videos have the same size, else of the displayed ones. Zoom in enough on
-paused videos, and the values are written on the pixels: the **123** button chooses which.
+**Δ** is the difference of the decoded values when the videos have the same size, else of the displayed ones. The **123** button
+chooses which values show.
+
+### Are they exact? {/* #exact-values */}
+**Decoded values are exactly the file's, for every frame.** Keyframes aren't more accurate than the frames predicted from others:
+the server decodes each frame from the keyframe before it, like a player does.
+
+**The file may not have what your code wrote.** A lossy encoder changes the values, in keyframes too. *lossy* next to the values
+says that the encoder did, and *may be lossy* that the file doesn't tell (e.g. HEVC and AV1). Nothing shows when the file is lossless.
+
+Displayed values are never exact for Y′CbCr videos: your browser converts them to 8-bit RGB.
 
 ## Where the videos differ {/* #where-the-videos-differ */}
 **Differences**, at the right of the timeline, asks the server to compare every decoded frame. You get:
 
-- **how many frames differ, and the worst one**, e.g. *Differ in 72 of 72 frames · most at frame 12 (Δ 99, PSNR 31.0 dB)*, or
+- **how many frames differ, and the worst one**, e.g. *Differ in 72 of 72 frames · most at frame 12 (by 99, PSNR 31.0 dB)*, or
   *Identical decoded frames*;
 - **when**: bars over the timeline show how much each frame differs. Hover one for its numbers, and press <kbd>n</kbd> to go to
   the next frame that stands out;
 - **where**: in the regions menu, **Differences, whole video** lists up to 20 regions, and **Differences, this frame** follows you
   from frame to frame. <kbd>[</kbd> <kbd>]</kbd> go from one to the next.
+
+Each region says when it differs: for a while, *frames 221–234 (0.5 s)*, on one frame, *frame 220 only*, or on *every frame, most at
+12*. Its outline is dashed on the other frames.
 
 <Shot
   id="commit/video-differences"
@@ -153,12 +181,25 @@ paused videos, and the values are written on the pixels: the **123** button choo
 
 The regions menu also has the input's [presets](/docs/user-guide/image-viewer#presets).
 
+### Play a difference in a loop {/* #loops */}
+Pick a region of **Differences, whole video**: the videos zoom on it and play its frames again and again, with a bit of the video
+before and after, to see the change come and go. In the regions menu, choose what picking a region does, or press <kbd>l</kbd>.
+QA-Board remembers your choice:
+
+- **Loop**: play its frames, for 1 to 4 seconds.
+- **Worst frame**: pause on the one frame where it differs most, to read its pixels.
+
+Drag the ends of the loop, on the timeline, to make it longer or shorter. Click the loop button to play the whole video again.
+
+If the videos pause each time the loop starts again, their keyframes are far apart: see
+[quick loops](/docs/viewers#quick-loops).
+
 <details>
 <summary>How the videos are compared, and the limits</summary>
 
 - **What's compared**: the decoded values (Y′, Cb and Cr, or R, G and B) at their own bit depth. Each frame is compared with
   the reference's frame shown at the same time, counting from each video's first frame.
-- **The numbers**: **Δ** is the largest difference of any value, e.g. 99 on 8-bit values. The percentages of regions are of the
+- **The numbers**: *by 99* is the largest difference of any value, here on 8-bit values. The percentages of regions are of the
   largest possible value (255, 1023...). The PSNR is the luma's.
 - **Time**: on a 4-core server, 4 to 5 s for 10 seconds of Full HD at 30 fps. The result is then kept for a month, for everyone.
 - **Limits**: the videos must have the same size. The server stops after 2 minutes or 20,000 frames, and the summary says how far

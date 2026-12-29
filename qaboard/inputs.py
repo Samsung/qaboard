@@ -27,11 +27,11 @@ from .input_collections import CollectionError, CollectionInput, current_project
 if TYPE_CHECKING:
   from .run import RunContext
 
-# inputs per request: the server takes at most 10,000 (backend/input_collections.py MAX_ADDED_INPUTS)
+# inputs per request: the server takes at most 10,000 (backend/inputs/collections.py MAX_ADDED_INPUTS)
 CHUNK = 5000
 # and characters of JSON per request: nginx takes at most 10 MB (services/nginx/conf.d/qaboard.conf)
 CHUNK_SIZE = 5_000_000
-# characters of JSON per input: the server refuses the whole request past it (backend/input_collections.py MAX_INPUT_METADATA)
+# characters of JSON per input: the server refuses the whole request past it (backend/inputs/collections.py MAX_INPUT_METADATA)
 MAX_METADATA = 20_000
 
 InputLike = Union[str, Path, Tuple[Any, Any], Dict[str, Any]]
@@ -139,7 +139,7 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   return result
 
 
-# inputs per page of find(): the server gives at most 5,000 (backend/input_collections.py MAX_LIMIT)
+# inputs per page of find(): the server gives at most 5,000 (backend/inputs/collections.py MAX_LIMIT)
 PAGE = 2000
 
 
@@ -201,7 +201,7 @@ def entrypoint_metadata(contexts: List['RunContext'], config: Dict[str, Any]) ->
   that's said on stderr). Inputs of a bucket are downloaded first (iterators.filter_metadata).
   """
   from .iterators import filter_metadata
-  from .utils import entrypoint_module
+  from .entrypoint import entrypoint_module
   # asked first: entrypoint_module() reports an error without an entrypoint, and projects that only use the SDK have none
   if not (config.get('project') or {}).get('entrypoint') or not hasattr(entrypoint_module(config), 'metadata'):
     return [{} for _ in contexts]

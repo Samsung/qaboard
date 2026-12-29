@@ -194,7 +194,7 @@ def keep_previous_logs(previous: Path, output_dir: Path, previous_attempt: int) 
   all that says why a run was done again. The logs of the last MAX_KEPT_LOGS attempts are kept.
   A runner's log our own output goes to stays: a job its scheduler started again writes there (see remove_previous).
   """
-  from .utils import own_log_files
+  from .streams import own_log_files
   logs: dict[int, list[tuple[Path, str]]] = {}
   for attempt, name in _kept(previous):
     if attempt < previous_attempt:
@@ -226,7 +226,7 @@ def remove_previous(output_dir: Path) -> None:
   removes its files. Best effort, like the rerun in place that emptied the directory.
   The first attempt's directory stays, for latest_attempt.txt.
   """
-  from .utils import clean_output_dir
+  from .streams import clean_output_dir
   first_dir, attempt = split(output_dir)
   if attempt < 2:
     return

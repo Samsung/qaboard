@@ -1,0 +1,34 @@
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.handle {
+  flex: none;
+  /* in the middle of the row's first line */
+  margin: -2px 0;
+  cursor: grab;
+  opacity: 0.5;
+}
+.row:hover .handle,
+.handle:focus-visible {
+  opacity: 1;
+}
+.dragged {
+  opacity: 0.4;
+}
+.before {
+  box-shadow: inset 0 2px 0 var(--qa-intent-primary);
+}
+.after {
+  box-shadow: inset 0 -2px 0 var(--qa-intent-primary);
+}

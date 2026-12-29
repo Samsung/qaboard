@@ -7,14 +7,14 @@ import { useEffect, useRef } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { Classes, Intent } from "@blueprintjs/core";
 
-import { history, useRouter } from "../router";
-import { useSelected } from "../selection";
+import { history, useRouter } from "../routing/router";
+import { useSelected } from "../routing/selection";
 import { errorTitle } from "../api/http";
 import { CannotShow, LinkButton, NonIdealState } from "../components/states";
 import { toaster } from "../toaster";
 import { milestoneQuery, milestone_id_from_path, milestone_name_from_path, milestone_location, milestone_name, milestone_path } from "./api";
 import { openManageMilestones } from "./ManageMilestones";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 
 
 // “best denoiser” (#12): what the link said about the milestone

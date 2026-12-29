@@ -10,7 +10,6 @@ import {
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
-import { toaster } from "../toaster";
 import { Time, scopes, agent_scope } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { TokensTable } from "../settings/tokens";
@@ -23,10 +22,9 @@ import {
 import { CiTrust } from "./CiTrust";
 import { ref } from '../publicIds';
 import { Callout, Heading } from "../components/headings";
+import { showSuccess, showError } from "../utils/toasts";
 
 
-const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
-const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
 
 // what the server accepts (backend/service_accounts.py)
 export const valid_name = name => /^[a-z0-9][a-z0-9._-]{0,39}$/.test(name);

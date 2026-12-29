@@ -377,7 +377,7 @@ class TestBatchFilters(BucketInputsCase):
       config = {"project": {"entrypoint": str(entrypoint)}}
       found = list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config, exclude={"calls": 3}))
     self.assertEqual([i.stem for i, _ in found], [n for n in names if n != '02'])
-    from qaboard.utils import entrypoint_module
+    from qaboard.entrypoint import entrypoint_module
     self.assertEqual(entrypoint_module(config).calls, [(n, True) for n in names])
     self.assertEqual(max(most), bucket_inputs.INPUTS_AT_ONCE)
     lines = said.getvalue().splitlines()

@@ -9,7 +9,7 @@ import { useLocation } from "react-router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { identitiesQuery, unlinkIdentity, linkUrl, changePassword } from "../login/api";
-import { useAppName, useUser } from "../hooks";
+import { useAppName, useUser } from "../hooks/server";
 import { SignInError } from "../login/SignInError";
 import { QueryError, Loading, NonIdealState } from "../components/states";
 import { Time } from "./format";

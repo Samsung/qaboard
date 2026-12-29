@@ -218,7 +218,7 @@ API = Path(__file__).resolve().parents[1] / "backend" / "api"
 def mcp_server_calls():
   """
   {(method, path)}: what the MCP server calls with its callers' tokens, with "x" for what's computed: api.get/post in
-  qaboard/evidence*.py (self.get/post in evidence_base.py's Api), request_json in mcp_http.py
+  qaboard/evidence/ (self.get/post in base.py's Api), request_json in mcp_http.py
   """
   def texts(node):
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -230,17 +230,17 @@ def mcp_server_calls():
     raise AssertionError(f"Can't read the path of a call: {ast.unparse(node)}")
 
   calls = set()
-  for module in [*(REPO / "qaboard").glob("evidence*.py"), REPO / "qaboard" / "mcp_http.py"]:
+  for module in [*(REPO / "qaboard" / "evidence").glob("*.py"), REPO / "qaboard" / "mcp_http.py"]:
     for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
       if not isinstance(node, ast.Call) or not node.args:
         continue
       func = node.func
-      # (not in evidence_base.Api's get and post, of their callers' path)
+      # (not in evidence.base.Api's get and post, of their callers' path)
       if isinstance(func, ast.Name) and func.id == "request_json" and len(node.args) > 1 and not isinstance(node.args[1], ast.Name):
         method = next((k.value.value for k in node.keywords if k.arg == "method"), "GET")
         calls |= {(method, path) for path in texts(node.args[1])}
       elif isinstance(func, ast.Attribute) and func.attr in ("get", "post") and isinstance(func.value, ast.Name) and (
-          func.value.id == "api" or (func.value.id == "self" and module.name == "evidence_base.py")):
+          func.value.id == "api" or (func.value.id == "self" and module.name == "base.py")):
         calls |= {(func.attr.upper(), path) for path in texts(node.args[0])}
   return calls
 
@@ -267,7 +267,7 @@ def test_mcp_tokens_reach_what_the_mcp_server_calls():
   An app's token for QA-Board's MCP server only calls actor.MCP_TOKEN_ENDPOINTS: what `qa mcp --http` calls with it.
   A tool's new call must be added there, else it fails for the apps' users
   """
-  if not (REPO / "qaboard" / "evidence.py").exists():
+  if not (REPO / "qaboard" / "evidence").is_dir():
     pytest.skip("Needs the qaboard package's source")
   from backend.actor import MCP_TOKEN_ENDPOINTS
   routes = api_routes()

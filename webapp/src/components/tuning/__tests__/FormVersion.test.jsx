@@ -9,7 +9,7 @@ import { TuningForm } from '../forms';
 import { renderWithProviders } from '../../../test-utils';
 import { usePrefsStore } from '../../../stores/prefs';
 import { toaster } from '../../../toaster';
-import * as analytics from '../../../analytics';
+import * as analytics from '../../../telemetry/analytics';
 import { reset_code_runner } from '../code_runner';
 import { changed_batches, batches_text_error, expand_selection, reconcile_for_this_run, snapshot_for_this_run, FOR_THIS_RUN_FILE } from '../BatchesForThisRun';
 

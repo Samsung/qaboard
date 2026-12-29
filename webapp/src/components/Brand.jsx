@@ -1,5 +1,5 @@
 // The server's name, after its logo when it has one (web.app_name, web.logo_url): in the navigation bars
-import { useAppName, useSiteConfig } from "../hooks";
+import { useAppName, useSiteConfig } from "../hooks/server";
 
 const logo_style = { width: 20, height: 20, objectFit: 'contain', flex: '0 0 auto' };
 

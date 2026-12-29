@@ -188,3 +188,6 @@ export {
   image_url,
   default_integrations,
 };
+
+// The project's page on its git server
+export const project_web_url = project_data => repo_url(project_data);

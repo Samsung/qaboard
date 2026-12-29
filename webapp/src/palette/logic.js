@@ -1,7 +1,7 @@
 // The command palette's matching and ranking (CommandPalette.jsx): pure functions, so they're easy to test.
 // Items are {key, section, title, positions (matched characters in the title), score, ...what rows show}.
-import { batch_name, batch_url } from "../BatchList";
-import { path_segment, project_url } from "../selection";
+import { batch_name, batch_url } from "../commitLists/BatchList";
+import { path_segment, project_url } from "../routing/selection";
 import { runs_path } from "../runs/state";
 import { collection_path, collection_search_text, collections_index_path, input_name, inputs_path, pretty_name } from "../inputs/api";
 import { ref } from "../publicIds";

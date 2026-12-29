@@ -4,7 +4,7 @@ Exported files of runs, saved as a collection (docs/design/export-to-collection.
 
 After the export wrote its files, each exported file is registered as an input (database: the export's folder, path:
 the file's path in it; input_catalog.add_inputs, so inputs.shared_by's scopes apply), with a lineage edge to the
-run's input and the run (backend/input_lineage.py), then the collection is created, version 1, in the export's order.
+run's input and the run (backend/inputs/lineage.py), then the collection is created, version 1, in the export's order.
 One transaction, after the files are written and the export recorded: when it fails, the files stay, and the answer
 says why (`collection: {error, reason}`).
 
@@ -19,12 +19,11 @@ from typing import Optional
 
 from sqlalchemy.exc import IntegrityError
 
-from backend import db_session
-from . import input_catalog as catalog
-from . import input_files, input_lineage
+from backend.database import db_session
+from .inputs import catalog, files as input_files, lineage as input_lineage
 from .access import can
 from .audit import audit
-from .input_collections import CollectionError, normalize_name, clean_text, ref_of, name_taken_message, MAX_DESCRIPTION, MAX_NOTES, MAX_INPUTS
+from .inputs.collections import CollectionError, normalize_name, clean_text, ref_of, name_taken_message, MAX_DESCRIPTION, MAX_NOTES, MAX_INPUTS
 from .public_ids import ref_of as public_ref
 
 logger = logging.getLogger(__name__)

@@ -2,7 +2,7 @@
 // Run with: cd webapp && npm test -- sides
 import { delta_words, match_counts, match_summary, matrix_rows, metric_cells, settings_matrix, shown_sides, several_shown, side_runs, side_warning, sorts_by_spread, spread, spread_sorter } from '../sides';
 import { sorted_ids, change_key } from '../../selectors/sorting';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const run = (id, metrics, extra) => ({ id, test_input_path: 'a.png', configurations: ['base'], extra_parameters: {}, platform: 'linux', metrics, ...extra });
 // a reference shown together: `runs`, its run for each new run's id

@@ -1,0 +1,5 @@
+evaluations: 3
+search_space:
+  - Real: {name: strength, low: 0, high: 1}
+objective:
+  psnr: max

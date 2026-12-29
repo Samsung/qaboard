@@ -15,7 +15,7 @@ from click.testing import CliRunner
 
 class TestTeeStdStreams(unittest.TestCase):
   def test_tee(self):
-    from qaboard.utils import tee_std_streams
+    from qaboard.streams import tee_std_streams
     with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'log.txt'
       previous = sys.stdout, sys.stderr
@@ -33,7 +33,7 @@ class TestTeeStdStreams(unittest.TestCase):
       self.assertIn('ValueError: bad input', log)
 
   def test_exit(self):
-    from qaboard.utils import tee_std_streams
+    from qaboard.streams import tee_std_streams
     with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'log.txt'
       with path.open('a') as file:
@@ -48,7 +48,7 @@ class TestTeeStdStreams(unittest.TestCase):
       self.assertEqual(click.unstyle(path.read_text()), '3 runs failed\n')
 
   def test_stream(self):
-    from qaboard.utils import TeeStream
+    from qaboard.streams import TeeStream
     with tempfile.TemporaryFile('w+') as stream, tempfile.TemporaryFile('w+') as file:
       tee = TeeStream(stream, file)
       self.assertEqual(tee.fileno(), stream.fileno())
@@ -60,7 +60,7 @@ class TestTeeStdStreams(unittest.TestCase):
 
   def test_jupyter_shows_each_cells_output_under_it(self):
     # ipykernel calls sys.stdout.set_parent() when a cell starts
-    from qaboard.utils import TeeStream
+    from qaboard.streams import TeeStream
     class OutStream(io.StringIO):
       parent = None
       def set_parent(self, parent):
@@ -125,7 +125,7 @@ class TestSavesLogs(unittest.TestCase):
 
 class TestRunInLog(unittest.TestCase):
   def test_output_in_log(self):
-    from qaboard.utils import tee_std_streams
+    from qaboard.streams import tee_std_streams
     from qaboard.batch_logs import run_in_log
     with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'log.txt'

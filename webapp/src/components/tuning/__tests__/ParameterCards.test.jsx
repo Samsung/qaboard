@@ -7,7 +7,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ParameterCards } from '../ParameterCards';
 import { explore } from '../explore';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
 
 // the card: which run it shows, against which

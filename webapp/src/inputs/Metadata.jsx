@@ -8,8 +8,8 @@
 //   have it, or left out with the button next to it ({key: {not: [values]}}); "Invert" turns one into the other.
 //   Keys whose values are all different (capture ids) only have the search: any 20 of them would say nothing.
 // Keys with one value (every input has it, or none) say so on one line.
-// The server's facets: backend/backend/input_catalog.py (metadata_facets, metadata_values).
-import { useEffect, useState } from "react";
+// The server's facets: backend/backend/inputs/catalog.py (metadata_facets, metadata_values).
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, InputGroup, Intent, RangeSlider, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
@@ -19,6 +19,7 @@ import {
 } from "./api";
 import { can_log, guess_scale, scale_of, bin_range } from "./scale";
 import { usePrefsStore } from "../stores/prefs";
+import { useDebounced } from "../utils/useDebounced";
 
 
 // Numbers with this many values or fewer are ticked like text (0/1 flags, two exposures): a range would be slower
@@ -239,15 +240,6 @@ const RangeFacet = ({ facet, range, onRange, scale: scale_name = 'linear', onSca
   </div>;
 };
 
-// After a pause in typing
-const useDebounced = (value, delay = 250) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-};
 
 // Whether each input has a value of its own (capture ids), and there are more than the server lists: two inputs with a
 // value each aren't ids. Both are counted without the key's own filter.
@@ -258,7 +250,7 @@ const values_shown = 5;
 const ValuesFacet = ({ facet, selected, excluded = [], onToggle, onExclude, onInvert, onClear, project, filters }) => {
   const [all, setAll] = useState(false);
   const [search, setSearch] = useState('');
-  const searched = useDebounced(search.trim());
+  const searched = useDebounced(search.trim(), 250);
   // the server lists the 20 most common values: more, and users search the others
   const searchable = facet.distinct > facet.values.length;
   const found = useQuery({ ...metadataValuesQuery(project, filters, facet.key, searched), enabled: !!project && searchable && !!searched });

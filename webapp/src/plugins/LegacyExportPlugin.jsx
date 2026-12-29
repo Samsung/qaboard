@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from "react";
 
 import { http, errorMessage } from "../api/http";
-import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from '../utils'
-import { useSharedPaths } from '../hooks'
+import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from "../utils/paths";
+import { useSharedPaths, useSiteConfig } from "../hooks/server";
 
 import {
   Classes,
@@ -18,11 +18,10 @@ import {
 } from "@blueprintjs/core";
 
 import { toaster } from "../toaster"
-import { track } from "../analytics"
-import { Link } from "../router"
+import { track } from "../telemetry/analytics"
+import { Link } from "../routing/router"
 import { copyWithToast } from "../utils/clipboard"
-import { useSiteConfig } from "../hooks";
-import { reportUrl } from "../errors";
+import { reportUrl } from "../feedback/errors";
 import { Callout } from "../components/headings";
 
 

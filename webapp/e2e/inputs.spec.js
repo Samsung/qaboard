@@ -1,6 +1,6 @@
 // The Inputs page, the Collections page and a collection's page, against a mocked API: they load, select, open the viewer, without errors.
 import zlib from 'node:zlib';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const commit = {

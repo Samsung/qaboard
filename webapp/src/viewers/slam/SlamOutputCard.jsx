@@ -4,9 +4,9 @@ import { tsvParse } from "d3-dsv";
 
 import Plot, { usePreloadPlotly } from "../../components/Plot";
 import { fileQuery } from "../../api/queries";
-import { plot_color } from "../../sideColors";
-import { useIsDark } from "../../theme";
-import { useLabels } from "../../hooks";
+import { plot_color } from "../../design/sideColors";
+import { useIsDark } from "../../design/theme";
+import { useLabels } from "../../comparison/useComparison";
 import { ViewerLoading } from "../ViewerStates";
 import { is_groundtruth_name } from "../fileTypes";
 import { room_of_trajectory } from "../loadingRoom";
@@ -22,7 +22,7 @@ const config = {
   showSendToCloud: false,
 };
 
-// the new and reference traces have the names and colors of what we compare (src/sideColors.js)
+// the new and reference traces have the names and colors of what we compare (src/design/sideColors.js)
 const groundtruth = { name: "groundtruth", color: "#4daf4a" };
 
 

@@ -7,10 +7,10 @@ import {
   SegmentedControl, TextArea,
 } from "@blueprintjs/core";
 
-import { history } from "../router";
+import { history } from "../routing/router";
 import { errorMessage, http } from "../api/http";
 import { toaster } from "../toaster";
-import { match_query } from "../utils";
+import { match_query } from "../utils/runFilters";
 import {
   normalize_name, name_problem, pretty_name, collection_path, collection_ref, fetchMemberIds, next_members, is_conflict,
   collection_search_text, conflict_data, key_of_member,

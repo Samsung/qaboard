@@ -14,9 +14,9 @@ import {
 } from "@blueprintjs/select";
 
 
-import { local_batch_user, pretty_label } from '../../utils'
+import { local_batch_user, pretty_label } from "../../utils/batchName";
 import { NonIdealState } from "../states";
-import { misses_targets, missed_text, nb_missed } from "../../missed";
+import { misses_targets, missed_text, nb_missed } from "../../metrics/missed";
 
 
 const by_label = ([label1], [label2]) => {

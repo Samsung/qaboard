@@ -9,8 +9,9 @@ import sys
 os.environ.setdefault('QABOARD_LOG_LEVEL', 'ERROR')
 import logging
 logging.disable(logging.WARNING)
-from backend import app, db_session  # noqa: E402
-from backend import input_catalog as catalog  # noqa: E402
+from backend.flask_app import app  # noqa: E402
+from backend.database import db_session  # noqa: E402
+from backend.inputs import catalog  # noqa: E402
 F = {
   'none': {}, 'folder': {'folder': '/data/isp/set3'}, 'search': {'tokens': ['night']},
   'meta1': {'metadata': {'camera': ['A']}},

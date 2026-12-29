@@ -772,7 +772,7 @@ def parts_token(run_id: int, key: str, upload_id: str, size: int, part_size: int
   """
   import hashlib
   import hmac
-  from backend import app
+  from backend.flask_app import app
   secret = str(app.config.get('SECRET_KEY') or '').encode()
   return hmac.new(secret, f'bucket-parts\0{run_id}\0{key}\0{upload_id}\0{size}\0{part_size}'.encode(), hashlib.sha256).hexdigest()
 
@@ -1263,7 +1263,7 @@ def external_id_for(scope: str, url: str) -> str:
   """
   import hashlib
   import hmac
-  from backend import app
+  from backend.flask_app import app
   key = str(app.config.get('SECRET_KEY') or '').encode()
   # (not one f-string: Python 3.11 takes no backslash inside an f-string's expression)
   message = f"bucket-external-id\0{scope}\0{url}".encode()
@@ -1326,7 +1326,7 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
   Connects a bucket for `scope` (or changes `row`), after testing it: (row, the test's result). Not saved when the test
   fails. The scope's other buckets stop taking new runs.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import Bucket as Row
   from .audit import audit
   scope = check_scope(scope)
@@ -1406,7 +1406,7 @@ def remove(row, force: bool = False, record: Optional[Callable] = None) -> int:
   Forgets a bucket, not its files. Refused while runs, commits' artifacts or exports are in it, unless `force`: the web
   app couldn't show their files, batches couldn't fetch the artifacts, exports couldn't be deleted
   """
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit
   runs = runs_in(row)
   commits = commits_in(row)

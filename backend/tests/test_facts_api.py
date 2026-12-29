@@ -1,6 +1,6 @@
 """
 The API of facts about inputs, in sets (api/input_facts.py), the Inputs page's filters by facts (api/inputs.py) and
-the rules (backend/input_facts.py), with the SQL mocked (backend/fact_catalog.py, backend/input_catalog.py):
+the rules (backend/inputs/facts.py), with the SQL mocked (backend/inputs/fact_catalog.py, backend/inputs/catalog.py):
 permissions, validation, the answers. The SQL is tested in test_fact_catalog.py. Annotations of other apps
 (api/annotations.py) are tested in test_annotations.py. See tests/TESTING.md.
 """
@@ -39,7 +39,7 @@ def fact_row(**kwargs):
 
 @pytest.fixture
 def apis(monkeypatch):
-  from backend import input_catalog as catalog, fact_catalog
+  from backend.inputs import catalog, fact_catalog
   from backend.api import inputs, collections, input_facts
   permissions = Permissions()
   # bob reads a and its subprojects, develops in a
@@ -105,7 +105,7 @@ def actions(apis):
 # ==========================================
 
 def test_set_names():
-  from backend.input_facts import normalize_set_name, FactError
+  from backend.inputs.facts import normalize_set_name, FactError
   assert normalize_set_name(' review / flare ') == 'review/flare'
   for name in ('a:b', '', ' / ', None, 3, 'x' * 201):
     with pytest.raises(FactError) as e:
@@ -114,7 +114,7 @@ def test_set_names():
 
 
 def test_regions():
-  from backend.input_facts import clean_region, with_input_size, FactError
+  from backend.inputs.facts import clean_region, with_input_size, FactError
   assert clean_region({'x': 0, 'y': 1, 'w': 2, 'h': 3.0}) == {'type': 'bbox', 'x': 0, 'y': 1, 'w': 2, 'h': 3}
   assert clean_region({'x': 0, 'y': 0, 'w': 640, 'h': 480, 'image_width': 640, 'image_height': 480})['image_width'] == 640
   for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0.5, 'y': 0, 'w': 1, 'h': 1},
@@ -144,8 +144,8 @@ def test_regions():
 
 def test_regions_are_typed():
   """Every region says what it is, a box when clients don't say; the others are refused by name until we have them"""
-  from backend.input_facts import clean_region, FactError
-  from backend.input_collections import clean_region as clean_member_region, CollectionError
+  from backend.inputs.facts import clean_region, FactError
+  from backend.inputs.collections import clean_region as clean_member_region, CollectionError
   box = {'x': 0, 'y': 1, 'w': 2, 'h': 3}
   for sent in (box, {**box, 'type': 'bbox'}):
     assert clean_region(sent) == clean_member_region(sent) == {'type': 'bbox', **box}
@@ -162,7 +162,7 @@ def test_regions_are_typed():
 
 def test_attributes():
   """What tools and scripts say besides labels and a note: kept as sent"""
-  from backend.input_facts import clean_key_value, FactError
+  from backend.inputs.facts import clean_key_value, FactError
   attributes = {'occluded': True, 'score': 0.9, 'track': {'id': 7}, 'note': 'été'}
   assert clean_key_value('car', {'attributes': attributes, 'note': 'n'}) == ('car', {'note': 'n', 'attributes': attributes})
   assert clean_key_value('car', {'attributes': {}}) == clean_key_value('car', {'attributes': None}) == ('car', None)
@@ -173,7 +173,7 @@ def test_attributes():
 
 
 def test_labels_notes_methods():
-  from backend.input_facts import clean_key_value, clean_method, labels_of, FactError
+  from backend.inputs.facts import clean_key_value, clean_method, labels_of, FactError
   # the main label in key, the others and a note in value
   assert clean_key_value(' car ', {'labels': ['car', '', 'red  car', '\x00x'], 'note': ' Zoé '}) == ('car', {'labels': ['red car', 'x'], 'note': 'Zoé'})
   # a box without labels: key ''; value null without labels nor note
@@ -199,7 +199,7 @@ def test_labels_notes_methods():
 
 def test_who_writes():
   """Collections' rules: personal sets are their creator's, shared ones the project's developers'"""
-  from backend.input_facts import can_edit, is_visible_to
+  from backend.inputs.facts import can_edit, is_visible_to
   shared, mine = set_row(), personal()
   assert can_edit(shared, 2, True) and not can_edit(shared, 2, False)
   # its creator without the developer role: no more than the others

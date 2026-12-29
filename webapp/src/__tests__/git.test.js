@@ -1,7 +1,7 @@
 // Links to the git hosts of projects
 import { queryClient } from '../api/queryClient';
 import { repo_url, has_web_page, host_url, host_type, commit_url, tree_url, blob_url, commits_url, image_url, default_integrations, git_hostname, hostname_of } from '../git';
-import { make_eval_templates_recursively } from '../utils';
+import { make_eval_templates_recursively } from '../integrations/evalTemplates';
 
 const project = git => ({ data: { git } });
 

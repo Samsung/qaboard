@@ -28,11 +28,13 @@ from .run import RunContext, INPUT_REGION
 
 from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
-from .utils import PathType, entrypoint_module, load_tuning_search
+from .utils import PathType, load_tuning_search
+from .entrypoint import entrypoint_module
 from . import input_previews
 from . import bucket_inputs
-from .utils import save_outputs_manifest, total_storage
-from .utils import redirect_std_streams, clean_output_dir, interrupted_by_sigterm, ignored_signals
+from .manifests import save_outputs_manifest, total_storage
+from .streams import redirect_std_streams, clean_output_dir
+from .signals import interrupted_by_sigterm, ignored_signals
 from . import attempts, stopped, storage_quota
 from .utils import getenvs
 from .compat import url_to_dir
@@ -1010,7 +1012,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
   """
   from . import system_metrics
   from .config import config, project, commit_id, available_metrics
-  from .utils import file_info
+  from .manifests import file_info
   from .compat import windows_to_linux_path
 
   # whether the project's `postprocess` gave the metrics
@@ -2057,7 +2059,8 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
   """
   import filecmp
   from .config import config, root_qatools, subproject, artifacts_commit, artifacts_commit_root, uploads_files, default_batches_files, is_in_git_repo, qatools_config_paths
-  from .utils import copy, file_info
+  from .utils import copy
+  from .manifests import file_info
 
   # Without a storage shared with the server, they are sent to it, unless --out says where (the server restoring them)
   sends = uploads_files and not artifacts_path
@@ -2236,7 +2239,7 @@ from .optimize import optimize
 qa.add_command(optimize)
 
 
-from .gate import gate
+from .gate.command import gate
 qa.add_command(gate)
 
 

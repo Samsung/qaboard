@@ -5,8 +5,8 @@ import { AnchorButton, Button, Checkbox, Icon, PopoverNext } from '@blueprintjs/
 
 import { usePrefsStore } from '../../stores/prefs';
 import { isGroupShown } from './regionProviders';
+import { plural } from '../../utils/plural';
 
-const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 // chips shown inline, the others in the menu
 const INLINE = 3;
 

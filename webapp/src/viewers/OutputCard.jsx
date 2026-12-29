@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { is_running, why_failed } from "../runStatus";
+import { is_running, why_failed } from "../runs/runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -21,24 +21,28 @@ import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
 import { useEventFiles } from "./useEventFiles";
 import { view_options_of } from "./viewOptions";
+import { order_views } from "./viewOrder";
 import { added_view, suggest_views } from "./addedViews";
-import { MetricsTags, card_metric_keys } from "../components/metrics";
+import { MetricsTags } from "../metrics/MetricTag";
+import { card_metric_keys } from "../metrics/metricFormat";
 import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, RunBadges, style_skeleton } from '../components/tags'
 import { StatusTag } from '../components/StatusTag'
 import { RunName } from '../components/runNames'
 import { runName } from '../utils/runName'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { useCardsFullWidth } from '../stores/prefs'
+import { useCardsFullWidth, useVisualizationsOrder } from '../stores/prefs'
 import { useContactSheet } from '../layouts/layout'
 
-import { updateSelected, useReferencesTogether, useSides } from "../hooks";
+import { updateSelected } from "../routing/selection";
+import { useReferencesTogether, useSides } from "../comparison/useComparison";
 import { several_shown } from "../comparison/sides";
 import { RunComparison } from "../comparison/RunComparison";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import { errorMessage } from "../api/http";
 import { invalidateOutputFiles, manifestQuery, manifest_url } from "../api/queries";
-import { at_most, is_same_data } from '../utils'
+import { at_most } from "../utils/atMost";
+import { is_same_data } from "../utils/sameData";
 import { is_image } from "./images/utils"
 import {
   compute_options,
@@ -49,7 +53,7 @@ import {
 import { option_changes } from "../utils/optionChanges";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
-import { useIsCurrentRun } from "../currentRun";
+import { useIsCurrentRun } from "../routing/currentRun";
 import { ref as run_ref } from "../publicIds";
 
 
@@ -252,12 +256,13 @@ const OutputCard = memo(function OutputCard(props) {
   const {
     project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
-    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention,
+    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention, in_kind,
   } = props;
   const controls = props.controls ?? {};
   const contact_sheet = useContactSheet();
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
   const cards_full_width = useCardsFullWidth(project);
+  const views_order = useVisualizationsOrder(project);
   // the run pane has its own width, and shows the run's name above the card
   const full_width = cards_full_width || in_pane;
   const run = run_ref(output_new);
@@ -443,9 +448,12 @@ const OutputCard = memo(function OutputCard(props) {
   const shows_nothing = type !== 'bit_accuracy' && !is_opening && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
+  // in people's order. Views are keyed by their place in the default one: moved, their viewers keep their zoom, their moment...
+  const ordered_views = order_views(views, views_order);
   // we display the input for each option before the first visualization that uses it
   const already_shown_options = new Set();
-  const render_view = (view, idx) => {
+  const render_view = view => {
+    const idx = views.indexOf(view);
     if (!is_shown(view))
       return null;
 
@@ -552,6 +560,18 @@ const OutputCard = memo(function OutputCard(props) {
     </Fragment>
   }
 
+  // why it's where it is among the runs, when the page knows: with the metrics' tags, when the card has them
+  const reason = shown_metrics => <Reason
+    key="reason"
+    attention={attention}
+    in_kind={in_kind}
+    available_metrics={metrics?.available_metrics}
+    reference={labels?.reference}
+    versus={several_shown(sides) ? `${labels?.new} vs ${labels?.reference}` : undefined}
+    shown_metrics={shown_metrics}
+  />;
+  let reason_with_tags = false;
+
   let content;
   if (!viewable) {
     content = <span key="none-viewable"/>
@@ -583,7 +603,9 @@ const OutputCard = memo(function OutputCard(props) {
     const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
     const card_keys = card_metric_keys(metrics, output_new.metrics ?? {});
     const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
+    reason_with_tags = !several_shown(sides) && tag_keys.length > 0;
     content = <>
+      {reason_with_tags && reason(new Set(tag_keys))}
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
@@ -596,7 +618,7 @@ const OutputCard = memo(function OutputCard(props) {
             metrics_ref={output_ref?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
           />}
       {/* one visualization under the other, with room between them */}
-      <div className="output-card-views">{views.map(render_view)}</div>
+      <div className="output-card-views">{ordered_views.map(render_view)}</div>
       {/* the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card */}
       {query_new.isSuccess && !is_opening && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
         views={views}
@@ -650,8 +672,7 @@ const OutputCard = memo(function OutputCard(props) {
         style={condensed_header_style}
         prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}
-      {/* why it's where it is among the runs, when the page knows */}
-      <Reason key="reason" attention={attention} available_metrics={metrics?.available_metrics} reference={labels?.reference} versus={several_shown(sides) ? `${labels?.new} vs ${labels?.reference}` : undefined}/>
+      {!reason_with_tags && reason()}
       {error.new && <span key="error-new">
         <Tooltip content={<span>{errorMessage(error.new)}</span>}>
           <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>

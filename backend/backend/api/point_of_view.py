@@ -15,8 +15,9 @@ import re
 
 from flask import jsonify, request
 
-from backend import app, db_session
-from qaboard import evidence
+from backend.flask_app import app
+from backend.database import db_session
+from qaboard.evidence import answers as evidence
 from qaboard.point_of_view.facts import facts_of
 from qaboard.point_of_view.rules import view_of
 from qaboard.key_metrics import with_key_metrics

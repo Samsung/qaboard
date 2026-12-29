@@ -8,22 +8,22 @@ import { useLocation, useNavigate } from "react-router";
 import { Button, Classes, Dialog, Icon, InputGroup, Spinner, Tooltip } from "@blueprintjs/core";
 import { QueryList } from "@blueprintjs/select";
 import styled from "styled-components";
-import { DateTime } from "luxon";
 
 import { http } from "../api/http";
-import { current_project } from "../route_paths";
-import { useAppName, useProjectData, useProjects, useSiteConfig, useUser } from "../hooks";
+import { current_project } from "../routing/route_paths";
+import { useAppName, useSiteConfig, useUser } from "../hooks/server";
+import { useProjectData, useProjects } from "../hooks/projects";
 import { has_runs_page } from "../runs/state";
 import { usePrefsStore } from "../stores/prefs";
-import { useIsDark } from "../theme";
+import { useIsDark } from "../design/theme";
 import { is_typing, useHelpSheet } from "../components/HelpSheet";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
 import { useFeedback } from "../feedback/Feedback";
 import { useSignOut } from "../components/authentication/Auth";
 import { requestLogin } from "../components/authentication/login";
 import { ProjectAvatar } from "../components/avatars";
-import { origins } from "../BatchList";
-import { track } from "../analytics";
+import { origins } from "../commitLists/BatchList";
+import { track } from "../telemetry/analytics";
 import { collections_icon } from "../inputs/icons";
 import { useCollections } from "../inputs/hooks";
 import { input_name, inputs_params } from "../inputs/api";
@@ -32,8 +32,9 @@ import {
   rank_inputs, rank_projects,
 } from "./logic";
 import { page_commands } from "./pageCommands";
-import { toRelative } from '../utils/dates';
-import { missed_text, nb_missed } from "../missed";
+import { time_ago } from '../utils/dates';
+import { missed_text, nb_missed } from "../metrics/missed";
+import { useDebounced } from "../utils/useDebounced";
 
 
 const PaletteContext = createContext({ open: () => {}, isOpen: false });
@@ -136,16 +137,8 @@ const commitsQuery = (project, prefix) => queryOptions({
   staleTime: 60 * 1000,
 });
 
-const useDebounced = (value, delay) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-};
 
-// The project whose page we're on, if any (route_paths.js)
+// The project whose page we're on, if any (routing/route_paths.js)
 export { current_project };
 
 // The project's inputs whose paths contain the words (the Inputs page's search)
@@ -361,7 +354,6 @@ const keep_all = (query, items) => items;
 const Highlighted = ({ text, positions }) => highlight_parts(text, positions)
   .map((part, i) => part.match ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>);
 
-const relative = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' }), { style: 'short' }) : null;
 
 // What a batch's runs are doing: running, failed, or done
 const BatchState = ({ batch }) => {
@@ -403,7 +395,7 @@ const RowContent = ({ item }) => {
           {title}
           <span className="qa-palette-subtitle">{batch.project}{batch.commit?.branch && <> · {batch.commit.branch}</>}</span>
         </span>
-        <span className="qa-palette-meta"><BatchState batch={batch}/><span>{relative(batch.latest_output_datetime)}</span></span>
+        <span className="qa-palette-meta"><BatchState batch={batch}/><span>{time_ago(batch.latest_output_datetime, 'short')}</span></span>
       </>;
     }
     case 'collections': {

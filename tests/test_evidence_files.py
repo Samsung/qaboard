@@ -1,5 +1,5 @@
 """
-Tests of `compare_files` of `qa mcp` (qaboard/evidence_files.py, evidence_images.py): which files are read for whom, and
+Tests of `compare_files` of `qa mcp` (qaboard/evidence/files.py, evidence/images.py): which files are read for whom, and
 what is said of two of them. Against the fake server of tests/fake_qaboard.py, a temporary folder and a local web server.
 """
 import base64
@@ -20,9 +20,10 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_qaboard as fake  # noqa: E402
 
-from qaboard import evidence, evidence_images, public_hosts  # noqa: E402
-from qaboard.evidence_base import EvidenceError  # noqa: E402
-from qaboard.evidence_files import Files, compare_files, default_folders, files_content, raw_url  # noqa: E402
+from qaboard.evidence import answers as evidence, images as evidence_images
+from qaboard import public_hosts  # noqa: E402
+from qaboard.evidence.base import EvidenceError  # noqa: E402
+from qaboard.evidence.files import Files, compare_files, default_folders, files_content, raw_url  # noqa: E402
 
 FOLDER = '/mnt/shared/crème brûlée'
 

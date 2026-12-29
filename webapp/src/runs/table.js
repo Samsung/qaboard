@@ -1,18 +1,19 @@
 // The Runs page's table: its columns, sorting, the best values, durations and links. Pure, tested in
 // __tests__/runs.test.js. Runs are outputs from GET /api/v1/runs, with their `batch` and `commit`.
-import { path_segment, stringify_query } from "../selection";
+import { path_segment, stringify_query } from "../routing/selection";
 import { DateTime } from "luxon";
 import { formatDateTime } from "../utils/dates";
-import { commit_message, is_placeholder_commit } from "../utils";
+import { commit_message, is_placeholder_commit } from "../utils/commits";
 import { run_labels, run_params, varying_params } from "../viewers/series/comparison";
-import { chosen_metrics, key_metrics } from "../keyMetrics";
-import { guessed_direction } from "../metricDirections";
-import { run_status } from "../runStatus";
+import { chosen_metrics, key_metrics } from "../metrics/keyMetrics";
+import { guessed_direction } from "../metrics/metricDirections";
+import { run_status } from "./runStatus";
 import { value_text } from "./format";
 import { changes_sentence, is_dirty, local_changes_of, patch_id, short_sha, state_key } from "../components/LocalChanges/localChanges";
 import { by_relevance } from "../components/LocalChanges/patch";
 import { MAX_DAYS } from "./state";
 import { plural } from "../utils/plural";
+import { is_number } from "../utils/types";
 
 // Run statuses and bookkeeping, not metrics to show
 const NOT_METRICS = new Set(['is_failed', 'compute_time', 'params']);
@@ -21,11 +22,10 @@ const DEFAULT_METRIC_COLUMNS = 4;
 const PROGRESS = /(^|[/_])(lr|learning_rate|step|global_step|iteration|epoch)$/i;
 export const MAX_PARAM_COLUMNS = 8;
 
-const is_number = value => typeof value === 'number' && Number.isFinite(value);
 
 // What people look at first: the project's metrics, those declared, then validation, then training, then the rest (learning
 // rates, system metrics last). Plots and columns use the same order.
-// metrics: the project's, see keyMetrics.js
+// metrics: the project's, see metrics/keyMetrics.js
 export const by_interest = (keys, metrics) => {
   const first = key_metrics(metrics, { used: new Set(keys) });
   // those the project didn't choose come after
@@ -60,7 +60,7 @@ export const metric_columns = (runs, { chosen, metrics, params = [] } = {}) => {
 };
 
 // Lower is better? From the metric's definition, else guessed from its name, so that the best run stands out even
-// for metrics nobody declared: from more names than elsewhere (metricDirections.js), as it only puts a value in bold. { smaller: true | false | null, guessed }
+// for metrics nobody declared: from more names than elsewhere (metrics/metricDirections.js), as it only puts a value in bold. { smaller: true | false | null, guessed }
 const SMALLER = /(^|[/_.\- ])(loss|err|error|errors|mse|mae|rmse|nll|perplexity|ppl|latency|time|duration|wer|cer|fid|epe|fpr|fnr|miss)([/_.\- ]|$)/i;
 const LARGER = /(^|[/_.\- ])(acc|accuracy|map|ap|ap50|ap75|auc|f1|precision|recall|iou|miou|dice|psnr|ssim|bleu|rouge|score|top1|top5|tpr|throughput|fps)([/_.\- @]|$)/i;
 export const metric_direction = (key, info) => {

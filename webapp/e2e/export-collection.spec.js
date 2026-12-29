@@ -1,7 +1,7 @@
 // The commit page's Export, saved as a collection (docs/design/export-to-collection.md), against a mocked API: the
 // dialog switches to copies, prefills where the files come from, previews the collection (its name checked apart,
 // GET /collections/name-check) and links to it.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = { outputs: { visualizations: [{ name: 'Flat map', path: 'flatmap.png' }] } };

@@ -72,7 +72,10 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   (`tests/test_celery_stop.py`), backend integration tests on Postgres for stop/tuning/redo. The server starting and
   stopping batches on kind, installed with the Helm chart, for a project without a shared storage
   (`.github/scripts/helm_e2e.py --kubernetes`, CI job `helm-e2e`).
-- Only with fakes/mocks: LSF, Slurm, PBS, SGE, HTCondor, OAR and Moab commands (submit, cancel), Jenkins, Dask on
+- Dask's workers on small real clusters of Slurm, OpenPBS, Grid Engine, HTCondor and OAR, in containers, with the real
+  server: `realworld/schedulers/` (by hand, not in CI; what we learnt: its `FACTS.md`). Not there: cgroup v2, a real GPU, other versions
+  or forks (Torque, Open Cluster Scheduler), accounting, preemption.
+- Only with fakes/mocks: LSF and Moab commands (submit, cancel; they need a license), Jenkins, Dask on
   Kubernetes (`KubeCluster`), the server starting batches on a cluster with a shared storage. Try them on a real cluster before
   advertising them. `run_as: user` with a non-root UID first runs for real in CI. [M, no change]
 
@@ -83,8 +86,10 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   callers with their own PowerShell set `powershell` on the run context. [S, no change]
 
 ### System metrics
-- Not tried on real clusters: LSF and Slurm cgroups, Kubernetes pods, NVML and nvidia-smi only through fakes in
-  `tests/test_system_metrics.py`. Check a GPU job and an LSF job with cgroups, and a cgroup v1 node. [S, no change]
+- Slurm's cgroups were read on a real cgroup v1 node (job's limit, usage and kills), not with cgroup v2. LSF's, Kubernetes
+  pods', NVML and nvidia-smi only through fakes in `tests/test_system_metrics.py`: check a GPU job and an LSF job with
+  cgroups. The runs of Dask workers don't show their job's cgroup, which counts their neighbors: with several `runs_per_pod`
+  on Kubernetes, and Celery workers in pods, they still do. [S, behaviour]
 - The process tree is found again at each sample (`psutil` `children(recursive=True)`, which reads every process of
   the machine): on hosts with thousands of processes, measure its cost. [S, no change]
 
@@ -121,13 +126,13 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   (10 s): runs that a scheduler already started only stop if `qa batch` stops them on Ctrl+C; the driver's log is the
   end of its output (64 KB, `batch_requests.log`, sent with each report), not the whole file; the tuning form doesn't list a batch's inputs. The Access page lists a project's agents (`webapp/src/access/Agents.jsx`), not a folder's or the server's. Agents are found by scanning service accounts'
   tokens (fine for tens). Folders' agents are created with the API. Windows wasn't tried. On servers that run batches too, a batch sent to an agent (`run_on`) can't use the CI workflow by name, and "Start from a previous batch" doesn't remember who ran it. `--run-as-command` was tried with a stand-in command only, never with sudo or a scheduler's bridge: the working copy's permissions for other users, `agent.setup` running as the agent, and stopping a batch that runs as someone else (signals) are untested. [M]
-- **Batches run by a CI job** (`backend/agent_dispatch.py`): GitHub Actions and GitLab CI (no Jenkins); a GitLab trigger token is only checked by the first batch, and the
-  docs' .gitlab-ci.yml (its `--clone-url` with the job's token) was never run;
+- **Batches run by a CI job** (`backend/agent_dispatch.py`): GitHub Actions and GitLab CI (no Jenkins); a GitLab trigger token is only checked by the first batch;
+  each job takes the batch that waits for the longest, not the one it was started for: when a job fails before asking, the last batch waits for the next one;
   a folder's workflow is set with the API (the Access page sets a project's); one job per batch, started only when no agent is online, even when the
   one online can't take the project's repository or is busy for hours; we don't follow the job (its run isn't
   linked from the batch: GitHub's dispatch doesn't say which run it started), so a job that fails before asking
   shows as "waiting" until the request expires (`agents.wait_minutes`); the project's GitHub token isn't checked again after it is
-  saved (expired tokens are found at the next batch). Tried against a fake GitHub and a fake GitLab only. [M]
+  saved (expired tokens are found at the next batch). GitLab CI is tried on a real GitLab (`realworld/gitlab`, by hand), GitHub Actions against a fake only. [M]
 
 ### Kubernetes
 - Without a shared filesystem, `qa batch` needs an image per commit (`{commit}` in `image`, with `workdir`) and
@@ -165,8 +170,22 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
 - `--no-wait` and server-side stops on Slurm/PBS/SGE/HTCondor/OAR/Moab need those commands where the driver or the
   server runs; the backend image doesn't ship them. Old Torque truncates job names over 15 characters; Moab is assumed
   to run on Torque/PBS. [M, no change]
-- OAR: the driver can't receive the environment (OAR has no option for it), and dask-jobqueue's 30-minute walltime
-  stays unless `walltime` is set (`qa doctor` warns). [S, behaviour]
+- Worker jobs that end are replaced (`qaboard/runners/worker_jobs.py`), also those someone cancels by hand: stop
+  `qa batch` or its driver's job instead, then they all go. Runs start again from the beginning, at most 4 times
+  (Dask's `allowed-failures`), with what shared the worker job of a run that used too much memory. [S, behaviour]
+- Batches stopped from the web app of a server from before August 2027: it doesn't tell a `qa batch` that waits in a terminal, which
+  replaces the worker jobs the server cancelled. Its runs still stop. Upgrade the server first. [S, no change]
+- When the `--no-wait` driver's job is killed at once (its node dies, or it is cancelled while it waits), nobody tells
+  QA-Board: the runs that didn't start stay "pending". When it gets a SIGTERM (`scancel`, its time limit), it says so. [M, behaviour]
+- A run that was starting when its batch is stopped from the web app can say it runs just after, and be killed: it shows as
+  running until it was silent for 15 minutes. Seen on OAR, whose `oardel` returns before the jobs end. The server knows
+  which commands it stopped (`batch.data.stopped_commands`): it could refuse those starts. [S, behaviour]
+- On LSF and Moab, worker jobs that end before their worker connects aren't found (`LIST_COMMANDS`), and LSF's workers
+  keep Dask's nanny: not tried on real ones. [S, no change]
+- OAR: dask-jobqueue's 30-minute walltime stays unless `walltime` is set (`qa doctor` warns). [S, behaviour]
+- On PBS, Grid Engine, HTCondor, OAR and Moab, the `--no-wait` driver reads its environment in the home folder
+  (`write_driver_env`): where nodes have another one, it only gets its paths and `QABOARD_*`/`QA_*`, without the token. A driver
+  that never starts leaves the file for 30 days. [S, behaviour]
 - Dask on Kubernetes needs the Dask operator; `KubeCluster` can't pick a kubeconfig context (only the current one);
   the scheduler pod asks for 1 CPU and 2Gi. [S, behaviour]
 
@@ -178,7 +197,7 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
 - `qa batch` started by the server with `QABOARD_TUNING_RUNNER=local`/`celery` (opt-in since November 2026) runs as a
   detached process of the backend container: another replica can't stop it, and redeploying the backend kills it.
   Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app says before people
-  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: on servers that run
+  click when nothing would run a batch or a redo (`webapp/src/batches/batchSituation.js`), except: on servers that run
   batches with LSF and no bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web
   app doesn't know who ran them); and a batch of a project whose agents are all offline is refused rather than queued
   for when one starts, even when the project lets its batches wait for days (`agents.wait_minutes`). [M, behaviour]

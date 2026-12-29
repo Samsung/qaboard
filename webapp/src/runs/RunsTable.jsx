@@ -13,16 +13,18 @@ import { Button, Checkbox, Classes, HTMLTable, Icon, Intent, Tag, Tooltip } from
 
 import { RunNamesHelp } from "./help";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
 import { RunMenuButton } from "../components/tags";
 import { StatusTag } from "../components/StatusTag";
-import { why_failed } from "../runStatus";
-import { commit_message, format, is_placeholder_commit, metric_info, placeholder_hint, placeholder_title } from "../utils";
+import { why_failed } from "./runStatus";
+import { commit_message, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils/commits";
+import { format } from "../utils/numbers";
+import { metric_info } from "../metrics/metricDefinitions";
 import { run_params } from "../viewers/series/comparison";
 import { started_from_code } from "../viewers/runView";
 import { relative_experiment } from "./tree";
-import { format_metric } from "../components/metrics";
+import { format_metric } from "../metrics/metricFormat";
 import { best_groups, code_hint, code_text, code_texts, commit_page_url, run_code, diverged_at, duration_seconds, format_duration, group_metric, group_title, ids_between, metric_direction, started } from "./table";
 import { absolute, relative, value_text } from "./format";
 
@@ -131,7 +133,13 @@ const Row = ({ run, project, label, node, style, plotted, hidden, selected, open
     onFocus={() => plotted && !hidden && onHover(run.id)}
     onBlur={() => onHover(null)}
   >
-    <td className="qa-keep qa-tick" style={{ width: 28 }}>
+    {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- the checkbox inside is the control */}
+    <td className="qa-keep qa-tick" style={{ width: 28 }} onClick={event => {
+      // Firefox doesn't tick a checkbox when its label is clicked with shift: we do, in every browser
+      if (!event.shiftKey || event.target.tagName === 'INPUT' || !event.target.closest('label')) return;
+      event.preventDefault();
+      onTick(run.id, !selected, true);
+    }}>
       <Checkbox checked={selected} onChange={event => onTick(run.id, event.target.checked, event.nativeEvent.shiftKey)} aria-label={`Select ${label}`} style={{ margin: 0 }}/>
     </td>
     <td className="qa-keep" style={{ width: 52, whiteSpace: 'nowrap' }}>

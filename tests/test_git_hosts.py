@@ -150,6 +150,35 @@ class TestGitHosts(unittest.TestCase):
     self.assertEqual(kwargs["params"]["state"], "success")
     self.assertEqual(kwargs["headers"], {"Private-Token": "token"})
 
+  def test_gitlab_status_in_the_jobs_pipeline(self):
+    """qaboard/gate/forges.py posts its status the same way: tests/test_gate.py has the cases"""
+    import requests
+    gitlab = self.git_hosts.GitLab("https://gitlab.com", "https://gitlab.com/api/v4", "group/repo", "token")
+    job = {"CI_PROJECT_PATH": "group/repo", "CI_PIPELINE_ID": "7", "CI_COMMIT_SHA": "abc", "CI_COMMIT_REF_NAME": "feature"}
+    def posted(**env):
+      with patch.object(requests.Session, 'request') as request, patch.dict(os.environ, {**job, **env}):
+        gitlab.update_status("abc", "success", "QA", "https://qa/x", "3 results")
+      return request.call_args.kwargs["params"].get("pipeline_id")
+    self.assertEqual(posted(), "7")
+    # a fork's pipeline isn't one of the project that qaboard.yaml names
+    self.assertEqual(posted(CI_PROJECT_PATH="someone/repo"), None)
+
+  def test_a_refused_status_says_why_at_once(self):
+    import requests
+    host = self.git_hosts.GitLab("https://gitlab.com", "https://gitlab.com/api/v4", "group/repo", "token")
+    def warned(status_code):
+      answer = MagicMock(status_code=status_code, text='{"message":"403 Forbidden"}')
+      error = requests.HTTPError(f"{status_code} for url", response=answer)
+      with patch.object(self.git_hosts, 'git_host', lambda: host), patch.object(host, 'update_status', side_effect=error) as update, \
+           patch.object(self.git_hosts.time, 'sleep'), patch.object(self.git_hosts.ui, 'warning') as warning:
+        self.git_hosts.update_ci_status("success", "QA", "https://qa/x", "3 results", commit_id="abc")
+      return update.call_count, warning.call_args
+    count, warning = warned(403)
+    self.assertEqual(count, 1)
+    self.assertIn("HTTP 403", warning.args[0])
+    self.assertIn("Maintainer on a protected branch", warning.kwargs["hint"])
+    self.assertEqual(warned(502)[0], 3)
+
   def test_lastest_successful_ci_commit(self):
     client = MagicMock(token="token")
     with patch.object(self.git_hosts, 'git_host', lambda: client), patch.object(self.git_hosts, 'time') as time:
@@ -158,6 +187,13 @@ class TestGitHosts(unittest.TestCase):
       client.statuses.side_effect = [[{"name": "build", "status": "running"}], [{"name": "build", "status": "success"}]]
       self.assertEqual(self.git_hosts.lastest_successful_ci_commit("abc"), "abc")
       time.sleep.assert_called_once()
+      # GitLab says nothing of the reference's jobs when it's asked for those on our branch
+      self.assertTrue(all(call.kwargs.get('ref') is None and len(call.args) == 1 for call in client.statuses.call_args_list))
+      # a manual job that the next ones wait for: only a person ends it
+      client.statuses.side_effect = [[{"name": "build", "status": "running"}, {"name": "deploy", "status": "manual"}, {"name": "check", "status": "created"}],
+                                     [{"name": "build", "status": "success"}, {"name": "deploy", "status": "manual"}, {"name": "check", "status": "created"}]]
+      self.assertEqual(self.git_hosts.lastest_successful_ci_commit("abc"), "abc")
+      self.assertEqual(time.sleep.call_count, 2)
     # Without a token we don't wait
     with patch.object(self.git_hosts, 'git_host', lambda: None):
       self.assertEqual(self.git_hosts.lastest_successful_ci_commit("abc"), "abc")

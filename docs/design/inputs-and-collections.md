@@ -234,13 +234,13 @@ without their database.
     test_input_id)`: 0.1-0.17 s, no faster than the lookups). Grouped by `jsonb_each`'s text and type; grouping by
     the jsonb values cost +50%, by their JSON text (`::text`) +130%.
   - The metadata facets, then (`backend/benchmarks/inputs/`, same data, median of 9, PostgreSQL 12 / 16):
-    1. The metadata as rows, kept by triggers on `test_inputs` (`backend/metadata_sync.py`): `input_metadata` (an
+    1. The metadata as rows, kept by triggers on `test_inputs` (`backend/inputs/metadata_sync.py`): `input_metadata` (an
        input, a key's id, its value's id, its JSON type), dictionaries of keys and of values (text, and number when it
        reads as one). Grouped by integer ids, with the keys' ids until the last SELECT, the top 20 values by a bounded
        sort per key, bins with `div()`: no JSON read, no text grouped. Alone: unfiltered 1.18 s → 0.47 s on 12, a
        filter 0.30-0.38 s → 0.14-0.24 s; 16 alike. The floor is a lookup per input (~2 µs on 12) in `test_inputs` for
        the matches, again in `input_metadata` for the facets, and again for each filtered key's facet.
-    2. Counted in memory (`backend/metadata_store.py`): per scope, `input_metadata`'s rows as numpy arrays and what
+    2. Counted in memory (`backend/inputs/metadata_store.py`): per scope, `input_metadata`'s rows as numpy arrays and what
        the facets need of each value (its key, text, number as a float and exactly, its rank in the database's
        collation for ties), built from SQL on a miss, kept while `facets_version` (without the live filter) is the same,
        at most `FACETS_TTL`, shared by processes through Redis (the latest per scope; one process builds it, a lock in
@@ -276,7 +276,7 @@ Limits: 50,000 inputs per version (413 above), names 200 characters, description
 
 ### Thumbnails
 **Folder inputs**: `qaboard/input_folders.py` says what a folder is (sequence, cameras, views, folders, images, videos, files) and
-which picture shows it, for the server's disks, buckets (`backend/backend/input_folders.py`: `Disk`, `Bucket`) and the previews
+which picture shows it, for the server's disks, buckets (`backend/backend/inputs/folders.py`: `Disk`, `Bucket`) and the previews
 runs send. `describe()` reads names only, bounded (20,000 per folder, 40 folders, no stat for known extensions);
 `choose()` looks at a few small pictures: is the middle frame blank, do two neighbours look alike (else they are photos,
 not frames). Cost of a tile, folders of 10 / 1,000 / 100,000 files: 23 / 24 / 46 file system calls the first time, 5
@@ -290,7 +290,7 @@ afterwards (what was found is kept with the thumbnails, until the folder's or a 
   there are kept.
 
 Files the server doesn't read (a relative database, a storage it doesn't mount) get the preview their runs sent:
-`backend/backend/input_previews.py`, `qaboard/input_previews.py`. The answer to a run's start asks for it
+`backend/backend/inputs/previews.py`, `qaboard/input_previews.py`. The answer to a run's start asks for it
 (`input_preview: {input_id}`), `qa` and the SDK PUT a small image to `/inputs/<id>/preview?project=` from a thread,
 the server encodes it again and keeps it per (project, input) in the thumbnails' folder. Per project: inputs can be
 shared by projects whose people don't read the same files. Limits: `docs/todo/inputs.md`.
@@ -322,7 +322,7 @@ The input must be visible from the project asked about (Permissions), and its fi
 `test_inputs.file_missing_since` (migration e3a5c7e9f1b2: a nullable column, no rewrite) says when the server found
 an input's file missing; the Inputs page hides those (`missing=hide`, the default of `GET /inputs`, of the `fields=id`
 selection and of `qaboard.inputs.find()`), counts them (`missing` in the facets) and shows them on demand.
-`backend/backend/input_files.py` decides, with one rule for every caller: **missing** only when the file isn't there
+`backend/backend/inputs/files.py` decides, with one rule for every caller: **missing** only when the file isn't there
 (ENOENT, or a parent is a file) and its folder is reachable: the input's database exists and isn't empty, and the
 deepest folder that still exists between the file and its database isn't empty. Otherwise **unknown**, never marked:
 an unmounted volume is usually an empty mount point (or no folder at all), and marking it would hide a whole folder of
@@ -341,7 +341,7 @@ rules): we don't tell whether those exist.
 
 ### Dates
 
-"What did we record last week", "the images from about a year ago": `backend/backend/input_dates.py`, in four columns of
+"What did we record last week", "the images from about a year ago": `backend/backend/inputs/dates.py`, in four columns of
 `test_inputs` (migration f3a5c7d9e1b4: nullable, no rewrite).
 - `recorded_at`: from the metadata (the first of `METADATA_KEYS`), else EXIF. The clock's time where it was recorded:
   no time zone, as cameras don't write one. For a folder input, its first image's (`input_folders.first_file`).

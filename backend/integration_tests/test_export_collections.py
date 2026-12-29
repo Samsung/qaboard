@@ -26,7 +26,7 @@ def copies_as_the_server(monkeypatch):
 @pytest.fixture
 def setup(world, admin, logged_in, storage, copies_as_the_server):
   """Two runs, whose inputs the project knows. Exports go to storage.exports_root"""
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   from backend.database import db_session
   from backend.models import Output
   assert admin.post('/api/v1/admin/settings', json={"storage.exports_root": str(storage / 'exports')}).status_code == 200
@@ -254,7 +254,7 @@ def test_inputs_from_deleted_runs_are_still_from_runs(setup):
 
 def test_runs_of_projects_people_dont_read_are_hidden(setup, make_user, make_client, admin):
   """Lineage says nothing of a run its reader can't see"""
-  from backend import input_lineage
+  from backend.inputs import lineage as input_lineage
   alice, runs = setup
   result = alice.post('/api/v1/exports?project=proj', json=body(runs)).get_json()
   members = alice.get(f"/api/v1/collections/{result['collection']['public_id']}/inputs").get_json()["inputs"]

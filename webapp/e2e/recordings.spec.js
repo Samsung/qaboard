@@ -2,11 +2,11 @@
 // The recordings are tests/fixtures/recordings/ (make.py): the new run's path drifts from the reference's.
 // The Rerun viewer draws with WebGL 2: headless Chromium has it with SwiftShader.
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
-test.use({ launchOptions: {
-  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
-  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
+test.use({ launchOptions: async ({ launchOptions, browserName }, provide) => {
+  const args = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
+  await provide(browserName === 'chromium' ? { ...launchOptions, args } : launchOptions);
 } });
 // the viewer's WebAssembly is 75 MB: compiling it takes a while on CI's machines
 test.setTimeout(120_000);
@@ -120,17 +120,14 @@ test('shows the new recording next to the reference, loaded and synced, offline'
     await page.mouse.move(x + 150, y + 40, { steps: 10 });
     await page.mouse.up();
   };
-  await drag(0);
-  await expect.poll(async () => {
-    const [new_, ref] = await cameras();
-    return !!new_ && JSON.stringify(new_) !== JSON.stringify(before) && JSON.stringify(new_) === JSON.stringify(ref);
-  }).toBe(true);
+  // Rerun sees a drag that ends before it draws its next frame as a click: again, when a frame takes a second (WebKit, on the CPU)
+  const dragUntil = (index, moved) => expect(async () => {
+    await drag(index);
+    await expect.poll(async () => moved(...(await cameras()).map(camera => JSON.stringify(camera)))).toBe(true);
+  }).toPass();
+  await dragUntil(0, (new_, ref) => !!new_ && new_ !== JSON.stringify(before) && new_ === ref);
   const after_new = (await cameras())[0];
-  await drag(1);
-  await expect.poll(async () => {
-    const [new_, ref] = await cameras();
-    return JSON.stringify(ref) !== JSON.stringify(after_new) && JSON.stringify(new_) === JSON.stringify(ref);
-  }).toBe(true);
+  await dragUntil(1, (new_, ref) => ref !== JSON.stringify(after_new) && new_ === ref);
 
   // the wheel's zoom goes on for a while in the one people use: the other ends at the same place
   const before_zoom = (await cameras())[0];

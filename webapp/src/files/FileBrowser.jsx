@@ -29,13 +29,13 @@ import { ThemeButton } from "../components/ThemeButton";
 import { toaster } from "../toaster";
 import { copyText } from "../utils/clipboard";
 import { absolute_link, setPathMappings, sharesPaths } from "../utils/paths";
-import { blocked_summary, server_problem, situation_of } from "../batchRules";
+import { blocked_summary, server_problem, situation_of } from "../batches/batchRules";
 import { agents_unknown, fetchAccess, fetchAgents, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
 import {
   baseName, breadcrumbs, filterEntries, formatAbsoluteTime, formatRelativeTime, formatSize, formatSummary, iconName,
   joinPath, linuxPath, parentPath, parseLocation, pathFromUrl, sortEntries, summarize, urlFromPath, windowsPath,
 } from "./logic";
-import { usePageTitle, app_title } from "../pageTitle"
+import { usePageTitle, app_title } from "../routing/pageTitle"
 import { UserFile } from "./UserFile"
 
 
@@ -487,7 +487,7 @@ function RunBar({ run, path, user, config, reloads, navigate, onSignIn, onDone }
     : ['Done', Intent.SUCCESS]
   const actions = run.is_pending ? ['mark-failed', 'delete'] : run.deleted ? ['redo'] : ['redo', 'delete']
 
-  // Whether anything can redo it, said before people click, like in the web app (batchSituation.js)
+  // Whether anything can redo it, said before people click, like in the web app (batches/batchSituation.js)
   const { project } = run
   const [agents, setAgents] = useState(agents_unknown)
   const needsAgents = signedIn && actions.includes('redo') && server_problem(config) === 'no_runner'

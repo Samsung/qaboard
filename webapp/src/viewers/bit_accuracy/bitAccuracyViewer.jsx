@@ -4,14 +4,16 @@ import { Tree, Button, Classes, Intent, Spinner, Tag, Icon, Menu, MenuItem, Tool
 import { OutputViewer } from "../OutputViewer"
 import { preloadMonaco } from "../../components/MonacoEditor"
 import { LazyPopover } from "../../components/LazyPopover"
-import { useIsDark } from "../../theme"
+import { useIsDark } from "../../design/theme"
 import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, updateMissingFrom, humanFileSize, state_colors } from "./utils"
 import { LISTING, bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withListingHash, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"
-import { match_query, compare_data, is_same_data } from "../../utils"
+import { match_query } from "../../utils/runFilters";
+import { compare_data, is_same_data } from "../../utils/sameData";
 import { run_file_url } from "../../utils/paths"
-import { useLabels } from "../../hooks"
+import { useLabels } from "../../comparison/useComparison";
 import { has_viewer_options, is_readable, view_of_file, view_options_of } from "../viewOptions"
+import { plural_number } from "../../utils/plural";
 
 
 // Turns a flat file manifest into a proper tree
@@ -348,7 +350,6 @@ const FileView = ({ view, path, as_text, onChange }) => {
   </div>;
 };
 
-const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`;
 
 
 // visualizations: the run's (qaboard.yaml's, those added...): a file that one shows opens like it does. Without them
@@ -437,7 +438,7 @@ const BitAccuracyViewer = props_ => {
     {files_row && <FilesRow
       {...row_props}
       files={all_files}
-      text={plural(all_files.length, 'file')}
+      text={plural_number(all_files.length, 'file')}
       icon={mode === 'summary' ? 'chevron-right' : 'chevron-down'}
       expanded={mode !== 'summary'}
       title={mode === 'summary' ? "Show the files" : "Hide the files"}
@@ -457,7 +458,7 @@ const BitAccuracyViewer = props_ => {
       {mode === 'preview' && is_truncated && <FilesRow
         {...row_props}
         files={preview.hidden_files}
-        text={plural(preview.hidden_files.length, 'more file')}
+        text={plural_number(preview.hidden_files.length, 'more file')}
         icon="chevron-down"
         expanded={false}
         title="Show all the files"

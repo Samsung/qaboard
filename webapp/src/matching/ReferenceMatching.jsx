@@ -5,7 +5,8 @@
 import { useMemo, useState } from "react";
 import { AnchorButton, Button, Classes, ControlGroup, Icon, InputGroup, Intent, Tag } from "@blueprintjs/core";
 
-import { useComparison, useSiteConfig } from "../hooks";
+import { useComparison } from "../comparison/useComparison";
+import { useSiteConfig } from "../hooks/server";
 import { toaster } from "../toaster";
 import { plural } from "../utils/plural";
 import { TextChange } from "../configurations/ConfigurationsTags";

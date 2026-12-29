@@ -7,16 +7,17 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { Button, Classes, Icon, InputGroup, Radio, RadioGroup } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { useComparison, useSiteConfig } from "../hooks";
+import { useComparison } from "../comparison/useComparison";
+import { useSiteConfig } from "../hooks/server";
 import { runName } from "../utils/runName";
-import { metric_formatter } from "../components/metrics";
+import { metric_formatter } from "../metrics/metricFormat";
 import { TextChange } from "../configurations/ConfigurationsTags";
 import { reference_candidates, rules_for_all } from "./match";
 import { rule_text } from "./names";
 import { fact_text, preferences_for, run_facts, without_pin } from "./rules";
 import { save_rules } from "./save";
-import { key_metrics } from "../keyMetrics";
-import { metric_info } from "../utils";
+import { key_metrics } from "../metrics/keyMetrics";
+import { metric_info } from "../metrics/metricDefinitions";
 
 const SHOWN = 100;
 

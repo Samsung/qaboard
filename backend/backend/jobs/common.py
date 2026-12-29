@@ -143,7 +143,7 @@ class Protection:
     # nor were seen on them, or on a tag it protects, besides the branch we show
     return and_(outside, not_(seen_on(db_session, refs, [self.project_id])))
 
-  def protects(self, hexsha: str, label: str) -> bool:
+  def protects(self, hexsha: str, label: str | None) -> bool:
     """Whether a batch is protected"""
     return hexsha in self.commits or label in self.milestone_batches.of_commit(self.project_id, hexsha)
 

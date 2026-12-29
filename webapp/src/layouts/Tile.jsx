@@ -2,9 +2,9 @@
 import { memo, useState } from "react";
 import { Icon } from "@blueprintjs/core";
 
-import { useIsCurrentRun } from "../currentRun";
+import { useIsCurrentRun } from "../routing/currentRun";
 import { ref } from "../publicIds";
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { distinctSummary } from "../configurations/tokens";
 import { RunName, runLabel, useRunNameShown } from "../components/runNames";
 import { metric_cell } from "./metrics";
@@ -67,7 +67,7 @@ export const Tile = memo(function Tile({ list, output, output_ref, attention, in
     <RunCover
       className={styles.cover}
       {...{ output, output_ref, side, ratio, hovered, peeked }}
-      config={list.config} facts={list.cover_facts} controls={list.controls} labels={list.labels} onRegisterOutputOptions={list.onRegisterOutputOptions}
+      config={list.config} facts={list.cover_facts} controls={list.controls} views_order={list.views_order} labels={list.labels} onRegisterOutputOptions={list.onRegisterOutputOptions}
       fallback={no_cover}
     />
     <div className={styles.caption}>

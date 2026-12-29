@@ -483,7 +483,7 @@ def make_in_background(path: str, size: int) -> Optional[bytes]:
 def _warm_one(path: str, size: int):
   try:
     if os.path.isdir(path):
-      from . import input_folders
+      from .inputs import folders as input_folders
       input_folders.warm(path)
     else:
       make_in_background(path, size)

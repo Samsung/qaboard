@@ -3,9 +3,9 @@
 // It looks and works like the image viewer (src/image-viewer/), with its styles, difference methods and display
 // adjustments, and doesn't depend on QA-Board: VideoViewer.jsx gives it the runs' files and the server's data.
 //
-// What users look at is said: which frame each video shows (exactly, when the server read the file's timestamps),
-// the values of the pixels as displayed (the browser's 8-bit RGB), and as decoded (the file's, from `getPixels`).
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+// The values of the pixels are the decoded ones (the file's, from `getPixels`), else those displayed (the browser's 8-bit
+// RGB). We say what can mislead: a lossy file, videos that show different frames. Not that all is well: people expect it.
+import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { DEFAULT_DIFF, normalizeDiff } from '../../image-viewer/metrics';
 import { ALL_CHANNELS } from '../../image-viewer/histogram';
@@ -24,9 +24,11 @@ import { SyncedPlayback } from './syncedPlayback';
 import { FIT, clampView, fitRegion, panBy, transformOf, videoPointAt, zoomAt, zoomLimits, zoomTo } from './viewTransform';
 import { Transport, RATES } from './Transport';
 import { DiffLayer, HighlightLayer, Minimap, PixelValues, RegionOutline } from './overlays';
-import { FrameBadge, InfoPanel, Readout, Shortcuts, ValuesBadge, ValuesPanel } from './panels';
+import { FrameBadge, InfoPanel, lossyNote, Readout, Shortcuts, ValuesBadge, ValuesPanel } from './panels';
 import { frameCanvas } from './frames';
 import { layoutPanes, paneAt } from './layout';
+import { loopOf } from './loops';
+import { frameIndex, frameNumber, frameRange, FROM_ZERO } from './numbering';
 import { copyFrame, mediaErrorMessage, saveFrame, usePreference } from './utils';
 import './videos.css';
 
@@ -40,6 +42,12 @@ const WIPE_GRAB = 14;
 const basename = url => decodeURIComponent((url ?? 'video').split(/[?#]/)[0].split('/').pop()).replace(/\.[^.]+$/, '');
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const other_letter = letter => letter === 'A' ? 'B' : 'A';
+// What picking a region where the videos differ does: they differ for some time (a loop shows it), and there's an instant
+// where they differ most (to read its pixels)
+const REGION_PLAYS = [
+  { value: 'loop', label: 'Loop', icon: 'repeat', title: 'Picking a region plays the frames where it differs in a loop, with a bit of the video before and after (l)' },
+  { value: 'frame', label: 'Worst frame', icon: 'pause', title: 'Picking a region pauses on the one frame where it differs most (l)' },
+];
 // Blind comparisons: which side is A
 const coin_flip = () => Math.random() < 0.5;
 // Touch screens have no tooltips: they keep the gestures' hint (like the image viewer's touchFirst)
@@ -89,7 +97,8 @@ let hovered_viewer = null;
 
 
 export const VideoCompare = ({
-  // { url, label?, color?, textColor?, href?, info?, size? }: info is what's in the file (backend/videos.py), size its bytes
+  // { url, label?, color?, textColor?, href?, info?, size?, numbering? }: info is what's in the file (backend/videos.py),
+  // size its bytes, numbering how the project numbers its frames (numbering.js)
   video,
   reference: reference_video = null,
   // Other videos to compare with instead of the reference, like the image viewer's (image-viewer/compareWith.jsx), e.g.
@@ -124,6 +133,8 @@ export const VideoCompare = ({
   // why there's no info, when nothing failed: e.g. visitors have to sign in
   infoUnavailable,
   maxHeight = window_height => window_height - 300,
+  // the frame to go to: { frame }, its number. Again when the object changes
+  goTo,
   notice,
   className = '',
   style,
@@ -438,26 +449,59 @@ export const VideoCompare = ({
   // Regions of interest: the set shown, and its region. Picking a region shows it: zoomed on, at its frame.
   const [selected_set, setSelectedSet] = useState(() => regionSets.some(set => set.id === 'presets') ? 'presets' : null);
   const [region_index, setRegionIndex] = useState(0);
-  const snapshot_frame = useFrameIndex(controller);
   const active_set = selected_set ? regionSets.find(set => set.id === selected_set) ?? null : null;
+  const snapshot_frame = useFrameIndex(controller, !!active_set?.perFrame);
   const set_regions = active_set?.perFrame ? active_set.regionsAt?.(snapshot_frame) ?? null : active_set?.regions ?? null;
   const index = Math.min(region_index, Math.max(0, (set_regions?.length ?? 1) - 1));
   const active_region = set_regions?.[index] ?? null;
-  const showRegion = region => {
+  const [stored_plays, setRegionPlays] = usePreference('region-plays', 'loop');
+  const region_plays = stored_plays === 'frame' ? 'frame' : 'loop';
+  const difference_times = differences?.frames?.map(frame => frame.time);
+  const loopFor = region => Number.isInteger(region?.start) && Number.isInteger(region.frame)
+    ? loopOf(region, controller.times ?? difference_times, video.info?.keyframes) : null;
+  const showRegion = (region, plays = region_plays) => {
     if (!region || !main) return;
     const { max_pane } = layout.current;
     setView(fitRegion(scaleRegion(region, main), max_pane, main));
-    if (Number.isInteger(region.frame)) controller.seekFrame(region.frame);
+    const loop = plays === 'loop' ? loopFor(region) : null;
+    if (loop) controller.loopOver(loop);
+    else {
+      controller.setRange(null);
+      if (Number.isInteger(region.frame)) controller.seekFrame(region.frame);
+    }
   };
+  const pickRegionPlays = plays => {
+    setRegionPlays(plays);
+    showRegion(active_region, plays);
+  };
+  const has_moments = !active_set?.perFrame && !!loopFor(active_region);
+  // the loop was for a region of the videos compared until then
+  useEffect(() => controller.setRange(null), [controller, reference?.url]);
+  // regions that people asked for, once they're found
+  const awaited_set = useRef(null);
+  const onRegionsFound = useEffectEvent(() => {
+    awaited_set.current = null;
+    showRegion(set_regions?.[0]);
+  });
+  const found = !!active_set?.regions;
+  const active_id = active_set?.id ?? null;
+  useEffect(() => {
+    if (found && awaited_set.current === active_id) onRegionsFound();
+  }, [found, active_id]);
   useEffect(() => {
     if (active_set && !active_set.regions && !active_set.loading && !active_set.error) active_set.load?.();
   }, [active_set]);
   const selectSet = id => {
     setSelectedSet(id);
     setRegionIndex(0);
-    if (!id) setView(FIT);
+    if (!id) {
+      setView(FIT);
+      controller.setRange(null);
+    }
     const set = regionSets.find(s => s.id === id);
-    const regions = set?.perFrame ? set.regionsAt?.(snapshot_frame) : set?.regions;
+    const frame = controller.getSnapshot().frame;
+    const regions = set?.perFrame ? set.regionsAt?.(frame) : set?.regions;
+    awaited_set.current = set && !set.regions ? id : null;
     if (regions?.[0]) showRegion(regions[0]);
   };
   const selectRegion = next => {
@@ -470,7 +514,8 @@ export const VideoCompare = ({
   };
 
   // The frames where the videos differ most: n and N go from one to the next
-  const peaks = differencePeaks(differences?.frames);
+  const difference_frames = differences?.frames;
+  const peaks = useMemo(() => differencePeaks(difference_frames), [difference_frames]);
   const stepDifference = step => {
     if (!peaks.length) return false;
     const current = controller.frameAt(controller.time) ?? 0;
@@ -483,6 +528,26 @@ export const VideoCompare = ({
     setMessage(text);
     setTimeout(() => setMessage(m => m === text ? null : m), 2500);
   };
+  // Frames are numbered like the project does: only what people read and type, the rest counts from 0
+  const numbering = video.numbering ?? FROM_ZERO;
+  const numberings = { new: numbering, reference: reference?.numbering ?? FROM_ZERO };
+  const [asking_frame, setAskingFrame] = useState(false);
+  const goToNumber = async number => {
+    const found = await controller.goToFrame(frameIndex(number, numbering));
+    const count = controller.frameCount;
+    if (found === false) notify(`Frame ${number} isn't in this video${count ? `: it has ${frameRange(count, numbering)}` : ''}`);
+    return found;
+  };
+  const onGoToEvent = useEffectEvent(goToNumber);
+  // once we can: the video is there, and we know its frames' timestamps, or that we won't
+  const can_go = !!video_new && !!sizes.new && !infoLoading;
+  const went_to = useRef(null);
+  useEffect(() => {
+    if (!goTo || !can_go || went_to.current === goTo) return;
+    onGoToEvent(goTo.frame).then(found => { if (found !== undefined) went_to.current = goTo; });
+    // again when the reference's video comes meanwhile
+  }, [goTo, can_go, video_ref]);
+
   // Picking what to compare with. c goes back to the reference, then to the video picked last.
   const [picker_open, setPickerOpen] = useState(false);
   const [compare_scope, setCompareScope] = useControllable(compare_scope_prop, compareScopes[0]?.value, onCompareScopeChange);
@@ -541,6 +606,10 @@ export const VideoCompare = ({
         case 'End':
           controller.seek(Infinity);
           return true;
+        case 'g':
+          if (animation) return false;
+          setAskingFrame(true);
+          return true;
         case '<':
         case '>': {
           const i = RATES.indexOf(controller.rate);
@@ -588,6 +657,10 @@ export const VideoCompare = ({
         case ']':
           if (!set_regions?.length) return false;
           stepRegion(key === '[' ? -1 : 1);
+          return true;
+        case 'l':
+          if (!has_moments) return false;
+          pickRegionPlays(region_plays === 'loop' ? 'frame' : 'loop');
           return true;
         case 'n':
         case 'N':
@@ -647,7 +720,7 @@ export const VideoCompare = ({
   const copy = (source, what) => copyFrame(source).then(() => notify(`Copied the ${what}`), error => notify(`Can't copy the ${what}: ${error.message}`));
   const save = (source, label) => {
     const frame = controller.getSnapshot().frame;
-    saveFrame(source, `${basename(video.href ?? video.url)}.${label}${frame !== null ? `.frame${frame}` : ''}.png`)
+    saveFrame(source, `${basename(video.href ?? video.url)}.${label}${frame !== null ? `.frame${frameNumber(frame, numbering)}` : ''}.png`)
       .catch(error => notify(`Can't save the frame: ${error.message}`));
   };
   const export_menu = ({ close }) => <div className="qiv-menu" role="menu">
@@ -725,12 +798,15 @@ export const VideoCompare = ({
   };
   const contentStyle = media => {
     const t = transformOf(current_view, pane, media);
+    if (!media?.width) return { width: t.width, height: t.height, transform: `translate(${t.x}px, ${t.y}px) scale(${t.scale})` };
     // CSS pixels per video pixel: zoomed in, we want to see the actual pixels
-    const magnification = media?.width ? t.width * t.scale / media.width : 1;
+    const magnification = t.width * t.scale / media.width;
     return {
-      width: t.width,
-      height: t.height,
-      transform: `translate(${t.x}px, ${t.y}px) scale(${t.scale})`,
+      // Not the size it shows at: browsers round boxes to whole pixels, and the zoom makes that error larger than the
+      // video's pixels. The values we write would be on their neighbors
+      width: media.width,
+      height: media.height,
+      transform: `translate(${t.x}px, ${t.y}px) scale(${magnification}, ${t.height * t.scale / media.height})`,
       imageRendering: magnification >= 2 ? 'pixelated' : undefined,
     };
   };
@@ -757,7 +833,8 @@ export const VideoCompare = ({
 
   const region_for = which => {
     if (!active_region || !sizes[which]) return null;
-    return { ...scaleRegion(active_region, sizes[which]), label: active_region.label, color: active_region.color };
+    const { name, label, color, start, end } = active_region;
+    return { ...scaleRegion(active_region, sizes[which]), name, label, color, start, end };
   };
   const pixelValues = (content, position) => <PixelValues
     key={`values-${content}`}
@@ -800,7 +877,7 @@ export const VideoCompare = ({
       media={media}
     />}
     {contents.includes(which) && !animation && pixelValues(which, contents.indexOf(which))}
-    {contents.includes(which) && <RegionOutline region={region_for(which)} view={current_view} pane={pane} media={media} />}
+    {contents.includes(which) && <RegionOutline controller={controller} region={region_for(which)} view={current_view} pane={pane} media={media} />}
     {(side_by_side || diff_between) && label(which, 'left')}
     {media?.error && <VideoError error={media.error} src={which === 'new' ? video.href ?? video.url : reference.href ?? reference.url} name={comparing ? names[which] : null} />}
   </div>;
@@ -824,11 +901,16 @@ export const VideoCompare = ({
   const can_pan = current_view.zoom > Math.max(1, limits.min) + 1e-3;
   const stage_class = ['qiv-stage', 'video-stage', grid.stacked && 'video-stacked', can_pan && 'can-pan', gesture_kind === 'pan' && 'panning', gesture_kind === 'wipe' && 'wiping']
     .filter(Boolean).join(' ');
-  const timeline = (differences?.frames || video.info?.keyframes) ? {
-    frames: differences?.frames,
-    keyframes: video.info?.keyframes?.map(i => video.info.times?.[i]).filter(Number.isFinite),
-    describe: i => describeFrame(differences?.frames?.[i], frameType(i)),
-  } : null;
+  // the same objects while they don't change: the timeline is drawn again when they do
+  const keyframe_times = useMemo(() => video.info?.keyframes?.map(i => video.info.times?.[i]).filter(Number.isFinite), [video.info]);
+  const timeline = {
+    frames: difference_frames,
+    keyframes: keyframe_times,
+    describe: i => describeFrame(difference_frames?.[i], frameType(i)),
+    // when the region shown differs. Not when it's always
+    differs: has_moments && (active_region.start > 0 || active_region.end < difference_frames?.length - 1) ? active_region : null,
+  };
+  const lossy = lossyNote([video.info, comparing ? reference.info : null]);
   const infos = {
     new: { ...video.info, size: video.size },
     reference: reference ? { ...reference.info, size: reference.size } : null,
@@ -947,10 +1029,10 @@ export const VideoCompare = ({
             {...props}
             icon="numerical"
             label="Pixel values"
-            title={`Values written on the pixels when zoomed in, paused: ${values_source === 'decoded' ? 'decoded' : values_source === 'display' ? 'displayed' : 'off'} (p)`}
+            title={`Values of the pixels, written on them when you pause and zoom in: ${values_source === 'decoded' ? 'decoded' : values_source === 'display' ? 'displayed' : 'off'} (p)`}
             className={`${values_source !== 'off' ? 'qiv-intent' : ''} ${SECONDARY}`}
           />}>
-            <ValuesPanel source={values_source} available={!!getPixels} unavailable={decodedUnavailable} onChange={setValues} />
+            <ValuesPanel source={values_source} available={!!getPixels} unavailable={decodedUnavailable} onChange={setValues} lossy={lossy} />
           </Popover>}
           {!animation && <Button icon="timeline-area-chart" title="Histogram of the frames" className={show_histogram ? '' : SECONDARY} active={show_histogram} aria-pressed={show_histogram} onClick={() => setShowHistogram(!show_histogram)} />}
           <span className={`qiv-group ${SECONDARY}`}>
@@ -972,7 +1054,12 @@ export const VideoCompare = ({
         </span>
       </div>
       {active_set && <RegionsStrip
-        set={{ ...active_set, regions: set_regions ?? undefined, empty: active_set.perFrame && active_set.regions ? 'No difference in this frame' : active_set.empty }}
+        set={{
+          ...active_set,
+          settings: has_moments ? <Segmented label="Picking a region shows" className="video-region-plays" options={REGION_PLAYS} value={region_plays} onChange={pickRegionPlays} /> : active_set.settings,
+          regions: set_regions ?? undefined,
+          empty: active_set.perFrame && active_set.regions ? 'No difference in this frame' : active_set.empty,
+        }}
         index={index}
         image={null}
         size={main}
@@ -991,6 +1078,8 @@ export const VideoCompare = ({
         names={names}
         neutral={hidden}
         diff={diff}
+        source={values_setting === 'display' ? 'display' : 'decoded'}
+        lossy={lossy}
         base={base}
         onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
         tiles={tiles}
@@ -1035,7 +1124,7 @@ export const VideoCompare = ({
             />}
           </div>
           {pixelValues('diff', contents.indexOf('diff'))}
-          <RegionOutline region={region_for('new')} view={current_view} pane={pane} media={main} />
+          <RegionOutline controller={controller} region={region_for('new')} view={current_view} pane={pane} media={main} />
           <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>
             difference
             {!diff_between && <>{' '}<span className="qiv-label-detail">{names[first]} − {names[second]}</span></>}
@@ -1053,8 +1142,8 @@ export const VideoCompare = ({
         {mode === 'single' && label(first, 'left')}
         <div className="qiv-stage-notes">
           {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={[names[first], names[second]]} />}
-          <ValuesBadge drawn={values_source !== 'off' ? values_drawn : null} />
-          {!animation && <FrameBadge controller={controller} comparing={comparing} names={names} frameType={frameType} />}
+          <ValuesBadge drawn={values_source !== 'off' ? values_drawn : null} lossy={lossy} />
+          {!animation && <FrameBadge controller={controller} comparing={comparing} names={names} numbering={numberings} />}
         </div>
         {crosshairs}
         {!animation && <StageOverlay controller={controller} />}
@@ -1068,7 +1157,21 @@ export const VideoCompare = ({
         />}
       </div>
     </div>
-    {!animation && <Transport controller={controller} timeline={timeline}>
+    {!animation && <Transport
+      controller={controller}
+      timeline={timeline}
+      numbering={numbering}
+      numberings={numberings}
+      comparing={comparing}
+      names={names}
+      asking={asking_frame}
+      onAsk={(asking, is_done) => {
+        setAskingFrame(asking);
+        // the keys go to the videos again. Not when people clicked elsewhere
+        if (is_done) stage.current?.focus({ preventScroll: true });
+      }}
+      onGo={goToNumber}
+    >
       {differences && !differences.frames && <Button
         icon="timeline-bar-chart"
         text={differences.loading ? 'Comparing…' : 'Differences'}
@@ -1106,32 +1209,30 @@ const usePlayback = controller => {
   return { playing, presented, presentedReference };
 };
 
-// The frame shown, updated when it changes
-const useFrameIndex = controller => {
-  const [frame, setFrame] = useState(null);
-  useEffect(() => {
-    const update = () => {
-      const s = controller.getSnapshot();
-      setFrame(s.presented?.index ?? s.frame);
-    };
-    update();
-    return controller.subscribe(update);
-  }, [controller]);
-  return frame;
-};
+// The frame shown, updated when it changes: only when `enabled`, since the whole viewer renders with it
+const useFrameIndex = (controller, enabled) => useSyncExternalStore(controller.subscribe, () => {
+  if (!enabled) return null;
+  const s = controller.getSnapshot();
+  return s.presented?.index ?? s.frame;
+});
 
 // The play hint until the videos play or move, a spinner while buffering,
 // and how many frames the reference is off while it catches up (it shouldn't be visible)
 const StageOverlay = memo(({ controller }) => {
-  const s = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const drift = s.drift !== null && s.frameDuration ? Math.round(s.drift / s.frameDuration) : 0;
+  const key = useSyncExternalStore(controller.subscribe, () => {
+    const s = controller.getSnapshot();
+    const drift = s.drift !== null && s.frameDuration ? Math.round(s.drift / s.frameDuration) : 0;
+    return JSON.stringify([s.buffering, !s.buffering && !s.played && s.ready && s.time < 1e-3, Math.abs(drift) >= 2 ? drift : 0]);
+  });
+  const [buffering, hint, drift] = JSON.parse(key);
   return <>
-    {s.buffering && <div className="video-overlay-center"><Spinner size={36} label="Loading" /></div>}
+    {/* shown after a moment (videos.css): not each time a loop starts again */}
+    {buffering && <div className="video-overlay-center video-buffering"><Spinner size={36} label="Loading" /></div>}
     {/* clicks on the videos pin pixels: the hint is a button */}
-    {!s.buffering && !s.played && s.ready && s.time < 1e-3 && <div className="video-overlay-center video-play-hint">
+    {hint && <div className="video-overlay-center video-play-hint">
       <button type="button" aria-label="Play the videos" title="Play (space)" onClick={() => controller.play()}><Icon icon="play" size={32} /></button>
     </div>}
-    {Math.abs(drift) >= 2 && <span className="video-drift" title="The reference is catching up with the new video">
+    {drift !== 0 && <span className="video-drift" title="The reference is catching up with the new video">
       reference {drift > 0 ? '+' : ''}{drift} frames
     </span>}
   </>;
@@ -1166,7 +1267,7 @@ const describeFrame = (frame, type) => {
   const parts = [];
   if (frame.max === 0) parts.push('identical');
   else {
-    parts.push(`max Δ ${frame.max}`);
+    parts.push(`largest difference ${frame.max}`);
     if (frame.psnr !== null && frame.psnr !== undefined) parts.push(`PSNR ${frame.psnr.toFixed(1)} dB`);
     if (frame.changed !== null && frame.changed !== undefined) parts.push(`${(100 * frame.changed).toFixed(frame.changed < 0.01 ? 2 : 1)}% of pixels`);
   }

@@ -140,7 +140,7 @@ around an event. Decoding on the server. Foxglove's API. Offsets moved by hand.
 ## The work
 | | A. `qa` reads recordings | B. The list | C. One time |
 |---|---|---|---|
-| Files | new `qaboard/recordings.py`; `series.py`, `upload_command.py`, `qa.py` (`postprocess_`), `pyproject.toml`, the schema, `tests/fixtures/events/`, `file-types.json`, docs, skills | new `webapp/src/viewers/events/`; `fileTypes.js`, `runView.js`, `OutputViewer.jsx`, `qaboard/evidence_outputs.py` | new `viewers/moment.js`; `events-viewer.jsx`, `events/EventsList.jsx`, `runView.js`, `series.jsx`, `recording-viewer.jsx`, `rerun/RecordingViewer.jsx`, `rerun/sync.js` |
+| Files | new `qaboard/recordings.py`; `series.py`, `upload_command.py`, `qa.py` (`postprocess_`), `pyproject.toml`, the schema, `tests/fixtures/events/`, `file-types.json`, docs, skills | new `webapp/src/viewers/events/`; `fileTypes.js`, `runView.js`, `OutputViewer.jsx`, `qaboard/evidence/outputs.py` | new `viewers/moment.js`; `events-viewer.jsx`, `events/EventsList.jsx`, `runView.js`, `series.jsx`, `recording-viewer.jsx`, `rerun/RecordingViewer.jsx`, `rerun/sync.js` |
 | Size | Medium | Small to medium | Medium |
 | Main risk | Real logs with types we didn't try | A wall of warnings from noisy stacks | It edits the files of `claude/recording-viewer` |
 

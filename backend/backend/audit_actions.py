@@ -289,7 +289,7 @@ NOT_AUDITED = {
   'storage.py:storage_measure_export': "read-only: measures an export's size",
   # The user's own conveniences
   'users.py:update_preferences': "the user's own preferences",
-  'api.py:post_project_view': "the user's own recently viewed projects",
+  'project_lists.py:post_project_view': "the user's own recently viewed projects",
   'milestones.py:favorite_milestone': "the user's own favorites",
   'milestones.py:favorite_group': "the user's own favorites",
   'collections.py:favorite_collection': "the user's own favorites",

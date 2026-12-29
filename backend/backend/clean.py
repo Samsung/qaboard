@@ -36,7 +36,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from . import retention
 from .commit_ids import id_filter
-from .database import db_session
+from .database import condition, db_session
 from .models import Project, CiCommit, Batch, Output
 from .models.Project import protected_ref_commits_cache
 from .durations import parse_time
@@ -451,9 +451,9 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
       nb_bytes_deleted = 0
       nb_pending = 0
       if can_delete_outputs and old_results:
-          outputs = outputs.all()
-          also = [o.id for o in outputs if not o.is_pending]
-          for o in outputs:
+          runs = outputs.all()
+          also = [o.id for o in runs if not o.is_pending]
+          for o in runs:
               nb_outputs += 1
               if o.deleted:
                   continue
@@ -492,7 +492,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
       deleted_artifacts = not artifacts_left(commit)
       summary: dict = {"nb_deleted": 0, "errors": []}
       # pending runs may use the commit's build: its artifacts go with them, next time
-      nb_pending = nb_pending or (0 if old_results and can_delete_outputs else outputs.filter(Output.is_pending).count())
+      nb_pending = nb_pending or (0 if old_results and can_delete_outputs else outputs.filter(condition(Output.is_pending)).count())
       if old_artifacts and not kept_batches and not nb_pending and artifacts_left(commit):
           report.log("  Deleting artifacts", level='debug')
           # Files that the other subprojects still use are kept

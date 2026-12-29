@@ -5,8 +5,8 @@ import { useEffect, useId, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Classes, InputGroup } from "@blueprintjs/core";
 
-import { history, useLinkClickHandler } from "../router";
-import { NavLink, NavList } from "../components/SiderNav";
+import { history, useLinkClickHandler } from "../routing/router";
+import { NavLink, NavList } from "../sider/SiderNav";
 import { settingsDataQuery } from "./api";
 import { pageResults, settingResults } from "./search";
 

@@ -3,7 +3,8 @@ Admin → Storage → Data folders: folders QA-Board reads but never changes, e.
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import config, data_folders, settings
 from ..data_folders import DataFolderError
 from .auth import admin_required

@@ -6,8 +6,8 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
 import { ProjectNotFoundGate } from '../ProjectNotFoundGate';
-import { history, matchRoutes, RouteMatch } from '../../router';
-import { routes } from '../../routes';
+import { history, matchRoutes, RouteMatch } from '../../routing/router';
+import { routes } from '../../routing/routes';
 import { renderWithProviders } from '../../test-utils';
 import { projectQuery } from '../../api/queries';
 

@@ -14,7 +14,7 @@
   --fb-row-hover: #f3f6fb;
   --fb-action-hover: #e5e8eb;
 }
-/* Dark theme, see src/theme.js */
+/* Dark theme, see src/design/theme.js */
 .bp6-dark {
   --fb-text: #f6f7f9;
   --fb-muted: #abb3bf;

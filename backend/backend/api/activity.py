@@ -8,7 +8,8 @@ import datetime
 
 from flask import request, jsonify
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import JobSchedule, Output
 from ..public_ids import parse_ref, id_of
 from ..audit import audit

@@ -1,17 +1,17 @@
 // /admin: for admins only. The server decides who they are (`is_admin` from /api/v1/user/me/), and checks each call.
-// The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (components/SiderNav.jsx).
-// Each has its URL (route_paths.js `admin`).
-import { Fragment, useEffect, useId, useState, useSyncExternalStore } from "react";
+// The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (sider/SiderNav.jsx).
+// Each has its URL (routing/route_paths.js `admin`).
+import { Fragment, useEffect, useId, useState } from "react";
 import { useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Classes, Intent, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { history, useLinkClickHandler, useRouter } from "../router";
+import { history, useLinkClickHandler, useRouter } from "../routing/router";
 import { jobUrl } from "./jobs";
 import { NotAdmin } from "./states";
 import { PageShell, RequireLogin } from "../components/PageShell";
-import { NavDisclosure, NavLink, NavList } from "../components/SiderNav";
+import { NavDisclosure, NavLink, NavList } from "../sider/SiderNav";
 import { Overview, overview_tabs } from "./Overview";
 import { Usage, usage_tabs } from "./Usage";
 import { Users } from "./Users";
@@ -32,6 +32,7 @@ import { JobDetail } from "./JobDetail";
 import { ScanExplorer } from "./ScanExplorer";
 import { pendingRequestsQuery } from "./api";
 import { AdminSearchInput, AdminSearchResults } from "./AdminSearch";
+import { useMediaQuery } from "../utils/useMediaQuery";
 
 
 // the instance's: projects' owners manage theirs from the project's Access page
@@ -67,14 +68,6 @@ export const sections = [
 
 // Below this width, the navigation is a button above the section, that lists the sections under it
 export const narrow_admin_query = '(max-width: 760px)';
-const narrowQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(narrow_admin_query) : null;
-const subscribeNarrow = callback => {
-  const query = narrowQuery();
-  query?.addEventListener?.('change', callback);
-  return () => query?.removeEventListener?.('change', callback);
-};
-const isNarrow = () => !!narrowQuery()?.matches;
-const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
 
 // The navigation and the section side by side; on narrow screens, one above the other
 const Layout = styled.div`
@@ -88,7 +81,7 @@ const Layout = styled.div`
   }
 `;
 
-// Like the app's sidebar (AppSider.jsx's SiderMenu), in the page's colors: the current section is highlighted, with a
+// Like the app's sidebar (sider/parts.jsx's SiderMenu), in the page's colors: the current section is highlighted, with a
 // bar on its left
 const Nav = styled.nav`
   position: sticky;
@@ -205,7 +198,7 @@ const SectionLists = ({ selected, pending }) => {
 // Wide screens: the sections on the left. Narrow ones: like the app's sidebar on phones, it takes little room: a button
 // with the current section shows them all under it, and closes once another section is open (`key`).
 const AdminNav = ({ selected, pending }) => {
-  const narrow = useIsNarrow();
+  const narrow = useMediaQuery(narrow_admin_query);
   const [query, setQuery] = useState('');
   const search = <AdminSearchInput query={query} setQuery={setQuery} sections={sections}/>;
   if (query.trim())

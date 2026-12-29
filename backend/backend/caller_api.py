@@ -1,5 +1,5 @@
 """
-QA-Board's API called from inside the server, as whoever sent the request, for qaboard/evidence.py to read through it
+QA-Board's API called from inside the server, as whoever sent the request, for qaboard/evidence/answers.py to read through it
 (api/point_of_view.py).
 
 Each call is a request of its own to this app, in this process, with the caller's own credentials (their cookie or
@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 from flask import request
 
-from qaboard import evidence
+from qaboard.evidence import answers as evidence
 from qaboard.http_client import ResultsError
 
 T = TypeVar('T')
@@ -37,7 +37,7 @@ class CallerApi(evidence.Api):
     self.headers = {name: request.headers[name] for name in ('Cookie', 'Authorization') if name in request.headers}
 
   def get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
-    from backend import app
+    from backend.flask_app import app
     query = urlencode({k: v for k, v in (params or {}).items() if v is not None})
     response = app.test_client(use_cookies=False).get(f"/api/v1/{path.lstrip('/')}?{query}", headers=self.headers, base_url=self.base_url)
     data = response.get_json(silent=True)

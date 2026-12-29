@@ -49,7 +49,7 @@ JOBS: Dict[str, List[str]] = {
   # tests live in the site repositories, qaboard-site-sirc and qaboard-site-dsk, and run in their CI.)
   "python": [
     "**",
-    "!webapp/**",
+    "!webapp/**", "webapp/src/api/schema.d.ts",
     "!charts/**", "charts/qaboard/values.yaml", "charts/qaboard/files/**",
     "!website/**", "website/docs/**", "website/release-notes/**", "website/media.json",
     "!.github/**", ".github/scripts/check_migrations.py", ".github/scripts/shuffled_tests.py",
@@ -59,7 +59,9 @@ JOBS: Dict[str, List[str]] = {
   # app of `qa mcp` in an MCP Apps host, with the tools of `qa mcp` on the tests' fake QA-Board (tests/mcp_app/)
   "webapp": [
     "webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**",
-    "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence*.py",
+    "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence/**",
+    # its texts, that the screenshots look for (src/__tests__/screenshotTexts.test.js)
+    "docs-media/shots/**",
   ],
   # Builds every image (the backend's has qaboard/ and tests/, the frontend's the release notes), deploys them, tests
   # the backend, uploads end to end, a rolling deploy. The website's pages are built by website.yml.

@@ -1,4 +1,4 @@
-import { format, median } from "../utils";
+import { format, median } from "../utils/numbers";
 
 describe("format", () => {
   it.each([

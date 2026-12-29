@@ -1,5 +1,5 @@
 // Several references: the new commit is compared with one at a time, users switch between them in the header's rows
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 // this year's dates: names say the others' year
@@ -203,6 +203,19 @@ test('the "Rename" menu item renames the row', async ({ page }) => {
   await field.fill('night');
   await page.keyboard.press('Enter');
   await expect.poll(() => row_names(page)).toEqual(['new', 'tuning/sharpen · Sep 1', 'night']);
+  await page.waitForLoadState('networkidle');
+});
+
+test('the stars of milestones are above each other, whatever else their rows show', async ({ page }) => {
+  // two milestones for the reference's results: its row names them, next to the star
+  const milestones = ['v1', 'v1 again'].map((label, i) => ({ id: 10 + i, project, commit: c, batch: 'default', label, is_mine: true, shared: false }));
+  await page.route('**/api/v1/milestones*', route => route.fulfill({ json: { milestones, favorite_groups: [] } }));
+  await page.setViewportSize({ width: 1600, height: 700 });
+  await page.goto(`/${project}/commit/${a}?reference=${c}`);
+  await expect(header(page).getByText('+1')).toBeVisible();
+  const empty = await header(page).getByRole('button', { name: 'Save as a milestone' }).locator('svg').boundingBox();
+  const filled = await header(page).getByRole('button', { name: /^Milestone: v1/ }).locator('svg').boundingBox();
+  expect(Math.abs(empty.x - filled.x)).toBeLessThan(1);
   await page.waitForLoadState('networkidle');
 });
 

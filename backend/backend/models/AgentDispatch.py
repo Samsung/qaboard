@@ -8,7 +8,7 @@ from sqlalchemy import Integer, String, Text, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend import clock
-from backend.models import Base
+from backend.database import Base
 
 
 class AgentDispatch(Base):

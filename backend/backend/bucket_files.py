@@ -195,10 +195,10 @@ def merge_listing(path: str, listing: Optional[dict], max_entries: int) -> Optio
 def run_manifest(output, config: Optional[dict] = None) -> dict:
   """
   A manifest of what a run that keeps files in its bucket has now: its folder's files (without hashes) and the
-  bucket's ({"st_size"}), like qaboard.utils.outputs_manifest lists them. Nothing is saved. When the bucket doesn't
+  bucket's ({"st_size"}), like qaboard.manifests.outputs_manifest lists them. Nothing is saved. When the bucket doesn't
   answer, the folder's only
   """
-  from qaboard.utils import outputs_manifest
+  from qaboard.manifests import outputs_manifest
   folder = Path(output.output_dir)
   manifest = outputs_manifest(folder, config=config, compute_hashes=False) if folder.is_dir() else {}
   bucket = buckets.of_url(output.storage_url, output.batch.ci_commit.project_id)

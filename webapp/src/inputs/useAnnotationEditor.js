@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
-import { useSiteConfig, useUser } from "../hooks";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
 import { centeredRect } from "../image-viewer/regionEditing";

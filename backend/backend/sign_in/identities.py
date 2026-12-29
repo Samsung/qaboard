@@ -30,7 +30,7 @@ def record(user, provider_id: str, subject: str, email: Optional[str] = None, cl
   Creates or refreshes the identity a user signed in with. Added to the database session: the caller commits.
   `refresh_token`: for providers that refresh groups daily, stored encrypted.
   """
-  from backend import db_session
+  from backend.database import db_session
   from ..models import UserIdentity
   identity = find(provider_id, subject)
   if identity is None:

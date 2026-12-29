@@ -11,7 +11,7 @@ import { Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import {
   annotationGroupsQuery, inputAnnotationsQuery, inputAnnotationsKey, createAnnotation, updateAnnotation, deleteAnnotation,
   restoreAnnotation, createAnnotationGroup, updateAnnotationGroup, stale_annotation, temporary_id, person, annotation_label,

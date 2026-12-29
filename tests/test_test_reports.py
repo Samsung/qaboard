@@ -204,7 +204,7 @@ class TestNames(unittest.TestCase):
 
 class TestMcp(unittest.TestCase):
   def test_qa_mcp_compares_them_like_junit_reports(self):
-    from qaboard.evidence_outputs import compare_reports, output_type, parse_test_report as parse_report
+    from qaboard.evidence.outputs import compare_reports, output_type, parse_test_report as parse_report
     for name in ('go-test.json', 'dotnet.trx', 'ctrf-report.json', 'node.tap', 'junit.xml', 'allure-results.json'):
       self.assertEqual(output_type(name, []).kind, 'junit', name)
     tests = parse_report((FIXTURES / 'dotnet.trx').read_bytes(), 'dotnet.trx')

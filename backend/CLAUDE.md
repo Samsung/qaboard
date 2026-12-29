@@ -3,6 +3,13 @@ The Flask API (`backend/backend/`; paths below are from there), served by uWSGI.
 says how the feature works and what must hold: read it before changing one. Pieces that must agree with `qa` and the web
 app: root `CLAUDE.md`, "Change together". Adding a route or a job: skill `new-endpoint`.
 
+**Imports**: `app` comes from `backend.flask_app`, `db_session` and `Base` from `backend.database`, never from `backend` itself:
+it imports every route. Modules don't import each other in cycles when they load (`tests/test_layers.py`): move what both
+need to its own module, or import inside the function. Migrations are the exception, as they never change.
+
+**Where things are**: `api/` (routes), `models/`, `jobs/` (background work), `inputs/` (inputs and collections), `access/` (roles),
+`sign_in/`, `git_hosts/`, `notifications/`, `export_destinations/`. Other features have their own module here.
+
 ## Running and testing
 - Run it: `uv run scripts/dev.py up` (skill `dev-server`), or docker compose (`README.md`).
 - Unit tests, here: `uv run python -m pytest -q -p no:cacheprovider tests` (`-n 4`: in parallel). `tests/TESTING.md`: the
@@ -27,6 +34,7 @@ app: root `CLAUDE.md`, "Change together". Adding a route or a job: skill `new-en
   - a **route**: the tables of `integration_tests/test_access_matrix.py` (who may call it; its generic request must reach
     the access check), `tests/test_security.py` when it touches a project, `NOT_AUDITED` or an audit event,
     `openapi.yaml` for the prefixes of `DOCUMENTED_PREFIXES` in `tests/test_openapi.py`
+  - a **field** of an answer: its schema in `openapi.yaml`, then `uv run scripts/api_types.py` for the web app's types
   - a **metric**: `website/docs/backend-admin/monitoring.mdx` (renamed: the alerts and dashboard in `charts/qaboard/files/`)
   - code that **starts a process, a task or an HTTP request**: `server_actions.py` (below)
 - SQL and migrations must work on PostgreSQL 12: some sites still run it, and CI tests it next to the current version.

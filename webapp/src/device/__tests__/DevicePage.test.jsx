@@ -5,7 +5,7 @@
 import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { DevicePage, normalizeCode } from '../DevicePage';
 import { renderWithProviders } from '../../test-utils';
 

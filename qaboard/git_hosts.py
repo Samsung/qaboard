@@ -15,6 +15,7 @@ import os
 import re
 import json
 import time
+from collections.abc import Mapping
 from functools import lru_cache
 from urllib.parse import quote, urlparse
 
@@ -58,6 +59,25 @@ class GitHostClient:
     raise NotImplementedError
 
 
+def gitlab_pipeline(commit_id: str, env: Mapping[str, str] | None = None) -> tuple[str, dict[str, str]]:
+  """
+  Where to post a commit's status to have it in the pipeline of this CI job, next to its jobs: (commit, parameters).
+  Without the pipeline's id, GitLab takes the commit's newest pipeline, or makes one. It answers 404 when the commit isn't the pipeline's,
+  or with a `ref` that isn't either: we send none, as no variable says it. Merge requests' pipelines are on refs/merge-requests/<iid>/head,
+  or on the branch when they run in a fork, with the same variables.
+  """
+  env = os.environ if env is None else env
+  pipeline, pipeline_commit = env.get('CI_PIPELINE_ID'), env.get('CI_COMMIT_SHA')
+  # merged results pipelines run on a temporary merge commit, for the results of the branch's last one
+  if not pipeline or not pipeline_commit or commit_id not in (pipeline_commit, env.get('CI_MERGE_REQUEST_SOURCE_BRANCH_SHA')):
+    return commit_id, {}
+  return pipeline_commit, {'pipeline_id': pipeline}
+
+
+# What GitLab wants to post a status, besides the scope: a project's access token is often a Developer's
+GITLAB_STATUS_HINT = "GITLAB_ACCESS_TOKEN needs the `api` scope, and a role that can push to the branch or merge into it: Developer, or Maintainer on a protected branch. CI_JOB_TOKEN can't post one"
+
+
 class GitLab(GitHostClient):
   type = 'gitlab'
 
@@ -70,7 +90,11 @@ class GitLab(GitHostClient):
 
   def update_status(self, commit_id, state, name, target_url, description):
     # https://docs.gitlab.com/ee/api/commits.html#set-the-pipeline-status-of-a-commit
+    pipeline: dict[str, str] = {}
+    if os.environ.get('CI_PROJECT_PATH') == self.repo:
+      commit_id, pipeline = gitlab_pipeline(commit_id)
     self.request('POST', f"/projects/{self.project_id}/statuses/{commit_id}", params={
+      **pipeline,
       "state": state,
       "name": name,
       "target_url": target_url,
@@ -278,10 +302,16 @@ def update_ci_status(state, name, target_url, description, commit_id: str | None
       host.update_status(commit_id, state, name, target_url, description)
       return
     except Exception as e:
-      if attempt < 2:
+      response = getattr(e, 'response', None)
+      status = getattr(response, 'status_code', None)
+      is_refused = status in (400, 401, 403, 404, 422)
+      if attempt < 2 and not is_refused:
         time.sleep(3)
-      else:
-        ui.warning(f"Could not set the commit status on {host}: {e}")
+        continue
+      hint = GITLAB_STATUS_HINT if host.type == 'gitlab' and status in (401, 403) else None
+      reason = f"HTTP {status} {str(getattr(response, 'text', ''))[:200]}" if is_refused else e
+      ui.warning(f"Could not set the commit status on {host}: {reason}", hint=hint)
+      return
 
 
 def merge_base_of_host(commit_id: str, reference: str, branch: str | None = None, env=None) -> str | None:
@@ -300,13 +330,16 @@ def merge_base_of_host(commit_id: str, reference: str, branch: str | None = None
     return None
 
 
+# GitLab's statuses of jobs that end without anyone's help. The jobs after a manual one stay "created"
+GITLAB_WILL_RUN = ('running', 'pending', 'preparing', 'waiting_for_resource', 'waiting_for_callback', 'scheduled')
+
 def lastest_successful_ci_commit(commit_id: str, max_parents_depth: int | None = None):
   """
   If the CI of the commit failed, or is not over, we wait or return its first parent.
   bit_accuracy.failed_ci_job_name in qaboard.yaml: only look at this job.
   bit_accuracy.on_reference_failed_ci: compare-first-parent
   """
-  from .config import config, subproject, commit_branch
+  from .config import config, subproject
   host = git_host()
   if not host or not host.token:
     return commit_id
@@ -324,7 +357,8 @@ def lastest_successful_ci_commit(commit_id: str, max_parents_depth: int | None =
   wait_time = 15 # seconds
   while True:
     try:
-      statuses = host.statuses(commit_id, ref=commit_branch)
+      # on any branch: with ours, GitLab answers that the reference's commit has no jobs
+      statuses = host.statuses(commit_id)
     except Exception as e:
       ui.warning(f"Could not get the CI status from {host}: {e}", hint="You may need a token with access to the CI's statuses")
       return commit_id
@@ -342,6 +376,9 @@ def lastest_successful_ci_commit(commit_id: str, max_parents_depth: int | None =
 
     commit_success = all(s['status'] in ('success', 'skipped') or s.get('allow_failure', False) for s in statuses)
     if commit_success:
+      return commit_id
+    if not any(s['status'] in GITLAB_WILL_RUN for s in statuses) and any(s['status'] == 'manual' for s in statuses):
+      ui.echo(f"The CI pipeline for {commit_id[:8]} waits for someone to start a manual job: qa doesn't.", fg='yellow', dim=True)
       return commit_id
 
     ui.echo(f"The CI pipeline for {commit_id[:8]} is not over yet (statuses: {', '.join(sorted(set(s['status'] for s in statuses)))}). Retrying in {wait_time}s", fg='yellow', dim=True)

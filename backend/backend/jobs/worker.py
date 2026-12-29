@@ -6,7 +6,7 @@ Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container n
   made later (kinds.EXPORTS), EXPORT_SLOTS at once: a long export doesn't hold back other people's, nor deletions.
 - Housekeeping runs in a thread of its own, so long jobs don't hold it back: it queues again the jobs of dead workers,
   fails silent runs, starts the jobs of schedules when they're due, keeps the storage usage up to date
-  (backend/storage_usage.py)...
+  (backend/storage_usage.py), and sums the batches' counts of runs (backend/run_counts.py)...
 - Hourly, deletes old jobs' errors, what connected apps no longer need (oauth.clean_up), temporary tokens that
   expired a while ago (tokens.clean_up: one per image opened in a chat, one per CI job...) and the counts of people's
   runs in past months (limits.clean_up), and queues the deletion of the exports that expired (export_jobs.expire).
@@ -32,7 +32,7 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import agents, bucket_moves, git_refs, heartbeats, uploads, oauth, limits, maintenance, tokens
+from .. import agents, bucket_moves, git_refs, heartbeats, uploads, oauth, limits, maintenance, run_counts, tokens
 from .. import config as server_config
 from ..notifications import batches as batch_notifications
 from .report import utcnow
@@ -53,6 +53,9 @@ EXPORT_SLOTS = 3
 # housekeeping, and how often we look for some once they're done
 REFS_SECONDS = 10
 REFS_EVERY = 60
+# The batches' counts of runs (run_counts.compact): those that changed, and all of them
+COUNTS_EVERY = 10
+COUNTS_ALL_EVERY = 3600
 USAGE_LOCK = 802_517  # pg_advisory_lock key: one worker at a time updates the storage usage
 # Threads that use the database at once (loop()): the maintenance lane (the main thread), the interactive lane, the
 # EXPORT_SLOTS export lanes, housekeeping, the file moves and the heartbeats
@@ -91,6 +94,10 @@ class Worker:
     self.usage_at = None
     self.refs_at = None  # when all the commits' branches were saved (time.monotonic())
     self.swept_at = None
+    # run_counts.compact: when it last ran, when for all the batches (time.monotonic()), and the latest row it saw
+    self.counts_at = None
+    self.all_counts_at = None
+    self.counts_since = 0
     self.usage_since = utcnow() - datetime.timedelta(hours=1)
     self.mover = bucket_moves.Mover()
     # read-only mode: whether it was on when we last checked, when, and when we last saw it on (time.monotonic())
@@ -216,6 +223,16 @@ class Worker:
       git_refs.analyze(db_session)
       logger.info("worker %s: saved the branches of %d commits%s", self.id, filled, '' if self.refs_at is None else ': all of them are', extra={"commits": filled})
 
+  def compact_counts(self):
+    """The batches' counts of runs, summed in a row per batch: lists read them (backend/run_counts.py)"""
+    now = time.monotonic()
+    if self.counts_at is not None and now - self.counts_at < COUNTS_EVERY:
+      return
+    self.counts_at = now
+    if self.all_counts_at is None or now - self.all_counts_at >= COUNTS_ALL_EVERY:
+      self.all_counts_at, self.counts_since = now, 0
+    self.counts_since = run_counts.compact(db_session, self.counts_since, stopping=self.job_stopping)
+
   def housekeeping(self):
     if self.paused():
       return
@@ -287,6 +304,11 @@ class Worker:
     except Exception as e:
       db_session.rollback()
       logger.warning("worker %s: could not save the branches of commits: %s", self.id, e)
+    try:
+      self.compact_counts()
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("worker %s: could not sum the batches' counts of runs: %s", self.id, e)
     if storage_usage_auto():
       try:
         self.refresh_usage()

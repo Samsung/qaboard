@@ -2,11 +2,12 @@
 // cards. They open in the run pane, with the pointer or the keyboard (metricsTable/openRuns.jsx).
 import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { useOpenRuns } from "../components/metricsTable/openRuns";
+import { useOpenRuns } from "../metrics/metricsTable/openRuns";
 import { distinctSummary } from "../configurations/tokens";
 import { useSharedConfiguration } from "../configurations/ConfigurationsTags";
-import { moveCursor, openRun, run_element, shown_now, useCurrentRunStore } from "../currentRun";
+import { moveCursor, openRun, run_element, shown_now, useCurrentRunStore } from "../routing/currentRun";
 import { is_named } from "../publicIds";
+import { useVisualizationsOrder } from "../stores/prefs";
 import { has_covers } from "./cover";
 import { fitting_metrics, grid_step, narrow_below, two_lines_below } from "./grid";
 import { list_metrics, metric_width } from "./metrics";
@@ -125,11 +126,12 @@ export const RunsLayout = ({ layout, project, batch_id, runs, all_runs, onReveal
   const has_settings = useMemo(() => layout === 'tiles' && outputs.some(output => distinctSummary(output, shared) !== ''), [layout, outputs, shared]);
 
   const facts = useCoverFacts({ batch: batch_id, outputs, ref_batch, attention, config, controls });
+  const views_order = useVisualizationsOrder(project);
   const list = useMemo(() => ({
-    layout, project, cover_facts: facts, ref_batch, attention, available_metrics: metrics?.available_metrics, config, controls, onRegisterOutputOptions, labels,
+    layout, project, cover_facts: facts, ref_batch, attention, available_metrics: metrics?.available_metrics, config, controls, views_order, onRegisterOutputOptions, labels,
     has_images, has_settings, shared,
     metrics: layout === 'rows' ? all_metrics.slice(0, nb_metrics) : all_metrics,
-  }), [layout, project, facts, ref_batch, attention, metrics, config, controls, onRegisterOutputOptions, labels, has_images, has_settings, shared, all_metrics, nb_metrics]);
+  }), [layout, project, facts, ref_batch, attention, metrics, config, controls, views_order, onRegisterOutputOptions, labels, has_images, has_settings, shared, all_metrics, nb_metrics]);
 
   const two_lines = layout === 'rows' && width < two_lines_below;
   // there even when no metric fits: opening the pane doesn't move the rows up

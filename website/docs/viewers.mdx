@@ -21,7 +21,7 @@ outputs:
 ```
 
 ## Images {/* #images */}
-**Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
+**Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.avif*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
 (*.raw*, *.dng*, *.hex*) need an image server that reads them. *.raw* files can also be [circuit simulations](#signals).
 
 :::note[OpenEXR]
@@ -120,8 +120,15 @@ To compare exact values, write lossless videos: lossy codecs change the values y
 colors at half resolution. Browsers play lossless VP9:
 
 ```bash
-ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p output.webm
+ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p -g 30 output.webm
 ```
+
+:::tip[Quick loops and jumps]
+<Anchor id="quick-loops" />
+To jump to a frame, or [loop on a difference](/docs/user-guide/video-viewer#loops), browsers decode from the keyframe before it. Write
+one about every second, e.g. `-g 30` at 30 fps. In a Full HD test, a loop started again in under 0.1 s, and in more than
+1 s with a keyframe every 300 frames. More keyframes make lossy files larger, or worse at the same bit rate.
+:::
 
 Without the server's timestamps, QA-Board finds a video's frame rate when it plays, or when you step through its
 frames. If it guesses wrong, set it. You can also give an image to show before the video loads:
@@ -134,6 +141,56 @@ outputs:
     fps: 30
     poster: camera.jpg  # default: poster.jpg, if the run created it
 ```
+
+### Number the frames like your project does {/* #frame-numbers */}
+A video's first frame is frame 0. When the video is a clip cut from a longer recording, say which frame of the recording it
+starts at, so that the viewer, your plots and your logs all give a frame the same number:
+
+| Key | What it does |
+|---|---|
+| `first_frame` | The number of the video's first frame. Default: `0`. |
+| `frame_step` | How much the number goes up at each frame, e.g. `2` when the clip keeps every other frame. Default: `1`. |
+
+Each clip usually starts somewhere else, so the run says it, in the `videos` part of its
+[`view`](/docs/visualizations#per-test-views). When your code cuts the clip, it knows best:
+
+```python title="qa/main.py"
+def run(context):
+    start, step = 1200, 2
+    # --snip--  writes camera.mp4, from the recording's frames 1200, 1202, 1204...
+    return {
+        "psnr": psnr,
+        "params": {"view": {"videos": {"first_frame": start, "frame_step": step}}},
+    }
+```
+
+With [`start_run()`](/docs/log-from-code), it's `run.log_params({"view": {"videos": {"first_frame": start}}})`.
+
+When you already know it, write it with the test:
+
+```yaml title="qa/batches.yaml"
+clips:
+  inputs:
+  - warehouse/aisle.mp4
+  configs:
+  - base
+  - {start: 1200, view: {videos: {first_frame: 1200}}}
+```
+
+It can also be in the [input's metadata](/docs/metadata-integration-external-databases), for all the runs on the input, or in
+*qaboard.yaml*, next to `path`, for all the runs of the project, e.g. `first_frame: 1` to count from 1. When several say it,
+what `run()` returns wins, then the configurations, the metadata, and *qaboard.yaml*.
+
+When a run has several videos that start at different frames, give a number per file, by its name or its path:
+
+```yaml
+view: {videos: {first_frame: {front.mp4: 1200, rear.mp4: 1350}}}
+```
+
+The numbers only change what people read and type. New and reference are still compared from the start of their files: if they
+start at different frames of the recording, they show different moments.
+
+[Plots by frame](#plots-by-frame) use the same numbers: a click on one shows the frame in the video.
 
 Like images, videos can show what your code knows: the [robotics example](/docs/use-cases/robotics-3d) draws the path
 so far next to each depth frame.
@@ -170,6 +227,7 @@ set. Subplots with titles are matched by their titles, and traces by their names
 | `side_by_side` | Only the view people see first: they switch above each plot, and their choice wins. `true`: a plot per result, next to each other. `false`: on the same axes. Most plots don't need it: without it, they are on the same axes unless they would hide each other, see below. |
 | `layout` | Plotly layout settings that replace the figure's settings of the same name, e.g. `title` or `yaxis`. |
 | `path_groundtruth` | A file of the new run's folder whose traces are drawn too, as the ground truth. |
+| `frame_axis` | Whether the horizontal axes are [frames of the run's videos](#plots-by-frame): `true` or `false`. Default: those whose title says so. |
 
 How each kind of trace shares its axes:
 
@@ -192,6 +250,20 @@ By default, plots show side by side when:
 
 Figures saved as HTML, e.g. with `fig.write_html('graph.plotly.html')`, show side by side in frames: the reference
 can't be drawn on the same axes.
+
+### Plots by frame of a video {/* #plots-by-frame */}
+When a run has a video and a plot of a value per frame, like the PSNR of each, people click a point of the plot to see its frame
+in the video. Name the horizontal axis for it:
+
+```python
+fig = go.Figure(go.Scatter(x=frames, y=psnr), layout={"xaxis": {"title": {"text": "Frame"}}})
+```
+
+- *Frame*, *frame_number*, *Frame index* or *Source frame* all work. For another title, set `frame_axis: true` in *qaboard.yaml*.
+- The values of the axis are the [numbers of the video's frames](#frame-numbers): when a clip starts at the recording's frame 1200,
+  set its `first_frame`.
+- It also works for the curves of [CSV files](#csv) drawn by a *frame* column.
+- All the run's videos go to the frame.
 
 ### Routes and points on a map {/* #maps */}
 A run's track, a delivery route, detections with GPS coordinates: draw them with Plotly's `scattermap`, and the reference's
@@ -274,6 +346,7 @@ The viewer picks which one opens first, and people switch between **Curves**, **
 | `tolerance` | How far a number can be from the reference's without being a change: `0.05`, `2%` of the reference's value, or one per column. Default: any difference is a change. It only changes what the viewer shows: to pass or fail a commit, use [metrics](/docs/computing-quantitative-metrics) and the [quality gate](/docs/quality-gate). |
 | `layout` | Plotly layout settings for the curves, e.g. `yaxis: {type: log}` for the first plot, `yaxis2` for the second. |
 | `side_by_side` | For the curves, like for [plots](#plots). |
+| `frame_axis` | For the curves, like for [plots](#plots-by-frame). |
 
 Write column names with or without their unit: `voltage` finds *Voltage (V)*.
 

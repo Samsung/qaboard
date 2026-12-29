@@ -85,7 +85,6 @@ import csv
 import io
 import sys
 import json
-import math
 import time
 import errno
 import shutil
@@ -104,7 +103,9 @@ from sqlalchemy.orm import joinedload
 from qaboard.compat import linux_to_windows, mapped_to_linux, is_windows_path, pasted_path, windows_roots
 from qaboard.conventions import Reason
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
-from backend import app, db_session
+from qaboard.metrics import is_number
+from backend.flask_app import app
+from backend.database import db_session
 
 from backend.fs_utils import as_user, CannotActAsError, can_write, mkdir_shared, unix_identity, UnknownAccountError
 from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths
@@ -112,7 +113,7 @@ from backend.export_problems import Problems, DownloadError, NotACopyError, Refu
 from backend import buckets
 from backend import export_collections
 from backend.accounts import groups_known
-from backend.input_collections import CollectionError
+from backend.inputs.collections import CollectionError
 from backend.export_destinations import refused_offer
 from ..models import Batch, Output
 from ..public_ids import parse_ref, id_of, ref_of
@@ -221,10 +222,6 @@ def check_pattern(pattern: str) -> str:
   if invalid_globstar.search(pattern):
     raise ExportError("** must be a whole folder in patterns, like **/*.jpg")
   return pattern
-
-
-def is_number(value):
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def check_regions(regions, index):

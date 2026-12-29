@@ -5,7 +5,8 @@ See backend/first_admin.py.
 import logging
 from flask import request, jsonify
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from .. import first_admin
 

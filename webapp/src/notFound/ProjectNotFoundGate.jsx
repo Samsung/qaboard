@@ -1,4 +1,4 @@
-// Every URL the app's pages don't take is a project's page (src/routes.js): when the server has no such project
+// Every URL the app's pages don't take is a project's page (src/routing/routes.js): when the server has no such project
 // (404), users get a 404 page instead of an empty project. The Access page stays: grants can be on groups of projects.
 // /group lists the projects below it (explore/GroupPage.jsx), when it isn't a project that they can see.
 import { Suspense, lazy } from "react";
@@ -8,8 +8,8 @@ import { projectQuery } from "../api/queries";
 import { isNoAccessError } from "../access/NoProjectAccess";
 import { GroupPage } from "../explore/GroupPage";
 import { useSubprojects } from "../explore/SubprojectsCard";
-import { useProjects } from "../hooks";
-import { useSelected } from "../selection";
+import { useProjects } from "../hooks/projects";
+import { useSelected } from "../routing/selection";
 import EmptyLoading from "../components/EmptyLoading";
 
 const NotFoundPage = lazy(() => import("./NotFoundPage"));

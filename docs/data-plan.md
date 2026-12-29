@@ -75,7 +75,7 @@ lists, wildcards). People already know them, and a filter copied from a batch fi
 `search`, `folder` and `database` are for paths.
 
 **Decided: filters run on the server, never in the client.** `GET /inputs` takes `only` and `exclude` and turns them
-into SQL (`backend/input_collections.py` `match_sql`); an integration test checks on PostgreSQL that it keeps the
+into SQL (`backend/inputs/collections.py` `match_sql`); an integration test checks on PostgreSQL that it keeps the
 inputs batches' `match` keeps. What is left of two ways to filter:
 - The web app's facets send `meta` (exact values to tick, ranges), in the same query. They can move to `only` when
   the facets count the way `only` matches (any case, wildcards). A `query` text syntax (`iso>=800 sensor:imx-a`)

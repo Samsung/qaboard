@@ -57,7 +57,7 @@ The box above finds in all of them. It also takes a commit hash, a link to a com
 looking at. <kbd>Ctrl</kbd> <kbd>Enter</kbd> (<kbd>⌘</kbd> <kbd>Enter</kbd> on a Mac) adds your pick to
 [the references](/docs/user-guide/comparing-results#several-references), and the picker stays open to add others.
 
-To copy a commit's branch or its id, click the branch icon, or the id, in its row.
+To copy a commit's branch or its id, click the branch icon, or the id, in its row. A reference that is another batch of the new commit doesn't repeat them.
 
 ### The messages above the views {/* #messages */}
 - **What changed, at a glance**: a sentence or two on what got worse or better, where, and whether the average hides it, with
@@ -83,6 +83,9 @@ on:
 - **You don't see an output you expect?** **Visualizations** has a switch for each, including those hidden by default.
   **Add a visualization** shows more of the runs' files: type a path like `:frame/output.jpg`. To give it to everyone, use **Copy
   for qaboard.yaml** ([try a visualization](/docs/visualizations#try-in-the-web-app)).
+- **What you look at first is at the bottom of the cards?** Drag it up in the list of **Visualizations**, by its handle, or press
+  <kbd>↑</kbd> <kbd>↓</kbd> on the handle. The order is yours, for all the runs of the project, and stays the next time you come.
+  **Default order** goes back to the project's.
 - **A card shows other things than its neighbors?** In some projects, tests say what to show for them. **Each test's own view** turns
   that off.
 - **Runs have a file per stage or per frame?** Pick the one to show in
@@ -91,7 +94,7 @@ on:
   [contact sheet](/docs/user-guide/image-viewer#contact-sheet).
 - **Too many settings on each run?** See [Read configurations](/docs/user-guide/comparing-results#reading-configurations).
 
-**Reset** goes back to the project's defaults.
+**Reset** goes back to the project's defaults, but keeps your order of the visualizations.
 
 ## What needs a look first {/* #order */}
 Runs that need a look come first, in sections you can fold:
@@ -113,7 +116,8 @@ Runs that need a look come first, in sections you can fold:
   caption="A new denoiser, as tiles: first the slanted edge, which now misses its overshoot target, then what regressed, then what improved. Sort and Group are next to the title, the layouts on the right."
 />
 
-Each card says why it's there: *Regressed PSNR -1.8 dB, now misses its target ≥ 30 dB, also worse: Halo +4 pts*. The metrics that count are the
+The metrics on each card are red or green when they changed: hover a change for its value in the metric's unit. Next to them, the card
+says what they don't: *PSNR now misses its target ≥ 30 dB*, *Fixed: failed in main*. The metrics that count are the
 project's [`summary_metrics`](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default), else its main ones.
 
 Next to the view's title:
@@ -145,7 +149,8 @@ The order, the sections and the filters are the same in all of them. Your browse
 **Which image?** All the tiles show the same one: the project's [choice](/docs/visualizations#cover), else the first result by the
 names of the visualizations, not an input, a ground truth, a mask, a debug image or a plot, nor an image that never changes while
 others do. A run that doesn't have it shows the next best one it has, a frame of its video, or its **Input**, paler.
-To see another image, hide the visualizations before it in the [View options](#view-options).
+To see another image, hide the visualizations before it in the [View options](#view-options). When the names
+don't tell which image is best, the first in your order shows.
 
 ### Go from run to run {/* #next-run */}
 Press <kbd>j</kbd> for the next run and <kbd>k</kbd> for the previous one, or use the arrows in the section's header. They
@@ -245,8 +250,7 @@ of them: open its diff to see at once the size and hash of every file that chang
 
 ## Artifacts {/* #artifacts */}
 [Artifacts](/docs/storage/artifacts) are the files QA-Board needs to run the commit again: build, models, scripts. Open
-them from the sidebar's **Code** menu, or from **Run tests / tuning**, to check what its runs will use, or why one
-misses a file.
+them from the sidebar's **Code** menu to check what runs started from the web app will use, or why one misses a file.
 
 The view says how many files there are, their size, when they were last saved and by whom, and lists those that differ
 from the reference's. It works like Output files. You can also:

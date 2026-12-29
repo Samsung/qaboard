@@ -443,8 +443,8 @@ shot('commit/video-differences', {
   project: IQ,
   url: videoBatch,
   storage: { 'qaboard:video-viewer:mode': '"side-by-side"' },
-  alt: 'The aisle video, new and reference side by side, on the frame where they differ most, a badge saying both show '
-    + 'it; above the timeline, a bar per frame, taller and darker where they differ more, and a summary of the '
+  alt: 'The aisle video, new and reference side by side, on the frame where they differ '
+    + 'most; above the timeline, a bar per frame, taller and darker where they differ more, and a summary of the '
     + 'comparison; the regions menu lists Differences, whole video.',
   caption: 'Differences compares every decoded frame on the server: how much each frame differs, over the timeline, and '
     + 'where and when they differ most.',
@@ -456,10 +456,10 @@ shot('commit/video-differences', {
     const summary = viewer.locator('.video-difference-summary');
     await summary.waitFor({ timeout: 60_000 });
     await ui.settle();
-    // "Differ in 72 of 72 frames · most at frame 12 (Δ 99, PSNR 31.0 dB)": both videos on that frame, as decoded
+    // "Differ in 72 of 72 frames · most at frame 12 (by 99, PSNR 31.0 dB)": both videos on that frame, as decoded
     const most = Number(/most at frame (\d+)/.exec(await summary.textContent() ?? '')?.[1] ?? 0);
     await stepFrames(ui, most);
-    await viewer.locator('.video-frame-badge', { hasText: new RegExp(`Frame ${most} · both`) }).waitFor();
+    await viewer.locator('.video-time[data-frames="exact"]', { hasText: new RegExp(`frame ${most} /`) }).waitFor();
     await mouseAway(ui);
     // the regions where and when they differ most, found by the same comparison
     await ui.click(viewer.getByRole('button', { name: 'Regions of interest' }));
@@ -500,14 +500,14 @@ shot('commit/video-properties', {
 });
 
 
-// The comparison header, fixed at the top of the page (webapp/src/components/ComparisonHeader.jsx): a row for the new
+// The comparison header, fixed at the top of the page (webapp/src/commitPage/ComparisonHeader.jsx): a row for the new
 // results, then one per reference. Each has its batch selector, then its filter box, which counts the runs that match.
 const filterBox = (page: Page, type: 'new' | 'ref') =>
   page.locator('.qa-row-filter', { has: page.locator(`input#filter-${type}-input`) });
 const barRight = (page: Page, type: 'new' | 'ref') =>
   page.locator('.qa-row', { has: page.locator(`input#filter-${type}-input`) });
 const comparisonHeader = (page: Page) => page.getByRole('region', { name: 'What we compare' });
-// What opens from a row's commit, and from + Reference (webapp/src/components/HeaderPickers.jsx)
+// What opens from a row's commit, and from + Reference (webapp/src/commitPage/HeaderPickers.jsx)
 const resultsPicker = (page: Page) => page.locator('.qa-picker');
 // The View options' Files to show: one entry per option, here the ISP stage
 const dynamicOptions = (page: Page) => controlsPanel(page).locator('section', { has: page.getByRole('button', { name: 'Files to show', exact: true }) });
@@ -562,8 +562,8 @@ shot('commit/export', {
   padding: 8,
 });
 
-// Several references (webapp/src/components/ComparisonHeader.jsx): a row per reference in the header, which says why it's
-// there, one compared at a time. The URL stacks them (webapp/src/selection.js): `reference` is the one compared, `compare`
+// Several references (webapp/src/commitPage/ComparisonHeader.jsx): a row per reference in the header, which says why it's
+// there, one compared at a time. The URL stacks them (webapp/src/routing/selection.js): `reference` is the one compared, `compare`
 // the others
 shot('commit/reference-rows', {
   project: IQ,
@@ -1855,7 +1855,7 @@ shot('commit/add-reference', {
   padding: 8,
 });
 
-// Names (webapp/src/selection.js: label, label_ref): the merge, named "bilateral", against the release before it,
+// Names (webapp/src/routing/selection.js: label, label_ref): the merge, named "bilateral", against the release before it,
 // a milestone: named after it. The page uses the names, in the sides' colors: the header's rows, the images' labels
 shot('commit/named-comparison', {
   project: IQ,

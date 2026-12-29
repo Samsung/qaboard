@@ -1,6 +1,6 @@
 // "Check files": whether the files of the inputs the Inputs page's filters match are still there. The server marks
 // those missing (only when their folder is reachable: an unmounted folder isn't deleted files) and clears those found
-// again, a chunk of inputs per request (backend/input_files.py): we ask for the next until it's done, and say what it
+// again, a chunk of inputs per request (backend/inputs/files.py): we ask for the next until it's done, and say what it
 // found. The page then hides the inputs marked (its `missing` filter), and those in folders it found unmounted (`unreachable`).
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,8 +9,8 @@ import { Button, Classes, Intent } from "@blueprintjs/core";
 import { errorMessage } from "../api/http";
 import { checkFiles, add_checks } from "./api";
 import { Callout } from "../components/headings";
+import { plural_number } from "../utils/plural";
 
-const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // {start, cancel, running, result, error, dismiss}
 export const useCheckFiles = (project, filters) => {
@@ -62,9 +62,9 @@ export const check_summary = result => {
     result.missing
       ? `${result.missing.toLocaleString('en')} ${result.missing === 1 ? 'file is' : 'files are'} missing${result.marked ? ` (${result.marked.toLocaleString('en')} newly hidden)` : ''}`
       : 'no file is missing',
-    result.cleared > 0 && `${plural(result.cleared, 'file')} ${result.cleared === 1 ? 'is' : 'are'} back`,
+    result.cleared > 0 && `${plural_number(result.cleared, 'file')} ${result.cleared === 1 ? 'is' : 'are'} back`,
   ].filter(Boolean);
-  return `Checked ${plural(result.checked, 'input')}: ${found.join(', ')}`;
+  return `Checked ${plural_number(result.checked, 'input')}: ${found.join(', ')}`;
 };
 
 // Below the toolbar while it runs, then what it found
@@ -78,7 +78,7 @@ export const CheckFilesStatus = ({ check, onShowMissing }) => {
   }
   if (running) {
     return <Callout intent={Intent.PRIMARY} icon="search" role="status" title="Checking the files…">
-      <span className={Classes.TEXT_MUTED}>{result ? `${plural(result.checked, 'input')} checked, ${result.missing.toLocaleString('en')} missing so far.` : 'Starting.'}</span>{' '}
+      <span className={Classes.TEXT_MUTED}>{result ? `${plural_number(result.checked, 'input')} checked, ${result.missing.toLocaleString('en')} missing so far.` : 'Starting.'}</span>{' '}
       <Button variant="minimal" size="small" text="Stop" onClick={cancel}/>
     </Callout>;
   }
@@ -86,7 +86,7 @@ export const CheckFilesStatus = ({ check, onShowMissing }) => {
   return <Callout intent={result.unknown ? Intent.WARNING : Intent.SUCCESS} icon={result.unknown ? 'warning-sign' : 'tick'} role="status" title={result.done ? 'Files checked' : 'Stopped'}>
     <p style={{ margin: '0 0 4px' }}>{check_summary(result)}.{result.missing > 0 && ' Those are hidden until their file is back.'}</p>
     {result.unknown > 0 && <p style={{ margin: '0 0 4px' }}>
-      {plural(result.unknown, 'input')} not checked: {result.unreachable.length > 0 ? 'their folder looks unmounted, or you can’t read them: ' : 'you can’t read them.'}
+      {plural_number(result.unknown, 'input')} not checked: {result.unreachable.length > 0 ? 'their folder looks unmounted, or you can’t read them: ' : 'you can’t read them.'}
       {result.unreachable.map((u, i) => <span key={u.folder}>{i > 0 && ', '}<code style={{ wordBreak: 'break-all' }}>{u.folder}</code> ({u.count.toLocaleString('en')})</span>)}
       {result.unreachable.length > 0 && '. They are hidden as “not on the server” until the folder is back.'}
     </p>}

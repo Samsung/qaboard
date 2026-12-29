@@ -13,14 +13,14 @@ import {
   AnchorButton, Button, Checkbox, Classes, Colors, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon,
   InputGroup, Intent, Switch, Tag, TagInput, TextArea, Tooltip,
 } from "@blueprintjs/core";
-import { DateTime } from "luxon";
-import { formatDateTime, toRelative } from "../utils/dates";
 
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
 import { member_key } from "./api";
+import { full_date, relative } from "./dates";
 import { toaster } from "../toaster";
+import { plural_number } from "../utils/plural";
 import { clampRect, sameRect } from "../image-viewer/regionEditing";
 import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
@@ -183,9 +183,6 @@ const Panel = styled.section`
   }
 `;
 
-const full_date = date => date ? formatDateTime(DateTime.fromISO(date)) : '';
-const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
-const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // annotations listed under each group, then "and N more": an input can have thousands
 const MAX_LISTED = 50;
@@ -325,7 +322,7 @@ const LabelsField = ({ annotation, group, project, onChange, disabled }) => {
       fill
     />
     <datalist id={`${id}-suggestions`}>
-      {suggestions.filter(s => !labels.includes(s.label)).slice(0, 20).map(s => <option key={s.label} value={s.label}>{plural(s.count, 'annotation')}</option>)}
+      {suggestions.filter(s => !labels.includes(s.label)).slice(0, 20).map(s => <option key={s.label} value={s.label}>{plural_number(s.count, 'annotation')}</option>)}
     </datalist>
   </FormGroup>;
 };
@@ -466,7 +463,7 @@ const CropActions = ({ editor, picked, onDone }) => {
   const ids = chosen.map(c => c.member), inputs = chosen.map(c => c.input);
   const close = () => setDialog(null);
   return <div className="qa-crop-actions" role="group" aria-label="Picked rectangles">
-    <span className="qa-muted">{plural(chosen.length, 'rectangle')} picked</span>
+    <span className="qa-muted">{plural_number(chosen.length, 'rectangle')} picked</span>
     <Button size="small" icon="folder-new" text="Save as collection" onClick={() => setDialog('save')}/>
     <Button size="small" icon="add-to-folder" text="Add to collection…" onClick={() => setDialog('add')}/>
     <Button size="small" variant="minimal" icon="cross" aria-label="Unpick them" title="Unpick them" onClick={onDone}/>
@@ -511,7 +508,7 @@ const QaboardGroups = ({ editor }) => {
             labelElement={<span className="qa-group-name" title={group.description || group.name}><span className="qa-swatch"/>{group.name}</span>}
           />
           <GroupTags group={group}/>
-          <span className="qa-count" title={plural(items.length, 'annotation')}>{items.length}</span>
+          <span className="qa-count" title={plural_number(items.length, 'annotation')}>{items.length}</span>
           {group.can_edit && <Button size="small" variant="minimal" icon="cog" aria-label={`Edit the set ${group.name}`} title={group.mine ? 'Rename, describe, share, archive' : 'Rename, describe, archive'} onClick={() => editor.setDialog({ edit: group })}/>}
         </div>
         {shown && items.length > 0 && <ul className="qa-annotation-list">

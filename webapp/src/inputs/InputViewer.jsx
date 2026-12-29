@@ -5,14 +5,13 @@ import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState } fr
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Intent, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
-import { DateTime } from "luxon";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
-import { path_segment, stringify_query } from "../selection";
+import { path_segment, stringify_query } from "../routing/selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
-import { recorded_of } from "./dates";
+import { recorded_of, full_date, relative } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
 import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
@@ -21,8 +20,8 @@ import { NonIdealState } from "../components/states";
 import { useAnnotationEditor } from "./useAnnotationEditor";
 import { AnnotationsPanel } from "./AnnotationsPanel";
 import { MissedTag } from "../components/MissedTags";
-import { useSharedPaths } from "../hooks";
-import { toRelative, formatDateTime } from '../utils/dates';
+import { useSharedPaths } from "../hooks/server";
+import { plural_number } from "../utils/plural";
 
 const InputImage = lazy(() => import("./InputImage"));
 // the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
@@ -380,9 +379,6 @@ const input_size_text = input => input?.image_width && input?.image_height
   ? ` Annotations are in the input's own pixels, ${input.image_width}×${input.image_height}.`
   : '';
 
-const full_date = date => date ? formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED) : '';
-const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
-
 // The commit page, on the run's batch, filtered on the input
 export const run_location = (project, run, input) => `/${path_segment(project)}/commit/${path_segment(run.commit)}?${stringify_query({
   batch: run.batch && run.batch !== 'default' ? run.batch : undefined,
@@ -399,7 +395,6 @@ const metadata_of = input => {
 // list of its latest runs there, and the count in `runs_count`
 export const runs_count = input => typeof input?.runs_count === 'number' ? input.runs_count : typeof input?.runs === 'number' ? input.runs : null;
 
-const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // Which batches ran on it (their names are those of the batch files), the latest first: more telling than a list of runs
 const Batches = ({ project, input, onNavigate }) => {
@@ -416,7 +411,7 @@ const Batches = ({ project, input, onNavigate }) => {
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{batch.batch || 'default'}</span>
           </span>
           <span className="qa-viewer-run-meta" title={full_date(batch.last_run_at)}>
-            {[batch.project !== project ? batch.project : null, plural(batch.runs, 'run'), `last ${relative(batch.last_run_at)}`, batch.branch].filter(Boolean).join(' · ')}
+            {[batch.project !== project ? batch.project : null, plural_number(batch.runs, 'run'), `last ${relative(batch.last_run_at)}`, batch.branch].filter(Boolean).join(' · ')}
           </span>
         </Link>
       </li>)}
@@ -481,7 +476,7 @@ const MadeFrom = ({ project, input, onNavigate }) => {
               </span>}
         </li>;
       })}
-      {hidden > 0 && <li className={Classes.TEXT_MUTED} style={{ padding: '4px 8px', fontSize: 12 }}>{plural(hidden, 'run')} of projects you don't see</li>}
+      {hidden > 0 && <li className={Classes.TEXT_MUTED} style={{ padding: '4px 8px', fontSize: 12 }}>{plural_number(hidden, 'run')} of projects you don't see</li>}
     </ul>
   </section>;
 };
@@ -501,7 +496,7 @@ const UsedToMake = ({ project, input, onNavigate }) => {
       </li>)}
     </ul>
     {used.count > used.inputs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 0', fontSize: 12 }}>
-      The {used.inputs.length} latest of {plural(used.count, 'input')}. <Link to={`/${path_segment(project)}/inputs?origin=runs`} onClick={onNavigate}>All inputs made from runs</Link>
+      The {used.inputs.length} latest of {plural_number(used.count, 'input')}. <Link to={`/${path_segment(project)}/inputs?origin=runs`} onClick={onNavigate}>All inputs made from runs</Link>
     </p>}
   </section>;
 };
