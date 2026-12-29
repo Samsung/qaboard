@@ -463,7 +463,7 @@ The types are in `index.d.ts`. The package also exports helpers: `iiifUrl`, `thu
 `DIFF_METHODS`, `AGGREGATIONS`, `normalizeDiff`, `diffAt`, `regionAsYaml`, `scaleRegion`, `clipRegion`, `MODES`.
 
 ### Keyboard
-Anywhere on the page: for the viewer in full screen, else under the mouse, else that has the focus, else the one used
+Anywhere on the page: for the viewer in full screen, else whose tools are `outside`, else under the mouse, else that has the focus, else the one used
 last if it's in view, else the first in view. <kbd>1</kbd>–<kbd>4</kbd> the mode, <kbd>t</kbd> toggle: in single mode
 the other image (like a click on the image), else swap the sides (or the order of the difference alone), <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom, <kbd>p</kbd> pixel values, <kbd>a</kbd> analysis panel,
 <kbd>h</kbd> blind test (then reveal, then end), <kbd>c</kbd> compare with the reference, or the image of `compareWith` picked last, <kbd>f</kbd> full screen (<kbd>Esc</kbd> leaves), <kbd>[</kbd> <kbd>]</kbd> previous / next region, <kbd>o</kbd> the regions' outlines. The wheel or a pinch zooms, a drag pans, a

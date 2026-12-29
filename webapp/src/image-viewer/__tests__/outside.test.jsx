@@ -72,4 +72,26 @@ describe('outside', () => {
     fireEvent.click(within(container.querySelector('.qiv-names')).getByText('reference'));
     expect(shown()).toEqual(['reference']);
   });
+
+  it('has the tools of more than two images', async () => {
+    const outside = place();
+    const { container } = render(<ImageViewer image="/new.png" reference="/reference.png" more={['/input.png']} details={false} outside={outside}/>);
+    await act(async () => {});
+    fireEvent.click(within(outside.tools).getByText('Flip through'));
+    expect(container.querySelector('.qiv-mode-single')).not.toBeNull();
+    // there's no button to show the values of every image: they always show
+    expect(container.textContent).toContain('How far apart');
+  });
+
+  it('gets the keys, also when the pointer is over another viewer', async () => {
+    const { container } = render(<>
+      <div id="input"><ImageViewer image="/input.png" outside={{ tools: null, values: null, analysis: null }}/></div>
+      <div id="output"><ImageViewer image="/new.png" reference="/reference.png" outside={place()}/></div>
+    </>);
+    await act(async () => {});
+    for (const viewer of container.querySelectorAll('.qiv')) viewer.getBoundingClientRect = () => ({ width: 100, height: 100, top: 0, bottom: 100, left: 0, right: 100 });
+    fireEvent.pointerEnter(container.querySelector('#input .qiv'));
+    fireEvent.keyDown(document.body, { key: '3' });
+    expect(container.querySelector('#output .qiv-mode-single')).not.toBeNull();
+  });
 });

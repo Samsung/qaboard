@@ -32,9 +32,11 @@ const ZOOM_STEP = 1.5;
 const SECONDARY = 'qiv-secondary';
 // With valuesBelow, the line under the images (.qiv-footer)
 const FOOTER_HEIGHT = 26;
-// The keyboard shortcuts work all over the page: they go to the viewer in full screen, else the one under the mouse, else
+// The keyboard shortcuts work all over the page: they go to the viewer in full screen, else the one whose tools show in the
+// app's elements (`outside`: the keys do what those buttons do), else the one under the mouse, else
 // the one with the focus, else the one used last if it's in view, else the first in view
 const viewers = new Set();
+const viewers_with_tools = new Set();
 let hovered_viewer = null;
 let last_viewer = null;
 const in_view = element => {
@@ -43,6 +45,8 @@ const in_view = element => {
 };
 const keyboardViewer = () => {
   if (viewers.has(document.fullscreenElement)) return document.fullscreenElement;
+  const with_tools = [...viewers_with_tools].find(in_view);
+  if (with_tools) return with_tools;
   if (hovered_viewer) return hovered_viewer;
   const focused = [...viewers].find(viewer => viewer.contains(document.activeElement));
   if (focused) return focused;
@@ -450,7 +454,8 @@ export const ImageViewer = ({
   // More than two images: a grid of tiles, the same in every mode but single, so that switching modes moves nothing.
   // compact: in one row, e.g. for a contact sheet where the rows of the page are runs
   // the values of every image show above them: the images take what's left, so that they stay in view
-  const details_height = !fullscreen && show_details && !(compact && !chrome) ? 20 * (list.length + 1) + 32 : 0;
+  // (with the tools outside, they're in the header's height)
+  const details_height = !fullscreen && !out && show_details && !(compact && !chrome) ? 20 * (list.length + 1) + 32 : 0;
   const grid = n_way ? gridLayout({ count: mode === 'single' ? 1 : list.length, available, maxHeight: Math.max(200, max_height - details_height), aspect, gap: min_gap, columns: compact && !fullscreen ? list.length : null }) : null;
   const slot = index => grid.slot(mode === 'single' ? 0 : index);
   const pane_width = grid ? grid.width : stacked ? fit(2, 2) : fit(columns, 1);
@@ -792,6 +797,14 @@ export const ImageViewer = ({
     };
   }, []);
 
+  const has_tools_outside = !!outside?.tools;
+  useEffect(() => {
+    if (!has_tools_outside) return;
+    const element = root.current;
+    viewers_with_tools.add(element);
+    return () => { viewers_with_tools.delete(element); };
+  }, [has_tools_outside]);
+
   // The wipe's divider
   const wiping = useRef(false);
   const onWipeMove = event => {
@@ -1030,6 +1043,15 @@ export const ImageViewer = ({
         onClick={toggleDiffLayout}
       />;
   const swap_button = <Button icon="exchange" text="Swap" title={`${flip_title} (t)`} label={`${flip_title} (t)`} onClick={flip} disabled={!comparing} active={swapped && !hidden} aria-pressed={swapped && !hidden} className={swapped && !hidden ? '' : SECONDARY} />;
+  const flip_through_button = <Button icon="swap-horizontal" text="Flip through" title={`${flip_title} (t, Shift+t: the previous one)`} onClick={flip} />;
+  // two of the images show alone: back to all of them
+  const all_button = alone && <Button
+        icon="grid-view"
+        text={`All ${everything.length} images`}
+        title={`${names.a} and ${names.b} alone. Show the ${everything.length} images again`}
+        className="qiv-intent"
+        onClick={() => setPair(null)}
+      />;
   const blind_button = <Button
         icon={!blind ? 'eye-off' : blind.revealed ? 'tick' : 'eye-open'}
         text={!blind ? 'Blind test' : blind.revealed ? 'Done' : 'Reveal'}
@@ -1107,7 +1129,7 @@ export const ImageViewer = ({
     <div className={`qiv qiv-outside ${name} ${className}`} data-theme={theme} style={imageColors(images.a, images.b)}>{content}</div>, element);
   const tool_groups = [
     ['Compare', mode_picker],
-    ['With what', <>{compareWith.length > 0 && compare_with_picker}{swap_button}{blind_button}</>],
+    ['With what', <>{all_button}{compareWith.length > 0 && compare_with_picker}{n_way ? flip_through_button : swap_button}{blind_button}</>],
     ['Inspect', numeric ? regions_button : <>{regions_button}{adjust_button}{values_button}{analysis_button}</>],
     ['View', <>{zoom_button}{actual_size_button}{copy_button}{keys_button}{can_fullscreen && fullscreen_button}</>],
   ];
@@ -1166,16 +1188,10 @@ export const ImageViewer = ({
       {mode === 'difference' && !n_way && <div className="qiv-toolbar">{with_images}{!numeric && diff_settings_picker}</div>}
     </> : <div className="qiv-toolbar">
       {(comparing || n_way) && mode_picker}
-      {alone && <Button
-        icon="grid-view"
-        text={`All ${everything.length} images`}
-        title={`${names.a} and ${names.b} alone. Show the ${everything.length} images again`}
-        className="qiv-intent"
-        onClick={() => setPair(null)}
-      />}
+      {all_button}
       {compareWith.length > 0 && compare_with_picker}
       {mode === 'difference' && !n_way && with_images}
-      {n_way && <Button icon="swap-horizontal" text="Flip through" title={`${flip_title} (t, Shift+t: the previous one)`} onClick={flip} />}
+      {n_way && flip_through_button}
       {comparing && !n_way && swap_button}
       {comparing && !n_way && blind_button}
       {mode === 'difference' && !numeric && diff_settings_picker}
@@ -1226,7 +1242,7 @@ export const ImageViewer = ({
       outlines={outlines}
       onOutlinesChange={setOutlines}
     />}
-    {n_way && show_details && <ComparePanel
+    {n_way && (show_details || !!out) && <ComparePanel
       entries={entries}
       main={controller}
       tiles={tiles}
