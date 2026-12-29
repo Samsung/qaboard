@@ -70,14 +70,14 @@ export function Overview({ analysis, explained, labels, onOpen, onGo }) {
   const { first, second, found } = analysis;
   return <div className="qa-binary-lens">
     <Verdict explained={explained} found={found} onChanges={({ first: at, length }) => onGo(Math.min(first.size - 1, at), length)}/>
-    {first.format && <div className="qa-binary-guess"><div>
+    {first.format && <div className="qa-binary-guesses"><div className="qa-binary-guess"><div>
       <strong>{first.format.name}</strong>
       <div className="qa-binary-muted">Its first bytes say so</div>
       <div className="qa-binary-row">
         {has_structure(first.format) && <Button size="small" icon="list" text="What’s in it" onClick={() => onOpen({ lens: 'structure' })}/>}
         <Button size="small" variant="minimal" text="Texts" onClick={() => onOpen({ lens: 'strings' })}/>
       </div>
-    </div></div>}
+    </div></div></div>}
     {first.guesses.length > 0 && <div className="qa-binary-guesses">
       {first.guesses.map(guess => <div key={`${guess.kind} ${guess.text}`} className="qa-binary-guess" data-kind={guess.kind}>
         {guess.kind === 'image' && <Preview source={first.source} layout={guess.layout}/>}
