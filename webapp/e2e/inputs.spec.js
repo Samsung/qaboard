@@ -340,7 +340,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
 
   // she restricts it to her project: told that bob loses his box first
   panel = await open_alice();
-  await share(panel, /sees it, and can edit its annotations/, `Who sees it: Only ${project}`);
+  await share(panel, /sees it, and can edit its annotations/, `Who sees it: People on this project (${project})`);
   const alert = page.getByRole('alertdialog');
   await expect(alert).toContainText('Bob B made 1 annotation in alice/annotations.');
   expect(state.sets[0].kind).toBe('everyone');
