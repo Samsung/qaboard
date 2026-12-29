@@ -87,12 +87,12 @@ const FileView = ({ name, url, size, syncKey, editing }) => {
   if (kind === 'image') return <Suspense fallback={<Spinner size={32}/>}>
     <InputImage key={syncKey ?? url} syncKey={syncKey} image={{ url, label: name, href: url }}/>
   </Suspense>;
-  if (kind === 'audio') return <div className="qa-viewer-file">
+  if (kind === 'audio') return <div className="qa-viewer-player">
     <Suspense fallback={<Spinner size={32}/>}>
       <AudioViewer key={url} src={url} name={name} height={160} {...editing}/>
     </Suspense>
   </div>;
-  if (kind === 'video') return <div className="qa-viewer-file">
+  if (kind === 'video') return <div className="qa-viewer-player">
     <Suspense fallback={<Spinner size={32}/>}>
       <VideoViewer key={url} src={url} maxHeight={video_height} {...editing}/>
     </Suspense>

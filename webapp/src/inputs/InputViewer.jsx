@@ -98,6 +98,11 @@ const Shell = styled.div`
     max-height: 100%;
     overflow: auto;
   }
+  /* the label of a region is over what's around */
+  .qa-viewer-player {
+    width: 100%;
+    max-width: 1200px;
+  }
   .qa-viewer-text {
     background: ${Colors.DARK_GRAY2};
     border-radius: 4px;

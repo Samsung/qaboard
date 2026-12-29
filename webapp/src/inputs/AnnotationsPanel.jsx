@@ -637,7 +637,7 @@ const AnnotationItem = ({ editor, id, label, detail, description, color, picking
     disabled={!picking.can(id)}
     onChange={() => picking.toggle(id)}
     aria-label={`Tick ${label || 'the region'}`}
-    title={picking.can(id) ? 'Tick regions, on several images if you want, to save them as a collection, copy, relabel or delete them' : "The input's size isn't known: its region can't be saved"}
+    title={picking.can(id) ? 'Tick regions, on several inputs if you want, to save them as a collection, copy, relabel or delete them' : "The input's size isn't known: its region can't be saved"}
   />}
   {/* pointing at it shows which one it is on the picture, and the other way round */}
   <button
@@ -671,7 +671,7 @@ const GroupTags = ({ group }) => <>
 const QaboardGroups = ({ editor }) => {
   const { ticks } = editor;
   const pick_of = a => ({ input: editor.input, annotation: a, frame: editor.frame, set_name: editor.group_of(a.group)?.name });
-  const can = a => !!a && is_saved_id(a.id) && !!(a.image_width || editor.frame);
+  const can = a => !!a && is_saved_id(a.id) && (!has_box(a) || !!(a.image_width || editor.frame));
   const find = id => editor.annotations.find(a => a.id === id);
   const picking = editor.user?.is_logged ? {
     has: ticks.has,
