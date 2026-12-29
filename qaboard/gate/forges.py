@@ -488,7 +488,7 @@ def people_to_ask(comments: list[dict[str, Any]]) -> list[int]:
   return list(dict.fromkeys(person for person in asking if person is not None))[:MAX_PEOPLE]
 
 
-# GitLab's REST API can't tell an edited comment from one that got a reaction (realworld/gitlab/FACTS.md)
+# GitLab's REST API can't tell an edited comment from one that got a reaction (tests/realworld/gitlab/FACTS.md)
 GITLAB_NOTES = """query($id: MergeRequestID!, $after: String) { mergeRequest(id: $id) { notes(first: 100, after: $after) {
   pageInfo { hasNextPage endCursor }
   nodes { id body url system createdAt lastEditedBy { id } author { id username bot } maxAccessLevelOfAuthor }

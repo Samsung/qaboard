@@ -92,6 +92,12 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs([".github/scripts/shuffled_tests.py"])[1], {"python"})  # the python job runs it
     self.assertEqual(runs([".github/workflows/website.yml"])[1], set())
 
+  def test_tools_of_developers_are_not_in_the_images(self):
+    self.assertEqual(runs(["tests/scripts/dev.py", "tests/realworld/s3/run.py"])[1], {"python"})
+    self.assertEqual(runs(["tests/test_config.py"])[1], {"python", "docker"})
+    # the web app's tests read these
+    self.assertEqual(runs(["tests/scripts/point_of_view/cases/tuning.json"])[1], {"python", "webapp"})
+
   def test_unknown_files_run_the_python_tests(self):
     self.assertEqual(runs(["some-new-folder/thing.toml"])[1], {"python"})
 

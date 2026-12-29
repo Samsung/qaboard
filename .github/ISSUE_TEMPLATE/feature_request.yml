@@ -1,0 +1,20 @@
+name: Feature request
+description: Something you'd like QA-Board to do
+labels: [enhancement]
+body:
+- type: textarea
+  id: problem
+  attributes:
+    label: What are you trying to do?
+    description: What you want to find out or get done, and what's in the way today.
+  validations:
+    required: true
+- type: textarea
+  id: idea
+  attributes:
+    label: What would help?
+    description: Your idea, if you have one. A sketch or an example from another tool is great.
+- type: textarea
+  id: alternatives
+  attributes:
+    label: What do you do meanwhile?

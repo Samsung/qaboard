@@ -45,7 +45,7 @@ USAGE_TTL = 60
 # what a process admitted is written at most this often (seconds): other processes see it then
 FLUSH_EVERY = 2
 # a process that admitted this share of the room it saw reads usage again before USAGE_TTL: the others fill it too.
-# With 4 processes and 16 runs sending at once, 345 MiB went through a limit of 100 MiB without it (realworld/s3)
+# With 4 processes and 16 runs sending at once, 345 MiB went through a limit of 100 MiB without it (tests/realworld/s3)
 SHARE_OF_ROOM = 1 / 16
 MAX_LIMIT = 10 ** 18
 

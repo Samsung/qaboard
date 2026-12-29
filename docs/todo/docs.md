@@ -37,6 +37,18 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   person's name, an internal branch and project, and class names of internal code, public since 2020: replace it with
   a shot of the demo, or keep it as the post's picture of its time.
 
+### The project, as outsiders see it
+- **Code of conduct**: ours is adapted from version 1.4 of the Contributor Covenant, shortened. The standard text (2.1) is what
+  GitHub recognizes and people expect, and says how reports are handled. Who receives them? [S, docs]
+- **Automatic updates and scans**: no Dependabot or Renovate, no CodeQL. Actions are pinned by commit, so nobody hears of
+  their fixes. Start with security updates and a weekly grouped pull request for the actions. [S]
+- **GitHub's settings** (not in the repository): private vulnerability reports, Discussions, topics, a description that says
+  what the README says. [S]
+- **`docs/docs-overhaul-plan.md`** is a plan from October 2026 that says its first phase is in progress. If it's over: delete it, and keep what's
+  left here. [S, docs]
+- **`.github/workflows/pypy.yml`** publishes to PyPI: `pypi.yml` would say so, but PyPI's trusted publisher names the file, so
+  both change together. [S]
+
 ## Waiting
 
 ### Screenshots
