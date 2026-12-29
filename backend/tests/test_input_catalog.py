@@ -537,6 +537,14 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   assert total({'exposure': {'min': 0, 'max': 100}}) == 6
   assert total({'lux': {'min': 1.25, 'max': 1.25}}) == 1
   assert total({'iso': {'min': 200, 'max': 800}, 'people': ['0', '1']}) == 3
+  # words, in any case and order; leaving some out keeps the inputs without the key (x.png and y.png have no "city")
+  assert total({'city': {'text': 'CITY-1'}}) == 1
+  assert total({'city': {'text': '3 city'}}) == 1
+  assert total({'city': {'text': 'city -3'}}) == 6
+  assert total({'city': {'text': '-3 -"city-4"'}}) == 7
+  assert total({'city': {'text': 'c*y-5'}}) == 1
+  assert total({'city': {'text': '%'}}) == total({'city': {'text': 'c_ty'}}) == total({'nothing': {'text': 'a'}}) == 0
+  assert total({'people': {'text': '1'}, 'city': {'text': 'city'}}) == 2
   # leaving values out keeps the inputs without the key (x.png and y.png have no "people")
   assert total({'people': {'not': ['0']}}) == 6
   assert total({'people': {'not': ['0', '1', '2']}}) == 2
@@ -556,6 +564,8 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   values = catalog.metadata_values(['range'], InputFilters(metadata={'people': ['0'], 'city': ['city-0']}), 'city', 'city')
   assert [v['value'] for v in values['values']] == ['city-0', 'city-3', 'city-6']
   assert catalog.metadata_values(['range'], InputFilters(), 'city', '%')['values'] == []
+  # the values of the inputs that the filter {text: search} keeps
+  assert [v['value'] for v in catalog.metadata_values(['range'], InputFilters(metadata={'city': {'text': '1'}}), 'city', 'y -"y-1" -2 -3')['values']] == ['city-0', 'city-4', 'city-5', 'city-6']
   assert catalog.metadata_values(['range'], InputFilters(), 'nothing', '')['count'] == 0
 
 
@@ -1052,7 +1062,7 @@ def test_metadata_facets_in_memory_are_those_of_sql(db, monkeypatch):
   filters = [
     {}, {'folder': '/data/f1'}, {'tokens': ['1']},
     {'metadata': {'camera': ['A', 'B']}}, {'metadata': {'iso': {'min': 200, 'max': 1600}, 'camera': ['C']}},
-    {'metadata': {'gain': {'not': ['n/a']}, 'day': ['true']}}, {'metadata': {'nothing': ['x']}},
+    {'metadata': {'gain': {'not': ['n/a']}, 'day': ['true']}}, {'metadata': {'note': {'text': 'note -3'}, 'camera': ['A', 'B']}}, {'metadata': {'nothing': ['x']}},
     {'metadata': {'lux': {'min': None, 'max': 100}, 'note': {'not': ['note']}, 'rating': ['1', '2']}},
   ]
   for f in filters:

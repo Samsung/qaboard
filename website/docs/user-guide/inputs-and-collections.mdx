@@ -22,8 +22,21 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 | The inputs used the most, or the most recently | **Sort** |
 | Whose files they are | **Sort** by **File owner**: see [who owns a file](#owner) |
 
-In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Filters on several keys keep the inputs that match them
-all. When each input has its own value, like a capture id, search it. The page's link keeps your filters: copy it to share what you see.
+In **Date**, drag the slider's handles under the timeline to keep a range, click a bar to keep only its days, or pick exact days.
+
+In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Keys with more than a few values also have a text box: type part of the
+value to keep the inputs that have it. Every word must match, in any order:
+
+| Type | To keep the inputs whose value |
+|---|---|
+| `night street` | has both words |
+| `night -rain` | has *night*, not *rain* |
+| `"parking lot"` | has these words together |
+| `imx*v2` | has *imx*, then *v2* somewhere after |
+
+The box also lists the values it found. Tick some to keep only those.
+
+Filters on several keys keep the inputs that match them all. The page's link keeps your filters: copy it to share what you see.
 
 **An input is missing?** The page hides those whose [file is gone](#missing-files), or that are
 [not on the server](#not-on-the-server): above the grid, click how many are hidden to show them. It also hides those whose runs were
@@ -67,7 +80,7 @@ Inputs open in the viewer of their kind:
 
 | Input | Its tile | Full screen |
 |---|---|---|
-| An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
+| An image | Its thumbnail; raw formats need your site's [image reader](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
 | A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
 | Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
 | Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
@@ -136,7 +149,7 @@ means QA-Board stopped counting there.
 ### Previews sent by runs {/* #previews-sent-by-runs */}
 When the server can't read an input, QA-Board asks the run for a small preview when it starts. `qa run`, `qa batch` and
 `qaboard.start_run()` send it by themselves, without slowing the run: for images, a picture of folders, and the formats your
-site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
+site's [image readers](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
 
 To send none, set `inputs.previews: false` in *qaboard.yaml*, or `QA_INPUT_PREVIEWS=0`. Administrators can
 [turn them off](/docs/backend-admin/thumbnails#previews-sent-by-runs) for the whole server.
@@ -163,7 +176,7 @@ inputs needs the [developer role](/docs/user-guide/project-access). When runs us
 
 Hover the placeholder for the reason. What to do about it:
 - **No preview**: QA-Board reads the image formats of browsers and Pillow, videos' frames, and folders with images. Raw
-  sensor files need a small plugin your administrators install ([thumbnail decoders](/docs/backend-admin/thumbnails)).
+  sensor files need a small plugin your administrators install ([an image reader](/docs/backend-admin/thumbnails)).
 - **Folder not readable**: administrators add your data's folder in **Admin → Storage → Data folders**
   ([data folders](/docs/backend-admin/storage#data-folders)).
 - **File not found**: the file moved, or its folder isn't mounted on the server.
