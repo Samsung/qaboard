@@ -296,7 +296,7 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
   /** @type {(by: string, order?: 1 | -1) => string[]} */
   const sort_ids = (by, order) => sorted_ids(new_filtered.filtered.outputs, outputs, by, order, ref_batch.outputs, selected.spread, available_metrics);
   const sorted = sort_by === 'attention'
-    ? sorted_by_attention(sort_ids(default_sort_by(all_runs, metrics?.default_metric)), new Map(new_filtered.filtered.outputs.map(id => [id, placed(id)])), sort_order)
+    ? sorted_by_attention(sort_ids(default_sort_by(all_runs, metrics?.default_metric)), outputs, new Map(new_filtered.filtered.outputs.map(id => [id, placed(id)])), sort_order)
     : sort_ids(sort_by, sort_order);
   const default_group = default_group_by(sort_by);
   const group_by = selected.group_by || default_group;

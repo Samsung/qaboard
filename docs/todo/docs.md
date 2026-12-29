@@ -7,6 +7,8 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 
 ### Screenshots
 - **A regression that was accepted**: none of the quality gate's shots (`cli/gate`, `ci/step-summary`, `ci/pr-comment`) shows one. [S, docs]
+- **The gateway's latency curve is hard to see in the dark theme** (`commit/attempt-tag`): `examples/serving-latency/qa/plots.py` draws it
+  in a dark gray. Change the color, and reseed. [S]
 - **`commit/events`** is a stand-in, on a made-up mission (`docs-media/standins/make.py`). `examples/robotics-3d` writes events, but only
   its loop closures: a real shot needs missions with a collision, a planner's error or a timeout, and a reseed. [M]
 - **A shot of the transcript viewer** (`commit/transcript`), for `user-guide/other-viewers#transcripts`,

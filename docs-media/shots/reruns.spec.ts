@@ -46,7 +46,10 @@ shot('commit/attempt-tag', {
     if (!card || !tip) throw new Error('[commit/attempt-tag] no card or no tooltip');
     const x = Math.min(card.x, tip.x) - 8;
     const y = Math.min(card.y, tip.y) - 8;
-    return { x, y, width: tip.x + tip.width + 12 - x, height: Math.max(tip.y + tip.height, card.y + 330) + 8 - y };
+    // The tooltip's size depends on the numbers, which aren't the same in the two themes' runs, and their pictures must have one size
+    const size = { width: 820, height: 424 };
+    if (tip.x + tip.width > x + size.width || tip.y + tip.height > y + size.height) throw new Error('[commit/attempt-tag] the tooltip doesn\'t fit');
+    return { x, y, ...size };
   },
 });
 

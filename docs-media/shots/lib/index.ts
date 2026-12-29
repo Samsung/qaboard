@@ -288,6 +288,18 @@ async function topBarsBottom(page: Page): Promise<number> {
 const isBox = (region: Region): region is Box =>
   !Array.isArray(region) && ['x', 'y', 'width', 'height'].every(k => typeof (region as Record<string, unknown>)[k] === 'number');
 
+// The target. A box that a function measures is read until it stops moving, e.g. a popover that opens: shotRegion does it for elements
+export async function stableTarget(page: Page, options: Pick<ShotOptions, 'target'>): Promise<Region | undefined> {
+  let target = await options.target?.(page);
+  for (let i = 0; i < 20 && target !== undefined && isBox(target); i++) {
+    await sleep(100);
+    const current = await options.target?.(page);
+    if (JSON.stringify(current) === JSON.stringify(target)) break;
+    target = current;
+  }
+  return target;
+}
+
 // The shot's box in viewport coordinates: the target and its padding, within the viewport and below the fixed top bars.
 // When the target isn't all visible, the page scrolls its top right under the bars. Scrolling moves what's under the
 // mouse, and closes the popovers that open on hover: to shoot one, scroll first, in the actions.
@@ -383,7 +395,7 @@ async function captureStillIn(browser: Browser, dir: string, id: ShotId, options
       await applyMasks(page, options);
       await settle(page, tracker, { timeout: env.settleTimeout });
     }
-    const region = await shotRegion(page, await options.target?.(page), options.padding ?? DEFAULT_PADDING);
+    const region = await shotRegion(page, await stableTarget(page, options), options.padding ?? DEFAULT_PADDING);
     const anchors = await anchorsInPercent(ui.anchors, region, true);
     await applyMasks(page, options);
     const png = await stableScreenshot(page, region);

@@ -161,8 +161,9 @@ export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, sprea
 
 // The ids, those that need a look first. `attention`: Map(id => attention_of). Ties: in the order of `ids`, which
 // callers sort first by what they'd show without a reference (the default metric, the batch, the name).
-/** @type {(ids: string[], attention: Map<string, Attention>, sort_order: number | string | undefined) => string[]} */
-export const sorted_by_attention = (ids, attention, sort_order) => {
+// Pipelines come first, as in sorted_ids.
+/** @type {(ids: string[], outputs: Record<string, Run>, attention: Map<string, Attention>, sort_order: number | string | undefined) => string[]} */
+export const sorted_by_attention = (ids, outputs, attention, sort_order) => {
   const order = effective_sort_order('attention', sort_order);
-  return [...ids].sort((a, b) => order * compare_attention(/** @type {Attention} */ (attention.get(a)), /** @type {Attention} */ (attention.get(b))));
+  return [...ids].sort((a, b) => Number(is_pipeline(outputs[b])) - Number(is_pipeline(outputs[a])) || order * compare_attention(/** @type {Attention} */ (attention.get(a)), /** @type {Attention} */ (attention.get(b))));
 };
