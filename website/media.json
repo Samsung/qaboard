@@ -735,46 +735,46 @@
     },
     "admin/users": {
       "alt": "Admin → Users: the seven people of the demo, from Adaeze to the Kitefin Coding Agent, their email and how they sign in (user name and password), Adaeze tagged Admin (env), and how many active tokens each has.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "Every user, how they sign in and their tokens: click one to disable them, make them an admin, or revoke their tokens.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 30100,
-            "key": "shots/admin/users/f3795084adfe088a.avif"
+            "bytes": 28854,
+            "key": "shots/admin/users/88ba7e1b15a51d11.avif"
           },
           "png": {
-            "bytes": 118866,
-            "key": "shots/admin/users/814f412bf959d3c4.png"
+            "bytes": 111645,
+            "key": "shots/admin/users/3ce4dccc288e345b.png"
           },
           "webp": {
-            "bytes": 76166,
-            "key": "shots/admin/users/dbc6f5a65ed02b4d.webp"
+            "bytes": 69232,
+            "key": "shots/admin/users/34381c0c682252be.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAABQAQCdASoQAAkAA4BaJZwABAAAAP7xZTWasSxYQAA="
+        "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAABQAQCdASoQAAoABwBaJZwABAAAAP7xpk9NEYjcBAA="
       },
       "files": {
         "avif": {
-          "bytes": 30279,
-          "key": "shots/admin/users/7a2236279386f5bf.avif"
+          "bytes": 29370,
+          "key": "shots/admin/users/c3e0402ef4e86702.avif"
         },
         "png": {
-          "bytes": 119086,
-          "key": "shots/admin/users/af9bd24798d90f9e.png"
+          "bytes": 110792,
+          "key": "shots/admin/users/023977d734e5a776.png"
         },
         "webp": {
-          "bytes": 75422,
-          "key": "shots/admin/users/8583cbdc1e346d46.webp"
+          "bytes": 68914,
+          "key": "shots/admin/users/f543a179e9ad0370.webp"
         }
       },
       "height": 454,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRi4AAABXRUJQVlA4ICIAAABQAQCdASoQAAkAA4BaJZwABAAAAP7yF5cAkDWEUDbigAAA",
+      "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAABQAQCdASoQAAoAA4BaJZwABAAAAP7yWaq+fsJoX0KAAA==",
       "project": null,
       "source_spec": "docs-media/shots/admin.spec.ts",
-      "width": 890
+      "width": 792
     },
     "auth/login": {
       "alt": "The \"Sign in to QA-Board\" page: a user name field with \"ines\", a password field, the Sign in button, and a link to create an account.",
@@ -890,108 +890,108 @@
     },
     "cli/batch": {
       "alt": "A terminal runs qa --share batch ci on the camera pipeline: qa prints the link to the results, then the runs start one after the other, each printing its image, the ISP stages and their times.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "qa batch runs your code on each input and configuration of a batch; with --share, it prints the link to the results.",
       "captured": "2026-12-29",
-      "duration": 5.68,
+      "duration": 5.72,
       "files": {
         "mp4": {
-          "bytes": 325276,
-          "key": "shots/cli/batch/880a50b5643fe3eb.mp4"
+          "bytes": 168900,
+          "key": "shots/cli/batch/cca4e803e1f9dc5f.mp4"
         },
         "poster": {
-          "bytes": 86970,
-          "key": "shots/cli/batch/22cfcb07d8fb6cfe.webp"
+          "bytes": 89390,
+          "key": "shots/cli/batch/ab67d92030e1424d.webp"
         },
         "webm": {
-          "bytes": 331554,
-          "key": "shots/cli/batch/a9dac973ecb0d514.webm"
+          "bytes": 271125,
+          "key": "shots/cli/batch/247c6d56ce6f1ffb.webm"
         }
       },
       "height": 720,
       "kind": "tape",
-      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAkAA4BaJZwCdAFAAAD+8N045pFBlwmrC0q4AAA=",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAkAA4BaJZwCdAFAAAD+8N01ebEVxe1IMEAkAAA=",
       "project": "image-quality",
       "source_spec": "docs-media/tapes/cli-batch.tape",
       "width": 1280
     },
     "cli/bit-accuracy": {
       "alt": "A terminal in CI runs qa check-bit-accuracy on the hw-model platform: on the rounding change, it fails and lists the files that differ from the release; on a commit that only changed docs, every file is the same.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "qa check-bit-accuracy compares a commit's output files with the reference's, byte for byte.",
       "captured": "2026-12-29",
-      "duration": 20.0,
+      "duration": 20.04,
       "files": {
         "mp4": {
-          "bytes": 374124,
-          "key": "shots/cli/bit-accuracy/df6f4a13c92589f0.mp4"
+          "bytes": 313090,
+          "key": "shots/cli/bit-accuracy/ec8c7638c2edf97a.mp4"
         },
         "poster": {
-          "bytes": 102052,
-          "key": "shots/cli/bit-accuracy/e9c097d360955e8d.webp"
+          "bytes": 67544,
+          "key": "shots/cli/bit-accuracy/bb799e7f9fa1b72c.webp"
         },
         "webm": {
-          "bytes": 425764,
-          "key": "shots/cli/bit-accuracy/ffc98666d555863a.webm"
+          "bytes": 333224,
+          "key": "shots/cli/bit-accuracy/5cdaa02ad465aea5.webm"
         }
       },
       "height": 720,
       "kind": "tape",
-      "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAABwAQCdASoQAAkAA4BaJZwCdAFAAAD+8Mpw7i0eNW1AAA==",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABQAQCdASoQAAkAA4BaJZwABAAAAP7wyCoddTBbKn8l08OVhAA=",
       "project": "image-quality",
       "source_spec": "docs-media/tapes/cli-bit-accuracy.tape",
       "width": 1280
     },
     "cli/doctor": {
       "alt": "A terminal runs qa doctor in the camera ISP's folder: every check passes, for the project, the server, the results storage and the local runner. Then qa doctor --runner lsf fails: bsub isn't on the PATH, followed by how to fix it.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "qa doctor checks what a batch needs, in order, and prints how to fix each problem it finds.",
       "captured": "2026-12-29",
-      "duration": 18.72,
+      "duration": 18.68,
       "files": {
         "mp4": {
-          "bytes": 261871,
-          "key": "shots/cli/doctor/698ffcedb7a2b8ba.mp4"
+          "bytes": 242942,
+          "key": "shots/cli/doctor/fe75e8faf4fa5331.mp4"
         },
         "poster": {
-          "bytes": 77380,
-          "key": "shots/cli/doctor/551d24e4d37f5e84.webp"
+          "bytes": 70562,
+          "key": "shots/cli/doctor/3b17eac2eb518ccc.webp"
         },
         "webm": {
-          "bytes": 409192,
-          "key": "shots/cli/doctor/8859e94672fcc153.webm"
+          "bytes": 374387,
+          "key": "shots/cli/doctor/9100dbd538958b89.webm"
         }
       },
       "height": 720,
       "kind": "tape",
-      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAkAA4BaJZwC7AF1AAD+8MpfsJAbMlMtraEAAAA=",
+      "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAABwAQCdASoQAAkABIBaJZwC7AF1AAD+8MpEXPsLAAA=",
       "project": "image-quality",
       "source_spec": "docs-media/tapes/cli-doctor.tape",
       "width": 1280
     },
     "cli/first-run": {
       "alt": "A terminal runs qa run on the slanted-edge chart: qa prints where the outputs go, the pipeline logs each ISP stage and its time, then the run's metrics.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "qa run runs your code on one input, saves its outputs and prints its metrics.",
       "captured": "2026-12-29",
       "duration": 6.76,
       "files": {
         "mp4": {
-          "bytes": 164670,
-          "key": "shots/cli/first-run/fe87fe2d16eeaebe.mp4"
+          "bytes": 119686,
+          "key": "shots/cli/first-run/9bb1fffed3b11c55.mp4"
         },
         "poster": {
-          "bytes": 98050,
-          "key": "shots/cli/first-run/7facce300c0756a5.webp"
+          "bytes": 66690,
+          "key": "shots/cli/first-run/ce6e3f195c19fd6e.webp"
         },
         "webm": {
-          "bytes": 254791,
-          "key": "shots/cli/first-run/abe5a5bba739055a.webm"
+          "bytes": 175979,
+          "key": "shots/cli/first-run/2c8d53a8a2b2759a.webm"
         }
       },
       "height": 720,
       "kind": "tape",
-      "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAABwAQCdASoQAAkAA4BaJZwCdAFAAAD+8MijfEWKwXKxfa2yaMAAAA==",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAADQAQCdASoQAAkAA4BaJZwCdAEO//yegAD+8Mv8wHZs4C/fAAA=",
       "project": "image-quality",
       "source_spec": "docs-media/tapes/cli-first-run.tape",
       "width": 1280
@@ -1378,26 +1378,26 @@
     },
     "commit/compare-tour": {
       "alt": "The Summary of the int8 runs against the fp32 release; a click on Diff, next to the Metrics title, shows each slice's change, the indoor slice first, in red; a click on its row opens its detections next to the table.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "From the Summary to each test's change, the one that needs a look first, then to its outputs.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "mp4": {
-            "bytes": 290762,
-            "key": "shots/commit/compare-tour/5cf2bacc72dc4777.mp4"
+            "bytes": 288355,
+            "key": "shots/commit/compare-tour/5d828e8bd80050ac.mp4"
           },
           "poster": {
-            "bytes": 112168,
-            "key": "shots/commit/compare-tour/edd1427d4716d98e.webp"
+            "bytes": 111914,
+            "key": "shots/commit/compare-tour/97557365a8afb49e.webp"
           },
           "vtt": {
             "bytes": 237,
             "key": "shots/commit/compare-tour/e10f3a7b80a1fe89.vtt"
           },
           "webm": {
-            "bytes": 496048,
-            "key": "shots/commit/compare-tour/055ed4e6150c6f87.webm"
+            "bytes": 492805,
+            "key": "shots/commit/compare-tour/3a1ea9368b48a030.webm"
           }
         },
         "lqip": "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAACwAQCdASoQAAoAA4BaJZwAAtp9GvPQAP70NFC6EpPzdVxplSTN2eXacT1q1/qxnIAAAA=="
@@ -1405,25 +1405,25 @@
       "duration": 9.93,
       "files": {
         "mp4": {
-          "bytes": 296077,
-          "key": "shots/commit/compare-tour/a375294227336569.mp4"
+          "bytes": 295742,
+          "key": "shots/commit/compare-tour/1eace8b357090df4.mp4"
         },
         "poster": {
-          "bytes": 115714,
-          "key": "shots/commit/compare-tour/75cede3fb382901c.webp"
+          "bytes": 115632,
+          "key": "shots/commit/compare-tour/622f5866d2a8d36c.webp"
         },
         "vtt": {
           "bytes": 237,
           "key": "shots/commit/compare-tour/e10f3a7b80a1fe89.vtt"
         },
         "webm": {
-          "bytes": 493144,
-          "key": "shots/commit/compare-tour/54455db4d50c6ade.webm"
+          "bytes": 492066,
+          "key": "shots/commit/compare-tour/cbc700cc08632105.webm"
         }
       },
       "height": 900,
       "kind": "clip",
-      "lqip": "data:image/webp;base64,UklGRlQAAABXRUJQVlA4IEgAAADwAQCdASoQAAoAA4BaJYwC7AEsWHrCrMAA/D+IS62tZL+vtQkfhyGdj95B3aH1/h9Yfc8OFUbBV0TtNjh6ddiQANK6Nu5oAAA=",
+      "lqip": "data:image/webp;base64,UklGRlQAAABXRUJQVlA4IEgAAAAQAgCdASoQAAoAA4BaJYwCdAEsWHrDQGEAAPw/i1CmmnIvUboW8rP196x9/bN/gJFiB9zw4VRsFXRO02NsPGULICc74MRXQAA=",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1440
@@ -3916,43 +3916,43 @@
     },
     "commit/trajectory-6dof": {
       "alt": "The fast figure-8's trajectory: on the left, x, y, z and the orientation over time, the new estimate, the reference's and the ground truth; on the right, the three paths in 3D. The new path jumps away from the others when a false loop closure is accepted.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "Trajectories against the ground truth and the reference's, per axis and in 3D: a false loop closure pulls the new one away.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 5435,
-            "key": "shots/commit/trajectory-6dof/1ca0a5c208a920f5.avif"
+            "bytes": 53774,
+            "key": "shots/commit/trajectory-6dof/47777b789107301c.avif"
           },
           "png": {
-            "bytes": 16977,
-            "key": "shots/commit/trajectory-6dof/872b0d3b54466f1f.png"
+            "bytes": 160997,
+            "key": "shots/commit/trajectory-6dof/32c0b6cacd39515b.png"
           },
           "webp": {
-            "bytes": 8024,
-            "key": "shots/commit/trajectory-6dof/13ec63a387449956.webp"
+            "bytes": 91514,
+            "key": "shots/commit/trajectory-6dof/28d6f4f01d6b115d.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAABwAQCdASoQAAIAA4BaJZwCdAFAAAD+8Fx1lK/85FgAAA=="
+        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAwAA4BaJZQCdAGIQAD+8KJIeOs/1vpEysgwAAA="
       },
       "files": {
         "avif": {
-          "bytes": 6070,
-          "key": "shots/commit/trajectory-6dof/7b295cd952286dee.avif"
+          "bytes": 56360,
+          "key": "shots/commit/trajectory-6dof/a364e3a49e325c4f.avif"
         },
         "png": {
-          "bytes": 16863,
-          "key": "shots/commit/trajectory-6dof/8990d08a037fb4e5.png"
+          "bytes": 157987,
+          "key": "shots/commit/trajectory-6dof/660f9e444b5843fe.png"
         },
         "webp": {
-          "bytes": 8794,
-          "key": "shots/commit/trajectory-6dof/380a78401bc60aca.webp"
+          "bytes": 99152,
+          "key": "shots/commit/trajectory-6dof/081d0f7209f92e01.webp"
         }
       },
-      "height": 70,
+      "height": 618,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRigAAABXRUJQVlA4IBwAAAAwAQCdASoQAAIAA4BaJaQAA3AA/vQQtQeC/wAA",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAAAwAQCdASoQAAwAA4BaJZwAA3AA/vRJiBuVYcMHFYGozAlFAAA=",
       "project": "robotics-3d",
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 839
@@ -4140,52 +4140,52 @@
     },
     "commit/video-sync": {
       "alt": "The depth camera of the fast figure-8, new and reference side by side, each next to a map of the path so far. They play in sync; when a false loop closure is accepted, the new estimated path jumps away from the true one.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "Videos play in sync with the reference's: here the depth camera and the path so far, until a false loop closure pulls the new one away.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "mp4": {
-            "bytes": 352003,
-            "key": "shots/commit/video-sync/498cbd6dcfaabe69.mp4"
+            "bytes": 354625,
+            "key": "shots/commit/video-sync/8df3710ff81cef36.mp4"
           },
           "poster": {
-            "bytes": 31722,
-            "key": "shots/commit/video-sync/e1a6f8069fa3515d.webp"
+            "bytes": 28052,
+            "key": "shots/commit/video-sync/3e8694cb8b9e0c66.webp"
           },
           "vtt": {
             "bytes": 133,
             "key": "shots/commit/video-sync/751c0293cf9a70de.vtt"
           },
           "webm": {
-            "bytes": 480678,
-            "key": "shots/commit/video-sync/a5bab47db77b1558.webm"
+            "bytes": 461774,
+            "key": "shots/commit/video-sync/70d941d566a69ec1.webm"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRmoAAABXRUJQVlA4IF4AAAAwAgCdASoQAAoAA4BaJagCdAEPCbcM24B94AD+8Mn3hYLCc/gpt4xlGlY+fsm3FDYH/7OK5sCxU9yW77PQvlgij8qvAmU6GlhA/3YYY0/iaz2nK2nrujW3pvcoDuAA"
+        "lqip": "data:image/webp;base64,UklGRmoAAABXRUJQVlA4IF4AAADwAQCdASoQAAgAA4BaJbACdEf/gUBX3oAA/u8WFfCfmx4Hmnev1G0Zet/M2GT84eX5s/wzxJiFJf314sknog/oqf68iHLvFkgStWn85JwiUjsFKs3J0yzilRml0AAA"
       },
       "duration": 11.13,
       "files": {
         "mp4": {
-          "bytes": 357900,
-          "key": "shots/commit/video-sync/18fb9954ba2a7c9d.mp4"
+          "bytes": 360970,
+          "key": "shots/commit/video-sync/f8dd436e7d910eeb.mp4"
         },
         "poster": {
-          "bytes": 34430,
-          "key": "shots/commit/video-sync/c9df92bfe4929d9a.webp"
+          "bytes": 30514,
+          "key": "shots/commit/video-sync/f9bf4a12d6e5be63.webp"
         },
         "vtt": {
           "bytes": 133,
           "key": "shots/commit/video-sync/751c0293cf9a70de.vtt"
         },
         "webm": {
-          "bytes": 480988,
-          "key": "shots/commit/video-sync/5f33720062f8baf4.webm"
+          "bytes": 461422,
+          "key": "shots/commit/video-sync/029e65c9ceeea54e.webm"
         }
       },
-      "height": 518,
+      "height": 400,
       "kind": "clip",
-      "lqip": "data:image/webp;base64,UklGRmAAAABXRUJQVlA4IFQAAAAwAgCdASoQAAoAA4BaJbACdAEPhWA9F7q/AAD+9g1cRd5qVszg86GMN6IXkLHtdXbL+Gra4eFYEtaHpY/99NQFkCT/NZ6yY/LkqXxC66XtyE7cAAA=",
+      "lqip": "data:image/webp;base64,UklGRmYAAABXRUJQVlA4IFoAAAAQAgCdASoQAAgAA4BaJbACdEf/gUZ01v8AAP7yPajWVeZaY4CZcsvK/YFiWR7DPgawxww70vNj57xYT3iLNWB3m0xIEScIh+GpqW3raJ6fDCCemFnRfUS+AAA=",
       "project": "robotics-3d",
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 841
@@ -4234,7 +4234,7 @@
       "width": 1440
     },
     "commits/branch-evolution": {
-      "alt": "The Trends card above main's commits, open: a chart of the median p99 of each commit's CI batch over six weeks, falling steeply, then flat at a few milliseconds. The point of the int8 commit is hovered: below the chart, its commit, compared with the one before it.",
+      "alt": "The Trends card above main's commits, open: a chart of the median p99 of each commit's CI batch over six weeks, the first ones off the chart, then down to a few milliseconds. The point of the int8 commit is hovered: below the chart, its commit, compared with the one before it.",
       "app_version": "2.2.0+64c60dd",
       "caption": "Open the Trends card of a branch to chart a metric over its commits. Hover a point: its commit and the one before show below the chart; click one to keep it as the reference while you hover others.",
       "captured": "2026-12-29",
@@ -4277,7 +4277,7 @@
       "width": 1142
     },
     "commits/compact": {
-      "alt": "The inference gateway's commits in the compact list: one line each, grouped by day, in aligned columns: a status icon, hash, message, branch, committer, date, the default batch's average p99 and its runs; the batcher change that crashed shows a red icon and \"1 failed\".",
+      "alt": "The inference gateway's commits in the compact list: one line each, grouped by day, in aligned columns: a status icon, hash, message, branch, committer, date, the default batch's median p99 and its runs; the batcher change that crashed shows a red icon and \"1 failed\".",
       "app_version": "2.2.0+64c60dd",
       "caption": "Compact puts each commit on one line, in columns that line up from one day to the next: hover a cell for what doesn't fit.",
       "captured": "2026-12-29",
@@ -4535,7 +4535,7 @@
       "width": 1142
     },
     "commits/trends-open": {
-      "alt": "The Trends card of the fleet SDK's main branch, open: tiles with a sparkline each. Tests: 1,218, up from 262 over 20 commits (the 609 tests run in two modes); Tests failing: 0, in 3 commits of 20; Test time; and Benchmarks: how many got better since the CRC lookup table.",
+      "alt": "The Trends card of the fleet SDK's main branch, open: tiles with a sparkline each. 609 tests in 2 configurations, 956 more over 20 commits; Tests failing: 0, in 3 commits of 20; Test time; and Benchmarks: how many got better since the CRC lookup table.",
       "app_version": "2.2.0+64c60dd",
       "caption": "Open, the card has the headline numbers of the branch's tests and benchmarks: click one to open its section on the Trends page.",
       "captured": "2026-12-29",
@@ -4940,7 +4940,7 @@
       "width": 675
     },
     "history/relative": {
-      "alt": "The same chart Relative to start: every test's p99 as a percentage of its value at the first commit, so that the 200 ms bursty test and the 2 ms steady ones share a scale. Heavy-tail-high climbs to about four times its start for four commits.",
+      "alt": "The same chart Relative to start: every test's p99 as a percentage of its value at the first commit, so that the 200 ms bursty test and the 2 ms steady ones share a scale. Heavy-tail-high climbs to many times its start, then comes back.",
       "app_version": "2.2.0+64c60dd",
       "caption": "Relative to start puts every test on the same scale, whatever its units: 100 is its value at the first commit.",
       "captured": "2026-12-29",
@@ -5182,43 +5182,43 @@
     },
     "inputs/annotated-inputs": {
       "alt": "The Inputs page of the detector on five photos: a night boulevard, hikers, a crossing, taxis and bikes. A blue badge on each says how many annotations it has. On the left, the Annotations filters: four sets, then labels like person and bicycle, with counts.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "Tiles say how many regions people marked, and the filters list the sets and their labels.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 105970,
-            "key": "shots/inputs/annotated-inputs/50410b993a672b5a.avif"
+            "bytes": 94687,
+            "key": "shots/inputs/annotated-inputs/b61fc5a4e0ad375f.avif"
           },
           "png": {
-            "bytes": 890872,
-            "key": "shots/inputs/annotated-inputs/322f33f4cf6c9376.png"
+            "bytes": 838967,
+            "key": "shots/inputs/annotated-inputs/617e100c0653f3a7.png"
           },
           "webp": {
-            "bytes": 201986,
-            "key": "shots/inputs/annotated-inputs/e2eb33625e4c8b09.webp"
+            "bytes": 169698,
+            "key": "shots/inputs/annotated-inputs/45c6978e31a390e6.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRkYAAABXRUJQVlA4IDoAAACwAQCdASoQAAsAA4BaJZwAAp0XwFfgAP70NJqrvwpHDTzDoFmImaw1Y0eap1R1I7jg2lL9L84T6FAA"
+        "lqip": "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAADwAQCdASoQAAsAA4BaJZwAAxZhJlyvQQAA/vQ3VU+2YSwczYm2Jz1jLv33u2+GpKkRlFi5AAA="
       },
       "files": {
         "avif": {
-          "bytes": 110446,
-          "key": "shots/inputs/annotated-inputs/28980d10bea2fa38.avif"
+          "bytes": 96440,
+          "key": "shots/inputs/annotated-inputs/5b33fbbdefdff9b8.avif"
         },
         "png": {
-          "bytes": 884821,
-          "key": "shots/inputs/annotated-inputs/6a92e76b3f91b0f3.png"
+          "bytes": 836981,
+          "key": "shots/inputs/annotated-inputs/e3e90f67095194ac.png"
         },
         "webp": {
-          "bytes": 207962,
-          "key": "shots/inputs/annotated-inputs/3906d5563e801255.webp"
+          "bytes": 171200,
+          "key": "shots/inputs/annotated-inputs/e713ef251ae2832c.webp"
         }
       },
       "height": 860,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRk4AAABXRUJQVlA4IEIAAADQAQCdASoQAAsAA4BaJaQAAp0uhc6AAAD+T+ocN+UtcJUvggmGwbEtQeJtEWS39h480jGecGqDbKaE9qn8W5AAAAA=",
+      "lqip": "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAACQAQCdASoQAAsAA4BaJZwAAudHzYAA/k/rqvgwxoOrZV7X3jfvpSFrc4frMT9V42oBuU/PHAA=",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/annotations.spec.ts",
       "width": 1280
@@ -5231,19 +5231,19 @@
       "dark": {
         "files": {
           "avif": {
-            "bytes": 80188,
-            "key": "shots/inputs/collection-of-regions/d1da686b7ed7e618.avif"
+            "bytes": 79854,
+            "key": "shots/inputs/collection-of-regions/48b61a8fdc68d34f.avif"
           },
           "png": {
-            "bytes": 557343,
-            "key": "shots/inputs/collection-of-regions/106ca9580ddfbb06.png"
+            "bytes": 557403,
+            "key": "shots/inputs/collection-of-regions/7905bc59b30e63af.png"
           },
           "webp": {
-            "bytes": 138876,
-            "key": "shots/inputs/collection-of-regions/52f191090cc0b334.webp"
+            "bytes": 138250,
+            "key": "shots/inputs/collection-of-regions/1037b1b8d66dc0eb.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjoAAABXRUJQVlA4IC4AAACwAQCdASoQAAkAA4BaJZwAAudqVgwAAP70kwlCk5RLygF9od1nqfx4Y/oQkMAA"
+        "lqip": "data:image/webp;base64,UklGRjoAAABXRUJQVlA4IC4AAACwAQCdASoQAAkAA4BaJZwAAudqVgwAAP70kwlCk5RLygF9od1nqfx4Y/oO3FAA"
       },
       "files": {
         "avif": {
@@ -5760,52 +5760,52 @@
     },
     "logs/live-tail": {
       "alt": "The Logs view of a bursty-high run while it runs: its log follows the end as the overloaded gateway prints the requests that missed their deadline and its queue warnings, the error count climbs past a hundred, and a click on it jumps to the first missed deadline.",
-      "app_version": "1.2.0+408776f",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "While a run runs, its log follows the end; click the error count to jump from error to error.",
-      "captured": "2026-12-10",
+      "captured": "2026-12-29",
       "dark": {
         "files": {
           "mp4": {
-            "bytes": 450240,
-            "key": "shots/logs/live-tail/af9b113bb2bf2688.mp4"
+            "bytes": 444550,
+            "key": "shots/logs/live-tail/18527771b1783b81.mp4"
           },
           "poster": {
-            "bytes": 112728,
-            "key": "shots/logs/live-tail/59d80a4606ac7381.webp"
+            "bytes": 110356,
+            "key": "shots/logs/live-tail/a214821f3315beec.webp"
           },
           "vtt": {
             "bytes": 205,
-            "key": "shots/logs/live-tail/d72ba88b630535db.vtt"
+            "key": "shots/logs/live-tail/028b4cdf581a1051.vtt"
           },
           "webm": {
-            "bytes": 535560,
-            "key": "shots/logs/live-tail/1d58ae9d896360f9.webm"
+            "bytes": 559871,
+            "key": "shots/logs/live-tail/9ac9bb6d037e91d7.webm"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAADQAQCdASoQAAoAA4BaJZwC7AEO9qoAAAD+9DSNM4/QCovHYBl0AAAA"
+        "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAADQAQCdASoQAAoAA4BaJZwC7AEPAcKrsAD+9DSOUJlqnVL1JgZABYAA"
       },
       "duration": 10.47,
       "files": {
         "mp4": {
-          "bytes": 472009,
-          "key": "shots/logs/live-tail/bc475b9ff8a52657.mp4"
+          "bytes": 435687,
+          "key": "shots/logs/live-tail/462ba9fee87f446b.mp4"
         },
         "poster": {
-          "bytes": 115660,
-          "key": "shots/logs/live-tail/4f05f917a70f6b98.webp"
+          "bytes": 112138,
+          "key": "shots/logs/live-tail/9132fbeefdebc709.webp"
         },
         "vtt": {
           "bytes": 205,
           "key": "shots/logs/live-tail/23de9d3b385e92d5.vtt"
         },
         "webm": {
-          "bytes": 534144,
-          "key": "shots/logs/live-tail/3db58b1bb3646061.webm"
+          "bytes": 565564,
+          "key": "shots/logs/live-tail/f7eb127faf42f399.webm"
         }
       },
       "height": 900,
       "kind": "clip",
-      "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAACwAQCdASoQAAoAA4BaJZwAAzpO9LcAAPw/hu36BBuzgOXKk76YcAAA",
+      "lqip": "data:image/webp;base64,UklGRjYAAABXRUJQVlA4ICoAAACwAQCdASoQAAoAA4BaJZwAAzocXRAAAPw/hu36BBu9m9KqkPcoPQAAAAA=",
       "project": "serving-latency",
       "revision": 2,
       "source_spec": "docs-media/shots/logs.spec.ts",
@@ -5898,44 +5898,44 @@
       "width": 1120
     },
     "project-admin/gate": {
-      "alt": "The Quality gate tab of kitefin/inference-gateway: the reference's qaboard.yaml rules, then the project rules: p99 10% for every run, throughput 5% only for qa batch capacity, no failed run and none that misses its targets, wait for the ci batch, and \"Fail the gate\" when a commit loosens its rules.",
-      "app_version": "2.0.0+c5c7897",
-      "caption": "Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.",
-      "captured": "2026-12-23",
+      "alt": "The Quality tab of kitefin/inference-gateway: its metrics with their latest values, targets and rules, the rules of the reference's qaboard.yaml, then the project rules: p99 10% for every run, throughput 5% only for qa batch capacity, and \"Fail the gate\" when a commit loosens its rules.",
+      "app_version": "2.2.0+ea8f1d3",
+      "caption": "What the project measures, and what blocks a change. Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.",
+      "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 55555,
-            "key": "shots/project-admin/gate/11957b135cc4d288.avif"
+            "bytes": 85742,
+            "key": "shots/project-admin/gate/be4b8f8ee05a7674.avif"
           },
           "png": {
-            "bytes": 193207,
-            "key": "shots/project-admin/gate/65a9e555997f98f6.png"
+            "bytes": 418156,
+            "key": "shots/project-admin/gate/32a95faffc8d231f.png"
           },
           "webp": {
-            "bytes": 113418,
-            "key": "shots/project-admin/gate/24d5340e2390d3de.webp"
+            "bytes": 225068,
+            "key": "shots/project-admin/gate/e741556fe4eebfdb.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAADQAQCdASoQABAAA4BaJZwAAueIG7a6AAD+8we4Sno2beL6rvokMAAA"
+        "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAABQAwCdASoQABgAPu1iqU2ppaQiMAgBMB2JaQDDNDBezdnmwAD+78Nu/5PscPNdOS5QjngA"
       },
       "files": {
         "avif": {
-          "bytes": 58055,
-          "key": "shots/project-admin/gate/15a1eecc202bc263.avif"
+          "bytes": 86722,
+          "key": "shots/project-admin/gate/f3437e42c2a044eb.avif"
         },
         "png": {
-          "bytes": 192457,
-          "key": "shots/project-admin/gate/61c8394115eae320.png"
+          "bytes": 404656,
+          "key": "shots/project-admin/gate/c32f807282ff6776.png"
         },
         "webp": {
-          "bytes": 113082,
-          "key": "shots/project-admin/gate/2579c347ecaccbe7.webp"
+          "bytes": 224510,
+          "key": "shots/project-admin/gate/6cf5bba674b512c7.webp"
         }
       },
-      "height": 1011,
+      "height": 1550,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRi4AAABXRUJQVlA4ICIAAACwAQCdASoQABAAA4BaJaQAAuda48QAAP7z617/TyXFAAAA",
+      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAABQAwCdASoQABgAPu1iqU2ppaQiMAgBMB2JaQDE2Cz+qVNyQAD+8BQ6uuyZUpMh78EUgAAA",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/project-admin.spec.ts",
       "width": 1052
@@ -5945,6 +5945,23 @@
       "app_version": "2.2.0+64c60dd",
       "caption": "Press Ctrl K anywhere and type a few letters: projects, branches, your batches, pages and actions. Enter opens the result.",
       "captured": "2026-12-29",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 20806,
+            "key": "shots/projects/command-palette/3fdffe46e3db7c54.avif"
+          },
+          "png": {
+            "bytes": 90914,
+            "key": "shots/projects/command-palette/fc6c2d392aac1c42.png"
+          },
+          "webp": {
+            "bytes": 35960,
+            "key": "shots/projects/command-palette/c518aa76ec854bcf.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRjYAAABXRUJQVlA4ICoAAACQAQCdASoQAA0AA4BaJZ2DrU0AogAA/vDtE904HT5ZECGRaNbBWpkNAAA="
+      },
       "files": {
         "avif": {
           "bytes": 22723,
@@ -6551,7 +6568,7 @@
       "width": 1136
     },
     "storage/users": {
-      "alt": "Storage usage, the Users tab of everyone's runs: five people use 3.9 GB. The CI uses 92% of it, mostly in kitefin/camera-isp, then Ines, Arjun, Mira and Kaito, each with their share, runs, batches and biggest project.",
+      "alt": "Storage usage, the Users tab of everyone's runs: five people's sizes. The CI uses over 90%, mostly in kitefin/camera-isp, then Ines, Arjun, Mira and Kaito, each with their share, runs, batches and biggest project.",
       "app_version": "2.2.0+64c60dd",
       "caption": "Who uses the most, and where: click someone to see their runs.",
       "captured": "2026-12-29",
@@ -6776,69 +6793,69 @@
     },
     "tuning/frontier": {
       "alt": "The trade-offs of the tune-batching sweep: one point per configuration of max batch and max delay, CPU per request against p99, the best trade-offs highlighted and joined by a dotted line. The hovered point, max batch 16 and max delay 250 µs, is one of them.",
-      "app_version": "2.0.0+c5c7897",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "Each configuration's CPU per request against its p99: the defaults picked, max batch 16 and 250 µs of delay, are on the frontier.",
-      "captured": "2026-12-23",
+      "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 27398,
-            "key": "shots/tuning/frontier/72273a9f3ffeaa93.avif"
+            "bytes": 34852,
+            "key": "shots/tuning/frontier/00de624b4a14ec87.avif"
           },
           "png": {
-            "bytes": 93567,
-            "key": "shots/tuning/frontier/3151fee998b4c4f9.png"
+            "bytes": 116963,
+            "key": "shots/tuning/frontier/75fb9b5aa0a744f0.png"
           },
           "webp": {
-            "bytes": 50468,
-            "key": "shots/tuning/frontier/aaa5c0b7e1a204f7.webp"
+            "bytes": 63146,
+            "key": "shots/tuning/frontier/cf03557233bea56c.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoQAAcAA4BaJZwCdAFAAAD+8Jyb9ujH6Kfz4AAA"
+        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAACQAQCdASoQAAgAA4BaJZ2R5RgAiwAA/vCGA+/4s7hw1S0AAAA="
       },
       "files": {
         "avif": {
-          "bytes": 28085,
-          "key": "shots/tuning/frontier/79547a57b708a43b.avif"
+          "bytes": 36182,
+          "key": "shots/tuning/frontier/8f2b9f21af491423.avif"
         },
         "png": {
-          "bytes": 90202,
-          "key": "shots/tuning/frontier/f4ee24fa2c5b29de.png"
+          "bytes": 115394,
+          "key": "shots/tuning/frontier/4eb7f5a8d27bb639.png"
         },
         "webp": {
-          "bytes": 52334,
-          "key": "shots/tuning/frontier/58179bfc3d9472e9.webp"
+          "bytes": 68034,
+          "key": "shots/tuning/frontier/0bd11ecbccb806db.webp"
         }
       },
-      "height": 467,
+      "height": 495,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAACwAQCdASoQAAcAA4BaJaQAAxf7/QoAAP74B8M0IkikJwPkAAA=",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAACwAQCdASoQAAgAA4BaJaQAAxf8DBQAAP73I2eileNTEGDzAAA=",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/tuning.spec.ts",
       "width": 1082
     },
     "tuning/launch-to-analysis": {
       "alt": "The Run tests / tuning form with a grid of score_threshold by nms_iou on quant-search, 8 runs: Start 8 runs launches it. Then its batch, int8-nms, is picked, and its Tuning analysis says which of the 4 parameter sets is best.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "Start a sweep from the browser, then compare its runs in the Tuning analysis view.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "mp4": {
-            "bytes": 214762,
-            "key": "shots/tuning/launch-to-analysis/fcd9c04379d7028c.mp4"
+            "bytes": 215667,
+            "key": "shots/tuning/launch-to-analysis/e305ca52a0cfbd2b.mp4"
           },
           "poster": {
-            "bytes": 80402,
-            "key": "shots/tuning/launch-to-analysis/5255e37e3697d9ef.webp"
+            "bytes": 80360,
+            "key": "shots/tuning/launch-to-analysis/62bf3d930313e853.webp"
           },
           "vtt": {
             "bytes": 244,
             "key": "shots/tuning/launch-to-analysis/affe0aff1fe69448.vtt"
           },
           "webm": {
-            "bytes": 366784,
-            "key": "shots/tuning/launch-to-analysis/d8be7afdb7283155.webm"
+            "bytes": 366356,
+            "key": "shots/tuning/launch-to-analysis/f5c368109f29754c.webm"
           }
         },
         "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACwAQCdASoQAAoAA4BaJZwAAudH71gAAP70kYxXNaW3iMeE21CAAA=="
@@ -6846,20 +6863,20 @@
       "duration": 10.87,
       "files": {
         "mp4": {
-          "bytes": 214920,
-          "key": "shots/tuning/launch-to-analysis/88b166a45d1e26b0.mp4"
+          "bytes": 215154,
+          "key": "shots/tuning/launch-to-analysis/c1925c5880e69cb2.mp4"
         },
         "poster": {
-          "bytes": 83556,
-          "key": "shots/tuning/launch-to-analysis/cbe7dc3c68f965c9.webp"
+          "bytes": 83472,
+          "key": "shots/tuning/launch-to-analysis/7689daa2ea80f8d5.webp"
         },
         "vtt": {
           "bytes": 244,
           "key": "shots/tuning/launch-to-analysis/affe0aff1fe69448.vtt"
         },
         "webm": {
-          "bytes": 364853,
-          "key": "shots/tuning/launch-to-analysis/b6589febbeec9e1f.webm"
+          "bytes": 363679,
+          "key": "shots/tuning/launch-to-analysis/66f36fd07bafcc70.webm"
         }
       },
       "height": 900,
@@ -6957,38 +6974,38 @@
     },
     "tuning/which-tests-run": {
       "alt": "The \"Which tests run?\" panel over the Test lists view: the ci batch resolves to 8 tests on 4 inputs, the indoor, outdoor, warehouse and small-objects slices, each with the fp32 and the int8 model at size 320.",
-      "app_version": "2.2.0+64c60dd",
+      "app_version": "2.2.0+ea8f1d3",
       "caption": "Check which tests a batch runs on this commit, with all the batch files: its inputs and their configurations.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 33009,
-            "key": "shots/tuning/which-tests-run/72e11ffde80025a2.avif"
+            "bytes": 33277,
+            "key": "shots/tuning/which-tests-run/65292fc0282e5b3c.avif"
           },
           "png": {
-            "bytes": 171717,
-            "key": "shots/tuning/which-tests-run/e2dec00d61acddcf.png"
+            "bytes": 173151,
+            "key": "shots/tuning/which-tests-run/6571fd9d55b9581d.png"
           },
           "webp": {
-            "bytes": 69064,
-            "key": "shots/tuning/which-tests-run/b52195ea888260a1.webp"
+            "bytes": 69640,
+            "key": "shots/tuning/which-tests-run/735975fee098a274.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABQAQCdASoQAAcAA4BaJZwABAAAAP7w3f9IzOj8UEMVYDy8IAA="
+        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABQAQCdASoQAAcAA4BaJZwABAAAAP7w3f9IzOj8UEMVYE21CAA="
       },
       "files": {
         "avif": {
-          "bytes": 34950,
-          "key": "shots/tuning/which-tests-run/b2d054bac2809fc6.avif"
+          "bytes": 35148,
+          "key": "shots/tuning/which-tests-run/6cfc59376f344b0c.avif"
         },
         "png": {
-          "bytes": 175687,
-          "key": "shots/tuning/which-tests-run/8ffcab47be1ab7c0.png"
+          "bytes": 177370,
+          "key": "shots/tuning/which-tests-run/434f60b3726c5ccf.png"
         },
         "webp": {
-          "bytes": 73876,
-          "key": "shots/tuning/which-tests-run/9619bed9eed25ae9.webp"
+          "bytes": 74416,
+          "key": "shots/tuning/which-tests-run/3776b6dd4954ab7f.webp"
         }
       },
       "height": 560,
