@@ -18,6 +18,7 @@ from .base import (Answer, Api, EvidenceError, EPSILON, MAX_ITEMS, RunRef, code,
                             is_public_id, one_line, run_ref, reference_ref, verdict)
 from ..filters import filter_runs
 from ..metric_directions import undeclared_definition
+from ..matching import area_label
 from ..metrics import DEFAULT_AGGREGATION, aggregate, aggregation_of
 from ..results import HIDDEN_RUN_TYPES, ResultsError, Run
 from ..targets import describe as describe_missed
@@ -92,6 +93,7 @@ def run_row(run: Dict[str, Any], definitions: Dict[str, Any], metrics: Optional[
   numbers = {k: v for k, v in (run.get('metrics') or {}).items() if is_number(v) or (isinstance(v, str) and len(v) <= 200)}
   row = {
     'run_id': run_ref(run), 'input': run.get('test_input_path') or '', 'label': (run.get('test_input_metadata') or {}).get('label'),
+    **({'area': area} if (area := area_label(run)) else {}),
     'configs': [setting_text(c) for c in run.get('configurations') or [] if isinstance(c, str)], 'platform': run.get('platform'),
     'params': params_of(run), 'status': status_of(run), 'seconds': seconds_of(run), 'date': run.get('finished_at') or run.get('started_at') or run.get('created_date'),
     'metrics': {m: numbers[m] for m in metrics if m in numbers} if metrics is not None else numbers,

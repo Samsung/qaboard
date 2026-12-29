@@ -282,6 +282,42 @@ def is_redrawn(area: Area | None, reference: Area | None) -> bool:
   """Whether the box of the annotation was moved or resized between two runs about it (area_rank 0)"""
   return area is not None and reference is not None and area.box != reference.box
 
+def box_text(region: Mapping) -> str:
+  """Its size and position: 256×128 at (120, 64)"""
+  return f"{js_number(region['w'])}×{js_number(region['h'])} at ({js_number(region['x'])}, {js_number(region['y'])})"
+
+def _own_label(run: Mapping) -> str | None:
+  if area_of(run) is None:
+    return None
+  labels = (_annotation(run) or {}).get('labels')
+  named = ', '.join(label for label in labels if isinstance(label, str) and label) if isinstance(labels, list) else ''
+  return named or box_text(run['extra_parameters'][INPUT_REGION])
+
+def area_label(run: Mapping) -> str | None:
+  """
+  What to call the region of its input a run is about, after the input's name: its annotation's labels ("flat-dark, sky"), else its
+  size and position. None for the whole input. `area`: as the server says it for the runs of a comparison, see area_labels
+  """
+  area = run.get('area')
+  return area if isinstance(area, str) and area else _own_label(run)
+
+def area_labels(runs: Sequence[Mapping]) -> list[str | None]:
+  """area_label() of each run. Two areas of an input that have the same labels are told apart by their size and position.
+  Like the web app's (webapp/src/utils/runArea.js), both tested on tests/fixtures/area-labels.json"""
+  labels = [_own_label(run) for run in runs]
+  boxes: dict[tuple, set] = {}
+  keys = [(run.get('test_input_database'), run.get('test_input_path'), label) for run, label in zip(runs, labels)]
+  for run, key in zip(runs, keys):
+    if (area := area_of(run)) is not None:
+      boxes.setdefault(key, set()).add(area.box)
+  return [f"{label} {box_text(run['extra_parameters'][INPUT_REGION])}" if label is not None and len(boxes[key]) > 1 else label
+          for run, label, key in zip(runs, labels, keys)]
+
+def with_area(name: str, run: Mapping) -> str:
+  """street.png · flat-dark, sky"""
+  label = area_label(run)
+  return f"{name} · {label}" if label else name
+
 def without_region(parameters: Any) -> Any:
   """A run's parameters, but which region of the input it's about: that isn't one of its settings"""
   if isinstance(parameters, Mapping) and is_box(parameters.get(INPUT_REGION)):

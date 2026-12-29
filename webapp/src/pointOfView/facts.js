@@ -11,6 +11,7 @@ import { previousAttempts } from "../utils/attempts";
 import { metric_info } from "../metrics/metricDefinitions";
 import { run_ref } from "../utils/runFilters";
 import { small_change } from "../selectors/attention";
+import { with_area } from "../utils/runArea";
 import { is_object, is_number } from "../utils/types";
 
 // Times measured once move by themselves: small up to this, when the project gives no tolerance
@@ -141,7 +142,7 @@ const settings_texts = output => [
   ...[...leaf_settings(output.extra_parameters ?? {})].map(([key, value]) => `${key}=${setting_text(value)}`),
 ];
 
-const input_of = output => output.test_input_metadata?.label || output.test_input_path;
+const input_of = output => with_area(output.test_input_metadata?.label || output.test_input_path, output);
 
 // Its input, with its named configurations when they're enough to tell it from the other runs of this input, else the settings they
 // don't all have

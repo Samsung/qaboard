@@ -8,7 +8,7 @@
 import { change_direction, diff_cell } from "../utils/compare";
 import { format_value, is_hidden } from "../configurations/tokens";
 import { started_from_code } from "../viewers/runView";
-import { area_change } from "../utils/runArea";
+import { area_change, area_label } from "../utils/runArea";
 import { is_number } from "../utils/types";
 
 
@@ -204,6 +204,7 @@ const configuration_text = configurations => (configurations ?? []).map(item => 
 const run_settings = output => {
   const settings = new Map([
     ['input', output.test_input_path ?? ''],
+    ['area', area_label(output) ?? ''],
     ['configuration', configuration_text(output.configurations)],
   ]);
   for (const [key, value] of Object.entries(output.extra_parameters ?? {}))

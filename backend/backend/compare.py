@@ -17,7 +17,7 @@ import fnmatch
 import statistics
 from typing import Any, Dict, List, Optional, Tuple, TypeGuard
 
-from qaboard.matching import INPUT_REGION, area_of, area_rank, config_distance, is_redrawn, settings_key, without_region
+from qaboard.matching import INPUT_REGION, area_labels, area_of, area_rank, config_distance, is_redrawn, settings_key, without_region
 from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregate, aggregation_of
 from qaboard.same_content import same_content
@@ -49,7 +49,7 @@ def prepare_output(output: Dict) -> Dict:
   o['configurations_str'] = js_stringify(o.get('configurations'))
   o['extra_parameters_str'] = js_stringify(o.get('extra_parameters'))
   o['test_input_metadata'] = o.get('test_input_metadata') or {}
-  o['area'] = area_of(o)
+  o['region_area'] = area_of(o)
   return o
 
 
@@ -84,7 +84,7 @@ def matching_output(output: Dict, ref_outputs: List[Dict], distances: Optional[D
   output_id = output['test_input_metadata'].get('id')
   candidates = [
     o for o in ref_outputs
-    if not o.get('is_pending') and area_rank(output['area'], o['area']) is not None and (
+    if not o.get('is_pending') and area_rank(output['region_area'], o['region_area']) is not None and (
       o['input_path'] == output['input_path'] or
       o.get('test_input_path') == output.get('test_input_path') or
       (output_id and o['test_input_metadata'].get('id') and o['test_input_metadata'].get('id') == output_id)
@@ -93,25 +93,25 @@ def matching_output(output: Dict, ref_outputs: List[Dict], distances: Optional[D
   def sort_key(o):
     same_input = o['input_path'] == output['input_path'] or o.get('test_input_path') == output.get('test_input_path')
     return (
-      area_rank(output['area'], o['area']),
+      area_rank(output['region_area'], o['region_area']),
       0 if same_input else 1,
       1 if same_input and o['input_path'] != output['input_path'] else 0,
       distances.between(o, output, 'configurations'),
       distances.between(o, output, 'extra_parameters'),
       0 if o.get('platform') == output.get('platform') else 1,
-      is_redrawn(output['area'], o['area']),
+      is_redrawn(output['region_area'], o['region_area']),
     )
   candidates.sort(key=sort_key)  # stable: ties keep the order of the ids
   if not candidates:
     return None, None
   ref = candidates[0]
-  redrawn = is_redrawn(output['area'], ref['area'])
+  redrawn = is_redrawn(output['region_area'], ref['region_area'])
   differs = {
     'test_input_path': ref['input_path'] != output['input_path'],
     'configurations': ref['configurations_str'] != output['configurations_str'],
     'platform': ref.get('platform') != output.get('platform'),
     'extra_parameters': ref['extra_parameters_str'] != output['extra_parameters_str'] and (
-      output['area'] is None or js_stringify(without_region(ref.get('extra_parameters'))) != js_stringify(without_region(output.get('extra_parameters')))),
+      output['region_area'] is None or js_stringify(without_region(ref.get('extra_parameters'))) != js_stringify(without_region(output.get('extra_parameters')))),
   }
   if not redrawn and not any(differs.values()):
     return ref, None
@@ -344,6 +344,8 @@ def test_fields(o: Dict) -> Dict[str, Any]:
     # the batch of qaboard.yaml the run comes from (`qa batch <name>`), for the gate's rules on some batches.
     # Not a number of the views: the web app's helpers (compare.js) have nothing to mirror.
     'batch': o['data'].get('batch') if isinstance(o.get('data'), dict) else None,
+    # what to call the region of the input the run is about (qaboard/matching.py area_labels)
+    **({'area': o['area']} if o.get('area') else {}),
   }
 
 
@@ -387,6 +389,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
   ref_all = sorted((prepare_output(o) for o in ref_outputs), key=lambda o: o['id'])
+  for some in (new_all, ref_all):
+    for o, label in zip(some, area_labels(some)):
+      o['area'] = label
   new = finished_outputs(new_all)
   new_counted, ref = summary_outputs(new_all, ref_all, count_failed)
   reference_runs = ReferenceRuns(ref_all)

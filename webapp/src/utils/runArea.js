@@ -43,6 +43,39 @@ export const area_rank = (area, reference) => {
 /** @type {(region: Box) => string} */
 export const box_text = ({ x, y, w, h }) => `${w}×${h} at (${x}, ${y})`;
 
+// What to call it, after the input's name: its annotation's labels ("flat-dark, sky"), else its size and position
+/** @type {(area: Area) => string} */
+const own_label = ({ annotation, region }) =>
+  (Array.isArray(annotation?.labels) ? annotation.labels.filter(label => typeof label === 'string' && label) : []).join(', ') || box_text(region);
+/** @typedef {Partial<Pick<Run, "extra_parameters" | "data" | "area_label" | "test_input_database" | "test_input_path">>} AreaRun */
+// null for the whole input. Every name of a run's area comes from here: runs' names, tiles, the comparison's words
+/** @type {(run: AreaRun | null | undefined) => string | null} */
+export const area_label = run => {
+  if (run?.area_label) return run.area_label;
+  const area = area_of(run);
+  return area && own_label(area);
+};
+// "street.png · flat-dark, sky"
+/** @type {(name: string, run: AreaRun | null | undefined) => string} */
+export const with_area = (name, run) => {
+  const label = area_label(run);
+  return label ? `${name} · ${label}` : name;
+};
+
+// The label of each run, where two areas of an input that have the same labels are told apart by their size and position. Batches'
+// runs keep theirs as `area_label` (normalize_batch). Like qaboard/matching.py, on tests/fixtures/area-labels.json
+/** @type {(runs: AreaRun[]) => Array<string | null>} */
+export const area_labels = runs => {
+  const found = runs.map(run => {
+    const area = area_of(run);
+    return area && { area, label: own_label(area), key: JSON.stringify([run.test_input_database, run.test_input_path, own_label(area)]) };
+  });
+  /** @type {Map<string, Set<string>>} */
+  const boxes = new Map();
+  for (const f of found) if (f) boxes.set(f.key, (boxes.get(f.key) ?? new Set()).add(f.area.box));
+  return found.map(f => f && (/** @type {Set<string>} */ (boxes.get(f.key)).size > 1 ? `${f.label} ${box_text(f.area.region)}` : f.label));
+};
+
 // What a comparison says of a reference run about another area (`region` of matching_output's mismatch), null for the same one
 /** @type {(mismatch: Mismatch | null | undefined) => string | null} */
 export const area_change = mismatch => !mismatch?.region ? null : mismatch.region.redrawn ? 'area redrawn' : 'other area';

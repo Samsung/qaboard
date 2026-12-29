@@ -776,6 +776,11 @@ export type Comparison = {
     test_input_path?: string;
     test_input_database?: string;
     label?: string | null;
+    /**
+     * For runs about a region of their input: what to call it, its annotation's labels, else its size and position.
+     * Absent for whole inputs.
+     */
+    area?: string;
     platform?: string;
     configurations?: Array<unknown>;
     extra_parameters?: Record<string, any>;

@@ -325,6 +325,18 @@ def test_matching_like_the_web_app(case):
     assert [key for key, value in (test['reference_mismatch'] or {}).items() if value is not None] == case['differs']
 
 
+def test_tests_say_which_region_of_their_input_they_are_about():
+  def area(id, x, labels):
+    return run(id, 'a', ['base'], 1.0, extra_parameters={'input_region': {'type': 'bbox', 'x': x, 'y': 0, 'w': 8, 'h': 8}},
+               data={'annotations': [{'id': f'box{x}', 'labels': labels}]})
+  comparison = compare_outputs([area(1, 0, ['flat', 'sky']), area(2, 50, ['road']), area(3, 90, ['road']), run(4, 'a', ['base'], 1.0)], [area(5, 20, ['tree'])])
+  assert [t.get('area') for t in comparison['tests']] == ['flat, sky', 'road 8×8 at (50, 0)', 'road 8×8 at (90, 0)', None]
+  assert 'area' not in comparison['tests'][3]
+  # new areas, and the reference's that nobody ran
+  assert [t['reference_id'] for t in comparison['tests']] == [None] * 4
+  assert [(o['id'], o['area']) for o in comparison['reference_only']] == [(5, 'tree')]
+
+
 def test_the_references_tests_that_did_not_run():
   ref = [run(12, 'b', ['hard', {'gain': 2}], 3.0, data={'batch': 'ci', 'params': {'k': 1}}, test_input_metadata={'label': 'B'},
              metrics={'m': 3.0, 'other': 4, 'is_failed': False, 'name': 'x', 'nan': float('nan'), 'null': None}),

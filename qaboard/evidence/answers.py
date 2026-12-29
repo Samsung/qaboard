@@ -32,6 +32,7 @@ from .base import (
 from .base import sign_test  # noqa: F401 (imported from here)
 from ..metric_directions import undeclared_definition
 from ..key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
+from ..matching import area_label, with_area
 from ..metrics import DEFAULT_AGGREGATION, aggregation_of
 from ..results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from ..targets import count_text, describe as describe_missed, missed_targets
@@ -143,7 +144,9 @@ def has_results(api: Api, project: str, commit: str, label: str) -> bool:
 
 
 def test_key(test: Dict[str, Any]) -> Any:
-  return test.get('label') or test.get('test_input_path')
+  name = test.get('label') or test.get('test_input_path')
+  # two regions of an input are two tests
+  return with_area(str(name), test) if area_label(test) else name
 
 
 def tests_by_name(tests: Sequence[Dict[str, Any]]) -> Dict[Any, List[Dict[str, Any]]]:
@@ -195,7 +198,7 @@ def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   A test's name: its input (or label), with its configurations when other tests have the same input.
   `tests`: the other tests, as tests_by_name() indexes them (or a list, for a few calls).
   """
-  name = test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"
+  name = with_area(str(test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"), test)
   same = tests.get(test_key(test), []) if isinstance(tests, dict) else [t for t in tests if test_key(t) == test_key(test)]
   if len(same) > 1:
     details = settings_texts(test)

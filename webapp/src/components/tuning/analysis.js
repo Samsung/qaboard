@@ -5,6 +5,7 @@
 // The unit is the *parameter set*: the runs that share the same values of the parameters that change in the batch.
 // Each parameter set usually ran on several tests (an input with its configurations): its metrics are aggregated over
 // them, so that a set that ran on more tests doesn't weigh more.
+import { INPUT_REGION, with_area } from '../../utils/runArea';
 import { is_number } from '../../utils/types';
 
 const is_plain = v => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -138,8 +139,9 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
     const { key: test, configurations } = test_key(output, flat, is_varying);
     if (!tests.has(test)) {
       // the test's own crop, region... tell its runs apart from those of other regions of the same input
-      const own = inputs.filter(i => i.name in flat).map(i => short_value(flat[i.name]));
-      tests.set(test, [configurations.length ? `${output.test_input_path} · ${configurations.join(' ')}` : String(output.test_input_path ?? ''), ...own].join(' · '));
+      const own = inputs.filter(i => i.name in flat && !i.name.startsWith(`${INPUT_REGION}.`)).map(i => short_value(flat[i.name]));
+      const input = with_area(String(output.test_input_path ?? ''), output);
+      tests.set(test, [configurations.length ? `${input} · ${configurations.join(' ')}` : input, ...own].join(' · '));
     }
     const params = Object.fromEntries(names.filter(name => name in flat).map(name => [name, flat[name]]));
     const key = JSON.stringify(names.map(name => value_key(flat[name])));

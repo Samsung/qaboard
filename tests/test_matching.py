@@ -6,13 +6,20 @@ import json
 import unittest
 from pathlib import Path
 
-from qaboard.matching import closest, config_distance, config_tokens, js_number, js_stringify, run_distance, string_change
+from qaboard.matching import area_labels, closest, config_distance, config_tokens, js_number, js_stringify, run_distance, string_change
 
 # made with the web app's config_distance, which is tested against them too (tokens.test.js)
 FIXTURE = json.loads((Path(__file__).resolve().parent / 'fixtures' / 'config-distance.json').read_text())
 
 
 class TestLikeTheWebApp(unittest.TestCase):
+  def test_same_names_for_the_areas_of_inputs(self):
+    for case in json.loads((Path(__file__).resolve().parent / 'fixtures' / 'area-labels.json').read_text())['cases']:
+      with self.subTest(case['name']):
+        runs = [{'test_input_path': run.get('path', 'street.png'), 'extra_parameters': {'input_region': run['region']} if 'region' in run else {},
+                 'data': {'annotations': run.get('annotations')}} for run in case['runs']]
+        self.assertEqual(area_labels(runs), case['labels'])
+
   def test_same_distances_as_the_web_app(self):
     self.assertGreater(len(FIXTURE), 50)
     for case in FIXTURE:

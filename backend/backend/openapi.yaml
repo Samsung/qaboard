@@ -10108,6 +10108,7 @@ components:
               test_input_path: {type: string}
               test_input_database: {type: string}
               label: {type: [string, "null"]}
+              area: {type: string, description: "For runs about a region of their input: what to call it, its annotation's labels, else its size and position. Absent for whole inputs."}
               platform: {type: string}
               configurations: {type: array, items: {}}
               extra_parameters: {type: object, additionalProperties: true}

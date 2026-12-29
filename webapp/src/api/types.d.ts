@@ -92,6 +92,8 @@ export type Run = Omit<api.Run, "id"> & {
   extra_parameters_str: string;
   /** all its parameters: the mappings of its configurations, then its tuning parameters */
   params: Record<string, any>;
+  /** for runs about a region of their input, what to call it next to its batch's others (area_labels in utils/runArea.js) */
+  area_label?: string;
   /** metrics that scripts added after the run, by name */
   added_metrics: Record<string, api.AddedMetric>;
 };

@@ -178,6 +178,8 @@ active (the sets seen are per user).
   they are now. `set` is a name alone, `project` the set's, if it has one. One for a crop, a list for runs that use several later. Clients skip the types of regions they don't know.
   Not a parameter, and `run()` doesn't get it: everything
   `run()` can read is in the hash of the run's folder, and relabeling a box doesn't change its results.
+- **What it's called**: its input, then its area: the labels, else the size and position (`area_label` in the same two files as
+  `area_rank` below, tested on `tests/fixtures/area-labels.json`). Two areas of an input with the same labels get their size and position too.
 - **Its reference run** is the same annotation's, even redrawn since: the comparison then says *area redrawn*, as the numbers
   are about two areas. Else (older collections, a set drawn again) the same box's, else none: it's a new area. Never the closest
   coordinates, nor the whole input's run. `area_rank` in `qaboard/matching.py` and `webapp/src/utils/runArea.js`, tested

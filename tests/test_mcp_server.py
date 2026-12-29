@@ -106,6 +106,14 @@ class TestHelpers(unittest.TestCase):
     self.assertEqual(evidence.test_name(nested, [nested, *tests]), 'a (empty: {}, isp.awb: auto, isp.nr.gain: 4, layers[0].type: conv, lr=[1, 2])')
     self.assertEqual(evidence.test_name(tests[2], tests), 'b')
 
+  def test_test_names_say_the_region_of_the_input(self):
+    area = lambda x, labels, **more: {'test_input_path': 'a', 'extra_parameters': {'input_region': {'x': x, 'y': 0, 'w': 8, 'h': 8}}, 'data': {'annotations': [{'id': f'{x}', 'labels': labels}]}, **more}
+    tests = [area(0, ['flat', 'sky']), area(9, []), {'test_input_path': 'a'}]
+    # three tests, not one with three settings
+    self.assertEqual([evidence.test_name(t, evidence.tests_by_name(tests)) for t in tests], ['a · flat, sky', 'a · 8×8 at (9, 0)', 'a'])
+    # a comparison's, named by the server
+    self.assertEqual(evidence.test_name({'test_input_path': 'a', 'area': 'sky'}), 'a · sky')
+
   def test_reference_regions_get_context(self):
     self.assertEqual(evidence.padded({'x': 10, 'y': 20, 'w': 30, 'h': 40}, (640, 480)), (0, 0, 96, 96))
     self.assertEqual(evidence.padded({'x': 600, 'y': 400, 'w': 100, 'h': 100}, (640, 480)), (480, 320, 160, 160))
