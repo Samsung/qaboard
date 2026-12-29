@@ -63,7 +63,7 @@ export const ImagesWindow = ({ id, project, commit, config }) => {
 const icons = Object.fromEntries(Object.entries({
   'split-columns': 'side_by_side', 'drag-handle-vertical': 'wipe', media: 'single', contrast: 'difference',
   comparison: 'compare_with', document: 'compare_with', exchange: 'swap', 'eye-off': 'blind', 'eye-open': 'blind',
-  detection: 'regions', flash: 'adjust', numerical: 'values', 'timeline-area-chart': 'histogram',
+  detection: 'regions', flash: 'adjust', clipped: 'burned', numerical: 'values', 'timeline-area-chart': 'histogram',
   search: 'zoom', 'actual-size': 'actual_size', duplicate: 'copy', 'key-command': 'keyboard', fullscreen: 'screen',
   sensor: 'sensor', 'region-diffs': 'region_diffs', 'region-presets': 'eye', 'timeline-line-chart': 'profile', th: 'table',
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));

@@ -1,7 +1,7 @@
 // Compares an image with a reference: side by side, with a wipe, one at a time (single), or as their difference.
 // With more images (`more`), each shows in a tile, compared with the anchor: see tiles.jsx.
 // See README.md for the props.
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Comparison, touchFirst } from './comparison';
@@ -15,7 +15,7 @@ import { clipRegion, regionAsYaml } from './regions';
 import { DEFAULT_MODE, MODES } from './modes';
 import { imageColors, imageKey, normalizeImage } from './sources';
 import { PixelTiles } from './pixelTiles';
-import { ALL_CHANNELS } from './histogram';
+import { ALL_CHANNELS, CLIPPED, formatShare, histogram } from './histogram';
 import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel, SensorTool } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
@@ -345,7 +345,10 @@ export const ImageViewer = ({
   // e.g. R, Gr, Gb, B. What users say of the sensor (its CFA, black level...): controlled to remember it, e.g. per project.
   const [analysis_values, setAnalysisValues] = useControllable(analysis_values_prop, defaultAnalysisValues, onAnalysisValuesChange);
   const analysis_image_values = analysis_values === 'image' && !!getPixels;
-  const highlight = show_analysis && analysis === 'histogram' && !analysis_image_values && highlight_range ? { ...highlight_range, channels: histogram_channels } : null;
+  // or the pixels burned to white
+  const [clipped, setClipped] = useState(false);
+  const highlight = clipped ? CLIPPED
+    : show_analysis && analysis === 'histogram' && !analysis_image_values && highlight_range ? { ...highlight_range, channels: histogram_channels } : null;
   // On the image's own values: the range picked on their histogram, and the pixels in it, by image (see highlightMask)
   const [image_range, setImageRange] = useState(null);
   const [image_masks, setImageMasks] = useState(null);
@@ -684,6 +687,43 @@ export const ImageViewer = ({
     notify(`The other images are compared with ${tileName(list[index], index)}`);
   };
 
+  // Outside, how more than two images compare is a page of the analysis. It opens with the third image
+  const [images_tab, setImagesTab] = useState(true);
+  const [had_more, setHadMore] = useState(n_way);
+  if (had_more !== n_way) {
+    setHadMore(n_way);
+    setImagesTab(true);
+  }
+  const images_page = n_way && !!outside?.analysis && !fullscreen && images_tab;
+  const was_n_way = useRef(n_way);
+  const openImagesPage = useEffectEvent(() => {
+    if (!outside?.analysis || was_n_way.current === n_way) return;
+    was_n_way.current = n_way;
+    if (!n_way) return;
+    setShowRegions(false);
+    setShowAnalysis(true);
+  });
+  useEffect(() => openImagesPage(), [n_way]);
+
+  // How much of the images is burned, in the view
+  const toggleClipped = () => {
+    setClipped(!clipped);
+    if (clipped) return;
+    const shares = controllers.map((c, i) => {
+      // the first two images have the same viewer
+      const [viewer, pane] = n_way ? [c, 'a'] : [controller, i === 0 ? 'a' : 'b'];
+      const canvas = viewer?.canvas(pane);
+      if (!canvas?.width) return null;
+      try {
+        const { selected, total } = histogram(canvas, CLIPPED);
+        return `${n_way ? tileName(list[i], i) : comparing ? names[pane] : 'the view'}: ${selected ? formatShare(selected, total) : 'none'}`;
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
+    if (shares.length > 0) notify(`Burned to white, ${shares.join(' · ')}`);
+  };
+
   // Display adjustments: an SVG filter on the images
   const filter_id = `qiv-filter-${useId().replace(/:/g, '')}`;
   const primitives = filterPrimitives(adjustments);
@@ -934,7 +974,7 @@ export const ImageViewer = ({
       onState={state => setLevelsStates(previous => ({ ...previous, [name]: state }))}
     />}
     <HighlightLayer controller={controller} pane={name} highlight={highlight} active={visible && shown(name)} width={pane_width} height={pane_height} />
-    <ImageHighlightLayer controller={controller} pane={name} mask={show_analysis ? image_masks?.[name] : null} active={visible && shown(name)} width={pane_width} height={pane_height} />
+    <ImageHighlightLayer controller={controller} pane={name} mask={show_analysis && !clipped ? image_masks?.[name] : null} active={visible && shown(name)} width={pane_width} height={pane_height} />
     {pixelValues(name)}
     {shown(name) && regionOutlines(name)}
     <Crosshair controller={controller} pane={name} />
@@ -1157,6 +1197,15 @@ export const ImageViewer = ({
         />}>
           <ValuesPanel source={pixel_source} available={!!getPixels} unavailable={imageValuesUnavailable} onChange={setValues} />
         </Popover>;
+  const clipped_button = <Button
+        icon="clipped"
+        text={caption('Clipped')}
+        title={`${clipped ? 'Stop highlighting' : 'Highlight'} the pixels burned to white: red, green or blue at its highest value, as displayed`}
+        className={SECONDARY}
+        active={clipped}
+        aria-pressed={clipped}
+        onClick={toggleClipped}
+      />;
   const analysis_button = <Button
         icon={ANALYSIS_ICONS[out ? 'histogram' : analysis]}
         text={caption('Histogram')}
@@ -1186,7 +1235,7 @@ export const ImageViewer = ({
   const tool_groups = [
     ['Compare', mode_picker],
     ['With what', <>{all_button}{compareWith.length > 0 && compare_with_picker}{n_way ? flip_through_button : swap_button}{blind_button}</>],
-    ['Inspect', numeric ? regions_button : <>{regions_button}{adjust_button}{values_button}{analysis_button}</>],
+    ['Inspect', numeric ? regions_button : <>{regions_button}{adjust_button}{clipped_button}{values_button}{analysis_button}</>],
     ['View', <>{zoom_button}{actual_size_button}{copy_button}{keys_button}{can_fullscreen && fullscreen_button}</>],
   ];
 
@@ -1207,19 +1256,38 @@ export const ImageViewer = ({
       }}
       sensorRemembered={sensorRemembered}
     />;
+  const compare_panel = n_way && <ComparePanel
+      entries={entries}
+      main={controller}
+      tiles={tiles}
+      base={base}
+      onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
+      distances={distances}
+      onPair={(i, j) => setPair([imageKey(list[i]), imageKey(list[j])])}
+    />;
   const analysis_content = <AnalysisPanel
       controller={controller}
       comparing={comparing}
       names={names}
-      view={analysis}
-      onViewChange={setAnalysis}
+      view={images_page ? 'images' : analysis}
+      onViewChange={value => {
+        setImagesTab(value === 'images');
+        if (value !== 'images') setAnalysis(value);
+      }}
+      imagesPage={n_way && out ? { label: `${list.length} images`, content: compare_panel } : null}
       profilesOf={out ? 'pointer' : 'view'}
       channels={histogram_channels}
       onChannelsChange={setHistogramChannels}
       range={highlight_range}
-      onRangeChange={setHighlightRange}
+      onRangeChange={value => {
+        setClipped(false);
+        setHighlightRange(value);
+      }}
       imageRange={image_range}
-      onImageRangeChange={setImageRange}
+      onImageRangeChange={value => {
+        setClipped(false);
+        setImageRange(value);
+      }}
       onImageHighlightChange={setImageMasks}
       onGuideChange={setGuide}
       values={analysis_values === 'image' ? 'image' : 'display'}
@@ -1307,15 +1375,7 @@ export const ImageViewer = ({
       </span>
     </div>}
     {!out && regions_strip}
-    {n_way && (show_details || !!out) && <ComparePanel
-      entries={entries}
-      main={controller}
-      tiles={tiles}
-      base={base}
-      onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
-      distances={distances}
-      onPair={(i, j) => setPair([imageKey(list[i]), imageKey(list[j])])}
-    />}
+    {n_way && !out && show_details && compare_panel}
     {numeric && numeric.renderHeader?.({ controller, tiles, images, sizes, names, order: [first, second], comparing, mode, neutral: hidden, active: visible })}
     {!valuesBelow && !out && readout}
     {names_above && <div className="qiv-names" style={{ width: stage_width }}>
@@ -1365,6 +1425,7 @@ export const ImageViewer = ({
         regions={outlines ? active_set?.regions : null}
         activeRegion={index}
         onSelectRegion={selectRegion}
+        highlight={clipped ? CLIPPED : null}
         pixelSource={pixel_source}
         pixelTiles={tiles}
         base={base}

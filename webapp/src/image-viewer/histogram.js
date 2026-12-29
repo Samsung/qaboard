@@ -1,7 +1,7 @@
 // The histograms of what the viewers display, and the pixels in a range of values, highlighted on the images.
 //
 // A highlight is { lo, hi, channels }: the pixels whose channels (R, G, B, Y: luma, those that are true) are all
-// within [lo, hi], 8-bit displayed values.
+// within [lo, hi], 8-bit displayed values. With `any`, one of them is enough, e.g. for clipped pixels.
 
 export const CHANNELS = ['R', 'G', 'B', 'Y'];
 export const ALL_CHANNELS = [true, true, true, true];
@@ -9,12 +9,15 @@ export const ALL_CHANNELS = [true, true, true, true];
 const luma = (r, g, b) => Math.round(0.299 * r + 0.587 * g + 0.114 * b);
 
 // Whether a pixel is highlighted
-export const inRange = (r, g, b, { lo, hi, channels }) => {
+export const inRange = (r, g, b, { lo, hi, channels, any = false }) => {
   const values = [r, g, b, channels[3] ? luma(r, g, b) : 0];
   for (let c = 0; c < 4; c++)
-    if (channels[c] && (values[c] < lo || values[c] > hi)) return false;
-  return true;
+    if (channels[c] && (values[c] >= lo && values[c] <= hi) === any) return any;
+  return !any;
 };
+
+// The pixels burned to white: red, green or blue at its highest
+export const CLIPPED = { lo: 255, hi: 255, channels: [true, true, true, false], any: true };
 
 // [r, g, b, luma] x 256 bins of RGBA pixels (not the transparent ones), and how many are highlighted
 export const histogramOf = (data, width, height, highlight = null) => {

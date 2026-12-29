@@ -79,8 +79,6 @@ describe('outside', () => {
     await act(async () => {});
     fireEvent.click(within(outside.tools).getByText('Flip through'));
     expect(container.querySelector('.qiv-mode-single')).not.toBeNull();
-    // there's no button to show the values of every image: they always show
-    expect(container.textContent).toContain('How far apart');
   });
 
   it('gets the keys, also when the pointer is over another viewer', async () => {
@@ -121,5 +119,18 @@ describe('outside', () => {
     expect(outside.tools.querySelector('button').textContent).toBe('Sensor');
     fireEvent.click(within(outside.tools).getByText('Sensor'));
     expect(within(outside.tools).getByRole('dialog')).toBeTruthy();
+  });
+
+  it('has a page for how more than two images compare, instead of a table above them', async () => {
+    const outside = place();
+    const { container } = render(<ImageViewer image="/new.png" reference="/reference.png" more={['/other.png']} outside={outside} defaultShowAnalysis/>);
+    await act(async () => {});
+    const page = within(outside.analysis);
+    expect(container.querySelector('.qiv-compare')).toBeNull();
+    expect(page.getByText('How far apart')).toBeTruthy();
+    fireEvent.click(page.getByRole('radio', { name: 'Statistics' }));
+    expect(page.queryByText('How far apart')).toBeNull();
+    fireEvent.click(page.getByRole('radio', { name: '3 images' }));
+    expect(page.getByText('How far apart')).toBeTruthy();
   });
 });

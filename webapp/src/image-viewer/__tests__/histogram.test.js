@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { ALL_CHANNELS, channelMax, dragRange, formatCount, formatShare, histogramMax, histogramOf, inRange, rangeDrag, renderHighlight, toggleChannel, valueAt } from '../histogram';
+import { ALL_CHANNELS, channelMax, CLIPPED, dragRange, formatCount, formatShare, histogramMax, histogramOf, inRange, rangeDrag, renderHighlight, toggleChannel, valueAt } from '../histogram';
 
 const ONLY_RED = [true, false, false, false];
 
@@ -22,6 +22,12 @@ describe('histograms', () => {
     expect(inRange(200, 10, 10, { lo: 150, hi: 255, channels: ONLY_RED })).toBe(true);
     expect(inRange(200, 10, 10, { lo: 150, hi: 255, channels: ALL_CHANNELS })).toBe(false);
     expect(inRange(100, 100, 100, { lo: 100, hi: 100, channels: ALL_CHANNELS })).toBe(true);
+  });
+
+  it('finds the pixels burned in any color', () => {
+    expect(inRange(255, 10, 10, CLIPPED)).toBe(true);
+    expect(inRange(255, 255, 255, CLIPPED)).toBe(true);
+    expect(inRange(254, 254, 254, CLIPPED)).toBe(false);
   });
 
   it('scales to the channels shown, without the clipped values', () => {

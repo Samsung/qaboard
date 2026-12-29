@@ -1,6 +1,8 @@
 // 16px icons from Blueprint (https://blueprintjs.com, Apache-2.0): SVG paths, so that the viewer doesn't depend on it
 export const ICONS = {
   // ours, drawn like Blueprint's
+  // the sun, burned to white
+  "clipped": ["M8 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8M7 0h2v3H7zm0 13h2v3H7zM0 7h3v2H0zm13 0h3v2h-3zM1.6 3 3 1.6l2.1 2.1-1.4 1.4zm9.3 9.3 1.4-1.4 2.1 2.1L13 14.4zM13 1.6 14.4 3l-2.1 2.1-1.4-1.4zM3.7 10.9l1.4 1.4L3 14.4 1.6 13z"],
   // the corners of a region, half full
   "region-diffs": ["M1 0h4a1 1 0 0 1 0 2H2v3a1 1 0 0 1-2 0V1a1 1 0 0 1 1-1M0 15v-4a1 1 0 1 1 2 0v3h3a1 1 0 1 1 0 2H1a1 1 0 0 1-1-1m16 0a1 1 0 0 1-1 1h-4a1 1 0 1 1 0-2h3v-3a1 1 0 1 1 2 0zM15 0a1 1 0 0 1 1 1v4a1 1 0 1 1-2 0V2h-3a1 1 0 1 1 0-2zM4 4h8v8H4zm4 1v6h3V5z"],
   // a color filter array: two of its four cells full

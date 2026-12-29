@@ -849,6 +849,25 @@ export const small = {
     '.......dffd.....',
     '.......dddd.....',
   ],
+  // burned: a sun
+  burned: [
+    '.......dd.......',
+    '.......dd.......',
+    '..d..........d..',
+    '...d........d...',
+    '.....dddddd.....',
+    '....dffffffd....',
+    '....dffffffd....',
+    'dd..dffffffd..dd',
+    'dd..dffffffd..dd',
+    '....dffffffd....',
+    '....dffffffd....',
+    '.....dddddd.....',
+    '...d........d...',
+    '..d..........d..',
+    '.......dd.......',
+    '.......dd.......',
+  ],
   // values: numbers
   values: [
     '.................',

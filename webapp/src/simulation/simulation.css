@@ -438,6 +438,14 @@ html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-inp
 .qa-sim .qiv-outside-analysis, .qa-sim .qiv-outside-analysis .qiv-analysis { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .qa-sim .qiv-outside-analysis .qiv-analysis { position: relative; margin: 25px 0 0; padding: 7px 12px 4px; font-size: var(--sim-size); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); }
 .qa-sim .qiv-outside-analysis .qiv-analysis-screen { flex: 1; min-height: 0; overflow: auto; }
+/* they take all the room: what the viewer says is under them, not on their names */
+.qa-sim-room .qiv:has(.qiv-tile) .qiv-header:not(:has(.qiv-names)) .qiv-notes { position: static; height: 0; }
+.qa-sim-room .qiv:has(.qiv-tile) .qiv-header:not(:has(.qiv-names)) .qiv-notes .qiv-toast { position: absolute; z-index: 6; top: auto; bottom: 4px; right: calc((100% - var(--images, 100%)) / 2 + 4px); }
+/* three images or more: their values, and how far apart they are */
+.qa-sim .qiv-outside-analysis .qiv-compare { gap: 4px 56px; padding: 0; font-size: var(--sim-size); }
+.qa-sim .qiv-outside-analysis .qiv-compare-values { flex: 0 1 auto; }
+.qa-sim .qiv-outside-analysis .qiv-compare-delta { padding-left: 24px; }
+.qa-sim .qiv-outside-analysis .qiv-histogram-header:not(:has(.qiv-analysis-values)) { min-height: 0; }
 /* the sensor: a square before the groups of tools, that opens all about it. In the color of their titles, as high as what's under them */
 .qa-sim .qiv-sensor-tool { flex: none; align-self: flex-end; }
 html[data-sim-palette] .qa-sim .qiv-sensor-tool > .qiv-button { --sign-fill: var(--sim-field); flex-direction: column; justify-content: center; gap: 3px; width: 54px; height: 52px; padding: 0; font: var(--sim-size)/14px var(--sim-font); color: var(--sim-text); background: var(--sim-tint); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); box-shadow: var(--sim-raised); }

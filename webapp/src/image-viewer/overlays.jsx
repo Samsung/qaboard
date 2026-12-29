@@ -83,7 +83,7 @@ export const HighlightLayer = ({ controller, pane, highlight, active, width, hei
     } catch {
       // the image server doesn't send CORS headers: the histogram says so
     }
-  }, [shown, highlight?.lo, highlight?.hi, highlight?.channels.join(), width, height]);
+  }, [shown, highlight?.lo, highlight?.hi, highlight?.channels.join(), highlight?.any, width, height]);
   if (!shown) return null;
   return <canvas ref={canvas} className="qiv-highlight" style={{ width, height }} />;
 };

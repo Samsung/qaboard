@@ -107,7 +107,7 @@ export const SensorTool = ({ unavailable, ...props }) => <Popover className="qiv
   {() => <SensorBox {...props} />}
 </Popover>;
 
-export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered, sensorTool = false }) => {
+export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered, sensorTool = false, imagesPage = null }) => {
   const image_values = values === 'image' && !!getPixels;
   const theme = useSyncExternalStore(subscribeTheme, readTheme);
   const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: image_values });
@@ -125,28 +125,31 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
   const values_options = VALUES.map(option => option.value === 'image' && !getPixels
     ? { ...option, title: imageValuesUnavailable ?? "The app doesn't read the image's own values" }
     : option);
+  // more than two images: how they compare
+  const views = imagesPage ? [{ value: 'images', label: imagesPage.label, icon: 'media', title: 'The values of all the images under the pointer, and how far apart they are' }, ...ANALYSES] : ANALYSES;
+  const images_page = view === 'images';
   return <div className="qiv-analysis">
     <div className="qiv-histogram-header">
       <span className="qiv-analysis-pickers">
-        <Segmented className="qiv-analysis-views" label="Analysis of the view" options={ANALYSES} value={view} onChange={onViewChange} />
-        <Segmented
+        <Segmented className="qiv-analysis-views" label="Analysis of the view" options={views} value={view} onChange={onViewChange} />
+        {!images_page && <Segmented
           className={`qiv-analysis-views qiv-analysis-values ${getPixels ? '' : 'qiv-unavailable'}`}
           label="Values"
           options={values_options}
           value={image_values ? 'image' : 'display'}
           onChange={value => (value === 'display' || getPixels) && onValuesChange(value)}
-        />
+        />}
       </span>
-      <span className="qiv-histogram-legend">
+      {!images_page && <span className="qiv-histogram-legend">
         {image_values ? <>
           <GroupingPicker analysis={analysis} value={sensor.grouping} onChange={grouping => onSensorChange({ ...sensor, grouping })} />
           <ImageChannelButtons analysis={analysis} hidden={hidden} onChange={setHidden} />
         </> : <ChannelButtons channels={channels} onChange={onChannelsChange} hint={view === 'histogram' ? 'The range you drag applies to the channels shown.' : ''} />}
         {view !== 'stats' && <LineLegend names={names} comparing={comparing} />}
-      </span>
+      </span>}
     </div>
     <div key={theme} className="qiv-analysis-screen">
-      {image_values ? <>
+      {images_page ? imagesPage?.content : image_values ? <>
         {!sensorTool && <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} />}
         <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
       </> : <>
