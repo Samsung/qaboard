@@ -549,6 +549,22 @@ export const small = {
     '...ddddd...',
   ],
   // two sheets of paper, as in old word processors
+  // a message to the admins: an envelope
+  mail: [
+    'ddddddddddddddddd',
+    'ddfffffffffffffdd',
+    'dfdfffffffffffdfd',
+    'dffdfffffffffdffd',
+    'dfffdfffffffdfffd',
+    'dffffdfffffdffffd',
+    'dfffffdfffdfffffd',
+    'dffffffdddffffffd',
+    'dfffcfffffffcfffd',
+    'dffcfffffffffcffd',
+    'dfcfffffffffffcfd',
+    'dcfffffffffffffcd',
+    'ddddddddddddddddd',
+  ],
   copy: [
     'dddddd..........',
     'dffffdd.........',

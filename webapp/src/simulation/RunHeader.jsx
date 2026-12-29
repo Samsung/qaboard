@@ -9,6 +9,7 @@ import { useComparison } from "../comparison/useComparison";
 import { useSelected } from "../routing/selection";
 import { useCommitTitleParts, commit_title } from "../routing/pageTitle";
 import { Ledger } from "../commitPage/ComparisonHeader";
+import { useFeedback } from "../feedback/Feedback";
 import { CopyLinkButton } from "../components/CopyLinkButton";
 import { ledger_padding, ledger_row_height } from "../components/layout";
 import { close_simulation, find_run } from "./request";
@@ -29,8 +30,8 @@ const Bar = styled(Ledger)`
   .qa-sim-where:has([data-testid="simulation-branch"]) { flex: 0 2 auto; }
   .qa-sim-where .bp6-button { min-width: 0; }
   .qa-sim-where .bp6-button-text { overflow: hidden; text-overflow: ellipsis; }
-  > :first-child, > :last-child { flex: none; }
-  > :last-child { margin-left: auto; }
+  > :first-child, > .qa-sim-page { flex: none; }
+  > .qa-sim-page { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   /* phones: the run is what counts */
   @media (max-width: 640px) {
     gap: 8px;
@@ -47,6 +48,15 @@ const CopyRunLink = ({ text }) => {
   />;
 };
 
+// The other pages have it at the bottom right (feedback/Feedback.jsx), where it covers the images here
+const FeedbackButton = () => {
+  const { open, isOpen, offered } = useFeedback();
+  return offered && <Button
+    size="small" variant="minimal" icon={<PixelSign name="mail"/>} className="qa-sim-copy" aria-label="Send feedback" title="Send feedback to the admins"
+    aria-expanded={isOpen} onClick={() => open('simulation')}
+  />;
+};
+
 export const RunHeader = () => {
   const { new_commit: commit } = useComparison();
   const { query, new_project, project } = useSelected();
@@ -57,6 +67,9 @@ export const RunHeader = () => {
     {!!commit?.id && <BranchPicker project={new_project ?? project} commit={commit} run={run} batch={batch}/>}
     {!!commit?.id && <CommitPicker project={new_project ?? project} commit={commit} run={run} batch={batch}/>}
     {!!commit?.id && <RunPicker commit={commit} run={run}/>}
-    <CopyRunLink text={run ? `${run.test_input_path}, ${title}` : title}/>
+    <div className="qa-sim-page">
+      <FeedbackButton/>
+      <CopyRunLink text={run ? `${run.test_input_path}, ${title}` : title}/>
+    </div>
   </Bar>;
 };

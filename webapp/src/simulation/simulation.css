@@ -195,7 +195,14 @@ html.bp6-dark .qa-sim-thumb { background: var(--sim-text); }
 .qa-sim-blocks td + td { border-left: 1px solid var(--sim-line); }
 /* the signs and the numbers have their columns */
 .qa-sim-blocks .qa-sim-gutter { width: 44px; min-width: 44px; max-width: 44px; padding: 0; font-size: 0; }
-.qa-sim-blocks .qa-sim-number { width: 28px; min-width: 28px; max-width: 28px; padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.qa-sim-blocks th.qa-sim-number { width: 28px; min-width: 28px; max-width: 28px; padding: 0; text-align: center; }
+.qa-sim-blocks td.qa-sim-block { padding: 0; }
+.qa-sim-block > div { display: flex; align-items: center; height: 24px; padding-right: 7px; }
+/* (on the line of the streams' names) */
+.qa-sim-blocks button.qa-sim-name { margin-top: 1px; }
+/* the blocks of a sub-chain step in by the width of a number */
+.qa-sim-block .qa-sim-number { flex: none; box-sizing: border-box; min-width: 28px; height: 25px; margin: 0 6px 0 calc(28px * var(--depth)); padding: 0 3px; line-height: 26px; text-align: center; font-variant-numeric: tabular-nums; border-right: 1px solid var(--sim-line); }
+tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid var(--sim-line); }
 .qa-sim-blocks tr[data-block] { position: relative; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name::after { content: ""; position: absolute; inset: 0; }
@@ -218,11 +225,10 @@ html.bp6-dark .qa-sim-thumb { background: var(--sim-text); }
 .qa-sim-switch:focus-visible { outline: 1px dotted currentColor; outline-offset: -1px; }
 @media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
 /* sub-chains: an arrow opens and closes them, and their blocks are numbered 2.1, 2.2... The arrows have their room on all the rows */
-.qa-sim-blocks .qa-sim-block { padding-left: calc(6px + 14px * var(--depth)); }
-.qa-sim-blocks[data-groups] .qa-sim-block { padding-left: calc(20px + 14px * var(--depth)); }
-.qa-sim-blocks[data-groups] .qa-sim-number { width: 36px; min-width: 36px; max-width: 36px; }
 .qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
-.qa-sim-name > svg { display: inline-block; width: 8px; margin: 0 5px 0 -13px; vertical-align: 1px; }
+/* the arrows of sub-chains, one under the other at the column's end */
+.qa-sim-name:has(> svg) { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; }
+.qa-sim-name > svg { flex: none; width: 8px; }
 .qa-sim-edited { display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; background: currentColor; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }
@@ -326,6 +332,10 @@ html.bp6-dark .qa-sim-menu .bp6-popover-content.bp6-popover-content { background
 .qa-sim-menu .bp6-menu-header { padding: 4px 6px 2px; border: 0; }
 .qa-sim-menu .bp6-menu-header > .bp6-heading { padding: 0; font: 700 var(--sim-size) var(--sim-font); color: var(--sim-muted); }
 .qa-sim-menu .bp6-menu-item.bp6-disabled { opacity: 0.6; }
+
+/* the page's Feedback button is beside the copy button here (RunHeader.jsx), and its form opens under it */
+html[data-sim-palette] button:has(> .qa-feedback-label) { display: none; }
+html[data-sim-palette] [data-testid="feedback-panel"] { top: 72px; bottom: auto; }
 
 /* the images' own window (ImagesWindow.jsx) covers its page */
 html[data-sim-images] :is(#qa-sider, .qa-comparison-header, button:has(> .qa-feedback-label)) { visibility: hidden; }

@@ -49,7 +49,6 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
   const toggle = id => setClosed(closed => new Set(closed.has(id) ? [...closed].filter(other => other !== id) : [...closed, id]));
   const shown = rows.filter(row => !row.parents.some(id => closed.has(id)));
   const in_view = new Set(shown.map(row => row.index));
-  const has_groups = rows.some(row => row.group);
   // the stream under the pointer: {index, side, name}
   const [hovered, setHovered] = useState(null);
   const ends = useMemo(() => hovered ? stream_ends(blocks, hovered) : null, [blocks, hovered]);
@@ -87,12 +86,13 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
         {onStop && <Switch sign="stop" on={stops} is_selected={is_selected} label={`Stop after ${name}`} title={stops ? 'Runs stop here: click to run all the blocks' : `Stop after ${name}`} onClick={on.onStop}/>}
         {can_bypass && <Switch sign="bypass" on={bypassed} is_selected={is_selected} label={`Bypass ${name}`} title={bypassed ? 'Bypassed: click to run it again' : `Bypass ${name}: runs skip it`} onClick={on.onBypass}/>}
       </td>}
-      <td className="qa-sim-number">{number}</td>
-      <td className="qa-sim-block" style={{ '--depth': depth }}>
+      {/* (one cell for both columns, so that the blocks of a sub-chain step in whole: number, line and name) */}
+      <td className="qa-sim-block" colSpan={2} style={{ '--depth': depth }}><div>
+        <span className="qa-sim-number">{number}</span>
         {/* it covers the row (simulation.css): a click anywhere selects the block, or opens and closes the sub-chain */}
-        <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{arrow && <PixelSign name={arrow}/>}{name}</button>
+        <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}{arrow && <PixelSign name={arrow}/>}</button>
         {edited && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"/>}
-      </td>
+      </div></td>
       {has_streams && <>
         <td>{streams_of(index, 'in', inputs)}</td>
         <td>{streams_of(index, 'out', outputs)}</td>
@@ -129,7 +129,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     });
   };
 
-  return <table className="qa-sim-blocks" aria-label="Blocks" data-groups={has_groups || undefined}>
+  return <table className="qa-sim-blocks" aria-label="Blocks">
     <thead><tr>
       {has_signs && <th scope="col" className="qa-sim-gutter" aria-label="Stop, bypass">
         {onStop && <span className="qa-sim-sign" data-sign="stop" title="Where the run stops"><PixelSign name="stop"/></span>}

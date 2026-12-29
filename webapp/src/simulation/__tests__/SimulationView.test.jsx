@@ -2,12 +2,13 @@
  * The simulation of a run: its blocks, parameters and images, running it again and its history.
  * Run with: cd webapp && npm test -- simulation
  */
-import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { RouteMatch, history } from '../../routing/router';
 import { route_paths } from '../../routing/route_paths';
+import { FeedbackContext } from '../../feedback/Feedback';
 import { RunHeader } from '../RunHeader';
 import { SimulationView } from '../SimulationView';
 import { metric_fields } from '../RunMetrics';
@@ -338,6 +339,17 @@ describe('SimulationView', () => {
     const query = new URLSearchParams(window.location.search);
     expect([query.get('selected_views'), query.get('simulation')]).not.toContain('simulation');
     expect(query.has('simulation')).toBe(false);
+  });
+
+  it("has the page's Feedback button beside the copy button, when the page offers one", async () => {
+    const open_feedback = vi.fn();
+    const header = <HistoryRouter history={history}><ComparisonContext.Provider value={{ new_commit: commit_with(), selected: {} }}><RunHeader/></ComparisonContext.Provider></HistoryRouter>;
+    renderWithProviders(<FeedbackContext.Provider value={{ open: open_feedback, isOpen: false, offered: true }}>{header}</FeedbackContext.Provider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    expect(open_feedback).toHaveBeenCalledWith('simulation');
+    cleanup();
+    renderWithProviders(header);
+    expect(screen.queryByRole('button', { name: 'Send feedback' })).not.toBeInTheDocument();
   });
 
   it('colors the copy button for a second after a click', async () => {

@@ -21,7 +21,7 @@ import { pageContext, feedbackBody } from "./context";
 import { listenToErrors } from "./recentErrors";
 import { Callout } from "../components/headings";
 
-const FeedbackContext = createContext({ open: () => {}, isOpen: false });
+export const FeedbackContext = createContext({ open: () => {}, isOpen: false, offered: false });
 export const useFeedback = () => useContext(FeedbackContext);
 
 // as backend/backend/feedback.py MAX_MESSAGE
@@ -334,7 +334,8 @@ export const FeedbackProvider = ({ children }) => {
     return () => root.removeProperty('--qa-feedback-room');
   }, [show_button]);
 
-  const value = useMemo(() => ({ open, isOpen: state.isOpen }), [open, state.isOpen]);
+  // `offered`: the pages show a button. A page can have its own and hide ours (simulation/RunHeader.jsx)
+  const value = useMemo(() => ({ open, isOpen: state.isOpen, offered: show_button }), [open, state.isOpen, show_button]);
   return <FeedbackContext.Provider value={value}>
     {children}
     {state.isOpen
