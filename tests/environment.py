@@ -14,13 +14,19 @@ from qaboard.terminal import CI_VARIABLES
 
 CI_AND_COLORS = frozenset({*ci_env_variables, *CI_VARIABLES, *(name for _, name in ci_providers),
                            'NO_COLOR', 'FORCE_COLOR', 'CLICOLOR_FORCE', 'QA_COLOR'})
+# What tests/__init__.py sets so that `qa` has its open-source defaults. Without them, on a machine with a site package,
+# the `qa` a test starts uses the site's: its server, its storage, its runner (qa batch sends the runs to LSF...)
+OPEN_SOURCE_DEFAULTS = frozenset({'QABOARD_IGNORE_SITE', 'QA_USER_SECRETS'})
 
 
 def outside_ci(prefixes: Iterable[str] = ('QA', 'CI_', 'GITHUB_'), keep: Iterable[str] = (),
                environ: Mapping[str, str] | None = None) -> dict[str, str]:
-  """A copy of the environment without the CI's variables, the color settings, and the variables with these prefixes"""
+  """
+  A copy of the environment without the CI's variables, the color settings, and the variables with these prefixes
+  (but OPEN_SOURCE_DEFAULTS stay)
+  """
   environ = os.environ if environ is None else environ
-  prefixes, keep = tuple(prefixes), set(keep)
+  prefixes, keep = tuple(prefixes), {*keep, *OPEN_SOURCE_DEFAULTS}
   return {k: v for k, v in environ.items() if k in keep or not (k in CI_AND_COLORS or (prefixes and k.startswith(prefixes)))}
 
 
