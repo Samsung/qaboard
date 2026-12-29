@@ -84,7 +84,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.0",
     "babel-plugin-react-compiler": "^1.0.0",
-    "jsdom": "^28.1.0",
+    "jsdom": "^29.1.1",
     "markdown-it": "^15.0.3",
     "oxlint": "^1.94.0",
     "rollup-plugin-visualizer": "^7.1.3",

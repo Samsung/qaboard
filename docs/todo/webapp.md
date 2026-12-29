@@ -9,6 +9,12 @@ What each section means: [README.md](README.md).
 
 ## To fix
 
+### Tests
+- **jsdom 30 and later** (we have 29.1): faster still, but 16 tests fail with 31.3. It has `matchMedia`, so the sidebar's tests
+  see a narrow window (1024 px), and `toHaveStyle` reads CSS variables and `style` differently. [S]
+- **Each test file loads Blueprint again**, 3,500 small files: setup and imports take more of the suite's time than the tests.
+  Bundling it once (`test.deps.optimizer.client`) needs React in the bundle too, without two copies of it. [M]
+
 ### Pages and viewers
 - **Crops open the whole input** (`src/inputs/CollectionPage.jsx`): a collection member about a region opens the input in the viewer without outlining the region; show it there as a read-only region. [S, behaviour]
 - **The home of a project that doesn't exist, or that people can't see, stays blank** (`/dev/nope`): its requests answer 403, and nothing says so.

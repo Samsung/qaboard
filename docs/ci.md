@@ -43,8 +43,8 @@ From the repository's root. The end-to-end jobs need docker, and kind, kubectl a
   (`--load 4` alongside busy processes; a failure prints the seed to run again with `--seed`)
 - **webapp**: `cd webapp && npm ci && npm run lint && npm run typecheck && npm test -- --run && npm run build && npm run e2e`
   (the first time: `npx playwright install chromium`). `E2E_BROWSERS=firefox,webkit npm run e2e` runs the Playwright tests in other browsers, which CI
-  doesn't, on purpose: `tests/realworld/browsers/run.sh --e2e` has them, in Playwright's image. CI runs it in 3 parallel parts: the unit tests in 2 shards
-  (`--shard=1/2`, `--shard=2/2`), and lint, types, build and the Playwright tests, then the app of `qa mcp` in an MCP
+  doesn't, on purpose: `tests/realworld/browsers/run.sh --e2e` has them, in Playwright's image. CI runs it in 4 parallel parts: the unit tests in 2 shards
+  (`--shard=1/2`, `--shard=2/2`), and the Playwright tests in 2 shards (`npm run e2e -- --shard=1/2`), the first with lint, types and the app of `qa mcp` in an MCP
   Apps host (`tests/mcp_app/README.md`).
 
 ### While you work: the tests your change needs
@@ -80,6 +80,13 @@ A test that fails in some orders only usually reads state an earlier test left: 
 - **helm**: `helm lint charts/qaboard -f charts/qaboard/quickstart.yaml`, then (kubeconform 0.7.0 on your PATH)
   `python3 .github/scripts/validate_chart.py --cache ~/.cache/kubeconform charts/qaboard charts/qaboard/ci/*.yaml charts/qaboard/quickstart.yaml`.
   It tries again only when the download of a schema fails
+- **backend**: its tests, in its image, on docker-compose.yml's PostgreSQL and on 12. On your computer, without docker: `backend/CLAUDE.md`.
+  As CI does, after `QABOARD_VERSION=dev docker compose build backend` (another PostgreSQL: `export QABOARD_POSTGRES_VERSION=12`, with other volumes: `COMPOSE_PROJECT_NAME=pg12`):
+  ```bash
+  ./deployments/deploy.py deployments/production.env compose up -d --wait db redis
+  ./deployments/deploy.py deployments/production.env compose run --rm --no-deps -e BACKEND_TEST_MODE=no-mock \
+    -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
+  ```
 - **docker**: `QABOARD_VERSION=dev docker compose build`, `./deployments/deploy.py deployments/production.env up --no-pull --init`,
   then `uv run --frozen python .github/scripts/uploads_e2e.py http://localhost:5151 --create-admin '...'` (the command is in its docstring)
 - **kubernetes-runner-e2e** (creates and deletes its own kind cluster):
@@ -108,6 +115,16 @@ all, use [pinact](https://github.com/suzuki-shunsuke/pinact) and read what chang
 pinact run            # tags to commits
 pinact run --update   # latest versions
 ```
+
+## Keep it fast
+
+A run takes as long as its longest job (`docker`, then `webapp`; on master, `helm-e2e`). What made it slow before:
+- **Steps one after the other in one job** that don't need each other: give them a job, with its files in `ci_changes.py`.
+  Not too many: runners start a limited number of jobs at a time, for all the branches.
+- **The integration tests' cleanup**, after each of 1,500 tests: `empty_tables()` in `backend/integration_tests/conftest.py`.
+- **`*ByRole` queries** in the web app's tests: jsdom computes the style of each element. Its version matters: 29.1
+  is about twice as fast as 28 on our biggest files (30 and later: `docs/todo/webapp.md`).
+- Runners' CPUs differ: the same tests take up to twice as long. Compare several runs, or on one computer.
 
 ## Changing the mapping
 

@@ -23,8 +23,9 @@ Then, for each job that runs, the tests your change touches first, the whole sui
 | Job | Quick | Whole (what CI runs) |
 |---|---|---|
 | python | `uv run green tests.test_config` (your modules) | `uv run green tests`, `uv run ruff check backend qaboard`, `uv run ty check`, `uv run ty check --project backend` (after `uv sync` in `backend/`), `uv run website/release-notes/release_notes.py check --strict` |
-| docker (backend) | `cd backend && uv run python -m pytest -q -p no:cacheprovider tests/test_<area>.py`, and the files of `integration_tests/` it touches (they need the dev server: `backend/CLAUDE.md`) | `tests` and `integration_tests`, `-n 4`, also on PostgreSQL 12 (C headers: `backend/tests/TESTING.md`) |
+| backend | `cd backend && uv run python -m pytest -q -p no:cacheprovider tests/test_<area>.py`, and the files of `integration_tests/` it touches (they need the dev server: `backend/CLAUDE.md`) | `tests` and `integration_tests`, `-n 4`, also on PostgreSQL 12 (C headers: `backend/tests/TESTING.md`) |
 | webapp | `cd webapp && npx vitest run src/<folder>` | `npm run lint && npm run typecheck && npm test -- --run`, then `npm run build && npm run e2e` |
+| docker | | Builds every image, deploys them, `uploads_e2e.py`, a rolling deploy: `docs/ci.md` |
 | docs (the Website workflow, and the image builds) | | `cd website && yarn install && QABOARD_MEDIA=remote yarn build`: fails on broken links and MDX errors |
 
 What fails most often in CI, for changes that passed locally: `integration_tests/test_admin.py::test_settings_list` (a new
