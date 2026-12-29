@@ -45,7 +45,7 @@ TEXT_BYTES = 256_000
 DIRECT_IMAGE_BYTES = 4_000_000
 # Files sent whole to the app's viewers (output_content), each at most: they travel through the chat's host
 APP_BYTES = 4_000_000
-# In runs' folders, not in their manifest (outputs_manifest in qaboard/utils.py)
+# In runs' folders, not in their manifest (outputs_manifest in qaboard/manifests.py)
 NOT_IN_MANIFESTS = ('log.txt', 'latest_attempt.txt')
 
 

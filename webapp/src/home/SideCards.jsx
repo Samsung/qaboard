@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Classes, Icon, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
 import { HASH, isPreview, resolveLink } from "../releaseNotes/logic";
 import { overviewQuery } from "../storage/api";

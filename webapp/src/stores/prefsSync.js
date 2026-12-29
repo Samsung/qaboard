@@ -7,7 +7,7 @@
 import { useEffect } from "react";
 
 import { http } from "../api/http";
-import { useUser } from "../hooks";
+import { useUser } from "../hooks/server";
 import { usePrefsStore } from "./prefs";
 
 // Not `siderCollapsed` (it depends on the screen) nor `milestones` (they move to the account, see milestones/hooks.js)

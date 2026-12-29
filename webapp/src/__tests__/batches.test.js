@@ -2,7 +2,7 @@
 import { compute_batches, compute_config, available_batch } from '../selectors/batches';
 import { normalize_commit, normalize_metrics } from '../api/normalize';
 import { matching_output, index_outputs } from '../matching/match';
-import { used_metrics_signature, with_used_metrics } from '../hooks';
+import { used_metrics_signature, with_used_metrics } from '../comparison/useComparison';
 
 const deep_freeze = o => {
   Object.values(o).forEach(v => typeof v === 'object' && v !== null && deep_freeze(v));

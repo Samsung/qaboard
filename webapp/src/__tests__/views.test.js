@@ -2,7 +2,7 @@
  * The commit page's views (views.js): one registry, ids named like the views, older ids still read.
  */
 import { VIEWS, VIEW_ALIASES, normalize_view, normalize_views, shows_reference_bar, metrics_views, view_label } from '../views';
-import { batch_name, pretty_label } from '../utils';
+import { batch_name, pretty_label } from '../utils/batchName';
 import schema from 'qaboard-schemas/qaboard.schema.json';
 
 describe('views', () => {

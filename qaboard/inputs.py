@@ -201,7 +201,7 @@ def entrypoint_metadata(contexts: List['RunContext'], config: Dict[str, Any]) ->
   that's said on stderr). Inputs of a bucket are downloaded first (iterators.filter_metadata).
   """
   from .iterators import filter_metadata
-  from .utils import entrypoint_module
+  from .entrypoint import entrypoint_module
   # asked first: entrypoint_module() reports an error without an entrypoint, and projects that only use the SDK have none
   if not (config.get('project') or {}).get('entrypoint') or not hasattr(entrypoint_module(config), 'metadata'):
     return [{} for _ in contexts]

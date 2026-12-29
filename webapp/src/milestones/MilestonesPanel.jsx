@@ -20,10 +20,12 @@ import {
 } from "@blueprintjs/core";
 
 import AuthButton from "../components/authentication/Auth";
-import { useUser, useComparison } from "../hooks";
+import { useUser } from "../hooks/server";
+import { useComparison } from "../comparison/useComparison";
 import { useIsPhone } from "../siderState";
 import { usePrefsStore } from "../stores/prefs";
-import { match_query, pretty_label } from "../utils";
+import { match_query } from "../utils/runFilters";
+import { pretty_label } from "../utils/batchName";
 import { copyWithToast } from "../utils/clipboard";
 import {
   milestone_name, milestone_url, owner_name, relative_date, results_project, group_parts,

@@ -169,7 +169,7 @@ def test_a_projects_first_commit_shows_at_once(client):
 
 def test_processes_share_the_usage(client, monkeypatch):
   from backend import hybrid_cache
-  from backend.api import api
+  from backend.api import project_lists as api
   saved = {}
   monkeypatch.setattr(hybrid_cache, 'get_many', lambda keys: {key: saved[key] for key in keys if key in saved})
   monkeypatch.setattr(hybrid_cache, 'set_many', lambda values, ttl: saved.update(values))

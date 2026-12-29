@@ -22,7 +22,8 @@ import {
 
 import { Link } from "../router";
 import { useSelected, updateSelected } from "../selection";
-import { useUrlText, useSiteConfig, useSharedPaths } from "../hooks";
+import { useUrlText } from "../hooks/useUrlText";
+import { useSiteConfig, useSharedPaths } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { usePageTitle, join_title, project_name } from "../pageTitle";

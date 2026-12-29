@@ -1,7 +1,7 @@
 // The numbers of the commit page's Summary and Metrics diff views.
 // The backend computes the same for GET /api/v1/commit/<sha>/compare, that `qa gate` uses (backend/backend/compare.py):
 // both are tested against tests/fixtures/metrics-compare.json. Change one, change the other.
-import { median } from "../utils";
+import { median } from "./numbers";
 import { has_tolerance, within_tolerance } from "./tolerance";
 import { is_number } from "./types";
 

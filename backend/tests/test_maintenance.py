@@ -118,8 +118,8 @@ def test_config_says_banner_and_read_only(dummy_app, monkeypatch):
   sa_sql = types.ModuleType('sqlalchemy.sql')
   sa_sql.label = MagicMock()
   monkeypatch.setitem(sys.modules, 'sqlalchemy.sql', sa_sql)
-  sys.modules.pop('backend.api.api', None)
-  import backend.api.api as api
+  sys.modules.pop('backend.api.site_config', None)
+  import backend.api.site_config as api
   try:
     from backend import maintenance
     monkeypatch.setattr(maintenance, 'banner', lambda: {"text": "Hello", "level": 'warning', "starts_at": None, "ends_at": None})
@@ -129,7 +129,7 @@ def test_config_says_banner_and_read_only(dummy_app, monkeypatch):
     assert config['banner']['text'] == "Hello" and config['read_only'] == {"message": None}
     assert 'banner' not in api.SIGNED_IN_ONLY and 'read_only' not in api.SIGNED_IN_ONLY
   finally:
-    sys.modules.pop('backend.api.api', None)
+    sys.modules.pop('backend.api.site_config', None)
 
 
 def test_banner_header(dummy_app, settings, monkeypatch):

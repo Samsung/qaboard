@@ -6,7 +6,7 @@ import { screen, fireEvent } from '@testing-library/react';
 import { DateTime } from 'luxon';
 
 import { AddedMetricMark, addedMetricText, addedMetricsHint } from '../AddedMetricMark';
-import { MetricsTags } from '../metrics';
+import { MetricsTags } from '../MetricTag';
 import { TableCompare, TableKpi } from '../tables';
 import { normalize_output } from '../../api/normalize';
 import { renderWithProviders } from '../../test-utils';

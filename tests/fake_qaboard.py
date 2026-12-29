@@ -145,7 +145,7 @@ FILES = {
   'figure.plotly.json': {'st_size': 200, 'md5': 'iii'},
   # a type given in qaboard.yaml (PROJECT_DATA)
   'timings.txt': {'st_size': 700, 'md5': 'jjj'},
-  # like real manifests (outputs_manifest in qaboard/utils.py), without log.txt
+  # like real manifests (outputs_manifest in qaboard/manifests.py), without log.txt
 }
 # (the new runs', the reference runs'): text, or bytes
 TEXTS = {

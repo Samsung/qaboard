@@ -1,6 +1,7 @@
 // Turn API responses into what the app works with. Applied once, when the data is fetched:
 // components and hooks never modify server data afterwards.
-import { metrics_fill_defaults, merge_metrics_definitions, is_placeholder_commit, placeholder_title } from "../utils";
+import { metrics_fill_defaults, merge_metrics_definitions } from "../utils/metricDefinitions";
+import { is_placeholder_commit, placeholder_title } from "../utils/commits";
 import { default_project } from "../defaults";
 import { with_key_metrics } from "../keyMetrics";
 
@@ -11,7 +12,7 @@ const metric_names = list => list.filter(m => typeof m === 'string' && !m.starts
 const optional_lists = ['summary_metrics', 'dashboard_metrics', 'dashboard_evolution_metrics'];
 
 // The metrics file's definitions, with those declared in code (`definitions`). main_metrics can list metrics
-// that were not declared: components show them with neutral definitions (metric_info in utils.js).
+// that were not declared: components show them with neutral definitions (metric_info in utils/metricDefinitions.js).
 export const normalize_metrics = (qatools_metrics, definitions) => {
   const merged = merge_metrics_definitions(qatools_metrics, definitions);
   if (!merged) return merged;

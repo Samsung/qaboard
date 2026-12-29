@@ -720,7 +720,7 @@ def _make_run_dir(plan: RunPlan) -> Path:
   if plan.new_attempt:
     run_dir = attempts.reserve_or_keep(run_dir)
   if not plan.resume and not plan.custom_output and run_dir.exists():
-    from .utils import clean_output_dir
+    from .streams import clean_output_dir
     clean_output_dir(run_dir)
   _mkdir_shared(run_dir)
   if plan.new_attempt:
@@ -1259,7 +1259,7 @@ class ActiveRun:
     # SIGTERM (a job that is killed, a preempted node) ends the block like Ctrl+C: the run is marked as failed.
     # Unless the program handles it: its handler decides
     if threading.current_thread() is threading.main_thread() and self._entered_sigterm is None and not stopped.left_to_users_handler():
-      from .utils import interrupted_by_sigterm
+      from .signals import interrupted_by_sigterm
       self._entered_sigterm = interrupted_by_sigterm()
       self._entered_sigterm.__enter__()
     return self
@@ -1557,7 +1557,7 @@ class ActiveRun:
     return self._previous_time + (self._ended_at or time.time()) - self._started_at
 
   def _capture(self) -> None:
-    from .utils import TeeStream
+    from .streams import TeeStream
     try:
       self._log_file = open(self.output_dir / 'log.txt', 'a', encoding='utf-8', errors='replace')
     except OSError as e:
@@ -1570,7 +1570,7 @@ class ActiveRun:
       self._tees.append((name, tee, stream))
 
   def _release_output(self) -> None:
-    from .utils import TeeStream
+    from .streams import TeeStream
     for name, tee, stream in reversed(self._tees):
       current = getattr(sys, name)
       if current is tee:
@@ -1878,7 +1878,7 @@ class ActiveRun:
       (self.output_dir / METRICS_FILE).write_text(json.dumps(jsonable(metrics), sort_keys=True, indent=2, separators=(',', ': ')))
       if definitions or (self.output_dir / DEFINITIONS_FILE).exists():
         (self.output_dir / DEFINITIONS_FILE).write_text(json.dumps(definitions, sort_keys=True, indent=2, separators=(',', ': ')))
-      from .utils import save_outputs_manifest, total_storage
+      from .manifests import save_outputs_manifest, total_storage
       manifest = save_outputs_manifest(self.output_dir, config=self._setup.config)
       self._data['storage'] = total_storage(manifest)
       if self.share:

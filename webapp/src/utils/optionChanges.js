@@ -1,6 +1,6 @@
 // Which values of a visualization's option (the stages of a pipeline, the frames of a sequence...) have the same files as
 // the reference, from the hashes in both manifests: the control of the option marks them (components/DynamicOptionControl)
-import { compare_data } from "../utils";
+import { compare_data } from "./sameData";
 import { generateViewPaths } from "./dynamicOptions";
 
 // { [value]: 'same' | 'different' }, without the values we can't tell: files without a hash, or that the reference lacks.

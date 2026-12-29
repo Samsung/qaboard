@@ -17,12 +17,16 @@ import {
 
 import { Suspense, lazy, useRef, useState } from "react";
 import { useRouter } from "./router";
-import { format_local_date, parse_local_date, path_segment } from "./selection";
+import { format_local_date, parse_local_date } from "./utils/dateRange";
+import { path_segment, updateSelected } from "./selection";
 import { ComparisonHeader } from "./components/ComparisonHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
-import { useBranches, useCommitsList, useComparison, useListView, useUrlText, updateSelected } from "./hooks";
+import { useBranches } from "./hooks/projects";
+import { useCommitsList, useComparison } from "./comparison/useComparison";
+import { useListView } from "./hooks/commitsList";
+import { useUrlText } from "./hooks/useUrlText";
 
-import { sider_width } from './AppSider'
+import { sider_width } from "./sider/parts";
 import { CopyLinkButton } from "./components/CopyLinkButton";
 import { list_title, history_title } from "./pageTitle";
 

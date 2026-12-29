@@ -8,8 +8,10 @@ import { DateTime } from "luxon";
 import { http } from "../api/http";
 import { misses_targets, missed_text } from "../missed";
 import { commitQuery } from "../api/queries";
-import { path_segment, stringify_query, show_reference, add_reference, is_default_name, other_refs_to_query } from "../selection";
-import { pretty_label, match_query } from "../utils";
+import { path_segment, stringify_query, other_refs_to_query } from "../selection";
+import { show_reference, add_reference, is_default_name } from "../comparison/references";
+import { pretty_label } from "../utils/batchName";
+import { match_query } from "../utils/runFilters";
 import { ref, REF_PATTERN, parse_ref } from '../publicIds';
 import { toRelative } from '../utils/dates';
 

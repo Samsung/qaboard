@@ -6,7 +6,7 @@
 import { screen, within } from '@testing-library/react';
 import { renderWithProviders as render } from '../../test-utils';
 
-import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../../utils';
+import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../metricDefinitions';
 import { normalize_commit } from '../../api/normalize';
 import { compute_batches } from '../../selectors/batches';
 import { rules_from_query } from '../../matching/rules';

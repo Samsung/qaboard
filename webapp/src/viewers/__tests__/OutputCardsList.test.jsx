@@ -7,7 +7,7 @@ import { act } from 'react';
 import { setupIntersectionMocking, resetIntersectionMocking, mockAllIsIntersecting } from 'react-intersection-observer/test-utils';
 import { MemoryRouter } from 'react-router';
 import { renderWithProviders, test_labels } from '../../test-utils';
-import { ComparisonContext, TogetherContext } from '../../hooks';
+import { ComparisonContext, TogetherContext } from '../../comparison/useComparison';
 import { side_color } from '../../sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';

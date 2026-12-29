@@ -11,7 +11,7 @@ import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
 import { QueryError } from "../components/states";
 import { setupQuery, setUp } from "./api";
-import { useAppName, useSiteConfig } from "../hooks";
+import { useAppName, useSiteConfig } from "../hooks/server";
 import { Callout, Heading } from "../components/headings";
 
 

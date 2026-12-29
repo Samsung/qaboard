@@ -7,7 +7,7 @@ or a metrics_definitions.json the run wrote): `metrics_definitions` in POST /api
 They are kept in the commit's data, and in the project's for commits on the reference branch (the project's are
 what lists of commits use), under `metrics_definitions`: they never replace the metrics file's `qatools_metrics`.
 Readers merge both, field by field, the code winning (`available_metrics` below, `merge_metrics_definitions` in
-`webapp/src/utils.js`).
+`webapp/src/utils/metricDefinitions.js`).
 """
 from typing import Any, Dict, Optional
 

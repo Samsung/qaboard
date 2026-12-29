@@ -6,7 +6,7 @@ import { Button, Card, Classes, Collapse, Icon, Intent, PopoverNext, Tag } from 
 import { Link } from "../router";
 import { path_segment } from "../selection";
 import { Time } from "../settings/format";
-import { useUser } from "../hooks";
+import { useUser } from "../hooks/server";
 import { rulesQuery } from "./api";
 import { Callout, Heading } from "../components/headings";
 

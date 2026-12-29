@@ -2,7 +2,7 @@
 import { Button, Classes, Icon, MenuItem } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
-import { is_placeholder_commit, placeholder_hint } from "../utils";
+import { is_placeholder_commit, placeholder_hint } from "../utils/commits";
 
 
 // as git knows it in people's clones, without the remote's name

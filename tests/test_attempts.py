@@ -201,7 +201,7 @@ class TestAttemptDirs(unittest.TestCase):
     run_in(self.first, **{'log.txt': 'one', 'log.lsf.txt': 'requeued job'})
     second = attempts.reserve(self.first)
     own = os.stat(self.first / 'log.lsf.txt')
-    with mock.patch('qaboard.utils.own_log_files', return_value={(own.st_dev, own.st_ino)}):
+    with mock.patch('qaboard.streams.own_log_files', return_value={(own.st_dev, own.st_ino)}):
       attempts.remove_previous(second)
     self.assertEqual((self.first / 'log.lsf.txt').read_text(), 'requeued job')
     self.assertFalse((second / 'log.attempt1.lsf.txt').exists())
@@ -279,7 +279,7 @@ class TestAttemptDirs(unittest.TestCase):
 
 class TestCleanOutputDirKeeps(unittest.TestCase):
   def test_keep(self):
-    from qaboard.utils import clean_output_dir
+    from qaboard.streams import clean_output_dir
     with tempfile.TemporaryDirectory() as tmp:
       output_dir = Path(tmp) / 'run'
       run_in(output_dir, **{POINTER: '2\n', 'out.txt': ''})

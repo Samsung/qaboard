@@ -10,7 +10,8 @@ import click
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
 from .payloads import sent_input_metadata
-from .utils import merge, input_metadata
+from .utils import merge
+from .entrypoint import input_metadata
 
 def _win_normalize(p: Path) -> Path:
     """Strip Windows extended-length prefixes (`\\\\?\\UNC\\` -> `\\\\`, `\\\\?\\` -> ``) so resolved paths compare with .relative_to(); for path COMPARISON only (plain form may exceed MAX_PATH)."""

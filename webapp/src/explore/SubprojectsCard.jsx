@@ -4,7 +4,7 @@ import { Link } from "../router";
 
 import { Button, Card, Classes, Collapse, Icon } from "@blueprintjs/core";
 
-import { useProjects } from "../hooks";
+import { useProjects } from "../hooks/projects";
 import { usePrefsStore } from "../stores/prefs";
 import { build_tree, is_listed } from "./tree";
 import { LastActivity, QuietTag } from "./ExplorePage";

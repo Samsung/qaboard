@@ -52,7 +52,7 @@ export const rules_from_query = query => {
   return recent.get(key);
 };
 
-// The rules for the references shown together with the one compared (see `together` in src/hooks.js): pairs and
+// The rules for the references shown together with the one compared (see `together` in src/comparison/useComparison.js): pairs and
 // preferences are about names and facts, they apply to any reference. Pins name runs of the reference compared: they
 // stay with it. The same object for the same rules.
 const shared_rules_cache = new WeakMap();

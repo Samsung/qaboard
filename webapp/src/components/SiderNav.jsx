@@ -1,4 +1,4 @@
-// The sidebar's navigation (AppSider.jsx): lists of links, and entries with pages under them that a button shows.
+// The sidebar's navigation (sider/AppSider.jsx): lists of links, and entries with pages under them that a button shows.
 // Blueprint's menu look, without its menu roles: the sidebar is navigation, not an application menu.
 // - NavLink: a link (or, without href, a button) drawn like a Blueprint MenuItem
 // - NavList: a list of them, each in a <li>

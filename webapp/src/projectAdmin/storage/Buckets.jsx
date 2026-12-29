@@ -17,7 +17,7 @@ import { Time } from "../../settings/format";
 import { Loading, QueryError } from "../../components/states";
 import { projectStorageQuery, previewBucket, saveBucket, changeBucket, disconnectBucket, binary_size, scope_text, is_project_scope } from "./api";
 import { Callout } from "../../components/headings";
-import { useExportDestinations } from "../../hooks";
+import { useExportDestinations } from "../../hooks/server";
 import { showSuccess } from "../../utils/toasts";
 
 

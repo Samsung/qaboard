@@ -12,7 +12,8 @@ import {
 
 import { Link, history, useRouter } from "../router";
 import { useSelected, updateSelected } from "../selection";
-import { useUrlText, useUser } from "../hooks";
+import { useUrlText } from "../hooks/useUrlText";
+import { useUser } from "../hooks/server";
 import { copyWithToast, copyLink } from "../utils/clipboard";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { toaster } from "../toaster";

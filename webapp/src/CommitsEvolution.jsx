@@ -15,11 +15,16 @@ import {
   Switch
 } from "@blueprintjs/core";
 
-import { useSelected, useSiteConfig, useUrlText, updateSelected } from "./hooks";
+import { useSelected, updateSelected } from "./selection";
+import { useSiteConfig } from "./hooks/server";
+import { useUrlText } from "./hooks/useUrlText";
 import { OutputCard } from "./viewers/OutputCard";
 import { useViewerControls, config_visualizations } from "./viewers/controls";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
-import { hash_color, average, median, metric_info, make_output_filter } from "./utils";
+import { hash_color } from "./utils/colors";
+import { average, median } from "./utils/numbers";
+import { metric_info } from "./utils/metricDefinitions";
+import { make_output_filter } from "./utils/runFilters";
 import { aggregation_name, geomean, summary_aggregation } from "./utils/compare";
 import { matching_output } from "./matching/match";
 import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers, targetFits } from "./evolutionAxis";
@@ -580,7 +585,7 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
   const { docs_root } = useSiteConfig();
   const qatools_metrics = project_data?.data?.qatools_metrics;
   const { available_metrics = {}, default_metric: configured_default_metric } = qatools_metrics || {};
-  // select_metrics: the Trends page's. Else those lists of commits ask the server to aggregate (aggregation_metrics in hooks.js)
+  // select_metrics: the Trends page's. Else those lists of commits ask the server to aggregate (aggregation_metrics in hooks/commitsList.js)
   const offered_metrics = useMemo(
     () => select_metrics?.length > 0 ? select_metrics : list_metric_keys(qatools_metrics),
     [select_metrics, qatools_metrics],

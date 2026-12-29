@@ -28,8 +28,8 @@ import { RunConfiguration, RunFiles, RunLinks, useRunFiles, useRunLinks } from "
 import { RunNamesHelp } from "./help";
 import { RunLogsPane } from "../components/logs/RunLogs";
 import { run_status, why_failed } from "../runStatus";
-import { useUser } from "../hooks";
-import { commit_message, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
+import { useUser } from "../hooks/server";
+import { commit_message, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils/commits";
 import { formatBytes } from "../storage/format";
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";

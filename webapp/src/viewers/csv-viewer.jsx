@@ -13,7 +13,7 @@ import { is_running } from "../runStatus";
 import { usePrefsStore } from "../stores/prefs";
 import { plot_color } from "../sideColors";
 import { useIsDark } from "../theme";
-import { useLabels } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
 import { loadable } from "../utils/loadable";
 import { humanFileSize } from "./bit_accuracy/utils";
 import { run_file_url } from "../utils/paths";

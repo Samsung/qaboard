@@ -12,7 +12,7 @@ import { KindDot } from "../../attention/Reason";
 import { manifestQuery } from "../../api/queries";
 import { OpensRunsContext, closeRun, restore_place, stepRun, useCurrentRun } from "../../currentRun";
 import { several_shown } from "../../comparison/sides";
-import { useSides } from "../../hooks";
+import { useSides } from "../../comparison/useComparison";
 import { history } from "../../router";
 import { url_for_selection } from "../../selection";
 import { is_named, ref } from "../../publicIds";

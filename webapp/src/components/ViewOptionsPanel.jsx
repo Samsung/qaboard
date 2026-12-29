@@ -28,7 +28,7 @@ import { FileOptionSwitches, file_options_summary } from "../viewers/bit_accurac
 import { usePrefsStore, useRunNameOrigin, useVisualizationsOrder } from "../stores/prefs";
 import { RunsLayoutContext, is_dense, setRunsLayout, useContactSheet } from "../layouts/layout";
 import { run_name_origin_options } from "./RunInfoMenu";
-import { useSides } from "../hooks";
+import { useSides } from "../comparison/useComparison";
 import { several_shown } from "../comparison/sides";
 
 // The commit page's View options: what the views of the runs' results show. Their order is above the runs (src/attention/RunsToolbar.jsx).

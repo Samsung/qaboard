@@ -6,8 +6,8 @@ import { Button, HTMLSelect, Intent, Tooltip } from "@blueprintjs/core";
 import { change_key, changed_metric, default_sort_order, order_labels, run_sort_keys } from "../selectors/sorting";
 import { group_options, no_group } from "../selectors/groups";
 import { updateSelected } from "../selection";
-import { useComparison } from "../hooks";
-import { metric_info } from "../utils";
+import { useComparison } from "../comparison/useComparison";
+import { metric_info } from "../utils/metricDefinitions";
 import { sorts_by_spread } from "../comparison/sides";
 import "./attention.css";
 

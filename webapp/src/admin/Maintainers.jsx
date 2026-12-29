@@ -7,7 +7,7 @@ import { AnchorButton, Button, Card, Classes, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { repository_url } from "../components/Footer";
 import { docsUrl } from "./settings/SettingRow";
 import { overviewQuery, saveSetting } from "./api";

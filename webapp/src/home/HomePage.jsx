@@ -5,7 +5,7 @@ import styled from "styled-components";
 
 import Footer from "../components/Footer";
 import { SiteNavbar } from "../explore/ExplorePage";
-import { useUser } from "../hooks";
+import { useUser } from "../hooks/server";
 import { FromYourProjects, NeedsAttention, Recent, RunningNow, useFeed } from "./Feed";
 import { GetStarted } from "./GetStarted";
 import { useMyProjects, YourProjects } from "./YourProjects";

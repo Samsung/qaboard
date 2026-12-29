@@ -7,7 +7,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 
 import { branchHeadQuery, commitQuery } from "../api/queries";
 import { milestones_of, milestone_name } from "../milestones/api";
-import { is_default_name } from "../selection";
+import { is_default_name } from "./references";
 import { branches_asked, name_references } from "./names";
 import { provenance } from "./provenance";
 

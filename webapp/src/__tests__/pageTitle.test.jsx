@@ -9,7 +9,7 @@ import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-rout
 import {
   commit_title, list_title, history_title, app_title, runs_status, status_badge, runs_summary, useFinishedUnseen, useCommitTab,
 } from '../pageTitle';
-import { ComparisonProvider } from '../hooks';
+import { ComparisonProvider } from '../comparison/useComparison';
 import { history, matchRoutes, RouteMatch } from '../router';
 import { routes } from '../routes';
 import { makeQueryClient } from '../test-utils';

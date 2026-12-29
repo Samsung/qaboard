@@ -20,8 +20,8 @@ import {
 } from "@blueprintjs/core";
 
 import AuthButton from "../components/authentication/Auth";
-import { useUser } from "../hooks";
-import { pretty_label } from "../utils";
+import { useUser } from "../hooks/server";
+import { pretty_label } from "../utils/batchName";
 import { copyLink } from "../utils/clipboard";
 import {
   milestone_name, milestone_url, owner_name, relative_date, results_project, dataset_label, runs_count_text, groups_of,

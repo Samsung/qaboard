@@ -6,7 +6,7 @@ import { Intent } from "@blueprintjs/core";
 
 import { http, errorMessage, request as send } from "./api/http";
 import { toaster } from "./toaster";
-import { make_eval_templates_recursively } from "./utils";
+import { make_eval_templates_recursively } from "./utils/evalTemplates";
 import { host_url } from "./git";
 import { queryClient } from "./api/queryClient";
 import { action_off } from "./serverActions";

@@ -38,7 +38,7 @@ from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
 from ..attempts import reruns_of, rerun_counts
 from ..project_settings import gate_settings, metrics_settings
-from .api import serialize_commit
+from .commit_lists import serialize_commit
 
 
 def is_ci_alias(label: str) -> bool:

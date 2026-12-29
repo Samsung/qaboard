@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fileQuery } from "../api/queries";
 import { run_file_url } from "../utils/paths";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
-import { useLabels } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
 import { TranscriptReport } from "./transcript/TranscriptReport";
 import { Callout } from "../components/headings";
 

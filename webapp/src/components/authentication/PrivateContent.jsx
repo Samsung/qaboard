@@ -6,7 +6,7 @@ import {
   } from "@blueprintjs/core";
 import { userQuery, logged_out_user } from "../../api/queries";
 import { errorMessage, reason_messages } from "../../api/http";
-import { useSiteConfig } from "../../hooks";
+import { useSiteConfig } from "../../hooks/server";
 import { history } from "../../router";
 import { toaster } from "./../../toaster"
 import { loginUrl } from "../../login/api";

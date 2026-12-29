@@ -2,7 +2,8 @@
 // move when they show. Cards use it as soon as they know their visualizations, before the run's files are listed.
 // Sizes don't have to be exact: a few dozen pixels off is barely seen, a viewer that opens from 100px to 600px is.
 import { useContactSheet } from "../layouts/layout";
-import { at_most, is_same_data } from "../utils";
+import { at_most } from "../utils/atMost";
+import { is_same_data } from "../utils/sameData";
 import { is_trajectory } from "./fileTypes";
 import { is_image } from "./images/utils";
 import { ViewerLoading } from "./ViewerStates";

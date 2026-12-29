@@ -1,5 +1,5 @@
 """
-Search commits "by anything", in the spirit of the web application's filter boxes (match_query in webapp/src/utils.js):
+Search commits "by anything", in the spirit of the web application's filter boxes (match_query in webapp/src/utils/runFilters.js):
 
   speed -wip branch:feature committer:alice "two words" id:3fa2
 

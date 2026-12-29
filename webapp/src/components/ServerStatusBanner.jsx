@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 
 import { siteConfigQuery } from "../api/queries";
-import { useAppName, useSiteConfig } from "../hooks";
+import { useAppName, useSiteConfig } from "../hooks/server";
 import { LinkedText } from "../explore/Welcome";
 import { checkNow, useServerStatus } from "../serverStatus";
 import { Callout } from "./headings";

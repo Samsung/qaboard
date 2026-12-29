@@ -10,12 +10,12 @@ import { DateTime } from 'luxon';
 
 import { commitsQuery, fileQuery, manifestQuery } from './api/queries';
 import { commit_page } from './components/CommitRow';
-import { make_output_filter } from './utils';
+import { make_output_filter } from './utils/runFilters';
 import { hasGroups, describesTrends } from './metricGroups';
 import { history, Link } from './router';
-import { useSelected, useUrlText, updateSelected } from './hooks';
+import { useUrlText } from './hooks/useUrlText';
 import { usePrefsStore } from './stores/prefs';
-import { path_segment } from './selection';
+import { path_segment, useSelected, updateSelected } from './selection';
 import { is_test_report } from './viewers/fileTypes';
 import { mergeJunitReports } from './viewers/junit/parse';
 import { parseTestReport } from './viewers/junit/formats';

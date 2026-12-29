@@ -426,7 +426,7 @@ def ingest_steps(sha, authored, i):
 
 
 def forget_usage():
-  from backend.api import api
+  from backend.api import project_lists as api
   if hasattr(api, 'forget_usage'):
     api.forget_usage()
   else:  # older versions

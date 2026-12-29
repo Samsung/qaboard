@@ -2,7 +2,7 @@
 // them: which runs they count, and that they mix parameters. How to set metrics up is a hover away: readers rarely own the code.
 import { Button, Icon, Intent, PopoverNext, SegmentedControl, Switch } from "@blueprintjs/core";
 
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { aggregation_name } from "../utils/compare";
 import { plural } from "../utils/plural";
 import { started_from_code } from "../viewers/runView";

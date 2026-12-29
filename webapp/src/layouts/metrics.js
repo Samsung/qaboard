@@ -1,9 +1,9 @@
 // The metrics of a run in Rows and in the tiles without images: values and changes like the cards' tags
-import { delta_text, format_metric, from_text, tolerance_text } from "../components/metrics";
+import { delta_text, format_metric, from_text, tolerance_text } from "../components/metricFormat";
 import { relative_text } from "../attention/text";
 import { metric_change, misses_target } from "../selectors/attention";
 import { shown_metric_keys } from "../keyMetrics";
-import { metric_info } from "../utils";
+import { metric_info } from "../utils/metricDefinitions";
 import { change_direction, is_absolute } from "../utils/compare";
 import { is_number } from "../utils/types";
 

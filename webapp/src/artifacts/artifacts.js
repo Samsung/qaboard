@@ -1,6 +1,6 @@
 // A commit's artifacts, as `qa save-artifacts` saved them (artifactsQuery: GET /api/v1/commit/<id>/artifacts/groups):
 // which groups they belong to, and how they compare with the reference's, for the Artifacts view (ArtifactsView.jsx).
-import { compare_data } from "../utils";
+import { compare_data } from "../utils/sameData";
 
 // What they are, the same words everywhere (docs: website/docs/storage/artifacts.mdx)
 export const artifacts_definition = "the files QA-Board needs to run this commit again: build, models, scripts";

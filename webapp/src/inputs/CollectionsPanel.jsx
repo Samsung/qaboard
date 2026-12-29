@@ -5,9 +5,9 @@ import { useState } from "react";
 import styled from "styled-components";
 import { Button, Classes, Colors, Icon, InputGroup, Menu, MenuDivider, MenuItem, Tooltip } from "@blueprintjs/core";
 
-import { useUser } from "../hooks";
+import { useUser } from "../hooks/server";
 import { usePrefsStore } from "../stores/prefs";
-import { match_query } from "../utils";
+import { match_query } from "../utils/runFilters";
 import { useLinkClickHandler } from "../router";
 import {
   organize_collections, collections_tree, collection_search_text, collection_path, pretty_name, short_name, pin_label,

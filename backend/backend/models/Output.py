@@ -18,7 +18,7 @@ from sqlalchemy import text, and_, select, any_, bindparam, Integer, String, Boo
 from sqlalchemy.dialects.postgresql import JSONB, ARRAY
 
 from qaboard.conventions import slugify_hash, serialize_config
-from qaboard.utils import save_outputs_manifest
+from qaboard.manifests import save_outputs_manifest
 from qaboard.api import dir_to_url
 
 from backend.database import Base
@@ -201,7 +201,7 @@ class Output(Base):
     Index('idx_outputs_pending_root_command', text("(data->>'root_command_id')"), postgresql_where=text("is_pending")),
     # What runs now, for "Activity" (backend/run_activity.py): few runs are pending at a time
     Index('ix_outputs_active', 'batch_id', postgresql_where=text("is_pending")),
-    # The batches with failed runs, for the home page (api/api.py get_batches ?status=failed): few runs fail.
+    # The batches with failed runs, for the home page (api/commit_lists.py get_batches ?status=failed): few runs fail.
     # Created by the migration a3c5e7f9b1d4.
     Index('ix_outputs_failed', 'batch_id', postgresql_where=text("is_failed AND deleted IS NOT TRUE")),
     # The runs of a period per batch, for Admin > Usage (backend/usage.py runs_sql), from the indexes alone: all, those

@@ -14,7 +14,7 @@ import {
 } from "@blueprintjs/core";
 import { http, errorMessage, reason_messages } from "../../api/http";
 import { userQuery, logged_out_user, setUser } from "../../api/queries";
-import { useSiteConfig } from "../../hooks";
+import { useSiteConfig } from "../../hooks/server";
 import { loginUrl } from "../../login/api";
 import { requestLogin } from "./login";
 import { pendingRequestsQuery } from "../../admin/api";

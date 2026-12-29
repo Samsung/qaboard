@@ -27,10 +27,14 @@ import { CommitMilestoneButton, CommitMilestoneMenuItem } from "../milestones/Co
 import { milestone_name, milestones_of } from "../milestones/api"
 import { useMilestones } from "../milestones/hooks"
 
-import { pretty_label, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
+import { pretty_label } from "../utils/batchName";
+import { is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils/commits";
 import { http, errorMessage, isArtifactsError } from "../api/http";
-import { useRefreshCommit, useUrlText, updateSelected, useUser } from "../hooks";
-import { is_default_name, switch_new_and_reference } from "../selection";
+import { useRefreshCommit } from "../hooks/commits";
+import { useUrlText } from "../hooks/useUrlText";
+import { useUser } from "../hooks/server";
+import { is_default_name, switch_new_and_reference } from "../comparison/references";
+import { updateSelected } from "../selection";
 import { LoginMenuItem } from "./authentication/login";
 import { useBatchSituation } from "../batchSituation";
 import { BatchesUnavailableDialog } from "./BatchesUnavailable";

@@ -7,7 +7,7 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import AppNavbar from '../AppNavbar';
-import { ComparisonProvider } from '../hooks';
+import { ComparisonProvider } from '../comparison/useComparison';
 import { history, matchRoutes, RouteMatch } from '../router';
 import { routes } from '../routes';
 import { renderWithProviders } from '../test-utils';

@@ -1,6 +1,6 @@
 // What the run panel shows besides the run's card (RunDetails.jsx): its files with its checkpoints first, its
 // configuration as rows, and links: the run's own, its commit's artifacts, the project's integrations.
-import { make_eval_templates_recursively } from "../utils";
+import { make_eval_templates_recursively } from "../utils/evalTemplates";
 import { is_hidden } from "../configurations/tokens";
 
 // Saved models, whatever the framework: PyTorch, Lightning, safetensors, ONNX, Keras/TensorFlow, TensorRT, JAX, GGUF...

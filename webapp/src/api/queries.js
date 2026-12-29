@@ -8,8 +8,9 @@ import { is_running } from "../runStatus";
 
 import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
-import { setPathMappings, setDefaultGitHostname, run_ref } from "../utils";
-import { run_file_url } from "../utils/paths";
+import { setDefaultGitHostname } from "../git";
+import { run_ref } from "../utils/runFilters";
+import { run_file_url, setPathMappings } from "../utils/paths";
 import { isStarting } from "../components/logs/submissions";
 import { experiment_of } from "../runs/tree";
 

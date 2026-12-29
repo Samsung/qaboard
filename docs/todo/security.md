@@ -130,7 +130,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   404 for runs, batches, milestones and collections that exist and can't be seen as for missing ones, public ids of
   runs, `projects.hide_from_outsiders`, `users.directory`, avatars only with their hash, `/health` without the
   database's error). What is left:
-  - **`GET /api/v1/config` still tells anonymous callers a little of the setup** (`SIGNED_IN_ONLY` in `api/api.py`
+  - **`GET /api/v1/config` still tells anonymous callers a little of the setup** (`SIGNED_IN_ONLY` in `api/site_config.py`
     leaves out path mappings, git hosts, annotation sources, pip requirements, the avatar and WebCDE URLs, the server
     actions, and the image servers where sign-in is required): the Sentry DSN and PostHog key (meant for browsers: the
     web app reports from the sign-in page), `ingest.auth`, `runs.local_changes` and whether uploads are on (`qa doctor`

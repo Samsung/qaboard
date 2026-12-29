@@ -28,7 +28,7 @@ import { DateTime } from "luxon";
 import { http, errorMessage } from "../api/http";
 import { branchesQuery, commitQuery, commitsQuery, sameInputsQuery } from "../api/queries";
 import { nb_inputs } from "../comparison/sameInputs";
-import { useSiteConfig, useUser } from "../hooks";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { toaster } from "../toaster";
 import { changeWithUndo } from "../selectionUndo";
 import { usePrefsStore } from "../stores/prefs";
@@ -36,7 +36,8 @@ import { is_milestone_side, milestone_name, milestone_search_text, milestone_sid
 import { useMilestones } from "../milestones/hooks";
 import { openManageMilestones } from "../milestones/ManageMilestones";
 import { batch_counts, branches_of, commit_counts, filter_batches, is_batch_of, is_ci, is_user, next_index, parse_go, parse_person, picker_groups, places_of } from "./pickerLogic";
-import { batch_name, match_query, pretty_label } from "../utils";
+import { batch_name, pretty_label } from "../utils/batchName";
+import { match_query } from "../utils/runFilters";
 import { formatDateTime, time_ago } from '../utils/dates';
 import { missed_text } from "../missed";
 import { useDebounced } from "../utils/useDebounced";

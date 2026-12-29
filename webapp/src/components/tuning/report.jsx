@@ -3,8 +3,8 @@
 import styled from "styled-components";
 import { Button, Classes, HTMLTable, Menu, MenuItem, PopoverNext, Tag, Tooltip, Intent } from "@blueprintjs/core";
 
-import { format } from "../../utils";
-import { updateSelected } from "../../hooks";
+import { format } from "../../utils/numbers";
+import { updateSelected } from "../../selection";
 import { usePrefsStore } from "../../stores/prefs";
 import { copyWithToast } from "../../utils/clipboard";
 import { position, as_json, as_yaml } from "./optimization";

@@ -1,4 +1,4 @@
-import { useSiteConfig, useUser } from "../hooks";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { Button, Classes, Icon, Intent } from "@blueprintjs/core";
 import { LoginHint } from "./authentication/login";
 import { Callout } from "./headings";

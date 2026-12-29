@@ -2,7 +2,7 @@
 // the server records who added them, when and with which script in the run's `data.added_metrics` (api/normalize.js).
 import { Classes, Icon, Tooltip } from "@blueprintjs/core";
 
-import { format } from "../utils";
+import { format } from "../utils/numbers";
 import { parseDate, relativeTime } from "../settings/format";
 
 

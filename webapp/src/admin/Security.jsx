@@ -8,7 +8,7 @@ import { Alert, Button, Classes, HTMLTable, Icon, Intent, Tag } from "@blueprint
 import styled from "styled-components";
 
 import { Link } from "../router";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Loading } from "../components/states";

@@ -6,7 +6,7 @@ import Plot, { usePreloadPlotly } from "../../components/Plot";
 import { fileQuery } from "../../api/queries";
 import { plot_color } from "../../sideColors";
 import { useIsDark } from "../../theme";
-import { useLabels } from "../../hooks";
+import { useLabels } from "../../comparison/useComparison";
 import { ViewerLoading } from "../ViewerStates";
 import { is_groundtruth_name } from "../fileTypes";
 import { room_of_trajectory } from "../loadingRoom";

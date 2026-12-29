@@ -12,7 +12,7 @@ import styled from "styled-components";
 import { Link } from "../router";
 import { errorMessage, reason_messages } from "../api/http";
 import { userQuery, logged_out_user } from "../api/queries";
-import { useAppName, useSiteConfig } from "../hooks";
+import { useAppName, useSiteConfig } from "../hooks/server";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
 import { QueryError } from "../components/states";

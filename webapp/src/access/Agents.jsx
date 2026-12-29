@@ -10,7 +10,7 @@ import {
 
 import { http, errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { useSiteConfig, useExportDestinations } from "../hooks";
+import { useSiteConfig, useExportDestinations } from "../hooks/server";
 import { wait_units, waitParts, waitText } from "../agents";
 import { projectSettingsQuery, saveAgentsWait } from "../projectAdmin/api";
 import { Time } from "../settings/format";

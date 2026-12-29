@@ -8,13 +8,13 @@ import { DateTime } from "luxon";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { toRelative } from "../utils/dates";
 import { Loading, QueryError } from "../components/states";
 import { Callout, Heading } from "../components/headings";
-import { format_metric, tolerance_text } from "../components/metrics";
+import { format_metric, tolerance_text } from "../components/metricFormat";
 import { projectMetricsQuery, saveMetrics } from "./api";
 import { useUnsavedWarning } from "./useUnsavedWarning";
 import {

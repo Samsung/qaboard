@@ -2,7 +2,7 @@
 // and a summary of the column (its distribution, or how runs changed).
 import { Classes, Colors, Tooltip } from "@blueprintjs/core";
 
-import { better_when, metric_formatter, delta_text, tolerance_text } from "../metrics";
+import { better_when, metric_formatter, delta_text, tolerance_text } from "../metricFormat";
 import { default_sort_order, order_labels } from "../../selectors/sorting";
 import { reads_as_percent } from "../../utils/compare";
 import { direction_glyph, format_fixed } from "./stats";

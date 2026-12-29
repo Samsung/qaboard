@@ -6,7 +6,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import Dashboard from '../Dashboard';
-import { ComparisonProvider } from '../hooks';
+import { ComparisonProvider } from '../comparison/useComparison';
 import { matchRoutes, RouteMatch } from '../router';
 import { route_paths } from '../route_paths';
 import { renderWithProviders } from '../test-utils';

@@ -1,4 +1,4 @@
-// Whether the app's sidebar (AppSider.jsx) is collapsed to icons, and the room it takes on the left of the page.
+// Whether the app's sidebar (sider/AppSider.jsx) is collapsed to icons, and the room it takes on the left of the page.
 // On wide windows, people choose (`siderCollapsed` in the prefs, kept). On narrow windows (narrowWindow.js) it starts
 // collapsed, and expanded it covers the page instead of squeezing it, until a click outside it, a link or Esc: that
 // doesn't change what people chose for wide windows, and crossing the width in either direction collapses it again.

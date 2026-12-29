@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, SegmentedControl } from "@blueprintjs/core";
 
 import { fileQuery } from "../../api/queries";
-import { useLabels } from "../../hooks";
+import { useLabels } from "../../comparison/useComparison";
 import { is_running } from "../../runStatus";
 import { run_file_url } from "../../utils/paths";
 import { ViewerError, ViewerLoading } from "../ViewerStates";

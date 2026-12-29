@@ -13,7 +13,7 @@ import { is_number } from "../utils/types";
 // new_side, reference: { label, color } of the new results and of the reference compared (useComparison().compared),
 // the reference's with its `id` and `index` among the references' rows, and
 //   whether its runs are `loading`, or could not be loaded (`error`).
-// together: the other references shown (useTogether in src/hooks.js). base: 'new' | 'reference' (the one compared).
+// together: the other references shown (useTogether in src/comparison/useComparison.js). base: 'new' | 'reference' (the one compared).
 // => [{ key, id, index, label, color, is_new, is_compared, is_base, loading, error, find, batch }]
 //    loading, error: we don't have its runs yet, or could not load them. Not the same as having none
 //    id: theirs wherever their row goes ('new' for the new results), index: their row among the references'

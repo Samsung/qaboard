@@ -7,7 +7,7 @@ import { fileQuery } from "../../api/queries";
 import { run_file_url } from "../../utils/paths";
 import { plot_color } from "../../sideColors";
 import { useIsDark } from "../../theme";
-import { useLabels } from "../../hooks";
+import { useLabels } from "../../comparison/useComparison";
 import { file_state, state_of_file } from "../fileState";
 import { ViewerError } from "../ViewerStates";
 import { MAX_POINTS } from "./cloud";

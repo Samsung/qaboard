@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { TableCompare, TableKpi } from '../tables';
 import { OpensRunsContext, openRun, useCurrentRunStore } from '../../currentRun';
 import { history } from '../../router';
-import { metrics_fill_defaults } from '../../utils';
+import { metrics_fill_defaults } from '../../utils/metricDefinitions';
 import { renderWithProviders } from '../../test-utils';
 
 const id_of = letter => letter.repeat(16);

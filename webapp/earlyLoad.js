@@ -36,7 +36,7 @@ export function load_early(files, { pathname, search } = window.location, { vend
     ask('/api/v1/user/me/')
     if (id) return // a branch's: everyone's
     // and, unless the link or people's preferences say it, whether they ran something there: to show batches or commits
-    // (useListView in src/hooks.js), with the CI's or not (useHideCi). Signed out, the server says no at once
+    // (useListView in src/hooks/commitsList.js), with the CI's or not (useHideCi). Signed out, the server says no at once
     let prefs = {}
     try { prefs = JSON.parse(localStorage.getItem('qaboard-prefs') ?? '{}').state ?? {} } catch { /* the defaults */ }
     const ran = filters => ask(`/api/v1/batches?${new URLSearchParams({ project: project_id, scope: 'mine', ...filters, limit: 1, offset: 0, with_deleted: true })}`)

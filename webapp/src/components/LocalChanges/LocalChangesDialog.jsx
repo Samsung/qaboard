@@ -7,7 +7,8 @@ import {
 } from "@blueprintjs/core";
 
 import MonacoEditor from "../MonacoEditor";
-import { useComparison, useLabels, useSiteConfig } from "../../hooks";
+import { useComparison, useLabels } from "../../comparison/useComparison";
+import { useSiteConfig } from "../../hooks/server";
 import { commit_url } from "../../git";
 import { copyWithToast } from "../../utils/clipboard";
 import {

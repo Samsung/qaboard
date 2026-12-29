@@ -127,8 +127,8 @@ def empty_database(app, monkeypatch, request):
   db_session.remove()
   settings.invalidate_cache()
   # /api/v1/projects keeps everyone's usage for a minute
-  from backend.api import api, admin, usage
-  api.forget_usage()
+  from backend.api import project_lists, admin, usage
+  project_lists.forget_usage()
   # the admin overview keeps its usage-based items for a few minutes, Admin > Usage its tables
   admin.usage_items.cache_clear()
   usage.cached_usage.cache_clear()

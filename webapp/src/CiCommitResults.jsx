@@ -14,14 +14,16 @@ import {
 
 import { Container, Section, commit_header_height, shows_reference_bar, useLedgerStore } from "./components/layout";
 import { SectionErrorBoundary } from "./components/ErrorFallback";
-import { MetricsSummary, MetricSelect } from "./components/metrics";
+import { MetricsSummary, MetricSelect } from "./components/summary/MetricsSummary";
 import { CommitWarningMessages, BatchStatusMessages } from "./components/messages";
 
 import { TableCompare, TableKpi } from "./components/tables";
 import { ArtifactsView } from "./artifacts/ArtifactsView";
 import { OutputCardsList } from "./viewers/OutputCardsList";
 import { preloadViewers } from "./viewers/OutputViewer";
-import { useComparison, useHasSiteConfig, useRefreshCommit, useSelected, useSiteConfig, useUser, updateSelected } from "./hooks";
+import { useComparison } from "./comparison/useComparison";
+import { useHasSiteConfig, useSiteConfig, useUser } from "./hooks/server";
+import { useRefreshCommit } from "./hooks/commits";
 import { useDynamicOptions } from "./useDynamicOptions";
 
 
@@ -38,12 +40,11 @@ import { KeepHeight } from "./components/KeepHeight";
 import { LegacyExportPlugin } from "./plugins/LegacyExportPlugin";
 import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
-import { project_web_url } from "./utils";
 import { useAgents } from "./agents";
 import { useBatchSituation } from "./batchSituation";
 import { BatchesUnavailable } from "./components/BatchesUnavailable";
 import { reference_branch_of, without_qaboard_yaml } from "./defaults";
-import { blob_url } from "./git";
+import { blob_url, project_web_url } from "./git";
 import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
 
 import PrivateContent from "./components/authentication/PrivateContent"
@@ -75,7 +76,7 @@ import { usePointOfView } from "./pointOfView/PointOfView";
 import { usePrefsStore } from "./stores/prefs";
 import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
 import { HeadingLevel } from "./components/headings";
-import { path_segment, url_for_selection } from "./selection";
+import { path_segment, url_for_selection, useSelected, updateSelected } from "./selection";
 import { chosen_metrics } from "./keyMetrics";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some

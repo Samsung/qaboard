@@ -71,7 +71,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Which metrics show** where there isn't room for all: `src/keyMetrics.js`, never a list of its own.
 - **Small helpers** (`plural`, `is_number`, `time_ago`, `useDebounced`, `useMediaQuery`...) and the messages after an action (`showSuccess`,
   `showError`) are in `src/utils/`: look there before you write one. Only the standalone viewers have their own copies.
-- **Batch names**: `batch_name()` in `utils.js`. The CI's batch is called `default`, its label, never "CI batch".
+- **Batch names**: `batch_name()` in `utils/batchName.js`. The CI's batch is called `default`, its label, never "CI batch".
 - **Who is compared**: which results are shown, which one is the baseline and which run of a reference matches come from
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "baseline"
   (not "anchor", its name until December 2026: still the image viewer's props; the URL says `base=`).
@@ -92,7 +92,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   (its cover): `layouts/cover.js` and `coverNames.js`, one choice for all the runs of the page.
 - **Small edits that show before the server answers** (favorites, pins, archiving a collection...): `api/optimistic.js`,
   never a hand-made rollback. Who can access what, and dialogs that keep what people typed, wait for the server.
-- **Server paths** (copy a folder's path, its Windows path): only through `useSharedPaths()` (`hooks.js`) and
+- **Server paths** (copy a folder's path, its Windows path): only through `useSharedPaths()` (`hooks/server.js`) and
   `components/logs/DirectoryActions.jsx`. Where people don't open the server's folders, offer links.
 - **Plots compared** (`viewers/plotly/`): on the same axes or side by side, `compare.js`; what people chose, `choice.js`; whose
   curves are drawn how, `merge.js` and `styles.js`; side by side, the same ranges, `align.js`. `gallery.js` has a figure of

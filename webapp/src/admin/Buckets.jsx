@@ -7,7 +7,7 @@ import { Button, Classes, Dialog, DialogBody, HTMLTable } from "@blueprintjs/cor
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";

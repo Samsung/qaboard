@@ -15,7 +15,7 @@ import { Loading } from "../components/states";
 import { formatNumber } from "../activity/format";
 import { project_url } from "../selection";
 import { useIsDark } from "../theme";
-import { useAppName } from "../hooks";
+import { useAppName } from "../hooks/server";
 import { AdminError } from "./states";
 import { usageSummaryQuery, usageTimeseriesQuery, usageGroupsQuery, usageProjectsQuery, usageCsvUrl } from "./api";
 import { AdminTabs, useAdminTab } from "./AdminTabs";

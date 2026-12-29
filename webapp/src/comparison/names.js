@@ -10,7 +10,8 @@
 //     one goes. `shown` remembers it, for as long as people are on commit pages (useReferenceNames.js).
 // Links never have these names: they would call an older commit "main". Without a name in the link, we name it again.
 import { DateTime } from "luxon";
-import { is_placeholder_commit, placeholder_user, pretty_label } from "../utils";
+import { is_placeholder_commit, placeholder_user } from "../utils/commits";
+import { pretty_label } from "../utils/batchName";
 import { available_batch } from "../selectors/batches";
 
 const separator = ' · ';

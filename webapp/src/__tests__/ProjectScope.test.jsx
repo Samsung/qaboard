@@ -7,7 +7,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router';
 
 import CiCommitList from '../CiCommitList';
-import { ComparisonProvider } from '../hooks';
+import { ComparisonProvider } from '../comparison/useComparison';
 import { history, matchRoutes, RouteMatch } from '../router';
 import { renderWithProviders } from '../test-utils';
 import { usePrefsStore } from '../stores/prefs';

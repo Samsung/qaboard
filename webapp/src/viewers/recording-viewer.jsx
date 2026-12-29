@@ -10,7 +10,7 @@
 import { useEffect, useRef } from "react";
 
 import { track } from "../analytics";
-import { useLabels } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
 import { RecordingViewer } from "./rerun/RecordingViewer";
 import { sizeRange } from "./rerun/files";
 import { run_file_url } from "../utils/paths";

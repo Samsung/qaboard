@@ -10,7 +10,7 @@ import { Button, Classes, HTMLSelect, Icon, InputGroup, Intent, KeyComboTag, Men
 import styled from "styled-components";
 
 import { history } from "../router";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { WithCode } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";

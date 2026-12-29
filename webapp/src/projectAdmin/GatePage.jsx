@@ -13,7 +13,7 @@ import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
 import { useSelected } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { projectQuery } from "../api/queries";
 import { parseDate } from "../settings/format";

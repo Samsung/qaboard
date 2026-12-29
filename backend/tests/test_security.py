@@ -580,7 +580,7 @@ UNAUTHENTICATED_ENDPOINTS = {
   # checks the login itself when writing
   ("tuning.py", "groups"),
   # page views: a no-op for signed-out visitors (the web app sends them anyway), checks the login itself
-  ("api.py", "post_project_view"),
+  ("project_lists.py", "post_project_view"),
   # authenticated with the git host's webhook secret (QABOARD_WEBHOOK_SECRET by default)
   ("webhooks.py", "gitlab_webhook"), ("webhooks.py", "github_webhook"), ("webhooks.py", "gitea_webhook"), ("webhooks.py", "bitbucket_webhook"),
   # a new server's first admin: only while it has no accounts, with the setup token from the server's logs (backend/first_admin.py)
@@ -1818,7 +1818,7 @@ UNCHECKED_PROJECT_ROUTES = {
   # whether actions show in projects' history: it reads no project
   ("audit_log.py", "audit_actions"),
   # featured_projects() lists only the featured projects the user can read
-  ("api.py", "get_site_config"),
+  ("site_config.py", "get_site_config"),
   # users and groups to pick from: it leaves out projects' service accounts, it reads no project
   ("access.py", "directory"),
   # it reads no project: it says which projects the token it mints is restricted to (the service account's)

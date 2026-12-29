@@ -381,7 +381,7 @@ describe('comparing the versions of the code', () => {
 describe('the Code menu', () => {
   it("says when the git host doesn't have the commit yet", async () => {
     const { NavList } = await import('../../SiderNav');
-    const { CodeMenu } = await import('../../../AppSider');
+    const { CodeMenu } = await import('../../../sider/CodeMenu');
     const project_data = { data: { git: { web_url: 'https://github.com/kitefin/isp', path_with_namespace: 'kitefin/isp' } } };
     renderWithProviders(<NavList><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef' }}/></NavList>);
     fireEvent.click(screen.getByRole('button', { name: 'More links to the code' }));
@@ -394,7 +394,7 @@ describe('the Code menu', () => {
 
   it('links to the last pushed commit', async () => {
     const { NavList } = await import('../../SiderNav');
-    const { CodeMenu } = await import('../../../AppSider');
+    const { CodeMenu } = await import('../../../sider/CodeMenu');
     const project_data = { data: { git: { web_url: 'https://github.com/kitefin/isp', path_with_namespace: 'kitefin/isp' } } };
     renderWithProviders(<NavList><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef', base: 'bbbbbbbbcccc' }}/></NavList>);
     fireEvent.click(screen.getByRole('button', { name: 'More links to the code' }));

@@ -1,6 +1,6 @@
 """
 Compares the runs of two batches with the same numbers as the web app's views:
-- **Summary** (`webapp/src/components/metrics.jsx`): each metric's average over the runs (or its `aggregation`), the change vs the
+- **Summary** (`webapp/src/components/summary/MetricsSummary.jsx`): each metric's average over the runs (or its `aggregation`), the change vs the
   reference, and the share of runs that meet the metric's target;
 - **Metrics diff** (`webapp/src/components/tables.jsx`): each run next to its reference run, matched like the web app
   does by default (`matching_output` in `webapp/src/matching/match.js`, without the rules users add in the web app's
@@ -226,7 +226,7 @@ def diff_cell(new, ref) -> Optional[Dict]:
 
 def smaller_is_better(definition: Optional[Dict]) -> Optional[bool]:
   """
-  Whether smaller values of a metric are better, from its definition (`metrics_fill_defaults` in `webapp/src/utils.js`).
+  Whether smaller values of a metric are better, from its definition (`metrics_fill_defaults` in `webapp/src/utils/metricDefinitions.js`).
   Definitions without `smaller_is_better` mean True, as metrics files always did. `null` means QA-Board doesn't know:
   code that declares metrics (`qaboard.Metric`, metrics_definitions.json) says null when it doesn't tell.
   """
@@ -243,7 +243,7 @@ def smaller_is_better(definition: Optional[Dict]) -> Optional[bool]:
 
 def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
   """
-  The metrics' definitions, with the web app's defaults (`metrics_fill_defaults` in `webapp/src/utils.js`).
+  The metrics' definitions, with the web app's defaults (`metrics_fill_defaults` in `webapp/src/utils/metricDefinitions.js`).
   Metrics that were not declared are shown too: `smaller_is_better` is None, QA-Board doesn't know which way is better,
   unless their name says it (qaboard/metric_directions.py): then `direction_guessed` is true.
   """

@@ -3,7 +3,7 @@ import { Classes, FormGroup, HTMLTable, Tag, TagInput } from "@blueprintjs/core"
 
 import { Link } from "../router";
 import { Avatar, userAvatarUrl } from "../components/avatars";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { AdminTag, Time, loginTypeLabel, profileLine } from "./format";
 import { usePrefsStore } from "../stores/prefs";
 import { MyGroups } from "../access/MyGroups";

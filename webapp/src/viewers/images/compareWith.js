@@ -5,7 +5,7 @@
 import { useLocation } from 'react-router';
 import { create } from 'zustand';
 
-import { useComparison } from '../../hooks';
+import { useComparison } from '../../comparison/useComparison';
 import { is_image } from './utils';
 import { is_video } from '../fileTypes';
 import { input_file_path, is_bucket_url } from '../../utils/paths';

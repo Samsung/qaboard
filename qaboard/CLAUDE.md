@@ -26,6 +26,7 @@ web app: root `CLAUDE.md`, "Change together".
 - Projects import these from their own code, so they import only the standard library (`TestIsolation` in each test file):
   `benchmarks.py` (+ `.metrics`), `flamegraphs.py`, `series.py`, `media.py` (+ numpy/PIL when the values are theirs),
   `local_changes.py`, `system_metrics.py` (+ `.series`). `bucket_inputs.py`: at import.
+- `utils.py` still gives the names moved out of it (`_MOVED`): scripts of projects and sites import them from there. Our code doesn't.
 
 ## The project (`config.py`)
 `Project` has all we know of the project, the commit and where they are saved; `current()` reads it when it's first

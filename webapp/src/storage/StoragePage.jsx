@@ -20,7 +20,7 @@ import { overviewQuery, itemsQuery, foldersQuery, items_page_size, projectIds, p
 import { path_segment } from "../selection";
 import { formatBytes, formatNumber, SizeBar, Path, Ellipsis } from "./format";
 import { pressable } from "../utils/pressable";
-import { useSharedPaths } from "../hooks";
+import { useSharedPaths } from "../hooks/server";
 import { DeleteDialog } from "./DeleteDialog";
 import { Deletions } from "./Deletions";
 import { QuotaHelp } from "./QuotaHelp";

@@ -6,8 +6,8 @@ import { useInView } from "react-intersection-observer";
 import { useQuery } from "@tanstack/react-query";
 
 import { manifestQuery } from "../api/queries";
-import { useSiteConfig } from "../hooks";
-import { is_same_data } from "../utils";
+import { useSiteConfig } from "../hooks/server";
+import { is_same_data } from "../utils/sameData";
 import { cover_sources, covers_of, file_in, rank_covers } from "./cover";
 import { fit_of } from "./fit";
 import { VideoFrame } from "./VideoFrame";

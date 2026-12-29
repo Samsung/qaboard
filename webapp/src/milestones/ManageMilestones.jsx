@@ -28,8 +28,10 @@ import { history } from "../router";
 import { updateSelected, useSelected } from "../selection";
 import { usePrefsStore } from "../stores/prefs";
 import { Link } from "../router";
-import { useUser, useComparison } from "../hooks";
-import { match_query, pretty_label } from "../utils";
+import { useUser } from "../hooks/server";
+import { useComparison } from "../comparison/useComparison";
+import { match_query } from "../utils/runFilters";
+import { pretty_label } from "../utils/batchName";
 import { missed_text } from "../missed";
 import { copyWithToast } from "../utils/clipboard";
 import {

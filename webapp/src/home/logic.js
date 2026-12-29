@@ -2,7 +2,7 @@
 // Pure functions, tested in __tests__/logic.test.js.
 import { is_listed, last_activity, time } from "../explore/tree";
 import { attention_days } from "./api";
-import { metrics_fill_defaults } from "../utils";
+import { metrics_fill_defaults } from "../utils/metricDefinitions";
 
 const day_ms = 24 * 3600 * 1000;
 export const my_projects_days = 90;

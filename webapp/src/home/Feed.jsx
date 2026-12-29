@@ -7,7 +7,7 @@ import { Button, Classes, Collapse, Icon, Intent, Spinner, Tooltip } from "@blue
 import { Link } from "../router";
 import { batch_name, batch_url, BatchRecap, DefaultMetric } from "../BatchList";
 import { usePrefsStore } from "../stores/prefs";
-import { useUser } from "../hooks";
+import { useUser } from "../hooks/server";
 import { runningQuery, failedQuery, recentQuery, othersQuery, recent_size, attention_days } from "./api";
 import { is_running, needs_attention, default_metric_of } from "./logic";
 import { BatchRow, Empty, LoadError, Rows, Section, SkeletonRows } from "./parts";

@@ -10,9 +10,10 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { useAgents } from './agents';
-import { useProjectData, useSiteConfig } from './hooks';
+import { useProjectData } from './hooks/projects';
+import { useSiteConfig } from './hooks/server';
 import { projectQuery } from './api/queries';
-import { project_web_url } from './utils';
+import { project_web_url } from './git';
 import { repos_pattern, server_problem, situation_of } from './batchRules';
 
 // the rules, for everyone who has the web app's hooks

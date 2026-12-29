@@ -1,6 +1,6 @@
 // Derived data about the batches we compare. Pure functions: they never modify their inputs,
 // so the cached server data stays intact and React sees changes.
-import { filter_batch } from "../utils";
+import { filter_batch } from "../utils/runFilters";
 import { can_have_reference, matching_output, index_outputs } from "../matching/match";
 import { suggest_pairs } from "../matching/names";
 import { empty_batch } from "../defaults";

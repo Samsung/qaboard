@@ -12,7 +12,8 @@ import { OUTPUT_FRAME_SANDBOX } from "./htmlDocument";
 import { run_file_url } from "../utils/paths";
 import { plot_color } from "../sideColors";
 import { useIsDark } from "../theme";
-import { useLabels, useSiteConfig } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
+import { useSiteConfig } from "../hooks/server";
 import { plot_frames } from "./moment";
 import { px, useRoom } from "./room";
 
