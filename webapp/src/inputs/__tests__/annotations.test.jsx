@@ -464,7 +464,7 @@ describe('the Annotations panel', () => {
     }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick day' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Tick dusk' }));
-    expect(screen.getByRole('group', { name: 'Ticked regions' })).toHaveTextContent('2 regions of 1 image ticked');
+    expect(screen.getByRole('group', { name: 'Ticked regions' })).toHaveTextContent('2 regions of 1 input ticked');
     fireEvent.click(screen.getByRole('button', { name: 'Save as collection' }));
     fireEvent.change(await screen.findByRole('textbox', { name: /Collection name/ }), { target: { value: 'crops/night' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save collection' }));
@@ -506,7 +506,7 @@ describe('the Annotations panel', () => {
       const { calls } = await tick_both();
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk, red' }));
       fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
-      expect(actions().getByText('3 regions of 2 images ticked')).toBeInTheDocument();
+      expect(actions().getByText('3 regions of 2 inputs ticked')).toBeInTheDocument();
       fireEvent.click(actions().getByRole('button', { name: 'Save as collection' }));
       const dialog = await screen.findByRole('dialog', { name: /Save as a collection/ });
       fireEvent.change(within(dialog).getByRole('textbox', { name: /Collection name/ }), { target: { value: 'trucks' } });
@@ -543,7 +543,7 @@ describe('the Annotations panel', () => {
       fireEvent.click(actions().getByRole('button', { name: 'Delete 2' }));
       await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Deleted 2 regions' }));
       expect(alive(state).map(a => a.id)).toEqual([21]);
-      expect(actions().getByText('1 region of 1 image ticked')).toBeInTheDocument();
+      expect(actions().getByText('1 region of 1 input ticked')).toBeInTheDocument();
       await act(async () => { await last_toast().action.onClick(); });
       expect(alive(state)).toHaveLength(3);
       expect(await screen.findByRole('checkbox', { name: 'Tick truk, red' })).toBeInTheDocument();
@@ -655,7 +655,8 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).toMatchObject({ project: 'p', region: { x: 10 } });
     expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
     await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
-    expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your regions go to your own set, alice/annotations. Everyone who can open the input sees it. Only you edit it.']);
+    expect(editor.current.said.message).toMatch(/^Added a region( to your own set, alice\/annotations)?$/);
+    expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
   });
 

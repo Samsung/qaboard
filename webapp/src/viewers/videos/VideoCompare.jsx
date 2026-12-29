@@ -1015,7 +1015,8 @@ export const VideoCompare = ({
           // the frame they mark is the one they see
           if (controller.playing) controller.pause();
         }}
-        renderSelected={annotations.renderSelectedRegion}
+        // the app's region: not with the label that says when it is
+        renderSelected={annotations.renderSelectedRegion && (({ id }) => annotations.renderSelectedRegion(what.regions.find(region => region.id === id) ?? null))}
       />
     </>}
     {(side_by_side || diff_between) && label(which, 'left')}

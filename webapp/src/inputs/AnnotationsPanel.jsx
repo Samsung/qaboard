@@ -153,6 +153,13 @@ const Panel = styled.section`
     font-variant-numeric: tabular-nums;
     font-size: 12px;
   }
+  .qa-annotation-sets {
+    max-height: 38vh;
+    overflow: auto;
+  }
+  .qa-annotation-sets:empty {
+    display: none;
+  }
   .qa-annotation-list {
     list-style: none;
     margin: 2px 0 6px 22px;
@@ -561,19 +568,11 @@ const ReadOnlyNote = ({ editor, group, annotation }) => <div style={{ fontSize: 
   {!!editor.draw_group && editor.can_draw && <Button size="small" icon="duplicate" text={`Copy to ${editor.draw_group.name}`} onClick={() => editor.copy(annotation)}/>}
 </div>;
 
-// The details of a region picked far down a long list are above it, out of sight: we scroll to them
-const useInSight = () => {
-  const ref = useRef(null);
-  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
-  return ref;
-};
-
 const AnnotationDetails = ({ editor, annotation }) => {
-  const ref = useInSight();
   const group = editor.group_of(annotation.group);
   const can_edit = !!group?.can_edit && annotation.can_edit !== false;
   const update = changes => editor.update(annotation.id, changes);
-  return <div ref={ref} className="qa-details" role="region" aria-label="Selected annotation">
+  return <div className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
       <span className="qa-swatch" style={{ '--group-color': annotation.color ?? group?.shown_color }}/>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={group ? `In the set ${group.name}` : undefined}>{group?.name ?? 'Annotation'}</span>
@@ -606,9 +605,8 @@ const AnnotationDetails = ({ editor, annotation }) => {
 };
 
 const ExternalDetails = ({ editor, selected }) => {
-  const ref = useInSight();
   const { source, region, group } = selected;
-  return <div ref={ref} className="qa-details" role="region" aria-label="Selected annotation">
+  return <div className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
       <span className="qa-swatch" style={{ '--group-color': region.color }}/>
       <span>{region.label ?? 'Annotation'}</span>
@@ -627,20 +625,26 @@ const ExternalDetails = ({ editor, selected }) => {
 };
 
 // `picking`: {has(id), toggle(id), can(id)}: the regions ticked, to do something with them together (PickedRegions.jsx)
-const AnnotationItem = ({ editor, id, label, detail, description, color, picking }) => <li className="qa-annotation-row">
+const AnnotationItem = ({ editor, id, label, detail, description, color, picking }) => {
+  const row = useRef(null);
+  const selected = editor.selected === id;
+  // selected in the viewer: seen in a long list
+  useEffect(() => { if (selected) row.current?.scrollIntoView?.({ block: 'nearest' }); }, [selected]);
+  return <li ref={row} className="qa-annotation-row">
   {picking && is_saved_id(id) && <Checkbox
     className="qa-pick"
     checked={picking.has(id)}
     disabled={!picking.can(id)}
     onChange={() => picking.toggle(id)}
     aria-label={`Tick ${label || 'the region'}`}
-    title={picking.can(id) ? 'Tick regions, on several images if you want, to save them as a collection, copy, relabel or delete them' : "The input's size isn't known: its region can't be saved"}
+    title={picking.can(id) ? 'Tick regions, on several inputs if you want, to save them as a collection, copy, relabel or delete them' : "The input's size isn't known: its region can't be saved"}
   />}
   {/* pointing at it shows which one it is on the picture, and the other way round */}
   <button
-    type="button" className={`qa-annotation-item ${editor.hovered === id ? 'qa-hovered' : ''}`} aria-current={editor.selected === id}
+    type="button" className={`qa-annotation-item ${editor.hovered === id ? 'qa-hovered' : ''}`} aria-current={selected}
     title={`${description ? `${description}\n` : ''}Double-click: ${editor.media === 'image' ? 'zoom on it' : 'go to it'}`}
-    onClick={() => editor.setSelected(editor.selected === id ? null : id)}
+    // a double-click's second one doesn't unselect it
+    onClick={event => event.detail < 2 && editor.setSelected(selected ? null : id)}
     onDoubleClick={() => editor.focusOn(id)}
     onMouseEnter={() => editor.setHovered(id)} onMouseLeave={() => editor.setHovered(null)}
   >
@@ -652,6 +656,7 @@ const AnnotationItem = ({ editor, id, label, detail, description, color, picking
     <span className="qa-muted">{detail}</span>
   </button>
 </li>;
+};
 
 // Who sees a set, unless everyone does, and whose it is
 const GroupTags = ({ group }) => <>
@@ -666,7 +671,7 @@ const GroupTags = ({ group }) => <>
 const QaboardGroups = ({ editor }) => {
   const { ticks } = editor;
   const pick_of = a => ({ input: editor.input, annotation: a, frame: editor.frame, set_name: editor.group_of(a.group)?.name });
-  const can = a => !!a && is_saved_id(a.id) && !!(a.image_width || editor.frame);
+  const can = a => !!a && is_saved_id(a.id) && (!has_box(a) || !!(a.image_width || editor.frame));
   const find = id => editor.annotations.find(a => a.id === id);
   const picking = editor.user?.is_logged ? {
     has: ticks.has,
@@ -895,16 +900,19 @@ export const AnnotationsPanel = ({ editor }) => {
     </h2>
     <FrameNote editor={editor}/>
     <DrawTools editor={editor}/>
-    {editor.annotation && <AnnotationDetails key={editor.annotation.id} editor={editor} annotation={editor.annotation}/>}
-    {editor.external_selected && <ExternalDetails key={editor.selected} editor={editor} selected={editor.external_selected}/>}
     {editor.isPending && <p className={Classes.SKELETON}>Loading the annotations</p>}
     {editor.error && <Callout intent={Intent.DANGER} icon="error" compact>
       Could not load the annotations: {errorMessage(editor.error)} <Button size="small" variant="minimal" text="Retry" onClick={() => editor.refetch()}/>
     </Callout>}
-    <QaboardGroups editor={editor}/>
+    {/* the list doesn't move when one is selected: its details are under it, and a long list scrolls by itself */}
+    <div className="qa-annotation-sets">
+      <QaboardGroups editor={editor}/>
+      {editor.external.map(source => <ExternalSource key={source.source} editor={editor} source={source}/>)}
+    </div>
+    {editor.annotation && <AnnotationDetails key={editor.annotation.id} editor={editor} annotation={editor.annotation}/>}
+    {editor.external_selected && <ExternalDetails key={editor.selected} editor={editor} selected={editor.external_selected}/>}
     {/* at the bottom of what's seen of the panel: the list can be long */}
     <PickedRegions project={editor.project} ticks={editor.ticks} editor={editor} style={{ position: 'sticky', bottom: -16, zIndex: 1, margin: '0 -16px', padding: '10px 16px', background: Colors.DARK_GRAY3, borderTop: '1px solid rgba(255, 255, 255, 0.12)' }}/>
-    {editor.external.map(source => <ExternalSource key={source.source} editor={editor} source={source}/>)}
     {!editor.isPending && !editor.error && total === 0 && editor.groups.length === 0 && <p className="qa-muted" style={{ margin: 0 }}>
       No annotations yet. {editor.can_draw ? <>Press <Key>R</Key> and {how_to_draw[editor.media]}{editor.media === 'image' ? <>, or <strong>Add region</strong></> : <>. While it plays, <Key>I</Key> and <Key>O</Key> mark the start and the end</>}.</> : null}
     </p>}

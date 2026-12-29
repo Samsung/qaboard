@@ -3,6 +3,7 @@ Iterators over inputs, parameters...
 """
 import os
 import re
+import math
 import sys
 import json
 import numbers
@@ -448,13 +449,25 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
 
 
 def region_of(region) -> dict | None:
-  """The region of a collection's member, {type: 'bbox', x, y, w, h} (the input's pixels), as runs get it; None for a whole input"""
+  """
+  The region of a collection's member as runs get it, None for a whole input: {type: 'bbox', x, y, w, h} (the input's pixels), or
+  {type: 'interval', start, end} in seconds, with x, y, w, h when it has a box. Without a `type`, `start` or `end` make it an interval
+  """
   if not isinstance(region, dict):
     return None
+  # the type is part of the run's parameters, so of its identity, like the numbers: always written the same way
+  kind = region.get('type') or ('interval' if region.get('start') is not None or region.get('end') is not None else 'bbox')
   try:
-    # the type is part of the run's parameters, so of its identity: said from the start, for when there are others
-    return {'type': region.get('type') or 'bbox', **{k: int(region[k]) for k in ('x', 'y', 'w', 'h')}}
-  except (KeyError, TypeError, ValueError):
+    if kind != 'interval':
+      return {'type': kind, **{k: int(region[k]) for k in ('x', 'y', 'w', 'h')}}
+    if any(isinstance(region[k], (bool, str)) for k in ('start', 'end')):
+      return None
+    start, end = (round(float(region[k]), 6) for k in ('start', 'end'))
+    if not (0 <= start < end < math.inf):
+      return None
+    has_box = any(region.get(k) is not None for k in ('x', 'y', 'w', 'h'))
+    return {'type': kind, 'start': start, 'end': end, **({k: int(region[k]) for k in ('x', 'y', 'w', 'h')} if has_box else {})}
+  except (KeyError, TypeError, ValueError, OverflowError):
     return None
 
 

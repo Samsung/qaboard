@@ -11,7 +11,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 import { is_color } from "../viewers/media/media";
-import { interval_words } from "../utils/runArea";
+import { box_text, interval_words } from "../utils/runArea";
 import { max_name_length } from "./api";
 
 
@@ -372,6 +372,8 @@ export const change_done = (before, after, group) => {
   const words = resized ? `Resized ${name}`
     : moved ? `Moved ${name}`
     : labels && !before.labels?.length ? `Labeled ${annotation_label(after)}`
+    : labels && !after.labels?.length ? `Removed the label ${before.labels.join(', ')}`
+    : labels && before.labels.length === 1 && after.labels.length === 1 ? `Labeled ${after.labels[0]}, was ${before.labels[0]}`
     : labels ? `Labels of ${name}: ${labels}` : null;
   return words && group && !group.mine ? `${words}, in ${whose_set(group)}` : words;
 };
@@ -384,7 +386,7 @@ const region_change = (before, after) => {
 };
 
 // "0:12.4–0:15", "800×600 at (20, 10)", or both
-export const region_words = a => [has_time(a) && interval_words(a), has_box(a) && `${a.w}×${a.h} at (${a.x}, ${a.y})`].filter(Boolean).join(', ');
+const place_words = a => [has_time(a) && interval_words(a), has_box(a) && box_text(a)].filter(Boolean).join(', ');
 // Shorter, for lists: "0:12.4–0:15", "800×600"
 export const size_words = a => has_time(a) ? interval_words(a) : `${a.w}×${a.h}`;
 // "+street −day", '' for the same labels
@@ -394,14 +396,14 @@ const describe_labels = (before, after) => {
 };
 // What a change did: ['Created 120×80 at (10, 20), labels night'] ['Moved to (12, 20)', 'Labels: +street −day']
 export const describe_change = ({ action, before, after }) => {
-  if (action === 'create') return [`Created ${after ? region_words(after) : ''}${after?.labels?.length ? `, labels ${after.labels.join(', ')}` : ''}`.trim()];
+  if (action === 'create') return [`Created ${after ? place_words(after) : ''}${after?.labels?.length ? `, labels ${after.labels.join(', ')}` : ''}`.trim()];
   if (action === 'delete') return ['Deleted'];
   if (action === 'restore') return ['Restored'];
   if (!before || !after) return ['Changed'];
   const lines = [];
   const { moved, resized } = region_change(before, after);
-  if (resized) lines.push(`Resized to ${region_words(after)}`);
-  else if (moved) lines.push(`Moved to ${has_time(after) ? region_words(after) : `(${after.x}, ${after.y})`}`);
+  if (resized) lines.push(`Resized to ${place_words(after)}`);
+  else if (moved) lines.push(`Moved to ${has_time(after) ? place_words(after) : `(${after.x}, ${after.y})`}`);
   const labels = describe_labels(before, after);
   if (labels) lines.push(`Labels: ${labels}`);
   if ((before.color ?? null) !== (after.color ?? null)) lines.push(after.color ? `Color: ${after.color}` : 'Color: automatic');

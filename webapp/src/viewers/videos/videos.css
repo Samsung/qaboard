@@ -281,8 +281,11 @@
 
 /* The regions people mark (annotations.jsx). The one selected, out of its time: dashed and dimmed */
 .video-regions-away ~ .qiv-editor .qiv-outline-active {
-  opacity: 0.6;
-  stroke-dasharray: 6 5;
+  opacity: 0.75;
+}
+.video-regions-away ~ .qiv-editor .qiv-outline-line.qiv-outline-active {
+  fill-opacity: 0;
+  stroke-dasharray: 7 5;
 }
 .video-whole-regions {
   position: absolute;

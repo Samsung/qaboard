@@ -5,7 +5,7 @@
 // shown and compared like the others, but they're kept apart from the configuration's (`source: 'tuning'`).
 // Pure functions: the commit page calls them for each of its 1000s of runs, so they're memoized.
 // config_distance is ported to Python in qaboard/matching.py, both are tested against tests/fixtures/config-distance.json.
-import { INPUT_REGION, is_box } from '../utils/runArea';
+import { INPUT_REGION, is_region } from '../utils/runArea';
 import { is_object } from '../utils/types';
 
 // Some configuration keys are used and shown by viewers - we don't display them as settings
@@ -14,7 +14,7 @@ export const hidden_keys = ["badges", "roi", "auto_rois", "view", INPUT_REGION];
 export const is_hidden = (key, value) => hidden_keys.includes(key)
   && (key !== 'view' || (value !== null && typeof value === 'object' && !Array.isArray(value)))
   // the region of its input a run is about is in its name (utils/runArea.js), unless it's a project's own parameter
-  && (key !== INPUT_REGION || is_box(value));
+  && (key !== INPUT_REGION || is_region(value));
 
 // Values as people write them: [1, 0.98, 0.95] rather than JSON's [1,0.98,0.95]
 export const format_value = value => {

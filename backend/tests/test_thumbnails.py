@@ -179,6 +179,54 @@ def test_first_frame_of_videos(tmp_path):
   assert image.size == (32, 24) and image.getpixel((10, 10))[0] > 200
 
 
+@pytest.mark.parametrize('matrix, aspect, size, corner', [
+  # as cameras write how to turn the picture, a and d, or b and c, in 16.16 fixed point: phones held upright, upside down...
+  ((1, 0, 0, 1), None, (64, 48), (4, 4)),
+  ((0, 1, -1, 0), None, (48, 64), (43, 4)),
+  ((-1, 0, 0, -1), None, (64, 48), (59, 43)),
+  ((0, -1, 1, 0), None, (48, 64), (4, 59)),
+  # pixels that aren't square: a frame is made wider, or higher
+  ((1, 0, 0, 1), (2, 1), (128, 48), (8, 4)),
+  ((0, 1, -1, 0), (2, 1), (48, 128), (43, 8)),
+])
+def test_videos_are_shown_like_in_browsers(tmp_path, matrix, aspect, size, corner):
+  """Bug: phones' videos were sideways, with their width and height swapped: annotations drawn on them were refused"""
+  import struct
+  from fractions import Fraction
+  av = pytest.importorskip('av')
+  import numpy as np
+  path = str(tmp_path / 'a.mp4')
+  pixels = np.zeros((48, 64, 3), dtype=np.uint8)
+  pixels[:16, :16] = (250, 30, 30)  # red in the top left corner of the sensor
+  pixels[16:, 16:] = 128
+  try:
+    with av.open(path, mode='w') as container:
+      stream = container.add_stream('mpeg4', rate=1)
+      stream.width, stream.height, stream.pix_fmt = 64, 48, 'yuv420p'
+      if aspect:
+        stream.codec_context.sample_aspect_ratio = Fraction(*aspect)
+      for packet in [*stream.encode(av.VideoFrame.from_ndarray(pixels, format='rgb24')), *stream.encode()]:
+        container.mux(packet)
+  except Exception as e:
+    pytest.skip(f"PyAV can't encode a test video here: {e}")
+  # the matrix of the track's header: after its size, type, version, flags, and 40 bytes of times, id, layer, volume...
+  data = bytearray((tmp_path / 'a.mp4').read_bytes())
+  a, b, c, d = (value << 16 for value in matrix)
+  struct.pack_into('>9i', data, data.index(b'tkhd') + 44, a, b, 0, c, d, 0, 0, 0, 1 << 30)
+  (tmp_path / 'a.mp4').write_bytes(data)
+  sizes = []
+  image = decoded(thumbnails.make_thumbnail(path, 256, on_size=sizes.append))
+  assert (thumbnails.image_size(path), sizes, image.size) == (size, [size], size)
+  r, g, b = image.getpixel(corner)
+  assert r > 180 and g < 100, "the red corner isn't where it should be"
+
+
+def test_thumbnails_of_videos_are_made_again(monkeypatch):
+  """Those made before they were turned aren't shown anymore. Images' stay"""
+  assert thumbnails.version_of('a.mp4') > thumbnails.version_of('a.png') == thumbnails.version_of('a.png', 'b.jpg')
+  assert thumbnails.version_of('a.png', 'b.MOV') == thumbnails.version_of('a.mp4')
+
+
 def test_videos_that_start_on_black(tmp_path):
   av = pytest.importorskip('av')
   import numpy as np
