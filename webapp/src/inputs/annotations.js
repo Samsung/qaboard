@@ -214,6 +214,9 @@ export const is_narrower = (kind, group) => SEEN_BY.findIndex(s => s.kind === ki
 // Whose set it is, for sets of others: "Bob B"
 export const group_owner = group => group?.mine ? null : person(group?.created_by) ?? 'someone who left';
 
+// "Dana Levi's set", for sets of others
+export const whose_set = group => person(group?.created_by) ? `${group_owner(group)}'s set` : 'the set of someone who left';
+
 // Who annotated in a set besides who made it (annotationGroupQuery)
 export const other_annotators = group => (group?.annotators ?? []).filter(a => !a.user || String(a.user.id) !== String(group.created_by?.id));
 
@@ -333,7 +336,7 @@ export const change_done = (before, after, group) => {
   const words = before.w !== after.w || before.h !== after.h ? `Resized ${name}`
     : before.x !== after.x || before.y !== after.y ? `Moved ${name}`
     : labels ? `Labels of ${name}: ${labels}` : null;
-  return words && group && !group.mine ? `${words}, in ${group_owner(group)}'s set` : words;
+  return words && group && !group.mine ? `${words}, in ${whose_set(group)}` : words;
 };
 
 const rect_text = r => `${r.w}×${r.h} at (${r.x}, ${r.y})`;

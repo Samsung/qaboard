@@ -111,7 +111,7 @@ describe('the Annotations panel', () => {
     expect(within(details).getByRole('textbox', { name: 'x (pixels)' })).toHaveValue('10');
     expect(within(details).getByRole('textbox', { name: 'h (pixels)' })).toHaveValue('40');
     expect(within(details).getByText('Drawn by hand')).toBeInTheDocument();
-    expect(within(details).getByText(/Bob B/)).toBeInTheDocument();
+    expect(within(details).getByText(/^Bob B, /)).toBeInTheDocument();
     // the viewer gets them as editable regions, the read-only set's without handles
     expect(editor.current.viewer.editableRegions.map(r => [r.id, r.readOnly])).toEqual([[9, false], [10, true]]);
     expect(editor.current.viewer.selectedRegion).toBe(9);
@@ -190,6 +190,49 @@ describe('the Annotations panel', () => {
     fireEvent.blur(description);
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0].body).toEqual({ key: 'day', value: { description: 'banding in the sky' }, version: 1, project: 'p' });
+  });
+
+  test("Esc keeps the description, and leaves it (bug: what was typed was lost)", async () => {
+    const { calls } = renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    const description = screen.getByRole('textbox', { name: 'Description' });
+    act(() => { description.focus(); });
+    fireEvent.change(description, { target: { value: 'banding in the sky' } });
+    fireEvent.keyDown(description, { key: 'Escape' });
+    expect(description).not.toHaveFocus();
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0].body).toMatchObject({ value: { description: 'banding in the sky' } });
+    // numbers are put back
+    const x = screen.getByRole('textbox', { name: 'x (pixels)' });
+    act(() => { x.focus(); });
+    fireEvent.change(x, { target: { value: '99' } });
+    fireEvent.keyDown(x, { key: 'Escape' });
+    expect(x).not.toHaveFocus();
+    expect(x).toHaveValue('10');
+    expect(sent(calls, 'PATCH')).toHaveLength(1);
+  });
+
+  test("a label added, or Esc: the keys are the viewer's again (bug: R wrote an r in the labels)", async () => {
+    const { calls } = renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    const labels = screen.getByRole('combobox', { name: 'Labels' });
+    act(() => { labels.focus(); });
+    fireEvent.change(labels, { target: { value: 'night, street' } });
+    fireEvent.keyDown(labels, { key: 'Enter' });
+    expect(labels).not.toHaveFocus();
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0].body).toMatchObject({ key: 'day', value: { labels: ['night', 'street'] } });
+    act(() => { labels.focus(); });
+    fireEvent.keyDown(labels, { key: 'Escape' });
+    expect(labels).not.toHaveFocus();
+    // Esc doesn't unselect the box: that's the next one
+    expect(editor.current.selected).toBe(9);
+  });
+
+  test("someone else's box that one may edit: whose it is, and who the changes are for", async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    expect(screen.getByRole('region', { name: 'Selected annotation' })).toHaveTextContent("In Bob B's set: your changes are for everyone who sees it.");
   });
 
   test("a color of its own, else its set's; the set's in its settings", async () => {

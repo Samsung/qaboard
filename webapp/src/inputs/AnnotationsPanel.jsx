@@ -28,7 +28,7 @@ import { isGroupShown } from "../viewers/images/regionProviders";
 import {
   annotationHistoryQuery, annotationGroupQuery, groupLabelsQuery, describe_change, method_label, person, clean_labels,
   group_name_problem, normalize_group_name, is_saved_id, annotation_label, from_set,
-  SEEN_BY, OWN_GROUP, sharing_words, is_narrower, group_owner, other_annotators,
+  SEEN_BY, OWN_GROUP, sharing_words, is_narrower, group_owner, whose_set, other_annotators,
 } from "./annotations";
 
 
@@ -501,6 +501,9 @@ const AnnotationDetails = ({ editor, annotation }) => {
       <Button size="small" variant="minimal" icon="cross" aria-label="Unselect (Esc)" title="Unselect (Esc)" onClick={() => editor.setSelected(null)}/>
     </div>
     {!can_edit && <ReadOnlyNote editor={editor} group={group} annotation={annotation}/>}
+    {can_edit && !group.mine && <p style={{ margin: 0, fontSize: 12 }}>
+      <Icon icon="people" size={12}/> In {whose_set(group)}: your changes are for everyone who sees it.
+    </p>}
     <RectFields annotation={annotation} onChange={update} disabled={!can_edit}/>
     <LabelsField annotation={annotation} group={group} project={editor.project} onChange={labels => update({ labels })} disabled={!can_edit}/>
     {can_edit
