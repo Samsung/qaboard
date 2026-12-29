@@ -358,7 +358,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `deleted` | Its files were deleted. |
 | `output_type` | `optim_iteration` for the evaluations of an [automated tuning](/docs/auto-optimization). |
 | `output_dir_url` | Its folder, as a path on the server: see [Download a file](#download). |
-| `data` | What else the server knows: who sent it (`submitted_by`), the parameters it reported (`params`), who added which metrics (`added_metrics`). |
+| `data` | What else the server knows: who sent it (`submitted_by`), the parameters it reported (`params`), who added which metrics (`added_metrics`), and the [regions](/docs/user-guide/annotations#crops) it ran on, as they were then (`annotations`). |
 | `created_date`, `queued_at`, `started_at`, `finished_at` | When. |
 
 </details>
@@ -448,7 +448,7 @@ input, in a **fact set**. Changing them takes a token with the `act` scope, and 
 | `GET /fact-sets?project=<project>` | Lists the sets |
 | `POST /fact-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `kind` (`everyone`, `project` or `personal`: who sees it) and `others_can_edit` |
 | `GET /inputs/<id>/facts?project=<project>` | An input's regions, their sets, and the input's size |
-| `POST /inputs/<id>/facts` | Adds a region: `project`, `set`, `region`, `key` (its first label), and `value`: `{labels, description, color}` |
+| `POST /inputs/<id>/facts` | Adds a region: `project`, `set`, `region`, `key` (its first label), and `value`: `{labels, description, color}`. Colors are like `#e5484d` or `tomato` |
 | `PATCH /facts/<id>`, `DELETE /facts/<id>` | Changes or deletes it, with the `version` you read: `409` when someone changed it since |
 
 This script imports a COCO file as a set: the ground truth to show under your detector's boxes. Run it again after adding images: it skips

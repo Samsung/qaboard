@@ -92,13 +92,9 @@ collection = collection.save([*collection, *new], notes="Added December's captur
 ```
 
 - **It's yours only** until you share it: `shared=True` shares it with the project.
+- **A collection's [regions](/docs/user-guide/annotations#crops) stay regions**: `[*collection, *new]` keeps them. `find()` gives whole inputs.
 - **`find()`** also takes `search` (words of the path), `folder` and `database`. It leaves out the inputs
   whose file was deleted ([missing files](/docs/user-guide/inputs-and-collections#missing-files)): `missing_files=True` keeps them.
-
-:::caution[Collections of regions]
-`create()` and `save()` list whole inputs: saving `[*collection, ...]` loses the regions of its [crops](/docs/user-guide/annotations#crops).
-Change those collections in the web app.
-:::
 
 ### From runs' outputs {/* #from-runs */}
 Runs can make data: a simulator's flat maps and ground truth, the crops of a reviewed batch. On the commit page,

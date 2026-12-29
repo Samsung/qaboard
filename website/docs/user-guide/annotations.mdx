@@ -24,7 +24,7 @@ New here? [Work with your data](/docs/user-guide/data) follows a case from the f
 3. In the **Annotations** panel, add **Labels**: *cyclist*, *flare*. They show next to the region, and you can
    [filter inputs](#find) by them. The panel suggests those already used in the set.
 4. Write a **Description**: why the region is there, and what to look at, e.g. *False colors on the roof: the green tint
-   should be gone*. It shows wherever people point at the region, also on your runs' images.
+   should be gone*. It shows wherever people point at the region, also on your runs' images: *cyclist …* means there is more to read.
 
 To change a region, click it, then drag it or its handles. Arrows move it by a pixel, with <kbd>Shift</kbd> by ten, and
 **Rectangle** takes exact numbers, in the input's pixels. <kbd>Del</kbd> deletes it: **Undo**, in the message, brings it back.
@@ -68,8 +68,8 @@ say in the set's description what its regions mark.
 ## See several sets at once {/* #layers */}
 <Anchor id="in-runs" />
 
-An image shows as many sets as you want, each in its color. When you open an input, the panel lists them: untick those you don't
-need.
+An image shows as many sets as you want, each in its color. When you open an input, they all show, and the panel lists them: untick those
+you don't need. They stay hidden on the next inputs.
 
 On your runs' images, click **Layers** in the viewer's toolbar. It lists all there is to show on this image, with how many regions
 each has:
@@ -88,7 +88,8 @@ each has:
 
 - **What you tick applies to every run of the page**, and QA-Board remembers it for the project: you find the same layers on
   another commit, tomorrow, or on another computer. **Back to the default** forgets your choices.
-- **Point at a region** to read its label, its layer and its description. Click it to keep them above the image.
+- **Point at a region** to read its label, its layer and its description. Click its label to zoom on it, and keep them above the image.
+- **With one layer shown**, a detector's boxes have a color per label. With several, a color per layer.
 - <kbd>[</kbd> and <kbd>]</kbd> go from region to region, through the layers shown. <kbd>o</kbd> hides the outlines, to see the image
   under them.
 
@@ -129,8 +130,8 @@ the boxes of the reference run:
    QA-Board starts your code with `qa run`, [write the boxes in a file](/docs/viewers#media-from-run) instead.
 2. **Add the ground truth.** Draw it in a set, or [import the labels you have](/docs/http-api#annotations), e.g. from a COCO
    file.
-3. **Open the commit**, then a run's image. To see only confident boxes, raise **score ≥** above the images. The labels next to it
-   hide a class.
+3. **Open the commit**, and click a run's image. To see only confident boxes, raise **score ≥** above the images. Click a label next to it
+   to hide its boxes.
 
 QA-Board shows where they differ, and doesn't score it: compute recall or mAP in your code, and log them as
 [metrics](/docs/log-from-code#metrics).
