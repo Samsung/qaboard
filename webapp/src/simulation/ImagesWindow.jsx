@@ -111,7 +111,7 @@ const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, ...s
   </section>;
 };
 
-const Arrow = ({ to }) => <svg width="4" height="7" viewBox="0 0 4 7" shapeRendering="crispEdges" aria-hidden style={to === 'left' ? { transform: 'scaleX(-1)' } : undefined}>
+const Arrow = ({ to }) => <svg width="4" height="7" viewBox="0 0 4 7" shapeRendering="crispEdges" aria-hidden style={{ transform: { left: 'scaleX(-1)', down: 'rotate(90deg)' }[to] }}>
   <path fill="currentColor" d="M0 0h1v7h-1zM1 1h1v5h-1zM2 2h1v3h-1zM3 3h1v1h-1z"/>
 </svg>;
 
@@ -156,7 +156,12 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
         card_props={card_props}
       />
     </div>
-    <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!showAnalysis && !showRegions}/>
+    <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!showAnalysis && !showRegions}>
+      <button type="button" className="qa-sim-fold" title="Fold this panel: the images get larger. Histogram, in the tools, opens it again" aria-label="Fold the panel" onClick={() => {
+        onShowRegionsChange(false);
+        onShowAnalysisChange(false);
+      }}><Arrow to="down"/></button>
+    </div>
     <div className="qa-sim-status" ref={setValues}/>
   </OnlyTheseRuns>;
 };

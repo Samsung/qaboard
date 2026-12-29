@@ -436,6 +436,8 @@ html[data-sim-palette] .qa-sim .qa-sim-room :is(.qiv-image-note, .qiv-notes) .bp
 /* their histogram, profiles and statistics: tabs of one white page, always as high, that has all their settings */
 .qa-sim .qa-sim-analysis { flex: none; height: clamp(170px, 30vh, 252px); max-height: none; padding: 0 6px 6px; background: none; border: 0; border-radius: 0; box-shadow: none; }
 .qa-sim-analysis[hidden] { display: none; }
+.qa-sim .qa-sim-analysis { position: relative; }
+.qa-sim-analysis > .qa-sim-fold { position: absolute; top: 2px; right: 16px; z-index: 1; height: 19px; padding: 0 8px; color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised); cursor: pointer; }
 .qa-sim .qiv-outside-analysis, .qa-sim .qiv-outside-analysis .qiv-analysis { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .qa-sim .qiv-outside-analysis .qiv-analysis { position: relative; margin: 25px 0 0; padding: 7px 12px 4px; font-size: var(--sim-size); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); }
 .qa-sim .qiv-outside-analysis .qiv-analysis-screen { flex: 1; min-height: 0; overflow: auto; }
