@@ -270,6 +270,9 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 /* the button to choose them */
 .qa-sim .qa-sim-status > .qa-sim-gear { flex: none; align-self: center; margin-left: auto; padding: 0; box-shadow: none !important; }
 .qa-sim .qa-sim-status .qa-sim-gear .bp6-button { min-width: 30px; padding: 1px 6px; background: none !important; border-color: transparent; box-shadow: none !important; }
+/* copied: in color for a second */
+.bp6-button.qa-sim-copy path { transition: fill 0.15s; }
+.bp6-button.qa-sim-copy[data-clicked] { --sign-fill: var(--sim-tint); --sign-line: var(--sim-select); }
 .qa-sim .bp6-button.qa-sim-history[aria-expanded="true"],
 .qa-sim .qa-sim-status .qa-sim-gear .bp6-button:is(:hover, [aria-expanded="true"], .bp6-active) { --sign-fill: var(--sim-tint); }
 /* inside the images' window, its shadow too: as far from its right as from its bottom */

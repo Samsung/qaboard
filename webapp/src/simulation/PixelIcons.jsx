@@ -472,8 +472,8 @@ export const icon_svg = (rows, colors) => {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges">${rects.join('')}</svg>`;
 };
 
-// Signs in the list of blocks and the header, in the color of the text around them (w: paper, c: the palette's color,
-// f: filled while in use)
+// Signs in the list of blocks and the header, in the color of the text around them (c: lines and f: paper, that
+// take the palette's colors while in use)
 export const small = {
   // a run stops there: a breakpoint
   stop: [
@@ -535,25 +535,25 @@ export const small = {
   // two sheets of paper, as in old word processors
   copy: [
     'dddddd..........',
-    'dwwwwdd.........',
-    'dwwwwdwd........',
-    'dwccwdddd.......',
-    'dwwwwwwwd.......',
-    'dwccccwdddddd...',
-    'dwwwwwwdwwwwdd..',
-    'dwccccwdwwwwdwd.',
-    'dwwwwwwdwccwdddd',
-    'dwccccwdwwwwwwwd',
-    'dwwwwwwdwcccccwd',
-    'ddddddddwwwwwwwd',
-    '.......dwcccccwd',
-    '.......dwwwwwwwd',
-    '.......dwcccccwd',
-    '.......dwwwwwwwd',
+    'dffffdd.........',
+    'dffffdfd........',
+    'dfccfdddd.......',
+    'dfffffffd.......',
+    'dfccccfdddddd...',
+    'dffffffdffffdd..',
+    'dfccccfdffffdfd.',
+    'dffffffdfccfdddd',
+    'dfccccfdfffffffd',
+    'dffffffdfcccccfd',
+    'ddddddddfffffffd',
+    '.......dfcccccfd',
+    '.......dfffffffd',
+    '.......dfcccccfd',
+    '.......dfffffffd',
     '.......ddddddddd',
   ],
 };
-const sign_colors = { d: 'currentColor', w: 'var(--sim-field)', c: 'var(--sim-select)', f: 'var(--sign-fill, var(--sim-field))' };
+const sign_colors = { d: 'currentColor', c: 'var(--sign-line, currentColor)', f: 'var(--sign-fill, var(--sim-field))' };
 export const PixelSign = ({ name }) => <svg
   width={small[name][0].length} height={small[name].length} viewBox={`0 0 ${small[name][0].length} ${small[name].length}`}
   shapeRendering="crispEdges" aria-hidden

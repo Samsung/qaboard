@@ -287,6 +287,15 @@ describe('SimulationView', () => {
     expect(query.has('simulation')).toBe(false);
   });
 
+  it('colors the copy button for a second after a click', async () => {
+    renderWithProviders(<HistoryRouter history={history}><ComparisonContext.Provider value={{ new_commit: commit_with(), selected: {} }}><RunHeader/></ComparisonContext.Provider></HistoryRouter>);
+    const button = screen.getByRole('button', { name: 'Copy a link to this page' });
+    expect(button).not.toHaveAttribute('data-clicked');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('data-clicked');
+    await waitFor(() => expect(button).not.toHaveAttribute('data-clicked'), { timeout: 2000 });
+  });
+
   it('goes to another run, and to the same run of another commit', async () => {
     const other = { ...run, id: 12, test_input_path: 'night/park.txt' };
     const commit = { ...commit_with(), branch: 'main', message: 'Less noise' };

@@ -1,6 +1,7 @@
 // The page's header while a simulation is open: which run it is, on which branch and commit, and how to go to another one.
 // Each is a menu (RunPickers.jsx). The simulation is about one run: what compares and filters groups of runs
 // (ComparisonHeader.jsx) is not here, and its batch only sorts the runs in the menu.
+import { useState } from "react";
 import styled from "styled-components";
 import { Button } from "@blueprintjs/core";
 
@@ -37,6 +38,15 @@ const Bar = styled(Ledger)`
   }
 `;
 
+// Its sheets take the palette's color for a second after a click
+const CopyRunLink = ({ text }) => {
+  const [clicked, setClicked] = useState(false);
+  return <CopyLinkButton
+    size="small" text={text} icon={<PixelSign name="copy"/>} className="qa-sim-copy" data-clicked={clicked || undefined}
+    onClickCapture={() => { setClicked(true); setTimeout(() => setClicked(false), 1000); }}
+  />;
+};
+
 export const RunHeader = () => {
   const { new_commit: commit } = useComparison();
   const { query, new_project, project } = useSelected();
@@ -47,6 +57,6 @@ export const RunHeader = () => {
     {!!commit?.id && <BranchPicker project={new_project ?? project} commit={commit} run={run} batch={batch}/>}
     {!!commit?.id && <CommitPicker project={new_project ?? project} commit={commit} run={run} batch={batch}/>}
     {!!commit?.id && <RunPicker commit={commit} run={run}/>}
-    <CopyLinkButton size="small" text={run ? `${run.test_input_path}, ${title}` : title} icon={<PixelSign name="copy"/>} className="qa-sim-copy"/>
+    <CopyRunLink text={run ? `${run.test_input_path}, ${title}` : title}/>
   </Bar>;
 };
