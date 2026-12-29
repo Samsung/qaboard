@@ -890,27 +890,27 @@
     },
     "cli/batch": {
       "alt": "A terminal runs qa --share batch ci on the camera pipeline: qa prints the link to the results, then the runs start one after the other, each printing its image, the ISP stages and their times.",
-      "app_version": "2.2.0+ea8f1d3",
+      "app_version": "2.2.0+1104e12",
       "caption": "qa batch runs your code on each input and configuration of a batch; with --share, it prints the link to the results.",
       "captured": "2026-12-29",
-      "duration": 5.72,
+      "duration": 5.68,
       "files": {
         "mp4": {
-          "bytes": 168900,
-          "key": "shots/cli/batch/cca4e803e1f9dc5f.mp4"
+          "bytes": 119430,
+          "key": "shots/cli/batch/5e95150136d5b6ef.mp4"
         },
         "poster": {
-          "bytes": 89390,
-          "key": "shots/cli/batch/ab67d92030e1424d.webp"
+          "bytes": 89706,
+          "key": "shots/cli/batch/507a9174a3875cda.webp"
         },
         "webm": {
-          "bytes": 271125,
-          "key": "shots/cli/batch/247c6d56ce6f1ffb.webm"
+          "bytes": 188305,
+          "key": "shots/cli/batch/bf12f46416ef2bbc.webm"
         }
       },
       "height": 720,
       "kind": "tape",
-      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAkAA4BaJZwCdAFAAAD+8N01ebEVxe1IMEAkAAA=",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAADQAQCdASoQAAkAA4BaJZwCdAEO/+cpgAD+8MqXipAZVUkAAAA=",
       "project": "image-quality",
       "source_spec": "docs-media/tapes/cli-batch.tape",
       "width": 1280
@@ -944,54 +944,54 @@
     },
     "cli/doctor": {
       "alt": "A terminal runs qa doctor in the camera ISP's folder: every check passes, for the project, the server, the results storage and the local runner. Then qa doctor --runner lsf fails: bsub isn't on the PATH, followed by how to fix it.",
-      "app_version": "2.2.0+ea8f1d3",
+      "app_version": "2.2.0+1104e12",
       "caption": "qa doctor checks what a batch needs, in order, and prints how to fix each problem it finds.",
       "captured": "2026-12-29",
       "duration": 18.68,
       "files": {
         "mp4": {
-          "bytes": 242942,
-          "key": "shots/cli/doctor/fe75e8faf4fa5331.mp4"
+          "bytes": 232460,
+          "key": "shots/cli/doctor/59853c2d28446ca2.mp4"
         },
         "poster": {
-          "bytes": 70562,
-          "key": "shots/cli/doctor/3b17eac2eb518ccc.webp"
+          "bytes": 67868,
+          "key": "shots/cli/doctor/2a0baf522b54076e.webp"
         },
         "webm": {
-          "bytes": 374387,
-          "key": "shots/cli/doctor/9100dbd538958b89.webm"
+          "bytes": 358493,
+          "key": "shots/cli/doctor/ea1f7ed9684fb027.webm"
         }
       },
       "height": 720,
       "kind": "tape",
-      "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAABwAQCdASoQAAkABIBaJZwC7AF1AAD+8MpEXPsLAAA=",
+      "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAABwAQCdASoQAAkABIBaJZwC7AF1AAD+8MpgId6OQAA=",
       "project": "image-quality",
       "source_spec": "docs-media/tapes/cli-doctor.tape",
       "width": 1280
     },
     "cli/first-run": {
       "alt": "A terminal runs qa run on the slanted-edge chart: qa prints where the outputs go, the pipeline logs each ISP stage and its time, then the run's metrics.",
-      "app_version": "2.2.0+ea8f1d3",
+      "app_version": "2.2.0+1104e12",
       "caption": "qa run runs your code on one input, saves its outputs and prints its metrics.",
       "captured": "2026-12-29",
-      "duration": 6.76,
+      "duration": 6.8,
       "files": {
         "mp4": {
-          "bytes": 119686,
-          "key": "shots/cli/first-run/9bb1fffed3b11c55.mp4"
+          "bytes": 112435,
+          "key": "shots/cli/first-run/e7fe87df1b8b4616.mp4"
         },
         "poster": {
-          "bytes": 66690,
-          "key": "shots/cli/first-run/ce6e3f195c19fd6e.webp"
+          "bytes": 62098,
+          "key": "shots/cli/first-run/c3c4cc0135eb0582.webp"
         },
         "webm": {
-          "bytes": 175979,
-          "key": "shots/cli/first-run/2c8d53a8a2b2759a.webm"
+          "bytes": 170632,
+          "key": "shots/cli/first-run/5cb3447859fe1601.webm"
         }
       },
       "height": 720,
       "kind": "tape",
-      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAADQAQCdASoQAAkAA4BaJZwCdAEO//yegAD+8Mv8wHZs4C/fAAA=",
+      "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAADQAQCdASoQAAkAA4BaJZwCdAEO/uAeAAD+8Ows7YL3wWZKNgAAAA==",
       "project": "image-quality",
       "source_spec": "docs-media/tapes/cli-first-run.tape",
       "width": 1280
@@ -2107,19 +2107,19 @@
       "dark": {
         "files": {
           "avif": {
-            "bytes": 62993,
-            "key": "shots/commit/histogram-range/384387ce3a109fd2.avif"
+            "bytes": 53665,
+            "key": "shots/commit/histogram-range/321b09556fa43153.avif"
           },
           "png": {
-            "bytes": 215424,
-            "key": "shots/commit/histogram-range/523d88109cba9531.png"
+            "bytes": 204971,
+            "key": "shots/commit/histogram-range/020ca404b0648344.png"
           },
           "webp": {
-            "bytes": 77836,
-            "key": "shots/commit/histogram-range/6081a045fc7697b9.webp"
+            "bytes": 79492,
+            "key": "shots/commit/histogram-range/b5ea90a5ee09c9dd.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRlwAAABXRUJQVlA4IFAAAADQAQCdASoQAAkAA4BaJZQC7AYsO8HAwAD+g5kB0Dq16o09jgJ5jTYz4PRdeHz1TWpUUW1k6zc04W19qXYHhUtpJfDze88Y1iAn/vLN2TdYAA=="
+        "lqip": "data:image/webp;base64,UklGRkoAAABXRUJQVlA4ID4AAACQAQCdASoQAAkAA4BaJZwAAtw21YAA/uxNvD+eVk7PyTkgGT3Y3uphZGHbGqZ2Uq15sTfyL1jOaoPZRL4AAA=="
       },
       "files": {
         "avif": {
@@ -5899,43 +5899,43 @@
     },
     "project-admin/gate": {
       "alt": "The Quality tab of kitefin/inference-gateway: its metrics with their latest values, targets and rules, the rules of the reference's qaboard.yaml, then the project rules: p99 10% for every run, throughput 5% only for qa batch capacity, and \"Fail the gate\" when a commit loosens its rules.",
-      "app_version": "2.2.0+ea8f1d3",
+      "app_version": "2.2.0+1104e12",
       "caption": "What the project measures, and what blocks a change. Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.",
       "captured": "2026-12-29",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 85742,
-            "key": "shots/project-admin/gate/be4b8f8ee05a7674.avif"
+            "bytes": 118006,
+            "key": "shots/project-admin/gate/182e74d9764e8083.avif"
           },
           "png": {
-            "bytes": 418156,
-            "key": "shots/project-admin/gate/32a95faffc8d231f.png"
+            "bytes": 587294,
+            "key": "shots/project-admin/gate/d76d1c01f14aedd9.png"
           },
           "webp": {
-            "bytes": 225068,
-            "key": "shots/project-admin/gate/e741556fe4eebfdb.webp"
+            "bytes": 333782,
+            "key": "shots/project-admin/gate/e135aeb47be87c04.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAABQAwCdASoQABgAPu1iqU2ppaQiMAgBMB2JaQDDNDBezdnmwAD+78Nu/5PscPNdOS5QjngA"
+        "lqip": "data:image/webp;base64,UklGRkoAAABXRUJQVlA4ID4AAABQAwCdASoQACQAPu1qrVCppaQiqqgBMB2JaQDIXCAxr8ikAAD+78PpeXhuFICuhOS7B2sOJlCB81pQJAAAAA=="
       },
       "files": {
         "avif": {
-          "bytes": 86722,
-          "key": "shots/project-admin/gate/f3437e42c2a044eb.avif"
+          "bytes": 120672,
+          "key": "shots/project-admin/gate/9f64f090765d09eb.avif"
         },
         "png": {
-          "bytes": 404656,
-          "key": "shots/project-admin/gate/c32f807282ff6776.png"
+          "bytes": 571568,
+          "key": "shots/project-admin/gate/40b311f6b5f2fadf.png"
         },
         "webp": {
-          "bytes": 224510,
-          "key": "shots/project-admin/gate/6cf5bba674b512c7.webp"
+          "bytes": 332188,
+          "key": "shots/project-admin/gate/16717dd2db54f053.webp"
         }
       },
-      "height": 1550,
+      "height": 2313,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAABQAwCdASoQABgAPu1iqU2ppaQiMAgBMB2JaQDE2Cz+qVNyQAD+8BQ6uuyZUpMh78EUgAAA",
+      "lqip": "data:image/webp;base64,UklGRkQAAABXRUJQVlA4IDgAAABQAwCdASoQACQAPu1srlEppiQiqqgBMB2JaQDLpB4vpgQUAAD+8BRXvej2oLj571IP+1pNAONAAA==",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/project-admin.spec.ts",
       "width": 1052
