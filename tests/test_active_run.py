@@ -402,6 +402,48 @@ class ActiveRunTestCase(unittest.TestCase):
     return self.storage / 'kitefin/detector' / self.commit[:2] / self.commit[2:16] / relative
 
 
+class TestRegions(ActiveRunTestCase):
+  """Runs about a region of their input, like `qa batch` does them for a collection's members"""
+  CODE = """
+import json, qaboard
+from qaboard.input_collections import CollectionInput
+annotation = {'set': 'alice/missed', 'labels': ['car'], 'version': 2}
+item = lambda x, **region: CollectionInput(id=1, database='/data', path='street/a.jpg', region={'x': x, 'y': 2, 'w': 30, 'h': 40, 'image_width': 100, 'image_height': 90, **region})
+for i in (item(0, fact='abcdefghijklmnop', annotation=annotation), item(50), CollectionInput(id=1, database='/data', path='street/a.jpg')):
+  with qaboard.start_run(i, experiment='missed', capture_output=False) as run:
+    run.log_metrics({'recall': 1})
+  print(json.dumps([str(run.output_dir), run.region, dict(run.params), dict(run.run.extra_parameters)]))
+with qaboard.start_run('street/a.jpg', database='/data', region={'x': 50, 'y': 2, 'w': 30, 'h': 40}, experiment='missed', capture_output=False) as run: pass
+print(json.dumps(str(run.output_dir)))
+"""
+
+  def test_each_region_is_a_run(self):
+    server = self.server()
+    result = self.python(code=self.CODE, server=server, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    *runs, given = [json.loads(line) for line in result.stdout.splitlines()]
+    regions = [{'type': 'bbox', 'x': x, 'y': 2, 'w': 30, 'h': 40} for x in (0, 50)]
+    self.assertEqual([run[1] for run in runs], [*regions, None])
+    # in its parameters, like context.params in run()
+    parameters = [*({'input_region': region} for region in regions), {}]
+    self.assertEqual([run[2:] for run in runs], [[p, p] for p in parameters])
+    self.assertEqual(len({run[0] for run in runs}), 3)
+    # region=: the same run as the collection's item
+    self.assertEqual(given, runs[1][0])
+    ended = [body for body in server.outputs() if not body['is_pending']]
+    self.assertEqual([body['extra_parameters'] for body in ended], [*parameters, parameters[1]])
+    self.assertEqual({(body['database'], body['input_path']) for body in ended}, {('/data', 'street/a.jpg')})
+    # the annotation it came from, as the collection has it
+    self.assertEqual([body['data'].get('annotations') for body in ended], [
+      [{'id': 'abcdefghijklmnop', 'set': 'alice/missed', 'labels': ['car'], 'version': 2, 'region': {**regions[0], 'image_width': 100, 'image_height': 90}}], None, None, None])
+    run_json = json.loads((Path(runs[0][0]) / 'run.json').read_text())
+    self.assertEqual(run_json['extra_parameters'], parameters[0])
+
+  def test_a_region_is_a_box(self):
+    result = self.python(code="import qaboard\nqaboard.start_run('a.jpg', region=[0, 0, 10, 10])")
+    self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, not [0, 0, 10, 10]", result.stderr)
+
+
 class TestMissedTargets(ActiveRunTestCase):
   """A run that works and isn't good enough: not failed, and it says why (qaboard/targets.py)"""
   CODE = """
@@ -805,6 +847,17 @@ class TestWhatRunsSayForLists(ActiveRunTestCase):
     # a run that failed is there to be done again
     self.python(code=script.replace('False', 'True'), server=server)
     self.assertNotIn(said, self.python(code=script, server=server).stderr)
+
+  def test_another_commits_run_is_not_replaced(self):
+    """Without a shared storage, output/ has the last run whatever its commit: the server keeps both, there's nothing to warn about"""
+    server = self.server()
+    code = "import qaboard as qb\nwith qb.start_run('a', capture_output=False) as run: run.log_metrics({'loss': 1})\nprint(run.output_dir)"
+    first = self.python(code=code, server=server, QA_STORAGE='upload')
+    git(self.project, 'commit', '-q', '--allow-empty', '-m', 'Another')
+    second = self.python(code=code, server=server, QA_STORAGE='upload')
+    self.assertEqual(first.stdout, second.stdout, second.stderr)
+    self.assertNotIn("the same run again", second.stderr)
+    self.assertIn("the same run again", self.python(code=code, server=server, QA_STORAGE='upload').stderr)
 
   def test_why_it_failed_and_which_metrics_diverged(self):
     server = self.server()

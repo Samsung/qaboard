@@ -16,6 +16,8 @@ import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore, useRunNameOrigin } from "../stores/prefs"
 import { toRelative } from '../utils/dates';
 import { OpensRunsContext, openRun } from '../routing/currentRun';
+import { RanOnMenuItem } from '../inputs/RanOn';
+import { input_page_of } from '../inputs/runInput';
 import { ref } from '../publicIds';
 
 
@@ -103,14 +105,22 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
   const resources = resourcesOf(output);
   const memory = peakMemory(resources);
   const gpus = (Array.isArray(resources?.gpus) ? resources.gpus : []).filter(gpu => gpu && typeof gpu === 'object');
+  const input = input_page_of(output, project);
   return <>
     {/* where runs open next to the page: the metrics tables */}
     {opens && <MenuItem icon="drawer-right" text="Open outputs" label="next to the table" onClick={() => openRun(ref(output))} />}
     {with_history && !!output.test_input_path && !!commit?.branch && <RunHistoryMenuItem project={project} commit={commit} output={output} type={type} />}
+    {input && <MenuItem icon="annotation" text={input.text} label="Inputs page" href={input.href} htmlTitle={input.title} onClick={event => {
+      // a new tab stays the browser's
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      input.open();
+    }}/>}
     {!!output.data?.batch && <>
       <MenuDivider key={"Test list"} title="Test list" />
       <MenuItem key="batch" text={output.data.batch} icon="group-objects" htmlTitle={`The list of tests that ran it: qa batch ${output.data.batch}`} onClick={on_copy(output.data.batch)} />
     </>}
+    <RanOnMenuItem output={output} project={project}/>
     {!!output.test_input_database && <>
       <MenuDivider key={"Database"} title="Database" />
       <MenuItem key="database-linux" text={output.test_input_database} icon="duplicate" onClick={on_copy(output.test_input_database)} />

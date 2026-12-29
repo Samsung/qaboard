@@ -302,7 +302,7 @@ const Editable = ({ image, theme }) => {
     <h4 style={{ color }}>Editable regions: r draws, click selects, drag moves, handles resize, arrows nudge, Delete deletes</h4>
     <p style={{ color }}>
       <button onClick={() => setDrawing(!drawing)} aria-pressed={drawing}>{drawing ? 'Drawing…' : 'Draw (r)'}</button>{' '}
-      <button disabled={!size} onClick={() => add({ ...centeredRect(size), imageWidth: size.width, imageHeight: size.height })}>Add rectangle</button>{' '}
+      <button disabled={!size} onClick={() => add({ ...centeredRect(size), imageWidth: size.width, imageHeight: size.height })}>Add region</button>{' '}
       {region && <span>Selected <b>{region.label}</b>: {region.x}, {region.y}, {region.w}×{region.h}{region.imageWidth ? ` (of ${region.imageWidth}×${region.imageHeight})` : ''}</span>}
     </p>
     <ImageViewer

@@ -410,7 +410,6 @@ export type Selection = {
   group_by?: string;
   selected_views?: string[];
   selected_metrics?: string[];
-  current_run: RunRef | null;
   date_range: [Date, Date];
   has_dates: boolean;
   /** several references together, or one at a time. null: what people last chose */
@@ -649,6 +648,8 @@ export type ComputedConfig = {
 export type Comparison = ComputedBatches & ComputedConfig & {
   selected: ProjectSelection;
   project: string;
+  /** the page's, in its URL */
+  pathname: string;
   project_data: Project;
   /** the commits listed */
   list: CommitsList;
@@ -674,8 +675,17 @@ export type Comparison = ComputedBatches & ComputedConfig & {
   sides: ShownSide[];
 };
 
+/** What run cards need of the comparison (usePage()) */
+export type Page = Pick<Comparison, "project" | "labels" | "ref_batch" | "ref_lookup" | "unrelated_reference"> & {
+  reference_rules: ReferenceRules;
+  /** which new results the page shows, whatever they are compared with */
+  new_key: string;
+  /** ...and which reference */
+  key: string;
+};
+
 /** What a run needs: a look first, or nothing (attention_of in selectors/attention.js) */
-export type AttentionKind = "failed" | "missed" | "regressed" | "changed" | "improved" | "unmatched" | "uncompared" | "pending" | "small" | "same";
+export type AttentionKind = "failed" | "missed" | "regressed" | "changed" | "improved" | "area" | "unmatched" | "uncompared" | "pending" | "small" | "same";
 
 /** What changed in a run vs its reference run (attention_of) */
 export type Attention = {

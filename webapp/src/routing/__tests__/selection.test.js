@@ -1,6 +1,6 @@
 // The selection (commits, batches, filters, views...) is derived from the URL, and changed by navigating.
 // What we write in the URL must read back the same.
-import { selection_from_url, url_for_selection, route_info, latest_selection, project_url, updateSelected } from '../selection';
+import { selection_from_url, shared_selection, parse_query, url_for_selection, route_info, latest_selection, project_url, updateSelected } from '../selection';
 import { date_range_from_query, parse_local_date, format_local_date } from '../../utils/dateRange';
 import { show_reference, add_reference, remove_reference, swap_with_top, move_reference, duplicate_reference, rename_reference, toggle_together, set_together_mode, set_base, update_reference, reference_names, reference_colors, side_colors, switch_new_and_reference, resolved_selection } from '../../comparison/references';
 import { vi } from 'vitest';
@@ -46,15 +46,25 @@ describe('reading the selection from the URL', () => {
     expect(s.ref_project).toBe('group/repo');
   });
 
-  test('the run people are on: a public or integer id, that other commits do not have', () => {
+  test('the run people are on stays in the URL, but on other commits', () => {
     const run = 'abcdefgh234567xy';
-    expect(select(`/p/commit/abc?run=${run}`).current_run).toBe(run);
-    expect(select('/p/commit/abc?run=12').current_run).toBe(12);
-    expect(select('/p/commit/abc?run=not-an-id').current_run).toBe(null);
-    expect(select('/p/commit/abc').current_run).toBe(null);
-    expect(roundtrip(`/p/commit/abc?run=${run}`, { selected_views: 'visualizations' }).selected.current_run).toBe(run);
-    expect(roundtrip(`/p/commit/abc?run=${run}`, { new_commit_id: 'abc' }).selected.current_run).toBe(run);
-    expect(roundtrip(`/p/commit/abc?run=${run}`, { new_commit_id: 'def' }).selected.current_run).toBe(null);
+    const run_after = changes => parse_query(new URL(roundtrip(`/p/commit/abc?run=${run}`, changes).url, 'http://localhost').search).run;
+    expect(run_after({ selected_views: 'visualizations' })).toBe(run);
+    expect(run_after({ new_commit_id: 'abc' })).toBe(run);
+    expect(run_after({ new_commit_id: 'def' })).toBe(undefined);
+  });
+
+  test('what the URL did not change is the same object: what shows it does not render again', () => {
+    const match = { path: route_paths.commit, params: { project_id: 'p', name: 'abc' } };
+    const from = '&from=2026-01-01&to=2026-02-01';
+    const before = shared_selection(match, `?reference=def&compare=x${from}`);
+    expect(shared_selection(match, `?reference=def&compare=x${from}&run=12`)).toBe(before);
+    const after = shared_selection(match, `?reference=def&compare=x${from}&filter=a`);
+    expect(after).not.toBe(before);
+    expect(after.filter_batch_new).toBe('a');
+    expect(after.references).toBe(before.references);
+    expect(after.date_range).toBe(before.date_range);
+    expect(shared_selection(match, '?reference=other').references).not.toBe(before.references);
   });
 
   test('defaults', () => {

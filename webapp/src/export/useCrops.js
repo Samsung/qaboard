@@ -7,8 +7,8 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSiteConfig, useUser } from '../hooks/server';
 import { annotatedInputsQuery } from '../inputs/annotations';
-import { usePrefsStore } from '../stores/prefs';
 import { asked_images } from '../viewers/images/askedView';
+import { useLayerChoices } from '../viewers/images/layerChoices';
 import { annotation_layers, is_layer_on } from '../viewers/images/runLayers';
 import { run_view } from '../viewers/runView';
 import { QABOARD_ANNOTATIONS, annotationProvider, regionProviders, regions_on_image } from '../viewers/images/regionProviders';
@@ -44,7 +44,7 @@ const as_regions = (provider, data, output, choices) => {
 
 // The searches the viewers of these files show, and the sets of annotations people turned on: the export starts with them
 export const useShownRegionSets = (files, project) => {
-  const choices = usePrefsStore(state => state.imageLayers?.[project ?? '']);
+  const choices = useLayerChoices(project);
   const annotations = Object.entries(choices ?? {}).some(([key, { on }]) => on && /^(set|ns):/.test(key));
   const by_path = useRegionSetStore(state => state.by_path);
   return useMemo(() => {
@@ -68,7 +68,7 @@ export const useCrops = ({ project, enabled, picked: chosen, shown = [], files, 
   const [diff_size] = useDiffSize();
   const queryClient = useQueryClient();
   const single = is_single_file(files);
-  const choices = usePrefsStore(state => state.imageLayers?.[project ?? '']);
+  const choices = useLayerChoices(project);
   const { data: annotated_inputs } = useQuery({ ...annotatedInputsQuery(project), enabled: enabled && !!project });
   const size_key = JSON.stringify(sizeKey(diff_size));
   // oxlint-disable-next-line react/exhaustive-deps, react/memo-dependencies -- by their value

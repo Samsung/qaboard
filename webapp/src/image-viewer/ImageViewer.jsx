@@ -10,7 +10,7 @@ import { Tile } from './tiles';
 import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
-import { layerRegions } from './layers';
+import { NO_FILTERS, coloredLayers, hiddenRegions, layerRegions } from './layers';
 import { clipRegion, regionAsYaml } from './regions';
 import { NUDGE, nudgeRect, regionAt, regionFrame } from './regionEditing';
 import { RegionEditor } from './regionEditor';
@@ -22,7 +22,7 @@ import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
-import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, LayersMenu, RegionDetails, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
+import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, HiddenRegions, LayersMenu, RegionDetails, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
 import { DiffValuesLayer, LevelsLayer, levelsCandidates, NumericDifferenceLayer } from './serverLayers';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from './ui';
 import './image-viewer.css';
@@ -173,12 +173,17 @@ export const ImageViewer = ({
   onRegionSetChange,
   regionActions = [],
   // Layers: regions that show together, each layer on or off (layers.js). See README.md.
-  layers = NO_LAYERS,
+  layers: given_layers = NO_LAYERS,
   shownLayers: shown_layers_prop,
   defaultShownLayers = NO_LAYERS,
   onShownLayersChange,
   layerGroupsKept,
   onLayersReset,
+  layersResetText,
+  // the labels and the scores users hide, in all the layers
+  layerFilters: layer_filters_prop,
+  defaultLayerFilters = NO_FILTERS,
+  onLayerFiltersChange,
   // Editable regions (opt-in): drawn, selected, moved and resized on the first image. See README.md.
   editableRegions,
   selectedRegion: selected_region_prop,
@@ -191,6 +196,7 @@ export const ImageViewer = ({
   onRegionCreate,
   onRegionChange,
   onRegionDelete,
+  onUndo,
   onImageSize,
   swapped: swapped_prop,
   defaultSwapped = false,
@@ -552,11 +558,20 @@ export const ImageViewer = ({
   const [selected_set, setSelectedSet] = useControllable(region_set_prop, defaultRegionSet, onRegionSetChange);
   const active_set = selected_set ? regionSets.find(set => set.id === selected_set) ?? null : null;
   // Layers show whatever the set: together, and under a search
+  const layers = useMemo(() => coloredLayers(given_layers), [given_layers]);
   const [shown_layers, setShownLayers] = useControllable(shown_layers_prop, defaultShownLayers, onShownLayersChange);
-  const layer_regions = useMemo(() => layerRegions(layers, shown_layers), [layers, shown_layers]);
+  const [layer_filters, setLayerFilters] = useControllable(layer_filters_prop, defaultLayerFilters, onLayerFiltersChange);
+  const layer_regions = useMemo(() => layerRegions(layers, shown_layers, layer_filters), [layers, shown_layers, layer_filters]);
+  const hidden_regions = useMemo(() => hiddenRegions(layers, shown_layers, layer_filters), [layers, shown_layers, layer_filters]);
   const showLayers = (value, { layer, group }) => {
     const ids = group !== undefined ? layers.filter(l => l.group === group).map(l => l.id) : [layer];
     setShownLayers(value ? [...new Set([...shown_layers, ...ids])] : shown_layers.filter(id => !ids.includes(id)), { shown: value, layers: ids, group });
+  };
+  const showHidden = () => {
+    const ids = hidden_regions.flatMap(({ layer }) => layer !== undefined ? [layer] : []);
+    if (ids.length) setShownLayers([...shown_layers, ...ids], { shown: true, layers: ids, group: undefined });
+    // also those that hide regions of these layers
+    if (layer_filters !== NO_FILTERS) setLayerFilters(NO_FILTERS);
   };
   // The region users are on: { list: a set's id or LAYERS, index }, or { list: LAYERS, layer, index } in a layer, which other
   // layers don't move when they come and go. index null: all of them. By default a set's first, and a layer's with `focus` when it's alone
@@ -641,7 +656,7 @@ export const ImageViewer = ({
   const setDrawing = value => {
     if (value === drawing) return;
     setDrawingSetting(value);
-    if (value) notify('Drag on the image to draw a rectangle (Esc stops)');
+    if (value) notify('Drag on the image to draw a region (Esc stops)');
   };
   // Moved with the arrows: shown at once, saved once users stop for a moment (one change, not one per key)
   const [nudged, setNudged] = useState(null);
@@ -801,6 +816,13 @@ export const ImageViewer = ({
   const on_key = useRef(null);
   useLayoutEffect(() => {
     on_key.current = event => {
+      if (event.ctrlKey || event.metaKey) {
+        // Ctrl+Z, the only shortcut with it: the app undoes the last change of the regions
+        if (!editing || !onUndo || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return false;
+        flushNudge();
+        onUndo();
+        return true;
+      }
       // Shift+1 to 9: that image alone
       // (not where digits are typed with Shift, e.g. French keyboards: there the keys 1 to 4 pick the mode)
       const digit = n_way && event.shiftKey && !/^[1-9]$/.test(event.key) ? /^Digit([1-9])$/.exec(event.code ?? '') : null;
@@ -896,7 +918,7 @@ export const ImageViewer = ({
   });
   useEffect(() => {
     const onKeyDown = event => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input:not([type="range"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
       if (keyboardViewerOf(event) !== root.current || !on_key.current(event)) return;
@@ -1086,7 +1108,7 @@ export const ImageViewer = ({
   const announced = regionSets.find(set => set.announce && (set.total ?? set.regions?.length) > 0) ?? null;
   const announced_count = announced ? announced.total ?? announced.regions.length : 0;
   const with_regions = layers.filter(layer => layer.regions?.length > 0).length;
-  const layers_drawn = layers.filter(layer => layer.regions?.length > 0 && shown_layers.includes(layer.id)).length;
+  const layers_drawn = new Set(layer_regions.map(region => region.layer.id)).size;
   const adjusted = changedAdjustments(adjustments).length > 0;
 
   return <div
@@ -1198,7 +1220,7 @@ export const ImageViewer = ({
       {can_draw && editor_shown && <Button
         icon="draw-rectangle"
         text="Draw"
-        title={drawing ? 'Stop drawing (r or Esc)' : 'Draw a rectangle: drag on the image (r)'}
+        title={drawing ? 'Stop drawing (r or Esc)' : 'Draw a region: drag on the image (r)'}
         className={drawing ? 'qiv-intent' : ''}
         active={drawing}
         aria-pressed={drawing}
@@ -1221,7 +1243,7 @@ export const ImageViewer = ({
         })}
       />}>
         {({ close }) => layers.length > 0 ? <LayersMenu
-          layers={layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset}
+          layers={layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset} resetText={layersResetText} filters={layer_filters} onFiltersChange={setLayerFilters}
           sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close}
         /> : <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
       </Popover>
@@ -1272,7 +1294,7 @@ export const ImageViewer = ({
         {export_menu}
       </Popover>
       <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
-        <Shortcuts editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} />
+        <Shortcuts editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} undo={!!onUndo} />
       </Popover>
       {can_fullscreen && <Button
         icon={fullscreen ? 'minimize' : 'fullscreen'}
@@ -1292,6 +1314,7 @@ export const ImageViewer = ({
       outlines={outlines}
       onOutlinesChange={setOutlines}
     />}
+    {hidden_regions.length > 0 && <HiddenRegions hidden={hidden_regions} onShow={showHidden} />}
     {active_set && in_layers && active_region && <RegionDetails region={active_region} />}
     {n_way && show_details && <ComparePanel
       entries={entries}

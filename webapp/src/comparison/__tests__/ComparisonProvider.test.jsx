@@ -4,7 +4,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
-import { ComparisonProvider, useComparison } from '../useComparison';
+import { ComparisonProvider, useComparison, usePage } from '../useComparison';
 import { history, matchRoutes, RouteMatch } from '../../routing/router';
 import { routes } from '../../routing/routes';
 import { makeQueryClient } from '../../test-utils';
@@ -40,10 +40,10 @@ const Shown = () => {
   </div>;
 };
 
-const Page = () => {
+const Page = ({ children = <Shown/> }) => {
   const { pathname } = useLocation();
   const { match } = matchRoutes(routes, pathname);
-  return <RouteMatch match={match}><ComparisonProvider><Shown/></ComparisonProvider></RouteMatch>;
+  return <RouteMatch match={match}><ComparisonProvider>{children}</ComparisonProvider></RouteMatch>;
 };
 
 beforeEach(() => {
@@ -54,6 +54,47 @@ beforeEach(() => {
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
+
+const renders = { page: 0, card: 0 };
+const Part = () => { const shown = useComparison(); useEffect(() => { renders.page += 1; comparison = shown; }); return null; };
+const Card = () => { usePage(); useEffect(() => { renders.card += 1; }); return null; };
+// Pages show hundreds of run cards. If this fails: something the comparison depends on is a new object each time
+test('what renders again: the page for its options, its cards only for what they show, nothing for the current run', async () => {
+  const rendered = async change => {
+    Object.assign(renders, { page: 0, card: 0 });
+    await act(change);
+    return { ...renders };
+  };
+  const children = <><Part/><Card/></>;
+  const url = '/group/repo/commit/ccc111?reference=fff000';
+  act(() => history.replace(url));
+  const client = makeQueryClient();
+  render(<QueryClientProvider client={client}><HistoryRouter history={history}><Page>{children}</Page></HistoryRouter></QueryClientProvider>);
+  await waitFor(() => expect(comparison.new_batch.filtered.outputs).toHaveLength(2));
+  await waitFor(() => expect(comparison.ref_batch.outputs).toHaveProperty('5'));
+  await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+
+  expect(await rendered(() => history.replace(`${url}&run=7`))).toEqual({ page: 0, card: 0 });
+  // the layers over the images, that the link people opened has: each viewer reads them (viewers/images/layerChoices.js)
+  expect(await rendered(() => history.replace(`${url}&run=7&layers=-logged-ref`))).toEqual({ page: 0, card: 0 });
+  const filtered = await rendered(() => history.replace(`${url}&run=7&filter=b`));
+  expect(comparison.new_batch.filtered.outputs).toHaveLength(1);
+  expect(filtered.page).toBeGreaterThan(0);
+  expect(filtered.card).toBe(0);
+  await rendered(() => history.replace(url));
+
+  // a refresh where one run changed: the other runs and the reference are the same objects
+  const { 7: a, 8: b } = comparison.new_batch.outputs;
+  const changed = structuredClone(api['/api/v1/commit/ccc111']);
+  changed.batches.default.outputs[8].metrics.psnr = 5;
+  const fetch_all = fetch.getMockImplementation();
+  fetch.mockImplementation(async url => new URL(url, 'http://localhost').pathname.startsWith('/api/v1/commit/ccc111') ? new Response(JSON.stringify(changed)) : fetch_all(url));
+  await rendered(() => client.invalidateQueries({ queryKey: ['commit'] }));
+  await waitFor(() => expect(comparison.new_batch.outputs[8].metrics.psnr).toBe(5));
+  expect(renders.card).toBe(0);
+  expect(comparison.new_batch.outputs[7]).toBe(a);
+  expect(comparison.new_batch.outputs[8]).not.toBe(b);
+});
 
 test('while a batch runs its runs hold still, until people ask for the new order', async () => {
   const run = (id, input, rest) => ({ id, test_input_path: input, test_input_database: '/', configurations: [], metrics: {}, ...rest });

@@ -394,15 +394,22 @@ Sets of regions that show **together**, each on or off: the ground truth, a dete
 
 - The toolbar's **Layers** menu lists them, by `section`, with how many regions each has. Layers with the same `group` are under it, with
   a checkbox for all of them. Region sets, if you give some too, are under **Find regions**: picked one at a time, over the layers.
-- **Colors**: a region's `color` always wins. Else its layer's when several layers show, or its `labelColor` when one shows (a color per label).
+- **Colors**: a region's `color` always wins. Else its layer's, or its `labelColor` (a color per label) for an image that has regions in one layer
+  only. Layers keep their color whatever shows. Their swatch has the color of their regions, when they all have the same.
   `line` (`solid`, `dashed`, `dotted`) tells layers apart without the colors.
+- **Labels** are written on the image for up to 60 regions, never one over another, and once for the same box with the same `labels` in several
+  layers. The others show under the pointer.
 - **What a region is**: pointing at it shows its layer and its `description` (plain text with line breaks). Selecting it, in the list or
   by its label, zooms in and shows them above the image.
+- **Filters**: when regions have `labels` (a list) or a `score`, the menu can hide a label, or the scores under a minimum, in all the layers.
+  Control them with `layerFilters` (`{ hiddenLabels, minScore }`) and `onLayerFiltersChange`.
+- **Hidden isn't "nothing found"**: what the filters hide, and the layers with `expected: true` that are off, are said above the image ("Hidden:
+  Boxes of reference (12) · person (3)"), with a button to show them.
 - <kbd>[</kbd> and <kbd>]</kbd> step through the regions of the layers shown, in the layers' order. `focus: true` opens the viewer on the first
   region of a layer when it shows alone.
 - Control them with `shownLayers` and `onShownLayersChange(ids, { shown, layers, group })`: `layers` are those that changed, `group` the group users
   checked, if they did, e.g. to turn on the layers it gets later. `layerGroupsKept` lists the groups to show even with one layer.
-  With `onLayersReset`, the menu has **Back to the default**.
+  With `onLayersReset`, the menu has **Back to the default** (`layersResetText`, to call it something else).
 
 ### Editable regions
 Users can also draw rectangles and change them, e.g. to annotate an image. It's opt-in: give the regions to edit, and
@@ -430,7 +437,8 @@ const [selected, setSelected] = useState(null);
   / `onRegionSelect`, e.g. to show its details next to the viewer.
 - **Change**: drag the selected region to move it, one of its 8 handles to resize it; the arrows move it by a pixel
   (<kbd>Shift</kbd>: 10), <kbd>Delete</kbd> deletes it. `onRegionChange` is called once users release it, or stop
-  pressing the arrows for a moment (with `reason`: `'move'`, `'resize'` or `'nudge'`).
+  pressing the arrows for a moment (with `reason`: `'move'`, `'resize'` or `'nudge'`). <kbd>Ctrl</kbd>+<kbd>Z</kbd> calls
+  `onUndo`: the app has the regions, it knows what to put back.
 - Regions are in **whole pixels, inside the image**: of the image shown, or of an image of `imageWidth` x `imageHeight`
   (e.g. the full-size image an annotation was drawn on, shown here downscaled): they're scaled like `regionSets`', and
   edits stay in their own pixels. Drawn rectangles come in the pixels of the image shown, with its size.
@@ -514,14 +522,16 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `syncKey` | `string` | | Viewers with the same key are synced |
 | `regionSets` | `[{ id, label, regions?, loading?, error?, load?, empty?, settings?, section?, overview?, announce?, noun? }]` | `[]` | Regions of interest |
 | `regionSet`, `defaultRegionSet`, `onRegionSetChange` | `string \| null` | | The set shown (`null`: the full image) |
-| `layers` | `[{ id, label, regions?, color?, line?, owner?, group?, section?, focus?, loading?, error? }]` | `[]` | [Regions that show together](#layers) |
+| `layers` | `[{ id, label, regions?, color?, line?, owner?, group?, section?, expected?, focus?, loading?, error? }]` | `[]` | [Regions that show together](#layers) |
 | `shownLayers`, `defaultShownLayers`, `onShownLayersChange` | `string[]`, `(ids, { shown, layers, group }) => void` | `[]` | The layers on |
-| `layerGroupsKept`, `onLayersReset` | `string[]`, `() => void` | | Groups shown even with one layer. The menu's **Back to the default** |
+| `layerFilters`, `defaultLayerFilters`, `onLayerFiltersChange` | `{ hiddenLabels, minScore }` | none | The labels and scores hidden in all the layers |
+| `layerGroupsKept`, `onLayersReset`, `layersResetText` | `string[]`, `() => void`, `string` | | Groups shown even with one layer. The menu's **Back to the default** |
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
 | `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly? }]` | | [Regions users edit](#editable-regions) on the first image |
 | `selectedRegion`, `defaultSelectedRegion`, `onRegionSelect` | id or `null` | `null` | The editable region selected |
 | `drawing`, `defaultDrawing`, `onDrawingChange`, `keepDrawing` | `boolean` | `false` | Whether users draw a rectangle by dragging (r) |
 | `onRegionCreate`, `onRegionChange`, `onRegionDelete` | `({ x, y, w, h, imageWidth, imageHeight })`, `(id, { x, y, w, h }, { reason })`, `(id)` | | Drawn, moved or resized, deleted |
+| `onUndo` | `() => void` | | Ctrl+Z (Cmd+Z): the app undoes the last change |
 | `onImageSize` | `({ width, height }) => void` | | The first image's size, once known |
 | `swapped`, `defaultSwapped`, `onSwappedChange` | `boolean` | `false` | The reference shows first. Control it to swap several viewers at once |
 | `blindTest`, `onBlindTestChange` | `{ a: 'A' \| 'B', revealed? } \| null` | | [A blind test](#blind-test), controlled, e.g. for every viewer of a page |

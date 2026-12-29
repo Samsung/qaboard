@@ -52,6 +52,10 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
     .filter(([, output]) => output && output.output_type !== "optim_iteration"),
   [new_batch]);
 
+  // What cards say of the commit. Not its batches: they change with each run that finishes, and all the cards would render
+  const { id: commit_id, branch, authored_datetime } = new_commit ?? {};
+  const commit = useMemo(() => commit_id && { id: commit_id, branch, authored_datetime }, [commit_id, branch, authored_datetime]);
+
   const [nb_shown, setNbShown] = useState(all_at_once);
   // the runs of folded sections aren't rendered: they don't count
   const { is_folded, fold, unfold_for } = useSections({ project, sections });
@@ -89,7 +93,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
       explored={explored}
       ref_batch={ref_batch}
       metrics={metrics}
-      card_props={{ project, config, metrics, commit: new_commit, controls, onControlsChange, type, onRegisterOutputOptions, onToggleDynamicOptionSync, labels }}
+      card_props={{ project, config, metrics, commit, controls, onControlsChange, type, onRegisterOutputOptions, onToggleDynamicOptionSync, labels }}
     />;
   if (outputs.length === 0) {
     const is_filtered = !!filter_batch_new && Object.keys(new_batch?.outputs ?? {}).length > 0;
@@ -116,7 +120,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
     project={project}
     config={config}
     metrics={metrics}
-    commit={new_commit}
+    commit={commit}
     controls={controls}
     onControlsChange={onControlsChange}
     type={type}

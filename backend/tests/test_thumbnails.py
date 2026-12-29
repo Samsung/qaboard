@@ -129,6 +129,8 @@ def test_site_decoders_come_first(tmp_path, monkeypatch):
 
 
 def test_site_decoders_from_entry_points(monkeypatch):
+  from types import SimpleNamespace
+  from qaboard import images, thumbnails as shared
   class EntryPoint:
     def __init__(self, name, value):
       self.name, self.value = name, value
@@ -137,13 +139,23 @@ def test_site_decoders_from_entry_points(monkeypatch):
         raise ImportError("not installed")
       return self.value
   decoder = lambda path, size: None
+  reader = SimpleNamespace(EXTENSIONS={'RAW', '.hex'}, read_image=lambda path: ([[0]], {}))
+  installed = {
+    'qaboard.thumbnails': [EntryPoint('clouds', decoder), EntryPoint('broken', None)],
+    'qaboard.images': [EntryPoint('raws', reader), EntryPoint('broken', None), EntryPoint('not a module', decoder)],
+  }
   monkeypatch.undo()
-  monkeypatch.setattr(thumbnails, 'site_entry_points', lambda group: [EntryPoint('raw', decoder), EntryPoint('broken', None)] if group == 'qaboard.thumbnails' else [])
+  for module in (images, shared):
+    monkeypatch.setattr(module, 'site_entry_points', lambda group: installed.get(group, []))
+  images.site_readers.cache_clear()
   thumbnails.site_decoders.cache_clear()
   try:
-    assert thumbnails.site_decoders() == (('raw', decoder),)
-    assert [name for name, _ in thumbnails.decoders()] == ['raw', 'pillow', 'av']
+    assert thumbnails.site_decoders()[0] == ('clouds', decoder)
+    assert [name for name, _ in thumbnails.decoders()] == ['clouds', 'raws', 'pillow', 'av']
+    assert [(r.name, r.extensions) for r in images.site_readers()] == [('raws', {'.raw', '.hex'})]
+    assert images.site_reader('/data/a.HEX').name == 'raws' and images.site_reader('/data/hex') is None
   finally:
+    images.site_readers.cache_clear()
     thumbnails.site_decoders.cache_clear()
 
 

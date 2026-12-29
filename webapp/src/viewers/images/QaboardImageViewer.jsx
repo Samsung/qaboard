@@ -3,19 +3,18 @@
 // It maps runs, their files and the site's image servers to the viewer's props (src/image-viewer/README.md).
 import { useEffect, useRef, useState } from 'react';
 import { Tag } from '@blueprintjs/core';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router';
-import { create } from 'zustand';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { create, useStore } from 'zustand';
 
 import { ImageViewer } from '../../image-viewer';
 import { compareTag } from '../../image-viewer/compareWith';
 import { run_view } from '../runView';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { track } from '../../telemetry/analytics';
-import { useComparison, useLabels } from '../../comparison/useComparison';
+import { useComparisonStore, useLabels, usePage, useSides } from '../../comparison/useComparison';
 import { useInputBuckets, useServerReadsFolders, useSiteConfig, useUser } from '../../hooks/server';
 import { resolved_selection, set_base } from '../../comparison/references';
-import { updateSelected, useSelected } from '../../routing/selection';
+import { updateSelected } from '../../routing/selection';
 import { usePrefsStore } from '../../stores/prefs';
 import { setRunsLayout, useContactSheet } from '../../layouts/layout';
 import { at_most } from '../../utils/atMost';
@@ -27,13 +26,16 @@ import {
   candidatesGroup, COMPARE_SCOPES, comparedChoice, compareCandidates, INPUT, inputChoice, notReadCandidate, parse_reference_file, REFERENCE,
   reference_file, resolve_reference_file, useComparedStore, useNewPageKey,
 } from './compareWith';
-import { annotationProvider, regionProviders, regions_on_image, QABOARD_ANNOTATIONS } from './regionProviders';
-import { annotation_layers, is_layer_on, logged_layers, missing_layers, shown_groups, source_layers, with_choice } from './runLayers';
-import { annotatedInputsQuery } from '../../inputs/annotations';
-import { regionsQuery, sizeKey } from './regionSearch';
+import { useAnnotationLayers } from './annotationLayers';
+import { regionProviders, regions_on_image } from './regionProviders';
+import { OWN_LAYERS, changeLayerChoices, useLayerChoices, useLayersOfLink } from './layerChoices';
+import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_distinct_colors, with_filters } from './runLayers';
+import { nb_pairs_with, regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
-import { differenceProviders, RegionsTriage, usePagePairs } from './RegionsTriage';
+import { useLoggedBoxes } from '../media/loggedBoxes';
+import { differenceProviders, RegionsTriage } from './RegionsTriage';
+import { input_page_of } from '../../inputs/runInput';
 import { goToRun } from '../../routing/currentRun';
 import { ref as run_ref } from '../../publicIds';
 import './image-viewer-theme.css';
@@ -297,43 +299,32 @@ export const coin = (seed, key) => {
 };
 
 // The page, for the searches: the commits, batches... it compares
-const usePageKey = () => {
-  const comparison = useComparison();
-  return [useLocation().pathname, comparison?.new_batch?.id, comparison?.ref_batch?.id].join(' ');
-};
+const usePageKey = () => usePage()?.key ?? window.location.pathname;
 
 // The server reads the images' values and compares them for signed-in users only
 const SIGN_IN_VALUES = "Sign in (in the sidebar) to read the images' own values: raw, 16-bit…";
 const SIGN_IN_SEARCH = 'Sign in (in the sidebar) to find where the images differ';
 
-const no_choices = Object.freeze({});
-
 // The layers over the image (runLayers.js), and the searches for regions, picked one at a time. What searches find is shared by the page
 // (regionSearch.js): a search for all the runs fills each viewer.
 // `size`: the image's, once it's known: where the input's regions are on it. `asked`: the run's `view.images.annotations`
-// Returns { layers, sets, shown, onShownChange, groups, reset }
+// Returns { layers, sets, shown, onShownChange, groups, filters, onFiltersChange, reset, reset_text }
 const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   const queryClient = useQueryClient();
   const { project, output_new } = context;
-  // the site's annotations, e.g. from the app where people mark defects
-  const { annotation_sources } = useSiteConfig();
-  const choices = usePrefsStore(state => state.imageLayers?.[project ?? '']) ?? no_choices;
-  const setChoices = usePrefsStore(state => state.setImageLayers);
-  // QA-Board's annotations are asked for only for the inputs that have some: one request per project, not one per run's
-  // viewer for nothing
-  const { data: annotated_inputs } = useQuery(annotatedInputsQuery(project));
-  const with_inputs = { ...context, annotated_inputs };
-  const providers = [...regionProviders(), ...(annotation_sources ?? []).map(annotationProvider)];
-  const available = provider => !provider.available || provider.available(with_inputs);
-  const finders = providers.filter(provider => !provider.regions && provider.find && (available(provider) || provider.source === QABOARD_ANNOTATIONS));
-  // what's found, without searching: only when users pick the set. Annotations are fetched right away (auto).
-  const found = useQueries({ queries: finders.map(provider => ({ ...regionsQuery(provider, context), enabled: !!provider.auto && available(provider) })) });
+  const choices = useLayerChoices(project);
+  const of_link = useLayersOfLink();
+  const annotations = useAnnotationLayers(context, asked);
+  const providers = regionProviders().filter(provider => !provider.auto);
+  const available = provider => !provider.available || provider.available(context);
+  const finders = providers.filter(provider => !provider.regions && provider.find && available(provider));
+  // what's found, without searching: only when users pick the set
+  const found = useQueries({ queries: finders.map(provider => ({ ...regionsQuery(provider, context), enabled: false })) });
   const load = provider => queryClient.fetchQuery(regionsQuery(provider, context, 'high')).catch(() => {});
   const placed = (provider, regions) => regions_on_image(provider, regions, output_new, size) ?? [];
 
   const layers = logged_layers(context);
   const sets = [];
-  const failed = [];
   for (const provider of providers) {
     const i = finders.indexOf(provider);
     const label = typeof provider.label === 'function' ? provider.label(context) : provider.label;
@@ -345,12 +336,6 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
     if (i === -1) continue;
     const { data, error, fetchStatus } = found[i];
     const problem = error && !isAbort(error) ? errorMessage(error) : undefined;
-    if (provider.auto) {
-      const of_provider = provider.source === QABOARD_ANNOTATIONS ? annotation_layers(data, output_new, asked, choices) : source_layers(provider, data);
-      layers.push(...of_provider.map(layer => ({ ...layer, regions: placed(provider, layer.regions) })));
-      if (problem) failed.push({ id: `retry:${provider.id}`, section: 'Annotations', label, error: `${problem}. Check it to ask again`, retry: () => load(provider) });
-      continue;
-    }
     const sized = provider.sized && onDiffSizeChange;
     sets.push({
       id: provider.id, label, description: provider.description, section: provider.section, overview: provider.overview,
@@ -362,10 +347,13 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
       load: signed_in ? () => load(provider) : undefined,
     });
   }
+  layers.push(...annotations.layers.map(({ provider: _provider, ...layer }, i) => ({ ...layer, regions: annotations.on_image(annotations.layers[i], output_new, size) })));
+  const failed = annotations.failed.map(source => ({ ...source, section: 'Annotations', error: `${source.error}. Check it to ask again` }));
   // the regions the settings give show when there's nothing about the run itself
   const about_the_run = layers.some(layer => layer.by_default && layer.regions?.length);
-  const listed = layers.map(layer => layer.id === 'presets' ? { ...layer, by_default: !about_the_run } : layer);
-  const all = [...listed, ...missing_layers(listed, choices), ...failed];
+  // what shows by default is what people look for: hidden, the viewer says it
+  const listed = layers.map(layer => ({ ...layer, expected: layer.by_default, ...(layer.id === 'presets' ? { by_default: !about_the_run } : {}) }));
+  const all = [...with_distinct_colors(listed, Object.values(context.colors)), ...missing_layers(listed, choices, asked), ...failed];
   return {
     layers: all,
     sets,
@@ -374,9 +362,12 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
     onShownChange: (_, change) => {
       const retried = failed.find(layer => change.layers.includes(layer.id));
       if (retried) return retried.retry();
-      setChoices(project, with_choice(choices, all, change));
+      changeLayerChoices(project, latest => with_choice(latest, all, change));
     },
-    reset: Object.keys(choices).length ? () => setChoices(project, null) : undefined,
+    filters: filters_of(choices),
+    onFiltersChange: filters => changeLayerChoices(project, latest => with_filters(latest, filters)),
+    reset: of_link || Object.keys(choices).length ? () => changeLayerChoices(project, () => null) : undefined,
+    reset_text: of_link ? OWN_LAYERS : undefined,
   };
 };
 
@@ -403,10 +394,13 @@ const ImageViewerForRuns = ({
   run_views,
   onControlsChange,
   // the regions the run logged with the image, e.g. a detector's boxes (../media/): shown outlined. boxes_ref: the
-  // reference's, with its image
-  boxes,
-  boxes_ref,
+  // reference's, with its image. By default those it logged on this very image (loggedBoxes.js)
+  boxes: given_boxes,
+  boxes_ref: given_boxes_ref,
 }) => {
+  const own_boxes = useLoggedBoxes(given_boxes ? undefined : output_new, path, manifests?.new);
+  const own_boxes_ref = useLoggedBoxes(given_boxes_ref || output_ref?.id === output_new.id ? undefined : output_ref, path_ref, manifests?.reference);
+  const boxes = given_boxes ?? own_boxes, boxes_ref = given_boxes_ref ?? own_boxes_ref;
   const labels = useLabels(labels_);
   // What the run asks for its images (its `view.images`, askedView.js): the comparison mode, the analysis panel, what
   // to compare with and how the difference shows. It's where the viewer starts: what people pick wins.
@@ -422,7 +416,7 @@ const ImageViewerForRuns = ({
   const analysis_values = usePrefsStore(state => state.imageAnalysisValues);
   const setAnalysisValues = usePrefsStore(state => state.setImageAnalysisValues);
   // what users said of the sensor of the project's raw images
-  const { project } = useSelected();
+  const project = usePage()?.project;
   // Usage analytics: each feature once per viewer, so that holding a key doesn't send hundreds of events
   const used_features = useRef(new Set());
   const use = feature => {
@@ -456,11 +450,12 @@ const ImageViewerForRuns = ({
   // image. They keep their tile whatever happens (identical, missing, loading), so that the images keep their place.
   // Who is shown, in which order, and which is the anchor (the others are compared with it) are the page's sides
   // (useComparison().sides). Without a comparison (e.g. History's previews): the reference, then the others given.
-  const comparison = useComparison();
+  const page_sides = useSides();
+  const comparison_store = useComparisonStore();
   const sides = [];
   if (together) {
-    const tabs = comparison?.sides
-      ? comparison.sides.filter(side => !side.is_new).map(side => side.is_compared
+    const tabs = page_sides
+      ? page_sides.filter(side => !side.is_new).map(side => side.is_compared
         ? { id: side.id, index: side.index, label: labels.reference, primary: true, is_anchor: side.is_base }
         : { id: side.id, index: side.index, label: side.label, other: others.find(other => other.key === side.key) }
       ).filter(tab => tab.primary || tab.other)
@@ -492,7 +487,8 @@ const ImageViewerForRuns = ({
   // clicking an image's name makes it the anchor, like its row's ⚓ in the header does
   const selectSide = index => {
     // one reference: the anchor is this viewer's (an image next to them), not the page's
-    if (!together || !comparison?.sides) return;
+    const comparison = comparison_store.getState();
+    if (!together || !page_sides || !comparison) return;
     const key = index === 0 ? 'new' : sides[index - 1]?.index;
     if (key !== undefined) updateSelected(set_base(resolved_selection(comparison), key));
   };
@@ -549,7 +545,7 @@ const ImageViewerForRuns = ({
     ? { ...shared_context, output_ref: instead.output, path_ref: instead.path }
     : { ...shared_context, output_ref: has_reference ? output_ref : null, path_ref, boxes_ref: reference_image ? boxes_ref : undefined };
   const [image_size, setImageSize] = useState(null);
-  const { layers, sets: region_sets, shown: shown_layers, groups: shown_namespaces, onShownChange: onShownLayersChange, reset: resetLayers } = useRunLayers(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null, asked.annotations);
+  const { layers, sets: region_sets, shown: shown_layers, groups: shown_namespaces, onShownChange: onShownLayersChange, filters: layer_filters, onFiltersChange: onLayerFiltersChange, reset: resetLayers, reset_text } = useRunLayers(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null, asked.annotations);
   const page = usePageKey();
   const chosen = useRegionSetStore(state => state.by_path[path]);
   const setChosen = useRegionSetStore(state => state.set);
@@ -574,14 +570,21 @@ const ImageViewerForRuns = ({
   const blind_test = page_blind ? { a: page_blind.swapped !== shuffled ? 'B' : 'A', revealed: page_blind.revealed } : null;
 
   // Where the images differ, for all the runs of the page: from the viewers of the page's runs
-  const pairs = usePagePairs();
+  const nb_pairs = useStore(comparison_store, comparison => nb_pairs_with(comparison, output_new.id));
   const [triage, setTriage] = useState(null);
-  const in_page = has_reference && !instead && pairs.some(pair => pair.output_new.id === output_new.id);
   const comparing = differenceProviders()[0];
-  const region_actions = signed_in && in_page && comparing && pairs.length > 1 ? [{
+  const input_page = input_page_of(output_new, project);
+  const input_actions = input_page ? [{
+    id: 'input', icon: 'draw-rectangle', label: input_page.text, title: input_page.title,
+    onClick: () => {
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      input_page.open();
+    },
+  }] : [];
+  const region_actions = signed_in && has_reference && !instead && comparing && nb_pairs > 1 ? [{
     id: 'all-runs',
     icon: 'search',
-    label: `Where they differ, in all ${pairs.length} runs…`,
+    label: `Where they differ, in all ${nb_pairs} runs…`,
     title: 'Compare the images of every run of the page with their reference, and rank the runs by how much they differ',
     onClick: () => {
       // the dialog shows over the page
@@ -593,8 +596,8 @@ const ImageViewerForRuns = ({
   const showRun = id => {
     setRegionSet(triage);
     setTriage(null);
-    const found = pairs.find(pair => pair.output_new.id === id);
-    if (found) goToRun(run_ref(found.output_new));
+    const found = comparison_store.getState()?.new_batch?.outputs?.[id];
+    if (found) goToRun(run_ref(found));
   };
 
   const reference_shown = instead ? (instead.output?.id !== output_new.id ? instead.output : null) : has_reference ? output_ref : null;
@@ -650,11 +653,14 @@ const ImageViewerForRuns = ({
     onShownLayersChange={(ids, change) => { use('layers'); onShownLayersChange(ids, change); }}
     layerGroupsKept={shown_namespaces}
     onLayersReset={resetLayers}
+    layersResetText={reset_text}
+    layerFilters={layer_filters}
+    onLayerFiltersChange={filters => { use('layers'); onLayerFiltersChange(filters); }}
     regionSets={region_sets}
     onImageSize={size => setImageSize({ ...size, path })}
     regionSet={region_set}
     onRegionSetChange={value => { if (value) use('region'); setRegionSet(value); }}
-    regionActions={region_actions}
+    regionActions={[...input_actions, ...region_actions]}
     swapped={page_swapped !== shuffled}
     onSwappedChange={swapPage}
     blindTest={blind_test}
@@ -672,7 +678,7 @@ const ImageViewerForRuns = ({
       {/* no tooltips: they wouldn't show in full screen */}
       {same_data && !other && !together && (pixels_only
         ? <Tag minimal icon="duplicate" title="Same pixels as the reference, but the files differ (e.g. their metadata): bit-accuracy checks report a difference">same pixels as the reference</Tag>
-        : <Tag minimal icon="duplicate" title="The new and reference files have the same hash">same as the reference</Tag>)}
+        : <Tag minimal icon="duplicate" title="The new and reference files have the same hash. What the runs found on them can differ">same image as the reference</Tag>)}
       {same_as_other && <Tag minimal icon="duplicate" title={`${path} and ${compareTag(other)} have the same hash`}>same data as {other.source.id === 'new' ? '' : `${other.source.label}'s `}{other.path.split('/').pop()}</Tag>}
       {/* runs done again in place keep their paths: the browser, the viewer and the image server cache images by path */}
       {maybe_stale && <Tag minimal icon="warning-sign" intent="warning" title={`${maybe_stale} ${STALE_WARNING}`}>may be stale</Tag>}

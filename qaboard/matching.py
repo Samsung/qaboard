@@ -283,6 +283,10 @@ def is_redrawn(area: Area | None, reference: Area | None) -> bool:
   """Whether the box of the annotation was moved or resized between two runs about it (area_rank 0)"""
   return area is not None and reference is not None and area.box != reference.box
 
+def is_other_area(test: Mapping) -> bool:
+  """Whether a run of a comparison goes with a reference run about another area: its annotation was redrawn since. Their numbers aren't compared"""
+  return bool((test.get('reference_mismatch') or {}).get('region'))
+
 def box_text(region: Mapping) -> str:
   """Its size and position: 256×128 at (120, 64)"""
   return f"{js_number(region['w'])}×{js_number(region['h'])} at ({js_number(region['x'])}, {js_number(region['y'])})"

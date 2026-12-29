@@ -4,7 +4,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Classes, Intent, PopoverNext, Spinner, Tag } from "@blueprintjs/core";
 
-import { useComparison } from "../comparison/useComparison";
+import { usePage } from "../comparison/useComparison";
 import { useReferencePicker } from "./pickerStore";
 import { started_from_code } from "../viewers/runView";
 import { can_have_reference, is_new_area } from "./match";
@@ -64,7 +64,7 @@ export const describe_match = (output, match, reference, ref_lookup, rules) => {
 };
 
 export const ReferenceMatchTag = ({ output }) => {
-  const comparison = useComparison();
+  const page = usePage();
   const is_open = useReferencePicker(state => state.open_for === String(output.id));
   const open = useReferencePicker(state => state.open);
   const close = useReferencePicker(state => state.close);
@@ -72,14 +72,14 @@ export const ReferenceMatchTag = ({ output }) => {
   useEffect(() => () => {
     if (useReferencePicker.getState().open_for === String(output.id)) close();
   }, [output.id, close]);
-  if (!comparison) return null;
-  const { ref_batch, ref_lookup, selected, unrelated_reference } = comparison;
+  if (!page) return null;
+  const { ref_batch, ref_lookup, reference_rules, unrelated_reference } = page;
   // nothing to compare with: no reference runs, or a run that has no reference by nature
   if (!ref_lookup?.outputs?.length || !can_have_reference(output)) return null;
 
   const reference = ref_batch?.outputs?.[output.reference_id];
   // no run has one: the page says it once (UnrelatedReference.jsx)
-  const tag = unrelated_reference ? null : describe_match(output, output.reference_match, reference, ref_lookup, selected.reference_rules);
+  const tag = unrelated_reference ? null : describe_match(output, output.reference_match, reference, ref_lookup, reference_rules);
   const target = tag
     ? <Tag
         minimal

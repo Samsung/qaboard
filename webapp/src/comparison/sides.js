@@ -15,7 +15,7 @@ import { is_number } from "../utils/types";
 /** @import { ComparedRun, FilteredBatch, MetricInfo, Mismatch, NewBatch, Run, ShownSide, SideColor, SideRun, TogetherReference } from "../api/types" */
 /** @typedef {"configurations" | "platform" | "test_input_path" | "extra_parameters" | "region"} DifferenceKind */
 /** @typedef {{ total: number, same: number, differ: number, missing: number, differences: Record<DifferenceKind, number> }} MatchCounts */
-/** The run of a side, or the Summary's numbers as if they were a run's @typedef {{ is_base: boolean, output?: { metrics?: Record<string, any> } }} HasMetrics */
+/** The run of a side, or the Summary's numbers as if they were a run's @typedef {{ is_base: boolean, mismatch?: Mismatch | null, output?: { metrics?: Record<string, any> } }} HasMetrics */
 /**
  * @typedef {{
  *   value: any, is_best: boolean, delta?: number, delta_relative?: number | null, tolerated?: boolean,
@@ -131,7 +131,8 @@ export const side_warning = run => {
 /** @type {(runs: HasMetrics[], metric: MetricInfo) => MetricCell[]} */
 export const metric_cells = (runs, metric) => {
   const values = runs.map(run => run.output?.metrics?.[metric.key]);
-  const numbers = values.filter(is_number);
+  // those about another area aren't compared with the others
+  const numbers = values.filter((value, i) => is_number(value) && !runs[i].mismatch?.region);
   const known = metric.smaller_is_better !== null && metric.smaller_is_better !== undefined;
   const best = known && numbers.length > 1 && new Set(numbers).size > 1
     ? (metric.smaller_is_better ? Math.min(...numbers) : Math.max(...numbers))
@@ -139,8 +140,9 @@ export const metric_cells = (runs, metric) => {
   const base_index = runs.findIndex(run => run.is_base);
   const base_value = values[base_index];
   return values.map((value, index) => {
-    const cell = { value, is_best: best !== undefined && value === best };
-    if (index === base_index || !is_number(value) || !is_number(base_value)) return cell;
+    const other_area = !!runs[index].mismatch?.region;
+    const cell = { value, is_best: best !== undefined && value === best && !other_area };
+    if (index === base_index || other_area !== !!runs[base_index]?.mismatch?.region || !is_number(value) || !is_number(base_value)) return cell;
     const change = diff_cell(value, base_value, metric);
     return { ...cell, ...change, change: change_direction(change, metric) };
   });
@@ -168,7 +170,7 @@ export const delta_words = (label, delta_relative, baseline_label) => {
 // How far apart the sides' values of a metric are: max − min. Nothing with less than two numbers.
 /** @type {(runs: HasMetrics[], key: string) => number | undefined} */
 export const spread = (runs, key) => {
-  const numbers = runs.map(run => run.output?.metrics?.[key]).filter(is_number);
+  const numbers = runs.filter(run => !run.mismatch?.region).map(run => run.output?.metrics?.[key]).filter(is_number);
   return numbers.length < 2 ? undefined : Math.max(...numbers) - Math.min(...numbers);
 };
 

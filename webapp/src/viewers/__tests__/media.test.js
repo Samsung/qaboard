@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { boxInPixels, boxLabel, boxRegions, cleanFocus, evolution, filterBoxes, formatStep, groupKeys, itemAt, labelColor, matchItem, mediaStepFor, mediaSteps, nextStep, orderedItems, parseMedia, previewAt, sampleKey, sampleKeys, snap, stepRange, summary, unionSteps } from '../media/media';
+import { boxes_logged_on } from '../media/loggedBoxes';
 import { distribution, histogramRange, quantiles, resample } from '../media/histogram';
 import { BY_ROW, columnHistogram, diffTables, keyColumn, numericColumns, parseTable, tableRows } from '../media/table';
 import { columnsX } from '../media/HistogramView';
@@ -15,6 +16,23 @@ import { axisTicks } from '../media/axis';
 
 const FIXTURES = path.join(import.meta.dirname, '../../../../tests/fixtures/media');
 const read = name => fs.readFileSync(path.join(FIXTURES, name), 'utf-8');
+
+describe('the boxes logged on one of the run\'s own images', () => {
+  const box = { x: 1, y: 1, w: 2, h: 2, label: 'cat' };
+  const at = (step, path, fields) => JSON.stringify({ _step: step, key: 'detections', kind: 'image', index: 0, path, width: 9, height: 9, ...fields });
+  const model = parseMedia([at(0, 'media/detections/0_0.png', { boxes: [{ ...box, label: 'early' }] }), at(5, 'media/detections/5_0.png', { boxes: [box] })].join('\n'));
+  const manifest = { 'media/detections/0_0.png': { md5: 'a', st_size: 5 }, 'media/detections/5_0.png': { md5: 'b', st_size: 5 }, 'output.png': { md5: 'b', st_size: 5 }, 'flipped.png': { md5: 'c', st_size: 5 }, 'unknown.png': { st_size: 5 } };
+  const labels = path => boxes_logged_on(model, path, manifest)?.map(region => region.label);
+  it('the same file, or one with the same content: at the last step', () => {
+    expect(labels('media/detections/5_0.png')).toEqual(['cat']);
+    expect(labels('output.png')).toEqual(['cat']);
+  });
+  it("never on an image that only has the same size, or whose content isn't known", () => {
+    expect(labels('flipped.png')).toBeUndefined();
+    expect(labels('unknown.png')).toBeUndefined();
+    expect(boxes_logged_on(null, 'output.png', manifest)).toBeUndefined();
+  });
+});
 
 describe('parseMedia', () => {
   const model = parseMedia(read('run/media.jsonl'));

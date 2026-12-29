@@ -61,7 +61,7 @@ const rawValue = (image, x, y) => {
 const RAW_SENSOR = { cfa: { pattern: 'GBRG', block: 1 }, bit_depth: 10, white_level: 1023, black_level: 64, fields: { pattern: 'GBRG', imageType: 'UI10', pedestal: 64 } };
 
 // slow: ms before some paths are answered, by the end of the path
-const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, facts = {}, slow = {} } = {}) => {
+const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, facts = {}, media = null, slow = {} } = {}) => {
   const api = {
     '/api/v1/config': annotations ? { annotation_sources: [{ id: 'iqe', label: 'IQE', group_noun: 'workspace' }] } : {},
     ...(annotations ? { '/api/v1/output/image/annotations/iqe': annotations } : {}),
@@ -138,6 +138,8 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     const hexsha = hexshaOf(pathname.split('/')[4]);
     if (pathname.endsWith('/manifest.outputs.json'))
       return route.fulfill({ json: manifests?.[hexsha] ?? { 'image.png': { st_size: 1000, md5: hexsha } } });
+    // what the runs logged
+    if (media && pathname.endsWith('/media.jsonl')) return route.fulfill({ body: media[hexsha] });
     return route.fulfill({ status: 404 });
   });
   await page.route('**/iiif/2/**', async route => {
@@ -560,6 +562,51 @@ test('shows one set of values for 8-bit images', async ({ page }) => {
   await expect(readout).not.toContainText('RGB');
 });
 
+test('keeps the zoom of the cards that people scroll away from', async ({ page }) => {
+  await setup(page, { runs: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] });
+  const card = page.locator('.output-card[data-run]').first();
+  await expect(loadedLabel(card, 'new')).toBeVisible();
+  const zoom_of_card = async () => parseFloat(await card.locator('.qiv-zoom').textContent());
+  const before = await zoom_of_card();
+  const viewer = card.locator('.openseadragon-container').first();
+  await viewer.hover();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+  await expect.poll(zoom_of_card).toBeGreaterThan(before * 1.5);
+  // its animation is over
+  let zoomed = 0;
+  await expect.poll(async () => { const last = zoomed; zoomed = await zoom_of_card(); return last === zoomed; }, { intervals: [250] }).toBe(true);
+  // the same viewer, not one like it
+  await viewer.evaluate(element => { element.is_the_same = true; });
+
+  const last = page.locator('.output-card[data-run]').last();
+  await last.scrollIntoViewIfNeeded();
+  await page.mouse.move(5, 300);
+  await expect(loadedLabel(last, 'new')).toBeInViewport();
+  await expect(card).not.toBeInViewport();
+  await card.scrollIntoViewIfNeeded();
+  expect(await zoom_of_card()).toBe(zoomed);
+  expect(await viewer.evaluate(element => element.is_the_same)).toBe(true);
+});
+
+test('the cards follow the width of the window, also those that nobody scrolled to', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await setup(page, { runs: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] });
+  const cards = page.locator('.output-card[data-run]');
+  await expect(loadedLabel(cards.first(), 'new')).toBeVisible();
+  await expect(page.locator('.output-card.qa-unseen').first()).toBeAttached();
+  // browsers draw a bit further than what we load: once back at the top, they skip cards whose width they know
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  const widths = () => cards.evaluateAll(elements => elements.map(e => Math.round(e.getBoundingClientRect().width)));
+  const [wide] = await widths();
+  await page.setViewportSize({ width: 1000, height: 1000 });
+  await expect.poll(async () => Math.max(...await widths())).toBeLessThan(wide - 150);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await expect.poll(async () => Math.min(...await widths())).toBe(wide);
+});
+
 test('keeps the zoom when the file shown changes', async ({ page }) => {
   const files = { 'stages/denoise.png': { st_size: 1000, md5: 'a' }, 'stages/sharpen.png': { st_size: 1000, md5: 'b' } };
   await setup(page, {
@@ -734,6 +781,44 @@ test('layers: turned on in one run, a set shows on all of them, and stays', asyn
   await expect(outlines(201)).toHaveCount(0);
   await card(200).scrollIntoViewIfNeeded();
   await expect(outlines(200)).toHaveCount(0);
+});
+
+// The boxes the runs logged with a copy of their output
+const logged = (...boxes) => `${JSON.stringify({ _step: 0, key: 'detections', kind: 'image', index: 0, path: 'media/detections/0_0.png', width: 512, height: 384, boxes })}\n`;
+const found = (label, x, score) => ({ x, y: 60, w: 60, h: 60, label, score });
+const with_media = md5 => ({ 'image.png': { st_size: 1000, md5 }, 'media/detections/0_0.png': { st_size: 1000, md5 }, 'media.jsonl': { st_size: 200, md5: `${md5}-media` } });
+
+test("a detector's boxes on its output: what people hide is said, for all the runs, and a link shows the same", async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await setup(page, {
+    runs: ['A', 'B'], manifests: { new: with_media('new'), ref: with_media('ref') },
+    media: { new: logged(found('car', 20, 0.9), found('person', 200, 0.8)), ref: logged(found('car', 24, 0.9)) },
+  });
+  // the image, not the Logged media view
+  const viewer = id => page.locator(`.output-card[data-output-id="${id}"] .qiv`).first();
+  const outlines = id => viewer(id).locator('.qiv-pane').first().locator('.qiv-outline-line');
+  await expect(outlines(100)).toHaveCount(3);
+  await viewer(100).getByRole('button', { name: /^Layers/ }).click();
+  const menu = viewer(100).getByRole('group', { name: 'Layers' });
+  await menu.getByRole('checkbox', { name: /^Boxes of ref/ }).uncheck();
+  await menu.getByRole('button', { name: 'person 1' }).click();
+  await page.keyboard.press('Escape');
+  await expect(outlines(100)).toHaveCount(1);
+  // on the other run too
+  await viewer(101).scrollIntoViewIfNeeded();
+  await expect(outlines(101)).toHaveCount(1);
+  await expect(viewer(101).getByRole('status').filter({ hasText: 'Hidden' })).toContainText('Hidden: Boxes of ref (1) · person (1)');
+
+  // a link with them
+  await page.getByRole('button', { name: 'Copy a link to this page' }).click();
+  await viewer(101).getByRole('status').getByRole('button', { name: 'Show' }).click();
+  await expect(outlines(101)).toHaveCount(3);
+  await navigate(page, `/${project}/commit/new?reference=ref&selected_views=output-list&layers=-logged-ref,-label:person`);
+  await expect(outlines(100)).toHaveCount(1);
+  await viewer(100).getByRole('button', { name: /^Layers/ }).click();
+  await viewer(100).getByRole('menuitem', { name: 'Back to my own layers' }).click();
+  await expect(outlines(100)).toHaveCount(3);
+  expect(new URL(page.url()).searchParams.has('layers')).toBe(false);
 });
 
 test('finds where the images differ in all the runs, and ranks them', async ({ page }) => {
@@ -1019,7 +1104,7 @@ test('shows one image when the reference is the same file', async ({ page }) => 
     new: { 'image.png': { st_size: 1000, md5: 'same' } },
     ref: { 'image.png': { st_size: 1000, md5: 'same' } },
   } });
-  await expect(page.getByText('same as the reference')).toBeVisible();
+  await expect(page.getByText('same image as the reference')).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: 'Compare' })).toHaveCount(0);
   await expect(page.locator('.qiv-readout')).toContainText('512×384');
 });

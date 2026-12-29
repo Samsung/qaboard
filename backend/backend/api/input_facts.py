@@ -21,7 +21,7 @@ from. By default, the one the set is restricted to: sets seen from everywhere ne
 Facts are shared like the inputs they're about (backend/inputs/facts.py `sees`, `can_edit`, `can_share`): who reads the
 project looked from sees its inputs' facts, whichever project they were made in, unless their set is restricted to
 another project or personal. Anyone signed in makes sets. Who created a set edits it, and says whether everyone who sees
-it does; server admins too. Every change is audited, and kept in the fact's history.
+it edits its facts; the set's name, color and archiving stay theirs. Server admins do all of it too. Every change is audited, and kept in the fact's history.
 """
 from typing import Any, Dict, Optional
 
@@ -151,10 +151,10 @@ def name_taken_response(name: str, taken_id: int, viewer: Viewer, project_id: st
   archived = " (archived)" if answer['archived'] else ""
   if answer['mine']:
     error = f"You already have a set named {name}{archived}."
-  elif answer['can_edit']:
-    error = f"{creator(taken)} already has a set named {name}{archived}, that you can edit: use it, or pick another name."
+  elif answer['can_edit'] and not archived:
+    error = f"{creator(taken)} already has a set named {name}, that you can edit: use it, or pick another name."
   else:
-    error = f"{creator(taken)} already has a set named {name}{archived}: pick another name, or ask them to let others edit it."
+    error = f"{creator(taken)} already has a set named {name}{archived}: pick another name, or ask them to {'bring it back' if archived else 'let others edit it'}."
   return jsonify({"error": error, "reason": "name_taken", "set": answer}), 409
 
 
@@ -274,9 +274,9 @@ def get_one_fact_set(set_id):
 @resolves(FactSet, 'set_id')
 def edit_fact_set(set_id):
   """
-  {name?, description?, color?, archived?, kind?, others_can_edit?, project?} => the Set. Who edits it renames, describes and
-  archives it. Its creator (or a server admin) says who sees it, `kind` (`project`: the one looked from and those
-  under it), and whether everyone who sees it edits it, `others_can_edit`.
+  {name?, description?, color?, archived?, kind?, others_can_edit?, project?} => the Set. By its creator, or a server admin.
+  `kind`: who sees it (`project`: the one looked from and those under it). `others_can_edit`: everyone who sees it edits
+  its facts, not the set.
   """
   viewer = Viewer()
   if not viewer.user_id:
@@ -293,6 +293,8 @@ def edit_fact_set(set_id):
     return error
   if not viewer.can_edit(fact_set):
     return not_yours(fact_set)
+  if not can_share(fact_set, viewer.user_id, viewer.is_admin):
+    return jsonify({"error": f"Only {creator(fact_set)}, who made {fact_set['name']}, renames, describes, colors, shares or archives it. You can edit its annotations.", "reason": "not_the_owner"}), 403
   fields: Dict[str, Any] = {}
   try:
     if 'name' in body:
@@ -312,8 +314,6 @@ def edit_fact_set(set_id):
       fields['others_can_edit'] = body['others_can_edit']
   except CollectionError as e:
     return error_response(e)
-  if ('kind' in fields or 'others_can_edit' in fields) and not can_share(fact_set, viewer.user_id, viewer.is_admin):
-    return jsonify({"error": f"Only {creator(fact_set)}, who created this set, says who sees it and who edits it.", "reason": "not_the_owner"}), 403
   if fields.get('kind') == 'personal' and not is_owner(fact_set, viewer.user_id):
     return jsonify({"error": f"Only {creator(fact_set)}, who created this set, makes it personal: nobody else would see it.", "reason": "not_the_owner"}), 403
   kind = fields.get('kind', fact_set['kind'])

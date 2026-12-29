@@ -308,12 +308,18 @@ export const filterBoxes = (boxes, { hidden, hidden_labels, min_score = 0 } = {}
 // For the reference's images: its groups are hidden apart
 export const referenceFilters = filters => ({ ...filters, hidden: filters?.hidden_ref ?? filters?.hidden });
 
+// labels can be numbers (class ids): 0 is one
+export const has_label = box => box.label !== null && box.label !== undefined && box.label !== '';
+
 // The boxes of an image as the image viewer's regions of interest (src/image-viewer/regions.js). The viewer scales them
 // to the image it shows.
-export const boxRegions = (item, filters) => filterBoxes(validBoxes(item), filters).map(box => ({
+export const boxRegions = item => validBoxes(item).map(box => ({
   x: box.x, y: box.y, w: box.w, h: box.h,
   label: boxLabel(box) || undefined,
   group: box.group,
+  // what people can hide it by
+  labels: has_label(box) ? [String(box.label)] : [],
+  ...(Number.isFinite(box.score) ? { score: box.score } : {}),
   // the viewer's when its layer shows alone. A color of its own always wins
   labelColor: labelColor(box.label),
   ...(is_color(box.color) ? { color: box.color } : {}),

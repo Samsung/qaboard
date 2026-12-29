@@ -438,8 +438,9 @@ class InputFilters:
   The WHERE clauses of the Inputs tab's filters, on test_inputs `ti`, or on `m` (columns id, database, path, full_path, meta).
   `folder`: absolute ('/data/night'), a prefix of the full paths; relative ('night', older links), of the paths.
   `metadata`: {key: [values as text]}: inputs whose data.metadata[key] is one of the values, {key: {not: [values]}}:
-  inputs whose data.metadata[key] is none of them (those without the key too), or {key: {min, max}} (either can be
-  None): inputs whose data.metadata[key] is a number between them (inclusive), for each key.
+  inputs whose data.metadata[key] is none of them (those without the key too), {key: {text: words}}: inputs whose
+  data.metadata[key] has the words (input_collections.text_terms), or {key: {min, max}} (either can be None): inputs
+  whose data.metadata[key] is a number between them (inclusive), for each key.
   `missing`: the inputs whose file the server found missing (test_inputs.file_missing_since, backend/inputs/files.py):
   'hide' them (the default), 'show' them with the others, or 'only' them.
   `only`, `exclude`: batch files' filters (input_collections.match_sql): the inputs that match all of `only`, minus
@@ -534,6 +535,8 @@ class InputFilters:
       wanted: Any = self.metadata[key]
       if isinstance(wanted, dict) and 'not' in wanted:
         params[f'{p}_values_{i}'] = list(wanted['not'])
+      elif isinstance(wanted, dict) and 'text' in wanted:
+        params.update(self.in_text(i)[1])
       elif isinstance(wanted, dict):
         for bound in ('min', 'max'):
           if wanted.get(bound) is not None:
@@ -624,6 +627,9 @@ class InputFilters:
         # none of the values: the inputs without the key stay (and those without metadata)
         clauses.append(f"coalesce(({meta} ->> :{p}_key_{i}) <> ALL(CAST(:{p}_values_{i} AS text[])), TRUE)")
         continue
+      if 'text' in wanted:
+        clauses.append(f"({self.in_text(i, meta)[0]})")
+        continue
       # only numbers, and text that reads as one ("800"), are cast: CASE evaluates the cast after the test, other
       # values ('n/a', true) are NULL
       number = numeric_sql(f"({meta} -> :{p}_key_{i})", f"({meta} ->> :{p}_key_{i})")
@@ -631,6 +637,12 @@ class InputFilters:
                 for bound, op in (('min', '>='), ('max', '<=')) if wanted.get(bound) is not None]
       clauses.append(" AND ".join(bounds) if bounds else f"{number} IS NOT NULL")
     return clauses
+
+  def in_text(self, i: int, meta: str = '') -> tuple:
+    """(clause, parameters) of the i-th key's {text: words}"""
+    from .collections import text_sql, text_terms
+    wanted: Any = self.metadata[self.meta_keys[i]]
+    return text_sql(f"({meta} ->> :{self.prefix}_key_{i})", text_terms(wanted['text']), f"{self.prefix}_text_{i}")
 
   def in_matches(self, alias: str = 'ti') -> List[str]:
     """`only` and `exclude`"""
@@ -1236,15 +1248,15 @@ def fact_facets_of(scope: str, params: dict, filters: InputFilters) -> dict:
   }
 
 
-def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool = False, key_param: str = 'facet_key') -> str:
+def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = '', key_param: str = 'facet_key') -> str:
   """
   The CTEs (to follow a WITH) and the SELECT of one row per key of the data.metadata of `m`, the most common keys:
   (key, count, distinct, type, min, max, low, high, bins, values: [{value, count}] the most common, histogram: [{bin, count}]).
   `type`: number, boolean or string when all its values are of that JSON type, else mixed; text that reads as a number
   (NUMERIC_TEXT) counts as a number, and `numbers_as_text` says some are. Numbers have their min and max, and a
   histogram of `bins` bins from `low` to `high` (the empty ones missing): from the distinct values, in the same pass.
-  Positive numbers spanning decades (METADATA_LOG_RATIO) also have `log_histogram`, bins evenly spaced in log(value). With `key`, only the key :facet_key (`filters` are then the other keys' filters); with `search`, only its
-  values that contain :facet_like. `key_param`: the name of the key's parameter, for several keys in one query.
+  Positive numbers spanning decades (METADATA_LOG_RATIO) also have `log_histogram`, bins evenly spaced in log(value). With `key`, only the key :facet_key (`filters` are then the other keys' filters); with `search`, a
+  condition on `d.value`, only its values that pass it. `key_param`: the name of the key's parameter, for several keys in one query.
   """
   clauses = filters.in_folder('m') + filters.in_database('m') + filters.in_metadata('m') + filters.in_files('m')
   bins = METADATA_HISTOGRAM_BINS
@@ -1258,7 +1270,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
   # (1 in [0, 3) with 3 bins: 1/3*3 = 0.99..., the first bin).
   # The keys are their ids until the last SELECT.
   one_key = f" AND im.key_id = (SELECT id FROM metadata_keys WHERE key = :{key_param})" if key else ""
-  search_sql = "WHERE d.value ILIKE :facet_like ESCAPE '\\'" if search else ""
+  search_sql = f"WHERE {search}" if search else ""
   return f"""
     c AS (
       SELECT im.value_id, count(*)::int AS count,
@@ -1366,15 +1378,19 @@ def facet_of(row: dict) -> dict:
 def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[str] = None) -> tuple:
   """
   (CTEs and SELECT to follow a WITH, their parameters) of the facet of `key`, counted on the matches `m` that the other
-  keys' filters keep (users add values, or move their range); with `search`, of its values that contain it.
+  keys' filters keep (users add values, or move their range); with `search`, of its values that have its words
+  (input_collections.text_terms: those that the filter {text: search} keeps).
   `name` makes its parameters unique in a query.
   """
   # the same filters (the missing files and the reach too), but the key's own
   others = filters.but(prefix=f'other_{name}', metadata={k: v for k, v in filters.metadata.items() if k != key})
   params: dict = {**others.params(), f"facet_key_{name}": key}
+  search_sql = ''
   if search:
-    params["facet_like"] = f"%{escape_like(search)}%"
-  return metadata_values_sql(others, key=True, search=bool(search), key_param=f"facet_key_{name}"), params
+    from .collections import text_sql, text_terms
+    search_sql, search_params = text_sql("d.value", text_terms(search), "facet_text")
+    params.update(search_params)
+  return metadata_values_sql(others, key=True, search=search_sql, key_param=f"facet_key_{name}"), params
 
 
 def key_facet(matches: str, params: dict, filters: InputFilters, key: str, search: Optional[str] = None) -> Optional[dict]:
@@ -1401,8 +1417,8 @@ def metadata_facets(filters: InputFilters, rows: List[dict], key_facets: Dict[st
 
 def metadata_values(projects: Sequence[str], filters: InputFilters, key: str, search: str = '') -> dict:
   """
-  {key, count, distinct, type, values, ...}: the values of a key that contain `search` (case-insensitively), the most
-  common first, counted on the inputs the filters keep but the key's own: a facet's search, when it has more values
+  {key, count, distinct, type, values, ...}: the values of a key that have the words of `search`, like the filter
+  {key: {text: search}} (input_collections.text_terms), the most common first, counted on the inputs the filters keep but the key's own: a facet's search, when it has more values
   than it lists. `distinct`: how many values match.
   """
   params = query_params(projects, filters)
@@ -1431,6 +1447,34 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   from ..integer_ids import hidden
   public = hidden()
   return {"ids": [row['public_id'] if public and row['public_id'] else int(row['id']) for row in rows], "total": len(rows), "too_many": False}
+
+
+def list_regions(projects: Sequence[str], filters: InputFilters, sort: str = 'last_run', cap: int = 50_000) -> dict:
+  """
+  {regions: [{input, region}], too_many}: the regions (boxes) of the inputs that match the filters, in the order of the list: those in the sets
+  and with the label filtered by. As a collection's members (collections.clean_members): `region` has its `fact`, the box's public id.
+  At most `cap`: when there are more, `too_many` is true and `regions` empty.
+  """
+  from .fact_catalog import has_label_sql
+  order, order_params = order_sql(sort)
+  params = {**query_params(projects, filters), **order_params, "limit": cap + 1}
+  p = filters.prefix
+  with_label = f" AND {has_label_sql(f'{p}_fact_label')}" if filters.label is not None else ""
+  rows = rows_of(f"""
+    WITH s AS ({scope_sql(projects)})
+    SELECT ti.id, ti.public_id, f.region, f.public_id AS fact
+    FROM {SCOPE_INPUTS}
+    JOIN facts f ON f.input_id = ti.id AND f.deleted_at IS NULL AND f.region IS NOT NULL AND f.set_id = ANY(CAST(:{p}_fact_set_ids AS integer[])){with_label}
+    {where(filters.search() + filters.narrow())}
+    ORDER BY {order}, f.id
+    LIMIT :limit
+  """, params)
+  if len(rows) > cap:
+    return {"regions": [], "too_many": True}
+  from ..integer_ids import hidden
+  public = hidden()
+  return {"too_many": False, "regions": [
+    {"input": row['public_id'] if public and row['public_id'] else int(row['id']), "region": {**row['region'], "fact": row['fact']}} for row in rows]}
 
 
 def matching_input_ids(projects: Sequence[str], filters: InputFilters, cap: int) -> List[int]:
@@ -1595,6 +1639,35 @@ def in_collections_of(input_id: int, collection_projects: Sequence[str], user_id
     JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
     WHERE m.test_input_id = :id AND c.project_id = ANY(:projects) AND {VISIBLE} LIMIT 1
   """, {"id": input_id, "projects": list(collection_projects), "user_id": user_id}) is not None
+
+
+# inputs that share a path, listed for people to choose
+MAX_SAME_PATH = 50
+
+
+def inputs_at(path: str, database: Optional[str], projects: Sequence[str], collection_projects: Sequence[str], user_id: Optional[int] = None,
+              limit: int = MAX_SAME_PATH) -> List[dict]:
+  """
+  The inputs with this path (in the database, if said) that are seen from a project: used by runs of `projects`, or in a
+  collection of `collection_projects` that the user sees (as input_in_scope and in_collections_of say for one). The latest used
+  first. From the index on the path (or the unique one on the database and the path): 0.2 ms among 300,000 inputs. How many
+  inputs of the server have the path counts, a lookup each: 40 ms for 10,000 databases with a video.mp4.
+  """
+  no_jit()
+  return rows_of(f"""
+    SELECT {INPUT_COLUMNS} FROM test_inputs ti
+    CROSS JOIN LATERAL (
+      SELECT min(first_run_at) AS first_run_at, max(last_run_at) AS last_run_at, coalesce(sum(runs), 0)::int AS runs, count(*) AS found
+      FROM input_projects WHERE test_input_id = ti.id AND project_id = ANY(:projects)
+    ) s
+    WHERE ti.path = :path {'AND ti.database = :database' if database is not None else ''} AND (s.found > 0 OR EXISTS (
+      SELECT 1 FROM collection_members m
+      JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
+      WHERE m.test_input_id = ti.id AND c.project_id = ANY(:collection_projects) AND {VISIBLE}
+    ))
+    ORDER BY s.last_run_at DESC NULLS LAST, ti.id DESC LIMIT :limit
+  """, {"path": path, **({"database": database} if database is not None else {}), "projects": list(projects),
+        "collection_projects": list(collection_projects), "user_id": user_id, "limit": limit})
 
 
 def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) -> List[dict]:
@@ -1819,6 +1892,57 @@ def versions_of(collection_id: int) -> List[dict]:
     SELECT {VERSION_COLUMNS} FROM collection_versions v LEFT JOIN users u ON u.id = v.created_by
     WHERE v.collection_id = :id ORDER BY v.version DESC
   """, {"id": collection_id})
+
+
+# what versions changed is counted from the latest one, until this many members were read: ~0.2 s (0.5 s for the two latest
+# versions of the largest collections)
+MAX_COMPARED_MEMBERS = 40_000
+
+
+def version_changes(collection_id: int) -> Dict[int, dict]:
+  """
+  {version: {regions, region_inputs, added, removed, changed}}: how many of its members are regions, of how many inputs, and
+  what it changed of the version before: `changed` are the same regions with other labels or another description, a moved region is
+  one removed and one added. The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
+  """
+  versions = versions_of(collection_id)
+  counted: List[dict] = []
+  members = 0
+  for row in versions:
+    members += int(row['size'] or 0)
+    if len(counted) >= 2 and members > MAX_COMPARED_MEMBERS:
+      break
+    counted.append(row)
+  if not counted:
+    return {}
+  oldest = counted[-1]['version']
+  rows = rows_of("""
+    WITH members AS (
+      SELECT v.version, m.test_input_id, m.region IS NOT NULL AS is_region,
+             concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h') AS box,
+             concat(m.region #>> '{annotation,labels}', '|', m.region #>> '{annotation,description}') AS said
+      FROM collection_versions v JOIN collection_members m ON m.version_id = v.id
+      WHERE v.collection_id = :id AND v.version >= :oldest
+    ), compared AS (
+      SELECT *, lag(version) OVER w AS previous, lag(said) OVER w AS said_before, lead(version) OVER w AS next
+      FROM members WINDOW w AS (PARTITION BY test_input_id, box ORDER BY version)
+    )
+    SELECT version, count(*) FILTER (WHERE is_region) AS regions, count(DISTINCT test_input_id) FILTER (WHERE is_region) AS region_inputs,
+           count(*) FILTER (WHERE previous IS DISTINCT FROM version - 1) AS added,
+           count(*) FILTER (WHERE previous = version - 1 AND said_before IS DISTINCT FROM said) AS changed,
+           count(*) FILTER (WHERE next IS DISTINCT FROM version + 1) AS removed_after
+    FROM compared GROUP BY version
+  """, {"id": collection_id, "oldest": oldest})
+  # a version without members has no row
+  empty = {"regions": 0, "region_inputs": 0, "added": 0, "changed": 0, "removed_after": 0}
+  by_version = {**{row['version']: empty for row in counted}, **{row['version']: row for row in rows}}
+  answer = {}
+  for version, row in by_version.items():
+    first = version == oldest
+    answer[version] = {"regions": int(row['regions']), "region_inputs": int(row['region_inputs']),
+                       "added": None if first else int(row['added']), "changed": None if first else int(row['changed']),
+                       "removed": None if first else int(by_version.get(version - 1, empty)['removed_after'])}
+  return answer
 
 
 def version_of(collection_id: int, version: int) -> Optional[dict]:

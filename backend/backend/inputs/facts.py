@@ -273,6 +273,26 @@ def said_of_box(fact, fact_set) -> dict:
           **({'color': color} if color else {}), 'version': fact['version']}
 
 
+def changes_since(saved: dict, fact) -> List[str]:
+  """
+  What changed of a box since a collection saved its region (`saved`, a member's: its `annotation` is what was said of the box
+  then): some of moved (or resized), relabeled, described; or deleted. Not its color. Regions saved before QA-Board kept
+  what was said of the box only say moved and deleted.
+  """
+  if fact.get('deleted_at') is not None:
+    return ['deleted']
+  then, now = saved.get('annotation'), said_of_box(fact, {})
+  changes = []
+  if any(saved.get(key) != (fact.get('region') or {}).get(key) for key in REGION_COORDINATES):
+    changes.append('moved')
+  if isinstance(then, dict):
+    if (then.get('labels') or []) != now['labels']:
+      changes.append('relabeled')
+    if (then.get('description') or '') != (now.get('description') or ''):
+      changes.append('described')
+  return changes
+
+
 MAX_RUN_ANNOTATIONS = 100
 
 
@@ -354,12 +374,12 @@ def sees(fact_set, project_id: str, user_id: Optional[int]) -> bool:
 
 
 def can_share(fact_set, user_id: Optional[int], is_admin: bool = False) -> bool:
-  """Deciding who sees and who edits a set: its creator, and the server's admins (its creator may be gone)"""
+  """The set itself, its name, color, who sees it, who edits its facts, archiving it: its creator, and the server's admins (its creator may be gone)"""
   return user_id is not None and (is_owner(fact_set, user_id) or is_admin)
 
 
 def can_edit(fact_set, user_id: Optional[int], is_admin: bool = False) -> bool:
-  """Writing facts in a set one sees, renaming, describing or archiving it: who shares it, else everyone if they said so"""
+  """Writing facts in a set one sees: who shares it, else everyone if they said so"""
   return can_share(fact_set, user_id, is_admin) or (user_id is not None and is_shared(fact_set) and bool(fact_set.get('others_can_edit')))
 
 
@@ -403,9 +423,9 @@ def serialize_set(row, project_id: Optional[str] = None, user_id: Optional[int] 
     'updated_at': iso(row.get('updated_at')),
     'archived': row.get('archived_at') is not None,
     'archived_at': iso(row.get('archived_at')),
-    # write facts in it, rename, describe, archive
+    # write facts in it
     'can_edit': can_edit(row, user_id, is_admin),
-    # decide who sees it and who edits it
+    # rename, describe, color, archive it, decide who sees it and who edits its facts
     'can_share': can_share(row, user_id, is_admin),
     # restricted to a parent of the project
     'inherited': bool(project_id) and row['project_id'] not in (None, project_id),

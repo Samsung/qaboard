@@ -31,7 +31,7 @@ export const available_batch = (commit, label) => {
 
 
 /**
- * @param {{ new_batch?: Batch, new_commit?: LoadingCommit | null, project_data?: Project, selected?: { selected_metrics?: string[] } }} shown
+ * @param {{ new_batch?: Partial<Pick<Batch, "data">>, new_commit?: Partial<Pick<LoadingCommit, "data">> | null, project_data?: Project, selected?: { selected_metrics?: string[] } }} shown
  * @returns {ComputedConfig}
  */
 export const compute_config = ({ new_batch, new_commit, project_data, selected }) => {

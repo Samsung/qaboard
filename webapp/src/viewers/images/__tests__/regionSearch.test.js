@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { createLimiter, regionsKey, runPairs } from '../regionSearch';
+import { createLimiter, nb_pairs_with, regionsKey, runPairs } from '../regionSearch';
 
 
 const deferred = () => {
@@ -93,6 +93,13 @@ describe('the runs of the page', () => {
     const ref_batch = { outputs: { 11: output(11), 12: output(12, { deleted: true }), 13: output(13), 15: output(15) } };
     expect(runPairs({ new_batch, ref_batch }).map(pair => [pair.output_new.id, pair.output_ref.id])).toEqual([[1, 11]]);
     expect(runPairs({})).toEqual([]);
+
+    expect(nb_pairs_with({ new_batch, ref_batch }, 1)).toBe(1);
+    // a run without a pair can't search the others
+    expect(nb_pairs_with({ new_batch, ref_batch }, 2)).toBe(0);
+    // another reference: not the pairs found before
+    expect(nb_pairs_with({ new_batch, ref_batch: { outputs: {} } }, 1)).toBe(0);
+    expect(nb_pairs_with(null, 1)).toBe(0);
   });
 
   it('keys the results by the files compared', () => {

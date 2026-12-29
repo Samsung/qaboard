@@ -3,9 +3,9 @@
 //
 // The URL is the only source of truth: we derive the selection from it, and we "select" by navigating.
 // Links can be shared, reloads keep the state, and the browser's back/forward buttons just work.
-import { useMemo } from "react";
 // @ts-expect-error @types/qs isn't installed: qs is any
 import qs from "qs";
+import { replaceEqualDeep } from "@tanstack/react-query";
 
 import { history, useRouter, matchRoutes } from "./router";
 import { route_paths, app_paths, project_routes } from "./route_paths";
@@ -13,7 +13,6 @@ import { side_color_count } from "../design/sideColors";
 import { track } from "../telemetry/analytics";
 import { rules_from_query, rules_defaults } from "../matching/rules";
 import { normalize_views } from "./views";
-import { parse_ref } from "../publicIds";
 import { same_side } from "../comparison/references";
 import { date_range_from_query, date_from_query, to_day } from "../utils/dateRange";
 /** @import { Route, Selection, SelectionChanges, Side } from "../api/types" */
@@ -36,7 +35,7 @@ const url_keys = {
   color_new: "color_new",
   list_view: "view",
   color_ref: "color_ref",
-  // the run people are on, by its public id: src/routing/currentRun.js reads and writes it
+  // the run people are on, by its public id. Only to write it: it's read from src/routing/currentRun.js
   current_run: "run",
   // the references that are not shown, see `references` below
   other_refs: "compare",
@@ -212,7 +211,11 @@ const text_param = value => (value == null ? "" : typeof value === 'string' ? va
 /** @type {(match: Match, search: string) => Selection} */
 export const selection_from_url = (match, search) => {
   const { path, params } = match;
+  // not the run people are on (src/routing/currentRun.js): it changes at each step, and the selection renders the page
+  // nor the layers shown over the images (src/viewers/images/layerChoices.js): each viewer reads them
   const query = parse_query(search);
+  delete query[url_keys.current_run];
+  delete query.layers;
   const route = route_info(path, params);
   const project = decode(params.project_id) ?? one(query.project) ?? null;
 
@@ -243,7 +246,7 @@ export const selection_from_url = (match, search) => {
   return {
     project,
     route,
-    // everything in the URL's query string, e.g. options of plots
+    // everything else in the URL's query string, e.g. options of plots
     query,
     // the project page shows all the latest commits, or those from a branch or committer
     branch: ((route.is_commits || route.is_history) ? decode(params.name) : one(query.branch)) || null,
@@ -285,8 +288,6 @@ export const selection_from_url = (match, search) => {
     group_by: one(query.group_by) || undefined, // undefined: the default for what runs are sorted by (see selectors/groups.js)
     selected_views,
     selected_metrics: as_list(query.selected_metrics),
-    // null without one, or when it's no id. Steps from run to run are there first, then here: useCurrentRun (src/routing/currentRun.js)
-    current_run: parse_ref(query.run),
     date_range: date_range_from_query(query),
     // people picked them: the list of batches has no dates otherwise
     has_dates: !!(date_from_query(query.from) || date_from_query(query.to)),
@@ -301,9 +302,25 @@ export const selection_from_url = (match, search) => {
   };
 };
 
+// The selection, read once for all the components that ask. What the URL didn't change keeps the same objects
+// (references, views, dates...). Going to the next run only changes ?run=: it's the same selection.
+/** @type {{ match: Match, search: string, selected: Selection } | null} */
+let last_read = null;
+/** @type {(match: Match, search: string) => Selection} */
+export const shared_selection = (match, search) => {
+  if (last_read?.match !== match || last_read.search !== search) {
+    const selected = selection_from_url(match, search);
+    const previous = last_read?.selected;
+    // TanStack Query's sharing compares plain data only: dates are always new to it
+    if (previous && selected.date_range.every((date, i) => +date === +previous.date_range[i])) selected.date_range = previous.date_range;
+    last_read = { match, search, selected: replaceEqualDeep(previous, selected) };
+  }
+  return last_read.selected;
+};
+
 export function useSelected() {
   const { match, location } = useRouter();
-  return useMemo(() => selection_from_url(match, location.search), [match, location.search]);
+  return shared_selection(match, location.search);
 }
 
 // Values we don't need in the URL: URLs stay short and readable, and links follow the defaults
@@ -449,7 +466,10 @@ const project_of = pathname => {
 /** @param {any} value */
 const has_objects = value => Array.isArray(value) && value.some(item => typeof item === 'object' && item !== null);
 /** @param {Record<string, any>} query */
-export const stringify_query = query => qs.stringify(
+export const stringify_query = query => readable_paths(qs.stringify(
   Object.fromEntries(Object.entries(query).map(([key, value]) => [key, has_objects(value) ? { ...value } : value])),
   { arrayFormat: 'repeat' },
-);
+));
+// The opened input's path stays readable (src/inputs/address.js): "/", ":" and "," mean nothing in a query string
+/** @type {(search: string) => string} */
+const readable_paths = search => search.replace(/(^|&)(input|in|region)=([^&]*)/g, pair => pair.replace(/%2F/g, '/').replace(/%3A/g, ':').replace(/%2C/g, ','));

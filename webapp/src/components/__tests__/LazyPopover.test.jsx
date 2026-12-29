@@ -2,10 +2,10 @@
  * Tooltips and menus for long lists are only created when users get to them, and then work like Blueprint's.
  * Run with: cd webapp && npm test -- LazyPopover
  */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Button, Menu, MenuItem, Tag } from '@blueprintjs/core';
 
-import { LazyPopover, LazyTooltip } from '../LazyPopover';
+import { LazyHoverPopover, LazyPopover, LazyTooltip } from '../LazyPopover';
 
 
 const popovers = () => document.querySelectorAll('.bp6-popover-target, .bp6-overlay').length;
@@ -77,4 +77,24 @@ test('a menu is created open by the first click, then works as usual', async () 
   fireEvent.click(screen.getByLabelText('Commit actions'));
   expect(await screen.findByText('Copy directory')).toBeInTheDocument();
   expect(screen.getByLabelText('Commit actions')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test("a run's menu opens with Enter, not when Tab gets to its name, and gives the focus back", async () => {
+  render(<LazyHoverPopover content={<Menu><MenuItem text="Copy directory"/></Menu>}><span>night.png</span></LazyHoverPopover>);
+  const name = () => screen.getByText('night.png');
+  vi.useFakeTimers();
+  fireEvent.keyDown(document.body, { key: 'Tab' });
+  act(() => name().focus());
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(name()).toHaveFocus();
+  expect(screen.queryByText('Copy directory')).toBeNull();
+  vi.useRealTimers();
+  fireEvent.keyDown(name(), { key: 'Enter' });
+  const item = await screen.findByText('Copy directory');
+  fireEvent.keyDown(item, { key: 'Escape', code: 'Escape' });
+  await waitFor(() => expect(screen.queryByText('Copy directory')).toBeNull());
+  expect(name()).toHaveFocus();
+  // and with the pointer
+  fireEvent.mouseEnter(name().closest('.bp6-popover-target'));
+  expect(await screen.findByText('Copy directory')).toBeInTheDocument();
 });

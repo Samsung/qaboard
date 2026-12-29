@@ -140,8 +140,11 @@ export interface Region {
   color?: string;
   imageWidth?: number;
   imageHeight?: number;
-  /** In a layer: its color when the layer shows alone, e.g. its label's */
+  /** In a layer: its color when the image has no other layer with regions, e.g. its label's */
   labelColor?: string;
+  /** In a layer: what users can hide it by (`layerFilters`) */
+  labels?: string[];
+  score?: number;
   /** Why it's there and what to look at, with line breaks: shown when users point at it, and select it */
   description?: string;
   /** What it says about itself, under the thumbnails when it's shown, e.g. an annotation's */
@@ -189,15 +192,23 @@ export interface RegionLayer {
   section?: string;
   /** Layers of the same group are listed under it, and checked together */
   group?: string;
-  /** Its regions' when several layers show (a CSS color), but for those with their own */
+  /** Its regions' (a CSS color), but for those with their own */
   color?: string;
   /** Default: solid */
   line?: 'solid' | 'dashed' | 'dotted';
   regions?: Region[];
+  /** Users look for its regions, e.g. what a detector found: when they turn it off, the viewer says that it's hidden */
+  expected?: boolean;
   loading?: boolean;
   error?: string;
   /** The viewer opens on its first region when it's the only layer shown */
   focus?: boolean;
+}
+
+/** What users hide in all the layers: the regions with one of these `labels`, and those with a lower `score` */
+export interface LayerFilters {
+  hiddenLabels: string[];
+  minScore: number;
 }
 
 /** What users changed: the layers, and the group if they checked one */
@@ -512,6 +523,12 @@ export interface ImageViewerProps {
   layerGroupsKept?: string[];
   /** Users ask for the layers shown by default: with it, the menu offers it */
   onLayersReset?: () => void;
+  /** What the menu calls it. Default: "Back to the default" */
+  layersResetText?: string;
+  /** The labels and scores hidden, controlled with onLayerFiltersChange, or not */
+  layerFilters?: LayerFilters;
+  defaultLayerFilters?: LayerFilters;
+  onLayerFiltersChange?: (filters: LayerFilters) => void;
   /** The app's actions in the regions menu */
   regionActions?: RegionAction[];
 
@@ -543,6 +560,8 @@ export interface ImageViewerProps {
   onRegionChange?: (id: string | number, rect: RegionRect, details: { reason: 'move' | 'resize' | 'nudge' }) => void;
   /** Users pressed Delete on the selected region */
   onRegionDelete?: (id: string | number) => void;
+  /** Users pressed Ctrl+Z (or Cmd+Z): undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */
+  onUndo?: () => void;
   /** The size of the first image, once known and when it changes */
   onImageSize?: (size: { width: number; height: number }) => void;
 
@@ -657,7 +676,7 @@ export declare function thumbnailUrl(image: ImageSource, region?: Region | null,
 export declare function regionAsYaml(region: Region, size: { width: number; height: number }): string;
 export declare function scaleRegion(region: Region, size: { width: number; height: number }): Region;
 export declare function clipRegion(region: Region, size: { width: number; height: number }): Region | null;
-/** A rectangle in the middle of an image, `fraction` of its size (default a quarter): e.g. for an "Add rectangle" button */
+/** A rectangle in the middle of an image, `fraction` of its size (default a quarter): e.g. for an "Add region" button */
 export declare function centeredRect(size: { width: number; height: number }, fraction?: number): RegionRect;
 /** In whole pixels, at least 1x1, inside an image of that size when it's given */
 export declare function clampRect(rect: RegionRect, size?: { width: number; height: number }): RegionRect;

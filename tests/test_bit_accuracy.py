@@ -1,13 +1,9 @@
 """
-Regression tests for cross-platform bit-accuracy hashing (RDI-2127).
+Regression tests for cross-platform bit-accuracy hashing.
 
-`qaboard.manifests.file_info` records:
-- by default, the EOL-normalized md5/st_size of plaintext files on EVERY
-  platform, so all manifests share one convention and strict comparison
-  passes (the decided migration, PLAN_MIGRATE_CRLF).
-- for HW_ALG (the project migrating first), the default is raw recording
-  until it opts in with QA_RECORD_EOL_NORMALIZED=1 — the env var is purely
-  HW_ALG's opt-in; other projects ignore it.
+`qaboard.manifests.file_info` records the EOL-normalized md5/st_size of plaintext files on EVERY platform, so all
+manifests share one convention and strict comparison passes. A site package can say otherwise for some of its projects,
+and adds what it knows of its formats: TestSiteManifests.
 
 Note: we never patch the global `os.name` — Python 3.14's pathlib picks the
 path flavour from it, which breaks tempfile paths. The "windows" simulations
@@ -19,6 +15,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from qaboard import manifests
@@ -47,19 +44,13 @@ class FakeLinuxOs:
     return getattr(os, item)
 
 
-def no_opt_in_env():
-  """The test environment without the opt-in, whatever the caller's shell had set"""
-  environ = {k: v for k, v in os.environ.items() if k != 'QA_RECORD_EOL_NORMALIZED'}
-  return mock.patch.dict(os.environ, environ, clear=True)
-
-
 class TestDefaultRecordingConvention(unittest.TestCase):
-  """By default, every platform records the normalized form (RDI-2127's decided
+  """By default, every platform records the normalized form (the decided
   convention): the same unchanged CRLF-content plaintext file yields identical
   manifests on Linux and Windows, and strict comparison passes."""
 
   def test_crlf_txt_normalizes_on_linux(self):
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
       with mock.patch.object(manifests, 'os', FakeLinuxOs()):
@@ -68,7 +59,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
       self.assertEqual(info['st_size'], len(LF_CONTENT))
 
   def test_crlf_txt_normalizes_on_windows(self):
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
       with mock.patch.object(manifests, 'os', FakeWindowsOs()):
@@ -77,7 +68,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
       self.assertEqual(info['st_size'], len(LF_CONTENT))
 
   def test_crlf_hex_normalizes_on_linux(self):
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
       with mock.patch.object(manifests, 'os', FakeLinuxOs()):
@@ -86,7 +77,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
       self.assertEqual(info['st_size'], len(LF_CONTENT))
 
   def test_crlf_hex_normalizes_on_windows(self):
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
       with mock.patch.object(manifests, 'os', FakeWindowsOs()):
@@ -97,7 +88,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
   def test_identical_across_platforms(self):
     # the delivery scenario: both legs record the normalized form of the same
     # unchanged CRLF hex file, so their manifests match under strict comparison
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
       with mock.patch.object(manifests, 'os', FakeWindowsOs()):
@@ -110,7 +101,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
   def test_matches_a_normalized_reference_manifest(self):
     # simulates the migrated delivery: the stored reference manifest holds the
     # normalized hashes, and a fresh recording on any platform matches it
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       reference = Path(tmp) / 'reference.hex'
       reference.write_bytes(CRLF_CONTENT)
       stored = {'md5': hashlib.md5(LF_CONTENT).hexdigest(), 'st_size': len(LF_CONTENT)}
@@ -120,7 +111,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
       self.assertEqual(fresh['st_size'], stored['st_size'])
 
   def test_binaries_are_not_normalized(self):
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.bin'
       path.write_bytes(CRLF_CONTENT)
       info = file_info(path)
@@ -128,7 +119,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
       self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest())
 
   def test_bytes_that_are_not_utf8_are_kept(self):
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(b'a\xff\r\nb\r')
       info = file_info(path)
@@ -138,14 +129,14 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     # with bit_accuracy.binary, every file it doesn't list is plaintext
     config = {'bit_accuracy': {'binary': ['.bin']}}
     content = b'\x89PNG\r\n\x1a\n\x00\x00\r\x00'
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'image.png'
       path.write_bytes(content)
       info = file_info(path, config=config)
       self.assertEqual(info['md5'], hashlib.md5(content).hexdigest())
 
   def test_normalize_eof_false_keeps_raw(self):
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
       with mock.patch.object(manifests, 'os', FakeWindowsOs()):
@@ -156,7 +147,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
   def test_no_copy_without_hashes(self):
     # the server refreshes running outputs' manifests without hashes, often:
     # plaintext files must not be copied and hashed there
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
       path.write_bytes(CRLF_CONTENT)
       with mock.patch.object(manifests, 'eol_normalized_copy') as copy:
@@ -168,7 +159,7 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     # a project config (bit_accuracy.binary) re-classifies .hex as binary, and
     # the normalization must not override the project's explicit classification
     config = {'bit_accuracy': {'binary': ['.hex']}}
-    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'noise.hex'
       path.write_bytes(CRLF_CONTENT)
       with mock.patch.object(manifests, 'os', FakeLinuxOs()):
@@ -184,63 +175,79 @@ class TestDefaultRecordingConvention(unittest.TestCase):
     self.assertIn('.hex', manifests.default_plaintext)
 
 
-class TestHwAlgOptIn(unittest.TestCase):
-  """HW_ALG (project names starting with CDE-Users/HW_ALG) is the exception: it
-  records raw by default until it opts in with QA_RECORD_EOL_NORMALIZED=1. The
-  env var is purely HW_ALG's opt-in — other projects ignore it."""
+class TestSiteManifests(unittest.TestCase):
+  """What an installed site package adds to manifests: its `qaboard.manifests` entry point"""
 
-  HW_ALG_CONFIG = {'project': {'name': 'CDE-Users/HW_ALG'}}
+  def install(self, *modules, ignored=False):
+    entry_points = [SimpleNamespace(name=f'site{i}', load=mock.Mock(side_effect=[module])) for i, module in enumerate(modules)]
+    for patch in (mock.patch.object(manifests, 'site_entry_points', return_value=entry_points),
+                  mock.patch.dict(os.environ, {'QABOARD_IGNORE_SITE': '1' if ignored else ''})):
+      patch.start()
+      self.addCleanup(patch.stop)
+    manifests.site_manifests.cache_clear()
+    self.addCleanup(manifests.site_manifests.cache_clear)
 
-  def test_hw_alg_records_raw_by_default(self):
-    for fake_os in (FakeLinuxOs, FakeWindowsOs):
-      with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / 'noise.hex'
-        path.write_bytes(CRLF_CONTENT)
-        with mock.patch.object(manifests, 'os', fake_os()):
-          info = file_info(path, config=self.HW_ALG_CONFIG)
-        self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest(), fake_os.__name__)
-        self.assertEqual(info['st_size'], len(CRLF_CONTENT), fake_os.__name__)
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.dir = Path(tmp.name)
 
-  def test_hw_alg_opts_in_with_the_env_var(self):
-    with mock.patch.dict(os.environ, {'QA_RECORD_EOL_NORMALIZED': '1'}), tempfile.TemporaryDirectory() as tmp:
-      path = Path(tmp) / 'noise.hex'
-      path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
-        linux_info = file_info(path, config=self.HW_ALG_CONFIG)
-      with mock.patch.object(manifests, 'os', FakeWindowsOs()):
-        windows_info = file_info(path, config=self.HW_ALG_CONFIG)
-      self.assertEqual(linux_info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
-      self.assertEqual(windows_info, linux_info)
+  def write(self, name, content=CRLF_CONTENT):
+    path = self.dir / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
 
-  def test_hw_alg_opt_in_requires_exactly_1(self):
-    # the flip to normalized must be an explicit opt-in, not a typo
-    for value in ('0', 'true', 'yes', ''):
-      with mock.patch.dict(os.environ, {'QA_RECORD_EOL_NORMALIZED': value}), tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / 'noise.hex'
-        path.write_bytes(CRLF_CONTENT)
-        with mock.patch.object(manifests, 'os', FakeLinuxOs()):
-          info = file_info(path, config=self.HW_ALG_CONFIG)
-        self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest(), f'value={value!r} must not opt in')
+  def test_adds_what_it_knows_of_its_formats(self):
+    asked = []
+    def file_info_(path):
+      asked.append(path.name)
+      # what hashes and sizes are is QA-Board's
+      return {'width': 4, 'md5_data': manifests.md5_hex(path, 2), 'md5': 'mine', 'st_size': -1}
+    self.install(SimpleNamespace(EXTENSIONS={'RAW'}, file_info=file_info_))
+    expected = {'st_size': 4, 'md5': hashlib.md5(b'1234').hexdigest(), 'md5_data': hashlib.md5(b'12').hexdigest(), 'width': 4}
+    self.assertEqual(file_info(self.write('a.raw', b'1234')), expected)
+    self.assertEqual(file_info(self.write('b.RAW', b'1234')), expected)
+    self.assertEqual(set(file_info(self.write('a.png', b'1234'))), {'st_size', 'md5'})
+    # no hashes to compare: we don't read the files
+    self.assertEqual(file_info(self.dir / 'a.raw', compute_hashes=False), {'st_size': 4})
+    self.assertEqual(asked, ['a.raw', 'b.RAW'])
 
-  def test_other_projects_ignore_the_env_var(self):
-    # normalization is always-on for everyone else: the var neither turns it
-    # off nor needs to be set
-    config = {'project': {'name': 'CDE-Users/Other'}}
-    with mock.patch.dict(os.environ, {'QA_RECORD_EOL_NORMALIZED': '0'}), tempfile.TemporaryDirectory() as tmp:
-      path = Path(tmp) / 'noise.hex'
-      path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
-        info = file_info(path, config=config)
-      self.assertEqual(info['md5'], hashlib.md5(LF_CONTENT).hexdigest())
+  def test_files_it_cannot_read_keep_their_md5(self):
+    def file_info_(path):
+      return json.loads('{"setfile": "c:\\Projects"}')
+    self.install(SimpleNamespace(EXTENSIONS=['.raw'], file_info=file_info_))
+    with mock.patch('qaboard.ui.warning') as warning:
+      self.assertEqual(file_info(self.write('a.raw', b'1')), {'st_size': 1, 'md5': hashlib.md5(b'1').hexdigest()})
+    warning.assert_called_once()
+    self.assertIn('Invalid \\escape', warning.call_args[0][0])
 
-  def test_normalize_eof_false_keeps_raw_even_for_hw_alg_opt_in(self):
-    with mock.patch.dict(os.environ, {'QA_RECORD_EOL_NORMALIZED': '1'}), tempfile.TemporaryDirectory() as tmp:
-      path = Path(tmp) / 'regs.txt'
-      path.write_bytes(CRLF_CONTENT)
-      with mock.patch.object(manifests, 'os', FakeLinuxOs()):
-        info = file_info(path, config=self.HW_ALG_CONFIG, normalize_eof=False)
-      self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest())
-      self.assertEqual(info['st_size'], len(CRLF_CONTENT))
+  def test_has_rules_for_its_projects(self):
+    legacy, other = {'project': {'name': 'legacy'}}, {'project': {'name': 'other'}}
+    is_legacy = lambda config: config.get('project', {}).get('name') == 'legacy'
+    self.install(SimpleNamespace(
+      normalizes_line_endings=lambda config: not is_legacy(config),
+      leaves_out=lambda path, config: is_legacy(config) and path.name == 'tool.log',
+    ))
+    self.write('tool.log')
+    self.write('sub/regs.txt')
+    raw, normalized = hashlib.md5(CRLF_CONTENT).hexdigest(), hashlib.md5(LF_CONTENT).hexdigest()
+    listed = {name: manifests.outputs_manifest(self.dir, config) for name, config in (('legacy', legacy), ('other', other), ('none', None))}
+    self.assertEqual({name: set(files) for name, files in listed.items()},
+                     {'legacy': {'sub/regs.txt'}, 'other': {'tool.log', 'sub/regs.txt'}, 'none': {'tool.log', 'sub/regs.txt'}})
+    self.assertEqual([listed[name]['sub/regs.txt']['md5'] for name in ('legacy', 'other', 'none')], [raw, normalized, normalized])
+
+  def test_one_that_does_not_load_is_skipped(self):
+    self.install(ImportError('no module named my_raws'), SimpleNamespace(EXTENSIONS={'.raw'}, file_info=lambda path: {'width': 4}))
+    with mock.patch('qaboard.ui.warning') as warning:
+      self.assertEqual(file_info(self.write('a.raw'))['width'], 4)
+      file_info(self.write('b.raw'))
+    warning.assert_called_once()
+    self.assertIn('my_raws', warning.call_args[0][0])
+
+  def test_not_with_ignore_site(self):
+    self.install(SimpleNamespace(EXTENSIONS={'.raw'}, file_info=lambda path: {'width': 4}), ignored=True)
+    self.assertNotIn('width', file_info(self.write('a.raw')))
 
 
 class TestIgnore(unittest.TestCase):
@@ -353,34 +360,6 @@ class TestListFilesAgain(unittest.TestCase):
     manifest = manifests.save_outputs_manifest(self.dir, compute_hashes=False)
     self.assertEqual(manifest['kept.png'], {'st_size': 1})
     self.assertEqual(json.loads(self.manifest.read_text()), manifest)
-
-
-class TestInvalidImageMetadata(unittest.TestCase):
-  """A RAW whose .imgprops isn't valid JSON (a Windows path with a single backslash, as capture tools write)
-  still gets its manifest entry: reading the image metadata is best effort, it must not crash `qa run`."""
-
-  def test_raw_with_invalid_imgprops(self):
-    import sys
-    import types
-
-    def read_imgprops(path):  # what the site's cde.image.read does
-      with path.with_suffix('.imgprops').open() as f:
-        return json.load(f)
-    cde_image_read = types.ModuleType('cde.image.read')
-    cde_image_read.read_imgprops = read_imgprops  # type: ignore[attr-defined]
-    modules = {'cde': types.ModuleType('cde'), 'cde.image': types.ModuleType('cde.image'), 'cde.image.read': cde_image_read}
-    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, modules), \
-         mock.patch('qaboard.ui.warning') as warning:
-      raw = Path(tmp) / 'image.raw'
-      raw.write_bytes(b'\x00\x01' * 8)
-      raw.with_suffix('.imgprops').write_text('{"width": 4, "last_setfile": "c:\\Projects\\set.tset"}')
-      info = file_info(raw)
-      self.assertEqual(info, {'st_size': 16, 'md5': hashlib.md5(b'\x00\x01' * 8).hexdigest()})
-      warning.assert_called_once()
-      self.assertIn('Invalid \\escape', warning.call_args[0][0])
-
-      raw.with_suffix('.imgprops').write_text('{"width": 4, "imageType": "BAYER10"}')
-      self.assertEqual(file_info(raw)['format'], 'BAYER10')
 
 
 if __name__ == '__main__':

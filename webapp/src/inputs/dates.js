@@ -66,6 +66,24 @@ export const timeline = days => {
   return { unit, bars };
 };
 
+// The slider under the timeline: its handles are on the bars' edges, 0 (before the first) to bars.length (after the last).
+// [start, end] of a range of days, the bars it touches; without a range, all
+export const slider_of = (bars, range) => {
+  const first = range?.from ? bars.findIndex(bar => bar.to >= range.from) : 0;
+  const last = range?.to ? bars.findLastIndex(bar => bar.from <= range.to) : bars.length - 1;
+  return [first < 0 ? bars.length : first, last + 1];
+};
+// ...and back, once people moved a handle: {from, to}, at least a bar. A handle at an end is no limit there. The one
+// they didn't move keeps its exact day (a range from the calendar can start in the middle of a bar)
+export const slid_days = (bars, [start, end], range) => {
+  if (start === end) [start, end] = end < bars.length ? [start, end + 1] : [start - 1, end];
+  const [was_start, was_end] = slider_of(bars, range);
+  return {
+    from: range && start === was_start ? range.from : start === 0 ? null : bars[start].from,
+    to: range && end === was_end ? range.to : end === bars.length ? null : bars[end - 1].to,
+  };
+};
+
 // The shortcuts next to the calendar: [{label, from, to}], days
 export const date_shortcuts = (now = DateTime.now()) => {
   const today = now.startOf('day');

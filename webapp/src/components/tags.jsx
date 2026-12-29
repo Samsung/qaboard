@@ -29,6 +29,7 @@ import { ConfigurationsTags, ConfigurationDiff } from "../configurations/Configu
 import { RunInfoMenuItems } from "./RunInfoMenu"
 import { AttemptTag } from "./AttemptTag"
 import { FilesMissingTag } from "./FilesMissing"
+import { RegionNotReadTag } from "./RegionNotRead"
 import { LocalChangesTag } from "./LocalChanges/LocalChangesTag"
 import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
@@ -310,6 +311,7 @@ const OutputTags = ({ output, mismatch, output_ref, style }) => {
     <ConfigurationsTags configurations={without_steps(output, configurations)} tuning={output.extra_parameters} mismatch={mismatch} />
     <AttemptTag data={output.data} style={{ marginLeft: "5px" }}/>
     <FilesMissingTag output={output} style={{ marginLeft: "5px" }}/>
+    <RegionNotReadTag output={output} style={{ marginLeft: "5px" }}/>
     <LocalChangesTag output={output} output_ref={output_ref}/>
     <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false} config={!started_from_code(output)}/>
   </span>

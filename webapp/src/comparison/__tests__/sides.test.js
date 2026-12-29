@@ -123,6 +123,13 @@ describe('metric_cells', () => {
     expect(missing.every(cell => cell.change === undefined)).toBe(true);
   });
 
+  test("a run about another area is neither better, worse nor the best", () => {
+    const [on_new, main, release, tuned] = with_values([30, 31.4, 45, 31], 'psnr');
+    const cells = metric_cells([on_new, main, { ...release, mismatch: { region: { x: 0, y: 0, w: 5, h: 5 } } }, tuned], psnr);
+    expect(cells.map(cell => cell.change)).toEqual(['worse', undefined, undefined, 'worse']);
+    expect(cells.map(cell => cell.is_best)).toEqual([false, true, false, false]);
+  });
+
   test('from a base of 0, changes have no relative size but go one way', () => {
     const skipped = { key: 'skipped', smaller_is_better: true };
     const cells = metric_cells(with_values([2, 0, 0, 1], 'skipped'), skipped);

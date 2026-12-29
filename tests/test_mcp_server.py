@@ -180,6 +180,17 @@ class TestCompare(FakeServer):
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
 
+  def test_runs_whose_area_was_redrawn_arent_compared(self):
+    compared = fake.compare_answer()
+    worst = next(t for t in compared['tests'] if t['id'] == 2)
+    worst['reference_mismatch'] = {'region': {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}}
+    with mock.patch.object(fake, 'compare_answer', return_value=compared):
+      answer = evidence.compare(self.api, self.selection())
+    # run 2 is the one that got worse
+    self.assertEqual(answer.data['movers'][0]['regressions'], [])
+    self.assertEqual(answer.data['metrics'][0]['tests'], {'better': 3, 'worse': 0, 'same': 0})
+    self.assertIn("1 test(s) are about an annotation whose box was redrawn since the reference ran: their numbers are about two areas, and aren't compared.", answer.text)
+
   def test_directions_guessed_from_names(self):
     compared = fake.compare_answer()
     self.assertNotIn('a guess from the name', evidence.compare(self.api, self.selection()).text)
@@ -377,6 +388,14 @@ class TestRuns(FakeServer):
     changes = {f['path']: f['change'] for f in data['files']}
     self.assertEqual((changes['same.txt'], changes['output.png'], data['files'][0]['change']), ('identical', 'changed', 'changed'))
     self.assertEqual({f['path']: f['type'] for f in data['files']}['timings.txt'], 'benchmarks')
+
+  def test_a_run_whose_area_was_redrawn_isnt_worse(self):
+    def about(x):
+      return {'extra_parameters': {'input_region': {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9}}, 'data': {'annotations': [{'id': 'sky'}]}}
+    with mock.patch.dict(fake.NEW_OUTPUTS, {2: {**fake.NEW_OUTPUTS[2], **about(0)}}), mock.patch.dict(fake.REF_OUTPUTS, {12: {**fake.REF_OUTPUTS[12], **about(50)}}):
+      answer = evidence_runs.look_at_run(self.api, 2, 12)
+    self.assertIn('| `psnr` | higher | 28 dB | 25 dB | - | - |', answer.text.replace('.00', ''))
+    self.assertIn('redrawn since the reference ran', answer.text)
 
   def test_why_a_run_failed(self):
     answer = evidence_runs.look_at_run(self.api, 5)

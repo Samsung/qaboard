@@ -753,6 +753,8 @@
   flex: 0 0 auto;
   flex-direction: column;
   align-items: center;
+  /* without thumbnails (an image server that can't), next to the names of the layers */
+  justify-content: center;
   gap: 2px;
   max-width: 120px;
   padding: 2px 4px;
@@ -913,7 +915,7 @@
   z-index: 2;
   display: none;
   width: max-content;
-  max-width: 280px;
+  max-width: min(280px, 100%);
   padding: 4px 7px;
   border-radius: 2px;
   background: rgba(17, 20, 24, 0.92);
@@ -924,6 +926,12 @@
 :hover > .qiv-outlines > .qiv-outline-tip,
 :hover > .qiv-editor > .qiv-outline-tip {
   display: block;
+}
+/* touch screens don't hover: what a tap says stays, like the pixel's values */
+@media (hover: none) {
+  .qiv-outline-tip.qiv-tapped {
+    display: block;
+  }
 }
 .qiv-outline-tip .qiv-muted {
   color: rgba(255, 255, 255, 0.72);
@@ -1007,6 +1015,42 @@
 .qiv-layer-group {
   padding-left: 18px;
 }
+.qiv-layer-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.qiv-layer-label {
+  padding: 1px 6px;
+  border: 1px solid var(--qiv-border);
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qiv-layer-label[aria-pressed="false"] {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.qiv-layers-menu .qiv-slider {
+  padding: 0 8px;
+}
+.qiv-layers-menu .qiv-slider-value {
+  width: 4ch;
+}
+/* What users hid: an image without boxes isn't one where nothing was found */
+.qiv-hidden-regions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  color: var(--qiv-warning);
+  font-size: 12px;
+}
 .qiv-regions-layer {
   display: inline-flex;
   flex: 0 0 auto;
@@ -1061,7 +1105,7 @@
   pointer-events: auto;
   touch-action: none;
 }
-.qiv-editor-drawing .qiv-edit-body {
+.qiv-editor-drawing .qiv-outline-label {
   cursor: crosshair;
 }
 .qiv-edit-handle {

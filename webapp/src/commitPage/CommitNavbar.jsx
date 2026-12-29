@@ -49,6 +49,7 @@ import { changeWithUndo } from "../routing/selectionUndo"
 import { ResultsPick, add_batch, batches_shown, focus_after_menu, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
+import { RanOnTags } from "../inputs/RanOn";
 
 
 // error: why we could not load the commit, e.g. "404 ..."
@@ -593,6 +594,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
         compact
       />
       {match}
+      <RanOnTags batch={batch} project={project}/>
     </span>
     <span className={`qa-row-filter ${filter_text ? 'is-filtering' : ''}`}>
       <InputGroup

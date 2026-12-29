@@ -100,6 +100,18 @@ describe('lists of commits with the same configuration', () => {
   });
 });
 
+test('a search keeps the commits other lists have, so that their rows do not render again', async () => {
+  const listed = async (q, commits) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(commits))));
+    return (await queryClient.fetchInfiniteQuery(commitsPagesQuery({ project: 'p', q }))).pages[0].commits;
+  };
+  const row = (id, message) => ({ id, message, authored_datetime: '2026-01-01T00:00:00Z', data: {}, batches: {} });
+  const all = await listed(undefined, [row('a', 'fix'), row('b', 'wip')]);
+  const found = await listed('fix', [row('a', 'fix'), row('b', 'fix, amended')]);
+  expect(found[0]).toBe(all[0]);
+  expect(found[1]).toMatchObject({ id: 'b', message: 'fix, amended' });
+});
+
 // The server tags commits with an ETag: refreshes send it back, and keep what they have when it answers 304
 describe('commits refreshed with their ETag', () => {
   const options = commitQuery({ project: 'p', id: 'abc' });

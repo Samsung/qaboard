@@ -14,7 +14,7 @@ This script is an example, adapt it to your needs!
 
 Troubleshooting:
 - "Permission denied" => chmod +x qa_aggregate.py
-- "WARNING: Could not find expected metrics " => if working on SIRC's share storage, wait ~30s for the sync after `qa batch`
+- "WARNING: Could not find expected metrics " => on a shared storage, wait ~30s for the sync after `qa batch`
 """
 import os
 import sys

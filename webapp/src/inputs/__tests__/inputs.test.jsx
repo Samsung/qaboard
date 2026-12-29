@@ -13,7 +13,7 @@ import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
+  is_text, set_meta_text, checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
@@ -313,6 +313,7 @@ describe('helpers', () => {
     expect(toggle_meta({ iso: { min: 200, max: 800 } }, 'iso', '100')).toEqual({ iso: ['100'] });
     expect(stringify_meta({ iso: { min: 200, max: null } })).toBe('{"iso":{"min":200,"max":null}}');
     expect(describe_meta('iso', { min: 200, max: 800 })).toBe('iso 200 to 800');
+    expect(describe_meta('scene', { text: 'tunnel -rain' })).toBe('scene contains "tunnel -rain"');
     expect(describe_meta('iso', { min: 200, max: null })).toBe('iso ≥ 200');
     expect(describe_meta('iso', { min: null, max: 1600 })).toBe('iso ≤ 1,600');
     expect(describe_meta('iso', { min: 800, max: 800 })).toBe('iso 800');
@@ -623,7 +624,7 @@ describe('the Inputs page', () => {
 
     fireEvent.click(within(bar).getByRole('button', { name: 'Save as collection' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('450')).toBeInTheDocument();
+    expect(within(dialog).getByText('450 inputs')).toBeInTheDocument();
     const notes = 'From Inputs: search "street", folder night, hiding inputs whose runs were deleted — 450 inputs';
     expect(within(dialog).getByLabelText(/Notes for version 1/)).toHaveValue(notes);
     fireEvent.change(within(dialog).getByLabelText('Collection name'), { target: { value: 'night/all' } });
@@ -777,6 +778,57 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 200, max: null }, scene: ['tunnel-015'] }));
   });
 
+  test('metadata: a filter on text in the URL, none without a word', () => {
+    expect(parse_meta('{"scene":{"text":" tunnel -rain "}}')).toEqual({ scene: { text: 'tunnel -rain' } });
+    // while people type: no filter yet, like on the server
+    for (const text of ['', ' - ', '"', '""', '-"', 3]) expect(parse_meta({ scene: { text } })).toEqual({});
+    expect(parse_meta({ scene: { text: '-r' }, sensor: { text: 'a-' } })).toEqual({ scene: { text: '-r' }, sensor: { text: 'a-' } });
+    expect([is_text({ text: 'a' }), is_range({ text: 'a' }), is_text(['a']), is_text({ min: 1 })]).toEqual([true, false, false, false]);
+    expect(set_meta_text({ scene: ['a'], iso: ['1'] }, 'scene', 'b')).toEqual({ scene: { text: 'b' }, iso: ['1'] });
+    expect(set_meta_text({ scene: { text: 'b' } }, 'scene', '')).toEqual({});
+  });
+
+  test('metadata: typing keeps the inputs whose value has the words, ticking values replaces it', async () => {
+    const scenes = names => names.map(value => ({ value, count: 2 }));
+    const metadata = [
+      { key: 'scene', count: 16, distinct: 8, type: 'string', values: scenes(['street', 'tunnel', 'tunnel exit', 'park', 'beach', 'indoor', 'snow', 'fog']) },
+      { key: 'weather', count: 16, distinct: 3, type: 'string', values: scenes(['rain', 'snow', 'sun']) },
+    ];
+    const calls = stubApi({
+      'GET /api/v1/inputs/metadata-values': { key: 'scene', count: 4, distinct: 2, type: 'string', values: scenes(['tunnel', 'tunnel exit']) },
+      'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }),
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const meta = () => query_of().meta && JSON.parse(query_of().meta);
+    const box = await screen.findByRole('searchbox', { name: 'Search the values of scene' });
+    // a few values: ticking them is enough
+    expect(screen.queryByRole('searchbox', { name: 'Search the values of weather' })).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'tunnel ' } });
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    expect(await screen.findByText('scene contains "tunnel"')).toBeInTheDocument();
+    expect(calls.some(c => c.url.includes(`meta=${encodeURIComponent('{"scene":{"text":"tunnel"}}')}`))).toBe(true);
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /park/ })).not.toBeInTheDocument());
+    // a value it found: the filter is the value, the box keeps its text to tick others
+    fireEvent.click(screen.getByRole('checkbox', { name: /tunnel exit/ }));
+    await waitFor(() => expect(meta()).toEqual({ scene: ['tunnel exit'] }));
+    expect(box).toHaveValue('tunnel ');
+    // none ticked anymore: the text again
+    fireEvent.click(await screen.findByRole('checkbox', { name: /tunnel exit/, checked: true }));
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    // the ticked value's tag, removed above the grid: the box doesn't keep a text that filters nothing
+    fireEvent.click(await screen.findByRole('checkbox', { name: /tunnel exit/ }));
+    fireEvent.click(within((await screen.findByText('scene tunnel exit')).closest('.bp6-tag')).getByRole('button'));
+    await waitFor(() => expect(box).toHaveValue(''));
+    expect(meta()).toBeUndefined();
+    fireEvent.change(box, { target: { value: 'tunnel' } });
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    // cleared from the tag above the grid
+    fireEvent.click(within((await screen.findByText('scene contains "tunnel"')).closest('.bp6-tag')).getByRole('button'));
+    await waitFor(() => expect(meta()).toBeUndefined());
+    await waitFor(() => expect(box).toHaveValue(''));
+  });
+
   test('metadata: a value per input (capture ids) is only searched, the values ticked stay to be removed', async () => {
     const ids = n => Array.from({ length: Math.min(n, 20) }, (_, i) => ({ value: `cap-${i}`, count: 1 }));
     const metadata = [
@@ -851,7 +903,7 @@ describe('the Inputs page', () => {
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     // the button on a tile opens it, without selecting it
     fireEvent.click(await screen.findByRole('button', { name: 'Open IMG_0002.raw' }));
-    await waitFor(() => expect(query_of().input).toBe('2'));
+    await waitFor(() => expect(query_of().input).toBe('night/street/IMG_0002.raw'));
     expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Close the viewer' }));
     await waitFor(() => expect(query_of().input).toBeUndefined());
@@ -982,11 +1034,11 @@ describe('the Inputs page', () => {
     fireEvent.keyDown(grid, { key: ' ' });
     expect(screen.getByText('1 input selected')).toBeInTheDocument();
     fireEvent.keyDown(grid, { key: 'Enter' });
-    await waitFor(() => expect(query_of().input).toBe('2'));
+    await waitFor(() => expect(query_of().input).toBe('night/street/IMG_0002.raw'));
     const viewer = await screen.findByRole('dialog', { name: 'IMG_0002.raw, 2 of 6' });
     expect(viewer).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    await waitFor(() => expect(query_of().input).toBe('3'));
+    await waitFor(() => expect(query_of().input).toBe('night/street/IMG_0003.raw'));
     fireEvent.click(screen.getByRole('button', { name: 'Close the viewer' }));
     await waitFor(() => expect(query_of().input).toBeUndefined());
   });
@@ -1631,7 +1683,7 @@ describe('the viewer', () => {
     stubApi({ 'GET /api/v1/inputs/9': made });
     renderAt('inputs', '/p/inputs', <InputViewer project="p" count={1} item_at={() => made} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
     const from = await screen.findByRole('list', { name: 'Made from' });
-    expect(within(from).getByRole('link', { name: /IMG_0001\.raw/ })).toHaveAttribute('href', '/p/inputs?input=in1');
+    expect(within(from).getByRole('link', { name: /IMG_0001\.raw/ })).toHaveAttribute('href', '/p/inputs?input=night/street/IMG_0001.raw&in=/data/captures');
     const run = within(from).getByRole('link', { name: /abcdef12/ });
     expect(run).toHaveAttribute('href', expect.stringMatching(/^\/p\/commit\/abcdef1234\?batch=simulator/));
     expect(run).toHaveTextContent('its gt.raw · region face');
@@ -1645,7 +1697,7 @@ describe('the viewer', () => {
     stubApi({ 'GET /api/v1/inputs/1': source });
     renderAt('inputs', '/p/inputs', <InputViewer project="p" count={1} item_at={() => source} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
     const used = await screen.findByRole('list', { name: 'Used to make' });
-    expect(within(used).getByRole('link', { name: 'a__gt.raw' })).toHaveAttribute('href', '/p/inputs?input=in9');
+    expect(within(used).getByRole('link', { name: 'a__gt.raw' })).toHaveAttribute('href', '/p/inputs?input=a__gt.raw&in=/exports/x');
     expect(screen.getByText(/The 1 latest of 7 inputs/)).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Made from' })).not.toBeInTheDocument();
   });

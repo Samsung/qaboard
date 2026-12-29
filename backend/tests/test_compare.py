@@ -190,6 +190,22 @@ def test_the_summary_compares_a_sweep_input_by_input(aggregation):
   assert compare_outputs(outputs('new'), [], {'m': {}})['metrics']['m']['new']['value'] == 46
 
 
+def test_the_summary_leaves_out_areas_redrawn_since():
+  redrawn = FIXTURE['expected']['redrawn']
+  outputs = lambda side: [{
+    'id': i, 'test_input_path': 'street.png', 'metrics': {'m': value},
+    'extra_parameters': {'input_region': dict(zip(('type', 'x', 'y', 'w', 'h'), ('bbox', *box)))}, 'data': {'annotations': [{'id': 'ab'[i]}]},
+  } for i, (box, value) in enumerate(zip(redrawn[f'boxes_{side}'], redrawn[side]))]
+  for aggregation in ('average', 'sum'):
+    comparison = compare_outputs(outputs('new'), outputs('ref'), {'m': {'aggregation': aggregation}})
+    metric = comparison['metrics']['m']
+    assert {side: metric[side]['value'] for side in ('new', 'ref')} == redrawn[aggregation]
+    assert metric['compared'] == redrawn['compared']
+  # the run still says which run it was, and how it differs: the gate decides
+  assert comparison['tests'][1]['reference_mismatch']['region']['x'] == 80
+  assert comparison['tests'][1]['metrics']['m']['ref'] == 30
+
+
 def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():
   run = lambda id, config, value: {'id': id, 'test_input_path': 'a', 'configurations': [config], 'metrics': {'m': value}}
   # int8 only, against a reference that ran fp32 too

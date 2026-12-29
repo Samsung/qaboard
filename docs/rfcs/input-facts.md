@@ -30,7 +30,7 @@ fact_sets
   name           a path: "labels/pedestrians", "review/flare"; personal sets as in collections
   kind           base | everyone | project | personal          (base: step 2)
   shared         false: personal
-  others_can_edit   everyone who sees it edits it, not only its creator
+  others_can_edit   everyone who sees it edits its facts, not only its creator
   description, created_by, created_at, updated_at, archived_at
   unique names among the sets the same people see
 ```

@@ -1,10 +1,9 @@
 """
-Utilities to communicate with SIRC's LSF cluster.
+Utilities to communicate with an LSF cluster.
 
 If you run into issues with LSF
 - Search for IBM LSF's documentation online
-- Be aware our IT overwrites LSF utilities (eg bsub...) with custom wrappers.
-  Read them as they change environment variables.
+- Some organizations replace LSF's utilities (e.g. bsub) with wrappers that change environment variables: read them.
 
 Note:
 - Windows compatibility is not guaranteed since we rely on shell features (heredocs) and 

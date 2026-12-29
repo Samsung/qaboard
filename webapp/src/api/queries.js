@@ -217,6 +217,14 @@ const normalize_commits = data => {
   return with_configs(data).map(commit => ({ ...normalize_commit(commit), is_recent: now - /** @type {any} */ (new Date(/** @type {string} */ (commit.authored_datetime))) < 15 * 1000 }));
 };
 
+// The commits that other lists have (before a search, for other dates...) keep the same objects when they didn't change: their
+// rows don't render again. Structural sharing does it for a list's refreshes only.
+/** @type {(client: QueryClient, project: Text, commits: ListedCommit[]) => ListedCommit[]} */
+const sharing_commits = (client, project, commits) => {
+  const known = new Map(client.getQueriesData({ queryKey: ['commits', project] }).flatMap(([, data]) => commits_of(data)).map(commit => [commit.id, commit]));
+  return commits.map(commit => replaceEqualDeep(known.get(commit.id), commit));
+};
+
 // The commits of a project, a branch or a committer, in a date range.
 // `metrics` are aggregated over each commit's batches by the server.
 /** @typedef {{ project: Text, branch?: Text, committer?: Text, from?: string, to?: string }} CommitsFilters  from, to: ISO dates */
@@ -255,14 +263,14 @@ const commits_url = ({ branch, committer }) => committer ? '/api/v1/commits/' : 
 /** @param {CommitsFilters & Whose & { metrics?: Targets, q?: string, page_size?: number }} filters */
 export const commitsPagesQuery = ({ project, branch, committer, from, to, metrics, q, scope, origin, viewer, user, page_size = commits_page_size }) => infiniteQueryOptions({
   queryKey: ['commits', project, { branch, committer, from, to, metrics, q, scope, origin, viewer, user, page_size, pages: true }],
-  queryFn: async ({ signal, pageParam }) => {
+  queryFn: async ({ client, signal, pageParam }) => {
     /** @type {{ data: api.Commit[], headers: Headers }} */
     const { data, headers } = await http.get(commits_url({ branch, committer }), {
       params: { project, committer, from, to, q, scope, origin, user, metrics: JSON.stringify(metrics ?? {}), config: 'once', limit: page_size, offset: pageParam },
       signal,
     });
     // servers that predate pagination answer with everything at once, without the header
-    return { commits: normalize_commits(data), has_more: headers?.get('X-Has-More') === 'true' };
+    return { commits: sharing_commits(client, project, normalize_commits(data)), has_more: headers?.get('X-Has-More') === 'true' };
   },
   initialPageParam: 0,
   getNextPageParam: (last_page, pages, last_offset) => last_page.has_more ? last_offset + last_page.commits.length : undefined,

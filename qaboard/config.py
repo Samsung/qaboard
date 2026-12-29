@@ -146,11 +146,9 @@ class Project:
   available_metrics: dict[str, dict[str, Any]] = field(default_factory=dict)
   main_metrics: list = field(default_factory=list)
 
-  # backward compatibility for HW_ALG's runs. And tof/swip_tof's runs: has to exist
+  # backward compatibility with projects' code that reads them: they have to exist
   commit_ci_dir: Path = Path()  # artifacts_commit, used for PRODUCT_DIR
-  # backward compatibility for HW_ALG/tools/ci_tools/find_valid_build.py
   ci_dir: Path | None = None  # artifacts_project_root
-  # backward compat only for HW_ALG's tools/find_valid_build.py (removed 28/07/20)
   repo: Any = None
   commit: Any = None
 
@@ -422,9 +420,9 @@ def storage_roots(config: dict, project: Path, subproject: Path, user_name: str 
   outputs_root = location_from_spec(spec_outputs, interpolation_vars)
   # some project are submodules and rely in relative paths outside of the project itself
   # so we need some way to save their artifacts as if they were actually subprojects.
-  # For example, if the real root is HW_ALG, with build in HW_ALG/CIS/build/Release/bin/cde_cis
-  # and the project being HW_ALG/ALG_GEN/BAS/Block, defining artifacts as ../../../CIS/build/Release/bin/cde_cis
-  # we'd need it to have in qaboard.yaml: storage.artifacts.subproject: ALG_GEN/BAS/{project.name}
+  # For example, if the real root is `repo`, with its build in repo/core/build/bin/app
+  # and the project being repo/algos/noise/block, defining artifacts as ../../../core/build/bin/app
+  # we'd need it to have in qaboard.yaml: storage.artifacts.subproject: algos/noise/{project.name}
   # and recreate the implicit hierarchy.
   if isinstance(spec_artifacts, dict) and "subproject" in spec_artifacts:
     subproject_for_artifacts = location_from_spec(spec_artifacts["subproject"], interpolation_vars)

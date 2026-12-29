@@ -12,7 +12,7 @@ from flask import request, jsonify, Response
 from backend.flask_app import app
 from .image_diff import METHODS, difference_map, find_regions
 from .. import decode_slots
-from ..images import is_big, read_image, ImageType
+from ..images import is_big, read_image
 from ..sensor import sensor_info
 from .auth import login_required, reads_only
 from .files import readable_file
@@ -133,8 +133,8 @@ def _open_cached(hash, data_path, info_path):
 
 
 # Changes when images are decoded differently, so that what was decoded before isn't served (evicted as least used).
-# 2: 16-bit color PNGs and TIFFs keep their 16 bits
-DECODER_VERSION = 2
+# 2: 16-bit color PNGs and TIFFs keep their 16 bits. 3: the metadata is a dict, whoever read the image
+DECODER_VERSION = 3
 
 def _decode_to(hash, image_path, data_path, info_path):
   """Decodes the image and writes its values in the cache"""
@@ -252,18 +252,6 @@ def cached_array(parts, compute):
   return compute()
 
 
-def _image_meta(meta):
-  """What the image's values are, e.g. {"mode": "I;16"}"""
-  if ImageType is not None:
-    try:
-      meta = ImageType(*meta)
-    except:
-      pass
-    if isinstance(meta, ImageType):
-      meta = {"mode": meta.id}
-  return meta
-
-
 @app.route("/api/v1/output/image/pixel", methods=['GET'])
 @login_required
 def get_pixel():
@@ -288,7 +276,7 @@ def get_pixel():
     return jsonify({"error": f"The pixel ({x}, {y}) is outside the image ({image.shape[1]}x{image.shape[0]})"}), 400
   return jsonify({
     "value": image[y,x].tolist(),
-    "meta": _image_meta(meta),
+    "meta": meta,
   })
 
 
@@ -340,7 +328,6 @@ def get_pixels():
     return jsonify({"error": f"The region starts outside the {width}x{height} image"}), 400
   # what the reader says about the sensor, e.g. its CFA, for the analysis of raw images
   sensor = sensor_info(meta)
-  meta = _image_meta(meta)
   region = np.asarray(image[y:y+h, x:x+w])
 
   if request.args.get('format') == 'binary':
@@ -587,7 +574,7 @@ def _readable_image(url):
   image, meta, error = maybe_memmapped_read_image(image_path)
   if error:
     return None, None, None, unreadable_image(error)
-  # e.g. raws read by cde: 10-bit values in 64-bit integers
+  # e.g. raws: 10-bit values in 64-bit integers
   return image, image_path, (sensor_info(meta) or {}).get('bit_depth'), None
 
 

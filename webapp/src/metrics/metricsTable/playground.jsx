@@ -10,7 +10,7 @@ import "@blueprintjs/core/lib/css/blueprint.css";
 import "../../App.css";
 
 import { TableKpi, TableCompare } from '../tables';
-import { ComparisonContext } from '../../comparison/useComparison';
+import { ProvideComparison } from '../../comparison/useComparison';
 import { side_color } from '../../design/sideColors';
 import { metrics_fill_defaults } from '../metricDefinitions';
 import { sorted_ids } from '../../selectors/sorting';
@@ -123,9 +123,9 @@ document.body.style.background = 'var(--qa-background)';
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ComparisonContext.Provider value={{ labels }}>
+      <ProvideComparison value={{ labels }}>
         <Page/>
-      </ComparisonContext.Provider>
+      </ProvideComparison>
     </QueryClientProvider>
   </StrictMode>,
 );
