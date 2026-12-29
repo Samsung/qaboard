@@ -561,6 +561,9 @@ def backend_env(state: dict) -> Dict[str, str]:
     # creates the admin when the server starts without one (backend/first_admin.py)
     'QABOARD_ADMIN_USER': ADMIN_USER,
     'QABOARD_ADMIN_PASSWORD': ADMIN_PASSWORD,
+    # the Unix account the admin's exports of copies are made as (backend/accounts.py), e.g. those saved as a collection: yours.
+    # The people you create have none: the server refuses their copies, like a server that doesn't know their accounts
+    'QABOARD_ACCOUNTS_COMMAND': f"echo '{ADMIN_USER}:x:{os.getuid()}:{os.getgid()}::/:/bin/sh'",
     # the links in the server's answers (what `qa` prints) go to the web app
     'QABOARD_URL': urls(state)['web'],
     'QABOARD_HOST': f"localhost:{ports['web']}",
