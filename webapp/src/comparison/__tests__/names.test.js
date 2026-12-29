@@ -171,6 +171,16 @@ it.each([
   expect(name_ends(name)).toEqual([start, end]);
 });
 
+it.each([
+  ['nightly', 'nightly', ''],
+  ['night/denoise-sweep-strength-0.75', 'night/denoise-sweep', '-strength-0.75'],
+  ['tune-strength-0.5', 'tune', '-strength-0.5'],
+  ['averyveryverylongword', 'averyv', 'eryverylongword'],
+  ['averylongword', 'aver', 'ylongword'],
+])('with more room, more of their end stays whole: %s', (name, start, end) => {
+  expect(name_ends(name, 16)).toEqual([start, end]);
+});
+
 it('says what a reference is, whole, in its tooltip', () => {
   expect(reference_words(ref(main))).toEqual(['The latest commit with results on main when you opened the page: bbbbbbb, Sep 8, 2026']);
   expect(reference_words(ref(old_main, { batch: 'nightly', filter: 'indoor', project: 'cv/next' }), { page_project: 'cv/isp' }))

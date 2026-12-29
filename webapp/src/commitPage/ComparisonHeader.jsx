@@ -77,8 +77,10 @@ const Ledger = styled(Navbar)`
   height: auto !important;
   padding: ${ledger_padding}px 12px ${ledger_padding}px calc(${sider_width} + var(--qa-menu-room) + 8px) !important;
   display: grid;
-  /* slot, name, context (why, message), who and when, commit id, batch, filter, actions */
-  grid-template-columns: minmax(30px, max-content) minmax(60px, max-content) minmax(0, 1fr) max-content max-content minmax(110px, max-content) max-content max-content;
+  /* slot, name, context (why, message), who and when, commit id, batch, filter, actions.
+     The batches are as wide as the longest name shown: the messages, that open the picker and are cut anyway, give them
+     their room, down to a width that depends on the header's */
+  grid-template-columns: max-content max-content minmax(max(0px, 20% - 65px), 1fr) max-content max-content minmax(110px, max-content) max-content max-content;
   column-gap: 10px;
   align-items: center;
   container: commit-header / inline-size;
@@ -148,6 +150,7 @@ const Ledger = styled(Navbar)`
     box-shadow: inset 0 -2px 0 var(--qa-intent-primary);
   }
   .qa-row-slot {
+    min-width: 30px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -157,7 +160,7 @@ const Ledger = styled(Navbar)`
   }
   .qa-row-label {
     display: flex;
-    min-width: 0;
+    min-width: 60px;
   }
   .qa-row-label[draggable="true"] {
     cursor: grab;
@@ -328,9 +331,9 @@ const Ledger = styled(Navbar)`
     min-width: 0;
     text-align: left;
   }
-  /* a long name is cut, never how its runs did */
+  /* a name is cut, in its middle, when there's no room left or it's really long. Never how its runs did */
   .qa-row-batch .qa-batch-name {
-    max-width: 200px;
+    max-width: 440px;
   }
   .qa-match-short {
     display: none;
@@ -525,6 +528,25 @@ const Ledger = styled(Navbar)`
     .qa-row-filter .bp6-input-group {
       width: 160px;
     }
+    /* how the batch's runs matched is in the tag's tooltip: its name needs the room */
+    .qa-match-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .qa-match-short {
+      display: inline;
+    }
+  }
+  @container commit-header (max-width: 1250px) {
+    .qa-row-filter .bp6-input-group {
+      width: 110px;
+    }
+    .qa-row-filter.is-filtering .bp6-input-group, .qa-row-filter .bp6-input-group:focus-within {
+      width: 160px;
+    }
   }
   @container commit-header (max-width: 1150px) {
     .qa-row-filter .bp6-input-group {
@@ -555,20 +577,6 @@ const Ledger = styled(Navbar)`
   @container commit-header (max-width: 1250px) {
     .qa-hide-medium {
       display: none;
-    }
-    /* what a commit is says more than its batch's full name, and how its runs matched is in the tag's tooltip */
-    .qa-row-batch .qa-batch-name {
-      max-width: 110px;
-    }
-    .qa-match-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-    .qa-match-short {
-      display: inline;
     }
     /* the avatar says who. Screen readers still read the name */
     .qa-who-name {
@@ -635,7 +643,11 @@ const Ledger = styled(Navbar)`
     .qa-row-context b ~ .qa-sep, .qa-row-context b ~ .qa-text {
       display: none;
     }
+    .qa-row-slot {
+      min-width: 24px;
+    }
     .qa-row-label {
+      min-width: 0;
       overflow: hidden;
     }
     .qa-row-label > *, .qa-row-label .commit-header-side {
