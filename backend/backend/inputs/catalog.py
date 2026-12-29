@@ -1850,6 +1850,57 @@ def versions_of(collection_id: int) -> List[dict]:
   """, {"id": collection_id})
 
 
+# what versions changed is counted from the latest one, until this many members were read: ~0.2 s (0.5 s for the two latest
+# versions of the largest collections)
+MAX_COMPARED_MEMBERS = 40_000
+
+
+def version_changes(collection_id: int) -> Dict[int, dict]:
+  """
+  {version: {regions, region_inputs, added, removed, changed}}: how many of its members are regions, of how many inputs, and
+  what it changed of the version before: `changed` are the same regions with other labels or another description, a moved region is
+  one removed and one added. The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
+  """
+  versions = versions_of(collection_id)
+  counted: List[dict] = []
+  members = 0
+  for row in versions:
+    members += int(row['size'] or 0)
+    if len(counted) >= 2 and members > MAX_COMPARED_MEMBERS:
+      break
+    counted.append(row)
+  if not counted:
+    return {}
+  oldest = counted[-1]['version']
+  rows = rows_of("""
+    WITH members AS (
+      SELECT v.version, m.test_input_id, m.region IS NOT NULL AS is_region,
+             concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h') AS box,
+             concat(m.region #>> '{annotation,labels}', '|', m.region #>> '{annotation,description}') AS said
+      FROM collection_versions v JOIN collection_members m ON m.version_id = v.id
+      WHERE v.collection_id = :id AND v.version >= :oldest
+    ), compared AS (
+      SELECT *, lag(version) OVER w AS previous, lag(said) OVER w AS said_before, lead(version) OVER w AS next
+      FROM members WINDOW w AS (PARTITION BY test_input_id, box ORDER BY version)
+    )
+    SELECT version, count(*) FILTER (WHERE is_region) AS regions, count(DISTINCT test_input_id) FILTER (WHERE is_region) AS region_inputs,
+           count(*) FILTER (WHERE previous IS DISTINCT FROM version - 1) AS added,
+           count(*) FILTER (WHERE previous = version - 1 AND said_before IS DISTINCT FROM said) AS changed,
+           count(*) FILTER (WHERE next IS DISTINCT FROM version + 1) AS removed_after
+    FROM compared GROUP BY version
+  """, {"id": collection_id, "oldest": oldest})
+  # a version without members has no row
+  empty = {"regions": 0, "region_inputs": 0, "added": 0, "changed": 0, "removed_after": 0}
+  by_version = {**{row['version']: empty for row in counted}, **{row['version']: row for row in rows}}
+  answer = {}
+  for version, row in by_version.items():
+    first = version == oldest
+    answer[version] = {"regions": int(row['regions']), "region_inputs": int(row['region_inputs']),
+                       "added": None if first else int(row['added']), "changed": None if first else int(row['changed']),
+                       "removed": None if first else int(by_version.get(version - 1, empty)['removed_after'])}
+  return answer
+
+
 def version_of(collection_id: int, version: int) -> Optional[dict]:
   return one_of(f"""
     SELECT {VERSION_COLUMNS} FROM collection_versions v LEFT JOIN users u ON u.id = v.created_by

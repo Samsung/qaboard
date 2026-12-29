@@ -19,7 +19,7 @@ import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { toaster } from "../toaster";
 import {
   collectionQuery, collectionInputsQuery, collection_ref, collection_path, inputs_path, pretty_name, python_snippet,
-  yaml_snippet, batch_name, export_yaml_url, fetchMemberIds, next_members, is_conflict, pin_label, pin_key, is_pinned_for, creator_name,
+  yaml_snippet, crop_snippet, batch_name, export_yaml_url, fetchMembers, member_of, members_words, next_members, is_conflict, pin_label, pin_key, is_pinned_for, creator_name,
   name_parts, input_name, collections_index_path, conflict_data, collection_keys,
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
@@ -30,6 +30,7 @@ import { item_key } from "./gridSelection";
 import { InputViewer } from "./InputViewer";
 import { input_address, no_input } from "./address";
 import { useOpenedInput, SamePathDialog, NoSuchInput } from "./opened";
+import { ChangedRegions, VersionDialog, said_not_updated, said_updated, useChangedRegions, version_change } from "./CollectionChanges";
 import { Page, annotations_badge } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
 import { CodeBlock } from "../components/CodeBlock";
@@ -41,8 +42,8 @@ import { plural_number } from "../utils/plural";
 import { full_date, relative } from "./dates";
 
 // A member's badges: a region of its input (a crop), its annotations, its file missing
-const member_badges = input => {
-  const badges = [crop_badge(input), annotations_badge(input), missing_badge(input)].filter(Boolean);
+const member_badges = changed_badge => input => {
+  const badges = [crop_badge(input), changed_badge(input), annotations_badge(input), missing_badge(input)].filter(Boolean);
   return badges.length ? <>{badges.map((badge, i) => <span key={i} style={{ marginLeft: i ? 4 : 0 }}>{badge}</span>)}</> : null;
 };
 
@@ -201,13 +202,14 @@ const RefChoice = ({ collection, version, value, onChange }) => <SegmentedContro
   aria-label="Version used"
 />;
 
-const PythonTab = ({ collection, version, project }) => {
+// `with_regions`: some members are about a region of their input: code gets the whole image, and crops it
+const PythonTab = ({ collection, version, project, with_regions }) => {
   const [which, setWhich] = useState('pinned');
   const ref = which === 'pinned' ? collection_ref(collection, version) : collection_ref(collection);
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
     <p style={{ margin: 0 }}>List its inputs from Python, with the server and credentials <code>qa</code> uses (<code>qa auth login</code>).</p>
     <RefChoice collection={collection} version={version} value={which} onChange={setWhich}/>
-    <Code code={python_snippet(ref)} language="python" what="the Python code" label="Python"/>
+    <Code code={python_snippet(ref, { with_regions })} language="python" what="the Python code" label="Python"/>
     <p className={Classes.TEXT_MUTED} style={{ margin: 0, fontSize: 13 }}>
       Outside of {project} and its subprojects, name the project: <code>collections.get("{collection_ref(collection, which === 'pinned' ? version : undefined)}", project="{collection.project ?? project}")</code>.
       From the shell: <code>qa collections show {ref}</code>.
@@ -215,13 +217,17 @@ const PythonTab = ({ collection, version, project }) => {
   </div>;
 };
 
-const YamlTab = ({ collection, version }) => {
+const YamlTab = ({ collection, version, with_regions }) => {
   const [which, setWhich] = useState('pinned');
   const ref = which === 'pinned' ? collection_ref(collection, version) : collection_ref(collection);
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
     <p style={{ margin: 0 }}>Run a batch on it: add it to a batch file (one that qaboard.yaml lists in <code>inputs.batches</code>), then <code>qa batch {batch_name(collection.name)}</code>.</p>
     <RefChoice collection={collection} version={version} value={which} onChange={setWhich}/>
     <Code code={yaml_snippet(ref, collection.name)} language="yaml" what="the YAML" label="qa/batches.yaml"/>
+    {with_regions && <>
+      <p style={{ margin: 0 }}><strong>Its regions: one run each.</strong> A run gets the whole image, and which region it's about: crop it in <code>run()</code>, else its results are the whole image's.</p>
+      <Code code={crop_snippet} language="python" what="the crop's lines" label="qa/main.py"/>
+    </>}
     <p className={Classes.TEXT_MUTED} style={{ margin: 0, fontSize: 13 }}>
       {which === 'pinned'
         ? <>With <code>@{version}</code>, batches always run on the same inputs. Without it, on the latest version when the batch starts.</>
@@ -292,6 +298,9 @@ const CollectionPage = () => {
   const [selection, setSelection] = useState(empty_selection);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null);
+  const [compared, setCompared] = useState(null);
+  // regions as they were saved, while their annotations go on: only the latest version is updated
+  const changed_regions = useChangedRegions(collection, project, { enabled: version === collection?.latest_version });
 
   if (id === null) return <Page><Problem status={404} project={project}/></Page>;
   if (error) return <Page><Problem error={error} refetch={refetch} project={project}/></Page>;
@@ -308,6 +317,15 @@ const CollectionPage = () => {
   const is_other_project = collection.inherited ?? (!!collection.project && collection.project !== project);
   const can_write = user.is_logged && collection.can_edit !== false;
   const removed = editing?.removed ?? new Set();
+  const members_of = v => members_words({ size: v?.size ?? collection.size, regions: v?.regions, region_inputs: v?.region_inputs });
+  const updateRegions = async () => {
+    try {
+      said_updated(collection, await actions.save(collection, { base_version: latest, update_regions: true }));
+    } catch (error) {
+      said_not_updated(collection, error);
+      actions.refresh(collection);
+    }
+  };
   const selected = [...selection.selected.values()];
 
   const startEditing = () => {
@@ -327,11 +345,12 @@ const CollectionPage = () => {
   const save = async base_version => {
     setSaving(true);
     try {
-      const members = await fetchMemberIds(collection.id, version, { project });
-      const inputs = next_members(members, { removed: [...removed] });
-      const saved = await actions.save(collection, { inputs, base_version, notes: editing.notes });
+      const members = await fetchMembers(collection.id, version, { project });
+      const inputs = next_members(members.map(member_of), { removed: [...removed] });
+      const left_out = members.filter(member => removed.has(item_key(member)));
+      const saved = await actions.save(collection, { inputs, base_version, notes: editing.notes.trim() || `Removed ${members_words(left_out)}` });
       const new_version = saved?.latest_version ?? base_version + 1;
-      toaster.show({ message: `Saved ${pretty_name(collection.name)}@${new_version}, with ${plural_number(inputs.length, 'input')}`, intent: Intent.SUCCESS, icon: 'floppy-disk', timeout: 5000 });
+      toaster.show({ message: `Saved ${pretty_name(collection.name)}@${new_version}, with ${members_words(inputs)}`, intent: Intent.SUCCESS, icon: 'floppy-disk', timeout: 5000 });
       setEditing(null);
       setConflict(null);
       set({ version: '' });
@@ -383,7 +402,7 @@ const CollectionPage = () => {
               key={v.version}
               icon={v.version === version ? 'tick' : 'blank'}
               text={<>@{v.version}{v.version === latest && <span className={Classes.TEXT_MUTED}> · latest</span>}</>}
-              label={`${plural_number(v.size, 'input')} · ${relative(v.created_at)}`}
+              label={`${members_of(v)} · ${relative(v.created_at)}`}
               title={[v.notes, creator_name(v) && `by ${creator_name(v)}`].filter(Boolean).join('\n')}
               onClick={() => set({ version: v.version === latest ? '' : String(v.version), ...no_input })}
             />)}
@@ -394,7 +413,7 @@ const CollectionPage = () => {
           {collection.shared === false && <Tag minimal icon="person" title="Only you see it, in your lists and your batches">personal</Tag>}
         </div>
         <div className={`qa-meta ${Classes.TEXT_MUTED}`}>
-          <Tag minimal icon="media">{plural_number(shown_version.size ?? collection.size, 'input')}</Tag>
+          <Tag minimal icon="media">{members_of(shown_version)}</Tag>
           {(collection.pinned_for ?? []).map(g => <Tag key={pin_key(g)} minimal icon="pin" intent={Intent.PRIMARY}>{pin_label(g)}</Tag>)}
           <span title={full_date(shown_version.created_at ?? collection.created_at)}>
             {is_latest && versions.length > 1 ? 'Saved' : 'Created'} by <strong>{creator_name(shown_version) ?? creator_name(collection) ?? 'someone'}</strong> {relative(shown_version.created_at ?? collection.created_at)}
@@ -455,8 +474,8 @@ const CollectionPage = () => {
         </Tabs>
 
         <TabPanels parentId="collection-tabs" tabs={collection_tabs} selected={tab} className="qa-collection-tab">
-          {tab === 'python' && <PythonTab collection={collection} version={version} project={project}/>}
-          {tab === 'yaml' && <YamlTab collection={collection} version={version}/>}
+          {tab === 'python' && <PythonTab collection={collection} version={version} project={project} with_regions={shown_version.regions > 0}/>}
+          {tab === 'yaml' && <YamlTab collection={collection} version={version} with_regions={shown_version.regions > 0}/>}
           {tab === 'inputs' && <>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <InputGroup
@@ -471,9 +490,10 @@ const CollectionPage = () => {
                 className="qa-collection-search"
               />
               <span className={Classes.TEXT_MUTED} style={{ fontSize: 13 }} aria-live="polite">
-                {paged.isPending ? '' : search ? `${plural_number(paged.count, 'input')} match` : plural_number(paged.count, 'input')}
+                {paged.isPending ? '' : search ? `${paged.count.toLocaleString('en')} match` : members_of(shown_version)}
               </span>
             </div>
+            {!editing && <ChangedRegions project={project} data={changed_regions.data} onUpdate={can_write ? updateRegions : undefined}/>}
             {/* deleted files: batches on this version would fail on them (the server checks them: backend/inputs/files.py) */}
             {paged.first?.missing > 0 && <Callout intent={Intent.WARNING} icon="search" role="status" title={`${plural_number(paged.first.missing, 'input')} of this version ${paged.first.missing === 1 ? 'has' : 'have'} a missing file`}>
               Batches on it would fail on {paged.first.missing === 1 ? 'it' : 'them'}: {can_write ? 'remove them in a new version, or bring their files back' : 'bring their files back, or ask its owners for a new version without them'}.
@@ -497,7 +517,7 @@ const CollectionPage = () => {
                     onSelectionChange={setSelection}
                     onOpen={openViewer}
                     removed={removed}
-                    badge={member_badges}
+                    badge={member_badges(changed_regions.badge)}
                   />}
           </>}
         </TabPanels>
@@ -505,7 +525,7 @@ const CollectionPage = () => {
         {editing && <EditBar role="region" aria-label="Editing" className={Classes.DARK}>
           <strong>Editing</strong>
           <span className={Classes.TEXT_MUTED}>
-            {selected.length > 0 ? `${plural_number(selected.length, 'input')} selected` : 'Select inputs to remove them'}
+            {selected.length > 0 ? `${members_words(selected)} selected` : `Select ${shown_version.regions ? 'regions' : 'inputs'} to remove them`}
             {removed.size > 0 && ` · ${removed.size.toLocaleString('en')} to remove`}
           </span>
           {selected.length > 0 && !selected.every(i => removed.has(item_key(i))) && <Button intent={Intent.DANGER} icon="remove" text={`Remove ${selected.length}`} onClick={removeSelected}/>}
@@ -533,12 +553,13 @@ const CollectionPage = () => {
               <Link to={collection_path(project, collection, v.version === latest ? null : v.version)} aria-current={v.version === version ? 'page' : undefined}>
                 <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 13 }}>
                   <strong className={Classes.MONOSPACE_TEXT}>@{v.version}</strong>
-                  <span style={{ whiteSpace: 'nowrap' }}>{plural_number(v.size, 'input')}</span>
+                  <span style={{ whiteSpace: 'nowrap' }}>{members_of(v)}</span>
                   {v.version === latest && <span className={Classes.TEXT_MUTED} style={{ marginLeft: 'auto', fontSize: 12 }}>latest</span>}
                 </span>
                 <span className={Classes.TEXT_MUTED} style={{ display: 'block', fontSize: 12 }} title={full_date(v.created_at)}>{relative(v.created_at)}{creator_name(v) ? ` · ${creator_name(v)}` : ''}</span>
                 {!!v.notes && <span style={{ display: 'block', fontSize: 12, marginTop: 2, whiteSpace: 'pre-wrap', overflowWrap: 'break-word' }}>{v.notes}</span>}
               </Link>
+              {!!version_change(v) && <Button size="small" variant="minimal" icon="changes" text={version_change(v)} aria-label={`${version_change(v)}: what @${v.version} changed`} title={`What it changed of @${v.version - 1}`} onClick={() => setCompared(v.version)}/>}
             </li>)}
           </ul>
         </section>
@@ -552,6 +573,7 @@ const CollectionPage = () => {
       </aside>
     </Columns>
 
+    {compared !== null && <VersionDialog key={compared} project={project} collection={collection} version={compared} onClose={() => setCompared(null)}/>}
     <Alert
       isOpen={!!conflict}
       icon="warning-sign"

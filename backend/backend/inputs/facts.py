@@ -273,6 +273,26 @@ def said_of_box(fact, fact_set) -> dict:
           **({'color': color} if color else {}), 'version': fact['version']}
 
 
+def changes_since(saved: dict, fact) -> List[str]:
+  """
+  What changed of a box since a collection saved its region (`saved`, a member's: its `annotation` is what was said of the box
+  then): some of moved (or resized), relabeled, described; or deleted. Not its color. Regions saved before QA-Board kept
+  what was said of the box only say moved and deleted.
+  """
+  if fact.get('deleted_at') is not None:
+    return ['deleted']
+  then, now = saved.get('annotation'), said_of_box(fact, {})
+  changes = []
+  if any(saved.get(key) != (fact.get('region') or {}).get(key) for key in REGION_COORDINATES):
+    changes.append('moved')
+  if isinstance(then, dict):
+    if (then.get('labels') or []) != now['labels']:
+      changes.append('relabeled')
+    if (then.get('description') or '') != (now.get('description') or ''):
+      changes.append('described')
+  return changes
+
+
 MAX_RUN_ANNOTATIONS = 100
 
 

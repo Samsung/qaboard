@@ -10,6 +10,7 @@ import { ref, is_ref } from '../publicIds';
 import { is_audio } from "../viewers/fileTypes";
 import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
 import { is_number } from "../utils/types";
+import { plural_number } from "../utils/plural";
 
 
 // -- Inputs
@@ -476,13 +477,36 @@ export const inputs_path = (project, query = {}) => {
 };
 
 // Python, for the collection's page
-export const python_snippet = (ref, project) => [
+// `with_regions`: some of its members are about a region of their input
+export const python_snippet = (ref, { with_regions = false } = {}) => (with_regions ? [
+  'from PIL import Image',
   'from qaboard import collections',
   '',
-  `collection = collections.get("${ref}"${project ? `, project="${project}"` : ''})`,
+  `collection = collections.get("${ref}")`,
+  'print(collection.version, len(collection))',
+  'for item in collection:',
+  '    image = Image.open(item.absolute_path)  # the whole image',
+  '    if item.region:',
+  '        x, y, w, h = (item.region[key] for key in "xywh")',
+  '        image = image.crop((x, y, x + w, y + h))',
+] : [
+  'from qaboard import collections',
+  '',
+  `collection = collections.get("${ref}")`,
   'print(collection.version, len(collection))',
   'for item in collection:',
   '    print(item.absolute_path)  # item.database / item.path',
+]).join('\n');
+
+// What run() does for a batch on a collection of regions
+export const crop_snippet = [
+  'from PIL import Image',
+  '',
+  'def run(context):',
+  '    image = Image.open(context.input_path)',
+  '    if region := context.input_region:',
+  '        x, y, w, h = (region[key] for key in "xywh")',
+  '        image = image.crop((x, y, x + w, y + h))',
 ].join('\n');
 
 // A batch name from a collection's: "night/hard-cases" => "hard-cases"
@@ -553,22 +577,81 @@ export const collectionInputsQuery = (id, version, { q, project } = {}) => infin
   staleTime: 5 * 60 * 1000,
 });
 
-// Every input id of a version, in order: to save the next version with all of them
-// Every member of a version, as POST /versions takes them back (member_of): input ids, and {input, region} for crops
-export const fetchMemberIds = async (id, version, { page = 5000, project } = {}) => {
-  const ids = [];
+// Every member of a version, in order: Inputs, those about a region with their `region` and `member_key`
+export const fetchMembers = async (id, version, { page = 5000, project } = {}) => {
+  const members = [];
   for (let offset = 0; ; offset += page) {
     const { inputs, total } = as_members((await http.get(`/api/v1/collections/${id}/inputs`, { params: { version: version || undefined, project: project || undefined, limit: page, offset } })).data);
-    ids.push(...inputs.map(member_of));
-    if (inputs.length === 0 || ids.length >= total) return ids;
+    members.push(...inputs);
+    if (inputs.length === 0 || members.length >= total) return members;
   }
+};
+// ...as POST /versions takes them back (member_of): input ids, and {input, region} for crops, to save the next version with all of them
+export const fetchMemberIds = async (id, version, options) => (await fetchMembers(id, version, options)).map(member_of);
+
+// "3 regions of 1 image", "12 inputs", "2 inputs and 3 regions". `members`: ids, {input, region} or Inputs, or how many a version
+// has: {size, regions, region_inputs} (without `regions`: not counted, all are called inputs)
+export const members_words = members => {
+  const counts = Array.isArray(members) ? {
+    size: members.length, regions: members.filter(member => member?.region).length,
+    region_inputs: new Set(members.filter(member => member?.region).map(member => member.input ?? member.id)).size,
+  } : members ?? {};
+  const { size = 0, regions = 0, region_inputs } = counts;
+  if (!regions) return plural_number(size, 'input');
+  const words = plural_number(regions, 'region');
+  if (size > regions) return `${plural_number(size - regions, 'input')} and ${words}`;
+  return region_inputs ? `${words} of ${plural_number(region_inputs, 'image')}` : words;
+};
+
+// What a version changed of the one before, from their Inputs: {added, removed: [{input}], changed: [{input, was}]}. `changed`:
+// the same region, with other labels or another description. The server counts them the same way (catalog.version_changes)
+export const compare_members = (before, after) => {
+  const key = input => input.member_key ?? input.id;
+  const said = input => JSON.stringify([input.region?.annotation?.labels ?? [], input.region?.annotation?.description ?? '']);
+  const was = new Map(before.map(input => [key(input), input]));
+  const is = new Set(after.map(key));
+  return {
+    added: after.filter(input => !was.has(key(input))).map(input => ({ input })),
+    removed: before.filter(input => !is.has(key(input))).map(input => ({ input })),
+    changed: after.filter(input => was.has(key(input)) && said(input) !== said(was.get(key(input)))).map(input => ({ input, was: was.get(key(input)) })),
+  };
+};
+
+// {total, counts, regions: [{input, region, changes, now}]}: a version's regions whose annotation changed since they were saved
+export const changedRegionsQuery = (id, version, project) => queryOptions({
+  queryKey: ['collection-changed-regions', String(id), version ?? 'latest', project ?? null],
+  queryFn: async ({ signal }) => (await http.get(`/api/v1/collections/${id}/changed-regions`, { params: { version: version || undefined, project: project || undefined }, signal })).data,
+  enabled: is_ref(id),
+  staleTime: 60 * 1000,
+});
+
+// Adding members (`ids`) to a version (`members`, both as POST /versions takes them): what's new, already in it, and in it as it
+// was before its annotation changed (`replaces`: these annotations' ids). `changed`: the version's changed regions (changedRegionsQuery)
+export const plan_adding = (members, ids, changed) => {
+  const keys = new Set(members.map(key_of_member));
+  const facts = new Set(members.map(member => member?.region?.fact).filter(Boolean).map(String));
+  const stale = new Set((changed?.regions ?? []).map(({ region }) => String(region.fact)));
+  const added = [], replaces = [];
+  let already = 0;
+  const seen = new Set();
+  for (const member of ids) {
+    const key = key_of_member(member);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const fact = member?.region?.fact ? String(member.region.fact) : null;
+    if (fact && facts.has(fact) && (!keys.has(key) || stale.has(fact))) replaces.push(fact);
+    else if (keys.has(key)) already++;
+    else added.push(member);
+  }
+  return { added, already, replaces };
 };
 
 
 // -- Changes. They answer the collection as the server saved it.
 // shared: with the project (developers), else personal: only its creator sees it
 export const createCollection = async ({ project, name, description, inputs, notes, shared = false }) => (await http.post('/api/v1/collections', { project, name: normalize_name(name), description: description || undefined, inputs, notes: notes || undefined, shared: !!shared })).data;
-export const saveVersion = async (id, { inputs, base_version, notes }) => (await http.post(`/api/v1/collections/${id}/versions`, { inputs, base_version, notes: notes || undefined })).data;
+// `update_regions`: the regions whose annotation changed are saved as it is now: true (then without `inputs`: the latest version's), or their annotations' ids
+export const saveVersion = async (id, { inputs, base_version, notes, update_regions }) => (await http.post(`/api/v1/collections/${id}/versions`, { inputs, base_version, notes: notes || undefined, update_regions })).data;
 export const updateCollection = async (id, fields) => (await http.patch(`/api/v1/collections/${id}`, fields)).data;
 export const setFavorite = async (id, favorite, project) => {
   const options = { params: { project: project || undefined } };

@@ -155,6 +155,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     // the run viewers' QA-Board annotations (regionProviders.js)
     queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
     queryClient.invalidateQueries({ queryKey: ['annotated-inputs'] });
+    // collections with regions of these annotations say that they changed
+    queryClient.invalidateQueries({ queryKey: ['collection-changed-regions'] });
   };
   // the server's versions come with the annotations again
   const reload = () => {
@@ -250,6 +252,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
         done();
         show(real, saved);
         queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
+        queryClient.invalidateQueries({ queryKey: ['collection-changed-regions'] });
         // moved, resized, relabeled: said, as it's easy to do by mistake
         const words = entry && change_done(before, { ...before, ...changes }, set_of?.(before));
         if (words) said_undo(words, entry);

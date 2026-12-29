@@ -72,7 +72,7 @@ def apis(monkeypatch):
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
                'input_runs', 'input_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
-               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at',
+               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes',
                'image_sizes_of', 'image_size_of', 'record_image_size', 'member_regions'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(catalog, name, mock)
@@ -84,6 +84,7 @@ def apis(monkeypatch):
   fake.groups_of.return_value = []
   fake.archived_count.return_value = 0
   fake.inputs_at.return_value = []
+  fake.version_changes.return_value = {}
   fake.inputs_outside.return_value = []
   fake.name_taken.return_value = None
   fake.collection_by_id.return_value = collection_row()
@@ -872,6 +873,57 @@ def test_crops_say_which_box_they_came_from(apis, dummy_app):
     apis.sql.facts_set_by_id.return_value = fact_set
     response = create({**region, 'fact': 40})
     assert (response.status_code, response.get_json()['reason']) == (400, 'fact_not_found'), fact_set
+
+
+def test_regions_whose_annotation_changed(apis, dummy_app):
+  """A version keeps regions as they were saved: it says which changed since, and a new version takes them as they are"""
+  import datetime
+  fact = lambda n, **kwargs: {'id': n, 'public_id': 'abcdefgh'[n] * 16, 'set_id': 7, 'input_id': 5, 'key': 'car', 'value': None, 'version': 1, 'deleted_at': None,
+                              'region': {'type': 'bbox', 'x': n, 'y': 0, 'w': 10, 'h': 10}, **kwargs}
+  saved = lambda n, **said: {'type': 'bbox', 'x': n, 'y': 0, 'w': 10, 'h': 10, 'fact': 'abcdefgh'[n] * 16, 'annotation': {'labels': ['car'], 'set': 's', 'version': 1, **said}}
+  now = {n: fact(n) for n in range(2, 8)}
+  now[3] = fact(3, region={'type': 'bbox', 'x': 33, 'y': 0, 'w': 10, 'h': 10}, version=2)
+  now[4] = fact(4, key='truck', value={'description': 'red'}, version=3)
+  now[5] = fact(5, deleted_at=datetime.datetime(2026, 11, 1), version=2)
+  # only its color, or moved and put back
+  now[6] = fact(6, value={'color': 'red'}, version=4)
+  # saved before what's said of a box was kept: it can't be compared
+  old = {k: v for k, v in saved(7).items() if k != 'annotation'}
+  now[7] = fact(7, key='truck')
+  apis.sql.facts_facts_by_ref.side_effect = lambda refs: [f for f in now.values() if f['public_id'] in refs]
+  apis.sql.facts_set_by_id.return_value = {'id': 7, 'name': 's', 'project_id': None, 'shared': True, 'created_by_id': 1}
+  regions = [saved(2), saved(3), saved(4), saved(5), saved(6), old]
+  apis.sql.member_refs.return_value = [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'a.png', 'region': region} for region in regions] + [{'id': 9, 'public_id': None, 'database': '/d', 'path': 'b.png', 'region': None}]
+  apis.sql.member_regions.return_value = [{'test_input_id': 5, 'region': region} for region in regions]
+  data = call(dummy_app, apis.collections.changed_regions, 3, url='/api/v1/collections/3/changed-regions').get_json()
+  assert (data['total'], data['counts']) == (3, {'moved': 1, 'relabeled': 1, 'described': 1, 'deleted': 1})
+  assert [(r['region']['x'], r['changes'], r['now'] and (r['now']['region']['x'], r['now']['labels'], r['now']['description'])) for r in data['regions']] == [
+    (3, ['moved'], (33, ['car'], '')), (4, ['relabeled', 'described'], (4, ['truck'], 'red')), (5, ['deleted'], None)]
+
+  apis.sql.add_version.return_value = 3
+  apis.sql.version_of.side_effect = lambda collection_id, version: version_row(min(version, 2))
+  save = lambda **body: call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST', json={'base_version': 2, **body})
+  assert save(update_regions=True).status_code == 201
+  members, notes = apis.sql.add_version.call_args[0][2:4]
+  assert notes == 'Regions updated as their annotations are now: 1 moved, 1 relabeled, 1 with a new description, 1 deleted'
+  # in their places, the others untouched
+  assert [(i, r and (r['x'], (r.get('annotation') or {}).get('labels'), (r.get('annotation') or {}).get('version'))) for i, r in members] == [
+    (5, (2, ['car'], 1)), (5, (33, ['car'], 2)), (5, (4, ['truck'], 3)), (5, (6, ['car'], 1)), (5, (7, None, None)), (9, None)]
+  assert apis.audited[-1][1]['meta']['updated'] == {'moved': 1, 'relabeled': 1, 'described': 1, 'deleted': 1}
+
+  # adding a region that's there in an older state: it's replaced, only that one
+  sent = [{'input': 5, 'region': region} for region in regions]
+  added = {'input': 5, 'region': {**now[3]['region'], 'fact': 'd' * 16}}
+  assert save(inputs=[*sent, added], update_regions=['d' * 16], notes='Mine').status_code == 201
+  members, notes = apis.sql.add_version.call_args[0][2:4]
+  assert [r['x'] for _, r in members] == [2, 33, 4, 5, 6, 7] and notes == 'Mine'
+  assert members[2][1]['annotation']['labels'] == ['car']
+
+  # nothing to update; what isn't a list of ids
+  apis.sql.member_refs.return_value, apis.sql.member_regions.return_value = [{'id': 9, 'region': None}], []
+  assert (save(update_regions=True).status_code, save(update_regions=True).get_json()['reason']) == (400, 'nothing_changed')
+  assert save(update_regions='all').status_code == 400 and save(update_regions=[]).status_code == 400
+  assert save().status_code == 400
 
 
 def test_inputs_sizes_are_recorded(apis, image, dummy_app, monkeypatch):

@@ -623,7 +623,7 @@ describe('the Inputs page', () => {
 
     fireEvent.click(within(bar).getByRole('button', { name: 'Save as collection' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('450')).toBeInTheDocument();
+    expect(within(dialog).getByText('450 inputs')).toBeInTheDocument();
     const notes = 'From Inputs: search "street", folder night, hiding inputs whose runs were deleted — 450 inputs';
     expect(within(dialog).getByLabelText(/Notes for version 1/)).toHaveValue(notes);
     fireEvent.change(within(dialog).getByLabelText('Collection name'), { target: { value: 'night/all' } });

@@ -749,13 +749,15 @@ def name_taken_message(project_id: str, name: str, taken: Optional[dict], user_i
   return f"{project_id} already has a collection named {name}.", True
 
 
-def serialize_version(row) -> dict:
+def serialize_version(row, changes: Optional[dict] = None) -> dict:
+  """`changes`: {version: catalog.version_changes'}"""
   return {
     'version': row['version'],
     'created_by': user_of(row),
     'created_at': iso(row.get('created_at')),
     'notes': row.get('notes') or '',
     'size': int(row.get('size') or 0),
+    **((changes or {}).get(row['version']) or {}),
   }
 
 

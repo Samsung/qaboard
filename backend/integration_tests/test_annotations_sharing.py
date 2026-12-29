@@ -80,3 +80,28 @@ def test_two_people_in_unrelated_projects(world):
   assert seen(alice, 'optics/denoise', x) == [('alice/annotations', True, True, 2)]
   assert world['root'].patch(f'/api/v1/fact-sets/{set_id}', json={"kind": "everyone", "project": "optics/denoise"}).status_code == 200
   assert seen(bob, 'mobile/night', x) == [('alice/annotations', False, True, 2)]
+
+
+def test_a_collections_regions_follow_their_annotations(world):
+  """A set of regions says which were corrected since, and takes them as they are in a new version"""
+  alice, x = world['alice'], world['x.png']
+  boxes = [alice.post(f'/api/v1/inputs/{x}/facts', json={"project": "optics/denoise", "region": {**REGION, "x": n}, "key": "truk"}).get_json() for n in (1, 10, 20)]
+  crop = lambda box: {"input": x, "region": {**{k: box['region'][k] for k in ('x', 'y', 'w', 'h', 'image_width', 'image_height')}, "fact": box['public_id']}}
+  made = alice.post('/api/v1/collections', json={"project": "optics/denoise", "name": "cars", "inputs": [crop(box) for box in boxes], "shared": False})
+  assert made.status_code == 201, made.get_json()
+  url = f"/api/v1/collections/{made.get_json()['public_id']}"
+  assert alice.get(f'{url}/changed-regions').get_json() == {"version": 1, "total": 0, "counts": {}, "regions": []}
+
+  edit = lambda box, **fields: alice.patch(f"/api/v1/facts/{box['id']}", json={"version": 1, "project": "optics/denoise", **fields})
+  assert edit(boxes[0], key='car').status_code == 200 and edit(boxes[1], region={"x": 12}, key='car').status_code == 200
+  assert alice.delete(f"/api/v1/facts/{boxes[2]['id']}?version=1&project=optics/denoise").status_code == 200
+  assert alice.get(f'{url}/changed-regions').get_json()['counts'] == {"relabeled": 2, "moved": 1, "deleted": 1}
+  saved = alice.post(f'{url}/versions', json={"base_version": 1, "update_regions": True})
+  assert saved.status_code == 201, saved.get_json()
+  members = lambda version: [(i['region']['x'], i['region']['annotation']['labels']) for i in alice.get(f'{url}/inputs?version={version}').get_json()['inputs']]
+  # the version before is as it was
+  assert (members(1), members(2)) == ([(1, ['truk']), (10, ['truk']), (20, ['truk'])], [(1, ['car']), (12, ['car'])])
+  assert alice.get(f'{url}/changed-regions').get_json()['total'] == 0 and alice.get(f'{url}/changed-regions?version=1').get_json()['total'] == 3
+  versions = alice.get(url).get_json()['versions']
+  assert versions[0]['notes'] == 'Regions updated as their annotations are now: 1 moved, 2 relabeled, 1 deleted'
+  assert [versions[0][key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 2, 1, 1, 2, 1]

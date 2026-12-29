@@ -150,7 +150,8 @@ Ids are integer or public ids.
 | DELETE | `/facts/<id>?version=&project=` | soft delete; `POST /facts/<id>/restore` undoes it |
 | GET | `/facts/<id>/history?project=` | `{changes: [{version, action, changed_by, changed_at, before, after}]}` |
 | GET | `/inputs?...&fact_set=&label=&has_facts=1` | filters; the metadata facets add `fact_sets: [{id, public_id, name, count}]`, `labels`; Inputs have `facts` |
-| POST | `/collections`, `/collections/<id>/versions` `{inputs: [id or {input, region}]}` | members about a region (crops) |
+| POST | `/collections`, `/collections/<id>/versions` `{inputs: [id or {input, region}], update_regions?}` | members about a region (crops) |
+| GET | `/collections/<id>/changed-regions?version=` | its regions whose annotation changed since they were saved |
 
 `Set`: `{id, public_id, project, name, kind, shared, others_can_edit, mine, description, color, color_index, created_by, created_at, archived, can_edit,
 can_share, inherited, count?}`. `color_index`: which of the web app's colors the set has without one, the same everywhere. `Fact`: `{id, public_id, set_id, set_public_id, input_id, input_public_id, region, key, value,
@@ -173,6 +174,12 @@ active (the sets seen are per user).
   stored by its public id. The region is a copy: versions stay immutable when the box later moves. So is what the box
   was: the server saves its labels, description, color (its own, else its set's), set and version with the region (`region.annotation`),
   from the box, never from the client. Members saved before only have `fact`.
+- **Regions that changed since**: the collection's page says which regions' annotations were moved, relabeled, described
+  again or deleted (`GET /collections/<id>/changed-regions`, `changes_since` in `backend/inputs/facts.py`), and saves them as they are
+  now in one click, as a new version: `POST /collections/<id>/versions` with `update_regions: true`. Adding a region that's already there in an
+  older state replaces it (`update_regions: [its annotation]`), instead of testing both places. Older versions never change.
+- **What a version changed** of the one before (+1 −1, 2 changed) is counted when a collection's page asks (`catalog.version_changes`), for
+  its latest versions when it's big: nothing is stored. The list of which is compared in the browser (`compare_members`).
 - These are regions of an existing input (no new file). Crops cut out of runs' images by the commit page's export to a
   collection are new files, registered as new inputs with their lineage (`docs/rfcs/input-facts.md`, "Two kinds of
   crops"): they have no `region`.

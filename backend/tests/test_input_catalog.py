@@ -225,6 +225,30 @@ def inputs(db):
   return ids
 
 
+def test_what_versions_changed(db, inputs, people):
+  region = lambda x, label='car', **said: {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9, 'annotation': {'labels': [label], 'version': 1, **said}}
+  a, b = inputs.street, inputs.rain1
+  collection = catalog.create_collection('a', 'x', '', [a, (b, region(1)), (b, region(2)), (a, region(1))], '', 1)
+  def save(*members):
+    return catalog.add_version(collection, len(catalog.versions_of(collection)), list(members), '', 1)
+  save(a, (b, region(1)), (a, region(1)))                       # one region less
+  save((b, region(1, 'truck')), (b, region(5)), (a, region(1, version=7, color='red')))  # one input less, one region more, one relabeled. Not a color
+  save()
+  save((b, region(2)), (b, region(1, 'truck')))                  # as in version 1: it wasn't in the one before
+  keys = ('regions', 'region_inputs', 'added', 'removed', 'changed')
+  changes = catalog.version_changes(collection)
+  assert {version: tuple(row[key] for key in keys) for version, row in changes.items()} == {
+    1: (3, 2, None, None, None), 2: (2, 2, 0, 1, 0), 3: (3, 2, 1, 1, 1), 4: (0, 0, 0, 3, 0), 5: (2, 1, 2, 0, 0)}
+
+
+def test_what_versions_changed_in_a_big_collection(db, inputs, people, monkeypatch):
+  collection = catalog.create_collection('a', 'x', '', [inputs.street, inputs.rain1], '', 1)
+  for version in (1, 2):
+    catalog.add_version(collection, version, [inputs.street, inputs.rain1, inputs.rain2], '', 1)
+  monkeypatch.setattr(catalog, 'MAX_COMPARED_MEMBERS', 6)
+  assert {version: row['added'] for version, row in catalog.version_changes(collection).items()} == {3: 0, 2: None}
+
+
 def test_inputs_at_a_path(db, inputs, people):
   c = db.cursor
   at = lambda path, database=None, scope=('a', 'a/b'), collections=('a',), user_id=None: [

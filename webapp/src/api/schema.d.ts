@@ -1360,7 +1360,24 @@ export type CollectionVersion = {
   created_by?: UserRef;
   created_at?: string;
   notes?: string;
+  /** How many members it has: inputs, and regions of inputs. */
   size?: number;
+  /**
+   * How many of them are regions of inputs. In a collection's own page only (`GET /collections/{collection_id}`),
+   * like the next ones; absent from old versions of big collections.
+   */
+  regions?: number;
+  /** How many inputs these regions are of. */
+  region_inputs?: number;
+  /**
+   * How many members it has that the version before hadn't (a moved region is one added, one removed). Null for the
+   * first one.
+   */
+  added?: number | null;
+  /** How many it hasn't that the version before had. */
+  removed?: number | null;
+  /** How many regions are at the same place with other labels or another description. */
+  changed?: number | null;
 };
 
 export type Pin = {
