@@ -2,15 +2,15 @@
 id: annotations
 title: Annotations
 sidebar_label: Annotations
-description: "Draw and label boxes on your inputs, in sets you keep for yourself or share with your project, find inputs by their annotations, and save their regions as crops in collections."
+description: "Draw and label boxes on your inputs, see the ones everyone else drew on them, find inputs by their annotations, and save their regions as crops in collections."
 ---
 Mark regions of your inputs, like the defects you see or the patches you want to train on: draw boxes on an input,
-label them, add a note, and keep them in a set, like `review/flare`, for yourself or shared with your project. Then
-find the inputs that have them, see them on your runs' images, and run batches on just those regions.
+label them, add a note, and keep them in a set, like `noise/flat-areas`. Everyone who can open the input sees them, from any
+project, and you see theirs. Then find the inputs that have them, see them on your runs' images, and run batches on just those regions.
 
 You'll do four things:
 
-1. [Draw boxes](#draw): open an input on the **Inputs** page, pick a set, press <kbd>R</kbd> and drag.
+1. [Draw boxes](#draw): open an input on the **Inputs** page, press <kbd>R</kbd> and drag.
 2. [Label and edit them](#edit): select one to move, resize, label or delete it.
 3. [Find inputs by their annotations](#find): filter the Inputs page by set and label.
 4. [Save regions as crops in a collection](#crops): pick boxes, then **Save as collection**.
@@ -21,22 +21,34 @@ labeling tool next to it.
 ## Draw boxes {/* #draw */}
 1. On the [Inputs page](/docs/user-guide/inputs-and-collections), open an input: double-click it, or press
    <kbd>Enter</kbd>.
-2. In the **Annotations** panel, choose the set they go in with **Draw into**. The first time, pick **New set…**.
-3. Press <kbd>R</kbd> (or click **Draw**) and drag on the image. Drawing stops after one box: press <kbd>R</kbd>
+2. Press <kbd>R</kbd> (or click **Draw**) and drag on the image. Drawing stops after one box: press <kbd>R</kbd>
    again for the next.
+
+Your first box makes a set of your own, named after you, like `alice/annotations`. In the **Annotations** panel, **Draw into** says
+which set your boxes go in: pick another, or **New set…** to name one after what you're marking.
 
 Boxes are saved as you draw them, in the input's own pixels. **Add rectangle** puts one in the middle of the image,
 to place by typing its coordinates instead of dragging.
 
-### Sets {/* #sets */}
-Every box is in a set, named like a path: `review/flare`, `labels/pedestrians`. A set belongs to your project, and
-its subprojects see it. Like collections, a new set is **personal**: only you see it and draw into it. When it's
-ready for others, share it: tick **Shared with** *your project* when you create it, or later from the gear next to its
-name. Everyone who sees the project then sees its boxes, and its developers add and change them. Only who created a set
-shares it, or makes it personal again; sharing needs the developer role.
+### Sets, and who sees them {/* #sets */}
+Every box is in a set, named like a path: `noise/flat-areas`, `labels/pedestrians`. By default, everyone who can open the
+input sees your set, whichever project they open it from, and only you edit it. The line under **Draw into** says
+so: click it to change who sees the set and who edits it.
 
-Sets you can't change show without handles. The gear also renames a set, describes it, or archives it: archived sets
-leave the pickers, their boxes stay. The project's developers write in its shared sets from its subprojects too.
+| | |
+|---|---|
+| **Who sees it** | Everyone who can open the image, only your project (and those under it), or only you |
+| **Who can edit it** | Only you, or everyone who sees it |
+
+If other people annotated in the set, QA-Board says what they won't see anymore before it restricts it. Runs and collections
+that used its boxes keep their copy.
+
+The panel lists your sets first, then the others', with who made them. Untick a set to hide it: it stays hidden for you, on every
+image. You can't change a box in a set that only its author edits: select it, then **Copy to** your set, or ask
+them to let others edit it.
+
+The gear next to a set renames it, describes it, or archives it: archived sets leave the pickers, their boxes stay. If someone left,
+a server admin can edit their sets.
 
 ## Label and edit them {/* #edit */}
 Click a box, or its row in the panel, to select it. Then:
@@ -67,7 +79,7 @@ collection give each run its region: see [crops in collections](/docs/user-guide
 remembers its box, with the labels it had when you saved the collection.
 
 ## On your runs' images {/* #in-runs */}
-When your project has sets you see, a run's image viewer lists **QA-Board annotations** in its regions menu, on the
+When a run's input has annotations, its image viewer lists **QA-Board annotations** in its regions menu, on the
 run's input and on its outputs: a box shows at the same place on images of another size, and on the image of a
 [crop](#crops), where the boxes outside of it are left out. They're read-only there: edit them from the Inputs page.
 

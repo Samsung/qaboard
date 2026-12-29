@@ -28,7 +28,7 @@ import {
   reference_file, resolve_reference_file, useComparedStore, useNewPageKey,
 } from './compareWith';
 import { annotationProvider, isGroupShown, opens_on_annotations, regionProviders, regions_on_image, run_annotations, QABOARD_ANNOTATIONS } from './regionProviders';
-import { annotationGroupsQuery } from '../../inputs/annotations';
+import { annotatedInputsQuery } from '../../inputs/annotations';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
@@ -315,13 +315,13 @@ const useRegionSets = (context, signed_in, onDiffSizeChange, size, asked) => {
   const { annotation_sources } = useSiteConfig();
   // the groups of annotations users see, e.g. workspaces
   const group_choices = usePrefsStore(state => state.annotationGroups);
-  // QA-Board's annotations are asked for only when the project has sets the user sees: one request per project, not
-  // one per run's viewer for nothing
-  const { data: fact_sets } = useQuery({ ...annotationGroupsQuery(context.project, { archived: true }), staleTime: 5 * 60 * 1000 });
-  const with_sets = { ...context, has_fact_sets: (fact_sets?.groups?.length ?? 0) > 0 };
+  // QA-Board's annotations are asked for only for the inputs that have some: one request per project, not one per run's
+  // viewer for nothing
+  const { data: annotated_inputs } = useQuery(annotatedInputsQuery(context.project));
+  const with_inputs = { ...context, annotated_inputs };
   // what the run used shows without asking the server for the sets
   const with_used = provider => provider.source === QABOARD_ANNOTATIONS ? run_annotations(undefined, context.output_new, asked) : undefined;
-  const is_available = provider => !provider.available || provider.available(with_sets);
+  const is_available = provider => !provider.available || provider.available(with_inputs);
   const providers = [...regionProviders(), ...(annotation_sources ?? []).map(annotationProvider)]
     .filter(provider => is_available(provider) || with_used(provider)?.regions.length > 0);
   const finders = providers.filter(provider => !provider.regions && provider.find);

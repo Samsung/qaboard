@@ -26,17 +26,18 @@ pick from.
 ```
 fact_sets
   id, public_id
-  project_id     the owner (subprojects see it, like collections)
+  project_id     null: seen from every project; else restricted to this one and its subprojects
   name           a path: "labels/pedestrians", "review/flare"; personal sets as in collections
-  kind           base | project | personal          (only project and personal in step 1)
-  shared         like collections: personal by default, shared with the project when the owner chooses
+  kind           base | everyone | project | personal          (base: step 2)
+  shared         false: personal
+  others_can_edit   everyone who sees it edits it, not only its creator
   description, created_by, created_at, updated_at, archived_at
-  unique (project_id, name)
+  unique names among the sets the same people see
 ```
 
-- **Permissions are collections'**: anyone who reads the project reads its shared sets; a personal set is its
-  owner's until shared; writing to a shared set needs the project's write permission for data (today
-  `collections.write`, developers). Pins and favorites as for collections. No new permission model.
+- **Facts are shared like the inputs they're about**, not like collections (what the first version did): who can open an
+  input sees its sets from any project, unless they're restricted to a project or personal. Their creator edits them,
+  and can let everyone who sees them do so. Details: `docs/design/annotations.md`, "Permissions".
 - **Each project gets a default set** later, for its runs' `metadata()` (step 2). Not created in step 1.
 
 ### Facts
@@ -71,8 +72,7 @@ fact_changes     one row per change: fact_id, version, action, before, after, by
   and when. This is also the data plan's cheapest answer to reproducibility (challenge 3).
 
 ### Views (reads)
-- The Inputs viewer and run viewers show the sets visible from the project: the project's and its ancestors'
-  shared sets, the user's personal ones, each toggleable. That is the view, made explicit in the UI.
+- The Inputs viewer and run viewers show the sets of the input visible from the project, each toggleable. That is the view, made explicit in the UI.
 - The Inputs page filters by set and by label, with counts (`?fact_set=&label=&has_facts=1`).
 - Scalars-override / tags-union rules matter once metadata moves in (step 2): not needed for boxes.
 
@@ -117,8 +117,7 @@ different thing from the crops above, which are **regions of an existing input**
 
 ## Questions for review
 1. **Names**: `fact_sets` / `facts`, or `input_sets` / `input_facts`?
-2. **Team editing**: the first users asked that "any member of the team" edit a shared set. Collections' model
-   gives that to the project's developers. Is that enough, or do sets need an optional editor group?
+2. **Team editing**: decided. A set's creator edits it, or lets everyone who sees it edit it. No editor groups.
 3. **One fact per box** (main label in `key`, others in `value`) vs one fact per label sharing a region.
 4. **Shared tags** (data plan's open spot): out of step 1. Agree?
 5. **Base set**: created in step 2 with the extractor question, or now, empty?

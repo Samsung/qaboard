@@ -21,8 +21,9 @@ import InputsPage from '../InputsPage';
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
 const the_input = { id: 5, database: '/data', path: 'night/a.png', name: 'a.png', image_width: 1000, image_height: 500, runs: 1 };
-// sets as the server sends them (personal: not shared)
-const group = (id, fields = {}) => ({ id, project: 'p', name: `g${id}`, description: '', kind: 'project', shared: true, mine: false, can_edit: true, archived: false, inherited: false, count: 0, ...fields });
+const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
+// sets as the server sends them: bob's, that everyone edits
+const group = (id, fields = {}) => ({ id, name: `g${id}`, description: '', kind: 'everyone', project: null, shared: true, others_can_edit: true, mine: false, can_edit: true, can_share: false, created_by: bob, archived: false, inherited: false, count: 0, ...fields });
 // a box, as the app shows it: the server sends it as a fact (to_fact)
 const annotation = (id, fields = {}) => ({
   id, group: 1, input: 5, x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300, labels: ['day'], note: '', method: 'manual',
@@ -37,7 +38,9 @@ const from_body = body => ({
   ...(body.set !== undefined ? { group: body.set } : {}), ...body.region,
   ...('key' in body ? { labels: [body.key, ...(body.value?.labels ?? [])].filter(Boolean), note: body.value?.note ?? '' } : {}),
 });
-const groups = [group(1, { name: 'isp/defects' }), group(2, { name: 'sandbox', shared: false, kind: 'personal', mine: true }), group(4, { name: 'theirs', can_edit: false })];
+const of_alice = { mine: true, can_share: true, others_can_edit: false, created_by: { id: 1, user_name: 'alice', full_name: 'Alice A' } };
+const closed = { can_edit: false, others_can_edit: false };
+const groups = [group(1, { name: 'isp/defects' }), group(2, { name: 'sandbox', shared: false, kind: 'personal', ...of_alice }), group(4, { name: 'theirs', ...closed })];
 
 // Answers the API calls (the longest matching prefix; a function answers [status, body]), and records them
 const stubApi = (answers = {}) => {
@@ -58,12 +61,12 @@ const stubApi = (answers = {}) => {
 // The server: a PATCH saves the next version, a POST makes annotation 11
 const server = (overrides = {}) => ({
   'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9)), to_fact(annotation(10, { group: 4, labels: ['theirs'], can_edit: false }))], sets: groups },
-  'GET /api/v1/fact-sets': { sets: groups, can_create: true, can_share: true },
+  'GET /api/v1/fact-sets': { sets: groups, can_create: true, own_set_name: 'alice/annotations' },
   'POST /api/v1/inputs/5/facts': (url, body) => [201, to_fact(annotation(11, { labels: [], ...from_body(body) }))],
   'PATCH /api/v1/facts/9': (url, body) => [200, to_fact(annotation(9, { ...from_body(body), version: body.version + 1 }))],
   'DELETE /api/v1/facts/9': () => [200, to_fact(annotation(9, { deleted_at: '2026-11-26T10:00:00Z', version: 2 }))],
   'POST /api/v1/facts/9/restore': () => [200, to_fact(annotation(9, { version: 3 }))],
-  'POST /api/v1/fact-sets': (url, body) => [201, group(7, { ...body, kind: body.shared ? 'project' : 'personal', mine: true })],
+  'POST /api/v1/fact-sets': (url, body) => [201, group(7, { ...of_alice, ...body, project: body.kind === 'project' ? body.project : null })],
   'GET /api/v1/fact-sets/1/labels': { labels: [{ label: 'night', count: 4 }] },
   ...overrides,
 });
@@ -96,9 +99,12 @@ afterEach(() => {
 describe('the Annotations panel', () => {
   test('lists the annotations by set; selecting one shows its rectangle, labels and how it was made', async () => {
     renderPanel();
-    const list = await screen.findByRole('list', { name: 'QA-Board sets of annotations' });
+    // theirs first: a set of their own shows without annotations, others' only with some
+    expect(await screen.findByRole('list', { name: 'Your sets' })).toHaveTextContent(/^sandbox.*0$/);
+    const list = screen.getByRole('list', { name: "Others' sets" });
     expect(within(list).getByText('isp/defects')).toBeInTheDocument();
-    // read-only sets say so
+    // whose they are
+    expect(within(list).getAllByText('by Bob B')).toHaveLength(2);
     expect(within(list).getByText('theirs', { selector: '.qa-group-name' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^day/ }));
     const details = screen.getByRole('region', { name: 'Selected annotation' });
@@ -115,6 +121,12 @@ describe('the Annotations panel', () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Show theirs' }));
     expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9]);
+    // the others' all at once: remembered
+    fireEvent.click(screen.getByRole('button', { name: "Hide all the others' sets" }));
+    expect(editor.current.viewer.editableRegions).toEqual([]);
+    expect(usePrefsStore.getState().annotationGroups.qaboard).toEqual({ 1: false, 4: false });
+    fireEvent.click(screen.getByRole('button', { name: "Show all the others' sets" }));
+    expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9, 10]);
   });
 
   test('typed coordinates are saved on Enter, with the version they change', async () => {
@@ -291,14 +303,6 @@ describe('the Annotations panel', () => {
     expect(calls.filter(c => c.url.includes('/inputs/5/facts'))).toHaveLength(3);
   });
 
-  test("who can't write in any set is told so", async () => {
-    renderPanel(server({
-      'GET /api/v1/inputs/5/facts': { facts: [], sets: [] },
-      'GET /api/v1/fact-sets': { sets: [], can_create: false, can_share: false },
-    }));
-    expect(await screen.findByText("You can't add annotations to p's sets.")).toBeInTheDocument();
-  });
-
   test("on a preview, with the input's size: drawn rectangles are saved in the input's pixels, the panel says which", async () => {
     const raw = { ...the_input, path: 'night/a.raw', name: 'a.raw', image_width: null, image_height: null };
     const { calls } = renderPanel(server({ 'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9))], sets: groups, image_width: 4096, image_height: 2048 } }), raw);
@@ -314,7 +318,7 @@ describe('the Annotations panel', () => {
   test('picked rectangles are saved as a collection of crops: each a region of the input', async () => {
     const { calls } = renderPanel(server({
       'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9, { public_id: 'bbbbbbbbbbbbbbbb' })), to_fact(annotation(12, { labels: ['dusk'], image_width: null, image_height: null }))], sets: groups },
-      'GET /api/v1/collections': { collections: [], can_create: true, can_share: true },
+      'GET /api/v1/collections': { collections: [], can_create: true },
       'POST /api/v1/collections': (url, body) => [201, { id: 3, name: body.name, project: 'p', latest_version: 1 }],
     }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Pick day for a collection' }));
@@ -335,18 +339,25 @@ describe('the Annotations panel', () => {
   });
 
   test('read-only annotations: no handles, no Delete, fields disabled', async () => {
-    renderPanel();
+    const { calls } = renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /^theirs/ }));
     const details = screen.getByRole('region', { name: 'Selected annotation' });
     expect(within(details).getByText('read-only')).toBeInTheDocument();
     expect(within(details).getByRole('textbox', { name: 'x (pixels)' })).toBeDisabled();
     expect(within(details).queryByRole('button', { name: /Delete/ })).toBeNull();
+    // why, and what they can do: a copy in their set
+    expect(details).toHaveTextContent('Only Bob B edits theirs. Copy the box to your set to change it, or ask them to let others edit theirs.');
+    fireEvent.click(within(details).getByRole('button', { name: 'Copy to sandbox' }));
+    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
+    expect(sent(calls, 'POST')[0].body).toMatchObject({ set: 2, region: { x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300 }, key: 'theirs' });
+    await waitFor(() => expect(editor.current.selected).toBe(11));
   });
 
   test('drawn rectangles go to the set picked, in the input\'s pixels, and stay selected once saved', async () => {
     const { calls } = renderPanel();
     await screen.findByRole('button', { name: /^day/ });
-    // personal sets first, until users pick another
+    // their own first, until users pick another. Then those of others that they can edit
+    expect(within(screen.getByRole('combobox', { name: 'Draw into' })).getAllByRole('option').map(o => o.textContent)).toEqual(['sandbox', 'isp/defects (by Bob B)', 'New set…']);
     expect(screen.getByRole('combobox', { name: 'Draw into' })).toHaveValue('2');
     fireEvent.change(screen.getByRole('combobox', { name: 'Draw into' }), { target: { value: '1' } });
     // drawn on a preview half the size of the input
@@ -382,48 +393,114 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(editor.current.viewer.editableRegions.find(r => r.id === 11)).toMatchObject({ x: 5 }));
   });
 
-  test('without a set to draw into, Draw opens the new set dialog: a personal one', async () => {
-    const read_only = [group(4, { name: 'theirs', can_edit: false })];
+  const share = (what, name) => {
+    fireEvent.click(screen.getByRole('button', { name: what }));
+    return screen.findByRole('menuitem', { name });
+  };
+  const nothing_yet = { 'GET /api/v1/inputs/5/facts': { facts: [], sets: [] }, 'GET /api/v1/fact-sets': { sets: [group(1, { name: 'isp/defects' })], can_create: true, own_set_name: 'alice/annotations' } };
+
+  test('the first box needs no set: it goes to one of theirs, seen by everyone, and the panel says it', async () => {
+    let made = false;
     const { calls } = renderPanel(server({
-      'GET /api/v1/inputs/5/facts': { facts: [], sets: read_only },
-      'GET /api/v1/fact-sets': { sets: read_only, can_create: true, can_share: false },
+      ...nothing_yet,
+      'GET /api/v1/fact-sets': () => [200, { ...nothing_yet['GET /api/v1/fact-sets'], sets: made ? [group(7, { name: 'alice/annotations', ...of_alice })] : [] }],
+      'POST /api/v1/inputs/5/facts': (url, body) => { made = true; return [201, to_fact(annotation(body.region.x, { labels: [], ...from_body(body), group: 7 }))]; },
     }));
-    fireEvent.click(await screen.findByRole('button', { name: /Draw/ }));
-    const dialog = await screen.findByRole('dialog', { name: /New set of annotations/ });
-    // developers share sets with the project: personal ones only
-    const shared = within(dialog).getByRole('checkbox', { name: /Shared with p/ });
-    expect(shared).toBeDisabled();
-    expect(shared).not.toBeChecked();
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'sandbox' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
-    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
-    expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/fact-sets', body: { project: 'p', name: 'sandbox', shared: false } });
+    // not someone else's set, even if they can edit it
+    expect(await screen.findByRole('combobox', { name: 'Draw into' })).toHaveDisplayValue('alice/annotations');
+    expect(screen.getByRole('button', { name: 'Everyone who can open the image sees it. Only you edit it.' })).toBeInTheDocument();
+    expect(screen.getByText('Your first box makes this set.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Draw/ }));
+    expect(editor.current.drawing).toBe(true);
+    // two, before the server answered
+    act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    act(() => { editor.current.viewer.onRegionCreate({ x: 50, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(2));
+    expect(sent(calls, 'POST')[0].body).toMatchObject({ project: 'p', region: { x: 10 } });
+    expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
+    await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
+    expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your boxes go to your own set, alice/annotations. Everyone who can open the image sees it. Only you edit it.']);
+    expect(window.localStorage.getItem('qaboard.annotations.draw-group.p')).toBe('7');
   });
 
-  test('a set shared with the project; a taken name is said in the dialog', async () => {
-    const { calls } = renderPanel(server({ 'POST /api/v1/fact-sets': () => [409, { error: 'taken', reason: 'name_taken' }] }));
+  test('who sees the set they draw into, and who edits it, in two clicks; before its first box too', async () => {
+    const mine = group(3, { name: 'alice/annotations', ...of_alice });
+    const { calls } = renderPanel(server({
+      'GET /api/v1/fact-sets': { sets: [mine], can_create: true, own_set_name: 'alice/annotations' },
+      'GET /api/v1/fact-sets/3': { ...mine, annotators: [{ user: { id: 1, user_name: 'alice' }, count: 3 }] },
+      'PATCH /api/v1/fact-sets/3': (url, body) => [200, { ...mine, ...body }],
+    }));
+    await screen.findByRole('combobox', { name: 'Draw into' });
+    const everyone = /Everyone who can open the image sees it/;
+    fireEvent.click(await share(everyone, 'Who can edit it: Everyone who sees it'));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0].body).toEqual({ others_can_edit: true, project: 'p' });
+    // nobody else annotated in it: nothing to ask
+    fireEvent.click(await share(everyone, 'Who sees it: Only p'));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2));
+    expect(sent(calls, 'PATCH')[1].body).toEqual({ kind: 'project', project: 'p' });
+  });
+
+  test("a set that isn't made yet: made as they choose", async () => {
+    const { calls } = renderPanel(server(nothing_yet));
+    await screen.findByRole('combobox', { name: 'Draw into' });
+    fireEvent.click(await share(/Everyone who can open the image sees it/, 'Who sees it: Only p'));
+    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
+    expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/fact-sets', body: { project: 'p', name: 'alice/annotations', kind: 'project' } });
+    await waitFor(() => expect(window.localStorage.getItem('qaboard.annotations.draw-group.p')).toBe('7'));
+  });
+
+  test("others annotated in it: it says what they won't see before it's restricted", async () => {
+    const mine = group(3, { name: 'noise/flat', ...of_alice, others_can_edit: true });
+    const { calls } = renderPanel(server({
+      'GET /api/v1/fact-sets': { sets: [mine], can_create: true, own_set_name: 'alice/annotations' },
+      'GET /api/v1/fact-sets/3': { ...mine, annotators: [{ user: { id: 1, user_name: 'alice' }, count: 3 }, { user: bob, count: 2 }] },
+      'PATCH /api/v1/fact-sets/3': (url, body) => [200, { ...mine, ...body }],
+    }));
+    await screen.findByRole('combobox', { name: 'Draw into' });
+    fireEvent.click(await share(/sees it, and can edit it/, 'Who sees it: Only me'));
+    const alert = await screen.findByRole('alertdialog');
+    expect(alert).toHaveTextContent("Bob B made 2 annotations in noise/flat. They won't see it anymore, nor their boxes in it.");
+    expect(alert).toHaveTextContent('Runs and collections that used its boxes keep their copy.');
+    expect(sent(calls, 'PATCH')).toEqual([]);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Make it only mine' }));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0].body).toEqual({ kind: 'personal', project: 'p' });
+  });
+
+  test('a new set, seen by everyone by default; a taken name says who has it, and offers to draw in it', async () => {
+    const theirs = group(9, { name: 'noise/flat' });
+    const { calls } = renderPanel(server({ 'POST /api/v1/fact-sets': () => [409, { error: 'Bob B already has a set named noise/flat, that you can edit', reason: 'name_taken', set: theirs }] }));
     await screen.findByRole('button', { name: /^day/ });
     fireEvent.change(screen.getByRole('combobox', { name: 'Draw into' }), { target: { value: '__new__' } });
     const dialog = await screen.findByRole('dialog', { name: /New set of annotations/ });
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Shared with p/ }));
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'isp/defects' } });
+    expect(within(dialog).getByRole('radio', { name: 'Everyone who can open the image' })).toBeChecked();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'noise/flat' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
-    expect(await within(dialog).findByText(/already has a set named isp\/defects/)).toBeInTheDocument();
-    expect(sent(calls, 'POST')[0].body).toEqual({ project: 'p', name: 'isp/defects', shared: true });
+    expect(await within(dialog).findByText(/Bob B already has a set named noise\/flat/)).toBeInTheDocument();
+    expect(sent(calls, 'POST')[0].body).toEqual({ project: 'p', name: 'noise/flat', kind: 'everyone', others_can_edit: false });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Draw into noise/flat' }));
+    await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
   });
 
-  test('its creator shares a set from its settings; others only rename, describe, archive it', async () => {
-    const { calls } = renderPanel(server({ 'PATCH /api/v1/fact-sets/2': (url, body) => [200, group(2, { name: 'sandbox', mine: true, ...body })] }));
+  test("its creator says who sees and edits a set in its settings; others who edit it only rename, describe, archive it", async () => {
+    const { calls } = renderPanel(server({
+      'PATCH /api/v1/fact-sets/2': (url, body) => [200, group(2, { name: 'sandbox', ...of_alice, ...body })],
+    }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit the set sandbox' }));
     let dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Shared with p/ }));
+    // personal: nobody else to edit it
+    expect(within(dialog).getByRole('radio', { name: 'Everyone who sees it' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Only p' }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Everyone who sees it' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
-    expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/fact-sets/2', body: { shared: true, project: 'p' } });
+    expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/fact-sets/2', body: { kind: 'project', others_can_edit: true, project: 'p' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Edit the set isp/defects' }));
     dialog = await screen.findByRole('dialog', { name: /Set isp\/defects/ });
-    expect(within(dialog).getByRole('checkbox', { name: /Shared with p/ })).toBeDisabled();
+    expect(within(dialog).getByRole('radio', { name: 'Only p' })).toBeDisabled();
+    expect(dialog).toHaveTextContent('Bob B made this set: they say who sees it and who edits it.');
   });
 
   test('external sources show after QA-Board\'s sets, read-only', async () => {

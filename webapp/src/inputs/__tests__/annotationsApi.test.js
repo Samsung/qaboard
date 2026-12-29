@@ -8,7 +8,7 @@ import { describe, test, expect, vi, afterEach } from 'vitest';
 import {
   annotationGroupsQuery, inputAnnotationsQuery, annotationHistoryQuery, groupLabelsQuery, createAnnotation, updateAnnotation,
   deleteAnnotation, restoreAnnotation, createAnnotationGroup, stale_annotation, group_name_problem, normalize_group_name,
-  default_draw_group, drawable_groups, listed_groups, annotation_region, to_input_pixels, clean_labels, key_value, fact_changes, from_fact,
+  default_draw_group, drawable_groups, listed_groups, sharing_words, is_narrower, other_annotators, OWN_GROUP, annotation_region, to_input_pixels, clean_labels, key_value, fact_changes, from_fact,
   describe_change, normalize_annotation, same_aspect, method_label, input_size, is_saved_id, temporary_id, is_group_visible,
 } from '../annotations';
 import { annotation_frame } from '../useAnnotationEditor';
@@ -55,7 +55,7 @@ describe('the API', () => {
 
   test('queries: sets, an input\'s boxes, history, labels', async () => {
     const calls = stubApi({
-      'GET /api/v1/fact-sets': { sets: [fact_set(1), fact_set(2, { shared: false, kind: 'personal' })], can_create: true, can_share: true },
+      'GET /api/v1/fact-sets': { sets: [fact_set(1), fact_set(2, { shared: false, kind: 'personal' })], can_create: true, own_set_name: 'alice/annotations' },
       'GET /api/v1/inputs/5/facts': { facts: [fact(9), { ...fact(10), region: null }, { ...fact(11), region: { type: 'interval', start: 1, end: 2 } }], sets: [fact_set(1)] },
       'GET /api/v1/facts/9/history': { changes: [{ version: 1, action: 'create', before: null, after: { region: { x: 1, y: 2, w: 3, h: 4 }, key: 'car', value: null } }] },
       'GET /api/v1/fact-sets/1/labels': { labels: [{ label: 'night', count: 3 }] },
@@ -109,9 +109,11 @@ describe('the API', () => {
     expect(calls[2]).toMatchObject({ method: 'DELETE', url: '/api/v1/facts/9?version=4' });
     await restoreAnnotation(9);
     expect(calls[3]).toMatchObject({ method: 'POST', url: '/api/v1/facts/9/restore' });
-    // personal unless shared
-    expect((await createAnnotationGroup({ project: 'p', name: ' review / flare ' })).personal).toBe(true);
-    expect(calls[4].body).toEqual({ project: 'p', name: 'review/flare', shared: false });
+    expect((await createAnnotationGroup({ project: 'p', name: ' review / flare ', kind: 'personal' })).personal).toBe(true);
+    expect(calls[4].body).toEqual({ project: 'p', name: 'review/flare', kind: 'personal' });
+    // the user's own set, that the server makes: not named
+    await createAnnotation(5, { group: OWN_GROUP, x: 1, y: 2, w: 3, h: 4 }, 'p');
+    expect(calls[5].body).not.toHaveProperty('set');
   });
 
   test('409 stale_version: the current box', () => {
@@ -134,18 +136,32 @@ describe('helpers', () => {
     expect(group_name_problem(' / ')).toBe('Give the set a name.');
   });
 
-  test('the set to draw into: the one picked last, else personal, else the first users write in', () => {
-    const groups = [group(1, { can_edit: false }), group(2), group(3, { personal: true }), group(4, { archived: true })];
-    expect(drawable_groups(groups).map(g => g.id)).toEqual([2, 3]);
+  test('the set to draw into: the one picked last, else one of theirs, never someone else\'s', () => {
+    const groups = [group(1, { can_edit: false }), group(2, { name: 'a' }), group(3, { name: 'z', mine: true }), group(4, { mine: true, archived: true })];
+    // theirs first
+    expect(drawable_groups(groups).map(g => g.id)).toEqual([3, 2]);
     expect(default_draw_group(groups, 2).id).toBe(2);
     expect(default_draw_group(groups, 1).id).toBe(3);
     expect(default_draw_group(groups, null).id).toBe(3);
-    expect(default_draw_group([group(1, { can_edit: false })], null)).toBe(null);
+    expect(default_draw_group([group(2)], null)).toBe(null);
   });
 
-  test('the sets listed: with annotations of the input first, then those users draw into', () => {
-    const groups = [group(1, { name: 'b' }), group(2, { name: 'a' }), group(3, { name: 'c', can_edit: false })];
-    expect(listed_groups(groups, [annotation(1, { group: 1 })]).map(g => [g.id, g.shown_count])).toEqual([[1, 1], [2, 0]]);
+  test('who sees and edits a set, in words', () => {
+    const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
+    const words = fields => sharing_words(group(1, { kind: 'everyone', others_can_edit: false, created_by: bob, ...fields }));
+    expect(words({ mine: true })).toBe('Everyone who can open the image sees it. Only you edit it.');
+    expect(words({})).toBe('Everyone who can open the image sees it. Only Bob B edits it.');
+    expect(words({ kind: 'project', project: 'a/b', others_can_edit: true })).toBe('Only seen from a/b. Everyone who sees it can edit it.');
+    expect(words({ others_can_edit: true })).toBe('Everyone who can open the image sees it, and can edit it.');
+    expect(words({ kind: 'personal', mine: true })).toBe('Only you see it.');
+    expect(['everyone', 'project', 'personal'].map(kind => is_narrower(kind, group(1, { kind: 'project' })))).toEqual([false, false, true]);
+    // who loses something when it's restricted: not who made it
+    expect(other_annotators({ created_by: bob, annotators: [{ user: bob, count: 1 }, { user: { id: 3 }, count: 2 }, { user: null, count: 1 }] }).map(a => a.count)).toEqual([2, 1]);
+  });
+
+  test('the sets listed: theirs first, and those with annotations of the input', () => {
+    const groups = [group(1, { name: 'b' }), group(2, { name: 'a', mine: true }), group(3, { name: 'c', mine: true }), group(4, { name: 'd' })];
+    expect(listed_groups(groups, [annotation(1, { group: 1 }), annotation(2, { group: 3 })]).map(g => [g.id, g.shown_count])).toEqual([[3, 1], [2, 0], [1, 1]]);
     expect(is_group_visible(group(1), undefined)).toBe(true);
     expect(is_group_visible(group(1), { 1: false })).toBe(false);
   });
@@ -248,15 +264,19 @@ describe("the Inputs page's filters", () => {
 describe('run viewers: QA-Board annotations', () => {
   const provider = () => regionProviders().find(p => p.id === 'annotations-qaboard');
 
-  test('a set of the run\'s input, in the Annotations section, when the run says its input and the project has sets', async () => {
+  test('a set of the run\'s input, in the Annotations section, when the run says its input and it has some', async () => {
     const p = provider();
     expect(p).toMatchObject({ section: 'Annotations', auto: true, overview: true, source: 'qaboard', label: 'QA-Board annotations', group_noun: 'set' });
     const run = { id: 1, test_input_public_id: 'cccccccccccccccc' };
-    expect(p.available({ output_new: run, has_fact_sets: true })).toBe(true);
-    // no set the user sees: no request for every run's viewer
-    expect(p.available({ output_new: run, has_fact_sets: false })).toBe(false);
-    expect(p.available({ output_new: { id: 1 }, has_fact_sets: true })).toBe(false);
-    expect(p.available({ output_new: { ...run, deleted: true }, has_fact_sets: true })).toBe(false);
+    const annotated_inputs = new Set(['cccccccccccccccc']);
+    expect(p.available({ output_new: run, annotated_inputs })).toBe(true);
+    // an input without annotations, or not known yet: no request for every run's viewer
+    expect(p.available({ output_new: run, annotated_inputs: new Set() })).toBe(false);
+    expect(p.available({ output_new: run })).toBe(false);
+    // too many to list
+    expect(p.available({ output_new: run, annotated_inputs: null })).toBe(true);
+    expect(p.available({ output_new: { id: 1 }, annotated_inputs })).toBe(false);
+    expect(p.available({ output_new: { ...run, deleted: true }, annotated_inputs })).toBe(false);
     expect(p.key({ output_new: run, path: 'out.png', project: 'p/sub' })).toEqual(['cccccccccccccccc', 'p/sub']);
 
     const calls = stubApi({ 'GET /api/v1/inputs/cccccccccccccccc/facts': { facts: [fact(9, { labels: ['night'], note: 'flare' })], sets: [fact_set(1, { name: 'isp/defects' }), fact_set(2)] } });

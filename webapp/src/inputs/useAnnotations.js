@@ -14,7 +14,7 @@ import { toaster } from "../toaster";
 import { track } from "../telemetry/analytics";
 import {
   annotationGroupsQuery, inputAnnotationsQuery, inputAnnotationsKey, createAnnotation, updateAnnotation, deleteAnnotation,
-  restoreAnnotation, createAnnotationGroup, updateAnnotationGroup, stale_annotation, temporary_id, person, annotation_label,
+  restoreAnnotation, createAnnotationGroup, OWN_GROUP, own_group, updateAnnotationGroup, stale_annotation, temporary_id, person, annotation_label,
 } from "./annotations";
 
 
@@ -27,7 +27,10 @@ const describe_changes = changes => {
   return parts.join(' and ') || 'your change';
 };
 
-// The sets users see from the project, and what they can do: {groups, can_create, can_share}
+const add_group = (queryClient, project, group) => queryClient.setQueryData(annotationGroupsQuery(project).queryKey, current =>
+  current && !current.groups.some(g => g.id === group.id) ? { ...current, groups: [...current.groups, group] } : current);
+
+// The sets of the project, and what users can do: {groups, can_create, own_set_name}
 export const useAnnotationGroups = project => {
   const queryClient = useQueryClient();
   const query = useQuery(annotationGroupsQuery(project));
@@ -36,45 +39,39 @@ export const useAnnotationGroups = project => {
     queryClient.invalidateQueries({ queryKey: ['input-facts'] });
     // the run viewers' QA-Board annotations, and whether they ask for them (regionProviders.js)
     queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
+    queryClient.invalidateQueries({ queryKey: ['annotated-inputs'] });
   };
-  // 409s (the name is taken) are for the dialog to say: they're thrown, not toasted
+  // a set the project doesn't list yet, e.g. found by its name: listed until the page is loaded again
+  const add = group => add_group(queryClient, project, group);
+  // errors, e.g. a name that is taken, are thrown: who asked says them where users look
   const create = async fields => {
-    try {
-      const group = await createAnnotationGroup({ project, ...fields });
-      track('annotation_set_create', { shared: !!group?.shared }, { project_id: project });
-      refresh();
-      return group;
-    } catch (error) {
-      if (error?.response?.status !== 409)
-        toaster.show({ message: `Could not create the set: ${errorMessage(error)}`, intent: Intent.DANGER, timeout: 6000 });
-      throw error;
-    }
+    const group = await createAnnotationGroup({ project, ...fields });
+    track('annotation_set_create', { kind: group?.kind }, { project_id: project });
+    add(group);
+    refresh();
+    return group;
   };
   const update = async (group, fields) => {
-    try {
-      const saved = await updateAnnotationGroup(group.id, fields, project);
-      refresh();
-      return saved;
-    } catch (error) {
-      if (error?.response?.status !== 409)
-        toaster.show({ message: `Could not change the set: ${errorMessage(error)}`, intent: Intent.DANGER, timeout: 6000 });
-      throw error;
-    }
+    const saved = await updateAnnotationGroup(group.id, fields, project);
+    refresh();
+    return saved;
   };
   return {
     groups: query.data?.groups ?? [],
     can_create: query.data?.can_create,
-    can_share: query.data?.can_share,
+    own_set_name: query.data?.own_set_name,
     isPending: query.isPending && !!project,
     error: query.error,
     create,
     update,
+    add,
   };
 };
 
 
-// `onSaved(temporary_id, saved)`: an annotation drawn was saved, with its id. `user`: who draws, shown until it's saved.
-export const useInputAnnotations = (project, input_id, { user, onSaved } = {}) => {
+// `onSaved(temporary_id, saved, made)`: an annotation drawn was saved, with its id. `made`: the set the server made for it, if any.
+// `user`: who draws, shown until it's saved. `own_set_name`: the set it makes.
+export const useInputAnnotations = (project, input_id, { user, own_set_name, onSaved } = {}) => {
   const queryClient = useQueryClient();
   const query = useQuery(inputAnnotationsQuery(input_id, project));
   const key = inputAnnotationsKey(input_id, project);
@@ -116,6 +113,7 @@ export const useInputAnnotations = (project, input_id, { user, onSaved } = {}) =
     queryClient.invalidateQueries({ queryKey: ['fact-sets'] });
     // the run viewers' QA-Board annotations (regionProviders.js)
     queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
+    queryClient.invalidateQueries({ queryKey: ['annotated-inputs'] });
   };
   // the server's versions come with the annotations again
   const reload = () => {
@@ -150,8 +148,15 @@ export const useInputAnnotations = (project, input_id, { user, onSaved } = {}) =
       unsaved.current.delete(id);
       chains.current.set(saved.id, chains.current.get(id));
       setAnnotations(list => list.filter(a => a.id !== id));
+      // the server made the user's own set: the boxes being saved after this one go there too
+      const listed = queryClient.getQueryData(annotationGroupsQuery(project).queryKey)?.groups.some(g => g.id === saved.group);
+      const made = fields.group === OWN_GROUP && !listed ? { ...own_group(own_set_name, user), id: saved.group, public_id: saved.set_public_id } : null;
+      if (made) {
+        add_group(queryClient, project, made);
+        setAnnotations(list => list.map(a => a.group === OWN_GROUP ? { ...a, group: saved.group } : a));
+      }
       show(saved.id, saved);
-      onSaved?.(id, saved);
+      onSaved?.(id, saved, made);
       track('annotation_create', { method: fields.method ?? 'manual', labels: fields.labels?.length ?? 0 }, { project_id: project });
       recount();
       return saved;

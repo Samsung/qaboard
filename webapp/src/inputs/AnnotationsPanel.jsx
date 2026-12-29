@@ -10,8 +10,8 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "r
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
-  AnchorButton, Button, Checkbox, Classes, Colors, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon,
-  InputGroup, Intent, Switch, Tag, TagInput, TextArea, Tooltip,
+  Alert, AnchorButton, Button, Checkbox, Classes, Colors, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon,
+  InputGroup, Intent, Menu, MenuDivider, MenuItem, PopoverNext, Radio, RadioGroup, Switch, Tag, TagInput, TextArea,
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
@@ -25,8 +25,9 @@ import { clampRect, sameRect } from "../image-viewer/regionEditing";
 import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
 import {
-  annotationHistoryQuery, groupLabelsQuery, describe_change, method_label, person, clean_labels,
-  group_name_problem, normalize_group_name, is_saved_id, annotation_label,
+  annotationHistoryQuery, annotationGroupQuery, groupLabelsQuery, describe_change, method_label, person, clean_labels,
+  group_name_problem, normalize_group_name, is_saved_id, annotation_label, from_set,
+  SEEN_BY, OWN_GROUP, sharing_words, is_narrower, group_owner, other_annotators,
 } from "./annotations";
 
 
@@ -80,6 +81,30 @@ const Panel = styled.section`
     height: 10px;
     border-radius: 2px;
     background: var(--group-color, ${Colors.BLUE4});
+  }
+  .qa-groups-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 8px 0 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: ${Colors.GRAY4};
+  }
+  .qa-owner {
+    flex: none;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: ${Colors.GRAY4};
+  }
+  .qa-sharing {
+    flex-basis: 100%;
+    min-width: 0;
+    font-size: 12px;
+    color: ${Colors.GRAY4};
   }
   .qa-count {
     color: ${Colors.GRAY4};
@@ -372,9 +397,17 @@ const History = ({ annotation, project }) => {
 };
 
 // Why users can't change the boxes of a set
-const read_only_reason = group => !group ? 'Its set is hidden.'
-  : group.personal ? 'It is in someone\'s personal set.'
-  : `Only developers of ${group.project} change the boxes of its shared sets.`;
+const read_only_reason = (group, user) => !group ? 'Its set is hidden.'
+  : !user?.is_logged ? 'Sign in to change it.'
+  : `Only ${group_owner(group)} edits ${group.name}.`;
+
+// A box of a set they can't edit: whose it is, and what they can do
+const ReadOnlyNote = ({ editor, group, annotation }) => <div style={{ fontSize: 12 }}>
+  <p className="qa-muted" style={{ margin: '0 0 6px' }}>
+    {read_only_reason(group, editor.user)}{!!group && !!editor.user?.is_logged && ' Copy the box to your set to change it, or ask them to let others edit theirs.'}
+  </p>
+  {!!editor.draw_group && editor.can_draw && <Button size="small" icon="duplicate" text={`Copy to ${editor.draw_group.name}`} onClick={() => editor.copy(annotation)}/>}
+</div>;
 
 const AnnotationDetails = ({ editor, annotation }) => {
   const group = editor.group_of(annotation.group);
@@ -385,10 +418,11 @@ const AnnotationDetails = ({ editor, annotation }) => {
       <span className="qa-swatch" style={{ '--group-color': group?.color }}/>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={group ? `In the set ${group.name}` : undefined}>{group?.name ?? 'Annotation'}</span>
       {annotation.saving && <Tag minimal>saving…</Tag>}
-      {!can_edit && <Tooltip content={read_only_reason(group)}><Tag minimal icon="lock">read-only</Tag></Tooltip>}
+      {!can_edit && <Tag minimal icon="lock">read-only</Tag>}
       <span style={{ flex: 1 }}/>
       <Button size="small" variant="minimal" icon="cross" aria-label="Unselect (Esc)" title="Unselect (Esc)" onClick={() => editor.setSelected(null)}/>
     </div>
+    {!can_edit && <ReadOnlyNote editor={editor} group={group} annotation={annotation}/>}
     <RectFields annotation={annotation} onChange={update} disabled={!can_edit}/>
     <LabelsField annotation={annotation} group={group} project={editor.project} onChange={labels => update({ labels })} disabled={!can_edit}/>
     <NoteField note={annotation.note} onChange={note => update({ note })} disabled={!can_edit}/>
@@ -472,11 +506,14 @@ const CropActions = ({ editor, picked, onDone }) => {
   </div>;
 };
 
+// Who sees a set, unless everyone does, and whose it is
 const GroupTags = ({ group }) => <>
-  {group.personal && <Tag minimal icon="person" title="Personal: only you see it and change its boxes">personal</Tag>}
-  {group.inherited && <Tag minimal title={`From the parent project ${group.project}`}>{group.project}</Tag>}
+  {group.kind === 'personal' && <Icon icon="person" size={12} title="Only you see it" className={Classes.TEXT_MUTED}/>}
+  {group.kind === 'project' && <Icon icon="projects" size={12} title={`Only seen from ${group.project} and the projects under it`} className={Classes.TEXT_MUTED}/>}
   {group.archived && <Tag minimal icon="archive">archived</Tag>}
-  {!group.can_edit && <Icon icon="lock" size={12} title={read_only_reason(group)} className={Classes.TEXT_MUTED}/>}
+  {!group.mine && <span className="qa-owner" title={sharing_words(group)}>by {group_owner(group)}</span>}
+  {group.others_can_edit && <Icon icon="people" size={12} title="Everyone who sees it edits it" className={Classes.TEXT_MUTED}/>}
+  {!group.can_edit && <Icon icon="lock" size={12} title={`Only ${group_owner(group)} edits it`} className={Classes.TEXT_MUTED}/>}
 </>;
 
 const QaboardGroups = ({ editor }) => {
@@ -494,9 +531,10 @@ const QaboardGroups = ({ editor }) => {
     toggle: id => setPicked(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next; }),
   } : null;
   if (editor.groups.length === 0) return null;
-  return <>
-  <ul className="qa-facet-list" style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label="QA-Board sets of annotations">
-    {editor.groups.map(group => {
+  const mine = editor.groups.filter(group => group.mine), others = editor.groups.filter(group => !group.mine);
+  const others_shown = others.some(editor.visible);
+  const list = (groups, label) => <ul className="qa-facet-list" style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label={label}>
+    {groups.map(group => {
       const shown = editor.visible(group);
       const items = editor.annotations.filter(a => a.group === group.id);
       return <li key={group.id} className="qa-group">
@@ -509,7 +547,7 @@ const QaboardGroups = ({ editor }) => {
           />
           <GroupTags group={group}/>
           <span className="qa-count" title={plural_number(items.length, 'annotation')}>{items.length}</span>
-          {group.can_edit && <Button size="small" variant="minimal" icon="cog" aria-label={`Edit the set ${group.name}`} title={group.mine ? 'Rename, describe, share, archive' : 'Rename, describe, archive'} onClick={() => editor.setDialog({ edit: group })}/>}
+          {group.can_edit && group.id !== OWN_GROUP && <Button size="small" variant="minimal" icon="cog" aria-label={`Edit the set ${group.name}`} title={group.can_share ? 'Rename, describe, share, archive' : 'Rename, describe, archive'} onClick={() => editor.setDialog({ edit: group })}/>}
         </div>
         {shown && items.length > 0 && <ul className="qa-annotation-list">
           {items.slice(0, MAX_LISTED).map(a => <AnnotationItem key={a.id} editor={editor} id={a.id} label={annotation_label(a)} detail={`${a.w}×${a.h}`} picking={picking}/>)}
@@ -517,9 +555,18 @@ const QaboardGroups = ({ editor }) => {
         </ul>}
       </li>;
     })}
-  </ul>
+  </ul>;
+  return <div>
+  {mine.length > 0 && list(mine, 'Your sets')}
+  {others.length > 0 && <>
+    <h3 className="qa-groups-title">
+      {mine.length > 0 ? "Others' sets" : 'Sets'}
+      {others.length > 1 && <Button size="small" variant="minimal" text={others_shown ? 'Hide all' : 'Show all'} aria-label={others_shown ? "Hide all the others' sets" : "Show all the others' sets"} onClick={() => editor.setAllVisible(others, !others_shown)}/>}
+    </h3>
+    {list(others, "Others' sets")}
+  </>}
   {picking && picked.size > 0 && <CropActions editor={editor} picked={picked} onDone={() => setPicked(new Set())}/>}
-  </>;
+  </div>;
 };
 
 const ExternalSource = ({ editor, source }) => {
@@ -556,16 +603,72 @@ const ExternalSource = ({ editor, source }) => {
 
 const NEW_GROUP = '__new__';
 
+const run_copies = 'Runs and collections that used its boxes keep their copy.';
+
+// The set drawn into: who sees it, who edits it. Who made it changes both here, without leaving the drawing
+const Sharing = ({ editor, group }) => {
+  const words = sharing_words(group);
+  if (!group.can_share) return <div className="qa-sharing">{group_owner(group) && `By ${group_owner(group)}. `}{words}</div>;
+  const owner = group.project ?? editor.project;
+  const choice = (title, text, chosen, fields, props) => <MenuItem
+    text={text} icon={chosen ? 'tick' : 'blank'} aria-label={`${title}: ${text}`} aria-current={chosen || undefined}
+    onClick={() => !chosen && editor.share(group, fields)} {...props}
+  />;
+  return <div className="qa-sharing">
+    <PopoverNext placement="bottom-start" popoverClassName={Classes.DARK} content={<Menu aria-label={`Who sees and edits ${group.name}`} style={{ maxWidth: 320 }}>
+      <MenuDivider title="Who sees it"/>
+      {SEEN_BY.filter(({ kind }) => kind !== 'personal' || group.mine).map(({ kind, icon, label }) => <Fragment key={kind}>
+        {choice('Who sees it', label(owner), group.kind === kind, { kind }, { labelElement: <Icon icon={icon}/> })}
+      </Fragment>)}
+      <MenuDivider title="Who can edit it"/>
+      {choice('Who can edit it', group.mine ? 'Only me' : `Only ${group_owner(group)}`, !group.others_can_edit, { others_can_edit: false })}
+      {choice('Who can edit it', 'Everyone who sees it', group.others_can_edit, { others_can_edit: true }, { disabled: group.kind === 'personal' })}
+      {group.id !== OWN_GROUP && <>
+        <MenuDivider/>
+        <MenuItem icon="cog" text="Rename, describe, archive…" onClick={() => editor.setDialog({ edit: group })}/>
+      </>}
+      <li className={Classes.TEXT_MUTED} style={{ padding: '6px 7px 2px', fontSize: 12 }}>{run_copies}</li>
+    </Menu>}>
+      <Button size="small" variant="minimal" endIcon="caret-down" title="Change who sees it and who edits it" style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }} text={words}/>
+    </PopoverNext>
+    {group.id === OWN_GROUP && <div style={{ padding: '0 4px' }}>Your first box makes this set.</div>}
+  </div>;
+};
+
+// Restricting who sees a set that others annotated in
+const NarrowingNote = ({ group, kind, project }) => {
+  const others = other_annotators(group);
+  const count = others.reduce((n, a) => n + a.count, 0);
+  const names = others.slice(0, 3).map(a => person(a.user) ?? 'someone who left');
+  return <>
+    <p>{others.length > 3 ? `${names.join(', ')} and ${others.length - 3} more` : names.join(' and ')} made {plural_number(count, 'annotation')} in {group.name}. {kind === 'personal'
+      ? "They won't see it anymore, nor their boxes in it."
+      : `The set, and their boxes, will only be seen from ${project} and the projects under it.`}</p>
+    <p style={{ marginBottom: 0 }}>{run_copies}</p>
+  </>;
+};
+
+const NarrowAlert = ({ editor }) => {
+  const { narrow: group, fields } = editor.dialog;
+  const close = () => editor.setDialog(null);
+  return <Alert
+    isOpen className={Classes.DARK} icon="eye-off" intent={Intent.WARNING} canEscapeKeyCancel cancelButtonText="Cancel"
+    confirmButtonText={fields.kind === 'personal' ? 'Make it only mine' : `Only show it in ${editor.project}`}
+    onCancel={close} onConfirm={() => { close(); editor.share(group, fields, { told: true }); }}
+  >
+    <NarrowingNote group={group} kind={fields.kind} project={editor.project}/>
+  </Alert>;
+};
+
 // Draw into: <set> (or New set…), Draw (r), Add rectangle
 const DrawTools = ({ editor }) => {
   const id = useId();
   if (!editor.user?.is_logged) return <p className="qa-muted" style={{ margin: 0 }}>Sign in to draw annotations.</p>;
-  if (!editor.can_write) return editor.isPending ? null : <p className="qa-muted" style={{ margin: 0 }}>You can't add annotations to {editor.project}'s sets.</p>;
   if (editor.frame_problem) return <p className="qa-muted" role="status" style={{ margin: 0 }}>{editor.frame_problem}</p>;
   // the image is loading
-  if (!editor.can_draw) return null;
+  if (!editor.can_draw || !editor.draw_group) return null;
   const options = [
-    ...editor.drawable.map(group => ({ value: String(group.id), label: `${group.name}${group.personal ? ' (personal)' : ''}` })),
+    ...editor.drawable.map(group => ({ value: String(group.id), label: `${group.name}${group.mine ? '' : ` (by ${group_owner(group)})`}` })),
     ...(editor.can_create_groups ? [{ value: NEW_GROUP, label: 'New set…' }] : []),
   ];
   return <div className="qa-annotations-tools">
@@ -573,9 +676,9 @@ const DrawTools = ({ editor }) => {
     <HTMLSelect
       id={`${id}-group`}
       size="small"
-      value={editor.draw_group ? String(editor.draw_group.id) : ''}
+      value={String(editor.draw_group.id)}
       onChange={event => event.target.value === NEW_GROUP ? editor.setDialog('new-group') : editor.pickGroup(event.target.value)}
-      options={editor.draw_group ? options : [{ value: '', label: 'Pick a set…', disabled: true }, ...options]}
+      options={options}
     />
     <Button
       size="small"
@@ -588,7 +691,8 @@ const DrawTools = ({ editor }) => {
       title={editor.drawing ? 'Stop drawing (R or Esc)' : 'Draw a rectangle: drag on the image (R)'}
       onClick={() => editor.setDrawing(!editor.drawing)}
     />
-    <Button size="small" icon="add" text="Add rectangle" title="A rectangle in the middle of the image: adjust it with its x, y, w, h, or the arrows" disabled={!editor.draw_group && !editor.can_create_groups} onClick={() => editor.draw_group ? editor.addRectangle() : editor.setDialog('new-group')}/>
+    <Button size="small" icon="add" text="Add rectangle" title="A rectangle in the middle of the image: adjust it with its x, y, w, h, or the arrows" onClick={() => editor.addRectangle()}/>
+    <Sharing editor={editor} group={editor.draw_group}/>
   </div>;
 };
 
@@ -622,35 +726,31 @@ export const AnnotationsPanel = ({ editor }) => {
     {!editor.isPending && !editor.error && total === 0 && editor.groups.length === 0 && <p className="qa-muted" style={{ margin: 0 }}>
       No annotations yet. {editor.can_draw ? <>Press <Key>R</Key> and drag on the image, or <strong>Add rectangle</strong>.</> : null}
     </p>}
-    {editor.dialog && <GroupDialog editor={editor} group={editor.dialog?.edit ?? null} onClose={() => editor.setDialog(null)}/>}
+    {editor.dialog?.narrow ? <NarrowAlert editor={editor}/>
+      : editor.dialog && <GroupDialog editor={editor} group={editor.dialog.edit ?? null} onClose={() => editor.setDialog(null)}/>}
   </Panel>;
 };
 
 
-// A new set (name, description, shared or personal), or a set's settings (also sharing and archiving it)
-const Prefix = styled.span`
-  display: inline-flex;
-  align-items: center;
-  height: 100%;
-  padding: 0 0 0 8px;
-  font-family: var(--qa-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 13px;
-`;
-
+// A new set (name, description, who sees and edits it), or a set's settings (also archiving it)
 export const GroupDialog = ({ editor, group = null, onClose }) => {
   const id = useId();
   const { project, group_info } = editor;
   const editing = !!group;
-  const owner = group?.project ?? project;
-  // sharing with the project needs the developer role; only who created a set shares it, or makes it personal again
-  const can_share = group_info.can_share !== false && (!editing || !!group.mine);
+  // who made it, or an admin, says who sees and edits it
+  const can_share = !editing || !!group.can_share;
   const [name, setName] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
-  const [shared, setShared] = useState(editing ? group.shared !== false : false);
+  const [kind, setKind] = useState(group?.kind ?? 'everyone');
+  const [others_can_edit, setOthersCanEdit] = useState(!!group?.others_can_edit);
   const [archived, setArchived] = useState(!!group?.archived);
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  // the set that has the name, when users can draw into it
+  const [taken, setTaken] = useState(null);
+  const narrows = editing && is_narrower(kind, group);
+  const { data: with_annotators } = useQuery({ ...annotationGroupQuery(group?.id, project), enabled: narrows });
   const full_name = normalize_group_name(name);
   const problem = group_name_problem(full_name);
 
@@ -660,22 +760,26 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
     if (problem || saving) return;
     setSaving(true);
     setError(null);
+    setTaken(null);
     try {
       if (editing) {
         const fields = {};
         if (full_name !== group.name) fields.name = full_name;
         if (description !== (group.description ?? '')) fields.description = description;
-        if (shared !== (group.shared !== false)) fields.shared = shared;
+        if (kind !== group.kind) fields.kind = kind;
+        if (others_can_edit !== !!group.others_can_edit && kind !== 'personal') fields.others_can_edit = others_can_edit;
         if (archived !== !!group.archived) fields.archived = archived;
         if (Object.keys(fields).length) await group_info.update(group, fields);
       } else {
-        const created = await group_info.create({ name: full_name, description, shared });
+        const created = await group_info.create({ name: full_name, description, kind, others_can_edit: others_can_edit && kind !== 'personal' });
         if (created?.id !== undefined) editor.pickGroup(created.id);
         toaster.show({ message: <>Created the set <strong>{created?.name ?? full_name}</strong>: press R and drag on the image to draw into it</>, intent: Intent.SUCCESS, icon: 'draw', timeout: 6000 });
       }
       onClose();
     } catch (err) {
-      setError(err?.response?.status === 409 ? `${owner} already has a set named ${full_name} (maybe someone's personal one): pick another name.` : errorMessage(err));
+      setError(errorMessage(err));
+      const has_it = err?.response?.status === 409 ? from_set(err.response.data?.set) : null;
+      if (!editing && has_it?.can_edit && !has_it.archived) setTaken(has_it);
     } finally {
       setSaving(false);
     }
@@ -688,16 +792,15 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
           label="Name"
           labelFor={`${id}-name`}
           intent={touched && problem ? Intent.DANGER : undefined}
-          helperText={touched && problem ? problem : <>Like a path, e.g. <code>review/flare</code>. It belongs to <strong>{owner}</strong> and its subprojects.</>}
+          helperText={touched && problem ? problem : <>Like a path: <code>noise/flat-areas</code> and <code>noise/edges</code> go together.</>}
         >
           <InputGroup
             id={`${id}-name`}
             className={Classes.MONOSPACE_TEXT}
-            leftElement={<Prefix className={Classes.TEXT_MUTED} title={`The project: elsewhere, it's ${owner}:${full_name || 'name'}`}>{`${owner}:`}</Prefix>}
             value={name}
-            onChange={event => { setName(event.target.value); setError(null); }}
+            onChange={event => { setName(event.target.value); setError(null); setTaken(null); }}
             onBlur={() => setTouched(!!name)}
-            placeholder="review/flare"
+            placeholder="noise/flat-areas"
             intent={touched && problem ? Intent.DANGER : undefined}
             autoFocus
             maxLength={250}
@@ -706,18 +809,22 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
         <FormGroup label="Description" labelFor={`${id}-description`} labelInfo="(optional)" helperText="What its boxes mark, how to label them.">
           <TextArea id={`${id}-description`} fill rows={3} value={description} onChange={event => setDescription(event.target.value)} maxLength={20000}/>
         </FormGroup>
-        <Switch
-          checked={shared}
-          disabled={!can_share}
-          onChange={event => setShared(event.target.checked)}
-          labelElement={<span>
-            Shared with {owner}: its members see it, its developers change its boxes
-            {!can_share && <span className={Classes.TEXT_MUTED}>{editing && !group.mine ? ' (only who created it shares it)' : ' (ask an owner for the developer role)'}</span>}
-          </span>}
-        />
-        {!shared && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: -6 }}>Personal: only you see it and draw into it, until you share it.</p>}
+        <RadioGroup label="Who sees it" selectedValue={kind} disabled={!can_share} onChange={event => setKind(event.currentTarget.value)}>
+          {SEEN_BY.filter(seen => seen.kind !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.kind} value={seen.kind} label={seen.label(group?.project ?? project)}/>)}
+        </RadioGroup>
+        {narrows && <Callout intent={Intent.WARNING} icon="eye-off" compact style={{ marginBottom: 15 }}>
+          {other_annotators(with_annotators).length > 0 ? <NarrowingNote group={with_annotators} kind={kind} project={project}/> : run_copies}
+        </Callout>}
+        <RadioGroup label="Who can edit it" selectedValue={kind === 'personal' || !others_can_edit ? 'owner' : 'all'} disabled={!can_share || kind === 'personal'} onChange={event => setOthersCanEdit(event.currentTarget.value === 'all')}>
+          <Radio value="owner" label={!editing || group.mine ? 'Only me' : `Only ${group_owner(group)}`}/>
+          <Radio value="all" label="Everyone who sees it"/>
+        </RadioGroup>
+        {!can_share && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: -6 }}>{group_owner(group)} made this set: they say who sees it and who edits it.</p>}
         {editing && <Switch checked={archived} onChange={event => setArchived(event.target.checked)} label="Archived: hidden from the lists and the set picker, its annotations stay readable"/>}
-        {!!error && <Callout intent={Intent.DANGER} icon="error">{error}</Callout>}
+        {!!error && <Callout intent={Intent.DANGER} icon="error">
+          {error}
+          {!!taken && <div style={{ marginTop: 6 }}><Button size="small" icon="draw" text={`Draw into ${taken.name}`} onClick={() => { editor.drawInto(taken); onClose(); }}/></div>}
+        </Callout>}
       </DialogBody>
       <DialogFooter actions={<>
         <Button text="Cancel" onClick={onClose}/>

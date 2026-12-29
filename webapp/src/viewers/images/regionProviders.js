@@ -43,6 +43,7 @@ import { is_box, labels_text } from '../../utils/runArea';
 import { LABEL_COLORS, colorIndex } from '../media/media';
 import { resetAfterEachTest } from '../../testState';
 import { inputs_path } from '../../inputs/api';
+import { group_owner } from '../../inputs/annotations';
 
 
 // The presets of the input (in its metadata), and of the configurations: `roi`, or `view.images.roi` (../runView.js).
@@ -147,8 +148,8 @@ const autoRegions = (diff_type, label, description) => ({
 // QA-Board's own annotations of the run's input (docs/rfcs/input-facts.md): the sets seen from the project, read-only
 // here (they're drawn and edited in the Inputs viewer: each region links there). On the run's input and its outputs:
 // they're in the input's pixels, scaled to the images shown. Runs say their input's public id (`test_input_public_id`).
-// Only offered when the project has sets the user sees (`has_fact_sets` in the context, QaboardImageViewer.jsx): else
-// every viewer of every run would ask for nothing.
+// Only asked for when the input has some that the user sees (`annotated_inputs` in the context, QaboardImageViewer.jsx: their
+// public ids, null when there are too many to list): else every viewer of every run would ask for nothing.
 export const QABOARD_ANNOTATIONS = 'qaboard';
 const qaboard_annotations = {
   id: 'annotations-qaboard',
@@ -163,8 +164,9 @@ const qaboard_annotations = {
   overview: true,
   staleTime: 60 * 1000,
   empty: 'No QA-Board annotations of this input',
-  // older servers don't say the input's public id, and projects without sets have none
-  available: ({ output_new, has_fact_sets }) => !!has_fact_sets && !output_new.deleted && !!output_new.test_input_public_id,
+  // older servers don't say the input's public id
+  available: ({ output_new, annotated_inputs }) => !output_new.deleted && !!output_new.test_input_public_id
+    && (annotated_inputs === null || !!annotated_inputs?.has(output_new.test_input_public_id)),
   key: ({ output_new, project }) => [output_new.test_input_public_id, project ?? null],
   find: async ({ output_new, project }, { signal }) => {
     const input_id = output_new.test_input_public_id;
@@ -198,7 +200,8 @@ export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width
     .filter(a => (a.image_width && a.image_height) || (image_width && image_height));
   const counts = {};
   for (const a of boxes) counts[a.group] = (counts[a.group] ?? 0) + 1;
-  const annotated = sets.filter(set => counts[set.id] > 0);
+  // the user's own first
+  const annotated = sets.filter(set => counts[set.id] > 0).sort((a, b) => !!b.mine - !!a.mine);
   const colors = groupColors(annotated);
   const href = project && input_id !== undefined && input_id !== null ? inputs_path(project, { input: input_id }) : undefined;
   const by_id = Object.fromEntries(annotated.map(set => [set.id, set]));
@@ -206,7 +209,8 @@ export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width
     groups: annotated.map(set => ({
       id: set.id,
       label: set.name,
-      detail: set.shared === false ? 'personal' : set.inherited ? set.project : undefined,
+      detail: set.kind === 'personal' ? 'only you' : group_owner(set) ? `by ${group_owner(set)}` : undefined,
+      mine: !!set.mine,
       count: counts[set.id],
       color: colors[set.id],
       shown: true,

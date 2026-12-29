@@ -66,8 +66,8 @@ export const fact_changes = (changes, base = {}) => {
 
 // -- Queries
 
-// {groups: [Set], can_create, can_share}: the sets seen from the project (its own and its ancestors' shared sets, the
-// user's personal ones)
+// {groups: [Set], can_create, own_set_name}: the user's sets, those restricted to the project (or a parent), and the ones
+// everyone sees that have annotations on the project's inputs. `own_set_name`: where the first box goes (own_group)
 export const annotationGroupsQuery = (project, { archived = false } = {}) => queryOptions({
   queryKey: ['fact-sets', project, { archived: !!archived }],
   queryFn: async ({ signal }) => {
@@ -78,8 +78,27 @@ export const annotationGroupsQuery = (project, { archived = false } = {}) => que
   staleTime: 60 * 1000,
 });
 
+// A set, with `annotators`: [{user, count}], who annotated in it, the most first
+export const annotationGroupQuery = (id, project) => queryOptions({
+  queryKey: ['fact-sets', 'one', id, project ?? null],
+  queryFn: async ({ signal }) => from_set((await http.get(`/api/v1/fact-sets/${id}`, { params: { project }, signal })).data),
+  enabled: is_saved_id(id),
+});
+
+// The public ids of the project's inputs with annotations the user sees (a Set), null when there are too many to list:
+// run viewers only ask for the annotations of those (regionProviders.js), one request per page
+export const annotatedInputsQuery = project => queryOptions({
+  queryKey: ['annotated-inputs', project],
+  queryFn: async ({ signal }) => {
+    const { inputs } = (await http.get('/api/v1/inputs/annotated', { params: { project }, signal })).data ?? {};
+    return Array.isArray(inputs) ? new Set(inputs) : null;
+  },
+  enabled: !!project,
+  staleTime: 5 * 60 * 1000,
+});
+
 // {annotations: [Annotation], groups: [Set], image_width, image_height}: an input's boxes, in the sets seen from the
-// project, and the input's size when the server knows it (boxes are in its pixels)
+// project, the sets that have some, and the input's size when the server knows it (boxes are in its pixels)
 export const inputAnnotationsKey = (input_id, project) => ['input-facts', String(input_id), project ?? null];
 export const inputAnnotationsQuery = (input_id, project) => queryOptions({
   queryKey: inputAnnotationsKey(input_id, project),
@@ -121,7 +140,8 @@ export const groupLabelsQuery = (group_id, q = '', project) => queryOptions({
 
 export const createAnnotation = async (input_id, { group, x, y, w, h, labels, note, method = 'manual', image_width, image_height }, project) =>
   from_fact((await http.post(`/api/v1/inputs/${input_id}/facts`, {
-    set: group,
+    // without a set, the server makes the user's own
+    set: group === OWN_GROUP ? undefined : group,
     region: { x, y, w, h, ...(image_width && image_height ? { image_width, image_height } : {}) },
     ...key_value({ labels, note }),
     method,
@@ -135,11 +155,11 @@ export const deleteAnnotation = async (id, version, project) =>
   from_fact((await http.delete(`/api/v1/facts/${id}`, { params: { version, project: project || undefined } })).data);
 export const restoreAnnotation = async (id, project) =>
   from_fact((await http.post(`/api/v1/facts/${id}/restore`, { project: project || undefined })).data);
-// shared: with the project (developers write in it); else personal, the user's only
-export const createAnnotationGroup = async ({ project, name, description, shared = false }) => from_set((await http.post('/api/v1/fact-sets', {
-  project, name: normalize_group_name(name), description: description || undefined, shared: !!shared,
+// kind: who sees it (SEEN_BY). others_can_edit: everyone who sees it edits it, not only who made it
+export const createAnnotationGroup = async ({ project, name, description, kind, others_can_edit }) => from_set((await http.post('/api/v1/fact-sets', {
+  project, name: normalize_group_name(name), description: description || undefined, kind, others_can_edit,
 })).data);
-// fields: some of {name, description, shared, archived}
+// fields: some of {name, description, kind, others_can_edit, archived}
 export const updateAnnotationGroup = async (id, fields, project) => from_set((await http.patch(`/api/v1/fact-sets/${id}`, { ...fields, project: project || undefined })).data);
 
 // 409 stale_version: someone changed the box meanwhile. The server answers the current one (`fact`):
@@ -161,7 +181,7 @@ export const temporary_id = () => `new-${next_temporary++}`;
 export const is_saved_id = id => typeof id === 'number' || (typeof id === 'string' && (/^\d+$/.test(id) || /^[a-z2-7]{16}$/.test(id)));
 
 
-// -- Set names: like collections' (segments of [A-Za-z0-9._ -] joined by "/"), unique in the project, personal sets included
+// -- Set names: like collections' (segments of [A-Za-z0-9._ -] joined by "/"), unique among the sets the same people see
 
 export const normalize_group_name = name => {
   const parts = String(name ?? '').split('/').map(part => part.trim().replace(/\s+/g, ' ')).filter(Boolean);
@@ -176,32 +196,62 @@ export const group_name_problem = name => {
   if (wrong.length > 0) return `Names can have letters, digits, spaces, “.”, “_” and “-”, and “/” for folders, not ${wrong.map(c => `“${c}”`).join(' ')}.`;
   return null;
 };
-// "review/flare" seen from a subproject of its project: "a/b:review/flare"
-export const group_ref = group => group?.inherited ? `${group.project}:${group.name}` : group?.name ?? '';
-
 
 // -- Sets in the viewer
 
-// The sets users draw into: those they write in, not archived
-export const drawable_groups = groups => (groups ?? []).filter(group => group.can_edit && !group.archived);
+// Who sees a set, the widest first. `project`: the one a set is restricted to, or would be
+export const SEEN_BY = [
+  { kind: 'everyone', icon: 'globe', label: () => 'Everyone who can open the image' },
+  { kind: 'project', icon: 'projects', label: project => `Only ${project}` },
+  { kind: 'personal', icon: 'person', label: () => 'Only me' },
+];
+// Whether fewer people would see the set
+export const is_narrower = (kind, group) => SEEN_BY.findIndex(s => s.kind === kind) > SEEN_BY.findIndex(s => s.kind === group?.kind);
 
-// The set to draw into: the one picked last for the project if users still write in it, else their personal ones first
+// Whose set it is, for sets of others: "Bob B"
+export const group_owner = group => group?.mine ? null : person(group?.created_by) ?? 'someone who left';
+
+// Who annotated in a set besides who made it (annotationGroupQuery)
+export const other_annotators = group => (group?.annotators ?? []).filter(a => !a.user || String(a.user.id) !== String(group.created_by?.id));
+
+// "Everyone who can open the image sees it. Only you edit it."
+export const sharing_words = group => {
+  if (group.kind === 'personal') return 'Only you see it.';
+  const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the image sees it';
+  if (!group.others_can_edit) return `${seen}. Only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it.`;
+  return group.kind === 'project' ? `${seen}. Everyone who sees it can edit it.` : `${seen}, and can edit it.`;
+};
+
+// The set of their own that users draw into before they have one: the server makes it with the first box
+export const OWN_GROUP = 'own';
+export const own_group = (name, user) => name ? from_set({
+  id: OWN_GROUP, name, description: '', kind: 'everyone', shared: true, others_can_edit: false, project: null,
+  mine: true, can_edit: true, can_share: true, archived: false, inherited: false, created_by: user,
+}) : null;
+
+// Theirs first, then by name
+const by_owner = (a, b) => !!b.mine - !!a.mine || a.name.localeCompare(b.name);
+
+// The sets users draw into: theirs, then the others' that they can edit, not archived
+export const drawable_groups = groups => (groups ?? []).filter(group => group.can_edit && !group.archived).sort(by_owner);
+
+// The set to draw into: the one picked last for the project if users still write in it, else one of theirs. Never someone
+// else's that they didn't pick: then null, and the first box makes them one (own_group)
 export const default_draw_group = (groups, last) => {
   const drawable = drawable_groups(groups);
   return drawable.find(group => last !== null && last !== undefined && String(group.id) === String(last))
-    ?? drawable.find(group => group.personal)
-    ?? drawable[0]
+    ?? drawable.find(group => group.mine)
     ?? null;
 };
 
-// The sets listed: those with annotations of the input first, then the others users can draw into, by name
+// The sets listed: those with annotations of the input, and the user's own, which come first
 export const listed_groups = (groups, annotations) => {
   const counts = {};
   for (const a of annotations ?? []) counts[a.group] = (counts[a.group] ?? 0) + 1;
   return (groups ?? [])
     .map(group => ({ ...group, shown_count: counts[group.id] ?? 0 }))
-    .filter(group => group.shown_count > 0 || (group.can_edit && !group.archived))
-    .sort((a, b) => (b.shown_count > 0) - (a.shown_count > 0) || a.name.localeCompare(b.name));
+    .filter(group => group.shown_count > 0 || (group.mine && !group.archived))
+    .sort((a, b) => !!b.mine - !!a.mine || (b.shown_count > 0) - (a.shown_count > 0) || by_owner(a, b));
 };
 
 // QA-Board's sets show unless users hid them

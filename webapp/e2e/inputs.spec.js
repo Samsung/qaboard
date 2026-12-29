@@ -44,10 +44,7 @@ const api = {
   '/api/v1/collections/7/inputs': { inputs: inputs.slice(0, 3), total: 3 },
 };
 
-test.beforeEach(async ({ page }, testInfo) => {
-  testInfo.errors_seen = [];
-  page.on('console', msg => msg.type() === 'error' && !/Failed to load resource/.test(msg.text()) && testInfo.errors_seen.push(msg.text()));
-  page.on('pageerror', error => testInfo.errors_seen.push(error.message));
+const mockApi = async page => {
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
@@ -56,6 +53,13 @@ test.beforeEach(async ({ page }, testInfo) => {
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => pathname === k || pathname.startsWith(`${k}/`) || pathname.startsWith(`${k}?`));
     return route.fulfill({ json: key ? api[key] : {} });
   });
+};
+
+test.beforeEach(async ({ page }, testInfo) => {
+  testInfo.errors_seen = [];
+  page.on('console', msg => msg.type() === 'error' && !/Failed to load resource/.test(msg.text()) && testInfo.errors_seen.push(msg.text()));
+  page.on('pageerror', error => testInfo.errors_seen.push(error.message));
+  await mockApi(page);
 });
 
 // oxlint-disable-next-line no-empty-pattern
@@ -152,10 +156,10 @@ const png = (w, h) => {
 
 test('inputs: draw an annotation in the viewer', async ({ page }) => {
   const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
-  const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, archived: false, inherited: false, count: 0 };
+  const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, can_share: true, archived: false, inherited: false, count: 0 };
   const created = [];
   // after beforeEach's: these routes win
-  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true, can_share: true } }));
+  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
   await page.route('**/api/v1/inputs/31**', async route => {
     const request = route.request();
     const { pathname } = new URL(request.url());
@@ -203,12 +207,106 @@ test('inputs: draw an annotation in the viewer', async ({ page }) => {
   await expect(viewer).toHaveCount(0);
 });
 
+// Two people in unrelated projects, on the same image. The server's rules (backend/inputs/facts.py), on `state`
+const annotations_server = async (page, me, where, state) => {
+  const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, image_width: 400, image_height: 200, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
+  const seen = set => set.kind === 'everyone' || (set.kind === 'project' ? set.project === where : set.created_by.id === me.id);
+  const as_me = set => {
+    const mine = set.created_by.id === me.id;
+    return { ...set, shared: set.kind !== 'personal', mine, can_share: mine, can_edit: mine || set.others_can_edit, archived: false, inherited: false, count: state.facts.filter(f => f.set_id === set.id).length };
+  };
+  const sets = () => state.sets.filter(seen).map(as_me);
+  const annotators = set => state.people.map(user => ({ user, count: state.facts.filter(f => f.set_id === set.id && f.created_by.id === user.id).length })).filter(a => a.count);
+  await page.route('**/api/v1/user/me/', route => route.fulfill({ json: { is_authenticated: true, is_active: true, is_anonymous: false, user_id: me.id, user_name: me.user_name, full_name: me.full_name } }));
+  await page.route('**/api/v1/fact-sets**', route => {
+    const request = route.request();
+    const id = Number(new URL(request.url()).pathname.split('/')[4]);
+    const set = state.sets.find(s => s.id === id);
+    if (request.method() === 'PATCH') {
+      const { project: from, ...fields } = request.postDataJSON();
+      Object.assign(set, fields, fields.kind ? { project: fields.kind === 'project' ? from : null } : {});
+    }
+    return route.fulfill({ json: set ? { ...as_me(set), annotators: annotators(set), labels: [] } : { sets: sets(), can_create: true, own_set_name: `${me.user_name}/annotations` } });
+  });
+  await page.route('**/api/v1/inputs/31**', route => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (pathname.endsWith('/file')) return route.fulfill({ body: png(400, 200), contentType: 'image/png' });
+    if (pathname.endsWith('/facts') && request.method() === 'POST') {
+      const { set: set_ref, ...body } = request.postDataJSON();
+      const name = `${me.user_name}/annotations`;
+      if (set_ref === undefined && !state.sets.some(s => s.name === name))
+        state.sets.push({ id: state.sets.length + 1, name, description: '', kind: 'everyone', project: null, others_can_edit: false, created_by: me });
+      const set_id = set_ref ?? state.sets.find(s => s.name === name).id;
+      state.facts.push({ id: 100 + state.facts.length, set_id, input_id: 31, ...body, version: 1, created_by: me, created_at: '2026-11-26T10:00:00Z' });
+      return route.fulfill({ status: 201, json: { ...state.facts.at(-1), can_edit: true } });
+    }
+    const shown = sets().filter(s => s.count > 0);
+    if (pathname.endsWith('/facts')) return route.fulfill({ json: {
+      facts: state.facts.filter(f => shown.some(s => s.id === f.set_id)).map(f => ({ ...f, can_edit: shown.find(s => s.id === f.set_id).can_edit })), sets: shown, image_width: 400, image_height: 200,
+    } });
+    return route.fulfill({ json: { ...chart, runs: [] } });
+  });
+  const open = async () => {
+    await page.goto(`/${where}/inputs?input=31`);
+    const panel = page.getByRole('dialog', { name: /chart.png/ }).getByRole('region', { name: 'Annotations' });
+    await expect(panel.getByRole('combobox', { name: 'Draw into' })).toBeVisible();
+    return panel;
+  };
+  return open;
+};
+
+test('annotations: two people in unrelated projects see each other\'s, then edit the same set, then one restricts it', async ({ page, context }) => {
+  const alice = { id: 1, user_name: 'alice', full_name: 'Alice A' }, bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
+  const state = { people: [alice, bob], sets: [], facts: [] };
+  const other = await context.newPage();
+  await mockApi(other);
+  const open_alice = await annotations_server(page, alice, project, state), open_bob = await annotations_server(other, bob, 'other/project', state);
+  const share = async (panel, words, choice) => {
+    await panel.getByRole('button', { name: words }).click();
+    await panel.page().getByRole('menuitem', { name: choice }).click();
+  };
+
+  // no set to make: the first box goes to alice's own, and the panel says it
+  let panel = await open_alice();
+  await expect(panel.getByRole('combobox', { name: 'Draw into' })).toHaveValue('own');
+  await panel.getByRole('button', { name: 'Add rectangle' }).click();
+  await expect(panel.getByRole('list', { name: 'Your sets' })).toContainText('alice/annotations');
+  await expect(page.getByText(/Your boxes go to your own set, alice\/annotations/)).toBeVisible();
+
+  // bob sees it from his project, whose it is, and why he can't change it
+  let theirs = await open_bob();
+  await expect(theirs.getByRole('list', { name: "Others' sets" })).toContainText('by Alice A');
+  await theirs.getByRole('button', { name: /^no label/ }).click();
+  await expect(theirs.getByRole('region', { name: 'Selected annotation' })).toContainText('Only Alice A edits alice/annotations.');
+  await expect(theirs.getByRole('textbox', { name: 'x (pixels)' })).toBeDisabled();
+
+  // alice lets others edit it: bob draws there
+  await share(panel, /Only you edit it/, 'Who can edit it: Everyone who sees it');
+  await expect.poll(() => state.sets[0].others_can_edit).toBe(true);
+  theirs = await open_bob();
+  await theirs.getByRole('combobox', { name: 'Draw into' }).selectOption({ label: 'alice/annotations (by Alice A)' });
+  await theirs.getByRole('button', { name: 'Add rectangle' }).click();
+  await expect.poll(() => state.facts.map(f => [f.set_id, f.created_by.user_name])).toEqual([[1, 'alice'], [1, 'bob']]);
+
+  // she restricts it to her project: told that bob loses his box first
+  panel = await open_alice();
+  await share(panel, /sees it, and can edit it/, `Who sees it: Only ${project}`);
+  const alert = page.getByRole('alertdialog');
+  await expect(alert).toContainText('Bob B made 1 annotation in alice/annotations.');
+  expect(state.sets[0].kind).toBe('everyone');
+  await alert.getByRole('button', { name: `Only show it in ${project}` }).click();
+  await expect(panel.getByRole('button', { name: `Only seen from ${project}. Everyone who sees it can edit it.` })).toBeVisible();
+  theirs = await open_bob();
+  await expect(theirs.getByText('No annotations yet.')).toBeVisible();
+});
+
 test("inputs: an annotation drawn on a raw's preview is saved in the raw's pixels", async ({ page }) => {
   // the server decoded the raw into a 1000x500 preview; the raw is 4000x2000
   const raw = { id: 32, database: '/data', path: 'night/scene.raw', name: 'scene.raw', folder: 'night', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
-  const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, archived: false, inherited: false };
+  const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, can_share: true, archived: false, inherited: false };
   const created = [];
-  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true, can_share: true } }));
+  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
   await page.route('**/api/v1/inputs/32**', async route => {
     const request = route.request();
     const { pathname } = new URL(request.url());

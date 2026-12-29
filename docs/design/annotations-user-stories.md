@@ -15,7 +15,7 @@ The five stories below follow one set of areas from marking to results. Names an
 
 **Problem.** Dana's denoising team needs flat, dark areas to measure noise. On a raw image, a crop has to start on a green pixel and have an even width and height, or the color pattern shifts.
 
-**What she does.** She opens the image on the Inputs page and draws a box. She labels it `flat-dark` and saves it in the set `noise/flat-areas`, shared with her project.
+**What she does.** She opens the image on the Inputs page and draws a box. She labels it `flat-dark` and saves it in the set `noise/flat-areas`.
 
 **What she sees.** The box slides to the nearest position that fits her rule. She picks the rule once, and other people can have their own:
 
@@ -36,9 +36,9 @@ The saved area is in the image's own pixels, so other teams can use it without k
 
 **What he does.** He opens the image in his own project. There is nothing to configure.
 
-**What he sees.** All the annotations shared on this image, grouped by team and set, each with its label and author. He can hide the sets he doesn't need. He can use Dana's areas but not change them, and he adds his own in his team's set.
+**What he sees.** All the annotations on this image, by set, each with its label and author. He can hide the sets he doesn't need. He can use Dana's areas but not change them, and he adds his own in his set, or copies hers there to change them. If she lets others edit her set, he draws in it.
 
-**What this needs.** Today a project sees its own shared sets and its parent projects' sets. Two teams in separate projects don't see each other's. Sharing between teams needs one more choice when saving a set: only me, my project, or everyone who can open the image.
+**What works today.** All of this. A new set is seen by everyone who can open the image, from any project. Dana can restrict it to her project, or to herself. It needs both projects to use the same file: two copies in two places are two inputs.
 
 ## Story 3: the areas become a test set
 
@@ -109,17 +109,17 @@ for area in areas:
 
 **Built, on this branch:**
 
-- Draw boxes with labels and a note, in personal sets or sets shared with the project
+- Draw boxes with labels and a note, in sets seen by everyone who can open the image, or restricted to a project or a person (stories 1 and 2)
+- Let others edit a set
 - See them on the input and on its runs' images, and find inputs by label
 - Save boxes as a collection of crops, and run a batch on it
 
 **Missing, in the order we need them:**
 
-1. Share sets between teams in separate projects (story 2)
-2. Pick annotations in a batch (story 3)
-3. Read annotations from Python, with their labels (story 4)
-4. Snap boxes to a rule, like aligning to green (story 1)
-5. Regions other than boxes (story 5)
+1. Pick annotations in a batch (story 3)
+2. Read annotations from Python, with their labels (story 4)
+3. Snap boxes to a rule, like aligning to green (story 1)
+4. Regions other than boxes (story 5)
 
 ## Questions to settle
 
@@ -131,6 +131,5 @@ for area in areas:
 
 **For the maintainer**
 
-- Can a set be shared with everyone who can open the image, or should teams share through a parent project?
 - If a batch can pick annotations, do collections still need crops?
 - Which of the missing parts must be in the first version?

@@ -4,19 +4,21 @@
 // - then the site's external sources (backend/annotations.py), read-only, like in run viewers (regionProviders.js)
 // Region ids: QA-Board annotations keep theirs (a number, or "new-N" while being saved), external ones are "ext:<source>:<id>".
 import { useEffect, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
 import { useSiteConfig, useUser } from "../hooks/server";
 import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
+import { errorMessage } from "../api/http";
 import { centeredRect } from "../image-viewer/regionEditing";
 import { annotationProvider, groupColors, isGroupShown } from "../viewers/images/regionProviders";
 import { regionsQuery } from "../viewers/images/regionSearch";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { thumbnail_url } from "./api";
 import {
-  annotation_region, default_draw_group, drawable_groups, input_size, is_group_visible, listed_groups, to_input_pixels, same_aspect,
+  annotation_region, default_draw_group, drawable_groups, input_size, is_group_visible, listed_groups, own_group, to_input_pixels, same_aspect,
+  sharing_words, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP,
 } from "./annotations";
 
 // The frame annotations are drawn and edited in: the input's own pixels, as shown (EXIF applied).
@@ -93,16 +95,28 @@ export const useAnnotationEditor = ({ project, input }) => {
   }
 
   const group_info = useAnnotationGroups(project);
+  const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
   const store = useInputAnnotations(project, input?.id, {
-    user: user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null,
+    user: me,
+    own_set_name: group_info.own_set_name,
     // the rectangle drawn is selected: it keeps its selection once it has its id
-    onSaved: (temporary, saved) => setSelected(current => current === temporary ? saved.id : current),
+    onSaved: (temporary, saved, made) => {
+      setSelected(current => current === temporary ? saved.id : current);
+      if (!made) return;
+      pickGroup(made.id);
+      toaster.show({ message: `Your boxes go to your own set, ${made.name}. ${sharing_words(made)}`, intent: Intent.SUCCESS, icon: 'draw', timeout: 8000 });
+    },
   });
 
   // QA-Board's groups: the input's (with their counts), and the others users can draw into
-  const all_groups = [...store.groups, ...group_info.groups.filter(g => !store.groups.some(s => s.id === g.id))];
+  const own = own_group(group_info.own_set_name, me);
+  const known_groups = [...store.groups, ...group_info.groups.filter(g => !store.groups.some(s => s.id === g.id))];
+  // the group the first box will make, while users have none
+  const new_group = group_info.isPending || known_groups.some(g => g.mine && !g.archived) ? null : own;
+  const all_groups = new_group ? [...known_groups, new_group] : known_groups;
   const colors = groupColors(all_groups);
-  const listed = listed_groups(all_groups, store.annotations).map(group => ({ ...group, color: colors[group.id] }));
+  // the one that isn't made yet, once there's a box in it
+  const listed = listed_groups(all_groups, store.annotations).filter(group => group.id !== OWN_GROUP || group.shown_count > 0).map(group => ({ ...group, color: colors[group.id] }));
   const choices = usePrefsStore(state => state.annotationGroups?.[QABOARD_SOURCE]);
   const setChoices = usePrefsStore(state => state.setAnnotationGroups);
   const visible = group => is_group_visible(group, choices);
@@ -111,17 +125,21 @@ export const useAnnotationEditor = ({ project, input }) => {
     // a hidden group's annotation isn't selected anymore
     if (!shown && store.annotations.some(a => a.id === selected && a.group === group.id)) setSelected(null);
   };
-  const group_of = id => all_groups.find(group => group.id === id) ?? null;
+  const setAllVisible = (groups, shown) => {
+    setChoices(QABOARD_SOURCE, Object.fromEntries(groups.map(group => [group.id, shown])));
+    if (!shown && store.annotations.some(a => a.id === selected && groups.some(group => group.id === a.group))) setSelected(null);
+  };
+  const group_of = id => listed.find(group => group.id === id) ?? all_groups.find(group => group.id === id) ?? null;
   const shown_groups = new Set(listed.filter(visible).map(group => group.id));
 
-  // Drawing into: the group picked (remembered for the project), else the user's personal one, else the first they edit
+  // Drawing into: the group picked (remembered for the project), else one of the user's, else the one their first box makes
   const drawable = drawable_groups(all_groups);
-  const draw_group = default_draw_group(all_groups, picked_group);
-  const can_create_groups = group_info.can_create !== false && !!user?.is_logged;
+  const can_create_groups = !!group_info.can_create && !!user?.is_logged;
+  const draw_group = default_draw_group(all_groups, picked_group) ?? new_group;
   const known = store.image_size ?? input_size(input);
   // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
   const frame = annotation_frame({ known, shown: image_size, preview });
-  const can_write = drawable.length > 0 || can_create_groups;
+  const can_write = !!draw_group || can_create_groups;
   const can_draw = !!input && !!frame.size && can_write;
   // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
   // it said it doesn't know it, as both are asked for together. Asked again once the preview shows.
@@ -141,19 +159,36 @@ export const useAnnotationEditor = ({ project, input }) => {
     return () => { alive = false; };
     // oxlint-disable-next-line react/exhaustive-deps -- once per preview shown
   }, [preview_url]);
-  const pickGroup = value => {
+  function pickGroup(value) {
     const group = all_groups.find(g => String(g.id) === String(value)) ?? null;
     const id = group?.id ?? value;
     setPickedGroup(id);
     rememberGroup(project, id);
     if (group && !visible(group)) setChoices(QABOARD_SOURCE, { [id]: true });
+  }
+  // Draws into a set they can edit that the project doesn't list yet
+  const drawInto = group => {
+    group_info.add(group);
+    pickGroup(group.id);
   };
-  const setDrawing = value => {
-    if (value && !draw_group) {
-      // first, a group to draw into
-      setDialog('new-group');
-      return;
+  // Who sees a set and who edits it (`fields`: {kind} or {others_can_edit}). Told first when others annotated in it, and
+  // wouldn't see it anymore. The set that isn't made yet is made, as asked.
+  const queryClient = useQueryClient();
+  const share = async (group, fields, { told = false } = {}) => {
+    if (group.id === OWN_GROUP) {
+      const made = await group_info.create({ name: group.name, kind: 'everyone', ...fields });
+      return pickGroup(made.id);
     }
+    if (!told && fields.kind && is_narrower(fields.kind, group)) {
+      const known = await queryClient.fetchQuery(annotationGroupQuery(group.id, project));
+      if (other_annotators(known).length > 0) return setDialog({ narrow: known, fields });
+    }
+    await group_info.update(group, fields);
+  };
+  const share_or_say = (...args) => share(...args).catch(error => {
+    toaster.show({ message: errorMessage(error), intent: Intent.WARNING, timeout: 10000 });
+  });
+  const setDrawing = value => {
     setDrawingState(value);
   };
 
@@ -200,10 +235,7 @@ export const useAnnotationEditor = ({ project, input }) => {
   })() : null;
 
   const create = rect => {
-    if (!draw_group) {
-      setDialog('new-group');
-      return null;
-    }
+    if (!draw_group) return null;
     if (!frame.size) {
       toaster.show({ message: frame.problem ?? "The image isn't loaded yet.", intent: Intent.WARNING, timeout: 6000 });
       return null;
@@ -217,6 +249,15 @@ export const useAnnotationEditor = ({ project, input }) => {
     const size = frame.size;
     if (!size) return toaster.show({ message: frame.problem ?? "The image isn't loaded yet: its size is needed to add a rectangle.", intent: Intent.WARNING, timeout: 4000 });
     create({ ...centeredRect(size), imageWidth: size.width, imageHeight: size.height });
+  };
+  // Someone else's box, in the set users draw into
+  const copy = a => {
+    if (!draw_group || !frame.size) return;
+    const { id } = store.create({
+      group: draw_group.id, method: 'manual', x: a.x, y: a.y, w: a.w, h: a.h, labels: a.labels, note: a.note,
+      image_width: a.image_width ?? frame.size.width, image_height: a.image_height ?? frame.size.height,
+    });
+    setSelected(id);
   };
   const editable = id => {
     const a = store.annotations.find(x => x.id === id);
@@ -239,9 +280,13 @@ export const useAnnotationEditor = ({ project, input }) => {
     group_of,
     visible,
     setVisible,
+    setAllVisible,
     drawable,
     draw_group,
     pickGroup,
+    drawInto,
+    share: share_or_say,
+    copy,
     can_create_groups,
     group_info,
     // the annotations
