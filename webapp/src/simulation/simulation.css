@@ -168,6 +168,9 @@ html.bp6-dark[data-sim-palette] :is(.qa-comparison-header, .qa-sim .qa-sim-bar) 
 .qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
 .qa-sim-panel > h3 small { font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
 .qa-sim-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--sim-shade) transparent; }
+/* what's in a window has around it the same thin gap as its caption, and follows its round corners */
+.qa-sim-panel > :is(.qa-sim-scroll, .qa-sim-list) { margin: 0 var(--sim-caption-gap) var(--sim-caption-gap); overflow: hidden auto; border-radius: var(--sim-round-mark) var(--sim-round-mark) var(--sim-round-caption) var(--sim-round-caption); }
+.qa-sim-panel > .qa-sim-list { overflow: hidden; }
 /* the blocks' window ends at the last one, and scrolls when they don't fit */
 .qa-sim-panel:first-child { align-self: start; max-height: 100%; }
 .qa-sim-list { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
@@ -188,6 +191,7 @@ html.bp6-dark .qa-sim-thumb { background: var(--sim-text); }
 .qa-sim-blocks th { position: sticky; top: 0; z-index: 1; padding: 3px 7px; font-weight: 400; text-align: left; white-space: nowrap; background: var(--sim-field); }
 .qa-sim-blocks th::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
 .qa-sim-blocks td { height: 24px; padding: 0 6px; white-space: nowrap; border-bottom: 1px solid var(--sim-line); }
+.qa-sim-blocks tbody tr:last-child td { border-bottom-color: transparent; }
 .qa-sim-blocks td + td { border-left: 1px solid var(--sim-line); }
 /* the signs and the numbers have their columns */
 .qa-sim-blocks .qa-sim-gutter { width: 44px; min-width: 44px; max-width: 44px; padding: 0; font-size: 0; }
