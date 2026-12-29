@@ -1,4 +1,5 @@
 // The Inputs page, the Collections page and a collection's page, against a mocked API: they load, select, open the viewer, without errors.
+import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { test, expect } from './fixtures/test';
 
@@ -211,7 +212,7 @@ test('inputs: draw an annotation in the viewer', async ({ page }) => {
   await expect(details.getByRole('textbox', { name: 'w (pixels)' })).toHaveValue(String(created[0].region.w));
   await expect(viewer.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true');
   // Esc leaves the label's field, unselects, stops drawing, then closes the viewer
-  await expect(viewer.locator('.qiv-edit-panel input')).toBeFocused();
+  await expect(editor.getByRole('combobox', { name: 'Label' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(details).toBeVisible();
   await page.keyboard.press('Escape');
@@ -315,6 +316,118 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   await expect(panel.getByRole('button', { name: `Only seen from ${project}. Everyone who sees it can edit its annotations.` })).toBeVisible();
   theirs = await open_bob();
   await expect(theirs.getByText('No annotations yet.')).toBeVisible();
+});
+
+// A server that keeps the regions of its inputs: { [id]: { path, body, contentType, size? } }. => what it has, by input
+const regions_server = async (page, files) => {
+  const set = { id: 5, project, name: 'review', description: '', kind: 'everyone', shared: true, mine: true, can_edit: true, can_share: true, archived: false, inherited: false, count: 0 };
+  const facts = Object.fromEntries(Object.keys(files).map(id => [id, []]));
+  const list = Object.entries(files).map(([id, { path }]) => ({ id: Number(id), database: '/data', path, name: path.split('/').at(-1), folder: 'day', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' }));
+  let next = 100;
+  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/labels') ? { labels: [{ label: 'car', count: 3 }, { label: 'person', count: 1 }] } : { sets: [set], can_create: true } }));
+  await page.route('**/s/data/**', route => {
+    const file = Object.values(files).find(({ path }) => route.request().url().includes(path));
+    return route.fulfill({ body: file.body, contentType: file.contentType });
+  });
+  await page.route(/\/api\/v1\/facts\/\d+/, route => {
+    const id = Number(new URL(route.request().url()).pathname.split('/')[4]);
+    const fact = Object.values(facts).flat().find(f => f.id === id);
+    const { region, project: _project, version: _version, ...rest } = route.request().postDataJSON();
+    Object.assign(fact, rest, { region: { ...fact.region, ...region }, version: fact.version + 1 });
+    return route.fulfill({ json: fact });
+  });
+  await page.route(/\/api\/v1\/inputs(\?|$)/, route => route.fulfill({ json: { ...api['/api/v1/inputs'], inputs: list, total: list.length } }));
+  await page.route(/\/api\/v1\/inputs\/\d+/, route => {
+    const request = route.request();
+    const [, , , , id, what] = new URL(request.url()).pathname.split('/');
+    const file = files[id];
+    if (what === 'file' || what === 'thumbnail') return route.fulfill({ body: file.body, contentType: file.contentType });
+    if (what === 'facts' && request.method() === 'POST') {
+      const { set: set_id, project: _project, ...body } = request.postDataJSON();
+      const fact = { id: next++, set_id, input_id: Number(id), ...body, version: 1, can_edit: true, created_by: { id: 1, user_name: 'alice' }, created_at: '2026-11-26T10:00:00Z' };
+      facts[id].push(fact);
+      return route.fulfill({ status: 201, json: fact });
+    }
+    if (what === 'facts') return route.fulfill({ json: { facts: facts[id], sets: [set], image_width: null, image_height: null } });
+    return route.fulfill({ json: { ...list.find(input => String(input.id) === id), runs: [], file_url: `/s/data/${file.path}` } });
+  });
+  return facts;
+};
+const drag = async (page, element, from, to) => {
+  const box = await element.boundingBox();
+  await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * to[0], box.y + box.height * to[1], { steps: 6 });
+  await page.mouse.up();
+};
+
+test('annotations: mark many regions with the keyboard and the mouse, over two images', async ({ page }) => {
+  const image = { body: png(400, 200), contentType: 'image/png' };
+  const facts = await regions_server(page, { 31: { path: 'day/a.png', ...image }, 32: { path: 'day/b.png', ...image } });
+  await page.goto(`/${project}/inputs?input=31`);
+  const viewer = page.getByRole('dialog', { name: /a.png/ });
+  await expect(viewer.locator('.qiv-zoom')).toHaveText(/%/);
+  await expect(viewer.getByRole('button', { name: /1\s*car/ })).toBeVisible();
+  const editor = page.getByTestId('qiv-region-editor');
+  await page.keyboard.press('r');
+  // type its label at once: the field has the focus, from the first region
+  await drag(page, editor, [0.1, 0.1], [0.3, 0.4]);
+  await page.keyboard.type('bus');
+  await page.keyboard.press('Enter');
+  // then the last one, with Enter alone; and one by its key
+  await drag(page, editor, [0.4, 0.1], [0.6, 0.4]);
+  await page.keyboard.press('Enter');
+  await drag(page, editor, [0.7, 0.1], [0.9, 0.4]);
+  await page.keyboard.press('2');
+  await expect.poll(() => facts[31].map(f => f.key)).toEqual(['bus', 'bus', 'person']);
+  // the next image: still drawing, and labels chosen before
+  await page.keyboard.press('j');
+  await expect(page.getByRole('dialog', { name: /b.png/ })).toBeVisible();
+  await expect(page.locator('.qiv-zoom')).toHaveText(/%/);
+  await page.keyboard.press('1');
+  await drag(page, editor, [0.1, 0.5], [0.3, 0.8]);
+  await drag(page, editor, [0.4, 0.5], [0.6, 0.8]);
+  await expect.poll(() => facts[32].map(f => f.key)).toEqual(['car', 'car']);
+  // those of the image before
+  await page.keyboard.press('Control+Shift+V');
+  await expect.poll(() => facts[32].map(f => f.key)).toEqual(['car', 'car', 'bus', 'bus', 'person']);
+  expect(facts[32][2].region).toEqual(facts[31][0].region);
+});
+
+// 4 s of silence, 8 kHz mono
+const wav = () => {
+  const samples = 4 * 8000, buffer = Buffer.alloc(44 + samples * 2);
+  buffer.write('RIFF', 0); buffer.writeUInt32LE(36 + samples * 2, 4); buffer.write('WAVEfmt ', 8);
+  buffer.writeUInt32LE(16, 16); buffer.writeUInt16LE(1, 20); buffer.writeUInt16LE(1, 22); buffer.writeUInt32LE(8000, 24);
+  buffer.writeUInt32LE(16000, 28); buffer.writeUInt16LE(2, 32); buffer.writeUInt16LE(16, 34); buffer.write('data', 36); buffer.writeUInt32LE(samples * 2, 40);
+  return buffer;
+};
+test('annotations: some seconds of a sound, and a box in a video', async ({ page }) => {
+  const facts = await regions_server(page, {
+    41: { path: 'day/wind.wav', body: wav(), contentType: 'audio/wav' },
+    42: { path: 'day/garage.mp4', body: fs.readFileSync(new URL('./fixtures/video-new.mp4', import.meta.url)), contentType: 'video/mp4' },
+  });
+  await page.goto(`/${project}/inputs?input=41`);
+  const track = page.getByRole('group', { name: 'Annotations over time' });
+  await expect(track).toBeVisible();
+  await expect(page.locator('.qa-audio')).toContainText('0:04.000');
+  await page.keyboard.press('r');
+  await drag(page, track, [0.25, 0.5], [0.5, 0.5]);
+  await page.keyboard.type('wind');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => facts[41].map(f => [f.key, f.region.type, Math.round(f.region.start), Math.round(f.region.end), 'x' in f.region])).toEqual([['wind', 'interval', 1, 2, false]]);
+
+  // the page keys go to the next input, whatever plays the arrows
+  await page.keyboard.press('PageDown');
+  await expect(page.getByRole('dialog', { name: /garage.mp4/ })).toBeVisible();
+  const editor = page.getByTestId('qiv-region-editor');
+  await expect(editor).toBeVisible();
+  await drag(page, editor, [0.2, 0.2], [0.6, 0.6]);
+  await page.keyboard.type('logo');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => facts[42].map(f => [f.key, f.region.type, f.region.start])).toEqual([['logo', 'interval', 0]]);
+  expect(facts[42][0].region.end).toBeGreaterThan(0);
+  expect(facts[42][0].region.w).toBeGreaterThan(10);
 });
 
 test("inputs: an annotation drawn on a raw's preview is saved in the raw's pixels", async ({ page }) => {
