@@ -22,6 +22,7 @@ import { ALL_CHANNELS } from './histogram';
 import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
+import { Placeholder } from './placeholder';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
 import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, HiddenRegions, LayersMenu, RegionDetails, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
 import { DiffValuesLayer, LevelsLayer, levelsCandidates, NumericDifferenceLayer } from './serverLayers';
@@ -230,6 +231,7 @@ export const ImageViewer = ({
   canUndo = true,
   canRedo = true,
   onImageSize,
+  onImageError,
   swapped: swapped_prop,
   defaultSwapped = false,
   onSwappedChange,
@@ -460,7 +462,8 @@ export const ImageViewer = ({
       stop();
     };
   }, [controller, onViewChange, view_width, view_height]);
-  const main_size = size_a ?? size_b;
+  const placeholder = images.a?.placeholder;
+  const main_size = size_a ?? size_b ?? (placeholder?.width && placeholder.height ? placeholder : null);
   const aspect = main_size ? main_size.height / main_size.width : 3 / 4;
   const side_by_side = mode === 'side-by-side';
   const diff_between = !n_way && mode === 'difference' && diff_layout === 'between';
@@ -513,7 +516,7 @@ export const ImageViewer = ({
 
   // The images
   useEffect(() => {
-    controller.setImage('a', images.a);
+    controller.setImage('a', hasSource(images.a) ? images.a : null);
   });
   useEffect(() => {
     controller.setImage('b', comparing ? images.b : null);
@@ -782,6 +785,12 @@ export const ImageViewer = ({
     if (image_width && image_height) onImageSize?.({ width: image_width, height: image_height });
     // oxlint-disable-next-line react/exhaustive-deps -- when the size changes
   }, [image_width, image_height]);
+  // ...and why it doesn't show, e.g. for apps that have another version of it
+  const image_error = snapshot.a.error;
+  useEffect(() => {
+    if (image_error) onImageError?.(image_error);
+    // oxlint-disable-next-line react/exhaustive-deps -- when it fails
+  }, [image_error]);
   // Picking what to compare with. c goes back to the reference, then to the image picked last.
   const [picker_open, setPickerOpen] = useState(false);
   // Where a pick applies, e.g. every run of the page or this one: the app's options ({ value, label, title?, phrase? })
@@ -1158,6 +1167,7 @@ export const ImageViewer = ({
     }}
     onPointerLeave={() => controller.unhover()}
   >
+    {name === 'a' && placeholder && !image_error && <Placeholder controller={controller} url={placeholder.url} larger={placeholder.larger} image={hasSource(images.a) ? imageKey(images.a) : null} loaded={snapshot.a.fullyLoaded} filter={filter} />}
     <div className="qiv-osd" ref={element => { if (element) controller.attach(name, element); }} style={{ filter }} />
     {levels(name) && <LevelsLayer
       controller={controller}
@@ -1207,7 +1217,7 @@ export const ImageViewer = ({
     {pane_error(name)}
   </div>;
 
-  const loading = snapshot.a.status === 'loading' || (comparing && snapshot.b.status === 'loading')
+  const loading = !!images.a?.loading || snapshot.a.status === 'loading' || (comparing && snapshot.b.status === 'loading')
     || (snapshot.a.status === 'ready' && !snapshot.a.fullyLoaded) || (comparing && snapshot.b.status === 'ready' && !snapshot.b.fullyLoaded);
   const tile_errors = snapshot.a.tileErrors + (comparing ? snapshot.b.tileErrors : 0);
   const different_aspect = comparing && size_a && size_b && Math.abs(size_a.height / size_a.width - size_b.height / size_b.width) > 1e-3;

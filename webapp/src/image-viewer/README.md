@@ -77,6 +77,15 @@ Content-Security-Policy doesn't allow the server). The regions' thumbnails don't
 <ImageViewer image={{ iiif, headers: { Authorization: `Bearer ${token}` }, url: preview }} />
 ```
 
+While a large image loads, a small version of it can show in its place: its `placeholder`, with the image's own size
+when you know it, so that the page doesn't move. `larger`, another URL, is only asked for when the image takes more than
+a moment. Without `iiif` nor `url`, and with `loading: true`, it shows alone, e.g.
+while your app asks for the image's URL.
+
+```jsx
+<ImageViewer image={{ iiif, url, placeholder: { url: thumbnail, width: 6000, height: 4000 } }} />
+```
+
 The images don't have to be "new" and "reference": compare an output with the input, two stages of a pipeline, two
 algorithms... The labels say which is which.
 
@@ -551,6 +560,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `onRegionDuplicate`, `onRegionCopy`, `onRegionPaste` | `(id, { x, y, w, h })`, `(id)`, `() => boolean` | | Ctrl+D or Alt+drag, Ctrl+C, Ctrl+V |
 | `onUndo`, `onRedo`, `canUndo`, `canRedo` | `() => void`, `boolean` | | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd), and their buttons: the app undoes the last change |
 | `onImageSize` | `({ width, height }) => void` | | The first image's size, once known |
+| `onImageError` | `({ message, url?, details? }) => void` | | Why the first image doesn't show, when it fails: e.g. to show another version of it |
 | `swapped`, `defaultSwapped`, `onSwappedChange` | `boolean` | `false` | The reference shows first. Control it to swap several viewers at once |
 | `blindTest`, `onBlindTestChange` | `{ a: 'A' \| 'B', revealed? } \| null` | | [A blind test](#blind-test), controlled, e.g. for every viewer of a page |
 | `maxHeight` | `number \| (windowHeight) => number` | `h => h - 160` | The highest images can be |

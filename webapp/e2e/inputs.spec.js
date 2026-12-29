@@ -224,6 +224,38 @@ test('inputs: draw an annotation in the viewer', async ({ page }) => {
   await expect(viewer).toHaveCount(0);
 });
 
+test("inputs: a big image's thumbnail shows at its place, then its tiles, or its file, downloaded once", async ({ page }) => {
+  const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, image_width: 400, image_height: 200, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
+  const asked = [];
+  let answer;
+  const answered = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/v1/inputs/31**', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.endsWith('/thumbnail')) return route.fulfill({ body: png(100, 50), contentType: 'image/png' });
+    if (pathname.endsWith('/facts')) return route.fulfill({ json: { facts: [], sets: [] } });
+    if (pathname.endsWith('/file')) asked.push('api');
+    return route.fulfill({ json: { ...chart, runs: [], file_url: '/s/data/day/chart.png', size: 5e6, tiles: true } });
+  });
+  // no image server
+  await page.route('**/iiif/**', route => { asked.push('tiles'); return route.fulfill({ status: 502 }); });
+  await page.route('**/s/data/day/chart.png', async route => {
+    asked.push('file');
+    await answered;
+    return route.fulfill({ body: png(400, 200), contentType: 'image/png' });
+  });
+  await page.goto(`/${project}/inputs?input=31`);
+  const viewer = page.getByRole('dialog', { name: /chart.png/ });
+  const placeholder = viewer.locator('.qiv-placeholder');
+  await expect(placeholder).toBeVisible();
+  await expect.poll(() => asked).toContain('file');
+  const before = await placeholder.boundingBox();
+  answer();
+  await expect(placeholder).toHaveCount(0);
+  const after = await viewer.locator('.qiv-osd').first().boundingBox();
+  for (const side of ['x', 'y', 'width', 'height']) expect(Math.abs(after[side] - before[side]), side).toBeLessThan(2);
+  expect(asked.filter(what => what !== 'tiles')).toEqual(['file']);
+});
+
 // Two people in unrelated projects, on the same image. The server's rules (backend/inputs/facts.py), on `state`
 const annotations_server = async (page, me, where, state) => {
   const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, image_width: 400, image_height: 200, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };

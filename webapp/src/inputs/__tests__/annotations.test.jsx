@@ -19,6 +19,9 @@ import { synced_keys } from '../../stores/prefsSync';
 import { AnnotationsPanel } from '../AnnotationsPanel';
 import InputsPage from '../InputsPage';
 
+// the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
+vi.mock('../InputImage', () => ({ default: () => null }));
+
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
 const the_input = { id: 5, database: '/data', path: 'night/a.png', name: 'a.png', image_width: 1000, image_height: 500, runs: 1 };

@@ -2347,6 +2347,9 @@ paths:
                         properties:
                           count: {type: integer}
                           inputs: {type: array, items: {type: object}}
+                      file_url: {type: string, description: "Its file, `/s/...` (or a link to the bucket it is in). Absent when the caller can't read it, or the server doesn't."}
+                      size: {type: integer, description: "Of its file, in bytes."}
+                      tiles: {type: boolean, description: "The image server shows its file like browsers do: true for images whose pixels are stored upright (no EXIF orientation), else absent."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}

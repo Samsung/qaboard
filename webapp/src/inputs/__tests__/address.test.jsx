@@ -13,6 +13,9 @@ import { input_address, input_link, parse_address } from '../address';
 import InputsPage from '../InputsPage';
 import CollectionPage from '../CollectionPage';
 
+// the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
+vi.mock('../InputImage', () => ({ default: () => null }));
+
 const public_id = 'abcdefgh234567xy';
 const street = { id: 1, public_id, database: '/data/street', path: 'night/a.png', name: 'a.png', full_path: '/data/street/night/a.png', runs: 2 };
 const other = { ...street, id: 2, public_id: 'bbbbbbbbbbbbbbbb', database: 's3://frames/v2', full_path: 's3://frames/v2/night/a.png' };

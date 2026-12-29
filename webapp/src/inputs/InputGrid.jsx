@@ -469,10 +469,11 @@ export const default_input_meta = (input, { folder = true } = {}) => [
 // `count`: how many inputs (some may not be loaded yet), `item_at(index)`: an input, undefined until loaded.
 // `loadMore`: asks for the next page, when rows near the end show. `removed`: ids shown as removed (edit mode).
 // `project`: the one the inputs are seen from, for their thumbnails.
+// `onHover(input)`: the pointer comes on a tile, it returns what to call when it leaves (preload.js).
 // `onCheckFiles`: offered when thumbnails say files are missing (ThumbnailNotice).
 export const InputGrid = ({
   count, item_at, loadMore, selection = empty_selection, onSelectionChange, onOpen, removed, badge, meta = default_input_meta,
-  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles,
+  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles, onHover,
 }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
@@ -543,6 +544,8 @@ export const InputGrid = ({
     virtualizer.scrollToIndex(Math.floor(index / columns), { align: 'auto' });
   };
 
+  const leave = useRef(null);
+  const onLeave = () => { leave.current?.(); leave.current = null; };
   const change = next => onSelectionChange?.(next);
   const onClick = (event, index) => {
     setFocused(index);
@@ -641,6 +644,8 @@ export const InputGrid = ({
             title={input.path}
             onClick={event => onClick(event, index)}
             onDoubleClick={() => onOpen?.(index)}
+            onPointerEnter={onHover && (() => { leave.current = onHover(input); })}
+            onPointerLeave={onHover && onLeave}
             onFocus={() => setFocused(index)}
           >
             <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>

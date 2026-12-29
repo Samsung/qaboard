@@ -43,6 +43,7 @@ import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
 import { InputViewer } from "./InputViewer";
+import { usePreloadedViewer } from "./preload";
 import { input_address, no_input } from "./address";
 import { usePicked } from "./picked";
 import { PickedRegions } from "./PickedRegions";
@@ -707,6 +708,7 @@ const InputsPage = () => {
     if (!viewer_open) queryClient.refetchQueries({ queryKey: ['inputs', project], type: 'active', predicate: query => query.state.isInvalidated });
   }, [viewer_open, project, queryClient]);
   usePageTitle(join_title(opened.input && input_name(opened.input), 'Inputs', project_name(project)));
+  const preload = usePreloadedViewer(project, count > 0);
   const openViewer = index => {
     const input = item_at(index);
     if (input) setFilters(input_address(input), { replace: true });
@@ -925,6 +927,7 @@ const InputsPage = () => {
               selection={selection}
               onSelectionChange={changeSelection}
               onOpen={openViewer}
+              onHover={preload}
               meta={tile_meta}
               badge={input_badges}
               onCheckFiles={check.running || !shared_paths ? undefined : check.start}

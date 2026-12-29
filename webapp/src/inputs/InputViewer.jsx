@@ -19,6 +19,7 @@ import { AnnotationsPanel } from "./AnnotationsPanel";
 import { RegionLabel } from "./RegionLabel";
 import { try_now, useUnsavedStore } from "./keepTrying";
 import { MissedTag } from "../components/MissedTags";
+import { usePreloadedInputs } from "./preload";
 import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
 import { alt_key, ctrl_key } from "../utils/keyNames";
@@ -85,6 +86,15 @@ const Shell = styled.div`
   }
   .qa-viewer-image > * {
     width: 100%;
+  }
+  /* the thumbnail, where the image viewer will show the image, under its toolbar (InputImage.jsx: its maxHeight) */
+  .qa-viewer-opening {
+    padding-top: 58px;
+    text-align: center;
+  }
+  .qa-viewer-opening img {
+    width: min(100%, (100vh - 190px) * var(--qa-aspect));
+    aspect-ratio: var(--qa-aspect);
   }
   /* the input, or an image that comes with it */
   .qa-viewer-pictures {
@@ -500,6 +510,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const has_previous = index > 0;
   const has_next = index < count - 1;
   const shell = useRef(null);
+  usePreloadedInputs({ project, around: [has_next && item_at(index + 1), has_previous && item_at(index - 1)] });
   const previous = () => has_previous && onIndexChange(index - 1);
   const next = () => {
     if (!has_next) return;
