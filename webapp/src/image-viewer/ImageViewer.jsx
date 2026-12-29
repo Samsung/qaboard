@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, us
 import { createPortal } from 'react-dom';
 
 import { Comparison, touchFirst } from './comparison';
-import { ComparePanel, useDistances } from './comparePanel';
+import { CompareLine, ComparePanel, useDistances } from './comparePanel';
 import { formatDistance, formatSize, gridLayout, hasSource, nextShown, addedColor, otherColor, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
 import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
@@ -1613,7 +1613,7 @@ export const ImageViewer = ({
         <div>{tools}</div>
       </div>)}
     </OwnIcons>)}
-    {out && place(out.values, 'qiv-outside-values', readout)}
+    {out && place(out.values, 'qiv-outside-values', n_way && !(show_analysis && images_page) ? <CompareLine entries={entries} main={controller} tiles={tiles} base={base} size={size_text ?? '…'} /> : readout)}
     {valuesBelow && !out && <div className="qiv-footer">
       {readout}
       {size_text && <span className="qiv-footer-size" title="The size of the image, in pixels">{size_text}</span>}

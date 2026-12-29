@@ -90,6 +90,35 @@ const ValueRow = ({ entry, number, point, tiles, base, anchorDisplay, anchorValu
   </div>;
 };
 
+// The value of an image's pixel, in the line below
+const ValueField = ({ entry, number, point, tiles, base }) => {
+  'use no memo';
+  const { controller, image, name } = entry;
+  const pixel = controller && point ? controller.imagePixel('a', point) : null;
+  const value = useImageValue(tiles, controller ? image : null, controller?.getSnapshot().a, pixel)?.value ?? (pixel ? controller.displayPixel('a', point)?.slice(0, 3) : null);
+  const gray = value?.length === 3 && value.every(v => v === value[0]);
+  return <div title={name}><dt><Square entry={entry} number={number} /></dt><dd>{value ? <Values values={gray ? value.slice(0, 1) : value} base={base} /> : '–'}</dd></div>;
+};
+
+// The same on one line, without the table, for apps that show the values apart from the images (`outside`)
+export const CompareLine = ({ entries, main, tiles, base, size }) => {
+  'use no memo';
+  const pointer = useSyncExternalStore(main.subscribePointer, main.getPointer);
+  const [last, setLast] = useState(null);
+  const hovering = pointer?.point ?? null;
+  if (hovering && hovering !== last) setLast(hovering);
+  const point = hovering ?? last;
+  const pixel = point ? main.imagePixel('a', point) : null;
+  return <div className="qiv-readout-row">
+    {pointer?.pinned && <PinnedTag onUnpin={() => main.unpin()} />}
+    <dl className="qiv-fields">
+      <div><dt>Pixel</dt><dd>{pixel ? `x ${pixel.x}, y ${pixel.y}` : '–'}</dd></div>
+      {entries.map((entry, i) => <ValueField key={entry.index} entry={entry} number={i + 1} point={point} tiles={tiles} base={base} />)}
+      <div><dt>Size</dt><dd>{size}</dd></div>
+    </dl>
+  </div>;
+};
+
 // entries: [{ index, name, color, textColor, image, controller, anchor }], one per image, in order
 // main: the anchor's viewer: it knows where the pointer is, in every tile
 export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distances, onPair }) => {

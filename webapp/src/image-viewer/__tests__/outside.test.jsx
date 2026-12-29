@@ -128,8 +128,11 @@ describe('outside', () => {
     const page = within(outside.analysis);
     expect(container.querySelector('.qiv-compare')).toBeNull();
     expect(page.getByText('How far apart')).toBeTruthy();
+    expect(outside.values.querySelector('dt')).toBeNull();
     fireEvent.click(page.getByRole('radio', { name: 'Statistics' }));
     expect(page.queryByText('How far apart')).toBeNull();
+    // their values are then on the line under it
+    expect([...outside.values.querySelectorAll('dt')].map(name => name.textContent)).toEqual(['Pixel', '1', '2', '3', 'Size']);
     fireEvent.click(page.getByRole('radio', { name: '3 images' }));
     expect(page.getByText('How far apart')).toBeTruthy();
   });
