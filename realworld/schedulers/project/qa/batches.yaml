@@ -1,0 +1,61 @@
+# 3 files, one with a space and an apostrophe in its path
+ci:
+  inputs: [day, "night shots"]
+
+# 120 short runs
+many:
+  inputs: [day/bridge.txt]
+  configs: [{seconds: 0.1, tens: "${matrix.tens}", ones: "${matrix.ones}"}]
+  matrix:
+    tens: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    ones: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+failures:
+  inputs: [day/bridge.txt]
+  matrix:
+    configs:
+      - [{fails: exception}]
+      - [{fails: exit}]
+      - [{fails: segfault}]
+      - [{seconds: 1}]
+
+too-much-memory:
+  inputs: [day/bridge.txt]
+  configs: [{allocate_mb: 3000, seconds: 60}]
+
+long:
+  inputs: [day/bridge.txt]
+  configs: [{seconds: 600, n: "${matrix.n}"}]
+  matrix:
+    n: [1, 2, 3, 4, 5]
+
+medium:
+  inputs: [day/bridge.txt]
+  configs: [{seconds: 25, n: "${matrix.n}"}]
+  matrix:
+    n: [1, 2, 3, 4]
+
+# 2 at a time, they need more than a job of 1 minute
+longer-than-a-job:
+  inputs: [day/bridge.txt]
+  configs: [{seconds: 25, n: "${matrix.n}"}]
+  matrix:
+    n: [1, 2, 3, 4, 5, 6, 7, 8]
+
+one-long:
+  inputs: [day/bridge.txt]
+  configs: [{seconds: 600}]
+
+hog-and-neighbour:
+  inputs: [day/bridge.txt]
+  matrix:
+    configs:
+      - [{seconds: 25}]
+      - [{seconds: 8, allocate_mb: 3000}]
+
+# 6 at a time, in jobs of 1 minute: the second half is running when they end
+together:
+  inputs: [day/bridge.txt]
+  configs: [{seconds: 50, n: "${matrix.n}"}]
+  matrix:
+    n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]

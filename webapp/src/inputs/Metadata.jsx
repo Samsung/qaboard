@@ -6,9 +6,10 @@
 // - text, true/false, and numbers with few values: their most common values to tick, with how many inputs have each,
 //   and a search in the key's values when it has more than the server lists. A value is ticked to keep the inputs that
 //   have it, or left out with the button next to it ({key: {not: [values]}}); "Invert" turns one into the other.
+//   Keys whose values are all different (capture ids) only have the search: any 20 of them would say nothing.
 // Keys with one value (every input has it, or none) say so on one line.
-// The server's facets: backend/backend/input_catalog.py (metadata_facets, metadata_values).
-import { useEffect, useState } from "react";
+// The server's facets: backend/backend/inputs/catalog.py (metadata_facets, metadata_values).
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, InputGroup, Intent, RangeSlider, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
@@ -18,6 +19,7 @@ import {
 } from "./api";
 import { can_log, guess_scale, scale_of, bin_range } from "./scale";
 import { usePrefsStore } from "../stores/prefs";
+import { useDebounced } from "../utils/useDebounced";
 
 
 // Numbers with this many values or fewer are ticked like text (0/1 flags, two exposures): a range would be slower
@@ -238,31 +240,28 @@ const RangeFacet = ({ facet, range, onRange, scale: scale_name = 'linear', onSca
   </div>;
 };
 
-// After a pause in typing
-const useDebounced = (value, delay = 250) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-};
+
+// Whether each input has a value of its own (capture ids), and there are more than the server lists: two inputs with a
+// value each aren't ids. Both are counted without the key's own filter.
+export const is_unique = facet => facet.distinct > facet.values.length && facet.distinct === facet.count;
 
 const values_shown = 5;
 // `selected`: the values kept, `excluded`: those left out (one or the other)
 const ValuesFacet = ({ facet, selected, excluded = [], onToggle, onExclude, onInvert, onClear, project, filters }) => {
   const [all, setAll] = useState(false);
   const [search, setSearch] = useState('');
-  const searched = useDebounced(search.trim());
+  const searched = useDebounced(search.trim(), 250);
   // the server lists the 20 most common values: more, and users search the others
   const searchable = facet.distinct > facet.values.length;
   const found = useQuery({ ...metadataValuesQuery(project, filters, facet.key, searched), enabled: !!project && searchable && !!searched });
   const searching = searchable && !!searched;
+  const unique = is_unique(facet);
   // numbers in their order (0, 1, 2), not by how many inputs have them
   const by_number = list => facet.type === 'number' ? [...list].sort((a, b) => Number(a.value) - Number(b.value)) : list;
   const listed = by_number(searching ? found.data?.values ?? [] : facet.values);
   const picked = [...selected, ...excluded];
-  const values = searching ? listed : listed.filter((v, i) => all || i < values_shown || picked.includes(v.value));
+  // the ones picked stay, to remove them (capture ids: the search found them, their count isn't known here)
+  const values = searching ? listed : listed.filter((v, i) => (!unique && (all || i < values_shown)) || picked.includes(v.value));
   const missing = searching ? [] : picked.filter(value => !listed.some(v => v.value === value));
   return <>
     {searchable && <InputGroup
@@ -277,11 +276,11 @@ const ValuesFacet = ({ facet, selected, excluded = [], onToggle, onExclude, onIn
       rightElement={searching && found.isFetching ? <Spinner size={14}/> : undefined}
     />}
     <ul className="qa-meta-values">
-      {[...values, ...missing.map(value => ({ value, count: 0 }))].map(v => <li key={v.value} className={excluded.includes(v.value) ? 'qa-meta-excluded' : undefined}>
+      {[...values, ...missing.map(value => ({ value, count: unique ? null : 0 }))].map(v => <li key={v.value} className={excluded.includes(v.value) ? 'qa-meta-excluded' : undefined}>
         <Checkbox
           checked={selected.includes(v.value)}
           onChange={() => onToggle(facet.key, v.value)}
-          labelElement={<span className="qa-meta-value"><span className="qa-facet-name" title={v.value}>{value_label(facet, v.value)}</span><span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{v.count.toLocaleString('en')}</span></span>}
+          labelElement={<span className="qa-meta-value"><span className="qa-facet-name" title={v.value}>{value_label(facet, v.value)}</span><span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{v.count?.toLocaleString('en')}</span></span>}
         />
         {!!onExclude && <Button
           className="qa-meta-exclude" variant="minimal" size="small" icon="disable"
@@ -295,10 +294,11 @@ const ValuesFacet = ({ facet, selected, excluded = [], onToggle, onExclude, onIn
       {searching && found.isSuccess && listed.length === 0 && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>No value contains “{searched}”</li>}
       {searching && found.isError && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>Couldn't search the values</li>}
       {searching && (found.data?.distinct ?? 0) > listed.length && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
-        the {listed.length} most common of {found.data.distinct.toLocaleString('en')} matching values
+        {unique ? listed.length : `the ${listed.length} most common`} of {found.data.distinct.toLocaleString('en')} matching values
       </li>}
-      {!searching && !all && listed.length > values_shown && <li><Button variant="minimal" size="small" text={`${listed.length - values_shown} more`} onClick={() => setAll(true)}/></li>}
-      {!searching && (all || listed.length <= values_shown) && searchable && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
+      {!searching && unique && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>Each input has its own value: search them above</li>}
+      {!searching && !unique && !all && listed.length > values_shown && <li><Button variant="minimal" size="small" text={`${listed.length - values_shown} more`} onClick={() => setAll(true)}/></li>}
+      {!searching && !unique && (all || listed.length <= values_shown) && searchable && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
         and {(facet.distinct - listed.length).toLocaleString('en')} rarer values: search them above
       </li>}
       {picked.length > 0 && !!onInvert && <li className="qa-meta-actions">

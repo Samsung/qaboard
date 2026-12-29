@@ -179,8 +179,8 @@ class TestRemoteDefault(GuardTestCase):
     """Each way qa talks to the server: results, uploads, reads, analytics, the gate, the MCP tools, doctor"""
     from qaboard import api, analytics, http_client, doctor
     from qaboard.auth import Server
-    from qaboard.gate import fetch_comparison
-    from qaboard.evidence_base import Api
+    from qaboard.gate.command import fetch_comparison
+    from qaboard.evidence.base import Api
     from qaboard.http_client import ResultsError
     prefix = f"{REMOTE_DEFAULT}/api/v1"
     with redirect_stderr(io.StringIO()) as stderr, \

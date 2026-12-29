@@ -35,7 +35,7 @@ commit.
    </TabItem>
    <TabItem value="gitlab-ci" label="GitLab CI">
 
-   <RepoFile path="website/snippets/ci/gitlab-ci-bit-accuracy.yml" title=".gitlab-ci.yml" highlight="19-25" untested />
+   <RepoFile path="website/snippets/ci/gitlab-ci-bit-accuracy.yml" title=".gitlab-ci.yml" highlight="18-30" untested />
 
    </TabItem>
    </Tabs>
@@ -47,7 +47,24 @@ commit.
 
 `qa check-bit-accuracy` also compares the runs' input files (see [manifests](#input-and-output-manifests)), so it
 tells you when a change comes from the inputs. To fail on metrics instead of files, see the
-[quality gate](/docs/quality-gate), whose `require_bit_accuracy` checks the same files.
+[quality gate](/docs/quality-gate), that can [check files too](#in-the-gate).
+
+### In the quality gate {/* #in-the-gate */}
+If you use the [quality gate](/docs/quality-gate), it can check files next to your metrics, on the runs it already compares:
+
+```yaml title="qaboard.yaml"
+gate:
+  require_bit_accuracy: strict
+```
+
+| | `true` | `strict` |
+|---|---|---|
+| A file that both runs have differs | fails | fails |
+| A file of the reference's run is missing | says it, and fails when none is left | fails |
+| A new file | says it | says it |
+
+`strict` needs `qa` and a server from August 2027. It isn't quite `qa check-bit-accuracy --strict`, which also fails for new files. The
+gate's reference is the latest commit of the reference branch, and `qa check-bit-accuracy`'s [the one you started from](#which-reference).
 
 ## See which files changed {/* #soft-bit-accuracy-checks-from-the-ui */}
 The commit page's **Output files** view lists the files of each run that differ from the reference run's (identical
@@ -65,7 +82,8 @@ files are hidden by default). Click a file to diff it with the reference's:
 
 Like `qa check-bit-accuracy`, the web app only checks the files selected by `bit_accuracy.patterns`. When all of them
 are identical, the run is tagged **Bit-accurate**. The other files are still listed when they differ, greyed and
-tagged **not checked**: for instance *metrics.json*, which has the run's measured run time. Unlike
+tagged **not checked**: for instance *metrics.json*, which has the run's measured run time, or
+[*manifest.outputs.json*](#input-and-output-manifests), the list of the files and their hashes. Unlike
 `qa check-bit-accuracy` without `--strict`, checked files that exist in only one of the runs also make the web app
 show differences.
 
@@ -83,7 +101,7 @@ bit_accuracy:
   *out.png* and *some/folder/out.png*. `*` also matches `/`.
 - Files whose path starts with one of the `bit_accuracy.ignore` patterns are not checked.
 - Files that change at each run are never checked: *metrics.json* (it has the run time), *run.json*, *log.txt*,
-  *log.lsf.txt* and *manifest.inputs.json* (`qa check-bit-accuracy` compares it on its own, see
+  *log.lsf.txt*, *manifest.outputs.json* and *manifest.inputs.json* (`qa check-bit-accuracy` compares it on its own, see
   [manifests](#input-and-output-manifests)).
 
 The web app's **Output files** and the [quality gate](/docs/quality-gate)'s `require_bit_accuracy` check the same
@@ -111,12 +129,51 @@ outputs with Windows line endings, recorded on Linux, they differ once from your
 those files binary.
 </details>
 
+### Files without a hash {/* #files-without-a-hash */}
+Files are compared by the hashes in the runs' [manifests](#input-and-output-manifests). A run that was killed didn't save
+them, and with older versions of QA-Board, opening a run just as it ended could erase them: QA-Board only knows its files' sizes. Files of the same size may still differ, so they never count as identical:
+- The **Output files** view lists them as **no hash**, and doesn't tag the run **Bit-accurate**. `unknown:` in the filter
+  keeps only them. Click one to compare it.
+- `qa check-bit-accuracy` reads the files when they're still in both runs' folders. Otherwise it lists them and fails.
+- The quality gate's `require_bit_accuracy` is undecidable.
+
+To get the hashes, run the test again.
+
+The footer of *.hex* images can change without failing the checks when both manifests have a hash of their pixels
+(`md5_data`). Without it, the whole files are compared.
+
 ## Which reference {/* #which-reference */}
 `qa check-bit-accuracy --batch <batch>` compares the results of `qa batch <batch>` with:
-- the latest commit of `project.reference_branch` (default: your repository's default branch, else `main`) on your git remote,
-- or, in the CI of that branch, the commit's parents: a merge is compared with the commits it merges,
-- or what you give with `--reference`: a branch, a tag or a commit. The camera ISP compares with its release,
+- the commit of the reference branch you started from (git's *merge base*): only your changes make a difference, not what
+  others merged since, and its CI is usually over. After you merge the reference branch in yours, it's the commit you merged,
+- or, in the CI of the reference branch, the commit's parents: a merge is compared with the commits it merges,
+- or what you give with `--reference`: another branch (also where you left it), or exactly this tag or commit. `qa` asks
+  your git remote where branches and tags are now. If it can't reach it, it uses your last `git fetch`, with a warning.
+  The camera ISP compares with its release,
   `qa --platform hw-model check-bit-accuracy --batch bitexact --reference <release-sha>`.
+
+The reference branch is `project.reference_branch` in *qaboard.yaml*, else your repository's default branch, else `main`.
+
+### The latest commit instead {/* #latest */}
+To compare with the latest commit of the reference branch, as it is on your git remote when the check runs, use
+`--compare-with latest`, or for the whole project:
+
+```yaml title="qaboard.yaml"
+bit_accuracy:
+  compare_with: latest  # default: merge-base
+```
+
+It also finds changes that only differ once combined with what others merged. But the reference moves: a check that
+passed can fail when it runs again, and it may wait for a CI that just started.
+
+### Shallow clones {/* #shallow-clones */}
+Many CIs only fetch the last commits, where git can't tell which commit you started from. Then `qa` asks GitLab or
+GitHub, with the [token of the commit statuses](/docs/ci-integration#commit-statuses). GitLab's merge request pipelines
+don't need one. Without an answer, it compares with the latest commit, and warns. To do without a token, fetch the whole
+history: `fetch-depth: 0` for GitHub's `actions/checkout`, `GIT_DEPTH: 0` in GitLab CI.
+
+### Which results {/* #which-results */}
+A `<batch>` that is neither a batch nor the path of inputs fails the check: a typo would compare nothing.
 
 If the reference commit's CI isn't over, `qa` waits for it. It asks GitLab for the commit's pipeline jobs, or GitHub
 for its statuses and check runs, so it needs a token (see [CI integration](/docs/ci-integration#commit-statuses));
@@ -140,19 +197,23 @@ like the web app picks reference runs (see [options](#options)):
    `/mnt/outputs/{user}`, it looks in every user's folder: the reference's runs were saved by its CI's user. When a run
    is missing, it prints where it looked.
 
-Your own runs are where `qa batch` saves them, in the storage.
+Your own runs are where `qa batch` saves them, in the storage. When they send their files to QA-Board, that's the job's *output/* folder: check
+them in the same job, or pass the folder to the next one, like the [GitLab CI example](#hard-qa-check-bit-accuracy-on-the-cli) does with `artifacts`.
 The reference's runs are CI runs, so their label isn't prefixed by your name like yours:
 to compare with runs you shared, use `--reference-label "@<your-user>| <label>"`.
 
 ## Options {/* #options */}
 - `--strict`: by default only the files that exist in both runs are compared. With `--strict`, files that exist in
-  only one of the runs are errors too.
+  only one of the runs are errors too. Even without it, a run that made files to check fails when its reference's
+  *manifest.outputs.json* lists no file at all: nothing says that its files are the same. Run the reference again.
+- `--compare-with latest`: compare with the reference branch's latest commit, not the one you started from
+  (see [the latest commit instead](#latest)).
 - `--reference-label`: compare with the reference's runs that used another [label](/docs/using-the-qa-cli#qa---label-my-label),
   e.g. `qa --label new check-bit-accuracy --batch all --reference-label old`.
-- `--reference-match closest`: compare each run with the reference's closest run on the same input, like the web
-  app: the one with the fewest different configurations, then tuning parameters, on the same platform if possible.
-  Use it when the reference didn't run the same configurations, e.g. you're testing a new one. `qa` says which runs
-  were compared with a different one, and how they differ. By default (`exact`) runs without an identical reference
+- `--reference-match closest` compares each run with the reference's closest run on the same input, like the web app.
+  The closest is in the same database if possible, and the one with the fewest different configurations, then tuning parameters, on the same platform if
+  possible. Use it when the reference didn't run the same configurations, e.g. you're testing a new one. `qa` says which
+  runs were compared with a different one, and how they differ. By default (`exact`), runs without an identical reference
   run fail.
 - `--reference-platform`: compare with the reference's runs on another platform, e.g.
   `qa --platform hw-model check-bit-accuracy --batch <batch> --reference-platform linux`.

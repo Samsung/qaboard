@@ -9,7 +9,7 @@ import { toaster } from "../toaster";
 import { Time } from "../settings/format";
 import { UserAvatar } from "../components/avatars";
 import { sendAccessRequest, signOut } from "./api";
-import { useAppName } from "../hooks";
+import { useAppName } from "../hooks/server";
 import { Callout, Heading, useHeadingLevel } from "../components/headings";
 
 

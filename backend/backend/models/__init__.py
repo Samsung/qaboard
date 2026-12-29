@@ -4,6 +4,7 @@ from .TestInput import *
 from .Output import *
 from .Batch import *
 from .CiCommit import *
+from .GitRef import GitRef, CommitRef
 from .Project import *
 from .Namespace import *
 from .User import *
@@ -30,5 +31,6 @@ from .AgentDispatch import *
 from .ProjectSecret import *
 from .InputMetadata import *
 from .RunCounter import *
+from .BatchRunCount import BatchRunCount
 from .InputEmbedding import *
 from .DeletedBatch import DeletedBatch

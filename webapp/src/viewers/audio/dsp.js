@@ -135,6 +135,74 @@ export function fft(re, im) {
   }
 }
 
+// How many samples `channels` are late compared with `channels_ref` (negative: early), at the same rate: where their
+// cross-correlation is the highest, up to a second away. null when nothing in them matches, e.g. two voices.
+// Measured on a few seconds where the reference is the loudest: a delay is the same all along.
+const ALIGNED_SAMPLES = 2 ** 18;
+const SAME_SOUND = 0.3;
+export function delayOf(channels, channels_ref, sample_rate) {
+  const a = mixdown(channels), b = mixdown(channels_ref);
+  const length = Math.min(a.length, b.length, ALIGNED_SAMPLES);
+  const start = loudest(b, length, Math.min(a.length, b.length));
+  const furthest = Math.min(Math.round(sample_rate), length - 1);
+  let size = 2;
+  while (size < length + furthest) size *= 2;
+  // both are real: one transform gives the two spectra, a's in the even part and b's in the odd one
+  const re = new Float64Array(size), im = new Float64Array(size);
+  let power_a = 0, power_b = 0;
+  for (let i = 0; i < length; i++) {
+    re[i] = a[start + i];
+    im[i] = b[start + i];
+    power_a += re[i] * re[i];
+    power_b += im[i] * im[i];
+  }
+  if (!power_a || !power_b) return null;
+  fft(re, im);
+  // A * conj(B), conjugated: a forward transform then gives the correlation (it's real), up to `size`
+  const cross_re = new Float64Array(size), cross_im = new Float64Array(size);
+  for (let k = 0; k < size; k++) {
+    const m = (size - k) % size;
+    const a_re = (re[k] + re[m]) / 2, a_im = (im[k] - im[m]) / 2;
+    const b_re = (im[k] + im[m]) / 2, b_im = (re[m] - re[k]) / 2;
+    cross_re[k] = a_re * b_re + a_im * b_im;
+    cross_im[k] = a_re * b_im - a_im * b_re;
+  }
+  fft(cross_re, cross_im);
+  let best = 0, highest = -Infinity;
+  // the shortest delay of those that match as well, e.g. for periodic sounds
+  for (let lag = 0; lag <= furthest; lag++)
+    for (const delay of lag ? [lag, -lag] : [0]) {
+      const value = cross_re[(delay + size) % size];
+      if (value > highest * (1 + 1e-9)) [best, highest] = [delay, value];
+    }
+  return highest / size >= SAME_SOUND * Math.sqrt(power_a * power_b) ? best : null;
+}
+
+// Where the `length` loudest samples in a row start, about, among the `end` first
+function loudest(samples, length, end) {
+  const step = Math.max(1, Math.floor(length / 4));
+  let start = 0, highest = -1;
+  for (let from = 0; from + length <= end; from += step) {
+    let power = 0;
+    for (let i = from; i < from + length; i++) power += samples[i] * samples[i];
+    if (power > highest) [start, highest] = [from, power];
+  }
+  return start;
+}
+
+// Both on the time axis of `channels`, once `channels_ref` is moved by the delay. Silent where only one has samples: the
+// ends that don't overlap aren't a difference.
+export function align(channels, channels_ref, delay) {
+  const length = channels[0].length;
+  const start = Math.max(0, delay), end = Math.max(start, Math.min(length, channels_ref[0].length + delay));
+  const moved = (samples, by) => {
+    const out = new Float32Array(length);
+    out.set(samples.subarray(start - by, end - by), start);
+    return out;
+  };
+  return [channels.map(samples => moved(samples, 0)), channels_ref.map(samples => moved(samples, delay))];
+}
+
 // Short-time Fourier transform of the mean of the channels, in dBFS (a full-scale sine is 0 dB), with a Hann window.
 // `frames` frames centered at regular intervals over samples [start, end): one per pixel column of what's shown, so
 // zooming in computes finer frames. Only the samples of the frames are read: long files cost what's drawn.

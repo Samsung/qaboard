@@ -141,7 +141,7 @@ the viewer and the image server all cache by path, and we can't clear them all.
    (`"skipped": true`). `--list-output-dirs` stays "where results are now". Pipelines that listed a batch before
    running it read the previous attempt, that the run then removed: `--save-runs <file>` writes where the batch's
    runs were saved once they ran, so scripts don't have to guess. Writing *latest_attempt.txt* only when the run
-   starts is in `docs/warts.md`.
+   starts is in `docs/todo/cli-sdk.md`.
 
 ## What ships
 - `qaboard/attempts.py`, used by `qa run`, `qa batch`, `qa postprocess`, `qa sync`, `qa get`, `qa check-bit-accuracy`.

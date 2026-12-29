@@ -2,36 +2,40 @@
 Usage events: what people do in the web app and with the `qa` CLI, sent by those clients (backend/usage.py).
 Never written by the server on its own: server-side, people and automation look alike. Kept forever: it's small.
 """
+import datetime
+from typing import Any
+
 from backend import clock
 
-from sqlalchemy import Column, BigInteger, Integer, String, Boolean, DateTime, Index, DDL, event, text
+from sqlalchemy import BigInteger, Integer, String, Boolean, DateTime, Index, DDL, event, text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 
 
 class UsageEvent(Base):
   __tablename__ = 'usage_events'
 
-  id = Column(BigInteger, primary_key=True)
+  id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
   # when it happened, as the client says, clamped close to when we received it
-  created_at = Column(DateTime, nullable=False, default=clock.utcnow)
-  received_at = Column(DateTime, nullable=False, default=clock.utcnow)
+  created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
+  received_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
   # webapp, cli
-  source = Column(String(), nullable=False)
+  source: Mapped[str] = mapped_column(String(), nullable=False)
   # snake_case, e.g. page_view, cli_command: see docs/design/usage-analytics.md
-  event = Column(String(), nullable=False)
+  event: Mapped[str] = mapped_column(String(), nullable=False)
   # no foreign key: events outlive accounts
-  user_id = Column(Integer, nullable=True)
+  user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
   # as known at the time, or what the CLI says it runs as when it sends no token
-  user_name = Column(String(), nullable=True)
+  user_name: Mapped[str | None] = mapped_column(String(), nullable=True)
   # false when the CLI said who it was without a token
-  verified = Column(Boolean, nullable=False, default=True, server_default='true')
+  verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default='true')
   # the browser's or machine's random id, to count distinct anonymous clients
-  client_id = Column(String(), nullable=True)
+  client_id: Mapped[str | None] = mapped_column(String(), nullable=True)
   # repo/subproject, when the event is about a project
-  project_id = Column(String(), nullable=True)
-  properties = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+  project_id: Mapped[str | None] = mapped_column(String(), nullable=True)
+  properties: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default='{}')
 
   __table_args__ = (
     Index('ix_usage_events_created_at', 'created_at'),

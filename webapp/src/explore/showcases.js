@@ -2,8 +2,8 @@
 // The server sends those of the projects the user can read: [{project, title, text, link}], link a path of this server.
 import { useMemo } from "react";
 
-import { useSiteConfig } from "../hooks";
-import { VIEWS, normalize_view } from "../views";
+import { useSiteConfig } from "../hooks/server";
+import { VIEWS, normalize_view } from "../routing/views";
 
 // The project's, in the order admins listed them
 export const showcases_of = (showcases, project) => (showcases ?? []).filter(showcase => showcase?.project === project && showcase.title && showcase.link);

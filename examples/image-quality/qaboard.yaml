@@ -85,6 +85,3 @@ gate:
 runners:
   local:
     concurrency: -1   # one run per CPU
-
-storage:
-  linux: /mnt/qaboard

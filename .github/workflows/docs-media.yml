@@ -81,14 +81,14 @@ jobs:
       DOCS_MEDIA_BIN: ${{ github.workspace }}/../docs-media-bin
       KIND_VERSION: v0.32.0   # the helm-e2e job's (ci.yaml)
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # pull requests: the branch itself (not the merge commit), to commit website/media.json to it
           ref: ${{ github.event.pull_request.head.ref || github.ref }}
           # gc and the affected shots need the history and the tags
           fetch-depth: 0
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: docs-media/*.py
@@ -131,7 +131,7 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
           if [ -z "$only" ]; then echo "::notice::No shot is affected by this change"; fi
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.scope.outputs.only != ''
         with:
           node-version: 24.x
@@ -165,15 +165,15 @@ jobs:
         run: |
           echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         if: steps.scope.outputs.only != ''
         with:
           version: v4.3.0   # the helm-e2e job's (ci.yaml)
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.scope.outputs.only != ''
       - name: Build the images
         if: steps.scope.outputs.only != ''
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: docker-compose.yml
@@ -191,7 +191,7 @@ jobs:
       # The fleet assistant's model weights (examples/agent-evals: 1 GB from Hugging Face), in case the stories are seeded
       - name: Cache the fleet assistant's models
         if: steps.scope.outputs.only != ''
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/kitefin/fleet-assistant/models   # $FLEET_ASSISTANT_MODELS, qa/models.py
           key: fleet-assistant-models-${{ hashFiles('examples/agent-evals/inputs.lock.yaml') }}
@@ -334,7 +334,7 @@ jobs:
 
       - name: Gallery
         if: always() && steps.scope.outputs.only != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-media-gallery
           path: |

@@ -20,7 +20,7 @@ import uuid
 from backend import clock
 import subprocess
 
-from backend import db_session
+from backend.database import db_session
 from qaboard.conventions import Reason
 from .shell_utils import quote, is_shell_safe, safe_user_name, lsf_bridge_command
 from .storage import check_storage_path
@@ -145,7 +145,7 @@ def redo_outputs(batch, outputs, user_info, actor=None, selection=None) -> dict:
   user = safe_user_name(user_info['user_name'])
   ci_commit = batch.ci_commit
   # We run code from there
-  check_storage_path(ci_commit.artifacts_dir)
+  ci_commit.check_artifacts_dir()
   # redo_response refuses first, with its reason
   if refused := refusal(redo=True):
     raise ValueError(refused)
@@ -234,7 +234,7 @@ def redo_outputs(batch, outputs, user_info, actor=None, selection=None) -> dict:
         db_session.commit()
       submission.update(submit_driver(script_path, log_dir, user_info, ci_commit, command_id, on_prepared=record_driver, token=token))
       submission["status"] = "submitted"
-    elif runner == 'bridge':
+    elif runner == 'bridge' and command is not None:
       logger.info("Running the batch %s with the bridge: %s", command_id, command)
       with (log_dir / 'log.txt').open('a') as log:
         process = subprocess.run(command, shell=True, stdout=log, stderr=subprocess.STDOUT)

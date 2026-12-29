@@ -1,5 +1,5 @@
 // Pipelines on the commit page: their card comes first and shows their steps, against a mocked API.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = { outputs: { visualizations: [{ name: 'Report', path: 'report.txt' }] } };
@@ -82,7 +82,7 @@ test.afterEach(() => {
 
 
 test('a pipeline is the first card, with its steps', async ({ page }) => {
-  await page.goto(`/${project}/commit/abc123?selected_views=output-list`);
+  await page.goto(`/${project}/commit/abc123?selected_views=visualizations`);
   const cards = page.locator('.output-card[data-output-id]');
   await expect(cards).toHaveCount(3);
   await expect(cards.first()).toHaveAttribute('data-output-id', '103');

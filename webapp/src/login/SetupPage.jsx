@@ -5,13 +5,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Radio, RadioGroup, Spinner } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
 import { QueryError } from "../components/states";
 import { setupQuery, setUp } from "./api";
-import { useAppName, useSiteConfig } from "../hooks";
+import { useAppName, useSiteConfig } from "../hooks/server";
 import { Callout, Heading } from "../components/headings";
 
 
@@ -45,7 +45,7 @@ export const WhereIsTheToken = () => <details>
 const PROFILES = [
   { value: 'one-organization', label: 'One organization', help: "People share projects, inputs and folders the server reads." },
   { value: 'several-organizations', label: 'Several organizations, or anyone on the internet',
-    help: "Projects are private, a namespace's inputs are its own, and runs send their files: the server reads no folder they name." },
+    help: "Projects are private, a namespace's inputs are its own, and runs send their files: the server reads no folder they name. It doesn't call webhooks or CIs for projects." },
 ];
 
 const SetupForm = ({ status }) => {

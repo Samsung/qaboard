@@ -35,7 +35,7 @@ export function useLogTail(url, { live = false, interval = 2000, initialBytes = 
   useEffect(() => {
     if (!url) return
     const controller = new AbortController()
-    const current = { url, end: 0, decoder: new TextDecoder(), controller, busy: false }
+    const current = { url, end: 0, decoder: new TextDecoder(), controller, reading: Promise.resolve() }
     cursor.current = current
     fetchRange(url, all ? null : `bytes=-${initialBytes}`, { signal: controller.signal })
       .then(({ status, bytes, start, end, total }) => {
@@ -67,10 +67,8 @@ export function useLogTail(url, { live = false, interval = 2000, initialBytes = 
     state = { ...EMPTY, status: 'loading' }
 
   // Reads what was added since the last time
-  const readMore = useCallback(async () => {
-    const current = cursor.current
-    if (!current || current.busy || current.url !== url) return
-    current.busy = true
+  const readNow = useCallback(async current => {
+    if (cursor.current !== current) return
     try {
       const { status, bytes, start, end, total } = await fetchRange(url, `bytes=${current.end}-`, { signal: current.controller.signal })
       if (cursor.current !== current) return
@@ -91,10 +89,16 @@ export function useLogTail(url, { live = false, interval = 2000, initialBytes = 
       }
     } catch {
       // we'll retry at the next poll
-    } finally {
-      current.busy = false
     }
   }, [url])
+  // One read at a time, each from where the previous one ended. When the run ends during a poll, what it wrote since
+  // that poll asked is still to read: we don't skip the last read, it waits for its turn
+  const readMore = useCallback(() => {
+    const current = cursor.current
+    if (!current || current.url !== url) return
+    current.reading = current.reading.then(() => readNow(current))
+    return current.reading
+  }, [url, readNow])
 
   // Follow the file while it's written
   const is_loaded = state.status === 'loaded'
@@ -114,12 +118,15 @@ export function useLogTail(url, { live = false, interval = 2000, initialBytes = 
     }
   }, [live, is_loaded, readMore, interval])
 
-  // When the run ends, we read what was written since the last poll
+  // When the run ends, we read what was written since the last poll, or since the first read if it ended meanwhile
   const was_live = useRef(live)
   useEffect(() => {
-    if (was_live.current && !live && is_loaded)
+    if (live) {
+      was_live.current = true
+    } else if (was_live.current && is_loaded) {
+      was_live.current = false
       readMore()
-    was_live.current = live
+    }
   }, [live, is_loaded, readMore])
 
   // While runs are starting, their logs may not exist yet.

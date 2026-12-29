@@ -37,7 +37,7 @@ class TestLimitRefusal(unittest.TestCase):
     from qaboard import api
     month = Response(429, {"error": "alice created 500 new runs this month.", "reason": "rate_limited", "limit": 500, "per": "month", "retry_after": 1728000})
     month.headers = {'Retry-After': '1728000'}
-    with mock.patch('qaboard.api.check_destination'), mock.patch('requests.post', return_value=month) as post, mock.patch('time.sleep') as sleep:
+    with mock.patch('qaboard.api.check_destination'), mock.patch('requests.Session.post', return_value=month) as post, mock.patch('time.sleep') as sleep:
       self.assertIs(api._post_results('http://qa/api/v1/output/', '{}', ends=True), month)
     self.assertEqual(post.call_count, 1)
     sleep.assert_not_called()
@@ -51,7 +51,7 @@ class TestLimitRefusal(unittest.TestCase):
     minute.headers = {'Retry-After': '20'}
     minute.close = lambda: None
     done = Response(200, {"id": 1})
-    with mock.patch('qaboard.api.check_destination'), mock.patch('requests.post', side_effect=[minute, done]) as post, \
+    with mock.patch('qaboard.api.check_destination'), mock.patch('requests.Session.post', side_effect=[minute, done]) as post, \
          mock.patch('time.sleep') as sleep, mock.patch('qaboard.ui.warning'):
       self.assertIs(api._post_results('http://qa/api/v1/output/', '{}', ends=True), done)
     self.assertEqual(post.call_count, 2)
@@ -77,7 +77,7 @@ class TestMaintenance(unittest.TestCase):
       return answer
     done = Response(200, {"id": 1})
     done.headers = {}
-    with mock.patch('qaboard.api.check_destination'), mock.patch('requests.post', side_effect=[*(maintenance() for _ in range(9)), done]) as post, \
+    with mock.patch('qaboard.api.check_destination'), mock.patch('requests.Session.post', side_effect=[*(maintenance() for _ in range(9)), done]) as post, \
          mock.patch('time.sleep') as sleep, mock.patch('qaboard.ui.warning') as warning:
       self.assertIs(api._post_results('http://qa/api/v1/output/', '{}', ends=True), done)
     self.assertEqual(post.call_count, 10)
@@ -85,5 +85,5 @@ class TestMaintenance(unittest.TestCase):
     warning.assert_called_once()
     self.assertIn("QA-Board is in maintenance: trying again for up to 10 min", warning.call_args[0][0])
     # what doesn't end a run isn't tried again
-    with mock.patch('qaboard.api.check_destination'), mock.patch('requests.post', side_effect=[maintenance(), done]):
+    with mock.patch('qaboard.api.check_destination'), mock.patch('requests.Session.post', side_effect=[maintenance(), done]):
       self.assertEqual(api._post_results('http://qa/api/v1/output/', '{}', ends=False).status_code, 503)

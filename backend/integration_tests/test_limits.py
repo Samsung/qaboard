@@ -193,6 +193,32 @@ def test_new_runs_per_person_and_month(client, logged_in, make_client, monkeypat
   assert run(client, 'c.png', headers=alice, project='alice/three').status_code == 200
 
 
+def test_counts_of_past_months_are_deleted(client):
+  """By the jobs worker. The last month stays: a request that started before midnight still counts there"""
+  import datetime
+  from sqlalchemy import text
+  from backend import limits
+  from backend.database import db_session
+  from backend.jobs.worker import Worker
+  def periods():
+    db_session.remove()
+    return [period for period, in db_session.execute(text("SELECT period FROM run_counters ORDER BY period"))]
+  def day(year, month):
+    return datetime.datetime(year, month, 15, tzinfo=datetime.timezone.utc)
+  for counted in (day(2018, 12), day(2019, 11), day(2019, 12), day(2020, 1)):
+    limits._add_run(1, counted)
+  assert limits.clean_up(day(2020, 1)) == 2
+  db_session.commit()
+  assert periods() == ['2019-12', '2020-01']
+  # the worker, today
+  now = datetime.datetime.now(datetime.timezone.utc)
+  limits._add_run(1, now)
+  db_session.commit()
+  Worker(poll_seconds=0, echo=False).housekeeping()
+  assert periods() == [f"{now:%Y-%m}"]
+  assert limits.runs_this_month(1, now) == 1
+
+
 def test_requests_at_the_same_time_cant_pass_the_month_together(client, logged_in, monkeypatch):
   # two requests read 1 run of 2 before either saved theirs: the count in the run's transaction refuses the second
   from backend.models import User

@@ -1,0 +1,61 @@
+---
+id: from-dvc
+title: Send your DVC metrics
+sidebar_label: From DVC metrics
+description: "Keep your DVC pipelines, and send their metrics and plots to QA-Board after dvc repro: each commit's results next to the reference's, their history, and a quality gate."
+---
+
+[DVC](https://dvc.org/) runs your pipeline and writes its metrics in files. Keep it that way, and send those metrics to QA-Board
+after `dvc repro`: each commit then shows next to the reference's, with its images and plots, and its metrics' history.
+
+## Send one metrics file {/* #one-file */}
+When a stage writes one JSON file with a flat list of metrics, like `{"mAP": 0.41, "loss": 0.12}`, there is no code to write:
+
+```bash
+dvc repro
+qa upload --input evaluate --metrics eval/metrics.json eval/plots/
+```
+
+`--input` names the run: keep the same name from a commit to the next, so that QA-Board compares them. `eval/plots/` is any folder
+or files to show with the metrics ([what you can upload](/docs/upload-results#files)). To connect `qa` to your server, see
+[Upload results](/docs/upload-results#quick-start).
+
+## Send all the pipeline's metrics {/* #all */}
+`dvc metrics show --json` gives the metrics of all your stages, whether their files are JSON, YAML or TOML, with nested values. This
+script sends them:
+
+```python title="send_metrics.py"
+import json
+import subprocess
+
+import qaboard
+
+
+def flat(values, prefix=""):
+    # {"per_class": {"cat": 0.5}} becomes per_class/cat
+    for name, value in values.items():
+        if isinstance(value, dict):
+            yield from flat(value, f"{prefix}{name}/")
+        else:
+            yield f"{prefix}{name}", value
+
+
+shown = subprocess.run(["dvc", "metrics", "show", "--json"], check=True, capture_output=True, text=True).stdout
+with qaboard.start_run(input="evaluate") as run:
+    for file, content in json.loads(shown)[""]["data"].items():
+        run.log_metrics(dict(flat(content["data"])))
+```
+
+- **Two files with the same metric** replace each other: add the file's name with `flat(content["data"], f"{file}/")`.
+- **Say which way is better** and the units with [`define_metric`](/docs/computing-quantitative-metrics#declaring-metrics).
+- **For an experiment's parameters** (`dvc exp run --set-param lr=0.01`), give them as configurations, e.g.
+  `start_run(input="evaluate", configs=[{"lr": 0.01}])`: runs with other parameters are then other runs. For the parameters of
+  a commit, you don't need to: the commit has them.
+- **In CI**, add the script after `dvc repro`, with `QABOARD_URL` and a token ([CI integration](/docs/ci-integration)).
+
+Your data and models stay in DVC's remote: QA-Board doesn't read it.
+
+<Cards>
+  <Card title="Log from your code" to="/docs/log-from-code">What else a run can have: series, images, files.</Card>
+  <Card title="The quality gate" to="/docs/quality-gate">Fail the CI when a metric gets worse.</Card>
+</Cards>

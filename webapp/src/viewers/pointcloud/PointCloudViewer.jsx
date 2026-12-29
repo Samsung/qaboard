@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useInView } from "react-intersection-observer";
 import { Button, ButtonGroup, Checkbox, Colors, HTMLSelect, InputGroup, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
 
 import { fileQuery } from "../../api/queries";
-import { plot_color } from "../../sideColors";
-import { useIsDark } from "../../theme";
-import { useLabels } from "../../hooks";
+import { run_file_url } from "../../utils/paths";
+import { plot_color } from "../../design/sideColors";
+import { useIsDark } from "../../design/theme";
+import { useLabels } from "../../comparison/useComparison";
+import { file_state, state_of_file } from "../fileState";
 import { ViewerError } from "../ViewerStates";
 import { MAX_POINTS } from "./cloud";
 import { color_labels, color_normals, color_values, COLORMAPS, format_value, gradient_css, label_counts, label_css, lut_of, value_range } from "./colors";
@@ -13,9 +16,11 @@ import { frame_of, PointCloudScene } from "./scene";
 import { run_task } from "./tasks";
 
 const GROUNDTRUTH = Colors.GREEN4;
+// people stopped turning the cloud, in ms
+const SAVE_DELAY = 400;
 
 // The clouds, drawn in this order. The new run and its reference have the names and colors of what we compare, like
-// in the other viewers (src/sideColors.js): blue and purple by default. The ground truth is green.
+// in the other viewers (src/design/sideColors.js): blue and purple by default. The ground truth is green.
 // color: for the 3D view, in the theme; css: for the page
 export const pointCloudLayers = (labels, is_dark) => {
   return [
@@ -76,6 +81,7 @@ export const auto_range_of = (mode, sources, shown_keys, distances) => {
   return shown.length ? value_range(shown) : null;
 };
 
+const is_touch = () => !!window.matchMedia?.('(pointer: coarse)').matches;
 const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 
@@ -130,16 +136,43 @@ const RangeInput = ({ value, onChange, label }) => {
 // Point clouds (PCD, PLY, LAS files) of the new run, its reference and an optional ground truth, on the same 3D axes,
 // z up. Drag to orbit, right-drag to pan, scroll to zoom. Colored by cloud, height, intensity, RGB, label, normals or
 // distance to the ground truth or the reference; overlaid, or side by side with one camera.
-const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, style, point_size: initial_point_size = 2, color_by = 'cloud', labels: labels_ }) => {
+// The page's controls (../controls.js), kept in its link: cloud_color and cloud_layout ('overlay', 'side-by-side'), the
+// same for all its clouds, and cloud_camera, where people look at the last one they turned from. Without
+// onControlsChange, e.g. in a preview, the viewer keeps its own.
+const PointCloudViewer = ({
+  output_new, output_ref, path, path_groundtruth, style, point_size: initial_point_size = 2, color_by = 'cloud', labels: labels_,
+  cloud_color, cloud_layout, cloud_camera, onControlsChange,
+}) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const layers = pointCloudLayers(labels, is_dark);
-  const width = px(style?.width, 840);
-  const height = px(style?.height, 480);
-  const url = (output, file) => output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
-  const query_new = useCloud(url(output_new, path), output_new?.is_running);
-  const query_reference = useCloud(url(output_ref, path), output_ref?.is_running);
-  const query_groundtruth = useCloud(url(output_new, path_groundtruth), output_new?.is_running);
+  // the width asked for, at most the room there is. On touch screens, the view also leaves room above and below, in both
+  // orientations: people scroll the page from around it, a finger on it turns the clouds
+  const asked_width = px(style?.width, 840);
+  const [box, setBox] = useState(null);
+  const [box_width, setBoxWidth] = useState(null);
+  const [page_height, setPageHeight] = useState(null);
+  useLayoutEffect(() => {
+    if (!box || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      setBoxWidth(Math.round(box.clientWidth));
+      // not innerHeight: it changes as people scroll, with the browser's bars
+      setPageHeight(document.documentElement.clientHeight);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [box]);
+  const width = Math.min(asked_width, box_width || Infinity);
+  const asked_height = px(style?.height, 480);
+  const height = page_height && is_touch() ? Math.min(asked_height, width, Math.max(200, page_height - 160)) : asked_height;
+  const query_new = useCloud(run_file_url(output_new, path), output_new?.is_running);
+  const query_reference = useCloud(run_file_url(output_ref, path), output_ref?.is_running);
+  const query_groundtruth = useCloud(run_file_url(output_new, path_groundtruth), output_new?.is_running);
   const data_new = query_new.data?.count ? query_new.data : undefined;
   const data_reference = query_reference.data?.count ? query_reference.data : undefined;
   const data_groundtruth = query_groundtruth.data?.count ? query_groundtruth.data : undefined;
@@ -153,20 +186,24 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
   const is_pending = [query_new, query_reference, query_groundtruth].some(q => q.isPending && q.isFetching);
 
   const [hidden, setHidden] = useState({});
-  const [mode_chosen, setMode] = useState(color_by);
+  const [own, setOwn] = useState({});
+  const chosen = onControlsChange ? { cloud_color, cloud_layout } : own;
+  const choose = changes => onControlsChange ? onControlsChange(changes) : setOwn(own => ({ ...own, ...changes }));
+  const mode_chosen = chosen.cloud_color ?? color_by;
   const [colormap, setColormap] = useState('viridis');
   const [range_chosen, setRange] = useState(null);   // { mode, range }
   const [point_size, setPointSize] = useState(initial_point_size);
-  const [split, setSplit] = useState(false);
   const [show_grid, setShowGrid] = useState(true);
   const [webgl_error, setWebglError] = useState(null);
   const scene = useRef(null);
 
   const modes = colorModes({ clouds, labels });
   const mode = modes.find(m => m.value === mode_chosen && m.available) ?? modes[0];
-  const side_by_side = split && !!clouds.new && !!clouds.reference;
+  const side_by_side = chosen.cloud_layout === 'side-by-side' && !!clouds.new && !!clouds.reference;
 
-  // distances to the ground truth or the reference, computed in the worker when asked
+  // distances to the ground truth or the reference, computed in the worker when asked, for the clouds near the screen:
+  // the page's other clouds are colored the same way
+  const { ref: in_view_ref, inView: in_view } = useInView({ rootMargin: '200px', fallbackInView: true });
   const distance = distance_of(mode.value);
   const measured = distance?.measured.filter(key => clouds[key]) ?? [];
   const distances = useQuery({
@@ -179,7 +216,7 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
       });
       return Object.fromEntries(measured.map((key, i) => [key, results[i]]));
     },
-    enabled: !!distance && !!clouds[distance.target] && measured.length > 0,
+    enabled: in_view && !!distance && !!clouds[distance.target] && measured.length > 0,
     staleTime: Infinity,
     gcTime: 60 * 1000,
   });
@@ -194,22 +231,39 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
   const range = range_chosen?.mode === mode.value ? range_chosen.range : auto_range;
   const legend_labels = mode.value === 'label' ? label_counts(shown_keys.split(',').map(key => sources[key]?.labels).filter(Boolean)) : [];
 
+  // Where people look from goes in the link once they stop: each change of the controls renders the page's cards
+  const linked_camera = state_of_file(cloud_camera, output_new, path);
+  const [first_camera] = useState(linked_camera);
+  const saveCamera = () => {
+    const camera = scene.current?.getCamera();
+    if (camera) onControlsChange?.({ cloud_camera: file_state(output_new, path, camera) });
+  };
+  const latest_save = useRef(saveCamera);
+  useEffect(() => { latest_save.current = saveCamera; });
+  const saving = useRef(null);
+  const saveSoon = useCallback(() => {
+    clearTimeout(saving.current);
+    saving.current = setTimeout(() => latest_save.current(), SAVE_DELAY);
+  }, []);
+  useEffect(() => () => clearTimeout(saving.current), []);
+
   // the scene, once, with the canvas
   const attach = useCallback(node => {
     if (!node) return;
     let created;
     try {
-      created = new PointCloudScene(node);
+      created = new PointCloudScene(node, { onMove: saveSoon });
     } catch (error) {
       setWebglError(error);
       return;
     }
     scene.current = created;
+    created.setCamera(first_camera);
     return () => {
       created.dispose();
       scene.current = null;
     };
-  }, []);
+  }, [saveSoon, first_camera]);
   useEffect(() => { scene.current?.setSize(width, height); }, [width, height]);
 
   // the clouds: the camera is placed when the first arrives, and stays where people put it
@@ -243,9 +297,15 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
 
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>;
   const is_ready = !is_pending && loaded.length > 0;
-  const view = name => scene.current?.view(name);
+  const view = name => {
+    scene.current?.view(name);
+    clearTimeout(saving.current);
+    // back to the first view: the link needs nothing, unless it has another cloud's
+    if (name !== 'home' || side_by_side) saveCamera();
+    else if (linked_camera) onControlsChange?.({ cloud_camera: undefined });
+  };
   const computing = !!distance && distances.isFetching;
-  return <div className="pointcloud-viewer" data-state={is_ready ? 'ready' : 'loading'} style={{ width }}>
+  return <div ref={in_view_ref} className="pointcloud-viewer" data-state={is_ready ? 'ready' : 'loading'} style={{ width: '100%', maxWidth: asked_width }}>
     {query_reference.isError && <ViewerError path={path} error={query_reference.error}/>}
     {query_groundtruth.isError && <ViewerError path={path_groundtruth} error={query_groundtruth.error}/>}
     {webgl_error && <ViewerError path={path} error={new Error(`3D views need WebGL, which this browser doesn't give: ${webgl_error.message}`)}/>}
@@ -274,7 +334,7 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
         size="small"
         aria-label="Color the points by"
         value={mode.value}
-        onChange={event => setMode(event.target.value)}
+        onChange={event => choose({ cloud_color: event.target.value })}
         options={modes.filter(m => m.available).map(({ value, label }) => ({ value, label: `Color: ${label}` }))}
       />
       {mode.continuous && <HTMLSelect
@@ -287,7 +347,8 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
       />}
       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         Point size
-        <span style={{ width: 80, display: 'inline-block', margin: '0 20px 0 6px' }}>
+        {/* Blueprint's sliders are at least 150px wide */}
+        <span style={{ width: 150, display: 'inline-block', margin: '0 8px 0 6px' }}>
           <Slider
             min={1} max={10} stepSize={0.5} labelRenderer={false}
             value={point_size}
@@ -306,14 +367,15 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
       {clouds.new && clouds.reference && <SegmentedControl
         aria-label="Overlay or side by side"
         size="small"
-        options={[{ value: 'overlay', label: 'Overlay' }, { value: 'split', label: 'Side by side' }]}
-        value={side_by_side ? 'split' : 'overlay'}
-        onValueChange={value => setSplit(value === 'split')}
+        options={[{ value: 'overlay', label: 'Overlay' }, { value: 'side-by-side', label: 'Side by side' }]}
+        value={side_by_side ? 'side-by-side' : 'overlay'}
+        onValueChange={value => choose({ cloud_layout: value })}
       />}
     </div>}
 
-    <div style={{ position: 'relative', width, height }}>
-      <canvas ref={attach} aria-label="Point clouds, in 3D" style={{ width, height, display: 'block', cursor: 'grab' }}/>
+    <div ref={setBox} style={{ position: 'relative', height }}>
+      {/* absolute: cards are at least as wide as what they show, so it would keep its card wide */}
+      <canvas ref={attach} aria-label="Point clouds, in 3D" style={{ position: 'absolute', width, height, display: 'block', cursor: 'grab' }}/>
       {side_by_side && [['new', 0], ['reference', 1]].map(([key, s]) => {
         const layer = layers.find(l => l.key === key);
         return <span key={key} className="bp6-text-muted" style={{ position: 'absolute', top: 4, left: s * width / 2 + 8, fontSize: 12 }}>

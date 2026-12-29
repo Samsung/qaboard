@@ -61,9 +61,6 @@ gate:
   reference: main
   labels: [ci]
   rules:
-    - {metric: ate_rmse, max_regression: 15%}                  # median over the sequences
-    - {metric: ate_rmse, per_test_max_regression: 50%}         # no sequence much worse than in the reference
+    # the median over the sequences, and no sequence much worse than in the reference
+    - {metric: ate_rmse, max_regression: 15%, per_test_max_regression: 50%}
   max_failed_runs: 0
-
-storage:
-  linux: /mnt/qaboard

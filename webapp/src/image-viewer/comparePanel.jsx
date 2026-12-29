@@ -79,8 +79,8 @@ const ValueRow = ({ entry, number, point, tiles, base, anchorDisplay, anchorSize
     {!controller ? <span className="qiv-muted">{name}: {image?.loading ? 'loading…' : 'no image'}</span>
       : !point ? <span className="qiv-muted" title={formatSize(size) ?? undefined}>{name}{sizesDiffer(size, anchorSize) ? ` ${formatSize(size)}` : ''}</span>
       : <ImageValues label={name} intent="neutral" pixel={pixel} display={display} image={value} base={base} />}
-    {entry.anchor && <span className="qiv-compare-anchor" title="The anchor: the other images are compared with it"><Icon icon="anchor" size={12} /></span>}
-    {delta && <span className="qiv-readout-image qiv-compare-delta" title={`${name} − the anchor, as displayed`}>
+    {entry.anchor && <span className="qiv-compare-anchor" title="The baseline: the other images are compared with it"><Icon icon="alignment-bottom" size={12} /></span>}
+    {delta && <span className="qiv-readout-image qiv-compare-delta" title={`${name} − the baseline, as displayed`}>
       <span className="qiv-readout-label">Δ</span> <Values values={delta} signed />
     </span>}
   </div>;
@@ -88,7 +88,7 @@ const ValueRow = ({ entry, number, point, tiles, base, anchorDisplay, anchorSize
 
 // entries: [{ index, name, color, textColor, image, controller, anchor }], one per image, in order
 // main: the anchor's viewer: it knows where the pointer is, in every tile
-export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distances, onPair, unavailable }) => {
+export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distances, onPair }) => {
   'use no memo';
   const pointer = useSyncExternalStore(main.subscribePointer, main.getPointer);
   const [, redraw] = useState(0);
@@ -108,7 +108,6 @@ export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distanc
         <span>Under the pointer</span>
         {anchor_pixel && <span className="qiv-coordinates">x {anchor_pixel.x} y {anchor_pixel.y}</span>}
         {pinned && <PinnedTag onUnpin={() => main.unpin()} />}
-        {!point && unavailable && <span className="qiv-warning-text">{unavailable}</span>}
         {point && <BaseToggle base={base} onToggle={onToggleBase} />}
       </div>
       {entries.map((entry, i) => <ValueRow key={entry.index} entry={entry} number={i + 1} point={point} tiles={tiles} base={base} anchorDisplay={anchor_display} anchorSize={anchor?.controller?.getSnapshot().a} />)}

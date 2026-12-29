@@ -8,7 +8,7 @@ import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
 
 import { errorMessage } from "../api/http";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { copyWithToast } from "../utils/clipboard";
 import { scopes } from "./format";
 import { createToken } from "./api";
@@ -49,7 +49,8 @@ export const Snippet = ({ title, code, what, language = 'shell' }) => <div style
   </div>
 </div>;
 
-export const TokenSecret = ({ token, label = `Your new token, “${token.name}”` }) => {
+export const TokenSecret = ({ token, label: label_ }) => {
+  const label = label_ === undefined ? `Your new token, “${token.name}”` : label_;
   const origin = window.location.origin;
   const { docs_root } = useSiteConfig();
   return <>

@@ -6,8 +6,8 @@
 // Each parameter set usually ran on several tests (an input with its configurations): its metrics are aggregated over
 // them, so that a set that ran on more tests doesn't weigh more.
 import { is_pipeline } from "../../utils/runName";
+import { is_number } from '../../utils/types';
 
-const is_number = x => typeof x === 'number' && Number.isFinite(x);
 const is_plain = v => typeof v === 'object' && v !== null && !Array.isArray(v);
 const MISSING = '\u0000';
 const value_key = v => v === undefined ? MISSING : JSON.stringify(v);
@@ -232,7 +232,7 @@ export const tuning_kind = batch => {
   if (!kinds.has(batch.outputs)) {
     const analysis = analyze(Object.values(batch.outputs));
     kinds.set(batch.outputs, is_tuning(analysis)
-      ? { kind: 'manual', sets: analysis.sets.length, parameters: analysis.parameters.map(p => p.name), tests: analysis.tests.length, has_metrics: analysis.metrics.length > 0 }
+      ? { kind: 'manual', analysis, sets: analysis.sets.length, parameters: analysis.parameters.map(p => p.name), tests: analysis.tests.length, has_metrics: analysis.metrics.length > 0 }
       : null);
   }
   return kinds.get(batch.outputs);
@@ -294,6 +294,57 @@ export const pareto_front = (sets, [mx, my], [gx, gy]) => {
   }).map(s => s.id);
 };
 
+// Does an axis read better on a log scale? When its values are all positive and span more than a factor of 50, a linear one
+// flattens most of them together.
+export const can_log = values => values.length > 0 && values.every(v => v > 0);
+export const log_by_default = values => can_log(values) && Math.max(...values) / Math.min(...values) > 50;
+
+// The best set on the metric compared, among those that respect a limit on another metric: "the best error under 5,000 nodes".
+// - ranked: compare()'s, the best first. limit: the most `metric` can be, or the least when higher is better (goal 'max')
+// Of sets as good as each other, the one that is best on the other metric: it's on the Pareto front.
+export const best_within = (ranked, compared, { metric, goal, limit }) => {
+  const within = ranked.filter(s => is_number(s.metrics[metric]) && (goal === 'max' ? s.metrics[metric] >= limit : s.metrics[metric] <= limit));
+  const better = better_than(goal);
+  return within.filter(s => s.metrics[compared] === within[0].metrics[compared])
+    .reduce((best, s) => best && !better(s.metrics[metric], best.metrics[metric]) ? best : s, null);
+};
+
+// The sets to look at test by test: the best, then the others of the Pareto front, then the best of those they beat, at least
+// `count`. Without another metric (or when we don't know which way it's better), the best on the metric compared.
+// - ranked: compare()'s, the best first. front: ids, pareto_front()'s
+export const to_look_at = (ranked, front, count = 8) => {
+  const first = ranked.filter((s, index) => index === 0 || front.has(s.id));
+  return [...first, ...ranked.filter(s => !first.includes(s)).slice(0, Math.max(0, count - first.length))];
+};
+
+// Where to write the dots' names in a scatter plot, so that they cover neither each other nor another dot: a Plotly
+// `textposition` per dot, or null when there is no room (its name is in its hover). The first dots choose first.
+// width, height: the plot's area in pixels. We don't know its width: a narrow one, names have more room in others.
+export const place_names = (dots, { width = 480, height = 240 } = {}) => {
+  const pixels = (key, size) => {
+    const values = dots.map(d => d[key]);
+    const low = Math.min(...values), range = Math.max(...values) - low;
+    return value => range > 0 ? (value - low) / range * size : size / 2;
+  };
+  const to_x = pixels('x', width), to_y = pixels('y', height);
+  const marks = dots.map(d => ({ x: to_x(d.x), y: to_y(d.y), w: 10, h: 10 }));
+  const covers = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+  const placed = [];
+  return dots.map(({ name }, i) => {
+    const w = 7 * String(name).length, h = 13, { x, y } = marks[i];
+    const boxes = {
+      'top center': { x, y: y + 13, w, h },
+      'bottom center': { x, y: y - 13, w, h },
+      'middle right': { x: x + 9 + w / 2, y, w, h },
+      'middle left': { x: x - 9 - w / 2, y, w, h },
+    };
+    const place = Object.keys(boxes).find(p => ![...placed, ...marks.filter((_, k) => k !== i)].some(other => covers(boxes[p], other)));
+    if (!place) return null;
+    placed.push(boxes[place]);
+    return place;
+  });
+};
+
 // The parameter sets compared on a metric. goal: 'min', 'max', or null when we don't know which way is better: then
 // there is no best.
 // - ranked: the sets that have the metric on as many tests as the most complete one, the best first. The others are
@@ -343,9 +394,61 @@ export const compare = (analysis, metric, goal) => {
   };
 };
 
+// The best parameters of a batch on the first metric that tells which way is better, for a sentence on its results. null when
+// that would mislead: runs that aren't finished, tests that differ between the sets, or a metric that hardly changes.
+// - metrics: the project's, the most important first. goal_of(metric): 'min', 'max' or null
+// - another: the next metric, when its best parameters are others and choosing is a trade-off
+export const best_of = (analysis, metrics, goal_of) => {
+  if (analysis.runs.pending > 0 || analysis.confounded) return null;
+  const compared = varying_metrics(analysis, metrics).filter(m => metrics.includes(m) && goal_of(m))
+    .map(m => compare(analysis, m, goal_of(m))).filter(c => c.best && c.ranked.length > 1 && c.spread >= 0.005);
+  const [first, second] = compared;
+  if (!first) return null;
+  const value = first.best.metrics[first.metric];
+  // of sets as good as each other, the best on the next metric
+  const set = (second && second.ranked.find(s => s.metrics[first.metric] === value && first.ranked.includes(s))) ?? first.best;
+  const another = second && second.best.metrics[second.metric] !== set.metrics[second.metric] ? second.metric : null;
+  return { metric: first.metric, set, value, worst: first.worst.metrics[first.metric], wins: set === first.best ? first.wins : null, tests: first.coverage, another };
+};
+
+// The tests of the commit's CI that a tuning's batch didn't run on: the best parameters may be worse there.
+// { untried, tests, batches }: how many, of how many, and the names of the batches they come from (`qa batch <name>`).
+// null when it ran on all of them, or when we can't tell. Tests are inputs, whatever their configurations.
+const is_test = output => !!output.test_input_path && output.test_input_path !== 'PIPELINE' && !['batch', 'pipeline', 'optim_iteration'].includes(output.output_type);
+export const untried_ci_tests = (batch, commit) => {
+  const ci = commit?.batches?.default;
+  if (!batch || !ci || batch.label === ci.label) return null;
+  // all its runs: a filter doesn't change what it tried
+  const tried = new Set(Object.values(batch.outputs ?? {}).filter(is_test).map(o => o.test_input_path));
+  const ci_runs = Object.values(ci.outputs ?? {}).filter(is_test);
+  const tests = new Set(ci_runs.map(o => o.test_input_path));
+  const runs = ci_runs.filter(o => !tried.has(o.test_input_path));
+  if (tried.size === 0 || runs.length === 0) return null;
+  return {
+    untried: new Set(runs.map(o => o.test_input_path)).size,
+    tests: tests.size,
+    batches: [...new Set(runs.map(o => o.data?.batch).filter(Boolean))].sort(),
+  };
+};
+
+// Two parameter sets, test by test: on how many `a` gets a better, a worse value than `b`
+export const against = (a, b, metric, goal) => {
+  const better = better_than(goal);
+  let wins = 0, losses = 0;
+  for (const [test, output] of a.tests) {
+    const value = output.metrics?.[metric], other = b.tests.get(test)?.metrics?.[metric];
+    if (!is_number(value) || !is_number(other)) continue;
+    if (better(value, other)) wins += 1;
+    else if (better(other, value)) losses += 1;
+  }
+  return { better: wins, worse: losses };
+};
+
 // What the comparison tells users, and what they could do next, most important first: [{kind, intent, ...details}].
 // TuningReport.jsx writes the sentences.
-export const insights = (analysis, comparison) => {
+// - second: the comparison on the metric of the trade-offs: what matters there matters, even when `comparison`'s metric doesn't move
+// - untried: the CI's tests it didn't run on (untried_ci_tests)
+export const insights = (analysis, comparison, second = null, untried = null) => {
   const found = [];
   const { best, ranked, importances } = comparison;
   if (analysis.runs.failed > 0)
@@ -378,17 +481,22 @@ export const insights = (analysis, comparison) => {
   if (comparison.wins !== null && comparison.coverage >= 3 && comparison.wins < comparison.coverage / 2)
     found.push({ kind: 'tests_disagree', intent: 'none', wins: comparison.wins, tests: comparison.coverage, worst: comparison.regrets[0] ?? null });
 
-  const weak = Object.entries(importances).filter(([, v]) => v < 0.05).map(([name]) => name);
+  // what we can't tell on the second metric (null: too few sets) doesn't count against the first
+  const weak = Object.entries(importances).filter(([name, v]) => v < 0.05 && !(second?.importances[name] >= 0.05)).map(([name]) => name);
   if (ranked.length >= 8 && weak.length > 0 && weak.length < Object.keys(importances).length)
-    found.push({ kind: 'unimportant', intent: 'none', names: weak });
+    found.push({ kind: 'unimportant', intent: 'none', names: weak, metrics: [comparison.metric, ...(second ? [second.metric] : [])] });
 
-  // tuned on one test: the best parameters may only be the best there
-  if (analysis.tests.length === 1)
+  // tuned on some of the CI's tests, or on one: the best parameters may only be the best there
+  if (untried)
+    found.push({ kind: 'untried_tests', intent: 'none', ...untried });
+  else if (analysis.tests.length === 1)
     found.push({ kind: 'one_test', intent: 'none' });
 
-  // a search would try more values than a grid, where it matters
-  if (analysis.parameters.some(p => p.type !== 'categorical' || p.values.length > 1))
-    found.push({ kind: 'automate', intent: 'primary', sets: ranked.length });
+  // a search would try more values than a grid, where it matters. Choices have nothing between them: only the combinations left
+  const between = analysis.parameters.some(p => p.type !== 'categorical');
+  const combinations = analysis.parameters.reduce((n, p) => n * (p.values.length + (p.has_default ? 1 : 0)), 1);
+  if (between || analysis.sets.length < combinations)
+    found.push({ kind: 'automate', intent: 'primary', sets: ranked.length, between });
   return found;
 };
 

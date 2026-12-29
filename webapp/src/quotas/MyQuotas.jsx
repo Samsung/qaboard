@@ -3,16 +3,17 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Classes, HTMLTable, Intent, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { Time } from "../settings/format";
 import { formatBytes } from "../storage/format";
 import { decideRequest, myQuotasQuery } from "./api";
-import { AskDialog, showError, showSuccess } from "./dialogs";
+import { AskDialog, showError } from "./dialogs";
 import { QuotaMeter, percent, place_names } from "./Meter";
 import { RunsThisMonth } from "./RunsThisMonth";
 import { Callout, Heading } from "../components/headings";
+import { showSuccess } from "../utils/toasts";
 
 
 const limited = meter => meter && meter.limit !== null && meter.limit !== undefined;
@@ -57,7 +58,7 @@ const MyRequests = ({ requests }) => {
     <Heading look={5}>Your requests</Heading>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Your requests">
-        <thead><tr><th>For</th><th>Asked</th><th>Status</th><th>Answer</th><th>When</th><th aria-label="Actions"/></tr></thead>
+        <thead><tr><th>For</th><th>Asked</th><th>Status</th><th>Answer</th><th>When</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
         <tbody>
           {requests.map(request => <tr key={request.id}>
             <td style={{ overflowWrap: 'anywhere' }}>{request.about}</td>

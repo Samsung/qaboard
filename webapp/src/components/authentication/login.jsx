@@ -7,7 +7,7 @@ import { Button, Intent, MenuItem, MenuDivider, Tooltip } from "@blueprintjs/cor
 
 import { onUnauthorized, reason_messages, is_account_reason, is_token_reason } from "../../api/http";
 import { userQuery, logged_out_user, setUser } from "../../api/queries";
-import { history } from "../../router";
+import { history } from "../../routing/router";
 import { loginUrl } from "../../login/api";
 
 

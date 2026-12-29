@@ -31,6 +31,10 @@ describe('parse_series', () => {
     expect(parse_series({ ...JSON.parse(text), updated_at: 1731500010 })).toEqual({ ...expected('training.downsampled.expected.json'), updated_at: 1731500010 });
   });
 
+  it('rounds times like Python does, halves of a millisecond too', () => {
+    expect(parse_series(read('half-milliseconds.series.jsonl'))).toEqual(expected('half-milliseconds.expected.json'));
+  });
+
   it('reads the axes of series, like Python does', () => {
     for (const name of ['epochs.expected.json', 'epochs.downsampled.expected.json'])
       expect(parse_series(read(name))).toEqual(expected(name));

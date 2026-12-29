@@ -1,7 +1,8 @@
 // Reads the files of benchmark harnesses into one model: pytest-benchmark (--benchmark-json), Google Benchmark
 // (--benchmark_format=json, --benchmark_out), hyperfine (--export-json), Criterion (cargo criterion
-// --message-format=json), JMH (-rf json), `go test -bench` output, and QA-Board's normalized format (*.benchmarks.json,
-// qaboard/schemas/benchmarks.schema.json).
+// --message-format=json), JMH (-rf json), `go test -bench` output, BenchmarkDotNet (--exporters json), Catch2
+// (--reporter xml), the load tests k6 (--summary-export, handleSummary's data), vegeta (report -type=json) and Locust
+// (--csv, its *_stats.csv), and QA-Board's normalized format (*.benchmarks.json, qaboard/schemas/benchmarks.schema.json).
 //
 // The `qa` package reads the same formats into the same model (qaboard/benchmarks.py): both are tested on
 // tests/fixtures/benchmarks/, whose *.expected.benchmarks.json are the expected results. Change one, change the other.
@@ -10,7 +11,7 @@
 // seconds (unit "s"); `value` is the mean time per iteration (JMH's score, Go's ns/op), files in our format can pick
 // another statistic. `stats` has what the file says: mean, median, stddev, min, max, iqr, mad, error, rounds...
 
-export const FORMATS = ['pytest-benchmark', 'google-benchmark', 'hyperfine', 'criterion', 'jmh', 'go', 'qaboard'];
+export const FORMATS = ['pytest-benchmark', 'google-benchmark', 'hyperfine', 'criterion', 'jmh', 'go', 'benchmarkdotnet', 'catch2', 'k6', 'vegeta', 'locust', 'qaboard'];
 export const VERSION = 1;
 export const SCHEMA = 'https://samsung.github.io/qaboard/benchmarks.schema.json';
 
@@ -322,6 +323,178 @@ function parseGo(text) {
   return { source: 'go', context, benchmarks };
 }
 
+// BenchmarkDotNet names a benchmark's job in its DisplayInfo: "Codec.Encode: .NET 8.0(Runtime=.NET 8.0) [Size=64]"
+const DOTNET_JOB = /^[^:]*: (.+?)(?: \[.*\])?$/;
+
+function parseBenchmarkDotNet(data) {
+  const info = data.HostEnvironmentInfo || {};
+  const runtime = String(info.RuntimeVersion || '').split(' (')[0];
+  const context = {
+    cpu: info.ProcessorName,
+    cpu_count: info.LogicalCoreCount,
+    os: info.OsVersion,
+    arch: info.Architecture,
+    harness: ['BenchmarkDotNet', info.BenchmarkDotNetVersion, runtime ? `(${runtime})` : ''].filter(x => x).join(' '),
+  };
+  // a benchmark that threw has no statistics
+  const rows = (data.Benchmarks || []).filter(b => isNumber(b?.Statistics?.Mean));
+  // a benchmark run by several jobs, e.g. on two runtimes, has one entry per job with the same name
+  const counts = new Map();
+  for (const b of rows) counts.set(b.FullName, (counts.get(b.FullName) ?? 0) + 1);
+  const benchmarks = rows.map(b => {
+    const s = b.Statistics;
+    const job = DOTNET_JOB.exec(b.DisplayInfo || '');
+    const stats = scaled(makeStats({
+      mean: s.Mean, median: s.Median, stddev: s.StandardDeviation, min: s.Min, max: s.Max, iqr: s.InterquartileRange,
+      error: s.ConfidenceInterval?.Margin, rounds: s.N, bytes_per_op: b.Memory?.BytesAllocatedPerOperation,
+    }), 1e-9);
+    const params = {};
+    for (const p of (b.Parameters || '').split('&')) {
+      const at = p.indexOf('=');
+      if (at >= 0) params[p.slice(0, at)] = p.slice(at + 1);
+    }
+    return benchmark({
+      name: counts.get(b.FullName) > 1 && job ? `${b.FullName} (${job[1]})` : String(b.FullName),
+      group: [b.Namespace, b.Type].filter(x => x).join('.') || null,
+      params, value: stats.mean, statistic: 'mean', stats,
+    });
+  });
+  return { source: 'benchmarkdotnet', context, benchmarks };
+}
+
+const attribute = (element, name) => {
+  const text = element?.getAttribute(name)?.trim();
+  return text ? number(Number(text)) : null;
+};
+
+// Catch2's `--reporter xml`: a test case has sections, that have benchmarks. Its JSON reporter leaves them out.
+function parseCatch2(text) {
+  const xml = new DOMParser().parseFromString(text.trimStart(), 'application/xml');
+  if (xml.getElementsByTagName('parsererror').length) throw new FormatError('not a catch2 file: not valid XML');
+  const root = xml.documentElement;
+  const benchmarks = [];
+  const child = (element, tag) => [...element.children].find(e => e.tagName === tag);
+  const visit = (element, path) => {
+    for (const e of element.children) {
+      const name = e.getAttribute('name') ?? '';
+      if (e.tagName === 'TestCase' || e.tagName === 'Section') visit(e, [...path, name]);
+      else if (e.tagName === 'Group') visit(e, path);   // Catch2 v2 wraps the test cases in one
+      else if (e.tagName === 'BenchmarkResults') {
+        // in nanoseconds. One that threw has no mean
+        const m = attribute(child(e, 'mean'), 'value');
+        if (m === null) continue;
+        const deviation = child(e, 'standardDeviation');
+        // --benchmark-no-analysis writes 0, for a spread it didn't compute: its confidence interval is 0 too
+        const analyzed = attribute(deviation, 'ci') !== 0;
+        const stats = scaled(makeStats({
+          mean: m, stddev: analyzed ? attribute(deviation, 'value') : null,
+          rounds: attribute(e, 'samples'), iterations: attribute(e, 'iterations'),
+        }), 1e-9);
+        benchmarks.push(benchmark({ name: [...path, name].join('/'), group: path[0] ?? null, value: stats.mean, statistic: 'mean', stats }));
+      }
+    }
+  };
+  visit(root, []);
+  const version = root.getAttribute('catch2-version');
+  return { source: 'catch2', context: { harness: version ? `Catch2 ${version}` : 'Catch2' }, benchmarks };
+}
+
+const ALL_REQUESTS = 'all requests';
+
+// A scenario of a load test as benchmarks: its latency's percentiles ({95: ...}), its requests per second and which
+// percentage failed. The median has the other statistics.
+const loadTest = (scenario, latencies, factor, { throughput, failed, ...stats }) => [
+  ...Object.keys(latencies).filter(p => isNumber(latencies[p])).sort((a, b) => a - b).map(p => benchmark({
+    name: `${scenario}/p${p}`, group: scenario, value: latencies[p] * factor, statistic: `p${p}`,
+    stats: p === '50' ? scaled(makeStats({ ...stats, median: latencies[p] }), factor) : {},
+  })),
+  ...isNumber(throughput) ? [benchmark({ name: `${scenario}/throughput`, group: scenario, value: throughput, unit: 'req/s', smaller_is_better: false })] : [],
+  ...isNumber(failed) ? [benchmark({ name: `${scenario}/failed`, group: scenario, value: failed * 100, unit: '%' })] : [],
+];
+
+const K6_METRIC = /^(http_req_duration|http_reqs|http_req_failed)(?:\{(.*)\})?$/;
+const K6_PERCENTILE = /^p\(?([\d.]+)\)?$/;
+
+// k6's end-of-test summary, in its three shapes: --summary-export, the data handleSummary() gets, and the "new machine-readable"
+// one. A scenario, or any tag, has its own numbers when a threshold is about it: http_req_duration{scenario:checkout}.
+function parseK6(data) {
+  const is_new = isObject(data.results);
+  const metrics = is_new ? (data.results.metrics || []).map(m => [m?.name, m?.values]) : Object.entries(data.metrics).map(([name, m]) => [name, m?.values ?? m]);
+  const seconds = is_new ? number(data.config?.duration) : null;
+  const scenarios = new Map();
+  for (const [name, values] of metrics) {
+    const match = K6_METRIC.exec(name);
+    // k6 adds {expected_response:true}: the requests that didn't fail
+    if (!match || match[2] === 'expected_response:true' || !isObject(values)) continue;
+    const tags = match[2];
+    const scenario = tags === undefined ? ALL_REQUESTS : tags.includes(',') ? tags : tags.replace(/^scenario:/, '');
+    if (!scenarios.has(scenario)) scenarios.set(scenario, {});
+    scenarios.get(scenario)[match[1]] = values;
+  }
+  const names = [...scenarios.keys()].sort((a, b) => (a !== ALL_REQUESTS) - (b !== ALL_REQUESTS) || (a < b ? -1 : 1));
+  const benchmarks = names.flatMap(scenario => {
+    const { http_req_duration: duration = {}, http_reqs: requests = {}, http_req_failed: failures = {} } = scenarios.get(scenario);
+    const latencies = 'med' in duration ? { 50: duration.med } : {};
+    for (const [key, value] of Object.entries(duration)) {
+      const percentile = K6_PERCENTILE.exec(key);
+      if (percentile && !(percentile[1] in latencies)) latencies[percentile[1]] = value;
+    }
+    const throughput = number(requests.rate) ?? (isNumber(requests.count) && seconds ? requests.count / seconds : null);
+    // in milliseconds
+    return loadTest(scenario, latencies, 1e-3, {
+      throughput, failed: failures.rate ?? failures.value, mean: duration.avg, min: duration.min, max: duration.max, samples: requests.count,
+    });
+  });
+  const version = data.metadata?.k6_version;
+  return { source: 'k6', context: { date: data.metadata?.generated_at, harness: version ? `k6 ${version}` : 'k6' }, benchmarks };
+}
+
+// `vegeta report -type=json`, in nanoseconds. Its throughput counts the requests that succeeded
+function parseVegeta(data) {
+  const { latencies } = data;
+  const percentiles = Object.fromEntries(Object.entries(latencies).filter(([k]) => k.endsWith('th')).map(([k, v]) => [k.slice(0, -2), v]));
+  return {
+    source: 'vegeta',
+    context: { date: data.earliest, harness: 'vegeta' },
+    benchmarks: loadTest(ALL_REQUESTS, percentiles, 1e-9, {
+      throughput: data.throughput, failed: isNumber(data.success) ? 1 - data.success : null,
+      mean: latencies.mean, min: latencies.min, max: latencies.max, samples: data.requests,
+    }),
+  };
+}
+
+// The rows of a CSV file, a field in quotes may have commas and new lines
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  for (const [, quoted, plain, end] of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
+    row.push(quoted !== undefined ? quoted.replaceAll('""', '"') : plain);
+    if (end === ',') continue;
+    if (row.length > 1) rows.push(row);
+    row = [];
+  }
+  return rows;
+}
+
+// Locust's --csv: <prefix>_stats.csv has a row per request name, and one for all of them. In milliseconds
+const LOCUST_HEADER = 'Type,Name,Request Count,Failure Count,';
+function parseLocust(text) {
+  const [header = [], ...rows] = parseCsv(text);
+  const benchmarks = rows.flatMap(cells => {
+    const row = Object.fromEntries(header.map((column, i) => [column, cells[i]]));
+    // N/A without requests
+    const value = column => row[column]?.trim() ? number(Number(row[column])) : null;
+    const [requests, failures] = [value('Request Count'), value('Failure Count')];
+    if (!requests) return [];
+    const scenario = !row.Type && row.Name === 'Aggregated' ? ALL_REQUESTS : `${row.Type} ${row.Name}`.trim();
+    return loadTest(scenario, Object.fromEntries(['50', '90', '95', '99'].map(p => [p, value(`${p}%`)])), 1e-3, {
+      throughput: value('Requests/s'), failed: failures === null ? null : failures / requests,
+      mean: value('Average Response Time'), min: value('Min Response Time'), max: value('Max Response Time'), samples: requests,
+    });
+  });
+  return { source: 'locust', context: { harness: 'Locust' }, benchmarks };
+}
+
 // Our format: times in any of ns, us, ms, s are converted to seconds
 function parseNormalized(data) {
   if (data.qaboard_benchmarks !== VERSION)
@@ -344,6 +517,11 @@ function parseNormalized(data) {
   return { source: data.source ?? null, context, benchmarks };
 }
 
+const isObject = data => !!data && typeof data === 'object' && !Array.isArray(data);
+
+// Its root element, after the XML declaration: <Catch2TestRun>, or <Catch> before v3
+const CATCH2_ROOT = /^\s*(?:<\?[^>]*\?>\s*)?<Catch(?:2TestRun)?[\s>]/;
+
 // The format of a file, from its parsed JSON (undefined if it isn't JSON), or else its text
 export function detectFormat(data, text = '') {
   if (data && typeof data === 'object' && !Array.isArray(data)) {
@@ -354,12 +532,18 @@ export function detectFormat(data, text = '') {
     if (Array.isArray(rows) && data.context && typeof data.context === 'object' && !Array.isArray(data.context)) return 'google-benchmark';
     if (Array.isArray(data.results) && data.results.every(r => r && typeof r === 'object' && 'command' in r)) return 'hyperfine';
     if ('reason' in data) return 'criterion';
+    if (Array.isArray(data.Benchmarks) && isObject(data.HostEnvironmentInfo)) return 'benchmarkdotnet';
+    if (isObject(data.metrics) && 'iterations' in data.metrics && 'iteration_duration' in data.metrics) return 'k6';
+    if (Array.isArray(data.results?.metrics) && data.metadata?.k6_version !== undefined) return 'k6';
+    if (isObject(data.latencies) && 'success' in data) return 'vegeta';
   }
   if (Array.isArray(data) && data.length && data.every(e => e && typeof e === 'object' && !Array.isArray(e) && 'primaryMetric' in e))
     return 'jmh';
   if (data === undefined) {
     if (text.trimStart().startsWith('{') && text.includes('"reason"')) return 'criterion';
     if (/^Benchmark\S*\s+\d+\s+\S+ ns\/op/m.test(text)) return 'go';
+    if (CATCH2_ROOT.test(text)) return 'catch2';
+    if (text.startsWith(LOCUST_HEADER)) return 'locust';
   }
   return null;
 }
@@ -369,10 +553,11 @@ const PARSERS = {
   'google-benchmark': parseGoogleBenchmark,
   hyperfine: parseHyperfine,
   jmh: parseJmh,
+  benchmarkdotnet: parseBenchmarkDotNet,
+  k6: parseK6,
+  vegeta: parseVegeta,
   qaboard: parseNormalized,
 };
-
-const isObject = data => !!data && typeof data === 'object' && !Array.isArray(data);
 
 // JSON, or undefined. Python's json module writes NaN and Infinity, that JSON.parse refuses (pytest-benchmark's stats
 // can have them): they're read as null, like the Python package reads them as not numbers.
@@ -403,6 +588,8 @@ function parse(text, format) {
   format = format || detectFormat(data, text);
   if (!format) throw new FormatError(`unknown benchmark file: expected one of ${FORMATS.join(', ')}`);
   if (format === 'go') return parseGo(text);
+  if (format === 'catch2') return parseCatch2(text);
+  if (format === 'locust') return parseLocust(text);
   if (format === 'criterion') {
     const messages = isObject(data) ? [data] : text.split(/\r?\n/).filter(line => line.trim().startsWith('{')).map(line => JSON.parse(line));
     return parseCriterionMessages(messages);

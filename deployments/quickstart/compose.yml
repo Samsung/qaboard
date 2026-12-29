@@ -16,8 +16,9 @@
 # - demo-data restores the demo projects the first time, then exits: their database, and their results in the
 #   demo-results volume, mounted at /mnt/qaboard, the path the database has. At each `docker compose up`, it moves
 #   their dates to the present, so that their latest commits stay recent (QABOARD_DEMO_REFRESH=0: never).
-# - Your own results: `qa` saves them in /tmp/qaboard (QA_STORAGE=/tmp/qaboard), and QA-Board reads them there, at
-#   the same path. Create the folder first, or Docker creates it, owned by root. QABOARD_RESULTS picks another folder.
+# - Your own results: `qa` sends them to QA-Board, which keeps them in /tmp/qaboard. Create the folder first, or Docker
+#   creates it, owned by root. QABOARD_RESULTS picks another folder. It has the same path in QA-Board: `qa` can also
+#   save results there itself, instead of sending them (QA_STORAGE=/tmp/qaboard).
 # - `docker compose down` stops QA-Board and keeps its data; `docker compose down --volumes` deletes it, except
 #   what's in /tmp/qaboard.
 # - Tested in CI: the quickstart job of .github/workflows/ci.yaml.
@@ -29,6 +30,10 @@ volumes:
   demo-results: {}    # the demo projects' results
   frontend: {}        # the web app, copied by the frontend image
   cantaloupe-cache: {}
+
+networks:
+  default: {}
+  images: {}          # the image server decodes users' files: it doesn't reach the database nor redis
 
 services:
   db:
@@ -76,7 +81,7 @@ services:
       QABOARD_URL: http://localhost:${QABOARD_PORT_HTTP:-5151}
       # Where results are: the backend only lists, deletes or runs code there
       QABOARD_STORAGE_ROOTS: /mnt/qaboard:${QABOARD_RESULTS:-/tmp/qaboard}
-      # Runs that don't see that folder (another computer, a container) send their files over HTTP: saved there too
+      # Where the files that runs send over HTTP are saved
       QABOARD_UPLOAD_ROOT: ${QABOARD_RESULTS:-/tmp/qaboard}
       # The web app links to the online docs
       QABOARD_DOCS_ROOT: https://samsung.github.io/qaboard/
@@ -93,6 +98,7 @@ services:
         # nginx's configuration has a /flower/ location (the task queue's UI), and nginx only starts if its host
         # resolves. There's no task queue here: /flower/ answers 502.
         aliases: [flower]
+      images: {}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:3001/api/v1/health', timeout=5)"]
       interval: 10s
@@ -111,6 +117,7 @@ services:
   cantaloupe:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:cantaloupe${QABOARD_VERSION:+-$QABOARD_VERSION}"
     command: sh -c 'java -Dcantaloupe.config=/etc/cantaloupe.properties -Dcom.sun.media.jai.disableMediaLib=true -Xms256m -Xmx1g -jar /usr/local/cantaloupe/cantaloupe-$${VERSION}.jar'
+    networks: [images]
     volumes:
       - cantaloupe-cache:/var/cache/cantaloupe
       - demo-results:/repository/mnt/qaboard:ro
@@ -121,6 +128,7 @@ services:
   proxy:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:proxy${QABOARD_VERSION:+-$QABOARD_VERSION}"
     command: ["/bin/bash", "-c", "sh /tmp/etc/nginx/configure.sh && exec nginx -g 'daemon off;'"]
+    networks: [default, images]
     environment:
       NGINX_USER: nginx
     depends_on:

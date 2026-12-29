@@ -16,9 +16,10 @@ logging.disable(logging.WARNING)
 
 from sqlalchemy import text  # noqa: E402
 import backend  # noqa: E402
-from backend import app, db_session  # noqa: E402
-from backend import input_catalog as catalog  # noqa: E402
-from backend.input_collections import serialize_input  # noqa: E402
+from backend.flask_app import app  # noqa: E402
+from backend.database import db_session  # noqa: E402
+from backend.inputs import catalog  # noqa: E402
+from backend.inputs.collections import serialize_input  # noqa: E402
 
 SCENARIOS = {
   'none': {},

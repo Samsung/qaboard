@@ -4,14 +4,17 @@ title: Connect Open WebUI and other MCP clients
 sidebar_label: MCP clients (Open WebUI)
 description: Register Open WebUI, or another MCP client, in QA-Board, so that each of your users connects it to QA-Board's MCP server with their own read-only tokens.
 ---
-Chat clients like a self-hosted [Open WebUI](https://openwebui.com) can call QA-Board's
-[MCP server](/docs/mcp) at `https://<your-qaboard>/mcp`, as each of your users: users sign in to QA-Board once,
-allow the app, and it gets tokens of theirs that can only read. QA-Board is the OAuth 2.1 authorization server: you
-register the app in QA-Board, then paste its client ID and secret in the app.
+Chat clients like a self-hosted [Open WebUI](https://openwebui.com), Claude or ChatGPT can call QA-Board's
+[MCP server](/docs/mcp) at `https://<your-qaboard>/mcp`, as each of your users. Users sign in to QA-Board once and
+allow the app, which then gets tokens of theirs that can only read. QA-Board is the OAuth 2.1 authorization server.
+
+- **Claude, ChatGPT and VS Code** identify themselves by a URL, so they need no registration
+  ([Apps known by their URL](#apps-known-by-their-url)).
+- **For the others, like Open WebUI**, you register the app in QA-Board, then paste its client ID and secret in the app.
 
 ## Turn on QA-Board's MCP server {/* #enable */}
 The MCP server for remote clients is an optional service, from the backend's image (`qa mcp --http`). Set
-`QABOARD_URL` to the URL users reach QA-Board at, the same for the backend and the MCP server: the MCP server sends
+`QABOARD_URL` to the URL users reach QA-Board at, the same for the backend and the MCP server. The MCP server sends
 clients to the backend's OAuth metadata, and clients refuse it unless its issuer is the URL the MCP server names.
 - **Docker Compose**: add `COMPOSE_PROFILES=mcp` to your env file (or run `docker compose --profile mcp up -d`). nginx
   routes `/mcp` to it.
@@ -24,6 +27,57 @@ can't be reached to check a token, clients get a 503.
 
 It keeps no state: add replicas as you need. It calls QA-Board with each user's own token, so users see exactly what
 they can see in the web app.
+
+### Files at URLs {/* #urls */}
+With [`compare_files`](/docs/mcp#compare-files), users compare two files that aren't a run's. Paths are read by
+QA-Board's file server, as the user, when your server shares its storage (`storage.shared_folders`, on by default).
+URLs are read by the MCP server, without credentials:
+- **On the internet**, by default: addresses of your network, of the machine and of cloud metadata services are refused,
+  also when a public host redirects or resolves to them.
+- **On hosts of your network** that you list in `QABOARD_MCP_URL_HOSTS` (Helm: `mcp.urlHosts`), e.g.
+  `files.example.com, git.example.com`. Every user of the MCP server then reads what these hosts show without signing
+  in.
+- **Nowhere**, with `QABOARD_MCP_URL_HOSTS=none`: users can still compare paths. Choose it when nothing should leave your
+  network: a request for a URL can carry what the model read in its address.
+
+When the MCP server reaches the internet through a proxy (`HTTPS_PROXY`), the proxy decides which addresses it connects
+to: have it refuse your network's.
+
+## Apps known by their URL: Claude, ChatGPT, VS Code {/* #apps-known-by-their-url */}
+Claude (web, Desktop, mobile), Claude Code, ChatGPT and VS Code identify themselves by the URL of a document that
+describes them (a Client ID Metadata Document, e.g. `https://claude.ai/oauth/mcp-oauth-client-metadata`). QA-Board
+reads it when a user connects the app: nothing to register, users only give the app `https://<your-qaboard>/mcp`.
+- **Which hosts**: **Admin → Settings → API tokens and results → Apps that connect without registration, from**
+  (`oauth.client_metadata_hosts`, or `QABOARD_OAUTH_CLIENT_METADATA_HOSTS`): `claude.ai`, `chatgpt.com` and
+  `vscode.dev` by default. `*` accepts apps from any host on the internet. Empty: only the apps you register.
+- **QA-Board must reach the host** to read the document, over HTTPS (through your proxy if you set `HTTPS_PROXY`).
+  With `*`, it only reads documents from public addresses.
+- **Users' codes only go to the app's host**: a document's redirect URIs must be on the host of its URL, or on the
+  user's computer (`http://localhost`, `127.0.0.1`, `[::1]`, on any port, for Claude Code and VS Code). The consent
+  page says which host identifies the app.
+- **The app must reach your QA-Board**: Claude and ChatGPT connect from their vendors' servers, not from the user's
+  computer, so your QA-Board's `/mcp` and `/api/v1/oauth/` must be reachable from the internet, at least from
+  [Anthropic's](https://platform.claude.com/docs/en/api/ip-addresses) and
+  [OpenAI's](https://developers.openai.com/api/docs/guides/ip-addresses) addresses. Claude Code and VS Code run on
+  the user's computer: they connect wherever the user reaches QA-Board.
+- **Public clients**: they have no secret, PKCE binds their codes to the request. They get the same read-only,
+  hour-long tokens as the apps you register.
+
+The apps appear in **Admin → Connected apps** once a user allowed them, as "known by its URL". Their name and
+redirect URIs come from their document, which QA-Board reads again after an hour. Revoking one stops its tokens and
+it can't connect again; to stop new connections from a host, remove it from the setting: the apps of that host then
+can't refresh their tokens either. Users connect several of them (Claude Code on each computer...): each connection
+is a row of **Settings → Connected apps**.
+
+Then users add QA-Board in their app:
+- **Claude**: **Settings → Connectors → Add custom connector**, the URL `https://<your-qaboard>/mcp`, then
+  **Connect**. On Team and Enterprise plans, an owner adds it once for the organization (**Organization settings →
+  Connectors**), and each member connects it. Leave the advanced OAuth settings empty.
+- **ChatGPT**: on [chatgpt.com/plugins](https://chatgpt.com/plugins), **+ → Add custom MCP server**, the URL
+  `https://<your-qaboard>/mcp`, with OAuth. Whether users can add one depends on their plan and their workspace's
+  settings.
+- **Claude Code**: `claude mcp add --transport http qaboard https://<your-qaboard>/mcp`, then `/mcp` to sign in.
+- **VS Code**: in *.vscode/mcp.json*, `{"servers": {"qaboard": {"type": "http", "url": "https://<your-qaboard>/mcp"}}}`.
 
 ## Register the app in QA-Board {/* #register-the-app */}
 1. Choose the **connection ID** you'll give QA-Board's MCP server in Open WebUI, e.g. `qaboard`: Open WebUI sends
@@ -53,13 +107,14 @@ again replaces what they allowed it before.
    refreshes it.
 
 :::note[If the connection fails]
-"invalid_client" means the client ID or secret is wrong, or the app's registration was revoked. "redirect_uri" means
-the connection ID or Open WebUI's URL don't match the redirect URI you registered: compare them in
-**Admin → Connected apps**, the match is exact.
+- "invalid_client" means the client ID or secret is wrong, or the app's registration was revoked.
+- "redirect_uri" means the connection ID or Open WebUI's URL don't match the redirect URI you registered. Compare them in
+  **Admin → Connected apps**: they must match exactly.
 :::
 
 Other MCP clients that support OAuth with a client ID and secret work the same way: register their redirect URI.
-QA-Board doesn't support dynamic client registration yet: clients that require it can't connect.
+QA-Board doesn't support dynamic client registration yet: clients that require it, and don't identify themselves
+by a URL either, can't connect.
 
 ## What the apps can do {/* #what-apps-can-do */}
 - **Read only**: their tokens have the `read` scope, and only see what the user can see. They can't change anything,
@@ -89,7 +144,8 @@ QA-Board's metadata (RFC 8414) is at `https://<your-qaboard>/.well-known/oauth-a
 `QABOARD_URL` (else the host of the request), so set it to the URL users reach QA-Board at. The flow is the authorization code flow with PKCE
 (`S256`, required), and the `resource` parameter (RFC 8707): `https://<your-qaboard>/mcp` (the default) or
 `https://<your-qaboard>` for the whole API, read-only. Apps authenticate to the token endpoint with HTTP Basic
-(`client_secret_basic`) or in the form (`client_secret_post`). The redirects back to the app carry `iss` (RFC 9207).
+(`client_secret_basic`) or in the form (`client_secret_post`); apps known by their URL send their `client_id` alone
+(`none`, `client_id_metadata_document_supported` in the metadata). The redirects back to the app carry `iss` (RFC 9207).
 The revocation endpoint (RFC 7009) revokes everything a refresh token or an access token came with. The endpoints
 are under `/api/v1/oauth/` and documented in the [HTTP API](/docs/http-api) reference.
 

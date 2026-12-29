@@ -73,14 +73,26 @@ export function useSeen() {
   return [setElement, seen];
 }
 
+// Whether an element is near the screen now
+export function useNear(element) {
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (!element || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(entries => setNear(entries.at(-1).isIntersecting), { rootMargin: '200px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return near;
+}
+
 // Playback of { new, reference, difference } tracks: what's heard, where, at what volume, matched loudness, a loop.
-// Changing the tracks (e.g. showing the difference) keeps the position, and pauses.
-export function usePlayback(tracks, { match_loudness = false } = {}) {
+// loop: the one it starts with, from its start. Changing the tracks (e.g. showing the difference) keeps the position, and pauses.
+export function usePlayback(tracks, { match_loudness = false, loop: first_loop = null } = {}) {
   const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
+  const [time, setTime] = useState(first_loop?.start ?? 0);
   const [heard_, setHeard] = useState('new');
   const [volume, setVolume] = useState(1);
-  const [loop, setLoop] = useState(null);
+  const [loop, setLoop] = useState(first_loop);
   const [error, setError] = useState(null);
   const { new: track_new, reference: track_ref, difference: track_diff } = tracks;
 

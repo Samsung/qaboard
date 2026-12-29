@@ -3,10 +3,10 @@
 import { Classes } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
-import { useSelected } from "../selection";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { useSelected } from "../routing/selection";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { AuditLog } from "../audit/AuditLog";
 import { useAuditRegistry } from "../settings/AuditEvents";
 import { QueryError, NonIdealState } from "../components/states";

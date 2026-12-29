@@ -47,7 +47,15 @@ The **Where batches come from** panel lists the three places, in order:
 
 When a batch is defined in several places, the first one in this list wins: Private, then Shared, then the commit's files. Among the commit's files, the last one wins, like for `qa batch`. Below, **Relative input paths start from** gives the folder that input paths are relative to, with a button to copy it.
 
-In the **Batches** panel, each entry says what it is: a batch with its number of inputs, an alias (with the batches it stands for), a pipeline, a file setting, a value *reused* with a YAML anchor (like `lab-db: &lab-db {linux: /mnt/data, windows: //data}`, then `database: *lab-db`), or a batch *replaced* by a later definition, struck through. With many entries, a box filters them.
+In the **Batches** panel, each entry says what it is:
+- a batch, with its number of inputs;
+- an alias, with the batches it stands for;
+- a pipeline, or a file setting;
+- a value *reused* with a YAML anchor, like `lab-db: &lab-db {linux: /mnt/data, windows: //data}`, then
+  `database: *lab-db`;
+- a batch *replaced* by a later definition, struck through.
+
+With many entries, a box filters them.
 
 </details>
 

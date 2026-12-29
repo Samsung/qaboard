@@ -5,12 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Classes, Intent } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
-import { useSelected } from "../selection";
-import { useSiteConfig, useUser, useSharedPaths, useExportDestinations } from "../hooks";
-import { useAgents } from "../agents";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { useSelected } from "../routing/selection";
+import { useSiteConfig, useUser, useSharedPaths, useExportDestinations } from "../hooks/server";
+import { useAgents } from "../batches/agents";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { docsUrl } from "../admin/settings/SettingRow";
 import { ProjectAdminTabs, project_admin_pages } from "./ProjectAdminTabs";

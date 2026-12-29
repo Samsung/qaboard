@@ -1,19 +1,22 @@
 // What we know about a run, as menu items: where its input is, who ran it, how long it took... and a link to the
 // input's Trends. The same everywhere: hovering runs' names (see RunName), and in their menus (see RunMenuButton),
 // in the run cards, the logs and the tables.
+import { useContext } from "react";
 import { Classes, MenuDivider, MenuItem } from "@blueprintjs/core";
 import { DateTime } from 'luxon';
 
 import { SubmittedByMenuItem } from './SubmittedBy'
 import { gpuText, memoryText, peakMemory, resourcesDetails, resourcesOf } from '../utils/resources'
 import { humanFileSize, humanElapsedTime } from "../viewers/bit_accuracy/utils";
-import { history } from "../router"
-import { date_range_from_query, parse_query, path_segment, stringify_query } from "../selection";
-import { linux_to_windows } from '../utils'
-import { hasPathMappings } from '../utils/paths'
+import { history } from "../routing/router"
+import { date_range_from_query } from '../utils/dateRange';
+import { parse_query, path_segment, stringify_query } from '../routing/selection';
+import { hasPathMappings, linux_to_windows } from '../utils/paths'
 import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore, useRunNameOrigin } from "../stores/prefs"
 import { toRelative } from '../utils/dates';
+import { OpensRunsContext, openRun } from '../routing/currentRun';
+import { ref } from '../publicIds';
 
 
 const on_copy = text => () => copyWithToast(text, {
@@ -93,6 +96,7 @@ export const RunNameOriginMenuItem = () => {
 };
 
 export const RunInfoMenuItems = ({ project, commit, output, type, history: with_history = true }) => {
+  const opens = useContext(OpensRunsContext)?.(output);
   const has_metadata = !!output.test_input_metadata && (Object.keys(output.test_input_metadata).length > 0)
   const has_label = has_metadata && !!output.test_input_metadata.label
   const runtime = runTime(output);
@@ -100,6 +104,8 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
   const memory = peakMemory(resources);
   const gpus = (Array.isArray(resources?.gpus) ? resources.gpus : []).filter(gpu => gpu && typeof gpu === 'object');
   return <>
+    {/* where runs open next to the page: the metrics tables */}
+    {opens && <MenuItem icon="drawer-right" text="Open outputs" label="next to the table" onClick={() => openRun(ref(output))} />}
     {with_history && !!output.test_input_path && !!commit?.branch && <RunHistoryMenuItem project={project} commit={commit} output={output} type={type} />}
     {!!output.data?.batch && <>
       <MenuDivider key={"Test list"} title="Test list" />

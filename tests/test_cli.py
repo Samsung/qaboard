@@ -2,7 +2,8 @@ import os
 import shutil
 import json
 import re
-from importlib import import_module, reload
+import tempfile
+from importlib import import_module
 from pathlib import Path
 
 import yaml
@@ -45,16 +46,10 @@ class TestQaCli(unittest.TestCase):
     # the qa CLI chdirs without restoring the cwd
     os.chdir(self.project_dir)
     self.addCleanup(reset_process_state)
-    def qa_(*argv, reload_modules=True):
+    def qa_(*argv):
       # as in a new process: earlier commands, here or in other tests, kept nothing
       reset_process_state()
-      # qaboard.config resolves the project from the cwd, and qa.py binds it at import time.
-      # Tests that patch them run a previous command to load them, then keep them: reload_modules=False
-      if reload_modules:
-        reload(import_module('qaboard.config'))
-        reload(import_module('qaboard.qa'))
       import qaboard
-      qaboard = reload(qaboard)
       runner = CliRunner()
       # qa always shares results when it can (config.default_share): `--share` in these tests means a machine that can,
       # whose results go to the storage, without a server (QA_OFFLINE)
@@ -111,11 +106,54 @@ class TestQaCli(unittest.TestCase):
     result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"')
     assert result.exit_code == 0
     assert 'a.jpg =>' in result.output
-    assert "'is_failed': False" in result.output
+    # the metrics, as JSON on the last line of stdout
+    metrics = json.loads(result.stdout.splitlines()[-1])
+    self.assertIs(metrics['is_failed'], False)
+    self.assertIn('compute_time', metrics)
+    self.assertEqual(metrics['output_size'], 0)
+    # the sample shows how to declare metrics in code: `qa init` copies it
+    # what qa writes in the folder meanwhile doesn't count: system.series.json, and the file that replaces it
+    result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo hello > out.txt; echo {{}} > .system.series.json.x1y2; echo {{}} > system.series.json')
+    output_dir = Path(self.qa('get', '-i', 'cli_tests/a.jpg', 'output_dir').output.strip())
+    size = len((output_dir / 'out.txt').read_bytes())
+    self.assertEqual(json.loads(result.stdout.splitlines()[-1])['output_size'], size / 1e6)
+    self.assertEqual(json.loads((output_dir / 'metrics_definitions.json').read_text())['output_size'],
+                     {"label": "Output size", "suffix": " MB", "smaller_is_better": True})
     result = self.qa('run', '-i', '/dev/null', 'echo "{input_path} => {output_dir}"')
     assert result.exit_code == 0
     assert '/dev/null =>' in result.output
-    assert "'is_failed': False" in result.output
+    self.assertIs(json.loads(result.stdout.splitlines()[-1])['is_failed'], False)
+
+  def test_get(self):
+    result = self.qa('get', '-i', 'cli_tests/a.jpg', 'output_dir')
+    assert result.exit_code == 0, result.output
+    output_dir = result.stdout.splitlines()[-1]
+    result = self.qa('get', '-i', 'cli_tests/a.jpg', '--json', 'output_dir')
+    assert result.exit_code == 0, result.output
+    self.assertEqual(json.loads(result.stdout), output_dir)
+    result = self.qa('get', '--json', 'configurations')
+    assert result.exit_code == 0, result.output
+    self.assertIsInstance(json.loads(result.stdout), list)
+    result = self.qa('get', '--json', 'not_a_variable')
+    self.assertEqual(result.exit_code, 1)
+    self.assertEqual(result.stdout, '')
+
+  def test_postprocess_exit_code_and_metrics(self):
+    """qa postprocess prints the metrics as JSON, and exits with 1 when the run failed, like qa run"""
+    import tempfile
+    from types import SimpleNamespace
+    from unittest import mock
+    qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
+    for is_failed, exit_code in ((False, 0), (True, 1)):
+      entrypoint = SimpleNamespace(postprocess=lambda metrics, context, is_failed=is_failed: {"score": 0.5, "nan": float('nan'), "is_failed": is_failed})
+      with tempfile.TemporaryDirectory() as tmp, \
+           mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
+           mock.patch.object(qa_module, 'notify_qa_database'):
+        result = self.qa('postprocess', '-i', 'cli_tests/a.jpg', '-o', tmp)
+        self.assertEqual(result.exit_code, exit_code, result.output)
+        # strict JSON: NaN is null, as sent to the server
+        self.assertEqual(json.loads(result.stdout.splitlines()[-1], parse_constant=self.fail), {"score": 0.5, "nan": None, "is_failed": is_failed})
+        self.assertEqual('The run has failed.' in result.stderr, is_failed)
 
   def shared_output_dir(self, *qa_args):
     result = self.qa('--share', *qa_args, 'get', '-i', 'cli_tests/a.jpg', 'output_dir')
@@ -149,10 +187,13 @@ class TestQaCli(unittest.TestCase):
       result = self.qa('--share', 'postprocess', '-i', 'cli_tests/a.jpg')
       assert f"Outputs: {output_dir}\n" in click.unstyle(result.output)
       # --keep-previous continues in the latest attempt's directory, with its files
+      samples = lambda: json.loads((output_dir / 'system.series.json').read_text())['series']['memory_mb']['points']
+      before = samples()
       result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', '--keep-previous', 'cat "{output_dir}/out.txt"')
       assert result.exit_code == 0, result.output
       assert self.shared_output_dir() == output_dir
       assert (output_dir / 'out.txt').read_text().strip() == 'attempt 3'
+      assert samples() > before, "the earlier samples of what it used of its machine are kept"
       # projects can opt out: the run is done again in place
       with mock_environ(QA_RERUNS='in-place'):
         result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo "in place" > "{output_dir}/out.txt"')
@@ -162,11 +203,9 @@ class TestQaCli(unittest.TestCase):
 
   def test_local_runs_are_done_again_in_place(self):
     """Runs saved in the working directory keep their path: people's editors and viewers are open on it"""
-    from unittest import mock
-    from tests.environment import outside_ci
+    from tests.environment import on_a_laptop
     # in CI, runs are saved in the storage, like shared runs
-    not_ci = outside_ci(prefixes=())
-    with mock.patch.dict(os.environ, not_ci, clear=True):
+    with on_a_laptop():
       result = self.qa('get', '-i', 'cli_tests/a.jpg', 'output_dir')
       output_dir = Path(result.stdout.splitlines()[-1])
       assert Path('output').resolve() in output_dir.resolve().parents
@@ -195,9 +234,8 @@ class TestQaCli(unittest.TestCase):
       def start_jobs(jobs, job_options, blocking=True):
         started.extend(job.run_context.output_dir for job in jobs)
       from unittest import mock
-      self.qa(*batch, '--list') # loads the modules we patch
       with mock.patch('qaboard.runners.local.LocalRunner.start_jobs', side_effect=start_jobs):
-        result = self.qa(*batch, reload_modules=False)
+        result = self.qa(*batch)
       # a.jpg ran before: it gets a new directory, the others their first
       a_again = first[0].with_name(f'{first[0].name}_attempt2')
       assert started == [a_again, first[1], first[2]], result.output
@@ -210,7 +248,7 @@ class TestQaCli(unittest.TestCase):
       # runs that only do the postprocessing again stay where they are
       with mock.patch('qaboard.runners.local.LocalRunner.start_jobs', side_effect=start_jobs):
         started.clear()
-        self.qa(*batch, '--action-on-existing', 'postprocess', reload_modules=False)
+        self.qa(*batch, '--action-on-existing', 'postprocess')
       assert started[0] == a_again
       assert (first[0] / 'latest_attempt.txt').read_text() == '2\n'
 
@@ -223,13 +261,12 @@ class TestQaCli(unittest.TestCase):
     from unittest import mock
     batch = ('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images')
     def listed(*args):
-      result = self.qa(*batch, '--list', *args, reload_modules=False)
+      result = self.qa(*batch, '--list', *args)
       assert result.exit_code == 0, result.output
       return json.loads(result.stdout)
     with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_BATCH_QUIET='true'):
-      self.qa(*batch, '--list') # loads the modules we patch
       first = [Path(run['output_dir']) for run in listed()]
-      self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo first', reload_modules=False)
+      self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo first')
       # a.jpg ran: done again, it would be in a new directory. Listing reserves nothing
       a_again = first[0].with_name(f'{first[0].name}_attempt2')
       assert [Path(run['output_dir']) for run in listed()] == [a_again, first[1], first[2]]
@@ -245,7 +282,7 @@ class TestQaCli(unittest.TestCase):
         started.extend(job.run_context.output_dir for job in jobs)
       saved = Path(storage) / 'pipeline' / 'runs.json'
       with mock.patch('qaboard.runners.local.LocalRunner.start_jobs', side_effect=start_jobs):
-        result = self.qa(*batch, '--save-runs', str(saved), reload_modules=False)
+        result = self.qa(*batch, '--save-runs', str(saved))
       # the batch starts its runs where --list said
       assert started == [a_again, first[1], first[2]], result.output
       runs = json.loads(saved.read_text())
@@ -272,7 +309,7 @@ class TestQaCli(unittest.TestCase):
       # still printed, once
       self.assertEqual(process.stdout.count('stdout-42'), 1, process.stdout)
       self.assertIn('stdout-42\nstderr-42\n', log)
-      self.assertIn("'is_failed': False", log)
+      self.assertIn('{"compute_time": ', log)
 
   def test_aborted_run_is_failed(self):
     """LSF sends SIGINT then SIGTERM when users bkill the job or it uses too much memory: the run says it failed"""
@@ -298,12 +335,12 @@ class TestQaCli(unittest.TestCase):
           process.kill()
         self.assertEqual(process.returncode, 1, output)
         self.assertIn('The run was aborted', output)
+        self.assertEqual('stopped by SIGTERM after' in output, signo == signal.SIGTERM, output)
         self.assertEqual(json.loads((output_dir / 'metrics.json').read_text()), {"is_failed": True})
 
   def test_aborted_run_updates_qaboard(self):
     from unittest import mock
     from qaboard.run import RunContext
-    self.qa('--help') # loads the modules
     import tempfile
     qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -323,37 +360,107 @@ class TestQaCli(unittest.TestCase):
     import numpy as np
     from types import SimpleNamespace
     from unittest import mock
-    self.qa('--help') # loads the modules
     qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
-    entrypoint = SimpleNamespace(run=lambda context: {"loss": np.float32(0.5), "frames": np.int64(3), "curve": np.arange(2), "is_failed": False})
+    entrypoint = SimpleNamespace(run=lambda context: {"loss": np.float32(0.5), "frames": np.int64(3), "curve": np.arange(2), "ratio": float("nan"), "is_failed": False})
     with tempfile.TemporaryDirectory() as tmp, \
          mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
          mock.patch.object(qa_module, 'notify_qa_database') as notify:
       output_dir = Path(tmp)
       # the project's code wrote it half
       (output_dir / 'metrics.json').write_text('{"partial": ')
-      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp)
       assert result.exit_code == 0, result.output
-      metrics = json.loads((output_dir / 'metrics.json').read_text())
-      self.assertEqual({k: metrics[k] for k in ('loss', 'frames', 'curve', 'is_failed')}, {"loss": 0.5, "frames": 3, "curve": [0, 1], "is_failed": False})
+      metrics = json.loads((output_dir / 'metrics.json').read_text(), parse_constant=self.fail)
+      self.assertEqual({k: metrics[k] for k in ('loss', 'frames', 'curve', 'ratio', 'is_failed')}, {"loss": 0.5, "frames": 3, "curve": [0, 1], "ratio": None, "is_failed": False})
+
+  def test_metrics_written_by_a_program(self):
+    """metrics.json says the values with how to show them, in any language. What run() returns wins, value by value"""
+    import tempfile
+    from types import SimpleNamespace
+    from unittest import mock
+    from qaboard.metrics import Metric, define_metric
+    from qaboard._testing import reset_process_state
+    self.addCleanup(reset_process_state)
+    qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
+    def run(context):
+      (context.output_dir / 'metrics.json').write_text(json.dumps({
+        "psnr": {"value": 31.2, "label": "PSNR", "suffix": " dB", "smaller_is_better": False, "key": True},
+        "latency": {"p50": 3, "p99": {"value": 12, "suffix": " ms"}},
+        "ap": {"cat": 0.5}, "frames": 1, "params": {"model": "v2"},
+      }))
+      define_metric("ap/*", suffix="%", scale=100)
+      return {"frames": Metric(240, label="Frames"), "ap": {"dog": 0.7}, "is_failed": False}
+    with tempfile.TemporaryDirectory() as tmp, \
+         mock.patch.object(qa_module, 'entrypoint_module', return_value=SimpleNamespace(run=run)), \
+         mock.patch.object(qa_module, 'notify_qa_database') as notify:
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp)
+      assert result.exit_code == 0, result.output
+      saved, definitions = (json.loads((Path(tmp) / name).read_text()) for name in ('metrics.json', 'metrics_definitions.json'))
+      self.assertEqual({k: v for k, v in saved.items() if k not in ('compute_time', 'is_failed')}, {
+        "psnr": 31.2, "latency/p50": 3, "latency/p99": 12, "ap/cat": 0.5, "ap/dog": 0.7, "frames": 240, "params": {"model": "v2"},
+      })
+      self.assertEqual({k: v for k, v in definitions.items() if k != 'compute_time'}, {
+        "psnr": {"label": "PSNR", "suffix": " dB", "smaller_is_better": False, "key": True},
+        "latency/p99": {"suffix": " ms"}, "ap/cat": {"suffix": "%", "scale": 100}, "ap/dog": {"suffix": "%", "scale": 100},
+        "frames": {"label": "Frames"},
+      })
+      # people edit the file, then send it again: with the same rules
+      (Path(tmp) / 'metrics.json').write_text(json.dumps({**saved, "psnr": {"value": 32, "label": "PSNR (Y)"}}))
+      result = self.qa('sync', '-i', 'cli_tests/a.jpg', '-o', tmp)
+      assert result.exit_code == 0, result.output
+      sent = notify.call_args.kwargs
+      self.assertEqual((sent['metrics']['psnr'], 'params' in sent['metrics']), (32, False))
+      self.assertEqual(sent['metrics_definitions']['psnr'], {"label": "PSNR (Y)", "suffix": " dB", "smaller_is_better": False, "key": True})
 
   def test_runs_end_when_qa_fails_to_save_their_results(self):
     import tempfile
     from types import SimpleNamespace
     from unittest import mock
-    self.qa('--help') # loads the modules
     qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
     entrypoint = SimpleNamespace(run=lambda context: {"is_failed": False})
     with tempfile.TemporaryDirectory() as tmp, \
          mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
-         mock.patch.object(qa_module, 'split_metrics', side_effect=RuntimeError("a bug")), \
+         mock.patch.object(qa_module, 'normalize', side_effect=RuntimeError("a bug")), \
          mock.patch.object(qa_module, 'mark_aborted') as mark_aborted:
-      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp)
       self.assertNotEqual(result.exit_code, 0)
       self.assertIsInstance(result.exception, RuntimeError)
       # it says the run failed, in metrics.json and to QA-Board (test_aborted_run_updates_qaboard)
       mark_aborted.assert_called_once()
       self.assertIn("could not save the run's results", mark_aborted.call_args.kwargs['message'])
+
+  def test_runs_survive_an_upgrade_of_qaboard(self):
+    """
+    qaboard is upgraded in a shared environment while run() runs: what we import after it is the new version's, and
+    fails with the modules we loaded before. So everything is loaded before run().
+    Except qaboard.idb, loaded only where a site's idb_client is installed: results are already sent, and if it fails
+    qa only warns.
+    """
+    import subprocess
+    import sys
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+      project = Path(tmp)
+      (project / 'a.txt').write_text('')
+      (project / 'qaboard.yaml').write_text(yaml.dump({
+        "project": {"name": "group/upgraded", "entrypoint": "main.py"},
+        "inputs": {"globs": "*.txt", "database": {"linux": tmp, "windows": tmp}},
+      }))
+      for name, ending in (('returns', 'return {"loss": 0.5}'), ('raises', 'raise ValueError("oops")')):
+        (project / 'main.py').write_text(f"""
+import atexit, sys
+def run(context):
+  before = set(sys.modules)
+  atexit.register(lambda: print("LATE", *sorted(m for m in set(sys.modules) - before if m.startswith("qaboard") and m != "qaboard.idb"), file=sys.__stderr__))
+  {ending}
+def postprocess(metrics, context):
+  return {{**metrics, "score": 1}}
+""")
+        env = {k: v for k, v in os.environ.items() if not k.startswith('QA')}
+        env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent)
+        done = subprocess.run([sys.executable, '-m', 'qaboard', '--offline', 'run', '-i', 'a.txt'], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+        late = [line for line in done.stderr.splitlines() if line.startswith('LATE')]
+        self.assertEqual(late, ['LATE'], f"run() {name}: add those modules to USED_AT_THE_END in qaboard/qa.py\n{done.stderr}")
 
   def test_run_saves_the_definitions_of_its_metrics(self):
     """Metric(...) definitions outlive the run: qa sync, and qa postprocess which doesn't call run(), still have them"""
@@ -361,14 +468,13 @@ class TestQaCli(unittest.TestCase):
     from types import SimpleNamespace
     from unittest import mock
     from qaboard.metrics import Metric
-    self.qa('--help') # loads the modules
     qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
     entrypoint = SimpleNamespace(run=lambda context: {"latency": Metric(12.0, suffix=" ms", smaller_is_better=True), "frames": 3, "is_failed": False})
     with tempfile.TemporaryDirectory() as tmp, \
          mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
          mock.patch.object(qa_module, 'notify_qa_database') as notify:
       output_dir = Path(tmp)
-      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp)
       assert result.exit_code == 0, result.output
       metrics = json.loads((output_dir / 'metrics.json').read_text())
       self.assertEqual({k: metrics[k] for k in ('latency', 'frames')}, {"latency": 12.0, "frames": 3})
@@ -377,24 +483,23 @@ class TestQaCli(unittest.TestCase):
                "compute_time": {"label": "Run time", "short_label": "Run time", "suffix": " s", "smaller_is_better": True}}
       self.assertEqual(json.loads((output_dir / 'metrics_definitions.json').read_text()), saved)
 
-      result = self.qa('postprocess', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
+      result = self.qa('postprocess', '-i', 'cli_tests/a.jpg', '-o', tmp)
       assert result.exit_code == 0, result.output
       self.assertEqual(json.loads((output_dir / 'metrics_definitions.json').read_text()), saved)
 
-      result = self.qa('sync', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
+      result = self.qa('sync', '-i', 'cli_tests/a.jpg', '-o', tmp)
       assert result.exit_code == 0, result.output
       self.assertEqual(notify.call_args.kwargs['metrics_definitions'], saved)
 
   def test_run_in_ci_when_the_server_refuses_results(self):
     from unittest import mock
     from tests.test_auth import response
-    self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"') # loads the modules
     config = import_module('qaboard.config')
     expired = response(401, {"error": "This token expired on 2026-09-01.", "reason": "token_expired"})
     env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE', 'QABOARD_TOKEN', 'QA_TOKEN')}
     with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, 'is_ci', True), \
-         mock.patch('requests.post', return_value=expired) as post:
-      result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"', reload_modules=False)
+         mock.patch('requests.Session.post', return_value=expired) as post:
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"')
     self.assertEqual(result.exit_code, 1)
     # the results would be lost: it doesn't run
     self.assertEqual(post.call_count, 1)
@@ -406,7 +511,6 @@ class TestQaCli(unittest.TestCase):
 
   def test_run_in_ci_when_the_server_never_gets_its_end(self):
     from unittest import mock
-    self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"') # loads the modules
     qa_module = import_module('qaboard.qa')
     env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE',)}
     # the server took the run's start, then was away: notify_qa_database warned and gave up
@@ -415,26 +519,25 @@ class TestQaCli(unittest.TestCase):
     with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(qa_module, 'is_ci', True), \
          mock.patch.object(qa_module, 'notify_qa_database', side_effect=notify):
       # in a shared storage, the run keeps its files: a warning only
-      result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"', reload_modules=False)
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"')
       self.assertEqual(result.exit_code, 0, result.output)
       # sent to the server, its results are lost
-      with mock.patch.object(qa_module, 'uploads_files', True), mock.patch.object(qa_module, 'run_reporter', return_value=mock.MagicMock(files_sent=True, files_missing=0)):
-        result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"', reload_modules=False)
+      with mock.patch('qaboard.config.uploads_files', True), mock.patch.object(qa_module, 'run_reporter', return_value=mock.MagicMock(files_sent=True, files_missing=0)):
+        result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"')
     self.assertEqual(result.exit_code, 1, result.output)
     self.assertIn("QA-Board doesn't know how the run ended", result.output)
 
   def test_batch_in_ci_when_the_server_refuses_results(self):
     from unittest import mock
     from tests.test_auth import response
-    self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--list') # loads the modules
     config = import_module('qaboard.config')
     refused = response(403, {"error": "This server only accepts results sent with a token.", "reason": "ingest_token_required"})
     env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE', 'QABOARD_TOKEN', 'QA_TOKEN')}
     # qa.py binds is_ci when it's imported
     with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, 'is_ci', True), mock.patch.object(import_module('qaboard.qa'), 'is_ci', True), \
          mock.patch('requests.get', return_value=response(404, {"error": "Not found"})), \
-         mock.patch('requests.post', return_value=refused) as post:
-      result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"', reload_modules=False)
+         mock.patch('requests.Session.post', return_value=refused) as post:
+      result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
     self.assertEqual(result.exit_code, 1, result.output)
     # only the batch was sent, no run started
     self.assertEqual([c.args[0].rstrip('/').rsplit('/', 1)[-1] for c in post.call_args_list], ['batch'], result.output)
@@ -444,17 +547,70 @@ class TestQaCli(unittest.TestCase):
     self.assertEqual(output.strip().splitlines()[-2:], ['error: QA-Board refused the results (ingest_token_required): they were not saved.',
                      f'hint: Set QABOARD_TOKEN to a valid token with the ingest scope for {Path(config.project).as_posix()}.'])
 
+  def test_batch_in_ci_names_the_runs_the_server_doesnt_have_entirely(self):
+    """A run's `qa run` exits with 1 when its files didn't all arrive: the batch says which, and fails"""
+    from unittest import mock
+    self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--list') # loads the modules
+    qa_module, config = import_module('qaboard.qa'), import_module('qaboard.config')
+    from qaboard.runners import JobGroup
+    env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE',)}
+    def start(jobs, **kwargs):
+      jobs.failed_jobs, jobs.unsent_jobs = [], [(jobs[0], '2 files missing')]
+      return config.is_ci
+    for is_ci in (True, False):
+      with self.subTest(is_ci=is_ci), mock.patch.dict(os.environ, env, clear=True), mock.patch.object(qa_module, 'is_ci', is_ci), mock.patch.object(config, 'is_ci', is_ci), \
+           mock.patch.object(qa_module, 'get_outputs', return_value={}), mock.patch.object(qa_module, 'notify_qa_database', return_value={}), \
+           mock.patch.object(JobGroup, 'start', start):
+        result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
+      output = click.unstyle(result.output)
+      self.assertEqual(result.exit_code, 1 if is_ci else 0, output)
+      self.assertIn(f"{'error' if is_ci else 'warning'}: QA-Board doesn't have everything from 1 of ", output)
+      self.assertRegex(output, r"a\.jpg .*2 files missing")
+
+  def test_batch_does_runs_with_missing_files_again(self):
+    """--action-on-existing=skip keeps the runs that passed, not those whose files didn't all reach the server"""
+    from unittest import mock
+    batch = ('batch', '--batches-file', 'image.batches.yaml', 'images', '--list')
+    qa_module = import_module('qaboard.qa')
+    for data, skipped in (({}, True), ({'files_missing': None}, True), ({'files_missing': 2}, False)):
+      output = {'id': 1, 'is_pending': False, 'is_failed': False, 'data': data}
+      with self.subTest(data=data), mock.patch('qaboard.config.uploads_files', True), mock.patch.object(qa_module, 'get_outputs', return_value={1: output}), \
+           mock.patch('qaboard.api.matching_output', return_value=output):
+        result = self.qa(*batch, '--action-on-existing=skip')
+      self.assertEqual('"skipped": true' in result.output, skipped, result.output)
+
+  def test_batch_tells_qaboard_about_its_runs_before_they_start(self):
+    """The runs are sent several at a time (api.notify_runs): each job gets the id QA-Board gave its run"""
+    from unittest import mock
+    qa_module = import_module('qaboard.qa')
+    from qaboard.runners import JobGroup
+    env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE',)}
+    def notify(object_type='output', **kwargs):
+      return {} if object_type == 'batch' else {'id': f"id-of-{kwargs['rel_input_path']}"}
+    started = []
+    def start(jobs, **kwargs):
+      started.extend(jobs)
+      return False
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(qa_module, 'is_ci', True), mock.patch.object(qa_module, 'get_outputs', return_value={}), \
+         mock.patch.object(qa_module, 'notify_qa_database', side_effect=notify) as notified, mock.patch.object(JobGroup, 'start', start):
+      result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
+    self.assertEqual(result.exit_code, 0, result.output)
+    sent = [c.kwargs for c in notified.call_args_list if c.kwargs.get('object_type', 'output') == 'output']
+    self.assertEqual(len(sent), 3)
+    self.assertTrue(all(run['is_pending'] for run in sent))
+    self.assertEqual({job.id for job in started}, {f"id-of-{job.run_context.rel_input_path}" for job in started})
+    self.assertEqual(len(started), 3)
+
   def test_batch_sends_a_snapshot_of_its_batches(self):
     """QA-Board keeps the batches as they ran, filtered to what ran, and how to run them again"""
     from unittest import mock
-    self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--list') # loads the modules
     qa_module = import_module('qaboard.qa')
     env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE',)}
     # we stop when the command is sent, before any run
     args = ('batch', '--batches-file', 'image.batches.yaml', 'images', '--tuning-search', '{"parameter_search": {"a": [1, 2]}}')
     with mock.patch.dict(os.environ, env, clear=True), mock.patch('sys.argv', ['/venv/bin/qa', *args]), mock.patch.object(qa_module, 'is_ci', True), mock.patch.object(qa_module, 'get_outputs', return_value={}), \
          mock.patch.object(qa_module, 'notify_qa_database', side_effect=SystemExit(3)) as notify:
-      result = self.qa(*args, reload_modules=False)
+      result = self.qa(*args)
     self.assertEqual(result.exit_code, 3, result.output)
     command = next(iter(notify.call_args.kwargs['command'].values()))
     self.assertEqual(command['tuning_search'], {"parameter_search": {"a": [1, 2]}})
@@ -494,13 +650,10 @@ class TestQaCli(unittest.TestCase):
   def test_batch_json(self):
     """--json: a summary on stdout once the batch is done, what runs print on stderr"""
     from unittest import mock
-    from tests.environment import CI_AND_COLORS
+    from tests.environment import on_a_laptop
     batch = ('batch', '--batches-file', 'image.batches.yaml', 'images', '--json')
     # as on a laptop: in CI, qa batch checks the folders of the runs, which our fake runner doesn't make
-    with mock.patch.dict(os.environ):
-      for name in CI_AND_COLORS:
-        os.environ.pop(name, None)
-      self.qa('--dryrun', *batch[:-1])  # loads the modules we patch
+    with on_a_laptop():
       def start_jobs(jobs, job_options, blocking=True):
         print("what runs print")
         click.echo("on stdout")
@@ -511,7 +664,7 @@ class TestQaCli(unittest.TestCase):
       made: list[Path] = []
       try:
         with mock.patch('qaboard.runners.local.LocalRunner.start_jobs', side_effect=start_jobs):
-          result = self.qa(*batch, reload_modules=False)
+          result = self.qa(*batch)
       finally:  # other tests find the runs' folders: they'd become attempts
         for directory in made:
           shutil.rmtree(directory)
@@ -520,20 +673,33 @@ class TestQaCli(unittest.TestCase):
     assert 'what runs print' not in result.stdout and 'what runs print' in result.stderr
     assert {k: summary[k] for k in ('ok', 'exit_code', 'batch_label', 'label', 'shared', 'url', 'waited', 'dryrun')} == \
       {'ok': True, 'exit_code': 0, 'batch_label': 'default', 'label': 'default', 'shared': False, 'url': None, 'waited': True, 'dryrun': False}
-    assert summary['counts'] == {'runs': 3, 'skipped': 0}
+    assert summary['counts'] == {'runs': 3, 'skipped': 0, 'missed': 0}
     assert sorted(Path(run['input_path']).name for run in summary['runs']) == ['a.jpg', 'b.jpg', 'c.jpg']
     assert {'output_dir', 'configurations', 'platform', 'skipped'} <= set(summary['runs'][0])
     # what each run returned
     assert [(run['is_failed'], run['metrics']) for run in summary['runs']] == [(False, {'is_failed': False})] * 3
     # failed runs: the same exit code, and the summary
     with mock.patch('qaboard.runners.job.JobGroup.start', return_value=True):
-      result = self.qa(*batch, reload_modules=False)
+      result = self.qa(*batch)
     assert result.exit_code == 1
     summary = json.loads(result.stdout)
     assert (summary['ok'], summary['exit_code'], summary['counts']['runs']) == (False, 1, 3)
     # what --list prints is JSON already
-    result = self.qa('--dryrun', *batch, '--list', reload_modules=False)
+    result = self.qa('--dryrun', *batch, '--list')
     assert len(json.loads(result.stdout)) == 3
+
+  def test_run_never_deletes_other_runs_in_its_output(self):
+    """`qa run --output` empties the folder first: not one that has other runs' folders"""
+    with tempfile.TemporaryDirectory() as tmp:
+      other = Path(tmp) / 'commit' / 'other-run'
+      other.mkdir(parents=True)
+      (other / 'run.json').write_text('{}')
+      run = ['--offline', 'run', '-i', 'cli_tests/a.jpg', '--output', tmp]
+      result = self.qa(*run, 'echo ok')
+      assert result.exit_code == 1 and str(other) in result.output
+      assert (other / 'run.json').exists() and os.listdir(tmp) == ['commit']
+      assert self.qa(*run, '--keep-previous', 'echo ok').exit_code == 0
+      assert (other / 'run.json').exists()
 
   def test_batch_list_output_dirs(self):
     result = self.qa('--dryrun', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--list-output-dirs')
@@ -580,9 +746,8 @@ class TestQaCli(unittest.TestCase):
       sent.append({k: kwargs[k] for k in ('collection', 'collection_version', 'collection_id') if k in kwargs})
       return None
     with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
-      self.qa('get', 'project') # loads the modules we patch
       with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify):
-        result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
+        result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi')
     assert result.exit_code == 0, result.output
     assert sent and all(s == {} for s in sent), sent
 
@@ -602,9 +767,8 @@ class TestQaCli(unittest.TestCase):
           public_id = sent[0] if answered == 'chosen' else answered
           return {'id': 7, **({'public_id': public_id} if public_id else {})} if kwargs.get('is_running') else None
         with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
-          self.qa('get', 'project') # loads the modules we patch
           with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify):
-            result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
+            result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi')
         assert result.exit_code == 0, result.output
         assert len(sent) >= 2 and is_public_id(sent[0]), sent
         expected = sent[0] if answered == 'chosen' else answered
@@ -629,10 +793,9 @@ class TestQaCli(unittest.TestCase):
     shutil.copy('cli_tests/a.jpg', untracked)
     self.addCleanup(untracked.unlink)
     with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
-      self.qa('get', 'project') # loads the modules we patch
       with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify):
-        committed = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
-        new = self.qa('--share', 'run', '-i', str(untracked), 'echo hi', reload_modules=False)
+        committed = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi')
+        new = self.qa('--share', 'run', '-i', str(untracked), 'echo hi')
     assert committed.exit_code == 0 and new.exit_code == 0, (committed.output, new.output)
     assert "can't be reproduced" not in committed.output
     assert "untracked.jpg isn't committed" in new.output and "can't be reproduced from its commit" in new.output
@@ -716,7 +879,7 @@ class TestQaCli(unittest.TestCase):
       }
     def batch(past_runs):
       with mock.patch('qaboard.qa.get_outputs', return_value=dict(enumerate(past_runs))):
-        return self.qa('--dryrun', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--action-on-existing', 'assert-exists', '--list', reload_modules=False)
+        return self.qa('--dryrun', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--action-on-existing', 'assert-exists', '--list')
     # a run is missing
     result = batch([past_run(0, runs[0]), past_run(1, runs[1])])
     assert result.exit_code == 1
@@ -743,12 +906,15 @@ class TestQaCli(unittest.TestCase):
       known = {"id": 1, "public_id": 'knownpublicidqqq', "output_dir_url": dir_to_url(Path(runs[0]['output_dir'])), "is_pending": False, "is_failed": True,
                "test_input_path": runs[0]['rel_input_path'], "test_input_database": runs[0]['database'], "configurations": runs[0]['configurations'],
                "extra_parameters": runs[0]['extra_parameters'], "platform": runs[0]['platform'], "output_type": runs[0]['type']}
-      sent = []
+      # by input: the runs are sent several at a time, in any order (notify_runs)
+      inputs = [str(run['rel_input_path']) for run in runs]
+      sent_ids = {}
       def notify(**kwargs):
         if kwargs.get('object_type', 'output') == 'output' and kwargs.get('is_pending'):
-          sent.append(kwargs.get('public_id'))
-          # an older server: no public id
-          return {'id': 10 + len(sent), **({'public_id': kwargs['public_id']} if len(sent) < 3 else {})}
+          run_input = str(kwargs['rel_input_path'])
+          sent_ids[run_input] = kwargs.get('public_id')
+          # for the last run, like an older server: no public id
+          return {'id': 11 + inputs.index(run_input), **({'public_id': kwargs['public_id']} if run_input != inputs[-1] else {})}
         return None
       started = []
       def start(group, blocking=True, qa_context=None):
@@ -757,8 +923,9 @@ class TestQaCli(unittest.TestCase):
       with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify), \
            mock.patch.object(sys.modules['qaboard.qa'], 'get_outputs', return_value={1: known}), \
            mock.patch('qaboard.runners.job.JobGroup.start', autospec=True, side_effect=start):
-        result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--no-wait', reload_modules=False)
+        result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--no-wait')
     assert result.exit_code == 0, result.output
+    sent = [sent_ids[run_input] for run_input in inputs]
     assert sent[0] == 'knownpublicidqqq' and all(is_public_id(p) for p in sent[1:]) and len(set(sent)) == 3, sent
     assert started == [*sent[:2], None], started
 
@@ -766,12 +933,11 @@ class TestQaCli(unittest.TestCase):
     """When signing in is required: qa batch says so, and doesn't redo every run when asked to skip the existing ones"""
     from unittest import mock
     from tests.test_auth import response
-    self.qa('--dryrun', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--list') # loads the modules
     api = import_module('qaboard.api')
     refused = api.ResultsUnreadable(response(401, {"error": "Sign in to do this.", "reason": "sign_in_required"}))
     def batch(*args):
       with mock.patch('qaboard.qa.get_outputs', side_effect=refused):
-        return self.qa('--dryrun', 'batch', '--batches-file', 'image.batches.yaml', 'images', *args, '--list', reload_modules=False)
+        return self.qa('--dryrun', 'batch', '--batches-file', 'image.batches.yaml', 'images', *args, '--list')
     result = batch('--action-on-existing', 'skip')
     assert result.exit_code == 1, result.output
     output = click.unstyle(result.output)
@@ -789,10 +955,8 @@ class TestQaCli(unittest.TestCase):
 
   def bit_accuracy_env(self, storage, **env):
     """Outside of CI, as "me", with a {user} in the storage settings"""
-    from unittest import mock
-    from tests.environment import outside_ci
-    not_ci = outside_ci(prefixes=())
-    return mock.patch.dict(os.environ, {**not_ci, 'QA_STORAGE': str(Path(storage) / '{user}'), 'QA_USER': 'me', **env}, clear=True)
+    from tests.environment import on_a_laptop
+    return on_a_laptop(**{'QA_STORAGE': str(Path(storage) / '{user}'), 'QA_USER': 'me', **env})
 
   def list_output_dirs(self, *qa_args):
     result = self.qa('--configuration', 'base', *qa_args, 'batch', '--batches-file', 'image.batches.yaml', 'images', '--list')
@@ -815,15 +979,15 @@ class TestQaCli(unittest.TestCase):
   def check_bit_accuracy(self, *qa_args, args=(), runs_known_by_qaboard=None, with_batch=True):
     import sys
     from unittest import mock
-    reload(import_module('qaboard.config'))
-    reload(import_module('qaboard.qa'))
+    from qaboard.git import Reference
+    reset_process_state()
     known_runs = {'return_value': runs_known_by_qaboard} if runs_known_by_qaboard is not None else {'side_effect': AssertionError('QA-Board was asked')}
-    with mock.patch.object(sys.modules['qaboard.config'], 'is_in_git_repo', True), \
-         mock.patch('qaboard.git.latest_commit', return_value=self.REFERENCE), \
+    with mock.patch('qaboard.config.is_in_git_repo', True), \
+         mock.patch('qaboard.git.find_reference', return_value=Reference(self.REFERENCE)), \
          mock.patch('qaboard.git_hosts.lastest_successful_ci_commit', side_effect=lambda commit: commit), \
          mock.patch('qaboard.bit_accuracy.runs_known_by_qaboard', **known_runs):
       batch = ['--batches-file', 'image.batches.yaml', '--batch', 'images'] if with_batch else []
-      result = self.qa('--configuration', 'base', *qa_args, 'check-bit-accuracy', *batch, *args, reload_modules=False)
+      result = self.qa('--configuration', 'base', *qa_args, 'check-bit-accuracy', *batch, *args)
     result.unstyled_output = click.unstyle(result.output)
     return result
 
@@ -842,6 +1006,20 @@ class TestQaCli(unittest.TestCase):
       assert result.exit_code == 1
       assert 'Mismatch' in result.output
       assert 'cli_tests/b.jpg  ["base"]  @manifest.outputs.json' in result.unstyled_output
+
+  def test_check_bit_accuracy_of_an_unknown_batch(self):
+    """A typo compares nothing: it fails, even when the other batches are bit-accurate"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage):
+      self.write_runs(self.list_output_dirs() + self.reference_dirs(storage))
+      assert self.check_bit_accuracy().exit_code == 0
+      result = self.check_bit_accuracy(args=['--batch', 'imagez'])
+      assert result.exit_code == 1, result.output
+      assert 'error: "imagez" is not a batch defined in image.batches.yaml.' in result.unstyled_output
+      assert 'Did you mean images?' in result.unstyled_output
+      result = self.qa('check-bit-accuracy-manifest', '--batches-file', 'image.batches.yaml', '--batch', 'imagez')
+      assert result.exit_code == 1, result.output
+      assert 'error: "imagez" is not a batch' in click.unstyle(result.output)
 
   def test_check_bit_accuracy_saved_runs(self):
     """Without --batch, the runs saved with the label are compared"""
@@ -1068,7 +1246,7 @@ class TestQaCli(unittest.TestCase):
           config = yaml.safe_load(config_file.read_text())
           config_file.write_text(yaml.dump({**config, "evaluations": evaluations}))
         # qaboard.optimize binds the metrics when it's first imported, maybe by another test's project
-        with mock.patch('qaboard.optimize.available_metrics', {"is_failed": {"smaller_is_better": True}}), \
+        with mock.patch('qaboard.config.available_metrics', {"is_failed": {"smaller_is_better": True}}), \
              mock.patch('qaboard.optimize.batch_objective_components', side_effect=lambda *a: {"is_failed": -1.0}) as objective, \
              mock.patch('qaboard.optimize.notify_qa_database') as notify, \
              mock.patch('qaboard.api.aggregated_metrics', return_value={"is_failed": 0.0}):
@@ -1164,7 +1342,7 @@ class TestQaCli(unittest.TestCase):
           "objective": objective,
           "search_space": [{"Real": {"name": "x", "low": 0, "high": 1}}],
         }))
-        with mock.patch('qaboard.optimize.available_metrics', {}), \
+        with mock.patch('qaboard.config.available_metrics', {}), \
              mock.patch('qaboard.optimize.code_definitions', side_effect=code_definitions) as server, \
              mock.patch('qaboard.optimize.batch_info', return_value=outputs), \
              mock.patch('qaboard.optimize.notify_qa_database') as notify, \
@@ -1215,7 +1393,7 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0
 
   def test_runner_local(self):
-    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
     print('stdout:', result.stdout)
     print('stderr:', result.stderr)
     assert result.exit_code == 0
@@ -1246,11 +1424,9 @@ class TestQaCli(unittest.TestCase):
     # the runs (subprocesses) can't reach any server, and neither can this process
     env['QABOARD_URL'] = 'http://127.0.0.1:9'
     no_server = requests.ConnectionError('no server in tests')
-    # other tests may have imported qaboard.config from another directory
-    reload(import_module('qaboard.config'))
     with mock.patch.dict(os.environ, env, clear=True), \
-         mock.patch('requests.post', side_effect=no_server), mock.patch('requests.get', side_effect=no_server):
-      result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+         mock.patch('requests.Session.post', side_effect=no_server), mock.patch('requests.get', side_effect=no_server):
+      result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
       qa_batch = os.environ.get('QA_BATCH')
     assert result.exit_code == 0
     self.assertEqual(result.stderr.count('Results: '), 2, result.stderr)
@@ -1268,26 +1444,26 @@ class TestQaCli(unittest.TestCase):
         self.assertIsNone(os.environ.get('QA_BATCH'), args)
         self.assertIsNone(os.environ.get('QA_BATCHES_FILES'), args)
       # sys.exit after it was set: offline, no past run can be found
-      result = self.qa(*batch, '--action-on-existing=assert-exists', 'true')
+      result = self.qa(*batch, '--action-on-existing=assert-exists')
       self.assertEqual(result.exit_code, 1, result.output)
       self.assertIsNone(os.environ.get('QA_BATCH'))
-      result = self.qa(*batch, '--runner=local', 'true')
+      result = self.qa(*batch, '--runner=local')
       assert result.exit_code == 0, result.output
       self.assertIsNone(os.environ.get('QA_BATCH'))
     # a nested batch keeps its parent's
     with mock.patch.dict(os.environ, {**env, 'QA_BATCH': 'parent', 'QA_BATCHES_FILES': '["parent.yaml"]'}, clear=True):
-      for args in (('--list',), ('--action-on-existing=assert-exists', 'true'), ('--runner=local', 'true')):
+      for args in (('--list',), ('--action-on-existing=assert-exists',), ('--runner=local',)):
         self.qa(*batch, *args)
         self.assertEqual(os.environ.get('QA_BATCH'), 'parent', args)
         self.assertEqual(os.environ.get('QA_BATCHES_FILES'), '["parent.yaml"]', args)
 
   @unittest.skipUnless(lsf_tests(), 'sends jobs to LSF: QA_TESTS_LSF=1, with bsub on the PATH')
   def test_runner_lsf(self):
-    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=lsf', 'echo "{input_path} => {output_dir}"')
+    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=lsf')
     assert result.exit_code == 0
     # we also test subprojects
     os.chdir('subproject')
-    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
 
   def test_save_artifacts(self):
     result = self.qa('save-artifacts')
@@ -1350,7 +1526,7 @@ class TestQaCli(unittest.TestCase):
       # SIGINT, results passed back via channel/queue  
       def background():
           Timer(2, lambda: kill(getpid(), SIGINT)).start()
-          result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=lsf', 'echo "{input_path} => {output_dir}"')
+          result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=lsf')
           q.put(('exit_code', result.exit_code))
           q.put(('output', result.output))
       p = Process(target=background)

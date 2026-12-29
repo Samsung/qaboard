@@ -1,6 +1,8 @@
 // Reads conversations with LLMs into one shape, whatever wrote them:
 // - Inspect's eval logs as JSON (`inspect eval --log-format json`, `inspect log convert --to json`): the whole eval,
 //   with its samples and epochs; or one sample (an EvalSample)
+// - promptfoo's results as JSON (`promptfoo eval -o results.json`): each test, provider and prompt, with its repeats as
+//   epochs. `qa upload` saves a run per test with its part of that file (qaboard/promptfoo.py)
 // - {messages: [...]} or a list of messages, in Inspect's, OpenAI's (chat completions, responses) or Anthropic's
 //   shape; as JSON, or JSON lines with a message or a conversation per line
 // Our words are Inspect's (https://inspect.aisi.org.uk/): sample, epoch, messages, scores.
@@ -235,6 +237,104 @@ function read_inspect_log(raw) {
   };
 }
 
+// promptfoo names the prompts by their text when they have no label: those are "prompt 1"... or their file's name, like
+// qaboard/promptfoo.py names them
+function promptfoo_prompt_names(rows) {
+  const names = new Map();
+  for (const row of [...rows].sort((a, b) => (a.promptIdx ?? 0) - (b.promptIdx ?? 0))) {
+    const label = promptfoo_label(row);
+    if (names.has(label)) continue;
+    const file = /^([^\s:]+\.\w+): /.exec(label);
+    const is_text = label.length > 40 || label.includes('\n') || label.includes('{{');
+    names.set(label, file ? file[1] : is_text ? `prompt ${names.size + 1}` : label);
+  }
+  return names;
+}
+const promptfoo_label = row => String(is_object(row.prompt) ? row.prompt.label ?? row.prompt.raw ?? '' : row.prompt ?? '');
+const promptfoo_provider = row => String(is_object(row.provider) ? row.provider.label || row.provider.id : row.provider ?? '');
+
+// What was sent: messages as JSON, else a text for the user
+function read_prompt(raw) {
+  if (typeof raw === 'string' && /^\s*[[{]/.test(raw)) {
+    try {
+      const parsed = JSON.parse(raw);
+      const messages = read_messages(Array.isArray(parsed) ? parsed : parsed.messages);
+      if (messages.length) return messages;
+    } catch { /* a text that starts like JSON */ }
+  }
+  return raw ? [message('user', { text: as_text(raw) })] : [];
+}
+
+// The answer: a text, tool calls in OpenAI's shape, a message, or any JSON
+function read_output(output) {
+  if (output === undefined || output === null) return [];
+  const calls = Array.isArray(output) ? output : output.tool_calls;
+  if (Array.isArray(calls) && calls.length && calls.every(call => is_object(call?.function) || call?.type === 'tool_use'))
+    return Array.isArray(output) && output[0].type === 'tool_use'
+      ? read_message({ role: 'assistant', content: output })
+      : read_message({ role: 'assistant', content: output.content, tool_calls: calls });
+  return [message('assistant', { text: as_text(output) })];
+}
+
+function read_promptfoo_scores(results) {
+  const seen = new Map();
+  return (Array.isArray(results) ? results : []).filter(is_object).map(result => {
+    const { type, metric, value } = is_object(result.assertion) ? result.assertion : {};
+    const name = String(metric ?? type ?? 'assertion');
+    seen.set(name, (seen.get(name) ?? 0) + 1);
+    // what it checked: promptfoo's reason says it only when it fails
+    const checked = [type, as_text(value)].filter(Boolean).join(' ');
+    return {
+      name: seen.get(name) > 1 ? `${name} #${seen.get(name)}` : name, value: result.score ?? result.pass, passed: Boolean(result.pass), answer: null,
+      explanation: result.pass && result.reason === 'Assertion passed' ? checked || null : result.reason ?? null,
+    };
+  });
+}
+
+const is_promptfoo = x => is_object(x) && Array.isArray(x.results?.results) && x.results.results.some(row => is_object(row?.testCase));
+
+function read_promptfoo(raw) {
+  const rows = raw.results.results.filter(row => is_object(row?.testCase));
+  const prompts = promptfoo_prompt_names(rows);
+  const providers = new Set(rows.map(promptfoo_provider));
+  const samples = rows.map(row => {
+    const variables = is_object(row.vars) ? row.vars : row.testCase.vars ?? {};
+    const values = Object.values(variables).map(as_text);
+    // multi-turn providers give the whole conversation
+    const conversation = read_messages(row.response?.metadata?.messages ?? row.metadata?.messages);
+    const answer = read_output(row.response?.output);
+    const messages = conversation.some(m => m.role === 'assistant') ? conversation : [...read_prompt(row.prompt?.raw), ...answer];
+    const last = messages.findLast(m => m.role === 'assistant');
+    const usage = is_object(row.tokenUsage) ? read_usage({ prompt_tokens: row.tokenUsage.prompt, completion_tokens: row.tokenUsage.completion, total_tokens: row.tokenUsage.total }) : null;
+    if (last) last.model ??= promptfoo_provider(row);
+    const id = [
+      row.testCase.description || values.join(', ').replace(/\s+/g, ' ').slice(0, 80) || `test ${(row.testIdx ?? 0) + 1}`,
+      providers.size > 1 ? promptfoo_provider(row) : null,
+      prompts.size > 1 ? prompts.get(promptfoo_label(row)) : null,
+    ].filter(Boolean).join(' · ');
+    const epoch = (row.repeatIndex ?? 0) + 1;
+    return {
+      key: `${id}#${epoch}`, id, epoch, target: '', messages, tools: [],
+      input: values.length === 1 ? values[0] : Object.entries(variables).map(([k, v]) => `${k}: ${as_text(v)}`).join('\n'),
+      scores: read_promptfoo_scores(row.gradingResult?.componentResults), usage,
+      time: Number.isFinite(row.latencyMs) ? row.latencyMs / 1000 : null,
+      // 2: it couldn't run. When an assertion fails, `error` repeats its reason
+      error: row.failureReason === 2 ? as_text(row.error) || 'error' : null,
+      metadata: { ...row.testCase.metadata, ...(Number.isFinite(row.cost) ? { cost: row.cost } : {}) },
+    };
+  });
+  return {
+    format: 'promptfoo',
+    eval: {
+      task: raw.config?.description ?? null,
+      model: providers.size === 1 ? [...providers][0] : null,
+      created: raw.results.timestamp ?? null, status: null, error: null,
+      metrics: rows.length > 1 ? [{ scorer: 'promptfoo', name: 'pass rate', value: rows.filter(row => row.success).length / rows.length }] : [],
+    },
+    samples,
+  };
+}
+
 const is_message = x => is_object(x) && (x.role !== undefined || ['function_call', 'function_call_output'].includes(x.type));
 const is_conversation = x => is_object(x) && Array.isArray(x.messages);
 
@@ -244,13 +344,14 @@ function read_json(data) {
     if (!log.samples.length) throw new Error("this Inspect log has no samples: it was written with log_samples off, or it is only the header");
     return log;
   }
+  if (is_promptfoo(data)) return read_promptfoo(data);
   if (is_conversation(data))
     return { format: data.epoch !== undefined || data.scores !== undefined ? 'inspect-sample' : 'messages', eval: null, samples: [read_conversation(data)] };
   if (Array.isArray(data) && data.length && data.every(is_conversation))
     return { format: 'messages', eval: null, samples: data.map(read_conversation) };
   if (Array.isArray(data) && data.some(is_message))
     return { format: 'messages', eval: null, samples: [read_sample({ messages: data }, 0)] };
-  throw new Error("no messages: expected an Inspect log, {\"messages\": [...]} or a list of messages");
+  throw new Error("no messages: expected an Inspect log, promptfoo's results, {\"messages\": [...]} or a list of messages");
 }
 
 export function parseTranscript(text) {
@@ -271,7 +372,7 @@ export function parseTranscript(text) {
   }
   const transcript = read_json(data);
   const has_messages = transcript.samples.some(s => s.messages.length);
-  if (!has_messages) throw new Error('no messages with a role we know (system, user, assistant, tool)');
+  if (!has_messages && transcript.format !== 'promptfoo') throw new Error('no messages with a role we know (system, user, assistant, tool)');
   // the same id and epoch twice: keep them apart
   const seen = new Map();
   for (const sample of transcript.samples) {

@@ -4,7 +4,7 @@ docs/rfcs/project-integrations-and-secrets.md, step 1). Owners set them in the p
 or a Jenkins job of the integrations names one `${secrets.NAME}`, and the server sends its value.
 
 A secret goes where its owners said, and nowhere else:
-1. The browser never sees a value: it leaves `${secrets.NAME}` in what it sends (webapp/src/templates.js), the server
+1. The browser never sees a value: it leaves `${secrets.NAME}` in what it sends (webapp/src/integrations/templates.js), the server
    substitutes it when it sends the request.
 2. Only integrations of the project's qaboard.yaml from its reference branch use secrets, never a branch's or a
    batch's: anyone who can push a branch could otherwise send `${secrets.TOKEN}` to their own Jenkins job.
@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import quote, quote_plus
 
 from . import encryption
-from .clock import utcnow
+from .clock import utcnow, iso
 
 logger = logging.getLogger(__name__)
 
@@ -94,16 +94,12 @@ def _user_name(user_id) -> Optional[str]:
   return user.user_name if user else None
 
 
-def _iso(date) -> Optional[str]:
-  return f"{date.isoformat()}Z" if date else None
-
-
 def describe(row) -> Dict[str, Any]:
   return {
     "name": row.name, "scope": row.scope, "hosts": list(row.hosts or []), "note": row.note,
-    "created_at": _iso(row.created_at), "created_by": _user_name(row.created_by_id),
-    "updated_at": _iso(row.updated_at), "updated_by": _user_name(row.updated_by_id),
-    "last_used_at": _iso(row.last_used_at), "last_used_by": _user_name(row.last_used_by_id),
+    "created_at": iso(row.created_at), "created_by": _user_name(row.created_by_id),
+    "updated_at": iso(row.updated_at), "updated_by": _user_name(row.updated_by_id),
+    "last_used_at": iso(row.last_used_at), "last_used_by": _user_name(row.last_used_by_id),
   }
 
 
@@ -147,7 +143,7 @@ def save(scope: str, body: Dict[str, Any], user) -> Tuple[Any, bool, Dict[str, A
   Creates or changes the secret `body['name']` of a project or folder: {name, value?, hosts, note?}. Without `value`,
   an existing secret keeps its own. Returns (row, created, what changed for the audit log). The caller commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import ProjectSecret
   name = clean_name(body.get('name'))
   hosts = clean_hosts(body.get('hosts'))
@@ -191,7 +187,7 @@ def save(scope: str, body: Dict[str, Any], user) -> Tuple[Any, bool, Dict[str, A
 
 def delete(scope: str, name: str):
   """The secret removed, None if there was none. The caller commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import ProjectSecret
   row = ProjectSecret.query.filter(ProjectSecret.scope == scope, ProjectSecret.name == name).one_or_none()
   if row is not None:
@@ -334,7 +330,7 @@ def rebuild(template: Any, value: Any, secrets: Dict[str, str], used: Set[str], 
   """
   `value`, what the browser sent, if the web app makes it from `template`, an integration's (its `webhook`, its
   `jenkins`), with the secrets the template names substituted where it names them. Raises NoMatch otherwise.
-  `ignore`: keys the browser adds (Jenkins' `project`), kept as sent.
+  `ignore`: keys the browser adds (Jenkins' `project` and `wait`), kept as sent.
   """
   if isinstance(template, dict):
     if not isinstance(value, dict):

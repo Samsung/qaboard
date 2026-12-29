@@ -33,14 +33,14 @@ def test_what_to_send(fields, sent):
 
 
 def test_fingerprint_changes_with_the_password_and_email(monkeypatch):
-  import backend
+  from backend import flask_app
   from backend.sign_in import password_reset
-  monkeypatch.setattr(backend.app, 'secret_key', 'a secret')
+  monkeypatch.setattr(flask_app.app, 'secret_key', 'a secret')
   same = password_reset.fingerprint(account())
   assert same == password_reset.fingerprint(account(email='ALICE@example.com'))
   assert same != password_reset.fingerprint(account(password='scrypt:32768:8:1$other$hash'))
   assert same != password_reset.fingerprint(account(email='alice@other.example.com'))
   assert same != password_reset.fingerprint(account(id=2))
   # not readable from the token without the server's key
-  monkeypatch.setattr(backend.app, 'secret_key', 'another secret')
+  monkeypatch.setattr(flask_app.app, 'secret_key', 'another secret')
   assert same != password_reset.fingerprint(account())

@@ -6,16 +6,20 @@ import {
   AnchorButton, Button, Classes, Dialog, DialogBody, DialogFooter, Intent, SegmentedControl, Spinner, Tag,
 } from "@blueprintjs/core";
 
-import MonacoEditor, { MonacoDiffEditor } from "../MonacoEditor";
-import { useComparison, useLabels, useSiteConfig } from "../../hooks";
+import MonacoEditor from "../MonacoEditor";
+import { useComparison, useLabels } from "../../comparison/useComparison";
+import { useSiteConfig } from "../../hooks/server";
 import { commit_url } from "../../git";
 import { copyWithToast } from "../../utils/clipboard";
 import {
-  changes_sentence, download_name, git_commands, index_patch, is_dirty, is_sha, local_changes_of, max_compared, max_shown,
-  omitted_message, patchQuery, patch_url, restore_command, short_sha, status_label, status_names, unpushed_log_of,
+  changes_sentence, compare_code, download_name, git_commands, index_patch, is_dirty, is_sha, local_changes_of, max_shown,
+  omitted_message, patchQuery, patch_url, restore_command, short_sha, status_label, status_names, submodules_of, unpushed_log_of,
 } from "./localChanges";
+import { ComparedCode } from "./CodeDiff";
+import { by_relevance } from "./patch";
 import "./LocalChanges.css";
 import { Callout } from "../headings";
+import { plural } from "../../utils/plural";
 
 
 const editor_options = {
@@ -27,7 +31,6 @@ const editor_options = {
   lineNumbers: 'off',
   folding: true,
 };
-const diff_options = { ...editor_options, renderSideBySide: true, useInlineViewWhenSpaceIsLimited: true };
 
 // The patch takes the dialog's height, short patches only what they need. A CSS length: outside of the component, the
 // React Compiler fails on Math.min there
@@ -36,7 +39,6 @@ const editor_height = lines => `min(${18 * Math.max(lines, 3) + 10}px, max(240px
 const status_intent = { A: Intent.SUCCESS, New: Intent.SUCCESS, D: Intent.DANGER };
 
 const count = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // The files, each scrolls the patch to its changes
 const FileList = ({ files, total, onReveal, revealable }) => {
@@ -49,6 +51,7 @@ const FileList = ({ files, total, onReveal, revealable }) => {
         const name = status_names[file.status] ?? 'changed';
         const added = count(file.added);
         const deleted = count(file.deleted);
+        const kind = file.kind?.name && file.kind.name !== 'binary' ? file.kind.name : null;
         return <li key={path} style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 22 }}>
           {file.status && <Tag minimal intent={status_intent[label]} title={name} style={{ fontFamily: 'monospace', minWidth: 38, justifyContent: 'center', textAlign: 'center' }}>
             <span aria-hidden="true">{label}</span><span className="local-changes-sr-only">{name}</span>
@@ -56,6 +59,7 @@ const FileList = ({ files, total, onReveal, revealable }) => {
           {revealable(path)
             ? <Button size="small" variant="minimal" className={Classes.MONOSPACE_TEXT} style={{ minWidth: 0 }} ellipsizeText text={path} title={`Show the changes of ${path}`} onClick={() => onReveal(path)}/>
             : <span className={Classes.MONOSPACE_TEXT} style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '0 7px' }}>{path}</span>}
+          {kind && <span className={Classes.TEXT_MUTED} style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{kind}</span>}
           <span style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums', fontSize: 12, whiteSpace: 'nowrap' }}>
             {file.binary
               ? <span className={Classes.TEXT_MUTED}>binary</span>
@@ -93,7 +97,10 @@ const LeftOut = ({ changes }) => {
   const excluded = Array.isArray(changes.excluded) ? changes.excluded.map(String) : [];
   const too_large = Array.isArray(changes.untracked_too_large) ? changes.untracked_too_large.map(String) : [];
   const list = names => `${names.slice(0, 5).join(', ')}${names.length > 5 ? `, and ${names.length - 5} more` : ''}`;
+  const submodules = submodules_of(changes);
   const notes = [];
+  if (submodules.length > 0)
+    notes.push(<li key="submodules">Changes inside submodules aren't saved, only which ones: {list(submodules)}</li>);
   if (excluded.length > 0)
     notes.push(<li key="excluded">Not saved, they look like secrets or the project excludes them: {list(excluded)}</li>);
   if (changes.untracked_contents === 'too_many')
@@ -115,7 +122,7 @@ const GetThisCode = ({ output, changes, saved }) => {
       <strong>Get this code:</strong>
       {restore && <><code className={Classes.CODE}>{restore}</code><CopyButton text={restore} what="the command"/></>}
       {saved.map(({ which, url }) => <AnchorButton key={which} size="small" variant="minimal" icon="download" href={url} download={download_name(output, which)}
-        text={which === 'unpushed' ? 'Download the unpushed commits' : 'Download the patch'} aria-label={`Download ${download_name(output, which)}`}/>)}
+        text={which === 'unpushed' ? 'Download the unpushed commits' : 'Download the patch'} aria-label={`${which === 'unpushed' ? 'Download the unpushed commits' : 'Download the patch'}: ${download_name(output, which)}`}/>)}
     </div>
     {commands.length > 0 && <details>
       <summary style={{ cursor: 'pointer' }}>With git</summary>
@@ -184,26 +191,6 @@ const PatchText = ({ url, files, total, after_files }) => {
   </>;
 };
 
-const ComparePatches = ({ url, url_ref, changes, ref_changes }) => {
-  const labels = useLabels();
-  const query = useQuery(patchQuery(url, max_compared));
-  const query_ref = useQuery(patchQuery(url_ref, max_compared));
-  const other_commit = is_sha(ref_changes?.head) && ref_changes.head !== changes.head;
-  if (query.isPending || query_ref.isPending) return <Spinner size={20}/>;
-  if (query.isError || query_ref.isError) return <Callout compact intent={Intent.WARNING} icon="error">Could not load the patches.</Callout>;
-  if (query.data.too_large || query_ref.data.too_large)
-    return <Callout compact icon="info-sign">The patches are too large to compare here: download them.</Callout>;
-  return <>
-    {other_commit && <Callout compact intent={Intent.WARNING} icon="warning-sign" style={{ marginBottom: 6 }}>
-      The reference ran <code>{short_sha(ref_changes.head)}</code>: its patch starts from other code.
-    </Callout>}
-    <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 6px' }}>
-      Left: the changes of {labels?.reference ?? 'the reference'}. Right: those of {labels?.new ?? 'this run'}.
-    </p>
-    <MonacoDiffEditor original={query_ref.data.text} value={query.data.text} language="diff" height="55vh" options={diff_options}/>
-  </>;
-};
-
 const UnpushedCommits = ({ changes }) => {
   const log = unpushed_log_of(changes);
   return <div style={{ marginBottom: 10 }}>
@@ -236,11 +223,13 @@ const Facts = ({ changes, project_data }) => {
 // Opens on the uncommitted changes, or on the unpushed commits when there are only those
 const first_tab = changes => changes?.dirty === false && changes?.pushed === false && changes?.unpushed ? 'unpushed' : 'patch';
 
-const LocalChangesDialog = ({ isOpen, onClose, output, output_ref }) => {
+// compare: opens on what differs from the reference's code. names: what both runs are called, the page's by default
+const LocalChangesDialog = ({ isOpen, onClose, output, output_ref, names, compare = false }) => {
   const comparison = useComparison();
+  const labels = useLabels();
   const changes = local_changes_of(output);
   const [tab, setTab] = useState(first_tab(changes));
-  const [comparing, setComparing] = useState(false);
+  const [comparing, setComparing] = useState(compare);
   const url_patch = patch_url(output, changes, 'patch');
   const url_unpushed = patch_url(output, changes, 'unpushed');
   // the same requests as the patch's view: they say whether the files still exist
@@ -253,10 +242,11 @@ const LocalChangesDialog = ({ isOpen, onClose, output, output_ref }) => {
   const has_unpushed = changes.pushed === false && !!changes.unpushed;
   const which = has_uncommitted && has_unpushed ? tab : has_unpushed ? 'unpushed' : 'patch';
   const url = which === 'unpushed' ? url_unpushed : url_patch;
-  const ref_changes = local_changes_of(output_ref);
-  const url_ref = patch_url(output_ref, ref_changes, 'patch');
-  const can_compare = which === 'patch' && !!url && !!url_ref && !!changes.sha256 && changes.sha256 !== ref_changes?.sha256;
-  const files = which === 'patch' && Array.isArray(changes.files) ? changes.files : [];
+  const compared = compare_code(output, output_ref);
+  // against a reference without local changes, it is the run's own changes
+  const can_compare = compared.status === 'comparable' && is_dirty(local_changes_of(output_ref)) === true;
+  const script = output?.data?.sdk?.script;
+  const files = which === 'patch' && Array.isArray(changes.files) ? by_relevance(changes.files.filter(file => typeof file?.path === 'string'), { script }) : [];
   const total = which === 'patch' ? (count(changes.files_total) ?? files.length) : 0;
   const saved = [
     url_unpushed && !is_missing(query_unpushed.error) && { which: 'unpushed', url: url_unpushed },
@@ -303,10 +293,10 @@ const LocalChangesDialog = ({ isOpen, onClose, output, output_ref }) => {
         />}
       </div>}
 
-      <Reason changes={changes} which={which}/>
-      {which === 'unpushed' && <UnpushedCommits changes={changes}/>}
-      {comparing
-        ? <ComparePatches url={url} url_ref={url_ref} changes={changes} ref_changes={ref_changes}/>
+      {!comparing && <Reason changes={changes} which={which}/>}
+      {!comparing && which === 'unpushed' && <UnpushedCommits changes={changes}/>}
+      {comparing && can_compare
+        ? <ComparedCode all {...compared} script={script} names={names ?? { reference: labels?.reference ?? 'the reference', new: labels?.new ?? 'this run' }}/>
         : url
           ? <PatchText key={url} url={url} files={files} total={total} after_files={left_out}/>
           : <><FileList files={files} total={total} revealable={() => false}/>{left_out}</>}

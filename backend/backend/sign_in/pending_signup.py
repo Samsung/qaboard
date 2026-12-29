@@ -111,13 +111,12 @@ def suggestion(provider, claims: dict) -> str:
 
 def refusal(user_name) -> Optional[tuple]:
   """(reason, message) when no new account can have this user name, else None. The rules of local sign-up (api/auth.py)."""
-  from ..first_admin import user_name_format_problem
-  from ..models import User, Namespace
+  from ..first_admin import user_name_format_problem, is_namespace
+  from ..models import User
   from ..search import escape_like
   from ..admins import env_admins
   from ..projects import is_reserved
   from .accounts import directory_has
-  from sqlalchemy import func
   if problem := user_name_format_problem(user_name):
     return 'user_name_invalid', problem
   # "ALICE" next to "alice" would be confusing, and look like an admin from $QABOARD_ADMINS
@@ -126,7 +125,7 @@ def refusal(user_name) -> Optional[tuple]:
   if user_name.casefold() in {a.casefold() for a in env_admins()} or is_reserved(user_name):
     return 'user_name_reserved', "This user name is reserved: choose another one."
   # a group's or an organization's namespace: their projects aren't this account's
-  if Namespace.query.filter(func.lower(Namespace.path) == user_name.lower()).first():
+  if is_namespace(user_name):
     return 'user_name_taken', "This user name is already taken: choose another one."
   if directory_has(user_name):
     return 'user_name_taken', "This user name is already taken: choose another one."
@@ -138,7 +137,7 @@ def create(user_name):
   The account of the pending sign-in, named `user_name`, and its session. Raises PendingError, or SignInError when the
   sign-in can't make an account (limits, blocked domains...). => (user, next page). Commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from . import identities, profiles
   from .accounts import create_account, finish
   pending = load()

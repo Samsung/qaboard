@@ -5,7 +5,7 @@
 import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { ChooseNamePage, userNameHint } from '../ChooseNamePage';
 import { renderWithProviders } from '../../test-utils';
 
@@ -36,6 +36,7 @@ afterEach(() => vi.restoreAllMocks());
 test('says what the server would refuse, as people type', () => {
   expect(userNameHint('jane.doe@gmail.com')).toMatch(/can't have @/);
   expect(userNameHint('Jane Doe')).toMatch(/spaces/);
+  expect(userNameHint('j\u0430ne')).toMatch(/only have letters/);
   expect(userNameHint('jane.doe')).toBe(null);
 });
 

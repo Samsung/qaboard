@@ -9,4 +9,4 @@ export const absolute = date => date ? formatDateTime(DateTime.fromISO(date, { z
 // a parameter's value as people type it in filters: text as is, the rest as JSON
 export const value_text = value => typeof value === 'string' ? value : JSON.stringify(value);
 // the label of a time window
-export const window_label = days => days === 1 ? 'Last 24 hours' : days === 365 ? 'Last year' : `Last ${days} days`;
+export const window_label = days => days === 1 ? 'Last 24 hours' : days === 365 ? 'Last year' : days >= 3650 ? 'All time' : `Last ${days} days`;

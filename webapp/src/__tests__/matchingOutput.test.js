@@ -1,5 +1,7 @@
 import { matching_output, reference_candidates, rules_for_all, index_outputs } from '../matching/match';
 import { rules_from_query } from '../matching/rules';
+import { normalize_commit } from '../api/normalize';
+import fixture from '../../../tests/fixtures/matching.json';
 
 // like normalize_output's
 const run = (id, { configurations = ['base'], extra_parameters = {}, ...extra } = {}) => ({
@@ -68,6 +70,29 @@ describe('matching_output', () => {
     expect(output_ref.id).toBe(3);
     // run 4 has the same configuration as run 3
     expect(mismatch.alternatives).toBe(1);
+  });
+
+  // the backend's tests check the same cases
+  it.each(fixture.cases.map(c => [c.name, c]))('matches like the backend: %s', (_, { run: new_run, references, reference_id, differs }) => {
+    const normalized = runs => {
+      const outputs = runs.map(({ id = 100, database = '/a', path = 'night/street.png', metadata = {}, ...more }) => ({
+        id, test_input_database: database, test_input_path: path, test_input_metadata: metadata, configurations: ['base'], extra_parameters: {}, platform: 'linux', metrics: {}, is_pending: false, ...more,
+      }));
+      return normalize_commit({ batches: { default: { outputs: Object.fromEntries(outputs.map(o => [o.id, o])) } } }).batches.default;
+    };
+    const { output_ref, mismatch } = matching_output({ output: normalized([new_run]).outputs[100], batch: normalized(references) });
+    expect(output_ref.id).toBe(reference_id);
+    expect(Object.keys(mismatch ?? {}).filter(key => mismatch[key] !== null && key !== 'alternatives')).toEqual(differs);
+  });
+
+  it('keeps what users prefer before the database', () => {
+    const outputs = [run(2, { input_path: '/b/scene.png', test_input_path: 'scene.png' }), run(3, { input_path: '/a/scene.png', test_input_path: 'scene.png', platform: 'arm' })];
+    const output = run(1, { input_path: '/b/scene.png', test_input_path: 'scene.png' });
+    // the other database's isn't as close
+    const { output_ref, mismatch } = matching_output({ output: { ...output, configurations: ['x'], configurations_str: '["x"]' }, batch: batch(outputs) });
+    expect([output_ref.id, mismatch.alternatives]).toEqual([2, undefined]);
+    const rules = { pairs: [], prefer: [{ key: 'platform', value: 'arm' }], pins: {} };
+    expect(matching_output({ output, batch: batch(outputs), rules }).output_ref.id).toBe(3);
   });
 
   it('counts reference runs on other inputs that are as close: two shots with the same metadata.id', () => {

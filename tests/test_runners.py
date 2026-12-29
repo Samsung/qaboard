@@ -213,7 +213,7 @@ class TestLsfConcurrency(unittest.TestCase):
     (output_dir / 'previous' / 'nested').mkdir(parents=True)
     (output_dir / 'previous' / 'nested' / 'old.txt').write_text('old')
     (output_dir / 'log.txt').write_text('old')
-    qa_run = f"{sys.executable} -c \"from pathlib import Path; from qaboard.utils import clean_output_dir; print('before', flush=True); clean_output_dir(Path('{output_dir}')); print('after')\""
+    qa_run = f"{sys.executable} -c \"from pathlib import Path; from qaboard.streams import clean_output_dir; print('before', flush=True); clean_output_dir(Path('{output_dir}')); print('after')\""
     jobs = make_jobs('lsf', [qa_run, 'echo b', 'echo c'], Path(tmp.name), queue='q', concurrency=2)
     bsub = FakeBsub()
     with mock.patch('qaboard.runners.lsf.subprocess.run', bsub), has_bsub():
@@ -469,6 +469,49 @@ class TestJobGroups(unittest.TestCase):
     self.assertEqual((notify.call_args.kwargs['is_pending'], notify.call_args.kwargs['is_failed']), (False, True))
     self.assertIn('may not have all its files', stderr.getvalue())
 
+  def test_runs_the_server_doesnt_have_entirely(self):
+    """Runs that send their files, and passed: in CI, the batch fails when files or their end didn't reach the server"""
+    import json
+    from qaboard.api import dir_to_url
+    from qaboard.runners import JobGroup
+    from qaboard.runners.celery import CeleryRunner
+    from qaboard.runners.local import LocalRunner
+
+    def batch(runner, outputs_data, returncodes=(None, None), is_ci=True, uploads=True, context=None):
+      """The batch's result and what it says is missing. `outputs_data`: by run, the `data` QA-Board has, or None when it doesn't answer"""
+      jobs = make_jobs(runner.type, ['a', 'b'], self.root.resolve())
+      for job, returncode in zip(jobs, returncodes):
+        job.run_context.output_dir.mkdir(exist_ok=True)
+        (job.run_context.output_dir / 'metrics.json').write_text(json.dumps({"is_failed": False}))
+        job.returncode = returncode
+      outputs = {i: {"id": i, "output_dir_url": dir_to_url(jobs[i].run_context.output_dir), "is_pending": False, "is_failed": False, "data": data}
+                 for i, data in (outputs_data or {}).items()}
+      group = JobGroup(jobs=jobs, job_options={"type": runner.type, "command_id": "abcdefgh-1234"})
+      with mock.patch.object(runner, 'start_groups'), mock.patch('qaboard.config.uploads_files', uploads), mock.patch('qaboard.config.is_ci', is_ci), \
+           mock.patch('qaboard.runners.job.get_outputs', return_value=outputs), mock.patch('time.sleep'), redirect_stderr(io.StringIO()):
+        failed = group.start(blocking=True, qa_context={"share": True} if context is None else context)
+      self.assertEqual(group.failed_jobs, [])
+      return failed, [(str(job.run_context.input_path), what) for job, what in group.unsent_jobs]
+
+    unconfirmed = "QA-Board didn't confirm that it has its results"
+    for runner in (LocalRunner, CeleryRunner):
+      with self.subTest(runner=runner.type):
+        # the server knows: whatever ran the jobs
+        self.assertEqual(batch(runner, {0: {}, 1: {'files_missing': None}}), (False, []))
+        self.assertEqual(batch(runner, {0: {}, 1: {'files_missing': 3}}), (True, [('input1', '3 files missing')]))
+        # outside CI, the files are still there: said, not a failure
+        self.assertEqual(batch(runner, {0: {}, 1: {'files_missing': 1}}, is_ci=False), (False, [('input1', '1 file missing')]))
+        # nothing is sent: nothing can be missing
+        self.assertEqual(batch(runner, None, uploads=False), (False, []))
+        self.assertEqual(batch(runner, None, context={"share": True, "offline": True}), (False, []))
+    # the server doesn't answer, or doesn't know a run: `qa run`'s exit code says whether it has everything
+    self.assertEqual(batch(LocalRunner, None, returncodes=(0, 0)), (False, []))
+    self.assertEqual(batch(LocalRunner, None, returncodes=(0, 1)), (True, [('input1', unconfirmed)]))
+    self.assertEqual(batch(LocalRunner, {0: {}}, returncodes=(0, 1)), (True, [('input1', unconfirmed)]))
+    # other runners don't give it
+    self.assertEqual(batch(CeleryRunner, None), (True, [('input0', unconfirmed), ('input1', unconfirmed)]))
+    self.assertEqual(batch(CeleryRunner, None, is_ci=False), (False, []))
+
   def test_runs_are_found_by_their_id_when_they_moved(self):
     """A run that is done again gets a new directory: if its `qa run` didn't use the one `qa batch` expected
     (another version of qaboard, a job LSF started twice), the batch still reports the run's real status"""
@@ -517,6 +560,22 @@ class TestLocalRunsUseThisQa(unittest.TestCase):
         self.assertEqual(env_with_this_qa({})['PATH'], str(bin_dir))
         # already first
         self.assertIsNone(env_with_this_qa({'PATH': os.pathsep.join([str(bin_dir), '/usr/bin'])}))
+
+
+class TestLocalRunsColors(unittest.TestCase):
+  """Local runs write no colors where `qa batch` writes none (qaboard/terminal.py PLAIN_OUTPUT)"""
+  def test_follow_the_batch(self):
+    from qaboard.runners.local import runs_environment
+    from qaboard.terminal import PLAIN_OUTPUT
+    def plain(**environ):
+      return PLAIN_OUTPUT in (runs_environment({'PATH': '/usr/bin', **environ}) or {})
+    self.assertTrue(plain())
+    self.assertTrue(plain(NO_COLOR='1', FORCE_COLOR='1'))
+    self.assertTrue(plain(QA_COLOR='never'))
+    for name, value in (('FORCE_COLOR', '1'), ('QA_COLOR', 'always'), ('CI', 'true')):
+      self.assertFalse(plain(**{name: value}), name)
+    # the user's variables stay as they are
+    self.assertEqual((runs_environment({'PATH': '/usr/bin', 'NO_COLOR': '1'}) or {})['NO_COLOR'], '1')
 
 
 class TestSiteRunners(unittest.TestCase):
@@ -610,7 +669,7 @@ class TestCleanOutputDir(unittest.TestCase):
       (output_dir / 'a').mkdir(parents=True)
       (output_dir / 'a' / 'b.txt').write_text('b')
       (output_dir / 'log.lsf.txt').write_text('old')
-      code = f"from pathlib import Path; from qaboard.utils import clean_output_dir; clean_output_dir(Path('{output_dir}'))"
+      code = f"from pathlib import Path; from qaboard.streams import clean_output_dir; clean_output_dir(Path('{output_dir}'))"
       # not redirected: neither stdout nor stderr is a file (they are when the tests' output is)
       subprocess.run([sys.executable, '-c', code], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
       self.assertFalse(output_dir.exists())
@@ -623,7 +682,7 @@ class TestCleanOutputDir(unittest.TestCase):
       (output_dir / 'other').mkdir()
       (output_dir / 'other' / 'x.txt').write_text('x')
       (output_dir / 'logs' / 'y.txt').write_text('y')
-      code = f"from pathlib import Path; from qaboard.utils import clean_output_dir; clean_output_dir(Path('{output_dir}')); print('ok')"
+      code = f"from pathlib import Path; from qaboard.streams import clean_output_dir; clean_output_dir(Path('{output_dir}')); print('ok')"
       with (output_dir / 'logs' / 'log.dask.txt').open('w') as log:
         subprocess.run([sys.executable, '-c', code], check=True, stdout=log, stderr=subprocess.STDOUT)
       self.assertEqual([str(p.relative_to(output_dir)) for p in output_dir.rglob('*')], ['logs', 'logs/log.dask.txt'])

@@ -58,7 +58,12 @@
           "dirty": false
         },
         "dirty": false
-      }
+      },
+      "missed": [
+        {
+          "reason": "no face found"
+        }
+      ]
     },
     "3": {
       "id": 3,
@@ -107,7 +112,15 @@
         "params": {
           "gain": 4
         }
-      }
+      },
+      "missed": [
+        {
+          "metric": "psnr",
+          "value": 28.1,
+          "target": 30,
+          "smaller_is_better": false
+        }
+      ]
     }
   },
   "cases": [
@@ -298,6 +311,26 @@
       ]
     },
     {
+      "filter": "status:missed",
+      "matches": [
+        "4"
+      ]
+    },
+    {
+      "filter": "-status:missed",
+      "matches": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "filter": "status:success -status:missed",
+      "matches": [
+        "1"
+      ]
+    },
+    {
       "filter": "windows",
       "matches": [
         "3"
@@ -405,5 +438,232 @@
         "3"
       ]
     }
-  ]
+  ],
+  "on_numbers": {
+    "_comment": "Filters on numbers compare numbers, not texts",
+    "outputs": {
+      "1": {
+        "id": 1,
+        "test_input_path": "train",
+        "platform": "linux",
+        "configurations": [],
+        "extra_parameters": {
+          "lr": 0.001,
+          "wd": 0,
+          "version": "1.2.3",
+          "bias": -0.5
+        },
+        "test_input_metadata": {},
+        "metrics": {},
+        "is_failed": false,
+        "is_pending": false,
+        "is_running": false,
+        "data": {}
+      },
+      "2": {
+        "id": 2,
+        "test_input_path": "train",
+        "platform": "linux",
+        "configurations": [
+          "wd:0.05",
+          {
+            "optimizer": {
+              "lr": 0.0001
+            }
+          }
+        ],
+        "extra_parameters": {
+          "seed": 10
+        },
+        "test_input_metadata": {},
+        "metrics": {},
+        "is_failed": false,
+        "is_pending": false,
+        "is_running": false,
+        "data": {}
+      },
+      "3": {
+        "id": 3,
+        "test_input_path": "train",
+        "platform": "linux",
+        "configurations": [
+          {
+            "lr": 1e-05,
+            "wd": 0.0
+          }
+        ],
+        "extra_parameters": {
+          "seed": 1,
+          "version": "12"
+        },
+        "test_input_metadata": {},
+        "metrics": {},
+        "is_failed": false,
+        "is_pending": false,
+        "is_running": false,
+        "data": {}
+      }
+    },
+    "cases": [
+      {
+        "filter": "wd=0",
+        "matches": [
+          "1",
+          "3"
+        ]
+      },
+      {
+        "filter": "wd:0.05",
+        "matches": [
+          "2"
+        ]
+      },
+      {
+        "filter": "wd=5e-2",
+        "matches": [
+          "2"
+        ]
+      },
+      {
+        "filter": "-wd=0",
+        "matches": [
+          "2"
+        ]
+      },
+      {
+        "filter": "wd=0.*",
+        "matches": [
+          "1",
+          "2",
+          "3"
+        ]
+      },
+      {
+        "filter": "lr=1e-3",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "lr=.001",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "lr=0.0010",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "lr=1e-4",
+        "matches": [
+          "2"
+        ]
+      },
+      {
+        "filter": "lr=1e-5",
+        "matches": [
+          "3"
+        ]
+      },
+      {
+        "filter": "lr>1e-4",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "lr>=1e-4",
+        "matches": [
+          "1",
+          "2"
+        ]
+      },
+      {
+        "filter": "lr<0.0001",
+        "matches": [
+          "3"
+        ]
+      },
+      {
+        "filter": "lr<=0.0001",
+        "matches": [
+          "2",
+          "3"
+        ]
+      },
+      {
+        "filter": "-lr<=0.0001",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "lr>1e-5 lr<0.001",
+        "matches": [
+          "2"
+        ]
+      },
+      {
+        "filter": "bias=-0.5",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "bias<0",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "seed=1",
+        "matches": [
+          "3"
+        ]
+      },
+      {
+        "filter": "seed:10",
+        "matches": [
+          "2"
+        ]
+      },
+      {
+        "filter": "version=1",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "version=1.2",
+        "matches": [
+          "1"
+        ]
+      },
+      {
+        "filter": "version>1",
+        "matches": [
+          "3"
+        ]
+      },
+      {
+        "filter": "unknown=1",
+        "matches": []
+      },
+      {
+        "filter": "unknown>1",
+        "matches": []
+      },
+      {
+        "filter": "train lr>0",
+        "matches": [
+          "1",
+          "2",
+          "3"
+        ]
+      }
+    ]
+  }
 }

@@ -5,22 +5,21 @@ what QA-Board doesn't use, add untracked runs back. Scans are started like other
 from flask import request, jsonify, g
 from sqlalchemy import or_
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
+from backend.clock import iso
 from ..models import StorageScan, StorageScanEntry, Job
 from ..audit import audit
-from .. import accounts
+from .. import accounts, database_size
 from ..jobs import queue
+from ..jobs.clean_history import delete_scan
 from ..jobs.params import ParamsError
-from ..jobs.scan import UNTRACKED
+from ..jobs.scan import UNTRACKED, human_size
 from ..jobs.storage_actions import deletable
 from .auth import admin_required
 
 
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
-
-
-def serialize_scan(scan: StorageScan, job=None) -> dict:
+def serialize_scan(scan: StorageScan, job=None, size=None) -> dict:
   totals = scan.totals or {}
   by_kind = totals.get('by_kind') or {}
   return {
@@ -37,6 +36,8 @@ def serialize_scan(scan: StorageScan, job=None) -> dict:
     "errors": totals.get('errors', 0),
     "by_kind": by_kind,
     "untracked_bytes": sum(size for kind, size in by_kind.items() if kind in UNTRACKED),
+    # roughly what it takes in the database: {rows, bytes}. null until PostgreSQL knows
+    "database": size,
   }
 
 
@@ -64,7 +65,7 @@ def serialize_entry(entry: StorageScanEntry) -> dict:
 
 def get_scan_or_404(scan_id):
   scan = db_session.get(StorageScan, scan_id)
-  if scan is None:
+  if scan is None or scan.status == 'deleting':
     return None, (jsonify({"error": "This scan doesn't exist."}), 404)
   return scan, None
 
@@ -81,8 +82,11 @@ def scan_job_status(scan):
 @app.route('/api/v1/admin/scans/', methods=['GET'])
 @admin_required
 def admin_scans():
-  scans = StorageScan.query.order_by(StorageScan.id.desc()).limit(50).all()
-  return jsonify({"scans": [serialize_scan(s, scan_job_status(s)) for s in scans]})
+  # deleting: jobs/clean_history.py is at it, or will finish next time
+  query = StorageScan.query.filter(StorageScan.status != 'deleting')
+  scans = query.order_by(StorageScan.id.desc()).limit(50).all()
+  sizes = database_size.scan_sizes()
+  return jsonify({"scans": [serialize_scan(s, scan_job_status(s), sizes.get(s.id)) for s in scans], "total": query.count()})
 
 
 @app.route('/api/v1/admin/scans/<int:scan_id>', methods=['GET'])
@@ -177,7 +181,7 @@ def admin_scan_delete(scan_id):
   size = sum(e.bytes or 0 for e in entries)
   job = queue.create('delete_paths', {
     "scan_id": scan_id, "paths": [e.path for e in entries], "requested_by": g.user['user_name'],
-    "description": f"Delete {len(entries)} folders and files found by scan #{scan_id} ({_human(size)})",
+    "description": f"Delete {len(entries)} folders and files found by scan #{scan_id} ({human_size(size)})",
   }, user=g.actor.user)
   audit('storage.delete_paths', 'job', job.id, job.params['description'], meta={"scan_id": scan_id, "paths": [e.path for e in entries][:50], "bytes": size})
   db_session.commit()
@@ -212,13 +216,8 @@ def admin_delete_scan(scan_id):
   if job is not None and job.status in queue.ACTIVE:
     return jsonify({"error": f"Scan #{scan_id} is {job.status}: cancel its job first."}), 400
   audit('storage.delete_scan', 'scan', scan_id, f"scan #{scan_id}", meta={"roots": (scan.roots or [])[:20], "status": scan.status})
-  db_session.delete(scan)
   db_session.commit()
+  # a scan can have millions of rows: if the request is cut before the end, the clean_history job deletes the rest
+  delete_scan(scan_id)
   return jsonify({"deleted": scan_id})
 
-
-def _human(size) -> str:
-  for unit in ('B', 'KB', 'MB', 'GB', 'TB', 'PB'):
-    if size < 1000 or unit == 'PB':
-      return f"{size:.1f} {unit}"
-    size /= 1000

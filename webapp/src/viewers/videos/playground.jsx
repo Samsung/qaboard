@@ -12,6 +12,7 @@ import '@blueprintjs/core/lib/css/blueprint.css';
 import '../../App.css';
 import '../images/image-viewer-theme.css';
 
+import { describeWhen } from './loops';
 import { VideoCompare } from './VideoCompare';
 import fixture_new from '../../../e2e/fixtures/video-new.mp4?url';
 import fixture_ref from '../../../e2e/fixtures/video-reference.mp4?url';
@@ -39,7 +40,7 @@ const getPixels = async (frame, { x, y, w, h }) => {
   }
   return { data, width: w, height: h, channels: 3, mode: 'Y Cb Cr, 8-bit' };
 };
-// Made-up differences: more and more, with a peak at frame 74, around the box
+// Made-up differences: more and more, with a peak at frame 74, around the box. In the list: every frame, a period, an instant
 const frames = Array.from({ length: 100 }, (_, i) => {
   const max = i === 74 ? 141 : 40 + i;
   return {
@@ -58,9 +59,17 @@ const Playground = () => {
       setTimeout(() => setState({ loading: false, frames }), 600);
     },
     error: offline ? 'Sign in (in the sidebar) to compare the decoded frames of the videos' : undefined,
-    summary: 'Differ in 100 of 100 frames · most at frame 74 (Δ 141)',
+    summary: 'Differ in 100 of 100 frames · most at frame 74 (by 141)',
   };
-  const regions = state.frames ? [{ x: 200, y: 100, w: 80, h: 60, value: 141 / 255, diff: 1, frame: 74, start: 0, end: 99, label: '#1 · frames 0–99', color: '#fcffa4' }] : undefined;
+  const box = { x: 200, y: 100, w: 80, h: 60 };
+  const regions = state.frames ? [
+    { ...box, value: 141 / 255, frame: 74, start: 0, end: 99, color: '#fcffa4' },
+    { ...box, x: 40, y: 20, value: 0.3, frame: 40, start: 38, end: 47, color: '#f98e09' },
+    { ...box, x: 120, y: 60, value: 0.2, frame: 60, start: 60, end: 60, color: '#bc3754' },
+  ].map((region, i) => {
+    const name = `#${i + 1} · diff ${Math.round(100 * region.value)}%`;
+    return { ...region, name, label: `${name} · ${describeWhen(region, info.times)}` };
+  }) : undefined;
   const width = params.get('width');
   return <div style={{ padding: 16, maxWidth: 1280, margin: '0 auto', background: 'var(--qa-background)', minHeight: '100vh' }}>
     <h1 className="qa-h3" style={{ marginTop: 0 }}>video.mp4</h1>

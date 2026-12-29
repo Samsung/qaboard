@@ -3,15 +3,15 @@ import { useState } from "react";
 import { Button, Classes, PopoverNext, SegmentedControl, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { useSharedPaths, useSiteConfig } from "../hooks";
-import { path_segment } from "../selection";
+import { useSharedPaths, useSiteConfig } from "../hooks/server";
+import { path_segment } from "../routing/selection";
 import { copyWithToast } from "../utils/clipboard";
 import { CodeBlock } from "../components/CodeBlock";
 
 
 export const script_help = "Work on the runs shown from a script: copy a Python or shell snippet that lists them";
 
-// The address of what the page shows, as qaboard.runs(url) and `qa runs <url>` read it (like selection.js does): the
+// The address of what the page shows, as qaboard.runs(url) and `qa runs <url>` read it (like routing/selection.js does): the
 // project, commit, batch and filter, without the view, the sorting or the other settings of the page.
 export const runs_url = ({ project, commit_id, batch, filter, ref_project, ref_commit_id, batch_ref, filter_ref, origin = window.location.origin }) => {
   const params = new URLSearchParams();

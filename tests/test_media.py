@@ -2,6 +2,7 @@
 Tests for qaboard/media.py: the media runs log at each step, their files and their index, media.jsonl.
 The web app's parser (webapp/src/viewers/media/media.js) is tested on the same fixtures: tests/fixtures/media/.
 """
+import contextlib
 import io
 import json
 import shutil
@@ -257,6 +258,14 @@ class TestHardValues(MediaTestCase):
     [b2] = resumed.add('a_b', 8, media.Text('again'))
     self.assertEqual(b2['path'].rsplit('/', 1)[0], b['path'].rsplit('/', 1)[0])
 
+  def test_keys_windows_reserves(self):
+    for key, path in (('aux', 'aux_'), ('con/x', 'con_/x'), ('val/NUL.txt', 'val/NUL_.txt'), ('com1', 'com1_'),
+                      # not reserved: as before
+                      ('auxiliary/loss', 'auxiliary/loss'), ('val/console', 'val/console'), ('com10', 'com10'), ('x.aux', 'x.aux'), ('a b/c', 'a_b/c')):
+      self.assertEqual(media.safe_key(key), path)
+    [a], [b] = self.log.add('aux', 0, media.Text('first')), self.log.add('aux_', 0, media.Text('second'))
+    self.assertEqual((a['path'], self.file(a), self.file(b)), ('media/aux_/0_0.txt', b'first', b'second'))
+
   def test_threads_logging_together(self):
     import threading
     errors = []
@@ -351,6 +360,37 @@ class TestIndex(MediaTestCase):
     self.assertEqual(read_media(self.run_dir), [])
 
 
+  def test_removes_only_what_a_previous_attempt_logged(self):
+    self.log.add('val/a', 0, [media.Text('a'), media.Text('b')])
+    self.log.add('val/a', 0, media.Html('<p>again'))  # the item is a .html now: its .txt stayed
+    self.log.add('table', 3, media.Table(columns=['x'], data=[[media.Text('cell')]]))
+    outside = self.run_dir / 'outside'
+    ours = [p for p in (self.run_dir / 'media').rglob('*') if p.is_file()]
+    self.assertEqual(len(ours), 5)
+    theirs = [self.run_dir / name for name in ('media/logo.png', 'media/val/a/notes.txt', 'media/val/a/9_0.txt', 'plots/0_0.png', 'outside/0_0.txt', 'media/0_0.txt')]
+    for file in theirs:
+      file.parent.mkdir(parents=True, exist_ok=True)
+      file.write_text('mine')
+    (self.run_dir / 'media/link').symlink_to(outside)
+    with open(self.run_dir / INDEX, 'a') as f:
+      # what a program could have written there: not names of ours, or not in media/
+      for path in ('media/val/a/notes.txt', 'plots/0_0.png', 'media/../outside/0_0.txt', 'media/link/0_0.txt', str(outside / '0_0.txt'), 'media/0_0.txt', 'media', '', None, 3):
+        f.write(json.dumps({'_step': 0, 'key': 'x', 'kind': 'text', 'index': 0, 'path': path}) + '\n')
+      f.write('[]\n{"_step": null}\ncut')
+    media.remove_logged(self.run_dir)
+    self.assertEqual([p for p in ours if p.exists()], [])
+    self.assertEqual([p for p in theirs if not p.exists()], [])
+    self.assertFalse((self.run_dir / 'media/table').exists())  # left empty
+    # media/ is a link: not followed
+    with tempfile.TemporaryDirectory() as d:
+      MediaLog(self.run_dir / 'real').add('a', 0, media.Text('a'))
+      (Path(d) / 'media').symlink_to(self.run_dir / 'real/media')
+      shutil.copy(self.run_dir / 'real' / INDEX, d)
+      media.remove_logged(d)
+      self.assertTrue((self.run_dir / 'real/media/a/0_0.txt').exists())
+    media.remove_logged(self.run_dir / 'missing')
+
+
 class TestUploads(UploaderTestCase):
   def test_media_are_sent_while_the_run_goes_on(self):
     server = self.server()
@@ -402,6 +442,109 @@ class TestUploadsOnlyTheirMedia(UploaderTestCase):
     self.assertTrue(uploader.sync())
     self.assertEqual(len(server.files[INDEX].decode().splitlines()), 2)
     self.assertIn('media/answer/1_0.txt', server.files)
+
+  def test_only_the_media_of_new_lines_are_read(self):
+    """Not all of media/ at each sync: runs log 10^5 files, on NFS"""
+    from unittest import mock
+    server = self.server()
+    log = MediaLog(self.run_dir)
+    for step in range(3):
+      log.add('answer', step, media.Text('old'))
+    self.write('media/notes.txt', b'not logged')
+    uploader = self.uploader(server)
+    self.assertTrue(uploader.sync())
+    log.add('answer', 3, media.Text('new'))
+    looked_at = []
+    stat = uploader._stat
+    with mock.patch.object(uploader, '_stat', lambda file: (looked_at.append(file.relative_to(self.run_dir).as_posix()), stat(file))[1]):
+      self.assertTrue(uploader.sync())
+      self.assertEqual([path for path in looked_at if path.startswith('media/')], ['media/answer/3_0.txt'])
+      self.assertIn('media/answer/3_0.txt', server.files)
+      looked_at.clear()
+      self.assertTrue(uploader.sync())
+      self.assertEqual([path for path in looked_at if path.startswith('media/')], [])
+    # what no line lists goes at the end
+    self.assertNotIn('media/notes.txt', server.files)
+    self.assertTrue(uploader.sync(final=True))
+    self.assertEqual(server.files['media/notes.txt'], b'not logged')
+
+  def test_an_item_logged_again_is_sent_again(self):
+    for options in ({}, {'live': ['*.txt']}):  # with live patterns, the whole folder is listed for them
+      with self.subTest(options):
+        server = self.server()
+        log = MediaLog(self.run_dir)
+        log.add('answer', 0, media.Text('first'))
+        uploader = self.uploader(server, **options)
+        self.assertTrue(uploader.sync())
+        log.add('answer', 0, media.Text('second'))
+        self.assertTrue(uploader.sync())
+        self.assertEqual(server.files['media/answer/0_0.txt'], b'second')
+        self.assertEqual(server.files[INDEX], (self.run_dir / INDEX).read_bytes())
+
+  def test_a_tables_cells_are_sent_with_it(self):
+    server = self.server()
+    MediaLog(self.run_dir).add('table', 3, media.Table(columns=['x'], data=[[media.Text('cell')]]))
+    self.assertTrue(self.uploader(server).sync())
+    self.assertEqual(sorted(server.files), [INDEX, 'media/table/3_0.cells/0_0.txt', 'media/table/3_0.table.json'])
+
+  def test_a_file_that_failed_is_tried_again_without_a_new_line(self):
+    server = self.server(file_errors={'media/answer/0_0.txt': [(422, {'error': 'digest', 'reason': 'digest_mismatch'})] * 9})
+    MediaLog(self.run_dir).add('answer', 0, media.Text('hi'))
+    uploader = self.uploader(server)
+    self.assertFalse(uploader.sync())
+    self.assertIn('media/answer/0_0.txt', uploader.failed)
+    server.file_errors.clear()
+    self.assertTrue(uploader.sync())
+    self.assertEqual(server.files['media/answer/0_0.txt'], b'hi')
+
+  def test_a_line_being_written_waits(self):
+    server = self.server()
+    MediaLog(self.run_dir).add('answer', 0, media.Text('hi'))
+    whole = (self.run_dir / INDEX).read_bytes()
+    self.write('media/answer/1_0.txt', b'ho')
+    line = whole.replace(b'"_step":0', b'"_step":1').replace(b'0_0.txt', b'1_0.txt')
+    self.write(INDEX, whole + line[:-5])
+    uploader = self.uploader(server)
+    self.assertTrue(uploader.sync())
+    self.assertEqual((server.files[INDEX], 'media/answer/1_0.txt' in server.files), (whole, False))
+    self.write(INDEX, whole + line)
+    self.assertTrue(uploader.sync())
+    self.assertEqual((server.files[INDEX], server.files['media/answer/1_0.txt']), (whole + line, b'ho'))
+
+  def test_an_index_started_again_is_read_from_its_start(self):
+    for steps in (1, 4):  # shorter, then longer than what was sent
+      with self.subTest(steps=steps):
+        server = self.server()
+        log = MediaLog(self.run_dir)
+        for step in range(2):
+          log.add('first', step, media.Text('1'))
+        uploader = self.uploader(server)
+        self.assertTrue(uploader.sync())
+        log = MediaLog(self.run_dir)
+        for step in range(steps):
+          log.add('second', step, media.Text('2'))
+        self.assertTrue(uploader.sync())
+        self.assertEqual(server.files[INDEX], (self.run_dir / INDEX).read_bytes())
+        self.assertEqual(sum(path.startswith('media/second/') for path in server.files), steps)
+
+  def test_lines_that_name_other_files_send_none(self):
+    import os
+    server = self.server()
+    outside = Path(self.tmp.name) / 'outside'
+    outside.mkdir()
+    (outside / '0_0.txt').write_bytes(b'key')
+    self.write('model.pt', b'weights')
+    self.write('media/a/0_0.txt', b'ours')
+    os.symlink(outside, self.run_dir / 'media/link')
+    os.symlink(outside / '0_0.txt', self.run_dir / 'media/a/1_0.txt')
+    os.symlink(outside, self.run_dir / 'media/a/2_0.cells')
+    paths = ['media/link/0_0.txt', 'media/a/1_0.txt', 'media/a/2_0.table.json', 'media/../model.pt', 'model.pt', str(outside / '0_0.txt'),
+             '../outside/0_0.txt', 'media', 'media/', 'media/a', 'media/\0', 'media/\ud800', 'media/missing.txt', None, 3, 'media/a/0_0.txt']
+    self.write(INDEX, b'[]\ncut\n' + b''.join(json.dumps({'kind': 'text', 'path': path}).encode() + b'\n' for path in paths))
+    with contextlib.redirect_stderr(io.StringIO()) as said:
+      self.assertTrue(self.uploader(server).sync())
+    self.assertEqual(sorted(server.files), [INDEX, 'media/a/0_0.txt'])
+    self.assertIn('media/a/1_0.txt', said.getvalue())
 
   def test_the_files_go_before_the_lines_that_list_them(self):
     server = self.server()

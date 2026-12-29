@@ -1,0 +1,36 @@
+{
+  "_comment": "Which changes are within a metric's tolerance: qaboard/tolerance.py and webapp/src/utils/tolerance.js.",
+  "cleaned": [
+    ["2%", "2%"], [" 2.0 % ", "2%"], ["0.5%", "0.5%"], ["0%", "0%"], ["0.05", 0.05], [0.05, 0.05], [0, 0], [3, 3],
+    ["-2%", null], [-1, null], ["", null], ["%", null], ["a lot", null], ["2%%", null], [true, null], [null, null], [[1], null], ["inf", null], ["nan%", null],
+    ["1 dB", "1 dB"], ["0.10dB", "0.1 dB"], ["2 pts", "2 pts"], ["1e-3 s", "0.001 s"], ["-1 dB", null], ["dB", null], ["2 %/s", null]
+  ],
+  "changes": [
+    {"what": "no tolerance", "new": 1, "ref": 1, "tolerance": null, "within": false},
+    {"what": "relative, under it", "new": 101, "ref": 100, "tolerance": "2%", "within": true},
+    {"what": "relative, at it", "new": 102, "ref": 100, "tolerance": "2%", "within": true},
+    {"what": "relative, over it", "new": 102.1, "ref": 100, "tolerance": "2%", "within": false},
+    {"what": "the other way", "new": 98, "ref": 100, "tolerance": "2%", "within": true},
+    {"what": "relative to a negative value", "new": -101, "ref": -100, "tolerance": "2%", "within": true},
+    {"what": "floating-point numbers", "new": 1.1, "ref": 1, "tolerance": "10%", "within": true},
+    {"what": "small values, that Metrics diff cells divide by a bit more", "new": 0.000105, "ref": 0.0001, "tolerance": "4%", "within": false},
+    {"what": "in the metric's unit", "new": 38.05, "ref": 38, "tolerance": 0.05, "within": true},
+    {"what": "in the metric's unit, over it", "new": 37.9, "ref": 38, "tolerance": 0.05, "within": false},
+    {"what": "nothing is within a percentage of 0", "new": 0.001, "ref": 0, "tolerance": "50%", "within": false},
+    {"what": "0 is the same as 0", "new": 0, "ref": 0, "tolerance": "50%", "within": true},
+    {"what": "from 0, in the metric's unit", "new": 0.001, "ref": 0, "tolerance": 0.01, "within": true},
+    {"what": "a tolerance of 0: every change counts", "new": 1.0001, "ref": 1, "tolerance": 0, "within": false},
+    {"what": "an invalid tolerance is none", "new": 1, "ref": 1, "tolerance": "a lot", "within": false},
+    {"what": "not numbers", "new": "a", "ref": "a", "tolerance": "2%", "within": false},
+    {"what": "as the metric is shown", "new": 38.05, "ref": 38, "tolerance": "0.1 dB", "suffix": " dB", "within": true},
+    {"what": "as the metric is shown, over it", "new": 37.8, "ref": 38, "tolerance": "0.1 dB", "suffix": " dB", "within": false},
+    {"what": "after the scale: 5 ms of values in seconds", "new": 0.104, "ref": 0.1, "tolerance": "5 ms", "suffix": " ms", "scale": 1000, "within": true},
+    {"what": "after the scale, over it", "new": 0.106, "ref": 0.1, "tolerance": "5 ms", "suffix": " ms", "scale": 1000, "within": false},
+    {"what": "a number is a value like those runs return, before the scale", "new": 0.104, "ref": 0.1, "tolerance": 0.005, "suffix": " ms", "scale": 1000, "within": true},
+    {"what": "percentages change by points", "new": 0.92, "ref": 0.94, "tolerance": "2 pts", "suffix": "%", "scale": 100, "within": true},
+    {"what": "2% of a percentage is relative", "new": 0.92, "ref": 0.94, "tolerance": "2%", "suffix": "%", "scale": 100, "within": false},
+    {"what": "another unit can't be used", "new": 38, "ref": 38, "tolerance": "0.1 ms", "suffix": " dB", "within": false},
+    {"what": "nor a unit when the metric has none", "new": 38, "ref": 38, "tolerance": "0.1 dB", "within": false},
+    {"what": "from a negative value, in its unit", "new": -4.05, "ref": -4.1, "tolerance": "0.1 ps", "suffix": " ps", "within": true}
+  ]
+}

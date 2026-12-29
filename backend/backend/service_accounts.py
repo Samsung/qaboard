@@ -73,7 +73,7 @@ def grant_of(user):
 
 def create(actor, name, project_id: Optional[str], role: Optional[str], description: Optional[str] = None):
   """Creates the account and its role (added to the session: the caller commits). Returns the user."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import User
   from .audit import audit
   from .search import escape_like
@@ -105,16 +105,16 @@ def create(actor, name, project_id: Optional[str], role: Optional[str], descript
     "owner_type": user.owner_type, "role": role,
   }, actor=actor)
   if role is not None:
-    set_role(actor, user, role)
+    set_role(actor, user, role, created=True)
   return user
 
 
-def set_role(actor, user, role: Optional[str]):
+def set_role(actor, user, role: Optional[str], created: bool = False):
   """
   The account's role on its project, or on all projects. None removes it (instance accounts only).
-  Raises AccessError when it would remove the project's last owner.
+  Raises AccessError when it would remove the project's last owner. `created`: with the account, whose event says the role.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit
   from .access.grants import set_grant
   resource_type, resource_id = resource_of(user)
@@ -135,11 +135,14 @@ def set_role(actor, user, role: Optional[str]):
     action = 'grant.update' if previous else 'grant.create'
   audit(action, resource_type, resource_id or None, resource_id or "all projects", project_id=resource_id or None,
         meta={"subject": subject, "role": role or previous}, actor=actor)
+  if not created:
+    # about the account too: its history says it, not only the history of what it has a role on
+    audit('service_account.update', 'user', user.id, user.user_name, project_id=project_of(user), changes={"role": {"from": previous, "to": role}}, actor=actor)
 
 
 def delete(actor, user):
   """Disables the account, revokes its tokens, removes its grants, group memberships and CI trust. The caller commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import RoleGrant, GroupMember
   from .audit import audit
   from . import tokens as tokens_lib

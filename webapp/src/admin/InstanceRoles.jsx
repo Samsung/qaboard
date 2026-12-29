@@ -16,9 +16,9 @@ import { SettingValue, SourceTag } from "./Settings";
 import { AdminError } from "./states";
 import { instanceGrantsQuery, addInstanceGrant, deleteInstanceGrant, settingsQuery, saveSetting } from "./api";
 import { Callout, Heading } from "../components/headings";
+import { showSuccess } from "../utils/toasts";
 
 
-const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
 
 // The settings shown here, with what they mean
 const access_settings = [
@@ -123,11 +123,12 @@ export const InstanceRoles = () => {
     {error && <AdminError error={error} refetch={refetch} what="the roles on all projects"/>}
     {!isPending && !error && grants.length > 0 && <div style={{ overflowX: 'auto', marginBottom: 12 }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Roles on all projects">
-        <thead><tr><th>Member</th><th>Role</th><th>Added</th><th><span className={Classes.TEXT_MUTED} style={{ fontWeight: 'normal' }}>Actions</span></th></tr></thead>
+        <thead><tr><th>Member</th><th>Role</th><th>Expires</th><th>Added</th><th><span className={Classes.TEXT_MUTED} style={{ fontWeight: 'normal' }}>Actions</span></th></tr></thead>
         <tbody>
           {grants.map(grant => <tr key={grant.id} data-testid={`instance-grant-${grant.id}`}>
             <td><SubjectName subject={grant.subject}/></td>
             <td><RoleTag role={grant.role}/></td>
+            <td><Time iso={grant.expires_at} never="Never"/></td>
             <td><Time iso={grant.granted_at} never="—"/></td>
             <td><Button variant="minimal" icon="trash" intent={Intent.DANGER} aria-label={`Remove ${subjectText(grant.subject)}`} onClick={() => setRemoving(grant)}/></td>
           </tr>)}

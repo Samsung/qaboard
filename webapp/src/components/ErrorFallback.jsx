@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { AnchorButton, Button, Classes, Collapse, Icon, Intent, Tag, TextArea } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { captureFeedback, reportsErrors } from "../analytics";
+import { captureFeedback, reportsErrors } from "../telemetry/analytics";
 import { ErrorBoundary, useLocationKey } from "./ErrorBoundary";
-import { errorDetails, isChunkError, reportUrl } from "../errors";
-import { useSiteConfig } from "../hooks";
-import { history } from "../router";
-import { useAppPageTitle } from "../pageTitle";
+import { errorDetails, isChunkError, reportUrl } from "../feedback/errors";
+import { useSiteConfig } from "../hooks/server";
+import { history } from "../routing/router";
+import { useAppPageTitle } from "../routing/pageTitle";
 import { copyText } from "../utils/clipboard";
 import { Callout } from "./headings";
 

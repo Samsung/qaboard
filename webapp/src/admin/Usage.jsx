@@ -9,13 +9,13 @@ import { AnchorButton, Button, ButtonGroup, Card, Classes, Colors, HTMLTable, In
 import { DateTime } from "luxon";
 import styled from "styled-components";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import Plot, { hoverPlot, unhoverPlot } from "../components/Plot";
 import { Loading } from "../components/states";
 import { formatNumber } from "../activity/format";
-import { project_url } from "../selection";
-import { useIsDark } from "../theme";
-import { useAppName } from "../hooks";
+import { project_url } from "../routing/selection";
+import { useIsDark } from "../design/theme";
+import { useAppName } from "../hooks/server";
 import { AdminError } from "./states";
 import { usageSummaryQuery, usageTimeseriesQuery, usageGroupsQuery, usageProjectsQuery, usageCsvUrl } from "./api";
 import { AdminTabs, useAdminTab } from "./AdminTabs";
@@ -375,7 +375,7 @@ const statuses = {
   quiet: { label: 'Quiet', intent: Intent.NONE, title: 'No runs and no views in this period, some in the period before' },
   new: { label: 'New', intent: Intent.PRIMARY, title: 'Its first events are in this period' },
 };
-const Status = ({ status }) => {
+export const Status = ({ status }) => {
   const s = statuses[status] ?? { label: status, intent: Intent.NONE };
   return <Tooltip content={s.title} disabled={!s.title}><Tag minimal intent={s.intent}>{s.label}</Tag></Tooltip>;
 };
@@ -487,11 +487,12 @@ export const Usage = () => {
       The CSV links export each table; the <code>usage_events_v</code> and <code>usage_daily_v</code> SQL views are for dashboards.
     </p>
     <Filters filters={filters} setFilters={setFilters}/>
-    <AdminTabs section="usage" tabs={usage_tabs} selected={tab} keep={['period', 'project']} label="Usage"/>
-    {tab.id === 'summary' && <SummaryTab params={params}/>}
-    {tab.id === 'people' && <UsagePeople params={params} activity={filters.activity} onSelect={activity => setFilters({ activity })}/>}
-    {tab.id === 'groups' && <Groups params={params}/>}
-    {tab.id === 'projects' && <Projects params={params}/>}
+    <AdminTabs section="usage" tabs={usage_tabs} selected={tab} keep={['period', 'project']} label="Usage">
+      {tab.id === 'summary' && <SummaryTab params={params}/>}
+      {tab.id === 'people' && <UsagePeople params={params} activity={filters.activity} onSelect={activity => setFilters({ activity })}/>}
+      {tab.id === 'groups' && <Groups params={params}/>}
+      {tab.id === 'projects' && <Projects params={params}/>}
+    </AdminTabs>
   </section>;
 };
 

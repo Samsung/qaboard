@@ -1,0 +1,154 @@
+{
+  "$schema": "https://samsung.github.io/qaboard/benchmarks.schema.json",
+  "qaboard_benchmarks": 1,
+  "source": "locust",
+  "context": {
+    "harness": "Locust"
+  },
+  "benchmarks": [
+    {
+      "name": "GET /items/p50",
+      "group": "GET /items",
+      "value": 0.048,
+      "unit": "s",
+      "statistic": "p50",
+      "stats": {
+        "mean": 0.04930989185874857,
+        "median": 0.048,
+        "min": 0.0052315149223431945,
+        "max": 0.11056080006528646,
+        "samples": 267
+      }
+    },
+    {
+      "name": "GET /items/p90",
+      "group": "GET /items",
+      "value": 0.059000000000000004,
+      "unit": "s",
+      "statistic": "p90"
+    },
+    {
+      "name": "GET /items/p95",
+      "group": "GET /items",
+      "value": 0.076,
+      "unit": "s",
+      "statistic": "p95"
+    },
+    {
+      "name": "GET /items/p99",
+      "group": "GET /items",
+      "value": 0.1,
+      "unit": "s",
+      "statistic": "p99"
+    },
+    {
+      "name": "GET /items/throughput",
+      "group": "GET /items",
+      "value": 50.74449379828582,
+      "unit": "req/s",
+      "smaller_is_better": false
+    },
+    {
+      "name": "GET /items/failed",
+      "group": "GET /items",
+      "value": 0.0,
+      "unit": "%"
+    },
+    {
+      "name": "POST checkout/p50",
+      "group": "POST checkout",
+      "value": 0.048,
+      "unit": "s",
+      "statistic": "p50",
+      "stats": {
+        "mean": 0.051337247883622567,
+        "median": 0.048,
+        "min": 0.01530518289655447,
+        "max": 0.10401262098457664,
+        "samples": 97
+      }
+    },
+    {
+      "name": "POST checkout/p90",
+      "group": "POST checkout",
+      "value": 0.068,
+      "unit": "s",
+      "statistic": "p90"
+    },
+    {
+      "name": "POST checkout/p95",
+      "group": "POST checkout",
+      "value": 0.078,
+      "unit": "s",
+      "statistic": "p95"
+    },
+    {
+      "name": "POST checkout/p99",
+      "group": "POST checkout",
+      "value": 0.1,
+      "unit": "s",
+      "statistic": "p99"
+    },
+    {
+      "name": "POST checkout/throughput",
+      "group": "POST checkout",
+      "value": 18.435265537204963,
+      "unit": "req/s",
+      "smaller_is_better": false
+    },
+    {
+      "name": "POST checkout/failed",
+      "group": "POST checkout",
+      "value": 1.0309278350515463,
+      "unit": "%"
+    },
+    {
+      "name": "all requests/p50",
+      "group": "all requests",
+      "value": 0.048,
+      "unit": "s",
+      "statistic": "p50",
+      "stats": {
+        "mean": 0.04985014882142103,
+        "median": 0.048,
+        "min": 0.0052315149223431945,
+        "max": 0.11056080006528646,
+        "samples": 364
+      }
+    },
+    {
+      "name": "all requests/p90",
+      "group": "all requests",
+      "value": 0.061,
+      "unit": "s",
+      "statistic": "p90"
+    },
+    {
+      "name": "all requests/p95",
+      "group": "all requests",
+      "value": 0.076,
+      "unit": "s",
+      "statistic": "p95"
+    },
+    {
+      "name": "all requests/p99",
+      "group": "all requests",
+      "value": 0.1,
+      "unit": "s",
+      "statistic": "p99"
+    },
+    {
+      "name": "all requests/throughput",
+      "group": "all requests",
+      "value": 69.17975933549079,
+      "unit": "req/s",
+      "smaller_is_better": false
+    },
+    {
+      "name": "all requests/failed",
+      "group": "all requests",
+      "value": 0.27472527472527475,
+      "unit": "%"
+    }
+  ]
+}

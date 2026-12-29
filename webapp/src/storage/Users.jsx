@@ -4,13 +4,14 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, HTMLTable, InputGroup, Tag, Tooltip } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { Avatar } from "../components/avatars";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { usersQuery, projectsLabel } from "./api";
 import { SortHeader, sortRows, useSort } from "../components/sortable";
-import { formatBytes, formatNumber, plural, SizeBar, Ellipsis } from "./format";
+import { formatBytes, formatNumber, SizeBar, Ellipsis } from "./format";
+import { plural_number } from "../utils/plural";
 
 
 export const UsersView = ({ me, filters, storageUrl, openUser }) => {
@@ -32,7 +33,7 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 12 }}>
       <InputGroup leftIcon="search" placeholder="Find someone" aria-label="Find someone" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 220 }}/>
       <span className={Classes.TEXT_MUTED}>
-        {plural(data.total, 'person', 'people')} use {formatBytes(total)}{projectsLabel(filters) ? ` in ${projectsLabel(filters)}` : data.can_see_others === 'some' ? ' in the projects where you are a developer or an owner' : ''}.
+        {plural_number(data.total, 'person', 'people')} use {formatBytes(total)}{projectsLabel(filters) ? ` in ${projectsLabel(filters)}` : data.can_see_others === 'some' ? ' in the projects where you are a developer or an owner' : ''}.
         {' '}{me.is_admin ? "Open someone's runs to delete them." : "Open someone's runs to see them: they, or an admin, delete them."}
       </span>
     </div>
@@ -47,7 +48,7 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
           <SortHeader column="batches" sort={sort} onSort={onSort} numeric>Batches</SortHeader>
           <SortHeader column="projects" sort={sort} onSort={onSort} first="desc" title="Sorts by how many projects">Biggest project</SortHeader>
           <SortHeader column="last_run_at" sort={sort} onSort={onSort} first="desc">Latest run</SortHeader>
-          <th aria-label="Actions"/>
+          <th><span className="qa-sr-only">Actions</span></th>
         </tr></thead>
         <tbody>
           {sortRows(shown, sort).map(user => {
@@ -77,7 +78,7 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
                     &lrm;<Link to={storageUrl('batches', { ...filters, scope: 'user', user: user.user_name, project: user.top_project.project_id, page: '' })}>{user.top_project.project_id}</Link>&lrm;
                   </Ellipsis>
                   <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
-                    {formatBytes(user.top_project.bytes)}{user.projects > 1 ? ` · ${plural(user.projects, 'project')} in all` : ''}
+                    {formatBytes(user.top_project.bytes)}{user.projects > 1 ? ` · ${plural_number(user.projects, 'project')} in all` : ''}
                   </div>
                 </>}
               </td>

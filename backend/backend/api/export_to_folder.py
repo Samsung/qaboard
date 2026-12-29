@@ -16,6 +16,7 @@ import json
 import shutil
 import hashlib
 from pathlib import Path
+from typing import Any
 
 from requests.utils import quote
 from functools import wraps
@@ -25,8 +26,9 @@ from sqlalchemy.orm import joinedload
 
 from qaboard.conventions import serialize_config
 from qaboard.matching import run_distance
-from qaboard.filters import match_query, searched_text
-from backend import app, db_session
+from qaboard.filters import searched_text
+from backend.flask_app import app
+from backend.database import db_session
 
 from backend.fs_utils import as_user, mkdir_shared
 from backend.storage import check_storage_path, UnsafePathError, shared_paths
@@ -35,6 +37,7 @@ from ..config import qaboard_url
 from .auth import login_required, require_project_access
 from .export_files import list_bucket, fetch, download_max, no_shared_paths_refusal, chosen_folder, ExportError
 from ..export_destinations import refused_offer
+from ..run_filters import match_query
 from ..buckets import human_size
 from ..actor import is_same_origin, error as error_response
 
@@ -60,7 +63,7 @@ def load_commit(project_id, commit_id):
 
 
 def filter_outputs(query, outputs):
-  """The runs a filter of the web app's filter box keeps: the same matching as the web app and `qaboard.runs()` (qaboard/filters.py)"""
+  """The runs a filter of the web app's filter box keeps: the same matching as the web app and `qaboard.runs()` (backend/run_filters.py)"""
   if not query or not query.strip():
     return outputs
   matches = match_query(query)
@@ -80,6 +83,7 @@ def filter_outputs(query, outputs):
       is_failed=bool(output.is_failed),
       is_pending=bool(output.is_pending),
       is_running=bool(output.is_running),
+      is_missed=bool(output.missed),
     )
   return [o for o in outputs if matches(searched(o))]
 
@@ -107,7 +111,9 @@ def matching_output(output_reference, outputs):
     return {'configurations': output.configurations, 'extra_parameters': output.extra_parameters, 'platform': output.platform}
   def match_key(output):
     same_input = output.test_input.abs_path == output_reference.test_input.abs_path or output.test_input.path == output_reference.test_input.path
-    return (0 if same_input else 1, *run_distance(as_run(output_reference), as_run(output)))
+    # the same path in two databases is two inputs
+    other_database = same_input and output.test_input.abs_path != output_reference.test_input.abs_path
+    return (0 if same_input else 1, other_database, *run_distance(as_run(output_reference), as_run(output)))
   valid_outputs.sort(key=match_key)
   return valid_outputs[0]
 
@@ -241,7 +247,7 @@ def export_to_folder():
     output_refs[output.id] = matching_output(output, ref_outputs)
 
   # find common characteristics
-  common_data = {}
+  common_data: dict[str, Any] = {}
   if not ref_commit or ref_commit.id == new_commit.id:
     common_data['commit'] = new_commit.hexsha
   all_outputs = [*new_outputs, *list(output_refs.values())]

@@ -1,46 +1,45 @@
 // A run's output next to the reference's. Files the web app has a standalone viewer for (benchmarks, flame graphs,
-// JUnit reports, conversations) and text open in it, from the files' content (the server's `read_output`, a tool for
-// the app). The others, and those when it fails (too large, a host without tool calls): what `look_at_output` answers,
-// like the model: images, or a table and curves.
-import { useEffect, useState } from "react";
+// JUnit reports, conversations, events), what we have viewers of our own for (series, tables, logged media, Plotly figures,
+// sounds and videos) and text open in it, from the files' content (the server's `read_output`, a tool for the app). The
+// others, and those when it fails (too large, a host without tool calls): what `look_at_output` answers, like the model:
+// images, or a table and curves.
+// `compare_files` answers the same views for two files that aren't a run's: `data.compared` has what it was asked, for
+// `read_files`, and `data.names` how to call them.
+import { useEffect, useMemo, useState } from "react";
+import { Icon } from "@blueprintjs/core";
 
+import { FullAudioViewer } from "../viewers/audio/AudioViewer";
 import { BenchmarksReport } from "../viewers/benchmarks/BenchmarksReport";
+import { EventsList } from "../viewers/events/EventsList";
 import { FlameGraphReport } from "../viewers/flamegraph/FlameGraphReport";
 import { JunitReport } from "../viewers/junit/JunitReport";
 import { TranscriptReport } from "../viewers/transcript/TranscriptReport";
-import { is_transcript } from "../viewers/fileTypes";
+import { is_audio, is_transcript, is_video } from "../viewers/fileTypes";
 
-import { callTool, openLink, useHost, useLooking } from "./host";
-import { images, quoted, runId, text, texts } from "./format";
+import { openLink, useHost, useLooking } from "./host";
+import { useTool } from "./useTool";
+import { images, list, quoted, runId, shortNames, text, texts } from "./format";
+import { firstFile } from "./files";
+import { useNav } from "./nav";
 import { Curves } from "./charts";
+import { CsvViewer } from "./CsvViewer";
+import { FileBrowser } from "./FileBrowser";
 import { Images } from "./images";
+import { MediaViewer } from "./MediaViewer";
+import { PlotlyViewer } from "./PlotlyViewer";
+import { SeriesViewer } from "./SeriesViewer";
 import { TextDiff } from "./TextDiff";
+import { Loading } from "./ui";
 
-// The types of files (qaboard/evidence_outputs.py) that open in a viewer, from their content
-const VIEWERS = ["benchmarks", "flame", "junit", "text"];
-// ... and those look_at_output compares with the reference's
-const COMPARED = ["image", "series", "plotly", "media", ...VIEWERS.filter(type => type !== "text")];
+// The types of files (qaboard/evidence/outputs.py) that open in a viewer, from their content
+const VIEWERS = ["benchmarks", "flame", "junit", "series", "events", "media", "plotly", "text"];
+const has_viewer = file => VIEWERS.includes(file.type) || is_audio(file.path) || is_video(file.path);
 
-// The web app's colors of the new results and of the reference (src/sideColors.js)
+// The web app's colors of the new results and of the reference (src/design/sideColors.js)
 const COLORS = {
   new: { css: "var(--qa-side-0)", hex: "#2d72d2", hex_dark: "#4c90f0", text: "#ffffff" },
   reference: { css: "var(--qa-side-1)", hex: "#9752fe", hex_dark: "#9c4bf5", text: "#ffffff" },
 };
-
-// { result } | { error } | {} while it loads
-function useTool(name, args) {
-  const key = args ? `${name} ${JSON.stringify(args)}` : null;
-  const [answer, setAnswer] = useState({});
-  useEffect(() => {
-    if (!key) return;
-    let current = true;
-    const [tool, json] = [key.slice(0, key.indexOf(" ")), key.slice(key.indexOf(" ") + 1)];
-    callTool(tool, JSON.parse(json)).then(result => current && setAnswer({ key, result }), error => current && setAnswer({ key, error }));
-    return () => { current = false; };
-  }, [key]);
-  // the answer to what's asked now
-  return answer.key === key ? answer : {};
-}
 
 // Inline, viewers take what they need, up to their usual height; fullscreen, what's left of the window
 function useViewerHeight() {
@@ -51,20 +50,46 @@ function useViewerHeight() {
     window.addEventListener("resize", resized);
     return () => window.removeEventListener("resize", resized);
   }, []);
-  return fullscreen ? Math.max(320, height - 190) : undefined;
+  return fullscreen ? Math.max(320, height - 230) : undefined;
 }
 
 const Links = ({ links, viewer = "the web app" }) => <div className="qa-row qa-links">
   {links?.run && <button type="button" className="qa-button" onClick={() => openLink(links.run)}>Open in {viewer}</button>}
   {links?.file && <button type="button" className="qa-button" onClick={() => openLink(links.file)}>Open the file</button>}
+  {links?.reference_file && <button type="button" className="qa-button" onClick={() => openLink(links.reference_file)}>Open the reference</button>}
 </div>;
 
-const Title = ({ data }) => <h2>{text(data.path)} <span className="qa-muted">· run {text(data.run_id)}{data.reference_run_id ? ` vs ${text(data.reference_run_id)}` : ""}</span></h2>;
+function FilesTitle({ names }) {
+  const short = shortNames(names);
+  return <>
+    <h2>{short.new} <span className="qa-muted">vs {short.reference}</span></h2>
+    {(short.new !== names.new || short.reference !== names.reference) && <div className="qa-muted qa-small qa-places">{text(names.new)}<br/>{text(names.reference)}</div>}
+  </>;
+}
 
-// The file in its viewer, from its content
-export function Content({ data }) {
+const Title = ({ data }) => data.names ? <FilesTitle names={data.names}/> : <h2>{text(data.path)} <span className="qa-muted">· run {text(data.run_id)}{data.reference_run_id ? ` vs ${text(data.reference_run_id)}` : ""}</span></h2>;
+
+// Sounds and videos, as the data: URLs the server made of them: hosts let the app's frame play these
+const played = (kind, url) => typeof url === "string" && url.startsWith(`data:${kind}/`) ? url : undefined;
+function Videos({ data, labels }) {
+  const sides = [["new", labels.new], ["reference", labels.reference]].filter(([side]) => played("video", data[side]));
+  // both at the same moment
+  const [videos] = useState(() => new Map());
+  const follow = action => event => { for (const [side, video] of videos) if (video && video !== event.currentTarget && side) action(video, event.currentTarget); };
+  return <div className="qa-media-sides">{sides.map(([side, name]) => <div className="qa-media-side" key={side}>
+    <div className="qa-small"><span className={`qa-dot qa-dot-${side}`}/> {name}</div>
+    {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- a run's output: there are none */}
+    <video controls loop muted playsInline src={played("video", data[side])} ref={video => { videos.set(side, video); }}
+      onPlay={follow((other, video) => { if (Math.abs(other.currentTime - video.currentTime) > 0.1) other.currentTime = video.currentTime; if (other.paused) other.play().catch(() => {}); })}
+      onPause={follow(other => other.pause())} onSeeked={follow((other, video) => { if (Math.abs(other.currentTime - video.currentTime) > 0.1) other.currentTime = video.currentTime; })}/>
+  </div>)}</div>;
+}
+
+// The file in its viewer, from its content. onOpen(path): another file of the run. summary: what look_at_output says of it
+export function Content({ data, onOpen = () => {}, summary }) {
   const height = useViewerHeight();
-  const labels = { new: `run ${text(data.run_id)}`, reference: data.reference_run_id ? `reference run ${text(data.reference_run_id)}` : "the reference", colors: COLORS };
+  const labels = data.names ? { ...shortNames(data.names), colors: COLORS }
+    : { new: "this run", reference: "reference", colors: COLORS };
   const path = text(data.path), declared = text(data.declared);
   const content = { text: text(data.new), ref_text: typeof data.reference === "string" ? data.reference : null };
   const as_text = <TextDiff {...content} labels={labels} truncated={!!data.truncated} height={height ?? 480}/>;
@@ -79,23 +104,32 @@ export function Content({ data }) {
     return <JunitReport xml={content.text} ref_xml={content.ref_text} labels={labels} path={path} height={height}/>;
   if (declared.startsWith("transcript") || is_transcript(path))
     return <TranscriptReport {...content} labels={labels} path={path} height={height} fallback={fallback}/>;
+  if (data.kind === "series") return <SeriesViewer {...content} labels={labels} fallback={fallback}/>;
+  if (data.kind === "events") return <EventsList {...content} labels={labels} height={height} fallback={fallback}/>;
+  if (data.kind === "media") return <MediaViewer {...content} labels={labels} run_id={data.run_id} reference_run_id={data.reference_run_id} onOpen={onOpen} fallback={fallback}/>;
+  if (data.kind === "plotly") return <PlotlyViewer {...content} labels={labels} origin={data.origin} path={path} fallback={summary ?? as_text} unreadable={fallback}/>;
+  if (played("audio", data.new)) return <FullAudioViewer src={data.new} src_ref={played("audio", data.reference)} labels={labels}/>;
+  if (played("video", data.new)) return <Videos data={data} labels={labels}/>;
+  if (["csv", "text/csv"].includes(declared) || /\.(csv|tsv|xvg)(\.gz)?$/i.test(path))
+    return <CsvViewer {...content} labels={labels} path={path} truncated={!!data.truncated} fallback={fallback}/>;
   return as_text;
 }
 
 // summary: what to show meanwhile, and instead when the content can't be had (else `fallback`, rendered only then)
-function Viewer({ run_id, reference_run_id, path, summary, fallback, title = true }) {
-  const { result, error } = useTool("read_output", { run_id, path, ...(reference_run_id ? { reference_run_id } : {}) });
+// compared: two files that aren't a run's, as `compare_files` was asked for them
+function Viewer({ run_id, reference_run_id, path, compared, summary, fallback, onOpen, title = true }) {
+  const { result, error } = useTool(compared ? "read_files" : "read_output", compared ?? { run_id, path, ...(reference_run_id ? { reference_run_id } : {}) });
   const data = result?.structuredContent;
   if (error) return <>
     <div className="qa-sub">The viewer can't open this file ({error.message}): its summary instead.</div>
     {fallback ?? summary}
   </>;
-  if (!data) return summary ?? <div className="qa-empty">Loading {text(path)}…</div>;
+  if (!data) return summary ?? <Loading what={text(path)}/>;
   return <>
     {title && <Title data={data}/>}
     <Links links={data.links}/>
     {(Array.isArray(data.notes) ? data.notes : []).map((note, i) => <div className="qa-sub" key={i}>{text(note)}</div>)}
-    <Content data={data}/>
+    <Content data={data} onOpen={onOpen} summary={fallback ?? summary}/>
   </>;
 }
 
@@ -130,10 +164,15 @@ export function OutputResult({ result, nested = false, plain = false }) {
   const data = result.structuredContent || {};
   const said = texts(result);
   // nested: the view above said it
-  useLooking(2, data.path && !nested ? `the file ${quoted(data.path)} of run ${runId(data.run_id)}${data.reference_run_id ? `, next to reference run ${runId(data.reference_run_id)}'s` : ""}` : "");
+  useLooking(2, !data.path || nested ? "" : data.names ? `the file ${quoted(data.names.new)}, next to the reference ${quoted(data.names.reference)}` : `the file ${quoted(data.path)} of run ${runId(data.run_id)}${data.reference_run_id ? `, next to reference run ${runId(data.reference_run_id)}'s` : ""}`);
   if (result.isError) return <pre>{said.join("\n")}</pre>;
   if (data.view === "files") return <Files data={data} nested={nested}/>;
-  const file = { run_id: data.run_id, reference_run_id: data.reference_run_id, path: data.path };
+  if (data.view === "identical" && data.run_id) return <>
+    {!nested && <Title data={data}/>}
+    <div className="qa-sub"><Icon icon="equals" size={12}/> The same file as the reference's.</div>
+    <Output run_id={data.run_id} file={{ path: text(data.path) }} alone/>
+  </>;
+  const file = { run_id: data.run_id, reference_run_id: data.reference_run_id, path: data.path, compared: data.compared };
   if (data.view === "table") {
     const summary = <><Links links={data.links}/><Table data={data}/></>;
     return <>
@@ -144,6 +183,7 @@ export function OutputResult({ result, nested = false, plain = false }) {
   if (data.view === "images") return <>
     {!nested && <Title data={data}/>}
     <Links links={data.links} viewer="the image viewer"/>
+    {data.names && (Array.isArray(data.notes) ? data.notes : []).map((note, i) => <div className="qa-sub" key={i}>{inline(note)}</div>)}
     {images(result).length ? <Images images={images(result)} data={data}/> : <pre>{said[0]}</pre>}
   </>;
   // text, and logs (read alone)
@@ -152,44 +192,50 @@ export function OutputResult({ result, nested = false, plain = false }) {
 }
 
 // A file of a run: in its viewer when it has one (asked for at once: no summary first), else what look_at_output
-// says of it
-export function Output({ run_id, reference_run_id, file, plain = false }) {
-  const direct = VIEWERS.includes(file.type) && !plain;
-  const { result, error } = useTool("look_at_output", direct ? null : { run_id, path: file.path, ...(reference_run_id ? { reference_run_id } : {}) });
+// says of it. alone: without a reference's
+export function Output({ run_id, reference_run_id, file, onOpen, plain = false, alone = false }) {
+  const direct = has_viewer(file) && !plain;
+  const { result, error } = useTool("look_at_output", direct ? null : { run_id, path: file.path, ...(reference_run_id ? { reference_run_id } : {}), ...(alone ? { compare_with_reference: false } : {}) });
   useLooking(2, `the file ${quoted(file.path)} of run ${runId(run_id)}${reference_run_id ? `, next to reference run ${runId(reference_run_id)}'s` : ""}`);
-  if (direct) return <Viewer run_id={run_id} reference_run_id={reference_run_id} path={file.path} title={false}
+  if (direct) return <Viewer run_id={run_id} reference_run_id={reference_run_id} path={file.path} title={false} onOpen={onOpen}
     fallback={<Output run_id={run_id} reference_run_id={reference_run_id} file={file} plain/>}/>;
   if (error) return <pre>{error.message}</pre>;
-  return result ? <OutputResult result={result} nested plain={plain}/> : <div className="qa-empty">Loading {text(file.path)}…</div>;
+  return result ? <OutputResult result={result} nested plain={plain}/> : <Loading what={text(file.path)}/>;
 }
 
-// A run's files: one opens under the list
-export function Files({ data, nested = false, only_compared = false }) {
-  const all = (Array.isArray(data.files) ? data.files : []).filter(file => file && typeof file.path === "string");
-  // under a comparison: the files that say something next to the reference's, images first (they are what usually changes)
-  const compared = only_compared ? all.filter(file => COMPARED.includes(file.type)).sort((a, b) => (a.type !== "image") - (b.type !== "image")).slice(0, 12) : [];
-  const files = compared.length ? compared : all.slice(0, 200);
-  const [opened, setOpened] = useState(compared[0]?.path ?? null);
-  const file = files.find(f => f.path === opened);
+// A run's files, one of them open. path, onPath: the one the page says; without them, our own.
+// first: something opens before people choose
+export function Files({ data, nested = false, first = false, path, onPath }) {
+  const files = useMemo(() => list(data.files).filter(file => typeof file.path === "string"), [data.files]);
+  const [chosen, setChosen] = useState(null);
+  const by_default = useMemo(() => first ? firstFile(files)?.path : files.length === 1 ? files[0].path : null, [first, files]);
+  const opened = path ?? chosen ?? by_default;
+  const open = next => { setChosen(next); onPath?.(next); };
+  // (a file that a viewer opens may not be in the list: it was cut, or is one of many logged)
+  const file = opened ? files.find(f => f.path === opened) ?? { path: opened } : null;
+  if (!files.length) return <div className="qa-empty">This run has no files.</div>;
   return <>
     {!nested && <h2>Files of run {text(data.run_id)}</h2>}
-    <div className="qa-row">{files.map(f => <button type="button" className="qa-button" key={f.path} aria-pressed={f.path === opened} onClick={() => setOpened(f.path)}>
-      {f.path}{f.type && !["text", "binary"].includes(f.type) && <span className="qa-muted"> {text(f.type)}</span>}
-    </button>)}</div>
-    {file && <div className="qa-output" key={file.path}><Output run_id={data.run_id} reference_run_id={data.reference_run_id} file={file}/></div>}
+    <FileBrowser id={`run ${runId(data.run_id)}`} files={files} count={data.files_count} opened={opened} onOpen={f => open(f.path)}>
+      {file && <div key={file.path}>
+        <Output run_id={data.run_id} reference_run_id={file.change === "only in this run" ? undefined : data.reference_run_id} file={file} onOpen={open} alone={file.change === "only in this run"}/>
+      </div>}
+    </FileBrowser>
   </>;
 }
 
 // The outputs of a test picked in a comparison
 export function TestOutputs({ entry }) {
+  const nav = useNav();
   const { result, error } = useTool("look_at_output", { run_id: entry.run_id, ...(entry.reference_run_id ? { reference_run_id: entry.reference_run_id } : {}) });
   useLooking(1, `the outputs of the test ${quoted(entry.test)} (run ${runId(entry.run_id)}${entry.reference_run_id ? `, reference run ${runId(entry.reference_run_id)}` : ""})`);
   if (error) return <pre>{error.message}</pre>;
-  if (!result) return <div className="qa-empty">Looking at run {text(entry.run_id)}…</div>;
+  if (!result) return <Loading what={`run ${text(entry.run_id)}`}/>;
   const data = result.structuredContent || {};
   return <>
-    <h3>{text(entry.test)}: outputs</h3>
+    <div className="qa-row qa-spread"><h3>{text(entry.test)}: outputs</h3>
+      {nav.can("browse") && <button type="button" className="qa-button" onClick={() => nav.go({ page: "run", run_id: entry.run_id, reference_run_id: entry.reference_run_id, ...nav.within() })}>Open the run</button>}</div>
     {/* the reference of the comparison, not the one the files' listing found */}
-    <Files data={{ ...data, run_id: entry.run_id, reference_run_id: entry.reference_run_id ?? data.reference_run_id }} nested only_compared/>
+    <Files data={{ ...data, run_id: entry.run_id, reference_run_id: entry.reference_run_id ?? data.reference_run_id }} nested first/>
   </>;
 }

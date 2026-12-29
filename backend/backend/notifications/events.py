@@ -334,7 +334,7 @@ def send_all(events: List[dict]):
 
 
 def _in_thread(events: List[dict]):
-  from backend import db_session
+  from backend.database import db_session
   try:
     send_all(events)
   finally:

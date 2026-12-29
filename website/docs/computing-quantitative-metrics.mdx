@@ -2,15 +2,23 @@
 id: computing-quantitative-metrics
 sidebar_label: Metrics
 title: Metrics
-description: Return metrics from your run() function, declare their label, unit, target and which way is better where your code computes them, and choose the metrics QA-Board shows by default.
+description: Return metrics from your run() function or write them in metrics.json, say which way is better, mark the ones that matter, set targets and tolerances, and keep the details in files.
 ---
 
-Your `run()` function returns the numbers that say how good a run is: PSNR, mAP, p99 latency, a run time. QA-Board
-shows them in summaries, tables, run cards and plots over time, compared with the reference's. This page shows how to
-return them, then how to tell QA-Board which way is better, so that it colors improvements and regressions.
+Metrics are the numbers that say how good a run is: PSNR, mAP, p99 latency, a run time. QA-Board shows them in
+summaries, tables, run cards and plots over time, compared with the reference's. This page goes one step at a time, and
+you can stop after any of them:
+1. [return numbers](#returning-metrics);
+2. [say which way is better](#declaring-metrics), to see what improved and what regressed;
+3. [mark the few that matter](#choosing-the-metrics-shown-by-default);
+4. [set the limits](#limits): targets, and changes too small to matter;
+5. [keep the details in files](#details-in-files).
 
 ## Return metrics {/* #returning-metrics */}
-`run()` returns a dict:
+Return a dict from `run()`, or write a *metrics.json* in the run's folder, `context.output_dir`, from any language:
+
+<Tabs groupId="metrics" queryString>
+<TabItem value="python" label="Python" default>
 
 ```python title="qa/main.py"
 def run(context):
@@ -19,38 +27,43 @@ def run(context):
         "psnr": psnr,
         "overshoot": overshoot,
         "runtime": runtime_s,
-        "is_failed": False,
     }
 ```
 
-That's all QA-Board needs. `qa run` prints the metrics, `qa` sends them to QA-Board with the run, and the web app shows every metric with a number. `qa` adds `compute_time`, the run's duration in seconds (shown as *Run time*, smaller is better, unless you declare it),
-and `is_failed` says whether the run [failed](#failed-runs).
+</TabItem>
+<TabItem value="json" label="metrics.json">
 
-:::tip[Code in another language or process]
-It can write a *metrics.json* file in `context.output_dir`: `qa` merges it with what `run()` returns (`run()` wins
-for the same key). It can declare the metrics in a
-[metrics_definitions.json](#from-any-language-metrics_definitionsjson).
+```json title="metrics.json"
+{
+  "psnr": 31.2,
+  "overshoot": 0.034,
+  "runtime": 1.4
+}
+```
+
+</TabItem>
+</Tabs>
+
+That's all QA-Board needs: the web app shows every metric, and `qa run` prints them. `qa` adds `compute_time`, the run's
+duration in seconds (shown as *Run time*, smaller is better, unless you declare it), and [its peak memory](/docs/system-metrics#metrics) if
+you ask for it. You can do both: `qa` merges the file with what `run()` returns, which wins for the same name.
+
+:::tip[BD-rate, NDCG, COCO AP]
+Codec, search and detection teams don't have to write their scores: see [ready-made scores](/docs/scoring).
 :::
 
-### What QA-Board shows by default {/* #what-qa-board-shows-by-default */}
-Until you declare them, QA-Board doesn't know whether higher or lower values of a metric are better, so it shows them
-**in neutral colors**:
-- the **Summary** shows up to 8 metrics: those whose median changed the most vs the reference (without reference runs,
-  the first ones). Their changes are gray, neither green nor red. `compute_time` is left out: pick it if you need it;
-- the **Metrics diff** shades cells in blue: the darker, the larger the change;
-- the **Metrics table** shades cells in blue: the darker, the larger the value compared with the other runs;
-- both tables show the declared metrics, and others up to 20 columns: pick more above them;
-- each **run card** shows the run's first 6 metrics;
-- the **Trends** page lets you plot any metric of its commits.
+Scripts that [start their own runs](/docs/log-from-code) give the same dict to `run.log_metrics()`, and
+[`qa upload`](/docs/upload-results) takes the file with `--metrics metrics.json`. All follow the
+[same rules](#values).
 
-Hovering a metric's name says when QA-Board doesn't know which way is better, and the Summary lists those metrics with
-a link to this page. How people read the metrics: [Reading metrics](/docs/user-guide/metrics).
-
-## Declare your metrics {/* #declaring-metrics */}
+## Say which way is better {/* #declaring-metrics */}
 <Anchor id="in-the-returned-values" />
 
-Declaring a metric tells QA-Board how to show it: its label and unit, its target, and whether smaller is better. Wrap
-the values you return in a `Metric`:
+QA-Board doesn't know whether higher or lower values are better, so it shows changes in neutral colors, but for
+[a few well-known names](#guessed). Say it where you give the value, with a label and a unit:
+
+<Tabs groupId="metrics" queryString>
+<TabItem value="python" label="Python" default>
 
 ```python title="qa/main.py"
 from qaboard import Metric
@@ -58,52 +71,294 @@ from qaboard import Metric
 def run(context):
     # --snip--
     return {
-        "psnr": Metric(psnr, label="PSNR", suffix=" dB", smaller_is_better=False, target=30),
+        "psnr": Metric(psnr, label="PSNR", suffix=" dB", smaller_is_better=False),
         "overshoot": Metric(overshoot, label="Edge overshoot (halos)", short_label="Overshoot",
-                            suffix="%", scale=100, smaller_is_better=True, target=0.05),
+                            suffix="%", scale=100, smaller_is_better=True),
         "runtime": Metric(runtime_s, label="Runtime", suffix=" s", smaller_is_better=True),
-        "is_failed": False,
     }
 ```
 
+</TabItem>
+<TabItem value="json" label="metrics.json">
+
+```json title="metrics.json"
+{
+  "psnr": {
+    "value": 31.2, "label": "PSNR", "suffix": " dB",
+    "smaller_is_better": false
+  },
+  "overshoot": {
+    "value": 0.034, "label": "Edge overshoot (halos)", "short_label": "Overshoot",
+    "suffix": "%", "scale": 100, "smaller_is_better": true
+  },
+  "runtime": {
+    "value": 1.4, "label": "Runtime", "suffix": " s",
+    "smaller_is_better": true
+  }
+}
+```
+
+Fields in *metrics.json* need `qa` from June 2027. For older versions, write them in a
+[*metrics_definitions.json*](#from-any-language-metrics_definitionsjson).
+
+</TabItem>
+</Tabs>
+
 <Anchor id="what-you-get" />
-The web app now shows improvements in green and regressions in red, values with their units, and how far each run is
-from the target:
+The web app now shows improvements in green and regressions in red, and values with their units:
 
 <Shot
   id="commit/summary"
   caption="Declared metrics get colors: the int8 model's smaller size is green, its AP on small objects red, and the bars under the metrics show the share of runs that meet their target."
 />
 
-A `Metric` behaves like a `float`: your `postprocess()` function can still compute with it. The result of a
-computation is a plain `float`, without the definition: if `postprocess()` replaces a value, wrap it again. Declaring
-needs `qa` 1.2.0 or later (see [Installation](/docs/installation#install)), and an
-up-to-date QA-Board server: older servers ignore the definitions.
+A metric's definition is next to its value, and goes away with it. All its [fields](#fields) are optional, and are the
+same in Python and in JSON.
 
-All the fields are optional:
+A `Metric` behaves like a `float`: your `postprocess()` function can still compute with it. The result of a
+computation is a plain `float`, without the definition: if `postprocess()` replaces a value, wrap it again.
+
+## Mark the key metrics {/* #choosing-the-metrics-shown-by-default */}
+Mark the few metrics you'd put in a pull request's description with `key=True`:
+
+```python
+"psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, key=True),
+```
+
+They come first on every page, and **they decide which runs regressed**: a run whose other metrics got worse isn't a
+regression. Without any, QA-Board [picks](#what-qa-board-shows-by-default).
+
+The project's owners can choose others, and their order, in **Admin → Quality**
+([choose the key metrics](/docs/user-guide/project-gate#metrics)). Their choice wins over the code's, without a commit.
+Marking metrics needs `qa` and a server from June 2027.
+
+## Set the limits {/* #limits */}
+Three settings say what is good enough, each for a different question:
+
+| Question | Setting | What it does |
+|---|---|---|
+| Is this result good enough? | `target` | Colors values by how far they are from it. With `target_passfail=True`, runs that don't reach it [miss their targets](#missed-targets). |
+| Is this change worth a look? | `tolerance` | [Smaller changes](#tolerance) are neither better nor worse. |
+| Can this change be merged? | The [quality gate](/docs/quality-gate) | Blocks a pull request, with the project's rules. |
+
+```python
+"psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, key=True, target=30, tolerance=0.05),
+```
+
+### Which changes are too small to matter {/* #tolerance */}
+A run time that moves by 1% isn't a regression. Give a metric a `tolerance`, and smaller changes are neither better nor
+worse: gray in tables and on cards, and they don't make a run regress.
+
+```python
+"psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, key=True, tolerance="0.05 dB"),
+"runtime": Metric(runtime_s, suffix=" s", smaller_is_better=True, key=True, tolerance="5%"),
+```
+
+- `"5%"` is relative to the reference's value.
+- `"0.05 dB"` is in the unit QA-Board shows, the metric's `suffix`. Use it for decibels, and for values that can be 0 or
+  negative: no change from 0 is within a percentage. For a metric in `%`, write points, `"2 pts"`: `"2%"` is relative.
+- `0.05`, a plain number, is a value like those your code returns, before `scale`, like `target`. It's never a percentage:
+  with `scale=100` and `suffix="%"`, it's 5 points.
+- `0` makes every change count. Without a tolerance, cards and the Summary color changes over 1%, and a run regresses from 0.2%.
+- It applies to each test's change, and to the change of the Summary's number.
+- **It never makes a [quality gate](/docs/quality-gate) pass**: only the gate's own limits decide, or a commit could
+  raise its tolerance to be merged.
+
+The project's owners can set it in **Admin → Quality**, which also shows how much each metric usually moves between
+commits. Theirs wins over the code's. It needs `qa` and a server from June 2027.
+
+A [quality gate](/docs/quality-gate#rules)'s limits are written the same way: `max_regression: 1 dB`.
+
+### Changes in the metric's own unit {/* #changes-in-the-metrics-unit */}
+A signal that drops from 26.6 to 21.9 dB lost 4.7 dB. "-18%" says nothing: decibels are a log scale. The same goes for
+temperatures, whose 0 is arbitrary, or for energies and timing slack, which can be negative. Ask for changes in the metric's unit:
+
+```python title="qa/main.py"
+return {"sdr": Metric(sdr, label="SDR", suffix=" dB", smaller_is_better=False, change="absolute")}
+```
+
+Run cards, the Summary, the Metrics diff and Trends then show *-4.7 dB*. For a metric in `%`, they show points: *-2 pts*.
+`change` is only about what they show: a tolerance and a gate's limits have their own unit.
+
+### Runs that miss their targets {/* #missed-targets */}
+A run can work and give a result that isn't good enough: the PSNR is too low, a test failed, no face was found. Say so
+without calling the run failed: its metrics still count in the averages, and you can tell bad results from crashes.
+
+**For a threshold on a metric**, declare its target with `target_passfail=True`:
+
+```python title="qa/main.py"
+return {"psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, target=30, target_passfail=True)}
+```
+
+**For anything else**, return `missed` with the reason, or a list of reasons:
+
+```python title="qa/main.py"
+def run(context):
+    faces = detect(context.input_path)
+    metrics = {"faces": len(faces)}
+    if not faces:
+        metrics["missed"] = "no face found"
+    return metrics
+```
+
+These runs come right after the failed ones on the [commit page](/docs/user-guide/commit-page#order), with their reason:
+
+<Shot
+  id="commit/rows"
+  caption="An object detector says it in words: on the indoor slice, its int8 model hardly finds people. The run worked, so its metrics still count."
+/>
+
+`qa run` prints what is missed, `qa batch` ends with the list of the runs that miss their targets and why, and
+`qa runs` says it for a page's runs. All exit with 0. To decide which results can be merged, use a
+[quality gate](/docs/quality-gate): its `max_missed_runs` limits how many runs may miss their targets.
+
+- A `target` without `target_passfail` is a goal: it colors values, and runs that don't reach it miss nothing.
+- [Test reports](/docs/viewers#test-reports) come with pass/fail targets: no failed test, no error.
+- QA-Board decides when a run's results arrive: if you change a target, past runs keep what they said.
+- `missed` with a number is a metric like any other, e.g. a count of missed detections.
+
+In code that [starts its own runs](/docs/log-from-code), call `run.missed("no face found")`. This needs `qa` and
+a QA-Board server from version 2.1.0.
+
+## Keep the details in files {/* #details-in-files */}
+A number you would put in a pull request's description is a metric. What explains it is a file: the latency of each
+frame, a confusion matrix, the scores of 500 classes. Save it in the run's folder, and QA-Board shows it next to the
+reference's:
+
+- a histogram, a scatter plot, any chart: a Plotly figure, *latency.plotly.json*;
+- values over time or steps: a [series](/docs/viewers#series);
+- images, tables as web pages, texts: any file that a [viewer](/docs/viewers) opens.
+
+With hundreds of metrics per run, tables are hard to read and pages are slower.
+
+## What QA-Board shows by default {/* #what-qa-board-shows-by-default */}
+Every page, the emails and [`qa mcp`](/docs/mcp) show the project's [key metrics](#choosing-the-metrics-shown-by-default)
+first. When nobody chose them, they pick metrics in the same order, and show as many as they have room for:
+1. those with a pass/fail target, then those with a goal;
+2. those that say which way is better, then the other ones you declared;
+3. those you didn't declare: the [well-known names](#guessed), then `val/...` first, then `train/...`, learning rates and the machine's load last.
+
+`compute_time` is never picked: pick it yourself if you need it. [Declare your metrics](#declaring-metrics) to change the
+order, or [mark the key ones](#choosing-the-metrics-shown-by-default).
+
+- **Rows of commits and batches**, the home page and people's pages show the first one you declared;
+- the **chart** of a branch's commits offers the first 6 you declared, and the totals of [test reports](/docs/upload-results);
+- the **Summary** shows up to 8. Among metrics as important, those whose value changed the most vs the reference come first;
+- each **run card** shows the run's first 6;
+- both tables show the declared metrics, and others up to 20 columns: pick more above them;
+- the **emails** about batches show up to 6 that you declared and all the runs have;
+- the **Trends** page lets you plot any metric of its commits.
+
+Until you declare a metric, QA-Board doesn't know whether higher or lower values are better, so it shows it **in neutral
+colors**:
+- in the **Summary**, its changes are gray, neither green nor red;
+- the **Metrics diff** shades cells in blue: the darker, the larger the change;
+- the **Metrics table** shades cells in blue: the darker, the larger the value compared with the other runs.
+
+<Anchor id="guessed" />
+
+**A few names say it themselves.** When nobody declares them, QA-Board guesses that lower is better for `rmse`, `mse`, `mae`, `mape`,
+`ate`, `rpe`, `wer` and `lpips`, and higher for `psnr`, `ssim`, `iou`, `miou`, `auc` and `ndcg`:
+- the last word of the name counts, before words like `mean`, `p95`, `val`, `x`, `rot` or `cm`: `ate_rmse`, `val/psnr` and `rpe_rot_deg` are
+  guessed, `psnr_loss`, `1-ssim`, `rmse_std` and `error_count` aren't;
+- it says so: with `↓?` or `↑?` in tables and the Summary, when you hover the name, in the gate's report, emails and `qa mcp`;
+- to correct it, declare the metric, with `smaller_is_better=None` when neither is better, or choose it
+  in [**Admin → Quality**](/docs/user-guide/project-gate#metrics). What you say always wins;
+- `qa optimize` doesn't guess: its objective needs a declared direction.
+
+When QA-Board doesn't know which way is better, a metric has a **?** next to its name: hover it. In the Summary, it links to this
+page. How people read the metrics: [Reading metrics](/docs/user-guide/metrics).
+
+## Failed runs {/* #failed-runs */}
+Return `"is_failed": True` when a run didn't work: it crashed, or its output is unusable. For a result that isn't good
+enough, say that it [misses its targets](#missed-targets). The run's card says
+**Failed: see the logs**, and `qa run` exits with an error. Returning it is often simpler than raising an exception,
+and when you split your code between `run()` and `postprocess()`, `qa` doesn't call `postprocess()` after a failed
+`run()`.
+
+If `run()` raises an exception, or doesn't return a dict, `qa` marks the run failed. If it returns metrics without
+`is_failed`, `qa` adds `"is_failed": False`.
+
+A failed run can have metrics: those it returned, or logged before it crashed. You see them on the run, and averages
+[leave them out](/docs/user-guide/metrics#failed-runs-left-out), unless the project's owners [count them](/docs/user-guide/project-gate#count-failed-runs).
+
+<Anchor id="stopped-runs" />
+
+**When a scheduler kills a run** (time limit, `scancel`, a preempted node), it sends SIGTERM first. `qa run`, `qa batch` and
+`start_run()` then save why: the run's card says *Failed: stopped by SIGTERM after 3 min 5 s (Slurm job 1234_7)*. The runs of a
+batch that hadn't started say that their batch was stopped. If your code handles SIGTERM, e.g. to save a checkpoint, `start_run()`
+keeps your handler: exit with an error code there, and the run fails with the reason. A run killed with SIGKILL only, e.g. when
+it's out of memory, can't say anything: the server marks it failed once it stays silent.
+
+## Reference {/* #reference */}
+
+### Values {/* #values */}
+The rules are the same for what `run()` returns, *metrics.json*, `run.log_metrics()` and `qa upload`:
+
+| You give | QA-Board keeps |
+|---|---|
+| A number, `True`, `False`, `None` | As it is. NumPy's and PyTorch's numbers too. |
+| `Metric(12, suffix=" ms")`, `{"value": 12, "suffix": " ms"}` | 12, and how to show it. |
+| A dict of metrics, `{"latency": {"p50": 3, "p99": 12}}` | Two metrics, `latency/p50` and `latency/p99`. |
+| NaN, infinity | No value (`null`): JSON doesn't have them. |
+| A text, `"ship"` | A [tag](#rich-metrics). Over 500 characters it's cut, with a warning: save long texts as files. |
+| A dict with a `text` | A [tag with a link or a color](#rich-metrics). |
+| A list, another object | Not a metric. `run()` and *metrics.json* keep it as JSON, that no chart shows; `run.log_metrics()` and `qa upload` refuse it. Save it as a file. |
+
+Four names aren't metrics: `is_failed` ([failed runs](#failed-runs)), `missed` ([missed targets](#missed-targets)),
+`params` ([parameters](#metrics-shown-as-a-run-time-configuration)) and `compute_time`, that `qa` measures.
+`run.log()` keeps NaN in its series, not in the metric. You can't add tags to a run that already ended.
+
+Until June 2027, dicts of numbers and texts of any length were kept as they were: scripts that read such a metric from
+the API find `latency/p99` instead of `latency`.
+
+### Texts and tags {/* #rich-metrics */}
+Tables and run cards show texts as tags. To customize a tag, return a dict with a `text`:
+
+```python title="qa/main.py"
+def run(context):
+    # --snip--
+    return {
+        "loss": 1.345,          # a number
+        "status": "unstable",   # a string, shown as a tag
+        "rich_status": {        # a tag with an icon and a color, that links somewhere
+            "text": "unstable",
+            "href": "https://example.com",
+            "icon": "warning-sign",   # a Blueprint icon: https://blueprintjs.com/docs/#icons
+            "intent": "warning",      # or primary, success, danger
+            # also: "minimal": True, "large": True, "style": {...} (CSS)
+        },
+    }
+```
+
+### Fields {/* #fields */}
+All are optional:
 
 | Field | What it does |
 |---|---|
 | `smaller_is_better` | `True` if smaller values are better (an error, a run time), `False` if larger values are (PSNR, accuracy). Without it, changes stay neutral, e.g. for a count of frames. In a metrics file, leaving it out means `True`: write `null` when neither is better. |
 | `target` | The value to reach. Table cells are colored by how far they are from it, and the Summary shows the share of runs that meet it. Needs `smaller_is_better`. |
-| `target_passfail` | With `True`, values that meet the target are green, the others red, without shades. |
+| `target_passfail` | With `True`, the target is a requirement: runs that don't reach it [miss their targets](#missed-targets). In tables, values that meet it are green, the others red, without shades. |
+| `tolerance` | How much it may change before it matters, see [above](#tolerance): `"2%"`, `"0.1 dB"`, or `0.05`, a value like those you return. |
+| `key` | With `True`, one of the [key metrics](#choosing-the-metrics-shown-by-default): shown first, and they decide whether a run regressed. |
 | `label` | A readable name. Default: the metric's key. |
 | `short_label` | For tables and small spaces. Default: the label. |
 | `description` | Shown when hovering the metric's name. |
 | `suffix` | Shown after the values, e.g. `"%"` or `" ms"`. |
 | `scale` | Values are multiplied by it when shown, e.g. `100` to show a fraction in percent. |
-| `precision` | The number of significant digits shown. Default: 3. |
+| `precision` | The number of significant digits shown. `0` shows whole numbers. Default: 3. Values that are whole numbers, like counts, are always shown in full: *1,001,542*. |
+| `change` | `"absolute"` shows changes in the metric's unit, `"relative"` in percent. Default: relative. See [above](#changes-in-the-metrics-unit). |
 | `plot_scale` | `"log"` or `"linear"`, for the axis of the plots. Default: log in the Summary's box plots, linear on the Trends page. The box plots are linear when some values are 0 or negative. |
 | `group` | Metrics shown together, as a path with `/` between levels, e.g. `"Tests"` or `"Benchmarks/codec/encode"`. |
-| `aggregation` | How a commit's value comes from its runs' values: `"sum"`, `"average"` or `"median"`. Default: median. |
+| `aggregation` | How a commit's value comes from its runs' values, in the Summary, Trends, the lists of commits and emails: `"average"`, `"median"`, `"geomean"` (the geometric mean) or `"sum"`. Default: average. Use the median when a few extreme runs shouldn't count much, and the geometric mean when runs have very different sizes, like the times of benchmarks: 10% faster counts the same on each. It needs values above 0. In the Summary, people can [switch to another](/docs/user-guide/metrics#summary). The [quality gate](/docs/quality-gate-reference#aggregates)'s rules have their own `aggregate`. |
 | `part_of` | The key of the metric this one is a part of, e.g. `passed` is part of `tests`. |
 | `intent` | What a part means, and its color: `"success"` or `"none"` for parts that are fine, `"warning"` or `"danger"` for those to look at, which Trends charts apart. `"danger"` parts count as failing. |
 
 [Quality gates](/docs/quality-gate) use the definitions too: rules about regressions need to know which way is better.
 
-### Grouping metrics, and how they add up over a commit's runs {/* #grouping-metrics */}
-To follow metrics over commits, QA-Board computes one value per commit from its runs: by default their median. The last
-four fields above say how to chart them without configuration. Counts add up (`aggregation="sum"`), and parts of a
+### Group metrics, and add them up over a commit's runs {/* #grouping-metrics */}
+To follow metrics over commits, QA-Board computes one value per commit from its runs: by default their average. The
+fields `group`, `aggregation`, `part_of` and `intent` say how to chart them without configuration. Counts add up (`aggregation="sum"`), and parts of a
 total (`part_of`) are stacked. Their `intent` says which are fine (`success`, `none`) and which to look at
 (`warning`, `danger`): Trends charts those apart, where a few among thousands still show, and counts `danger` parts
 as failing. A run that checks frames:
@@ -122,36 +377,35 @@ def run(context):
     }
 ```
 
-Or in a [metrics file](#declaring-metrics-in-a-metrics-file):
-
-```yaml title="qa/metrics.yaml"
-available_metrics:
-  frames: {group: Quality/frames, aggregation: sum}
-  banding: {group: Quality/frames, aggregation: sum, part_of: frames, intent: danger}
-```
-
 The first level of a group, here *Quality*, is a section of Trends; the next ones are levels to open.
 
 [Test reports](/docs/viewers#test-reports) and [benchmark files](/docs/benchmarks#benchmark-metrics) give their
 metrics these fields already: their counts are in the `Tests` group and add up, each benchmark is in `Benchmarks`,
 followed by its family when it has one.
 
-Only the metrics a run returns get a definition. `Metric` is the simplest way to say how to show a metric: the
-definition stays next to the value, and goes away with it.
-
-### Once, next to the code that computes them {/* #once-next-to-the-code-that-computes-them */}
-When a function computes the same metric in many places, or when a module computes many metrics, declare them once
-with `define_metric`, e.g. at the top of the module:
+### Declare metrics apart from their values {/* #once-next-to-the-code-that-computes-them */}
+When code computes the same metric in many places, or a module computes many metrics, declare them once with
+`define_metric`, e.g. at the top of the module:
 
 ```python title="my_algo/quality.py"
 from qaboard import define_metric
 
 define_metric("psnr", label="PSNR", suffix=" dB", smaller_is_better=False, target=30)
 define_metric("ssim", label="SSIM", smaller_is_better=False)
+define_metric("ap/*", suffix="%", scale=100, smaller_is_better=False)   # ap/cat, ap/dog...
 
 def quality_metrics(output, reference):
     return {"psnr": psnr(output, reference), "ssim": ssim(output, reference)}
 ```
+
+<Anchor id="patterns" />
+
+**A name with a `*` is a pattern**: `"ap/*"` declares every metric whose name starts with `ap/`. Field by field, a
+metric's own name wins over patterns, and the latest pattern over the others: add
+`define_metric("ap/all", label="mAP", key=True)` for the one that matters. Patterns need `qa` from June 2027.
+
+The [camera ISP example](https://github.com/Samsung/qaboard/blob/master/examples/image-quality/qa/measures.py) declares
+its metrics this way: images, videos and a very large image are measured in three modules.
 
 `define_metric` doesn't add a metric: it says how to show it **if a run returns it**. Declaring metrics that a run
 doesn't return, e.g. in a module shared by many projects, is harmless: they get no definition, in QA-Board or in the
@@ -168,14 +422,14 @@ except ImportError:
     define_metric = lambda *args, **kwargs: None
 ```
 
-### From any language: metrics_definitions.json {/* #from-any-language-metrics_definitionsjson */}
-If a program in another language computes the metrics, it can write a *metrics_definitions.json* file in
-`context.output_dir`, like its *metrics.json*:
+### In a file next to metrics.json {/* #from-any-language-metrics_definitionsjson */}
+A program in any language can also declare metrics apart from their values, in a *metrics_definitions.json* next to its
+*metrics.json*, for example a file kept with its code and copied at the end. Names can be [patterns](#patterns):
 
 ```json title="metrics_definitions.json"
 {
   "psnr": {"label": "PSNR", "suffix": " dB", "smaller_is_better": false, "target": 30},
-  "latency": {"suffix": " ms", "smaller_is_better": true}
+  "latency/*": {"suffix": " ms", "smaller_is_better": true}
 }
 ```
 
@@ -183,18 +437,16 @@ Editors can check the file and complete its fields with its
 [JSON schema](pathname:///metrics_definitions.schema.json):
 `https://samsung.github.io/qaboard/metrics_definitions.schema.json`.
 
-In Python, use `Metric` or `define_metric` instead: `qa` writes this file at the end of each run.
-
-<details>
-<summary>How QA-Board combines the definitions</summary>
-
-<Anchor id="how-it-works" />
-
+### How QA-Board combines the definitions {/* #how-it-works */}
 At the end of each run, after `run()` and `postprocess()`, `qa` gathers the definitions of the metrics the run
-returned, and only those, field by field: from the *metrics_definitions.json* your program wrote, then
-`define_metric`, then `Metric`, the last one winning, like the values `run()` returns win over those of
-*metrics.json*. Fields with a wrong type are left out, with a warning. `qa` saves them in the run's
-*metrics_definitions.json*, next to *metrics.json*, and sends both to QA-Board. `qa sync` and `qa postprocess`, which
+returned, and only those. When several places define a field, the last one wins:
+1. *metrics_definitions.json*;
+2. the fields in *metrics.json*;
+3. `define_metric`;
+4. `Metric`.
+
+Unknown fields and wrong types are left out, with a warning. `qa` then saves plain values in the run's *metrics.json*
+and the definitions in its *metrics_definitions.json*, and sends both to QA-Board. `qa sync` and `qa postprocess`, which
 doesn't call `run()`, read them from there.
 
 QA-Board keeps them with the commit: commit pages show the metrics as they were defined at the time. Lists of commits
@@ -202,128 +454,26 @@ use the definitions from the latest runs on the reference branch, and the Trends
 QA-Board writes a commit's definitions only when they're new or changed: give all the runs the same definitions,
 e.g. don't compute a different `target` for each input.
 
-Definitions in a [metrics file](#declaring-metrics-in-a-metrics-file) apply too: for a metric declared in both, the
-fields from your code win.
+What the project's owners set in **Admin → Quality** wins over all of these.
 
-</details>
+[`qa upload`](/docs/upload-results) reads metrics from test reports, benchmarks and evals, with a default unit and label. For
+those, your [metrics file](/docs/metrics-file) wins over what comes with the report. The fields you write yourself in
+the file you give to `--metrics` win over your metrics file, like those of a run.
 
-## Choose the metrics shown by default {/* #choosing-the-metrics-shown-by-default */}
-Without configuration, QA-Board picks the metrics it shows, see [above](#what-qa-board-shows-by-default). To choose
-them, list them in a metrics file, and give its path in *qaboard.yaml*. The metrics you list don't have to be declared:
-
-```yaml title="qaboard.yaml"
-outputs:
-  metrics: qa/metrics.yaml
-```
-
-```yaml title="qa/metrics.yaml"
-# the metric used to sort runs, shown in lists of commits and plotted over time on their page
-default_metric: psnr
-# shown in the Summary
-summary_metrics: [psnr, ssim, overshoot]
-# shown in the tables and on the run cards, and offered in the plot over time of the lists of commits
-main_metrics: [psnr, overshoot, runtime]
-
-# Optional, for the Trends page: the metrics in its summary and tables (default: main_metrics, else QA-Board picks),
-# those you can plot over time (default: main_metrics, else all the metrics of its commits)
-# dashboard_metrics: [psnr, runtime]
-# dashboard_evolution_metrics: [psnr, ssim, runtime]
-# also summarize the metrics per tag of the inputs, from the "tags" of their metadata
-# dashboard_breakdown_by_tag: true
-```
-
-People pick other metrics in the Summary and the tables. Run cards always show the `main_metrics`. Lists of commits
-only show metrics over time with a `default_metric` or `main_metrics`.
-
-<Shot
-  id="commit/metrics-table"
-  caption="The tables show the main metrics, one row per test: each cell is colored by how far it is from the metric's target, given in the header."
-/>
-
-## Declaring metrics in a metrics file {/* #declaring-metrics-in-a-metrics-file */}
-The metrics file can also declare metrics, under `available_metrics`, with the fields [above](#declaring-metrics):
-
-```yaml title="qa/metrics.yaml"
-# yaml-language-server: $schema=https://samsung.github.io/qaboard/metrics.schema.json
-available_metrics:
-  psnr:
-    label: PSNR
-    suffix: " dB"
-    smaller_is_better: false
-    target: 30
-  loss:
-    label: Loss function
-    description: Mean error on the validation set
-```
-
-It works with the definitions from your code: for a metric declared in both, the fields from your code win, in the
-web app, in [quality gates](/docs/quality-gate) and in [automated tuning](/docs/auto-optimization#objective), whose
-configuration can also say which way is better (`psnr: max`). The
-[camera ISP example's metrics file](https://github.com/Samsung/qaboard/blob/master/examples/image-quality/qa/metrics.yaml)
-declares all its metrics.
-
-:::caution
-In metrics files, metrics that leave out `smaller_is_better` are "smaller is better", like `loss` above. Write
-`smaller_is_better: null` for metrics where neither is better. Until November 2026, `null` (or `smaller_is_better:`
-with nothing after it) also meant "smaller is better": if your metrics file has some, write `true`.
-:::
-
-<details>
-<summary>Moving metrics from a metrics file to your code</summary>
-
+### Metrics files {/* #declaring-metrics-in-a-metrics-file */}
+<Anchor id="lists-in-a-metrics-file" />
 <Anchor id="moving-metrics-from-a-metrics-file-to-your-code" />
 
-Long metrics files are hard to maintain: nobody owns the hundreds of metrics they list, and they're out of date as soon
-as the code changes. You don't have to move everything at once:
+Older projects declare metrics and list those to show in a *metrics.yaml*. It keeps working: see
+[Projects with a metrics file](/docs/metrics-file), also to move away from it.
 
-1. Keep the metrics file: it keeps working, and its definitions still apply.
-2. Delete the definitions of metrics your runs don't return anymore: search your code for their names.
-3. Declare new metrics in your code, and move the others when you change the code that computes them: once your code
-   declares a metric, delete it from the metrics file.
-4. Keep in the metrics file the lists of metrics to show by default (`summary_metrics`, `main_metrics`...). Once
-   QA-Board's choices suit you, delete the file and `outputs.metrics` in *qaboard.yaml*.
-
-A definition in a metrics file without `smaller_is_better` means "smaller is better". When you move it to your code,
-write `smaller_is_better=True`, else QA-Board shows the metric in neutral colors, and quality gate rules about its
-regressions fail.
-
-</details>
-
-## Failed runs {/* #failed-runs */}
-Return `"is_failed": True` when a run didn't work: it crashed, or its output is unusable. The run's card says
-**Failed: see the logs**, and `qa run` exits with an error. Returning it is often simpler than raising an exception,
-and when you split your code between `run()` and `postprocess()`, `qa` doesn't call `postprocess()` after a failed
-`run()`.
-
-If `run()` raises an exception, or doesn't return a dict, `qa` marks the run failed. If it returns metrics without
-`is_failed`, `qa` adds `"is_failed": False`.
-
-## Text and tags {/* #rich-metrics */}
-Metrics can also be strings: tables and run cards show them as tags. To customize a tag, return a dict:
-
-```python title="qa/main.py"
-def run(context):
-    # --snip--
-    return {
-        "loss": 1.345,          # a number
-        "status": "unstable",   # a string, shown as a tag
-        "rich_status": {        # a tag with an icon and a color, that links somewhere
-            "text": "unstable",
-            "href": "https://example.com",
-            "icon": "warning-sign",   # a Blueprint icon: https://blueprintjs.com/docs/#icons
-            "intent": "warning",      # or primary, success, danger
-            # also: "minimal": True, "large": True, "style": {...} (CSS)
-        },
-    }
-```
-
-## Parameters and badges next to the configuration {/* #metrics-shown-as-a-run-time-configuration */}
+### Parameters and badges next to the configuration {/* #metrics-shown-as-a-run-time-configuration */}
 A run can add parameters to its configuration, under a `params` key. They show with the run's configuration, as
 `key: value` tags, and the filter box finds runs by them. Use it to make visible a few key settings buried in a
 configuration file, or to link to another tool, like a model registry or a training run, with `badges`: tags like the
 [rich metrics](#rich-metrics) above. The detector example returns the model it evaluated, and a link to its model card:
 
-<RepoFile path="examples/detection-eval/qa/main.py" title="qa/main.py" lines="139-147" />
+<RepoFile path="examples/detection-eval/qa/main.py" title="qa/main.py" lines="146-154" />
 
 <Shot
   id="commit/run-badges"

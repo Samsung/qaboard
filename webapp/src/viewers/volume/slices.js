@@ -44,6 +44,12 @@ const LABEL_COLORS = ['#ff8a1f', '#ffd43b', '#f0489a', '#22c9e0', '#ef4444', '#f
 export const label_rgb = label => LABEL_COLORS[(((label - 1) % LABEL_COLORS.length) + LABEL_COLORS.length) % LABEL_COLORS.length];
 export const label_css = label => `rgb(${label_rgb(label).join(', ')})`;
 
+// What people call a label: names is { 1: 'Lesion', 2: 'Liver' }, else its number
+export const label_name = (names, label) => {
+  const name = names && typeof names === 'object' ? names[label] : undefined;
+  return typeof name === 'string' && name.trim() ? name : String(label);
+};
+
 const strides_of = ({ dims }) => [1, dims[0], dims[0] * dims[1]];
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 // The slice of `plane` at `position` (x y z, voxels): its size and where its voxels are in the data

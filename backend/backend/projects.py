@@ -15,9 +15,12 @@ which owners; archiving them.
 """
 import logging
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import TYPE_CHECKING, Optional, TypeGuard
 
 from backend import clock
+
+if TYPE_CHECKING:
+  from .models import User
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +37,7 @@ ARCHIVED = Reason.PROJECT_ARCHIVED
 @dataclass
 class CreateCheck:
   allowed: bool
-  project_id: str
+  project_id: Optional[str]
   # exists, invalid_project, sign_in_required, token_project, project_create_denied
   reason: Optional[str] = None
   error: Optional[str] = None
@@ -72,7 +75,7 @@ def find_namespace(path: str):
   return Namespace.query.filter(Namespace.path == path).one_or_none()
 
 
-def is_human(user) -> bool:
+def is_human(user) -> "TypeGuard[User]":
   return user is not None and getattr(user, 'kind', 'human') == 'human'
 
 
@@ -96,10 +99,19 @@ def is_reserved(name: Optional[str]) -> bool:
   return name in RESERVED_NAMES or name in {str(n).strip().casefold() for n in setting('namespaces.reserved') or []}
 
 
-def unclaimable(path: str) -> Optional[str]:
+def account_named(path: str):
+  """The person whose user name this is, in any case (the exact name first), None if nobody's"""
+  from sqlalchemy import func
+  from .models import User
+  users = User.query.filter(func.lower(User.user_name) == path.lower(), User.kind == 'human').order_by(User.id).all()
+  return next((u for u in users if u.user_name == path), users[0] if users else None)
+
+
+def unclaimable(path: str, user=None) -> Optional[str]:
   """
-  Why people can't claim this namespace, which doesn't exist yet: it's reserved, or another namespace has the same
-  name in another case (`Acme` next to `acme`). None when they can, per namespaces.create. Admins always can.
+  Why `user` can't claim this namespace, which doesn't exist yet: it's reserved, another namespace has the same
+  name in another case (`Acme` next to `acme`), or it's another person's user name: their own namespace, whether they
+  have projects yet or not. None when they can, per namespaces.create. Admins always can.
   """
   from sqlalchemy import func
   from .models import Namespace
@@ -108,6 +120,10 @@ def unclaimable(path: str) -> Optional[str]:
   other = Namespace.query.filter(func.lower(Namespace.path) == path.lower(), Namespace.path != path).first()
   if other is not None:
     return f"{path} is too close to the namespace {other.path}"
+  if user is None or user.user_name != path:
+    account = account_named(path)
+    if account is not None and (user is None or account.id != user.id):
+      return f"{path} is another account's user name"
   return None
 
 
@@ -119,7 +135,7 @@ def personal_namespace(user) -> Optional[str]:
   from .access.policy import is_valid_project_id
   if not is_human(user) or not user.user_name or '/' in user.user_name or not is_valid_project_id(user.user_name, new=True):
     return None
-  if find_namespace(user.user_name) is None and unclaimable(user.user_name):
+  if find_namespace(user.user_name) is None and unclaimable(user.user_name, user):
     return None
   return user.user_name
 
@@ -164,7 +180,7 @@ def _in_own_namespace(user, project_id: str) -> Optional[str]:
   return f"{own}/{rest}"
 
 
-def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCheck:
+def check_create(actor, project_id: Optional[str], root: Optional[str] = None) -> CreateCheck:
   """
   Whether the actor (None: anonymous) may create the project, else why not and what to do.
   `root`: the project.name of its qaboard.yaml, for sub-projects (group/repo for group/repo/sub): what hints suggest to change.
@@ -173,9 +189,9 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
   from .models import Project
   check = CreateCheck(allowed=False, project_id=project_id)
   if not is_valid_project_id(project_id, new=True):
-    check.reason, check.error = 'invalid_project', "This isn't a valid project: name it like namespace/name, without . or .. or empty parts."
+    check.reason, check.error = 'invalid_project', "This isn't a valid project: name it like namespace/name, without . or .. or empty parts, not starting with ~."
     return check
-  from backend import db_session
+  from backend.database import db_session
   if db_session.get(Project, project_id) is not None:
     if hidden_from(actor, project_id):
       # projects.hide_from_outsiders: refused like a project that doesn't exist, unless they could create that one
@@ -193,7 +209,7 @@ def hides_projects() -> bool:
   return bool(setting('projects.hide_from_outsiders'))
 
 
-def hidden_from(actor, project_id: str) -> bool:
+def hidden_from(actor, project_id: Optional[str]) -> bool:
   """Whether the project must look like it doesn't exist to the actor (projects.hide_from_outsiders)"""
   from .access import authorize
   return hides_projects() and not authorize(actor, 'project.read', project_id).allowed
@@ -214,7 +230,7 @@ def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, 
   check.namespace = ns_path
   check.new_namespace = namespace is None
   own = personal_namespace(user)
-  is_own = own is not None and ns_path == own and (namespace is None or (namespace.kind == 'user' and namespace.user_id == user.id))
+  is_own = own is not None and user is not None and ns_path == own and (namespace is None or (namespace.kind == 'user' and namespace.user_id == user.id))
   check.namespace_kind = namespace.kind if namespace is not None else ('user' if is_own else 'org')
   suggestion = _in_own_namespace(user, project_id)
   if suggestion == project_id:
@@ -253,7 +269,9 @@ def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, 
     check.allowed = True
     return check
   if namespace is None:
-    if why := unclaimable(ns_path):
+    # where anyone creates projects anywhere, e.g. a CI's first results: it's still that person's (ensure_namespace)
+    is_theirs = mode == 'anywhere' and namesake(ns_path) is not None
+    if not is_theirs and (why := unclaimable(ns_path, user)):
       admins = admins_to_ask()
       own_fix = f"Use your own namespace: set project.name to {name_suggestion} in qaboard.yaml, or ask" if name_suggestion else "Ask"
       return deny(CREATE_DENIED, f"{why}: only admins create the namespace {ns_path}.",
@@ -285,23 +303,36 @@ def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, 
 
 def lock(path: str):
   """Two requests creating the same namespace or project at once (a batch's first runs): one waits for the other"""
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy import text
   db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"qaboard-namespace:{path}"})
 
 
+def namesake(path: str):
+  """The person a new namespace belongs to whoever creates it, since it's their user name. None if nobody's"""
+  from .sign_in.email_verification import UNVERIFIED
+  account = account_named(path)
+  return account if account is not None and account.user_name == path and account.status != UNVERIFIED and not is_reserved(path) else None
+
+
 def ensure_namespace(actor, path: str, kind: str = 'org', display_name: Optional[str] = None):
-  """The namespace, created if needed: with its creator as owner (people only). Returns (namespace, created)."""
-  from backend import db_session
+  """
+  The namespace, created if needed: with its creator as owner (people only). Returns (namespace, created).
+  Named like someone's account, it's theirs, not its creator's. Except for admins: they can create an organization's.
+  """
+  from backend.database import db_session
   from .models import Namespace
   from .audit import audit
   namespace = find_namespace(path)
   if namespace is not None:
     return namespace, False
   user = actor.user if actor is not None else None
+  if (user is None or user.user_name != path) and not (actor is not None and actor.is_admin):
+    if account := namesake(path):
+      user, kind = account, 'user'
   namespace = Namespace(path=path, kind=kind, display_name=display_name or None, created_at=clock.utcnow(),
                         user_id=user.id if kind == 'user' and user is not None else None,
-                        created_by_id=user.id if user is not None else None, data={})
+                        created_by_id=actor.user.id if actor is not None and actor.user is not None else None, data={})
   db_session.add(namespace)
   db_session.flush()
   owner = None
@@ -333,7 +364,7 @@ def repo_from_url(url) -> Optional[dict]:
 
 
 def link_repo(project_id: str, git_host: str, repo_path: str, subdir: str = ''):
-  from backend import db_session
+  from backend.database import db_session
   from .models import ProjectRepo
   existing = ProjectRepo.query.filter(ProjectRepo.project_id == project_id, ProjectRepo.git_host == (git_host or ''),
                                       ProjectRepo.repo_path == repo_path).one_or_none()
@@ -353,16 +384,6 @@ def default_repo(project_id: str) -> Optional[dict]:
   return {"git_host": '', "repo_path": '/'.join(parts[:2]), "subdir": '/'.join(parts[2:])}
 
 
-def projects_for_repo(git_host: Optional[str], repo_path: str) -> list:
-  """The ids of the projects linked to a repository (any host when it's unknown, or the link doesn't say)"""
-  from sqlalchemy import or_
-  from .models import ProjectRepo
-  query = ProjectRepo.query.filter(ProjectRepo.repo_path == repo_path.strip('/'))
-  if git_host:
-    query = query.filter(or_(ProjectRepo.git_host == git_host.lower(), ProjectRepo.git_host == ''))
-  return sorted({link.project_id for link in query.all()})
-
-
 def create(actor, project_id: str, via: str, display_name: Optional[str] = None, visibility: Optional[str] = None,
            members=(), repository: Optional[dict] = None, check: Optional[CreateCheck] = None):
   """
@@ -370,7 +391,7 @@ def create(actor, project_id: str, via: str, display_name: Optional[str] = None,
   members and its repository link, in the current session: the caller commits. Returns the project, or the one
   another request created meanwhile.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import Project
   from .audit import audit
   from .access.grants import set_grant, set_visibility
@@ -394,9 +415,10 @@ def create(actor, project_id: str, via: str, display_name: Optional[str] = None,
   if is_human(user):
     db_session.flush()
     _clear_access_cache()
-    if member_role(user, project_id) != 'owner':
+    # a project without a namespace (`isp`): owning it is owning the namespace, which may be someone else's
+    if project_id != ns_path and member_role(user, project_id) != 'owner':
       set_grant(actor, {"type": "user", "id": user.id}, 'owner', 'project', project_id, source='create')
-    owner = user.user_name
+    owner = user.user_name if member_role(user, project_id) == 'owner' else None
   if visibility is not None:
     set_visibility(actor, project_id, visibility)
   added = []
@@ -423,7 +445,7 @@ def _clear_access_cache():
 
 
 def is_archived(project_id: str) -> bool:
-  from backend import db_session
+  from backend.database import db_session
   from .models import Project
   project = db_session.get(Project, project_id) if project_id else None
   return project is not None and project.archived_at is not None
@@ -443,7 +465,7 @@ def set_archived(actor, project, archived: bool) -> bool:
   return True
 
 
-def archived_refusal(project_id: str):
+def archived_refusal(project_id: Optional[str]):
   from .actor import error
   return error(403, ARCHIVED, f"{project_id} is archived: it doesn't take new results.",
                hint=f"Ask an owner of {project_id} to unarchive it (its Access page in QA-Board, or `qa project unarchive {project_id}`).",

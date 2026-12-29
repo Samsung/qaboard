@@ -5,8 +5,8 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history, RouteMatch, matchRoutes } from '../../router';
-import { app_routes, matchAppRoute } from '../../routes';
+import { history, RouteMatch, matchRoutes } from '../../routing/router';
+import { app_routes, matchAppRoute } from '../../routing/routes';
 import { AdminPage, narrow_admin_query, section_groups, sections } from '../AdminPage';
 import { Users } from '../Users';
 import { UserDetail } from '../UserDetail';
@@ -164,6 +164,16 @@ describe('AdminPage', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('counts the requests that wait for admins next to their sections', async () => {
+    mockApi({ 'GET /api/v1/admin/access-requests': { requests: [{ id: 5, user: { id: 7, user_name: 'carol' } }], storage_requests: 2 } });
+    renderPage('/admin/storage', admin);
+    const nav = await screen.findByRole('navigation', { name: 'Admin' });
+    expect(await within(nav).findByRole('link', { name: /Access requests.*1 pending/ })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Storage.*2 pending/ })).toBeInTheDocument();
+    // and where they are decided
+    expect(screen.getByRole('tab', { name: /Quotas.*2/ })).toBeInTheDocument();
   });
 
   it('is only for admins', async () => {
@@ -619,7 +629,7 @@ describe('Settings', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     fireEvent.click(row.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(posted(fetch)).toEqual([{ 'auth.allowed_origins': ['https://a.example', 'https://b.example'] }]));
-    fireEvent.click(await row.findByRole('button', { name: 'Reset auth.allowed_origins to its default' }));
+    fireEvent.click(await row.findByRole('button', { name: 'Reset to default: auth.allowed_origins' }));
     await waitFor(() => expect(posted(fetch)).toHaveLength(2));
     expect(posted(fetch)[1]).toEqual({ 'auth.allowed_origins': null });
   });

@@ -6,17 +6,19 @@ the deletions.
 Users delete only their own runs (storage_usage.RUN_USER: the account that sent them, else Output.data.user), admins anyone's. Milestones and running runs are kept.
 """
 from collections import defaultdict
+from typing import Any
 
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import Job, JobError, Project
 from ..audit import audit
 from .. import storage_usage as usage
 from ..jobs import queue
 from ..jobs.params import ParamsError
 from .auth import login_required, reads_only
-from ..access import can, visibility_rules, yaml_key, role_of
+from ..access import authorize, can, denied, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
 from ..settings import setting
 from .. import accounts
@@ -197,8 +199,8 @@ def storage_rules():
   """What deletes results, when, and what it keeps: the schedules admins set up, with the project's qaboard.yaml"""
   from .. import storage_rules as rules
   project = request.args.get('project') or None
-  if project and not can('project.read', project):
-    return jsonify({"rules": [], "settings": {}, "project": project})
+  if project and not (decision := authorize(g.get('actor'), 'project.read', project)).allowed:
+    return denied(decision)
   return jsonify({"rules": rules.rules(project), "settings": rules.project_settings(project) if project else {}, "project": project})
 
 
@@ -468,10 +470,14 @@ def storage_folders():
 
 
 def human(size: int) -> str:
-  for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
-    if size < 1000 or unit == 'TB':
-      return f"{size:.0f} {unit}" if unit == 'B' else f"{size:.1f} {unit}"
-    size /= 1000
+  if size < 1000:
+    return f"{size:.0f} B"
+  value = size / 1000
+  for unit in ('KB', 'MB', 'GB'):
+    if value < 1000:
+      return f"{value:.1f} {unit}"
+    value /= 1000
+  return f"{value:.1f} TB"
 
 
 def preview(body: dict) -> dict:
@@ -504,8 +510,10 @@ def preview(body: dict) -> dict:
     for row in project_rows:
       if row['batch_label'] in batches.of_commit(project_id, row['hexsha']):
         milestones.add(row['batch_id'])
-  kept = {"milestones": {"runs": 0, "bytes": 0, "batches": set()}, "others": {"runs": 0, "bytes": 0, "batches": set(), "users": set()}}
-  deleted = {"runs": 0, "bytes": 0, "batches": set(), "commits": set(), "projects": defaultdict(int)}
+  def nothing(**more) -> dict[str, Any]:
+    return {"runs": 0, "bytes": 0, "batches": set(), **more}
+  kept = {"milestones": nothing(), "others": nothing(users=set())}
+  deleted = nothing(commits=set(), projects=defaultdict(int))
   partial = 0
   # deleting runs needs what deleting a batch needs (runs.act): their name says whose runs are, but in a project where
   # the user is only a viewer, a run that claims their name isn't theirs to delete (runs sent without a token)

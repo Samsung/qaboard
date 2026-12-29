@@ -450,6 +450,48 @@ def test_hidden_projects_files(api_files, dummy_app, monkeypatch, tmp_path):
   assert call(api_files.authorize_files, f"/api/v1/files/authorize?path={absent}/log.txt")[0] == 204
 
 
+def test_hidden_projects_images(api_files, dummy_app, monkeypatch, tmp_path):
+  """projects.hide_from_outsiders, for the image server: images that don't exist are refused like the hidden ones"""
+  from urllib.parse import quote
+  monkeypatch.setattr(api_files, "hides_projects", lambda: True)
+  in_a_bucket = f"{tmp_path}/bucket/a.png"
+  monkeypatch.setattr(api_files.bucket_files, "find", lambda path: MagicMock() if path == in_a_bucket else None)
+  (tmp_path / "a.png").write_text("image")
+  hidden = "/algo/group/repo/run/a.png"
+
+  def check(path, rest="/info.json"):
+    """(status, headers) of what nginx asks: it reads nothing else (snippets/qaboard-iiif-auth.conf)"""
+    uri = f"/iiif/2/{quote(str(path).lstrip('/'), safe='')}{rest}"
+    with dummy_app.test_request_context("/", environ_base={"QABOARD_ORIGINAL_URI": uri}):
+      answer = api_files.authorize_files()
+    return answer[1], (answer[2] if len(answer) > 2 else {})
+
+  like_missing = (403, {"X-QABoard-Hidden": "1"})
+  for user in (None, "alice"):
+    if user:
+      login(monkeypatch, api_files, user)
+    # folders too: the image server says that they aren't images
+    for path in (hidden, "/algo/group/absent/run/a.png", tmp_path / "absent.png", tmp_path):
+      for rest in ("/info.json", "/full/max/0/default.jpg", "", "/bad/max/0/default.jpg"):
+        assert check(path, rest) == like_missing, (user, path, rest)
+    for path in (tmp_path / "a.png", in_a_bucket):
+      assert check(path) == (204, {}), (user, path)
+  # who can see the project: its image isn't on this disk
+  login(monkeypatch, api_files, "bob")
+  assert check(hidden) == like_missing
+  monkeypatch.setattr(api_files, "exists", lambda path: True)
+  assert check(hidden) == (204, {})
+
+  # without the setting: the refusals as they were, and the image server says what doesn't exist
+  monkeypatch.setattr(api_files, "hides_projects", lambda: False)
+  monkeypatch.setattr(api_files, "exists", MagicMock(side_effect=AssertionError("not asked")))
+  assert check(tmp_path / "absent.png") == check(tmp_path) == (204, {})
+  login(monkeypatch, api_files, "alice")
+  assert check(hidden) == (403, {})
+  monkeypatch.setattr(api_files, "get_current_user", lambda to_jsonify=True: {"is_authenticated": False})
+  assert check(hidden) == (401, {})
+
+
 def test_authorize_files_from_users(api_files, dummy_app):
   with dummy_app.test_request_context("/api/v1/files/authorize?path=/algo/secret/x"):
     assert api_files.authorize_files()[1] == 401
@@ -495,7 +537,7 @@ def fake_output(id, folder, project="group/repo", label="default"):
   from types import SimpleNamespace
   ci_commit = SimpleNamespace(project_id=project, hexsha="a" * 40)
   return SimpleNamespace(
-    id=id, public_id=None, output_dir_override=folder, is_failed=True, is_pending=False, is_running=False, deleted=False,
+    id=id, public_id=None, output_dir_override=folder, is_failed=True, missed=[{"reason": "too dark"}], is_pending=False, is_running=False, deleted=False,
     platform="linux", configurations=["base"], data={"user": "alice"},
     test_input=SimpleNamespace(path=Path("inputs/a b.raw")), batch=SimpleNamespace(label=label, ci_commit=ci_commit),
   )
@@ -524,6 +566,7 @@ def test_run_of_folder(api_files, dummy_app, monkeypatch):
   described = run("/algo/public/batch/run/nested/x")["run"]
   assert described["id"] == 2
   assert described["url"] == f"/group/repo/commit/{'a' * 40}?batch=tuning&filter=inputs%2Fa+b.raw&selected_views=logs"
+  assert described["missed"] == [{"reason": "too dark"}]
   assert described["is_failed"] and described["input"] == "inputs/a b.raw" and described["user"] == "alice"
   # who sent it with a token, not who the run says it is
   assert described["sent_by"] is None
@@ -731,13 +774,13 @@ def test_files_host_tokens_and_cookies(files_host, monkeypatch):
 def test_files_host_cookies_end_with_the_app_session(files_host, monkeypatch):
   """Signing out of QA-Board (the session revoked), or a session that ended, ends the files hosts' cookies"""
   import datetime
-  import backend
+  from backend import database
   from types import SimpleNamespace
   from backend.sign_in import sessions
   monkeypatch.setattr(sessions, "setting", lambda key: {"sessions.idle_days": 30, "sessions.max_days": 90}[key])
   now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
   row = SimpleNamespace(id=3, user_id=7, revoked_at=None, last_seen_at=now, expires_at=now + datetime.timedelta(days=2))
-  monkeypatch.setattr(backend, "db_session", MagicMock(get=lambda model, session_id: row if session_id == 3 else None), raising=False)
+  monkeypatch.setattr(database, "db_session", MagicMock(get=lambda model, session_id: row if session_id == 3 else None))
   assert files_host.app_session(7, 3) is row
   assert files_host.app_session(8, 3) is None and files_host.app_session(7, 4) is None
   # its cookie ends with it, not a week later
@@ -795,8 +838,8 @@ def test_who_reads_on_the_files_host(files_host, dummy_app, monkeypatch):
   session = SimpleNamespace(id=3, expires_at=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30))
   signed_in = {(7, 3)}
   monkeypatch.setattr(files_host, "app_session", lambda user_id, session_id: session if (user_id, session_id) in signed_in else None)
-  import backend
-  monkeypatch.setattr(backend, "db_session", MagicMock(get=lambda model, user_id: user if user_id == 7 else None), raising=False)
+  from backend import database
+  monkeypatch.setattr(database, "db_session", MagicMock(get=lambda model, user_id: user if user_id == 7 else None))
   def actor(cookie, label="abc"):
     headers = {"Authorization": "Bearer qab_pat_x", "Cookie": f"session=x; __Host-qaboard-files={cookie}"}
     with dummy_app.test_request_context("/", environ_base={"QABOARD_FILES_HOST": label}, headers=headers):

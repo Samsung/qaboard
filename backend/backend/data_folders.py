@@ -191,7 +191,7 @@ def why_not_read(real: Path) -> tuple:
 
 # ==========================================
 # Changes, from the admin API and `qaboard-admin data-folders`. Callers commit.
-def add(path: str, check: bool = True, by=None, record: Optional[Callable] = None) -> str:
+def add(path: Optional[str], check: bool = True, by=None, record: Optional[Callable] = None) -> str:
   from . import settings
   from .audit import audit
   path = check_path(path, check)
@@ -212,7 +212,7 @@ def add(path: str, check: bool = True, by=None, record: Optional[Callable] = Non
   return path
 
 
-def remove(path: str, by=None, record: Optional[Callable] = None) -> str:
+def remove(path: Optional[str], by=None, record: Optional[Callable] = None) -> str:
   from . import settings
   from .audit import audit
   current = paths()

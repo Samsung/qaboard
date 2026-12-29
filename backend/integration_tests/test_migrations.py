@@ -179,6 +179,19 @@ def test_project_views(alembic, make_user):
   assert sql("SELECT 1 FROM information_schema.tables WHERE table_name = 'project_views'")
 
 
+def test_live_run_folders_index(alembic):
+  """It finds the folders that start with a path, whatever the collation, and is built again if it was interrupted"""
+  alembic('downgrade', 'c8e0a2b4d6f9')
+  assert not sql("SELECT 1 FROM pg_indexes WHERE indexname = 'idx_outputs_live_folder'")
+  alembic('upgrade', 'd1f3b5c7e9a0')
+  [(definition,)] = sql("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_outputs_live_folder'")
+  assert 'text_pattern_ops' in definition and 'WHERE (deleted IS NOT TRUE)' in definition
+  sql("UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'idx_outputs_live_folder'::regclass")
+  sql("UPDATE alembic_version SET version_num = 'c8e0a2b4d6f9'")
+  alembic('upgrade', 'd1f3b5c7e9a0')
+  assert sql("SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_outputs_live_folder'::regclass") == [(True,)]
+
+
 def test_redundant_commits_index_is_dropped(alembic):
   def commits_indexes():
     return {r[0] for r in sql("SELECT indexname FROM pg_indexes WHERE tablename = 'ci_commits'")}
@@ -328,7 +341,7 @@ def test_running_runs_are_pending(alembic):
 
 
 def test_input_metadata_is_backfilled_and_kept(alembic):
-  """c4e6a8b0d2f4: the inputs' metadata as rows (backend/metadata_sync.py), filled, then kept by triggers"""
+  """c4e6a8b0d2f4: the inputs' metadata as rows (backend/inputs/metadata_sync.py), filled, then kept by triggers"""
   def rows():
     return sql("""
       SELECT t.path, k.key, v.value, im.type FROM input_metadata im JOIN test_inputs t ON t.id = im.test_input_id
@@ -340,6 +353,9 @@ def test_input_metadata_is_backfilled_and_kept(alembic):
          ('/d', 'b.png', '{"metadata": {"iso": "n/a", "x": null}}'), ('/d', 'c.png', '{}')""")
   alembic('upgrade', 'head')
   assert rows() == [('a.png', 'iso', '800', 1), ('a.png', 'mode', '800', 2), ('b.png', 'iso', 'n/a', 2)]
+  # b7d9f1a3c5e8: with a Unicode space next to a number too
+  sql("""UPDATE test_inputs SET data = json_build_object('metadata', json_build_object('iso', U&'\\2003800')) WHERE path = 'c.png'""")
+  assert rows()[-1] == ('c.png', 'iso', '\u2003800', 2)
   sql("""UPDATE test_inputs SET data = '{"metadata": {"iso": 100}}' WHERE path = 'c.png'""")
   assert rows()[-1] == ('c.png', 'iso', '100', 1)
   # the app created the tables (and the triggers) before the migration ran: inputs written since are kept, the others filled
@@ -356,7 +372,7 @@ def test_input_metadata_is_backfilled_and_kept(alembic):
 def test_inputs_get_a_scope(alembic):
   """d6f8b0c2e4a7: inputs are unique per (scope, database, path); those that exist are shared by the server"""
   from sqlalchemy.exc import IntegrityError
-  from backend import input_scopes
+  from backend.inputs import scopes as input_scopes
   # as before the migration: tests of inputs with scopes dropped the constraint (input_scopes.ensure_scoped_uniqueness),
   # which is checked again by the next one
   sql('ALTER TABLE test_inputs DROP CONSTRAINT IF EXISTS "_database_path"')
@@ -504,3 +520,84 @@ def test_agents_accounts_become_developers(alembic, make_user):
   alembic('downgrade', 'e7b9d1f3a5c8')
   alembic('upgrade', 'head')
   assert grants('wider') == [('project', 'a', 'viewer'), ('project', 'a/x', 'developer')]
+
+
+def test_migrations_release_their_locks_before_the_next_one(alembic):
+  """
+  A page reads outputs, then test_inputs, while a migration changes test_inputs and the next one waits for outputs.
+  In a single transaction, both wait for each other: PostgreSQL stops one (env.py's transaction_per_migration).
+  """
+  from threading import Thread
+  from time import monotonic, sleep
+  from sqlalchemy import text
+  from backend.database import make_engine
+  alembic('downgrade', 'e9b1d3f5a7c9')  # before f3a5c7d9e1b4 (test_inputs) and c8e0a2b4d6f9 (outputs)
+  errors = []
+  def upgrade():
+    try:
+      alembic('upgrade', 'head')
+    except Exception as e:
+      errors.append(e)
+  page_engine = make_engine()  # the fixture disposes of the app's
+  migrations = Thread(target=upgrade)
+  try:
+    with page_engine.connect() as page:
+      page.execute(text("SELECT count(*) FROM outputs"))
+      migrations.start()
+      deadline = monotonic() + 20
+      while not sql("SELECT 1 FROM pg_locks WHERE relation = 'outputs'::regclass AND NOT granted"):
+        assert monotonic() < deadline and migrations.is_alive(), f"the migration never waited for outputs: {errors}"
+        sleep(0.02)
+      page.execute(text("SET LOCAL lock_timeout = '2s'"))
+      page.execute(text("SELECT count(*) FROM test_inputs"))
+  finally:
+    page_engine.dispose()
+    if migrations.ident:
+      migrations.join(30)
+  assert not errors
+  assert sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'outputs' AND column_name = 'missed'")
+
+
+def test_branches_of_commits(alembic):
+  """a4c6e8b0d2f5: the previous version's commits, and those it creates during the upgrade, are left to the worker"""
+  from backend import git_refs
+  from backend.database import db_session
+  alembic('downgrade', '928ba1f0b313')
+  sql("INSERT INTO projects (id, data) VALUES ('group/repo', '{}')")
+  insert = "INSERT INTO ci_commits (hexsha, project_id, branch, authored_datetime, data) VALUES (:sha, 'group/repo', 'main', now(), '{}')"
+  sql(insert, sha='a' * 40)
+  alembic('upgrade', 'head')
+  sql(insert, sha='b' * 40)
+  assert not git_refs.all_saved(db_session, ['group/repo'])
+  assert git_refs.fill(db_session) == 2 and git_refs.fill(db_session) == 0
+  assert git_refs.all_saved(db_session, ['group/repo'])
+  assert [tuple(r) for r in sql("SELECT r.repo, r.kind, r.name, count(*) FROM git_refs r JOIN commit_refs c ON c.ref_id = r.id GROUP BY 1, 2, 3")] == [('group/repo', 'branch', 'main', 2)]
+
+
+def test_runs_from_before_are_counted(alembic):
+  """c7e9a1b3d5f8: batch_run_counts has the runs from before and after it, also when the app created the table first"""
+  from backend import run_counts
+  from backend.database import db_session
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  sql("INSERT INTO ci_commits (hexsha, project_id, authored_datetime, committer_name, data) VALUES ('a', 'p', now(), 'Bob', '{}')")
+  # ids in several of its chunks, and some past the last of the 1000
+  for id in (1, 1000, 1001, 2500):
+    sql("INSERT INTO batches (id, ci_commit_id, label, created_date, data) VALUES (:id, (SELECT id FROM ci_commits), :label, now(), '{}')", id=id, label=f'{id}')
+  def insert(batch):
+    sql("INSERT INTO outputs (batch_id, created_date, data, configurations, extra_parameters, is_pending, is_running, is_failed, metrics) "
+        "VALUES (:batch, now(), '{}', '[]', '{}', false, false, false, '{\"loss\": 1}')", batch=batch)
+  def counted():
+    db_session.remove()
+    return {id: counts['valid'] for id, counts in run_counts.read(db_session, [1, 1000, 1001, 2500]).items()}
+  alembic('downgrade', 'a9c1e3f5b7d2')
+  assert sql("SELECT to_regclass('batch_run_counts'), (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'outputs_counts_%')") == [(None, 0)]
+  for batch in (1, 1000, 1001, 1001, 2500):
+    insert(batch)
+  alembic('upgrade', 'head')
+  assert counted() == {1: 1, 1000: 1, 1001: 2, 2500: 1}
+  insert(1)
+  assert counted() == {1: 2, 1000: 1, 1001: 2, 2500: 1}
+  # again, on a database that has it all: like after a migration that stopped, or a table the app created
+  alembic('stamp', 'a9c1e3f5b7d2')
+  alembic('upgrade', 'head')
+  assert counted() == {1: 2, 1000: 1, 1001: 2, 2500: 1}

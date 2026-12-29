@@ -4,7 +4,8 @@ Admins change the locations; where the server may write at all, the storage root
 """
 from flask import request, jsonify
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import config, locations
 from ..locations import LocationError
 from .auth import admin_required

@@ -5,7 +5,7 @@ import styled from "styled-components";
 import { DateTime } from "luxon";
 import { AnchorButton, Button, Classes, Collapse, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
 
-import { folder_url } from "../../utils/paths";
+import { folder_url, file_url } from "../../utils/paths";
 import { copyWithToast } from "../../utils/clipboard";
 import { SubmittedBy } from "../SubmittedBy";
 import { LogViewer } from "./LogViewer";
@@ -15,6 +15,7 @@ import { batchSubmissions } from "./submissions";
 import { RunAgainButton, SnapshotSummary } from "./RunAgain";
 import { commandText } from "./reproduce";
 import { toRelative, formatDateTime } from '../../utils/dates';
+import { plural } from "../../utils/plural";
 
 
 /**
@@ -104,7 +105,6 @@ const NotSaved = ({ text = "Logs not saved", why }) => <Tooltip content={<div st
 </Tooltip>
 
 const relative = date => date.isValid ? toRelative(date) : ''
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 const ORIGINS = {
   ci: { icon: 'build', text: 'CI' },
@@ -129,7 +129,7 @@ const CommandRow = ({ id, command, logs, batch, project, commit, live, latest, e
   }
   // Without a scheduler, the dask runner starts workers on LSF, they log in the batch directory
   const dask_logs = command.runner === 'dask' && !command.scheduler_address && !!batch_dir_url && <AnchorButton
-    size="small" variant="minimal" icon="folder-shared-open" href={folder_url(`${batch_dir_url}/dask/${id.slice(0, 8)}`)} target="_blank" rel="noopener noreferrer"
+    size="small" variant="minimal" icon="folder-shared-open" href={folder_url(file_url(batch_dir_url, `dask/${id.slice(0, 8)}`))} target="_blank" rel="noopener noreferrer"
   >
     Dask workers' logs
   </AnchorButton>
@@ -169,7 +169,7 @@ const CommandRow = ({ id, command, logs, batch, project, commit, live, latest, e
     {can_expand && <Collapse isOpen={expanded} transitionDuration={150}>
       <Content>
         <SnapshotSummary snapshot={snapshot} />
-        {saved && <LogViewer files={[{ name: 'log.txt', url: `${batch_dir_url}/${command.log}` }]} live={live} />}
+        {saved && <LogViewer files={[{ name: 'log.txt', url: file_url(batch_dir_url, command.log) }]} live={live} />}
       </Content>
     </Collapse>}
   </div>

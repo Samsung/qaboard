@@ -71,7 +71,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Any
 from collections.abc import Iterable, Iterator
 
-from .. import ui
+from .. import stopped, ui
 from .base import BaseRunner
 from .job import Job
 from .env import forwarded_env
@@ -377,9 +377,10 @@ def run_script(runs: list[dict[str, Any]]) -> str:
   Note: `qa run` cleans its output directory but keeps the file its output goes to.
 
   Stopped runs: the script is the pod's PID 1, which Kubernetes stops with SIGTERM. It sends SIGTERM to its process
-  group (in pods, PID 1 leads it), so that `qa run` and what it started get it as with Ctrl+C in a terminal, and to
-  `timeout`, which has its own process group and forwards it to it. Then it waits for the run, which ends as failed,
-  and exits without starting the next ones.
+  group, so that `qa run` and what it started get it as with Ctrl+C in a terminal, and to `timeout`, which has its own
+  process group and forwards it to it. Then it waits for the run, which ends as failed, and exits without starting
+  the next ones. In pods, $$ is 1 and `kill -- -1` signals every process of the pod, `timeout`'s group too: `qa run`
+  gets SIGTERM twice, and ignores the second while it saves that the run failed (utils.interrupted_by_sigterm).
   - Each run is a subshell in the background: `wait` returns when a trapped signal arrives, a foreground command
     wouldn't let the trap run before it ends.
   - The shells between us and `qa run` (the subshell, `sh -c` under `timeout`; sh doesn't always `exec` the last
@@ -1933,6 +1934,7 @@ class KubernetesRunner(BaseRunner):
       # When `qa batch` is stopped, we delete the Jobs we created, then exit: JobGroup marks the stopped runs as failed.
       # Quickly: users wait. Stopped again, we exit at once.
       def abort(_signo=None, _stackframe=None):
+        stopped.note(_signo)
         ui.echo('Aborted. Deleting the Kubernetes Jobs (stop again to quit now)...')
         delete_created()
         sys.exit(1)

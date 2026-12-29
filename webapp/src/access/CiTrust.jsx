@@ -9,7 +9,7 @@ import {
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { Time } from "../settings/format";
 import { Snippet } from "../settings/CreateTokenDialog";
 import { addCiTrust, removeCiTrust } from "./serviceAccountsApi";

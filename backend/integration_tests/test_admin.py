@@ -301,6 +301,8 @@ def test_disable_a_user(people, make_client):
   event = AuditEvent.query.filter(AuditEvent.action == 'user.update').one()
   assert event.target_id == str(bob_id) and event.target_label == "bob" and event.actor_label == "root"
   assert event.changes == {"status": {"from": "active", "to": "disabled"}}
+  # their sessions ended with it (from signing up, and in): said as for password resets
+  assert event.meta["sessions_revoked"] == 2
   # and back
   response = people.post(f'/api/v1/admin/users/{bob_id}', json={"status": "active"})
   assert response.get_json()["status"] == "active"
@@ -387,6 +389,9 @@ def test_revoke_user_tokens(people, make_client):
   events = AuditEvent.query.filter(AuditEvent.action == 'token.revoke', AuditEvent.actor_label == 'root').all()
   assert sorted(int(e.target_id) for e in events) == [tokens[1]["id"], tokens[2]["id"]]
   assert all(e.meta == {"user": "bob", "reason": "admin"} for e in events)
+  everything = AuditEvent.query.filter(AuditEvent.action == 'token.revoke_all').one()
+  assert (everything.actor_label, everything.target_type, everything.target_label) == ('root', 'user', 'bob')
+  assert everything.meta == {"revoked": 2, "reason": "admin"}
   # again: nothing left to revoke
   assert people.post(f'/api/v1/admin/users/{user_id("bob")}/revoke-tokens').get_json() == {"revoked": 0}
   assert people.post('/api/v1/admin/users/999999/revoke-tokens').status_code == 404
@@ -569,11 +574,11 @@ def test_settings_list(admin):
   settings = settings_by_key(admin)
   assert set(settings) == {
     'auth.require_sign_in', 'auth.local_signup', 'auth.allowed_origins', 'ingest.auth', 'inputs.shared_by', 'inputs.previews', 'limits.requests_per_minute', 'limits.runs_per_day', 'limits.runs_per_person_month', 'limits.runs_per_day_total', 'limits.projects_per_namespace',
-    'tokens.default_lifetime_days', 'tokens.max_lifetime_days', 'tokens.cli_idle_expiry_days', 'tokens.cli_admin_lifetime_hours', 'tokens.ci_lifetime_minutes', 'oauth.refresh_idle_expiry_days', 'audit.retention_days',
+    'tokens.default_lifetime_days', 'tokens.max_lifetime_days', 'tokens.cli_idle_expiry_days', 'tokens.cli_admin_lifetime_hours', 'tokens.ci_lifetime_minutes', 'oauth.refresh_idle_expiry_days', 'oauth.client_metadata_hosts', 'audit.retention_days',
     'auth.access_policy', 'auth.allowed_email_domains', 'auth.provider_order', 'auth.sso_auto_redirect',
     'auth.signup_verify_email', 'auth.password_reset', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
     'auth.signups_per_day', 'auth.signups_per_address_per_day', 'auth.blocked_email_domains',
-    'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role', 'projects.hide_from_outsiders', 'api.hide_integer_ids', 'users.directory',
+    'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role', 'projects.configuration_from', 'projects.hide_from_outsiders', 'api.hide_integer_ids', 'users.directory',
     'storage.exports_root', 'storage.export_destinations', 'storage.export_link_from_mb', 'storage.export_link_days', 'storage.others_visible_to', 'jobs.failure_emails', 'jobs.failure_email_to',
     'jenkins.anonymous_jobs', 'analytics.enabled', 'notifications.rules',
     'auth.login_hint', 'git.hosts', 'git.webhook_secret', 'git.clones', 'git.gitlab_web_logins', 'jenkins.servers', 'jenkins.build_token',
@@ -581,8 +586,8 @@ def test_settings_list(admin):
     'email.from', 'email.reply_to', 'email.domain', 'email.timezone', 'web.app_name', 'web.logo_url', 'web.footer', 'web.welcome_title', 'web.welcome_text', 'web.featured_projects', 'web.showcases', 'web.support_url', 'web.docs_root', 'web.avatar_url',
     'web.cli_requirements', 'web.webcde_installer', 'web.proxy_hosts', 'web.proxy_verify_tls', 'web.maintainers_contact', 'analytics.posthog_api_key', 'analytics.posthog_host',
     'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create', 'namespaces.reserved',
-    'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
-    'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'smart_search.enabled', 'smart_search.projects', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.webhooks_private_networks', 'actions.ssh_sessions',
+    'retention.default', 'retention.max', 'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
+    'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'smart_search.enabled', 'smart_search.projects', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.webhooks_private_networks', 'actions.ssh_sessions', 'agents.wait_minutes',
     'banner.text', 'banner.level', 'banner.starts_at', 'banner.ends_at', 'maintenance.read_only', 'maintenance.read_only_message',
   }
   groups = {g["id"] for g in admin.get('/api/v1/admin/settings').get_json()["groups"]}
@@ -795,6 +800,12 @@ def test_usage_events_and_dashboard(people, make_client, logged_in):
   buckets = admin.get('/api/v1/admin/usage/timeseries?bucket=day').get_json()["buckets"]
   assert sum(b["web_users"] for b in buckets) == 1
   assert admin.get('/api/v1/admin/usage/summary?since=2026-02-01&until=2026-01-01').status_code == 400
+  one = admin.get(f'/api/v1/admin/usage/users/{user_id("alice")}')
+  assert one.status_code == 200 and one.get_json()["total"] == 3
+  # an account without usage has zeros, an unknown one doesn't exist
+  assert admin.get(f'/api/v1/admin/usage/users/{user_id("carol")}').get_json()["total"] == 0
+  for unknown in ('999999', 'a' * 26):
+    assert admin.get(f'/api/v1/admin/usage/users/{unknown}').status_code == 404, unknown
   # users see their own usage, nobody else's
   mine = alice.get('/api/v1/user/usage').get_json()
   assert mine["total"] == 3 and mine["by_project"] == [{"project_id": "group/repo", "count": 3}]
@@ -829,7 +840,7 @@ def test_overview_checklist_follows_settings(admin, monkeypatch):
   monkeypatch.setenv('QABOARD_LOGIN_REQUIRED', '1')
   monkeypatch.setenv('QABOARD_INGEST_AUTH', 'token')
   # set when the server starts, from QABOARD_URL=https://... or QABOARD_COOKIE_SECURE
-  from backend import app
+  from backend.flask_app import app
   monkeypatch.setitem(app.config, 'SESSION_COOKIE_SECURE', True)
   checklist = {item["id"]: item for item in admin.get('/api/v1/admin/overview').get_json()["checklist"]}
   for id in ["require_sign_in", "ingest_auth", "https"]:

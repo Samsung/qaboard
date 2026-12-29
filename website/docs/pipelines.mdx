@@ -24,6 +24,12 @@ my-pipeline:
 qa batch my-pipeline
 ```
 
+:::info
+QA-Board's pipelines are new: turn them on for your project in *qaboard.yaml*, as shown in
+[your first pipeline](#first-pipeline). Projects that run pipelines in their own code keep doing it until they do
+([pipelines written before](#before)).
+:::
+
 <Shot
   id="commit/pipeline"
   caption="On the commit's page, a calibration pipeline: images, then a script that fits the sensor's noise from them, an evaluation with that calibration, and a report. The metrics and the plot on its card are the report's."
@@ -33,7 +39,16 @@ qa batch my-pipeline
 You need a batch that already works, here `my-images`. See [Batches of inputs](/docs/batches-running-on-multiple-inputs)
 if you don't have one yet.
 
-1. **Write a script that takes folders as arguments.** It knows nothing about QA-Board, so you can also run it by hand:
+1. **Turn on QA-Board's pipelines** for your project:
+
+   ```yaml title="qaboard.yaml"
+   pipelines:
+     engine: builtin
+   ```
+
+   To try them without changing the project, set `QABOARD_PIPELINES_ENGINE=builtin` in your terminal instead.
+
+2. **Write a script that takes folders as arguments.** It knows nothing about QA-Board, so you can also run it by hand:
 
    ```python title="report.py"
    import sys
@@ -44,7 +59,7 @@ if you don't have one yet.
        print(output_dir)
    ```
 
-2. **Define the pipeline** in your batches file, next to your batches:
+3. **Define the pipeline** in your batches file, next to your batches:
 
    ```yaml title="qa/batches.yaml"
    my-images:
@@ -61,7 +76,7 @@ if you don't have one yet.
 
    `{steps.my-images.output_dirs}` is replaced by the folders where the runs of `my-images` saved their files.
 
-3. **Run it on your computer**, to see what happens:
+4. **Run it on your computer**, to see what happens:
 
    ```bash
    QA_BATCH_RUNNER=local qa batch my-pipeline
@@ -88,7 +103,7 @@ if you don't have one yet.
    Folder: /path/to/output/my-pipeline
    ```
 
-4. **See it in the web app**: add `--share`.
+5. **See it in the web app**: add `--share`.
 
    ```bash
    QA_BATCH_RUNNER=local qa --share batch my-pipeline
@@ -657,17 +672,18 @@ New scripts are shorter with `{steps.<name>.output_dirs}` or [the runs file](#ru
 and the metrics.
 
 **Projects that run pipelines in their own code.** Some projects handled the `pipeline` input type in their own
-`run()` function before QA-Board did. QA-Board now does these runs itself. To keep doing them in your code, in
-*qaboard.yaml*:
+`run()` function before QA-Board did. They keep doing it: QA-Board runs pipelines only in the projects that turn its
+pipelines on, in *qaboard.yaml*:
 
 ```yaml title="qaboard.yaml"
 pipelines:
-  engine: entrypoint    # default: builtin
+  engine: builtin    # default: entrypoint, your run()
 ```
 
 `QABOARD_PIPELINES_ENGINE=builtin` (or `entrypoint`) chooses for one command, to try QA-Board's pipelines one at a
 time. Your `run()` can also hand a pipeline over: `from qaboard.pipelines import run_pipeline`, then
-`return run_pipeline(context)`. Pipelines your code runs show their steps on their card, without their status.
+`return run_pipeline(context)`. Either way, the web app shows pipelines first, with their steps: those your code runs
+take each step's status from what it returns, like `"step 2: {...}": "SUCCESS"`, or from the pipeline's status.
 
 What changes when you move to QA-Board's pipelines. Definitions and scripts keep working: steps in `configurations`,
 their options, `$PIPELINE_OUTPUT_DIR`, *batches.json*, *tuning.json*, and `{fields}` from the run's context, its

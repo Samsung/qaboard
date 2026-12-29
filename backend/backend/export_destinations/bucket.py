@@ -8,10 +8,13 @@ delete there: `bucket_deletes` says), or the bucket's lifecycle rules do: QA-Boa
 """
 import shlex
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 from urllib.parse import quote
 
 from . import Destination
+
+if TYPE_CHECKING:
+  from ..buckets import Bucket
 
 # the folder of exports in the bucket, under its prefix
 EXPORTS = 'exports'
@@ -44,7 +47,7 @@ class ProjectBucket(Destination):
   `bucket`: the project's bucket for exports when the export is asked, None if it has none (Export.path then says
   which: buckets.of_url). `user`, `project_id`, `name`, `key`: what its folder is named after
   """
-  bucket: object  # Optional[buckets.Bucket]
+  bucket: "Optional[Bucket]"
   user: str
   project_id: str
   name: str
@@ -116,9 +119,9 @@ class ProjectBucket(Destination):
 
   @staticmethod
   def email(export, serialized):
-    from ..notifications.batch_email import plural
+    from qaboard.words import plural_number
     from .archive import human_size
-    return "is in the project's bucket", f"{plural(export.files or 0, 'file')}, {human_size(export.bytes)}, in {export.path}"
+    return "is in the project's bucket", f"{plural_number(export.files or 0, 'file')}, {human_size(export.bytes)}, in {export.path}"
 
   @staticmethod
   def discard(export):

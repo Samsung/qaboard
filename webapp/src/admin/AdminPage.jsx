@@ -1,17 +1,17 @@
 // /admin: for admins only. The server decides who they are (`is_admin` from /api/v1/user/me/), and checks each call.
-// The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (components/SiderNav.jsx).
-// Each has its URL (route_paths.js `admin`).
-import { Fragment, useEffect, useId, useState, useSyncExternalStore } from "react";
+// The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (sider/SiderNav.jsx).
+// Each has its URL (routing/route_paths.js `admin`).
+import { Fragment, useEffect, useId, useState } from "react";
 import { useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Classes, Intent, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { history, useLinkClickHandler, useRouter } from "../router";
+import { history, useLinkClickHandler, useRouter } from "../routing/router";
 import { jobUrl } from "./jobs";
 import { NotAdmin } from "./states";
 import { PageShell, RequireLogin } from "../components/PageShell";
-import { NavDisclosure, NavLink, NavList } from "../components/SiderNav";
+import { NavDisclosure, NavLink, NavList } from "../sider/SiderNav";
 import { Overview, overview_tabs } from "./Overview";
 import { Usage, usage_tabs } from "./Usage";
 import { Users } from "./Users";
@@ -26,11 +26,13 @@ import { Security, security_tabs } from "./Security";
 import { SignIn, sign_in_tabs } from "./SignIn";
 import { AccessRequests } from "./AccessRequests";
 import { Storage, storage_tabs } from "./Storage";
+import { Projects } from "./Projects";
 import { Jobs } from "./Jobs";
 import { JobDetail } from "./JobDetail";
 import { ScanExplorer } from "./ScanExplorer";
-import { accessRequestsQuery } from "./api";
+import { pendingRequestsQuery } from "./api";
 import { AdminSearchInput, AdminSearchResults } from "./AdminSearch";
+import { useMediaQuery } from "../utils/useMediaQuery";
 
 
 // the instance's: projects' owners manage theirs from the project's Access page
@@ -57,22 +59,15 @@ export const sections = [
   { id: 'apps', keywords: 'oauth clients applications mcp', group: 'tokens', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
   { id: 'settings', keywords: 'configuration options server', group: 'server', title: 'Settings', icon: 'cog', Panel: Settings },
   { id: 'security', keywords: 'hardening checks', group: 'server', title: 'Security', icon: 'shield', Panel: Security, tabs: security_tabs },
-  { id: 'storage', keywords: 'disk files quotas cleanup retention delete buckets locations scan', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
+  { id: 'storage', keywords: 'disk files quotas cleanup retention delete buckets locations scan database postgresql logs vacuum', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
   { id: 'jobs', keywords: 'background schedules cron worker tasks queue', group: 'server', title: 'Jobs', icon: 'automatic-updates', Panel: Jobs },
+  { id: 'projects', keywords: 'runs inputs deleted percent cleanup purge size unused inactive', group: 'activity', title: 'Projects', icon: 'projects', Panel: Projects },
   { id: 'usage', keywords: 'analytics statistics runs batches activity people projects', group: 'activity', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage, tabs: usage_tabs },
   { id: 'audit', keywords: 'log events history who', group: 'activity', title: 'Audit', icon: 'history', Panel: Audit },
 ];
 
 // Below this width, the navigation is a button above the section, that lists the sections under it
 export const narrow_admin_query = '(max-width: 760px)';
-const narrowQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(narrow_admin_query) : null;
-const subscribeNarrow = callback => {
-  const query = narrowQuery();
-  query?.addEventListener?.('change', callback);
-  return () => query?.removeEventListener?.('change', callback);
-};
-const isNarrow = () => !!narrowQuery()?.matches;
-const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
 
 // The navigation and the section side by side; on narrow screens, one above the other
 const Layout = styled.div`
@@ -86,7 +81,7 @@ const Layout = styled.div`
   }
 `;
 
-// Like the app's sidebar (AppSider.jsx's SiderMenu), in the page's colors: the current section is highlighted, with a
+// Like the app's sidebar (sider/parts.jsx's SiderMenu), in the page's colors: the current section is highlighted, with a
 // bar on its left
 const Nav = styled.nav`
   position: sticky;
@@ -160,13 +155,13 @@ const Nav = styled.nav`
   }
 `;
 
-// Users waiting for an admin are counted next to their section
+// Requests waiting for an admin are counted next to their section: {section id: count}
 const Pending = ({ count }) => count > 0
   ? <Tag intent={Intent.WARNING} round><span aria-hidden>{count}</span><span className="qa-sr-only">{count} pending</span></Tag>
   : null;
 
 // A link that navigates within the app, without reloading it; ctrl/cmd+click still opens a new tab
-const SectionLink = ({ section, active, nb_pending }) => {
+const SectionLink = ({ section, active, count }) => {
   const to = `/admin/${section.id}`;
   const onClick = useLinkClickHandler(to);
   return <li>
@@ -176,13 +171,13 @@ const SectionLink = ({ section, active, nb_pending }) => {
       icon={section.icon}
       text={section.title}
       active={active}
-      labelElement={section.id === 'requests' ? <Pending count={nb_pending}/> : undefined}
+      labelElement={count ? <Pending count={count}/> : undefined}
     />
   </li>;
 };
 
 // The sections under their group's heading. It's navigation, not a menu: links, the current one aria-current="page"
-const SectionLists = ({ selected, nb_pending }) => {
+const SectionLists = ({ selected, pending }) => {
   const id = useId();
   return section_groups.map(group => {
     const heading = group.title ? `${id}-${group.id}` : undefined;
@@ -193,7 +188,7 @@ const SectionLists = ({ selected, nb_pending }) => {
           key={section.id}
           section={section}
           active={section.id === selected.id}
-          nb_pending={nb_pending}
+          count={pending[section.id]}
         />)}
       </NavList>
     </Fragment>;
@@ -202,13 +197,14 @@ const SectionLists = ({ selected, nb_pending }) => {
 
 // Wide screens: the sections on the left. Narrow ones: like the app's sidebar on phones, it takes little room: a button
 // with the current section shows them all under it, and closes once another section is open (`key`).
-const AdminNav = ({ selected, nb_pending }) => {
-  const narrow = useIsNarrow();
+const AdminNav = ({ selected, pending }) => {
+  const narrow = useMediaQuery(narrow_admin_query);
   const [query, setQuery] = useState('');
   const search = <AdminSearchInput query={query} setQuery={setQuery} sections={sections}/>;
   if (query.trim())
     return <Nav aria-label="Admin">{search}<AdminSearchResults query={query} setQuery={setQuery} sections={sections}/></Nav>;
-  const lists = <SectionLists selected={selected} nb_pending={nb_pending}/>;
+  const lists = <SectionLists selected={selected} pending={pending}/>;
+  const elsewhere = Object.entries(pending).reduce((sum, [id, count]) => id === selected.id ? sum : sum + count, 0);
   if (!narrow)
     return <Nav aria-label="Admin">{search}{lists}</Nav>;
   return <Nav aria-label="Admin">
@@ -220,8 +216,8 @@ const AdminNav = ({ selected, nb_pending }) => {
         icon={selected.icon}
         text={selected.title}
         aria-label={`Admin sections: ${selected.title}`}
-        // the pending users stay counted while another section shows
-        labelElement={selected.id === 'requests' ? undefined : <Pending count={nb_pending}/>}
+        // what waits in the other sections stays counted
+        labelElement={<Pending count={elsewhere}/>}
         content={lists}
       />
     </NavList>
@@ -229,11 +225,11 @@ const AdminNav = ({ selected, nb_pending }) => {
 };
 
 const AdminSections = ({ me, selected, user_id, group_id, job_id, scan_id }) => {
-  const { data: requests } = useQuery(accessRequestsQuery('pending', { background: true }));
-  const nb_pending = requests?.length ?? 0;
+  const { data } = useQuery(pendingRequestsQuery);
+  const pending = { requests: data?.access ?? 0, storage: data?.storage ?? 0 };
   const { Panel } = selected;
   return <Layout>
-    <AdminNav selected={selected} nb_pending={nb_pending}/>
+    <AdminNav selected={selected} pending={pending}/>
     <div style={{ minWidth: 0 }}>
       {user_id ? <UserDetail id={user_id} me={me}/> : group_id ? <GroupDetail id={group_id}/> : job_id ? <JobDetail id={job_id}/> : scan_id ? <ScanExplorer id={scan_id}/> : <Panel me={me}/>}
     </div>

@@ -6,8 +6,8 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history, RouteMatch, matchRoutes } from '../../router';
-import { routes } from '../../routes';
+import { history, RouteMatch, matchRoutes } from '../../routing/router';
+import { routes } from '../../routing/routes';
 import { AccessPage } from '../AccessPage';
 import { ProjectAccessGate, NoProjectAccess } from '../NoProjectAccess';
 import { errorMessage, HttpError } from '../../api/http';
@@ -69,7 +69,7 @@ describe('Access page, for owners', () => {
     renderAt(`/${project}/access`, <AccessPage/>, { user: alice });
     const tabs = within(screen.getByRole('navigation', { name: 'Project admin' }));
     expect(tabs.getByRole('link', { name: 'Access' })).toHaveAttribute('aria-current', 'page');
-    expect(tabs.getByRole('link', { name: 'Quality gate' })).toHaveAttribute('href', `/${project}/admin/gate`);
+    expect(tabs.getByRole('link', { name: 'Quality' })).toHaveAttribute('href', `/${project}/admin/gate`);
     // above the page's title
     const title = screen.getByRole('heading', { name: 'Access', level: 1 });
     expect(tabs.getByRole('link', { name: 'Access' }).compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -94,7 +94,7 @@ def setup(tmp_path, monkeypatch):
   artifacts_dir.mkdir()
   (artifacts_dir / ".envrc").write_text(f'export PATH="{bin_dir}:$PATH"\n')
   outputs_dir = tmp_path / "outputs" / "ci" / "project" / "abcdef"
-  ci_commit = SimpleNamespace(project_id="project", hexsha="abcdef", uploaded_artifacts_dir=None, outputs_dir=outputs_dir, artifacts_dir=artifacts_dir, ensure_artifacts=MagicMock(return_value=None))
+  ci_commit = SimpleNamespace(project_id="project", hexsha="abcdef", check_artifacts_dir=lambda: None, uploaded_artifacts_dir=None, outputs_dir=outputs_dir, artifacts_dir=artifacts_dir, ensure_artifacts=MagicMock(return_value=None))
   batch = SimpleNamespace(id=1, events=events, label="my label", batch_dir=outputs_dir / "output" / "my-label", data={"commands": {"x": {}}}, ci_commit=ci_commit)
   calls = tmp_path / "calls.txt"
 
@@ -236,6 +236,11 @@ def test_redo_warns_about_runs_that_ran_local_changes(setup, dummy_app):
   with dummy_app.test_request_context():
     response = redo.redo_response(batch, [local, make_output("images/b.jpg")], {"user_name": "arthurf"})
   assert response.get_json()["warning"].startswith("1 of these 2 runs ran local changes")
+  # `dirty` is about the run's repository only
+  local.data["local_changes"] = {"dirty": False, "submodules": ["libs/a"]}
+  with dummy_app.test_request_context():
+    response = redo.redo_response(batch, [local], {"user_name": "arthurf"})
+  assert response.get_json()["warning"].startswith("This run ran local changes")
   with dummy_app.test_request_context():
     response = redo.redo_response(batch, [make_output()], {"user_name": "arthurf"})
   assert response.get_json()["warning"] is None

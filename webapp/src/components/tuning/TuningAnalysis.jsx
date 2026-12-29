@@ -6,17 +6,18 @@ import { useMemo, useState } from "react";
 import styled from "styled-components";
 import { Button, Card, Classes, Collapse, Icon, Intent, Tag } from "@blueprintjs/core";
 
-import { updateSelected, useSiteConfig } from "../../hooks";
+import { updateSelected } from "../../routing/selection";
+import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";
-import { metric_info } from "../../utils";
+import { metric_info } from "../../metrics/metricDefinitions";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
 import { analyze, is_tuning, tuning_kind } from "./analysis";
-import { plural } from "./report";
 import Learn from "./learn";
 import OptimizationReport from "./OptimizationReport";
 import TuningReport from "./TuningReport";
 import { ViewLoading } from "../states";
 import { Callout } from "../headings";
+import { plural } from "../../utils/plural";
 
 const Steps = styled.div`
   display: grid;
@@ -163,9 +164,9 @@ const TuningAnalysis = ({ batch, commit, project, commit_id, available_metrics, 
   if (!batch)
     return <ViewLoading label="Loading the runs"/>;
   if (automated)
-    return <OptimizationReport batch={batch} project={project} commit_id={commit_id} available_metrics={available_metrics}/>;
+    return <OptimizationReport batch={batch} commit={commit} project={project} commit_id={commit_id} available_metrics={available_metrics}/>;
   if (has_tuning)
-    return <TuningReport batch={batch} outputs={outputs} project={project} commit_id={commit_id} available_metrics={available_metrics} selected_metrics={selected_metrics}/>;
+    return <TuningReport batch={batch} commit={commit} outputs={outputs} project={project} commit_id={commit_id} available_metrics={available_metrics} selected_metrics={selected_metrics}/>;
   // the filter may hide what the batch tried
   const unfiltered = outputs.length < Object.keys(batch.outputs ?? {}).length ? tuning_kind(batch) : null;
   return <GetStarted batch={batch} commit={commit} project={project} commit_id={commit_id} available_metrics={available_metrics} filtered_out={unfiltered} inputs={analysis.inputs}/>;

@@ -138,8 +138,7 @@ def test_what_people_are_told_when_the_ci_does_not_run_it(team, client, make_cli
   assert start(team['bob'], label='later').status_code == 200
   now = agents.utcnow()
   monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(minutes=20))
-  assert agents.expire_stale() == 1
-  db_session.commit()
+  assert len(agents.expire_stale()) == 1
   expired = BatchRequest.query.filter(BatchRequest.status == 'expired').one()
   assert "qaboard-agent.yml of acme/app" in expired.message and "your CI" in expired.message
 
@@ -188,3 +187,6 @@ def test_gitlab_pipelines_are_started_with_a_trigger_token(team, client, make_cl
   Answer.status_code, Answer.ok = 400, False
   refused = start(team['bob'], label='again')
   assert refused.status_code == 502 and "QABOARD_AGENT" in refused.get_json()["error"]
+  # what GitLab 19.7 says of a branch that doesn't exist
+  monkeypatch.setattr(Answer, 'json', lambda self: {"message": {"base": ["Reference not found"]}}, raising=False)
+  assert "(Reference not found)" in start(team['bob'], label='and-again').get_json()["error"]

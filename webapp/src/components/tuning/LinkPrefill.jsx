@@ -5,8 +5,8 @@ import { create } from "zustand";
 import { Button, Classes, Intent } from "@blueprintjs/core";
 
 import { usePrefsStore } from "../../stores/prefs";
-import { useSelected, updateSelected } from "../../selection";
-import { track } from "../../analytics";
+import { useSelected, updateSelected } from "../../routing/selection";
+import { track } from "../../telemetry/analytics";
 import { parse_prefill_link, form_from_link, describe_link } from "./prefill_link";
 import { Callout } from "../headings";
 

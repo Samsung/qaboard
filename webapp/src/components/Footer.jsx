@@ -4,7 +4,7 @@ import styled from "styled-components";
 
 import { WhatsNewLink } from "../releaseNotes/ReleaseNotes";
 import { useHelpSheet } from "./HelpSheet";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 
 export const repository_url = "https://github.com/Samsung/qaboard";
 

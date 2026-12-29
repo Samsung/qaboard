@@ -8,13 +8,16 @@ and Cr in 10 bits), and frames are numbered in presentation order, like `ffmpeg 
 """
 import math
 import queue
+import struct
 import threading
 import time
 from collections import OrderedDict
+from typing import Any, Optional
 
 import numpy as np
 
 from .api.image_diff import find_regions
+from .ffmpeg import open_media
 
 try:
   import av
@@ -74,10 +77,57 @@ def channel_names(pix_fmt):
   return ['Y', 'Cb', 'Cr']
 
 
+# AVVideoEncParams: nb_blocks, blocks_offset, block_size, type, qp, delta_qp[4][2], then the blocks, that start with
+# src_x, src_y, w, h, delta_qp
+_ENC_PARAMS = struct.Struct('@IQQii8i')
+
+def _keeps_every_value(frame) -> Optional[bool]:
+  """Whether a decoded frame was quantized at all. None: its decoder doesn't say"""
+  from av.sidedata.sidedata import Type
+  params = frame.side_data.get(Type.VIDEO_ENC_PARAMS)
+  if params is None:
+    return None
+  data = bytes(params)
+  nb_blocks, offset, block_size, _, *quantizers = _ENC_PARAMS.unpack_from(data)
+  if any(quantizers):
+    return False
+  return all(struct.unpack_from('@i', data, offset + i * block_size + 16)[0] == 0 for i in range(nb_blocks))
+
+
+def is_lossless(path, codec_name, profile, duration) -> Optional[bool]:
+  """
+  Whether the file has the values its encoder was given. Some codecs always do. H.264 and VP9 can, and their decoders
+  tell how much they quantized: we look at frames at the start, middle and end, since lossy encoders may not need to quantize
+  e.g. a black intro. None: we can't tell (HEVC, AV1...).
+  """
+  if codec_name in LOSSLESS_CODECS:
+    return True
+  if codec_name not in ('h264', 'vp9'):
+    return None
+  # the only one of H.264's profiles that skips its transform, which isn't exact even when nothing is quantized
+  if codec_name == 'h264' and profile != 'High 4:4:4 Predictive':
+    return False
+  try:
+    with open_media(path) as container:
+      stream = container.streams.video[0]
+      stream.codec_context.options = {'export_side_data': 'venc_params'}
+      for position in (0, 0.5, 0.95):
+        container.seek(int(position * (duration or 0) * 1_000_000), backward=True)
+        for i, frame in enumerate(container.decode(stream)):
+          exact = _keeps_every_value(frame)
+          if not exact:
+            return exact
+          if i == 1:
+            break
+    return True
+  except Exception: # it's only a detail of the file: the rest is still worth saying
+    return None
+
+
 def probe(path):
   """What's in a video file, and the timestamp, size and kind of each of its frames (in presentation order)"""
   require_av()
-  with av.open(str(path)) as container:
+  with open_media(path) as container:
     stream = container.streams.video[0]
     codec = stream.codec_context
     pix_fmt = codec.format.name if codec.format else None
@@ -98,10 +148,11 @@ def probe(path):
     bits = max((c.bits for c in codec.format.components), default=8) if codec.format else 8
     variable = bool(len(deltas) > 2 and (deltas.max() - deltas.min()) > 0.25 * float(np.median(deltas)))
     audio = [{'codec': s.codec_context.name, 'channels': s.codec_context.channels, 'sample_rate': s.codec_context.sample_rate} for s in container.streams.audio]
+    codec_name = getattr(codec.codec, 'canonical_name', None) or codec.name
     return {
       'container': container.format.name,
       # the format's name (av1), not its decoder's (libdav1d)
-      'codec': getattr(codec.codec, 'canonical_name', None) or codec.name,
+      'codec': codec_name,
       'decoder': codec.name,
       'codec_long_name': codec.codec.long_name,
       'profile': codec.profile,
@@ -123,7 +174,8 @@ def probe(path):
       'frame_count': len(packets),
       'bit_rate': (8 * size / duration) if duration else container.bit_rate,
       'keyframes': keyframes,
-      'lossless': True if (getattr(codec.codec, 'canonical_name', None) or codec.name) in LOSSLESS_CODECS else None,
+      # None: we can't tell
+      'lossless': is_lossless(path, codec_name, codec.profile, duration),
       'audio': audio,
       # per frame: when it shows (its timestamp, in seconds), and its size in the file (bytes)
       'times': times,
@@ -180,18 +232,19 @@ class FrameReader:
 
   def __init__(self, path):
     require_av()
-    self.container = av.open(str(path))
+    self.container = open_media(path)
     self.stream = self.container.streams.video[0]
     self.stream.thread_type = 'AUTO'
     self.time_base = self.stream.time_base
     self.lock = threading.Lock()
-    self.frames = None
+    self.frames: Any = None
     self.position = -1
-    self.pts = None
+    self.pts: Optional[list] = None
 
-  def _index_pts(self):
+  def _index_pts(self) -> list:
+    """The frames' timestamps, in order"""
     if self.pts is not None:
-      return
+      return self.pts
     pts = []
     keys = []
     for packet in self.container.demux(self.stream):
@@ -204,6 +257,7 @@ class FrameReader:
     self.index_of = {p: i for i, p in enumerate(self.pts)}
     self.keyframes = sorted(keys)
     self._rewind()
+    return self.pts
 
   def _rewind(self, pts=None):
     if pts is None:
@@ -214,18 +268,17 @@ class FrameReader:
     self.position = -1
 
   def count(self):
-    self._index_pts()
-    return len(self.pts)
+    return len(self._index_pts())
 
   def frame(self, index):
     """The decoded frame `index`"""
-    self._index_pts()
-    if not 0 <= index < len(self.pts):
-      raise IndexError(f"The video has {len(self.pts)} frames, there's no frame {index}")
-    target = self.pts[index]
+    timestamps = self._index_pts()
+    if not 0 <= index < len(timestamps):
+      raise IndexError(f"The video has {len(timestamps)} frames, there's no frame {index}")
+    target = timestamps[index]
     # close ahead: we decode until there, else we seek to the keyframe before
     if not (self.position < index <= self.position + 48):
-      keyframe = max((k for k in self.keyframes if k <= target), default=self.pts[0])
+      keyframe = max((k for k in self.keyframes if k <= target), default=timestamps[0])
       self._rewind(keyframe)
     for frame in self.frames:
       if frame.pts is None:
@@ -310,7 +363,7 @@ def _decoded(path, stop):
 
   def decode():
     try:
-      with av.open(str(path)) as container:
+      with open_media(path) as container:
         stream = container.streams.video[0]
         stream.thread_type = 'AUTO'
         first = None
@@ -375,6 +428,7 @@ def frame_difference(planes_1, planes_2, factor, top):
       full = d if full is None else np.maximum(full, d, out=full)
     else:
       small.append(d)
+  assert full is not None  # the first plane is the frame's size
   cells = block_max(full, factor).astype(np.float32)
   peak = int(cells.max())
   for d in small:
@@ -466,7 +520,7 @@ def compare(path_new, path_ref, count=20, max_frames=20000, time_budget=120):
 
   regions = []
   if projection is not None:
-    series = np.stack(coarse).astype(np.float32) if coarse else None
+    series = np.stack(coarse).astype(np.float32)
     cell = factor * COARSE
     for region in find_regions(projection, factor, shape, count):
       # when it differs: around the frame where it differs most, while it's at least half as much

@@ -148,6 +148,8 @@ def test_revoke_tokens(logged_in, make_client):
   for event in revoked:
     assert event.actor_kind == 'system' and event.actor_label == 'qaboard-admin' and event.actor_user_id is None
     assert event.meta == {"user": "alice", "reason": "qaboard-admin"}
+  everything, = events('token.revoke_all')
+  assert everything.actor_label == 'qaboard-admin' and everything.meta == {"revoked": 2, "reason": "qaboard-admin"}
   assert "Revoked 0 tokens of alice." in run('revoke-tokens', 'alice').output
   result = run('revoke-tokens', 'nobody')
   assert result.exit_code == 1 and "No user 'nobody'" in result.output

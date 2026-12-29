@@ -2,6 +2,8 @@
 `qa agent run` (qaboard/agent.py): what it accepts to run, in real git repositories. It trusts its checkout, not the
 server: the tests' "server" is a list of requests, and says whatever a compromised one could.
 """
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -36,8 +38,10 @@ sys.exit(int(os.environ.get("FAKE_QA_EXIT", "0")))
 class FakeApi:
   def __init__(self, requests=(), stop=False):
     self.requests, self.reports, self.stop = list(requests), [], stop
+    self.busy = []
 
   def claim(self, busy=False):
+    self.busy.append(busy)
     return self.requests.pop(0) if self.requests else None
 
   def report(self, request, status, **more):
@@ -526,6 +530,35 @@ class TestItsWorkFolder(AgentTestCase):
     self.assertEqual(agent.clean_up(self.settings(keep_days=0)), 0)
 
 
+class TestItsAccess(AgentTestCase):
+  """An agent whose account can't run a project's batches gets none: the server says it once, when asked"""
+  def claims(self, *answers):
+    api = agent.Api(self.settings())
+    with mock.patch.object(api, '_post', side_effect=list(answers)) as post, contextlib.redirect_stderr(io.StringIO()) as stderr:
+      claimed = [api.claim() for _ in answers]
+    return claimed, [call.args[1].get('check_access') for call in post.call_args_list], stderr.getvalue()
+
+  def test_said_once(self):
+    answer = {"request": None, "not_allowed": {"account": "runner", "projects": ["acme/cam1", "acme/cam2"]}}
+    claimed, asked, stderr = self.claims(answer, {"request": {"id": "1"}})
+    self.assertEqual((claimed, asked), ([None, {"id": "1"}], [True, None]))
+    self.assertEqual(stderr.count("gets nothing to do from acme/cam1, acme/cam2: its account (runner) isn't a developer there"), 1, stderr)
+
+  def test_nothing_to_say(self):
+    # older servers don't answer it
+    for answer in ({"request": None}, {"request": None, "not_allowed": None}):
+      self.assertEqual(self.claims(answer), ([None], [True], ''))
+
+  def test_asked_until_the_server_answers(self):
+    from qaboard.http_client import ResultsError
+    api = agent.Api(self.settings())
+    with mock.patch.object(api, '_post', side_effect=[ResultsError("away"), {"request": None}, {"request": None}]) as post:
+      with self.assertRaises(ResultsError):
+        api.claim()
+      api.claim(), api.claim()
+    self.assertEqual([call.args[1].get('check_access') for call in post.call_args_list], [True, True, None])
+
+
 class TestLoop(AgentTestCase):
   def test_once(self):
     api = FakeApi([self.request()])
@@ -533,6 +566,14 @@ class TestLoop(AgentTestCase):
     self.assertEqual(len(self.calls()), 1)
     with mock.patch.object(agent.time, 'sleep'):
       self.assertEqual(agent.loop(self.settings(interval=0), FakeApi(), once=True, timeout=0), 0)
+
+  def test_once_says_that_it_leaves(self):
+    """Else a batch started just after waits for it, and no CI job is started (seen on a real GitLab)"""
+    for requests in ([self.request()], []):
+      api = FakeApi(requests)
+      with mock.patch.object(agent.time, 'sleep'):
+        agent.loop(self.settings(interval=0), api, once=True, timeout=0)
+      self.assertEqual((api.busy[0], api.busy[-1]), (False, True))
 
   def test_a_job_that_never_reached_the_server_fails(self):
     from qaboard.http_client import ResultsError

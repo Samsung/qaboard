@@ -52,7 +52,7 @@ class Layout:
     if self.kind == 'channels':
       available = image.shape[2] if image.ndim == 3 else 1
       return max(1, min(available, self.count or available))
-    return int(self.cells.max()) + 1 if (self.cells >= 0).any() else 0
+    return int(np.max(self.cells)) + 1 if (self.cells >= 0).any() else 0
 
   def bin(self):
     """The profiles' positions are this many pixels apart: every channel has values in each"""

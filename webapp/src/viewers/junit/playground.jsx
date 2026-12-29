@@ -10,7 +10,7 @@ import "@blueprintjs/core/lib/css/blueprint.css";
 import "../../App.css";
 
 import { JunitReport } from './JunitViewer';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const params = new URLSearchParams(window.location.search);
 const count = parseInt(params.get('tests') || '3000', 10);

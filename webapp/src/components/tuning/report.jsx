@@ -3,19 +3,21 @@
 import styled from "styled-components";
 import { Button, Classes, HTMLTable, Menu, MenuItem, PopoverNext, Tag, Tooltip, Intent } from "@blueprintjs/core";
 
-import { format } from "../../utils";
-import { updateSelected } from "../../hooks";
+import { format } from "../../utils/numbers";
+import { updateSelected } from "../../routing/selection";
 import { usePrefsStore } from "../../stores/prefs";
 import { copyWithToast } from "../../utils/clipboard";
 import { position, as_json, as_yaml } from "./optimization";
 import { prefill_form } from './prefill';
 import { model_from_values } from './model';
 import { distinct_texts, hover_lines } from './labels';
+import { plural } from "../../utils/plural";
 
 export const plot_config = { displayModeBar: 'hover', displaylogo: false, showSendToCloud: false, responsive: true };
 
-// 4 significant digits: enough to tell values apart, few enough to read
-export const num = value => typeof value === 'number' ? format(value, { precision: 4 }) : JSON.stringify(value);
+// 4 significant digits: enough to tell values apart, few enough to read. Whole numbers as in the code, without thousands
+// separators: they're often parameters
+export const num = value => Number.isSafeInteger(value) ? String(value) : typeof value === 'number' ? format(value, { precision: 4 }) : JSON.stringify(value);
 // a parameter's value: categories exactly as configured (99.999 isn't "100"), numbers rounded
 export const value_text = (value, dimension) => {
   if (value === undefined) return '—';
@@ -56,7 +58,6 @@ export const ParamValue = ({ value, dimension }) => {
   const label = distinct_label(value, dimension);
   return label === text ? text : <span title={text}>{label}</span>;
 };
-export const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 export const Code = ({ children }) => <code className={Classes.MONOSPACE_TEXT}>{children}</code>;
 
 // a metric's display: label, value with its scale and suffix
@@ -77,6 +78,7 @@ export const Report = styled.div`
   .qa-optim-section h4 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
   .qa-optim-section > p.qa-optim-how { margin: 0 0 10px; font-size: 13px; }
   .qa-optim-num { font-variant-numeric: tabular-nums; }
+  .qa-optim-beaten td, .qa-optim-beaten .bp6-tag { color: var(--qa-text-muted); }
 `;
 
 export const Header = styled.div`
@@ -176,8 +178,9 @@ export const ImportanceBar = ({ value, missing = "Shown after 8 evaluations, wit
 // "Run these parameters": Run tests / tuning, with them filled in as the values to try
 export const useTryParameters = (project, label) => {
   const updateTuning = usePrefsStore(state => state.updateTuning);
-  return params => {
-    updateTuning(project, prefill_form({ model: model_from_values(params), search_type: 'grid', label: `${label}-best` }));
+  // batches: the names of those to run, else the form keeps its tests
+  return (params, { batches } = {}) => {
+    updateTuning(project, prefill_form({ model: model_from_values(params), search_type: 'grid', label: `${label}-best`, ...(batches?.length ? { batches } : {}) }));
     updateSelected({ selected_views: 'tuning' });
   };
 };
@@ -203,6 +206,15 @@ export const InsightList = styled.ul`
   .qa-insight-title { font-weight: 600; }
   .qa-insight-text { margin: 2px 0 0; }
 `;
+
+// "Not tried on 2 tests of your CI" (untried_ci_tests in analysis.js). onRunBest(insight), without it there's no best set to run
+export const untried_tests_content = (insight, onRunBest) => ({
+  icon: 'eye-open', title: `Not tried on ${plural(insight.untried, 'test')} of your CI`,
+  text: <>Your CI runs {plural(insight.tests, 'test')} on this commit, and this batch left {insight.untried === 1 ? 'one' : insight.untried} out: the best parameters may be worse there.
+    Run them on all the CI's tests before adopting them.</>,
+  learn: 'overfitting',
+  action: onRunBest && <Button size="small" icon="play" text="Run on the CI's tests…" onClick={() => onRunBest(insight)} data-testid="run-best-on-ci"/>,
+});
 
 export const intents = { warning: Intent.WARNING, success: Intent.SUCCESS, primary: Intent.PRIMARY, none: Intent.NONE };
 

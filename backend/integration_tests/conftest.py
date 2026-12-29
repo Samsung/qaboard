@@ -54,6 +54,7 @@ else:
     # tests of the jobs worker don't want its default jobs (test_storage_usage.py does)
     'QABOARD_STORAGE_USAGE_AUTO': '0',
     'QABOARD_GROUPS_SYNC_AUTO': '0',
+    'QABOARD_INPUT_DATES_AUTO': '0',
     # audit() refuses actions missing from backend/audit_actions.py
     'QABOARD_AUDIT_STRICT': '1',
     # every test also runs the hooks that count requests for Prometheus (test_monitoring.py)
@@ -68,6 +69,26 @@ else:
     os.environ.pop(name, None)
 
 
+def own_redis_database():
+  """
+  pytest -n runs several processes, each with its own PostgreSQL database: they need their own Redis too, and not the
+  server's (0). Their projects have the same names: a process believed that another one had refreshed its Inputs page.
+  """
+  import redis
+  from backend import hybrid_cache
+  worker = os.environ.get('PYTEST_XDIST_WORKER', 'gw0').removeprefix('gw')
+  pool = hybrid_cache.redis_client.connection_pool
+  pool.connection_kwargs['db'] = 1 + int(worker) % 15
+  # those opened already use the server's
+  pool.reset()
+  try:
+    # what the previous tests left
+    hybrid_cache.redis_client.flushdb()
+  except redis.RedisError:
+    # no Redis: the server does without, and so do the tests
+    pass
+
+
 @pytest.fixture(scope='session')
 def app():
   import backend
@@ -75,6 +96,7 @@ def app():
   import backend.api.auth
   from werkzeug.security import generate_password_hash
   backend.api.auth.generate_password_hash = lambda password: generate_password_hash(password, method='pbkdf2:sha256:1')
+  own_redis_database()
   yield backend.app
   from backend.database import db_session, engine
   db_session.remove()
@@ -105,20 +127,20 @@ def empty_database(app, monkeypatch, request):
   db_session.remove()
   settings.invalidate_cache()
   # /api/v1/projects keeps everyone's usage for a minute
-  from backend.api import api, admin, usage
-  api._usage_cache.update(at=None, value=None)
+  from backend.api import project_lists, admin, usage
+  project_lists.forget_usage()
   # the admin overview keeps its usage-based items for a few minutes, Admin > Usage its tables
   admin.usage_items.cache_clear()
   usage.cached_usage.cache_clear()
   # the Inputs page's facets: the next test's inputs have the same ids (RESTART IDENTITY)
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   input_catalog.cached_facets.cache_clear()
-  from backend import metadata_store
+  from backend.inputs import metadata_store
   metadata_store.clear()
   # the live filter: which projects this process refreshed (input_projects.hidden_runs)
   input_catalog._refreshed.clear()
   # the unreachable folders each process keeps a few seconds
-  from backend import input_files
+  from backend.inputs import files as input_files
   input_files.reset_caches()
 
 

@@ -5,8 +5,8 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history } from '../../router';
-import { matchAppRoute } from '../../routes';
+import { history } from '../../routing/router';
+import { matchAppRoute } from '../../routing/routes';
 import { SetupPage } from '../SetupPage';
 import { LoginPage } from '../LoginPage';
 import { ChangePassword } from '../../settings/SignInTab';

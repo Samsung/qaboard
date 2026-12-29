@@ -169,7 +169,8 @@ export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_
   const items_new = orderedItems(entry, shown.at.step);
   const items_ref = shown.at_ref ? orderedItems(shown.model_ref.keys[name], shown.at_ref.step) : null;
   // items in viewers don't take the section's keys
-  const viewer = (item, ref, ref_output = shown.output_ref, extra = {}) => <div className="qa-media-viewer" key={sampleKey(item, items_new)}>
+  const shown_output_ref = shown.output_ref;
+  const viewer = (item, ref, ref_output = shown_output_ref, extra = {}) => <div className="qa-media-viewer" key={sampleKey(item, items_new)}>
     <Viewer
       {...viewer_props}
       {...extra}
@@ -177,6 +178,8 @@ export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_
       output_ref={ref ? ref_output : undefined}
       path={item.path}
       path_ref={ref?.path}
+      // what qaboard.yaml shows is the list of the media, not this one
+      config_path={viewer_props.path}
       // the image viewer draws a set of regions over every image it shows: each side's boxes are a set of their own
       boxes={kind === 'image' ? boxRegions(item, box_filters) : undefined}
       boxes_ref={kind === 'image' && ref ? boxRegions(ref, box_filters) : undefined}

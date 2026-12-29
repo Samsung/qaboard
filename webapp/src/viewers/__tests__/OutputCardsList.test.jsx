@@ -7,12 +7,14 @@ import { act } from 'react';
 import { setupIntersectionMocking, resetIntersectionMocking, mockAllIsIntersecting } from 'react-intersection-observer/test-utils';
 import { MemoryRouter } from 'react-router';
 import { renderWithProviders, test_labels } from '../../test-utils';
-import { ComparisonContext, TogetherContext } from '../../hooks';
-import { side_color } from '../../sideColors';
+import { ComparisonContext, TogetherContext } from '../../comparison/useComparison';
+import { side_color } from '../../design/sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
-import { CardWidthButton } from '../../components/CardWidthButton';
+import { CardWidthButton } from '../../commitPage/CardWidthButton';
+import { LayoutSwitch } from '../../layouts/LayoutSwitch';
 import { usePrefsStore } from '../../stores/prefs';
+import { goToRun, useCurrentRunStore } from '../../routing/currentRun';
 
 
 const make_output = (id, extra) => ({
@@ -42,6 +44,9 @@ vi.mock('../images/QaboardImageViewer', () => ({
     return <div data-testid="image-viewer"/>;
   },
 }));
+
+// loaded when a card first shows it: here, so that findBy* waits for it to render, not for a busy machine to transform its modules
+beforeAll(() => import('../media/LoggedMedia'), 30_000);
 
 const render_list = props => renderWithProviders(<MemoryRouter><OutputCardsList {...props} /></MemoryRouter>);
 const cards = container => container.querySelectorAll('div.output-card:not(.bp6-card)');
@@ -74,6 +79,51 @@ afterEach(() => {
 
 
 describe('OutputCardsList', () => {
+  test('in sections: folded ones render no card, and going to one of their runs shows it', async () => {
+    const shown = batches(4);
+    const sections = [{ key: 'attention:improved', label: 'Improved', kind: 'improved', ids: [2, 0] }, { key: 'attention:same', label: 'Same metrics', kind: 'same', ids: [1, 3] }];
+    const { container } = render_list({ ...props, ...shown, sections });
+    const ids = () => [...cards(container)].map(card => card.dataset.outputId);
+    expect(ids()).toEqual(['2', '0']);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    // what j and k go through
+    expect(useCurrentRunStore.getState().shown).toEqual([2, 0]);
+    act(() => goToRun(3));
+    expect(ids()).toEqual(['2', '0', '1', '3']);
+    await waitFor(() => expect(scrollIntoView.mock.contexts.map(card => card.dataset.outputId)).toEqual(['3']));
+    expect(container.querySelector('[aria-current]').dataset.outputId).toBe('3');
+    expect(document.activeElement.dataset.outputId).toBe('3');
+    expect(screen.getByTestId('run-position')).toHaveTextContent('2 of 2');
+    delete Element.prototype.scrollIntoView;
+  });
+
+  it('says why a run failed when we know, else points to the logs', () => {
+    const outputs = {
+      1: make_output(1, { is_failed: true }),
+      2: make_output(2, { is_failed: true, data: { stopped: 'stopped by SIGTERM after 3 min 5 s (Slurm job 1234_7)' } }),
+      3: make_output(3, { is_failed: true, data: { failed_reason: 'Its batch was stopped.' } }),
+    };
+    render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1, 2, 3] } }, ref_batch: { outputs: {} } });
+    act(() => mockAllIsIntersecting(true));
+    expect(screen.getAllByRole('button', { name: /^Failed/ }).map(button => button.textContent)).toEqual([
+      'Failed: see the logs', 'Failed: stopped by SIGTERM after 3 min 5 s (Slurm job 1234_7)', 'Failed: Its batch was stopped.',
+    ]);
+  });
+
+  it('goes to the card of the sound or point cloud that a link opens', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const controls = JSON.stringify({ audio_region: { run: 2, path: 'out.wav', start: 1, end: 2 } });
+    window.history.replaceState(null, '', `/?controls=${encodeURIComponent(controls)}`);
+    render_list({ ...props, ...batches(3) });
+    await waitFor(() => expect(scrollIntoView.mock.contexts.map(card => card.dataset.outputId)).toEqual(['2']));
+    // it isn't the current run: nothing else changes in the page
+    expect(useCurrentRunStore.getState().run).toBeNull();
+    window.history.replaceState(null, '', '/');
+    delete Element.prototype.scrollIntoView;
+  });
+
   it('renders all the cards of usual batches, so that Ctrl+F finds them', () => {
     const { container } = render_list({ ...props, ...batches(300) });
     expect(cards(container)).toHaveLength(300);
@@ -105,16 +155,28 @@ describe('OutputCardsList', () => {
     expect(usePrefsStore.getState().cardsFullWidth).toEqual({});
   });
 
-  it('keeps cards light until they come into view', () => {
-    const { container } = render_list({ ...props, ...batches(2) });
-    expect(screen.getByText('input_1')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Run actions')).toBeNull();
-    act(() => mockAllIsIntersecting(true));
-    expect(screen.getAllByLabelText('Run actions')).toHaveLength(2);
-    expect(cards(container)).toHaveLength(2);
+  it('switches between the cards and their contact sheet from above them', () => {
+    const switch_of = () => <LayoutSwitch layouts={['cards', 'sheet', 'tiles', 'rows']} layout={usePrefsStore.getState().runsLayout}/>;
+    const { rerender } = renderWithProviders(switch_of());
+    expect(screen.getByRole('radio', { name: 'Cards' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Sheet' }));
+    expect(usePrefsStore.getState().runsLayout).toBe('sheet');
+    rerender(switch_of());
+    expect(screen.getByRole('radio', { name: 'Sheet' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cards' }));
+    expect(usePrefsStore.getState().runsLayout).toBe('cards');
   });
 
-  it("gives the cards' header its actions, each named, and a line of the run's key facts", async () => {
+  it('keeps cards light until they come into view, but the first ones, on screen when the page opens', () => {
+    const { container } = render_list({ ...props, ...batches(4) });
+    expect(screen.getByText('input_3')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('Run actions')).toHaveLength(2);
+    act(() => mockAllIsIntersecting(true));
+    expect(screen.getAllByLabelText('Run actions')).toHaveLength(4);
+    expect(cards(container)).toHaveLength(4);
+  });
+
+  it("gives the cards' header its actions, each named, and leaves the run's time, storage and date to its menu", async () => {
     const outputs = { 1: make_output(1, { configurations: ['base'], metrics: { compute_time: 125 }, data: { storage: 15_000 } }) };
     render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1] } }, ref_batch: { outputs: {} } });
     act(() => mockAllIsIntersecting(true));
@@ -122,12 +184,11 @@ describe('OutputCardsList', () => {
     expect(screen.queryByLabelText('Full screen')).toBeNull();
     expect(screen.getByLabelText('Open the output directory')).toBeInTheDocument();
     expect(screen.getByLabelText('Copy the path of the output directory')).toBeInTheDocument();
-    expect(screen.getByTitle('Compute time')).toHaveTextContent('2min5s');
-    expect(screen.getByTitle('Storage used by its output files')).toHaveTextContent('15.0 kB');
-    expect(screen.getByTitle(/^Created /)).toHaveTextContent(/ago$/);
+    for (const fact of ['2min5s', '15.0 kB']) expect(screen.queryByText(fact)).toBeNull();
     fireEvent.click(screen.getByLabelText('Run actions'));
     expect(await screen.findByText('Input path')).toBeInTheDocument();
     expect(screen.getByText('Redo')).toBeInTheDocument();
+    for (const fact of ['2min5s', '15.0 kB']) expect(screen.getByText(fact)).toBeInTheDocument();
   });
 
   it('shows the run info in the cards\' menus too, like in the logs', async () => {
@@ -199,8 +260,6 @@ describe('OutputCardsList', () => {
     expect(output_id).toBe(0);
     expect(options.scene.values).toEqual(['a', 'b']);
     expect(await screen.findByText(/No viewer for the type/)).toHaveTextContent('unknown/type');
-    // linked: no control in the card
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByText('a/out.bin')).toBeInTheDocument();
   });
 
@@ -228,7 +287,7 @@ describe('OutputCardsList', () => {
     await waitFor(() => expect(image_viewer_props.others[1].manifest).toEqual({}));
     const { others } = image_viewer_props;
     expect(others).toEqual([
-      { id: 'proj/2/default/', key: 'reference-2', number: 2, label: 'ref 2', color: together[0].color, output: runs[2000], manifest: { 'out.png': { md5: '/s/out/2000/manifest.outputs.json' }, 'out.bin': { md5: '1' } }, loading: false },
+      { id: 'proj/2/default/', key: 'reference-2', number: 2, label: 'ref 2', color: together[0].color, output: runs[2000], manifest: { 'manifest.outputs.json': {}, 'out.png': { md5: '/s/out/2000/manifest.outputs.json' }, 'out.bin': { md5: '1' } }, loading: false },
       { id: 'proj/3/default/', key: 'reference-3', number: 3, label: 'ref 3', color: together[1].color, output: runs[3000], manifest: {}, loading: false },
       { id: 'proj/4/default/', key: 'reference-4', number: 4, label: 'ref 4', color: together[2].color, output: undefined, manifest: undefined, loading: true },
       { id: 'proj/5/default/', key: 'reference-5', number: 5, label: 'ref 5', color: together[3].color, output: undefined, manifest: undefined, loading: false },
@@ -282,6 +341,27 @@ describe('OutputCardsList', () => {
     act(() => mockAllIsIntersecting(true));
     expect(await screen.findByText(/isn't in this run, showing/)).toHaveTextContent("Frame 8 isn't in this run, showing 10");
     expect(screen.getByText('10/out.bin')).toBeInTheDocument();
+  });
+
+  it('linked options can be changed from any card, for all of them, or unlinked', async () => {
+    two_scenes();
+    const controls = { ...props.controls, dynamic_options: { scene: ['b'], other: ['1'] } };
+    const onToggleDynamicOptionSync = vi.fn();
+    const onControlsChange = vi.fn();
+    renderWithProviders(<MemoryRouter><OutputCardsList {...props} {...batches(2)} config={scene_config} controls={controls} onControlsChange={onControlsChange} onRegisterOutputOptions={vi.fn()} onToggleDynamicOptionSync={onToggleDynamicOptionSync} /></MemoryRouter>);
+    act(() => mockAllIsIntersecting(true));
+    await waitFor(() => expect(screen.getAllByRole('combobox', { name: 'Scene' })).toHaveLength(2));
+    const [select] = screen.getAllByRole('combobox', { name: 'Scene' });
+    expect(select).toHaveValue('b');
+    expect(select).toBeEnabled();
+    fireEvent.change(select, { target: { value: 'a' } });
+    // the other options stay as they are, and it's still linked
+    expect(onControlsChange).toHaveBeenCalledWith({ dynamic_options: { scene: ['a'], other: ['1'] } });
+    expect(onToggleDynamicOptionSync).not.toHaveBeenCalled();
+    const [link] = screen.getAllByRole('button', { name: 'Same for all runs' });
+    expect(link).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(link);
+    expect(onToggleDynamicOptionSync).toHaveBeenCalledWith('scene');
   });
 
   it('unlinked options have a control in each card, starting from the linked value', async () => {

@@ -1,13 +1,10 @@
 // Storage usage, for users (api/storage.py): usage by project, batch, commit, branch and folder, deleting runs' files.
 import { queryOptions, keepPreviousData } from "@tanstack/react-query";
 
-import { keepIfSameWhose } from "../activity/api";
+import { keepIfSameWhose, whoseParams } from "../activity/api";
 
 import { http } from "../api/http";
 
-
-// What the URL says => the API's parameters. `scope`: me (default), all, or user (with `user`).
-export const whoseParams = ({ scope, user }) => ({ scope: scope || 'me', user: scope === 'user' ? user : undefined });
 
 // The projects: `project`, one or several ids (comma-separated) people chose, else `projects`, what they typed to find
 // projects: patterns (* is anything, slashes too: "monorepo/*"), or a part of their names, comma-separated

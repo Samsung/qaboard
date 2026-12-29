@@ -2,7 +2,7 @@
 // most once per frame, never in a loop. With two sides (new | reference), both halves share the camera.
 import * as THREE from 'three';
 
-import { OrbitControls } from '../tof/OrbitControls';
+import { createRenderer, OrbitControls } from '../threejs';
 import { nice_step } from './colors';
 
 // Where the camera looks from, towards the clouds' center
@@ -56,9 +56,33 @@ export const frame_of = clouds => {
   };
 };
 
+// How far from the box's center a camera in this direction sees it whole, z up, with some room around.
+// half_height: what it sees above its axis at a distance of 1; aspect: the view's width over its height
+export const fit_distance = (box, direction, half_height, aspect) => {
+  const right = new THREE.Vector3(0, 0, 1).cross(direction).normalize();
+  const up = direction.clone().cross(right);
+  const center = box.getCenter(new THREE.Vector3());
+  let distance = 0;
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+    const corner = new THREE.Vector3(x, y, z).sub(center);
+    const needed = Math.max(Math.abs(corner.dot(right)) / aspect, Math.abs(corner.dot(up))) / half_height;
+    distance = Math.max(distance, needed * 1.05 + corner.dot(direction));
+  }
+  return distance;
+};
+
+// The scene people last turned with the mouse. The arrow keys move all the page's clouds: only this one says so
+let last_turned = null;
+
+const is_point = value => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
+// Whether it's a camera, e.g. from a link: see getCamera
+export const is_camera = camera => is_point(camera?.position) && is_point(camera?.target) && camera.position.some((v, i) => v !== camera.target[i])
+  && (camera.height === undefined || (Number.isFinite(camera.height) && camera.height > 0));
+
 export class PointCloudScene {
-  constructor(canvas) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  // onMove: called when people move the camera, many times per second
+  constructor(canvas, { onMove } = {}) {
+    this.renderer = createRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene = new THREE.Scene();
     // perspective for the 3D view, orthographic for top, front and side views: there, distances are to scale
@@ -69,7 +93,15 @@ export class PointCloudScene {
     this.camera = this.perspective;
     this.half_height = 1;   // of the orthographic view, at zoom 1
     this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.addEventListener('change', () => this.render());
+    this.placing = false; // the camera moves because we place it, not people
+    this.controls.addEventListener('change', () => {
+      this.render();
+      if (!this.placing) this.placed = null;
+      if (!this.placing && last_turned === this) onMove?.();
+    });
+    this.controls.addEventListener('start', () => { last_turned = this; });
+    this.first_camera = null;
+    this.placed = null;   // the view() we show, until people move it
     this.layers = {};     // key: { points, positions, colors }
     this.helpers = new THREE.Group();
     this.scene.add(this.helpers);
@@ -128,9 +160,11 @@ export class PointCloudScene {
     camera.updateProjectionMatrix();
   }
 
+  // Our own views still show everything, e.g. when people turn their phone. Theirs stay where they are
   setSize(width, height) {
     this.size = { width, height };
     this.renderer.setSize(width, height, false);
+    if (this.placed) this.view(this.placed);
     this.render();
   }
 
@@ -161,7 +195,10 @@ export class PointCloudScene {
       this.bounds = { box, center: box.getCenter(new THREE.Vector3()), radius: box.getBoundingSphere(new THREE.Sphere()).radius || 1 };
     } else this.bounds = null;
     this.updateHelpers();
-    if (!had_frame && frame) this.view('home');
+    if (!had_frame && frame) {
+      if (this.first_camera) this.setCamera(this.first_camera);
+      else this.view('home');
+    }
     this.render();
   }
 
@@ -220,7 +257,7 @@ export class PointCloudScene {
       this.camera.position.copy(target).add(offset);
       this.camera.far *= Math.max(1, before / after);
     }
-    this.controls.update();
+    this.place();
     this.render();
   }
 
@@ -258,16 +295,14 @@ export class PointCloudScene {
   // home: the 3D view, in perspective; top, front, side: orthographic
   view(name = 'home') {
     if (!this.bounds) return;
+    this.placed = name;
     const { center, radius } = this.bounds;
     const aspect = (this.sides ? this.size.width / 2 : this.size.width) / this.size.height;
     const direction = new THREE.Vector3(...DIRECTIONS[name]).normalize();
     let camera;
     if (name === 'home') {
       camera = this.perspective;
-      // far enough to see the bounding sphere, horizontally and vertically
-      const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
-      const horizontal = Math.atan(Math.tan(vertical) * aspect);
-      const distance = radius / Math.sin(Math.min(vertical, horizontal)) * 0.9;
+      const distance = fit_distance(this.bounds.box, direction, Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), aspect) || radius;
       camera.position.copy(center).addScaledVector(direction, distance);
       camera.near = Math.max(radius / 1000, 1e-4);
       camera.far = distance + radius * 50;
@@ -288,7 +323,58 @@ export class PointCloudScene {
     this.setAspect(aspect);
     this.controls.target.copy(center);
     camera.lookAt(center);
+    this.place();
+    this.render();
+  }
+
+  place() {
+    this.placing = true;
     this.controls.update();
+    this.placing = false;
+  }
+
+  // Where the camera is, in the clouds' frame, to show the same view elsewhere: { position, target }, and the height
+  // that fits in the view for those without perspective. As if there were one view: see setSides. null without clouds
+  getCamera() {
+    if (!this.bounds) return null;
+    const { camera, controls: { target } } = this;
+    const scale = this.sides ? 0.5 : 1;
+    const orthographic = camera.isOrthographicCamera;
+    const offset = camera.position.clone().sub(target).multiplyScalar(orthographic ? 1 : scale);
+    const position = target.clone().add(offset);
+    // to a thousandth of what's in view: links stay short
+    const decimals = Math.max(0, 3 - Math.floor(Math.log10(orthographic ? 2 * this.half_height / camera.zoom : offset.length())));
+    const round = value => Number(value.toFixed(Math.min(decimals, 20)));
+    return {
+      position: position.toArray().map(round),
+      target: target.toArray().map(round),
+      ...(orthographic ? { height: round(2 * this.half_height * scale / camera.zoom) } : {}),
+    };
+  }
+
+  // The camera of getCamera(). Before the clouds are there: where it goes when they are
+  setCamera(state) {
+    if (!is_camera(state)) return;
+    this.first_camera = state;
+    if (!this.bounds) return;
+    // its clipping planes
+    this.view(state.height ? 'top' : 'home');
+    const scale = this.sides ? 2 : 1;
+    const target = new THREE.Vector3(...state.target);
+    const offset = new THREE.Vector3(...state.position).sub(target);
+    if (state.height) {
+      this.half_height = state.height / 2 * scale;
+      this.camera.zoom = 1;
+    } else {
+      offset.multiplyScalar(scale);
+      this.camera.far = Math.max(this.camera.far, offset.length() + this.bounds.radius * 50);
+      this.camera.near = Math.min(this.camera.near, offset.length() / 100);
+    }
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).add(offset);
+    this.camera.updateProjectionMatrix();
+    this.placed = null;
+    this.place();
     this.render();
   }
 

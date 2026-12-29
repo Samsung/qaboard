@@ -7,6 +7,11 @@ import { renderWithProviders as render, test_labels } from '../../test-utils';
 
 import BitAccuracyViewer from '../bit_accuracy/bitAccuracyViewer';
 
+// what files open with
+vi.mock('../OutputViewer', () => ({
+  OutputViewer: ({ path, type, side_by_side, image_mode }) => <div data-testid="viewer">{JSON.stringify({ path, type, side_by_side, image_mode })}</div>,
+}));
+
 
 const manifests = {
   new: {
@@ -65,6 +70,26 @@ describe('BitAccuracyViewer', () => {
     expect(screen.getAllByText('not checked')).toHaveLength(Object.keys(own).length);
   });
 
+  it("says it can't tell for files without a hash, never that they're the same", () => {
+    // e.g. the new run was killed before it saved its manifest: it lists the sizes only
+    const hashed = { 'same.txt': { md5: 'a', st_size: 1 }, 'dir/out.png': { md5: 'b', st_size: 2 } };
+    const props = {
+      manifests: { new: { ...hashed, 'dir/out.png': { st_size: 2 } }, reference: hashed },
+      output_new, output_ref, expand_all: true,
+    };
+    const { rerender } = render(<BitAccuracyViewer {...props}/>);
+    expect(screen.getByText('out.png')).toBeInTheDocument();
+    expect(screen.getByText('no hash')).toBeInTheDocument();
+    expect(screen.queryByText('Bit-accurate')).not.toBeInTheDocument();
+    expect(screen.queryByText('same.txt')).not.toBeInTheDocument();
+    rerender(<BitAccuracyViewer {...props} files_filter="diff:dir"/>);
+    expect(screen.queryByText('out.png')).not.toBeInTheDocument();
+    rerender(<BitAccuracyViewer {...props} files_filter="unknown:dir"/>);
+    expect(screen.getByText('out.png')).toBeInTheDocument();
+    rerender(<BitAccuracyViewer {...props} collapse_runs/>);
+    expect(screen.getByText("1 can't tell (no hash)")).toBeInTheDocument();
+  });
+
   it('expands folders', () => {
     const { container } = render(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} />);
     fireEvent.click(container.querySelector('.bp6-tree-node-caret'));
@@ -113,12 +138,14 @@ describe('BitAccuracyViewer', () => {
   it('downloads the new or reference file, under their names, from a menu that opens on click', async () => {
     const labels = { new: 'ISP v2', reference: 'v1.4', colors: test_labels.colors };
     const { container, unmount } = render(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} show_all_files />);
-    const size = screen.getByRole('button', { name: 'Download same.txt (1 B)' });
+    const size = screen.getByRole('button', { name: 'Download same.txt, 1 B' });
     // pointing at the size opens nothing
+    vi.useFakeTimers();
     fireEvent.mouseEnter(size);
     fireEvent.mouseOver(size);
-    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.queryByText('Download (new)')).not.toBeInTheDocument();
+    vi.useRealTimers();
     fireEvent.click(size);
     expect(await screen.findByText('Download (new)')).toBeInTheDocument();
     expect(screen.getByText('Download (reference)')).toBeInTheDocument();
@@ -126,9 +153,16 @@ describe('BitAccuracyViewer', () => {
     expect(container.querySelector('.bp6-tree-node-selected')).toBeNull();
     unmount();
     render(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} show_all_files labels={labels} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Download same.txt (1 B)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download same.txt, 1 B' }));
     expect(await screen.findByText('Download (ISP v2)')).toBeInTheDocument();
     expect(screen.getByText('Download (v1.4)')).toBeInTheDocument();
+  });
+
+  it("tags the files of a commit's artifacts that are in git", () => {
+    const files = { 'run.py': { sha256: 'a', st_size: 1, in_git: true }, 'app.bin': { sha256: 'b', st_size: 1, in_git: false }, 'old.bin': { sha256: 'c', st_size: 1 } };
+    render(<BitAccuracyViewer manifests={{ new: files, reference: files }} output_new={output_new} output_ref={output_ref} show_all_files/>);
+    expect(screen.getAllByText('in git')).toHaveLength(1);
+    expect(screen.queryByText('no hash')).not.toBeInTheDocument();
   });
 
   it('says why no file is shown', () => {
@@ -136,5 +170,47 @@ describe('BitAccuracyViewer', () => {
     expect(screen.getByText(/No differences with the reference/)).toBeInTheDocument();
     rerender(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} files_filter="nothing-matches" />);
     expect(screen.getByText('No file matches the filter')).toBeInTheDocument();
+  });
+
+  describe('opens files like the visualizations of the project', () => {
+    const files = { 'curves.json': { md5: 'a', st_size: 1 }, 'out.png': { md5: 'b', st_size: 1 }, 'notes.txt': { md5: 'c', st_size: 1 } };
+    const visualizations = [
+      { name: 'Output', path: 'out.png' },
+      { name: 'Curves', path: ':name.json', type: 'plotly/json', side_by_side: false, image_mode: 'wipe' },
+      { name: 'Also curves', path: 'curves.json', type: 'series' },
+    ];
+    const open = (file, props) => {
+      render(<BitAccuracyViewer manifests={{ new: files }} output_new={output_new} show_all_files visualizations={visualizations} {...props}/>);
+      fireEvent.click(screen.getByText(file));
+    };
+    const viewer = () => JSON.parse(screen.getByTestId('viewer').textContent);
+
+    it('with the viewer and options of the first that matches, and says which', () => {
+      open('curves.json');
+      expect(viewer()).toEqual({ path: 'curves.json', type: 'plotly/json', side_by_side: false, image_mode: 'wipe' });
+      expect(screen.getByText('Curves')).toBeInTheDocument();
+    });
+
+    it("lets the page's controls win, like on the runs' cards", () => {
+      open('curves.json', { image_mode: 'single' });
+      expect(viewer().image_mode).toBe('single');
+    });
+
+    it('or as text, to diff it line by line', () => {
+      open('curves.json');
+      fireEvent.click(screen.getByRole('button', { name: 'Show as text' }));
+      expect(viewer()).toEqual({ path: 'curves.json', type: 'text/plain' });
+      fireEvent.click(screen.getByRole('button', { name: 'Show in its viewer' }));
+      expect(viewer().type).toBe('plotly/json');
+    });
+
+    it("says nothing when the visualization doesn't change how the file opens, or there's none", () => {
+      open('out.png');
+      expect(viewer()).toEqual({ path: 'out.png' });
+      expect(screen.queryByText(/Shown as in/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText('notes.txt'));
+      expect(viewer()).toEqual({ path: 'notes.txt' });
+      expect(screen.queryByRole('button', { name: 'Show as text' })).not.toBeInTheDocument();
+    });
   });
 });

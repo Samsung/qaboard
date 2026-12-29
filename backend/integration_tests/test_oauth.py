@@ -3,9 +3,10 @@ import base64
 import hashlib
 import secrets
 import datetime
-from urllib.parse import urlsplit, parse_qs, urlencode
+from urllib.parse import urlsplit, parse_qs, urlencode, quote
 
 import pytest
+from types import SimpleNamespace
 
 from backend import clock
 from .conftest import bearer, new_token
@@ -97,7 +98,9 @@ def test_metadata(client, monkeypatch):
   assert metadata["token_endpoint"] == "https://qa.example.com/api/v1/oauth/token"
   assert metadata["revocation_endpoint"] == "https://qa.example.com/api/v1/oauth/revoke"
   assert metadata["code_challenge_methods_supported"] == ["S256"] and metadata["scopes_supported"] == ["read"]
-  assert metadata["token_endpoint_auth_methods_supported"] == ["client_secret_basic", "client_secret_post"]
+  # apps known by their URL (Claude, ChatGPT...) are public clients
+  assert metadata["token_endpoint_auth_methods_supported"] == ["client_secret_basic", "client_secret_post", "none"]
+  assert metadata["client_id_metadata_document_supported"] is True
   # RFC 8414 §3: the metadata of an issuer with a path is after the well-known path
   assert client.get('/.well-known/oauth-authorization-server/mcp').status_code == 404
   monkeypatch.setenv('QABOARD_URL', 'https://example.com/qaboard')
@@ -490,3 +493,147 @@ def test_admins_register_apps(logged_in):
   assert logged_in('bob').get('/api/v1/admin/oauth/clients').status_code == 403
   actions = [e["action"] for e in admin.get('/api/v1/admin/audit').get_json()["events"]]
   assert "oauth_client.create" in actions and "oauth_client.update" in actions
+
+
+# ==========================================
+# Apps known by the URL of their metadata document (backend/oauth_client_metadata.py)
+# ==========================================
+CLAUDE = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+CLAUDE_CODE = "https://claude.ai/oauth/claude-code-client-metadata"
+
+
+@pytest.fixture
+def documents(monkeypatch):
+  """What the apps' URLs serve, and how many times QA-Board fetched them"""
+  from backend import oauth_client_metadata
+  served = {
+    CLAUDE: {"client_id": CLAUDE, "client_name": "Claude", "redirect_uris": [CLAUDE_CALLBACK], "token_endpoint_auth_method": "none"},
+    CLAUDE_CODE: {"client_id": CLAUDE_CODE, "client_name": "Claude Code", "token_endpoint_auth_method": "none",
+                  "redirect_uris": ["http://localhost/callback", "http://127.0.0.1/callback"]},
+  }
+  fetched = []
+
+  def fetch(client_id, host):
+    fetched.append(client_id)
+    return served[client_id]
+  monkeypatch.setattr(oauth_client_metadata, 'fetch', fetch)
+  return SimpleNamespace(served=served, fetched=fetched)
+
+
+def public(client_id, redirect_uri):
+  """Like app_client, for authorization() and exchange(): an app without a secret"""
+  return {"client_id": client_id, "client_secret": None, "redirect_uri": redirect_uri}
+
+
+def connect(browser, app, client_id=CLAUDE, redirect_uri=CLAUDE_CALLBACK):
+  """The user allows the app, which gets tokens with its client_id alone"""
+  verifier, params = authorization(public(client_id, redirect_uri), redirect_uri=redirect_uri)
+  response = browser.get(f'/api/v1/oauth/authorize?{urlencode(params)}')
+  assert response.status_code == 302, response.get_data(as_text=True)
+  request = response.headers['Location'].split('?', 1)[1]
+  details = browser.get(f'/api/v1/oauth/consent?{request}').get_json()
+  answer = browser.post('/api/v1/oauth/consent', json={"request": request, "approve": True}).get_json()
+  response = exchange(app, public(client_id, redirect_uri), query(answer["redirect_to"])["code"], verifier, redirect_uri=redirect_uri)
+  return details, response
+
+
+def test_apps_known_by_their_url(documents, logged_in, make_client):
+  browser, app = logged_in('alice'), make_client()
+  details, response = connect(browser, app)
+  # the consent page names the host that vouches for the app
+  assert details["client"] == {**details["client"], "name": "Claude", "kind": "metadata_document", "host": "claude.ai", "client_id": CLAUDE}
+  assert details["redirect_host"] == "claude.ai"
+  assert response.status_code == 200, response.get_json()
+  tokens = response.get_json()
+  me = app.get('/api/v1/user/me/', headers=bearer(tokens["access_token"])).get_json()
+  assert me["user_name"] == "alice" and me["token"]["kind"] == "oauth" and me["token"]["name"] == "Claude"
+
+  # refreshed without a secret
+  response = app.post('/api/v1/oauth/token', data={"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": CLAUDE})
+  assert response.status_code == 200, response.get_json()
+  # HTTP Basic with an empty secret, as some clients send it (form-encoded: RFC 6749 §2.3.1)
+  credentials = base64.b64encode(f"{quote(CLAUDE, safe='')}:".encode()).decode()
+  response = app.post('/api/v1/oauth/token', headers={"Authorization": f"Basic {credentials}"},
+                      data={"grant_type": "refresh_token", "refresh_token": response.get_json()["refresh_token"]})
+  assert response.status_code == 200, response.get_json()
+  # but not with a secret
+  response = app.post('/api/v1/oauth/token', data={"grant_type": "refresh_token", "refresh_token": "x", "client_id": CLAUDE, "client_secret": "guess"})
+  assert response.status_code == 401 and response.get_json()["error"] == "invalid_client"
+
+  # saved once, when alice allowed it, as registered by nobody, and audited
+  admin = logged_in('admin', is_admin=True)
+  [claude] = admin.get('/api/v1/admin/oauth/clients').get_json()["clients"]
+  assert (claude["client_id"], claude["kind"], claude["host"], claude["created_by"], claude["users"]) == (CLAUDE, "metadata_document", "claude.ai", None, 1)
+  # its name and redirect URIs are its document's
+  response = admin.patch(f'/api/v1/admin/oauth/clients/{claude["id"]}', json={"redirect_uris": ["https://evil.example.com/cb"]})
+  assert response.status_code == 400
+  actions = [e["action"] for e in browser.get('/api/v1/user/audit').get_json()["events"]]
+  assert "oauth_client.create" in actions and "oauth.approve" in actions
+
+  # bob connects his own Claude: the same app
+  connect(logged_in('bob'), make_client())
+  assert [c["users"] for c in admin.get('/api/v1/admin/oauth/clients').get_json()["clients"]] == [2]
+  # the document was fetched for each authorization request until the app was saved, then is kept for an hour
+  assert 1 <= len(documents.fetched) <= 4
+
+
+def test_requests_nobody_answers_save_nothing(documents, logged_in, client):
+  verifier, params = authorization(public(CLAUDE, CLAUDE_CALLBACK), redirect_uri=CLAUDE_CALLBACK)
+  assert client.get(f'/api/v1/oauth/authorize?{urlencode(params)}').status_code == 302
+  # denied: nothing to save either
+  browser = logged_in('alice')
+  request = urlencode(params)
+  assert query(browser.post('/api/v1/oauth/consent', json={"request": request, "approve": False}).get_json()["redirect_to"])["error"] == "access_denied"
+  assert logged_in('admin', is_admin=True).get('/api/v1/admin/oauth/clients').get_json()["clients"] == []
+
+
+def test_apps_on_the_users_computer_pick_their_port(documents, logged_in, make_client):
+  browser = logged_in('alice')
+  for port in (53682, 40123):
+    details, response = connect(browser, make_client(), CLAUDE_CODE, f"http://localhost:{port}/callback")
+    assert response.status_code == 200, response.get_json()
+  # one grant per computer: connecting the second laptop doesn't disconnect the first
+  apps = browser.get('/api/v1/user/apps').get_json()["apps"]
+  assert [a["client"]["name"] for a in apps] == ["Claude Code", "Claude Code"]
+  # the code goes back where it was asked for, exactly
+  verifier, params = authorization(public(CLAUDE_CODE, "http://localhost:5000/callback"), redirect_uri="http://localhost:5000/callback")
+  request = urlencode(params)
+  answer = browser.post('/api/v1/oauth/consent', json={"request": request, "approve": True}).get_json()
+  response = exchange(make_client(), public(CLAUDE_CODE, ""), query(answer["redirect_to"])["code"], verifier, redirect_uri="http://localhost:5001/callback")
+  assert response.get_json()["error"] == "invalid_grant"
+
+
+def test_hosts_admins_allow(documents, logged_in, make_client, client, monkeypatch):
+  from backend import oauth_client_metadata
+  browser, app = logged_in('alice'), make_client()
+  tokens = connect(browser, app)[1].get_json()
+  # admins stop apps from claude.ai: no new connections, and no new tokens for those connected
+  monkeypatch.setattr(oauth_client_metadata, 'allowed_hosts', lambda: ["chatgpt.com"])
+  verifier, params = authorization(public(CLAUDE, CLAUDE_CALLBACK), redirect_uri=CLAUDE_CALLBACK)
+  response = client.get(f'/api/v1/oauth/authorize?{urlencode(params)}')
+  assert response.status_code == 400 and "oauth.client_metadata_hosts" in response.get_data(as_text=True)
+  response = app.post('/api/v1/oauth/token', data={"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": CLAUDE})
+  assert response.status_code == 401 and response.get_json()["error"] == "invalid_client"
+  # none at all: the metadata doesn't offer them
+  monkeypatch.setattr(oauth_client_metadata, 'allowed_hosts', lambda: [])
+  metadata = client.get('/.well-known/oauth-authorization-server').get_json()
+  assert "client_id_metadata_document_supported" not in metadata and "none" not in metadata["token_endpoint_auth_methods_supported"]
+
+
+def test_admins_revoke_apps_known_by_their_url(documents, logged_in, make_client, client):
+  app = make_client()
+  tokens = connect(logged_in('alice'), app)[1].get_json()
+  admin = logged_in('admin', is_admin=True)
+  [claude] = admin.get('/api/v1/admin/oauth/clients').get_json()["clients"]
+  assert admin.delete(f'/api/v1/admin/oauth/clients/{claude["id"]}').get_json()["status"] == "revoked"
+  assert app.get('/api/v1/user/me/', headers=bearer(tokens["access_token"])).status_code == 401
+  verifier, params = authorization(public(CLAUDE, CLAUDE_CALLBACK), redirect_uri=CLAUDE_CALLBACK)
+  response = client.get(f'/api/v1/oauth/authorize?{urlencode(params)}')
+  assert response.status_code == 400 and "revoked" in response.get_data(as_text=True)
+
+
+def test_redirect_uris_of_the_document_only(documents, client):
+  verifier, params = authorization(public(CLAUDE, "https://evil.example.com/cb"), redirect_uri="https://evil.example.com/cb")
+  response = client.get(f'/api/v1/oauth/authorize?{urlencode(params)}')
+  assert response.status_code == 400 and "metadata document" in response.get_data(as_text=True)

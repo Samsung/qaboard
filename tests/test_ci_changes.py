@@ -4,6 +4,7 @@ Which CI jobs a change runs (.github/scripts/ci_changes.py, documented in docs/c
 """
 import importlib.util
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -29,7 +30,7 @@ class TestDecide(unittest.TestCase):
   def test_docs_only_runs_nothing(self):
     self.assertEqual(runs(["docs/ci.md", "README.md", "drafts/x.txt", "webapp/src/image-viewer/README.md"]), ("docs-only", set()))
     # also on master, like ci.yaml's former `paths:`
-    self.assertEqual(runs(["docs/warts.md"], full="push to master"), ("docs-only", set()))
+    self.assertEqual(runs(["docs/todo/backend.md"], full="push to master"), ("docs-only", set()))
 
   def test_docs_pages_run_the_python_tests(self):
     # the tests check the docs pages qa links to, release_notes.py check their links
@@ -45,9 +46,11 @@ class TestDecide(unittest.TestCase):
 
   def test_shared_fixtures(self):
     self.assertEqual(runs(["tests/fixtures/series/a.json"])[1], {"python", "webapp", "docker"})
+    # generated: a Python test checks it is up to date
+    self.assertEqual(runs(["webapp/src/api/schema.d.ts"])[1] & {"python", "webapp"}, {"python", "webapp"})
     self.assertEqual(runs(["qaboard/schemas/batches.schema.json"])[1], {"python", "webapp", "docker", "site-directory"})
     # the app of `qa mcp` is checked with its tools, in the web app's job
-    for path in ("qaboard/evidence.py", "qaboard/mcp_server.py", "tests/fake_qaboard.py", "tests/mcp_app/check.js"):
+    for path in ("qaboard/evidence/answers.py", "qaboard/mcp_server.py", "tests/fake_qaboard.py", "tests/mcp_app/check.js"):
       self.assertIn("webapp", runs([path])[1], path)
 
   def test_qaboard_package(self):
@@ -72,6 +75,7 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["deployments/example/values.yaml"])[1], {"python", "docker", "site-directory", "helm"})
 
   def test_chart(self):
+    self.assertEqual(runs([".github/scripts/validate_chart.py"])[1], {"python", "helm"})
     self.assertEqual(runs(["charts/qaboard/templates/backend.yaml"])[1], {"helm", "helm-e2e"})
     # the Python tests check the chart's nginx config and values
     self.assertEqual(runs(["charts/qaboard/values.yaml"])[1], {"python", "helm", "helm-e2e"})
@@ -146,6 +150,14 @@ class TestGitDiff(unittest.TestCase):
 
 
 class TestWorkflow(unittest.TestCase):
+  def test_actions_are_pinned(self):
+    # tags can be moved to other code, which would run with our jobs' tokens: docs/ci.md, "Actions"
+    workflows = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    uses = [(path.name, line.strip()) for path in workflows for line in path.read_text().splitlines() if re.match(r"\s*(- )?uses:", line)]
+    self.assertGreater(len(uses), 30)
+    pinned = re.compile(r"uses: (\./\S+|[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+)")
+    self.assertEqual([use for use in uses if not pinned.search(use[1])], [])
+
   def test_every_job_is_wired(self):
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yaml").read_text())
     jobs = workflow["jobs"]

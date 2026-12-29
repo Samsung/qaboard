@@ -25,7 +25,8 @@ from flask import request, jsonify, g, send_file, redirect
 
 from qaboard.conventions import Reason
 from qaboard.export_names import ExportNameError
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from ..models import Export
 from ..public_ids import resolves, MISSING
@@ -60,7 +61,7 @@ def export_later(kind):
     destination = cls.of_request(req, body)
     plan = plan_request(req)
     why = destination.refusal()
-    result = {**describe(plan, req.items, destination), "type": "copy", "windows": req.windows, "delivery": kind,
+    result: dict = {**describe(plan, req.items, destination), "type": "copy", "windows": req.windows, "delivery": kind,
               "refusal": {"message": why[0], "reason": why[1]} if why else None, **export_jobs.later_info(g.user.get('user_name'))}
     if dry_run:
       return jsonify(result)

@@ -1,6 +1,6 @@
 """
 Collections: named, versioned lists of inputs of a project (docs/design/inputs-and-collections.md).
-The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py.
+The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalog.py.
 
 GET          /api/v1/collections?project=&archived=0     the project's and its ancestors'
 POST         /api/v1/collections                          create one, with its version 1
@@ -23,12 +23,13 @@ from typing import Optional
 from flask import request, jsonify, Response, g, has_request_context
 from sqlalchemy.exc import IntegrityError
 
-from backend import app, db_session
-from .. import input_catalog as catalog
-from ..input_collections import (
-  CollectionError, clean_project, normalize_name, clean_text, clean_input_ids, clean_version, clean_group_id, parse_ref,
-  lookup_projects, is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version,
-  serialize_input, export_yaml, stale_error, is_shared, is_owner, is_visible_to, MAX_DESCRIPTION, MAX_NOTES,
+from backend.flask_app import app
+from backend.database import db_session
+from ..inputs import catalog
+from ..inputs.collections import (
+  CollectionError, clean_project, normalize_name, clean_text, clean_input_ids, clean_version, clean_group_id, parse_ref, lookup_projects,
+  is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
+  is_shared, is_owner, is_visible_to, MAX_DESCRIPTION, MAX_NOTES
 )
 from ..access import can
 from ..audit import audit, capped, diff
@@ -152,7 +153,7 @@ def list_collections():
   favorites = catalog.favorite_ids(user_id, ids)
   pins = catalog.pins_of(ids)
   my_groups = [{"id": g['id'], "public_id": g.get('public_id'), "name": g['name']} for g in catalog.groups_of(user_id)]
-  group_ids = [g['id'] for g in my_groups]
+  group_ids: list = [g['id'] for g in my_groups]
   projects = {row['project_id'] for row in rows} | {project_id}
   writable = {p: can('collections.write', p) for p in projects}
   owned = {p: can('project.access', p) for p in projects}

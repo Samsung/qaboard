@@ -3,10 +3,12 @@ import { useQuery, keepPreviousData } from "@tanstack/react-query";
 
 import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
-import { useUser, useRefreshCommit, updateSelected, useSiteConfig } from "../../hooks";
-import { useAgents } from "../../agents";
-import { useBatchSituation, blocked_summary } from "../../batchSituation";
-import { BatchesUnavailable } from "../BatchesUnavailable";
+import { useUser, useSiteConfig } from '../../hooks/server';
+import { useRefreshCommit } from '../../hooks/commits';
+import { updateSelected } from '../../routing/selection';
+import { useAgents } from "../../batches/agents";
+import { useBatchSituation, blocked_summary } from "../../batches/batchSituation";
+import { BatchesUnavailable } from "../../batches/BatchesUnavailable";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
 
 import MonacoEditor from "../MonacoEditor";
@@ -27,7 +29,7 @@ import {
 } from "@blueprintjs/core";
 import styled from "styled-components";
 import { toaster } from "../../toaster"
-import { track } from "../../analytics"
+import { track } from "../../telemetry/analytics"
 
 
 import templates from './templates'
@@ -49,6 +51,7 @@ import { BatchesForThisRunDialog, BatchesForThisRunCallout, changed_batches, exp
 import { LegacyTuningForm } from './LegacyTuningForm'
 import { useTuningFormVersion, NewFormActions, PreviousFormBanner } from './FormVersion'
 import { Callout } from "../headings";
+import { useDebounced } from '../../utils/useDebounced';
 
 
 const MAX_RUNS = 5000;
@@ -81,8 +84,6 @@ const modes = [
 
 // Three numbered steps, separated by a line instead of nested boxes, and a bar that keeps Start in view
 const Sections = styled.div`
-  .qa-tuning-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
-  .qa-tuning-top-text { color: var(--qa-text-secondary); }
   .qa-step { padding: 20px 0 24px; border-top: 1px solid var(--qa-border); }
   .qa-step:first-of-type { border-top: 0; padding-top: 4px; }
   .qa-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
@@ -199,15 +200,6 @@ const useGroupInfo = ({ project, selection, commit_id, available_tests_files, is
 };
 
 
-// Waits for users to stop typing
-const useDebounced = (value, delay) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timeout = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timeout);
-  }, [value, delay]);
-  return debounced;
-};
 
 // Asks the server what would go wrong if we started now (unknown batch, missing artifacts...)
 const no_check = { errors: [], warnings: [] };
@@ -221,7 +213,7 @@ const useTuningCheck = ({ project, commit_id, request, is_logged }) => {
   });
   // we don't block users if the check itself fails: the server checks again when they start
   if (query.error) return { errors: [], warnings: [`Could not check the batch settings: ${errorMessage(query.error)}`] };
-  // runner_problems: those of the errors that say nothing runs it from here, which the form says itself (batchSituation.js)
+  // runner_problems: those of the errors that say nothing runs it from here, which the form says itself (batches/batchSituation.js)
   return query.data ? { errors: query.data.errors ?? [], warnings: query.data.warnings ?? [], runner_problems: query.data.runner_problems ?? [] } : no_check;
 };
 
@@ -615,10 +607,6 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   };
 
   return <Sections>
-    <div className="qa-tuning-top">
-      <span className="qa-tuning-top-text">Run this commit's code on the tests you choose, as it is or with other parameters.</span>
-      <StartFrom project={project} commit_id={commit?.id} onPick={startFrom} disabled={!is_logged}/>
-    </div>
     {!is_logged && <Callout intent={Intent.PRIMARY} icon="log-in" title="Sign in to start runs" style={{ marginBottom: 18 }} data-testid="tuning-login">
       <p>Runs you start run as you. Once you're signed in, the form also lists the batches and their tests, and checks your settings.</p>
       <Button icon="log-in" intent={Intent.PRIMARY} text="Sign in" onClick={requestLogin}/>
@@ -637,6 +625,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     <section className="qa-step" aria-labelledby="tuning-section-tests">
       <div className="qa-step-head">
         <StepTitle id="tuning-section-tests" number={1} done={tests_done}>Choose the tests</StepTitle>
+        <div className="qa-step-side"><StartFrom project={project} commit_id={commit?.id} onPick={startFrom} disabled={!is_logged}/></div>
       </div>
       {!!batches_snapshot && <BatchesForThisRunCallout
         snapshot={batches_snapshot}

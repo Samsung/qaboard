@@ -23,6 +23,7 @@ Checks that:
 8. without a shared storage, `qa save-artifacts` sends the commit's artifacts, `qa fetch-artifacts` downloads them
    (not with --no-proxy), and a batch started from the web app runs from them on the server and sends its results
    (the server needs QABOARD_TUNING_RUNNER=local: CI's .env sets it)
+   In 2, 6 and 8, an empty file and files over 1 MiB (nginx's default limit on requests) arrive as they were sent
 9. a run killed mid-way (SIGKILL: it can't say so) is failed once it is silent (with --silent-runs-after)
 """
 import argparse
@@ -103,6 +104,24 @@ def png(path, rgb, size=64):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+# Empty, and around 1 MiB, nginx's default client_max_body_size: a check of nginx's that applied it lost bigger files
+SIZES = {"empty.bin": 0, "1MiB.bin": 1024**2, "over-1MiB.bin": 1024**2 + 1, "3MiB.bin": 3 * 1024**2}
+
+
+def write_sizes(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, size in SIZES.items():
+        (folder / name).write_bytes(os.urandom(size))
+
+
+def check_same(server, url, folder, names):
+    """The server gives these files as they are in the local folder"""
+    for name in names:
+        content = server.get(f"{url}/{name}")
+        if content != (folder / name).read_bytes():
+            fail(f"{url}/{name} has {len(content)} bytes, not the {(folder / name).stat().st_size} that were sent: {content[:200]!r}")
 
 
 def junit(path, passed, failed=0):
@@ -218,15 +237,15 @@ def listing(server, url):
 def check_upload(server, env, workdir, proxy, config):
     junit(workdir / "junit.xml", passed=3)
     png(workdir / "image.png", (255, 0, 0))
-    run([*QA, "upload", "--input", "e2e/report", "junit.xml", "image.png"], env, workdir)
+    write_sizes(workdir / "sizes")
+    run([*QA, "upload", "--input", "e2e/report", "junit.xml", "image.png", "sizes"], env, workdir)
     output, url = find_run(server, "e2e/report")
     metrics = output.get("metrics") or {}
     if metrics.get("tests") != 3 or metrics.get("passed") != 3:
         fail(f"The metrics weren't read from junit.xml: {metrics}")
     log(f"qa upload: {url}, metrics {metrics}")
     if proxy:
-        if server.get(f"{url}/junit.xml") != (workdir / "junit.xml").read_bytes():
-            fail(f"nginx doesn't serve {url}/junit.xml as it was sent")
+        check_same(server, url, workdir, ["junit.xml", *(f"sizes/{name}" for name in SIZES)])
         if not server.get(f"{url}/image.png").startswith(b"\x89PNG"):
             fail(f"{url}/image.png is not a PNG image")
         names = listing(server, url)
@@ -266,6 +285,8 @@ with qaboard.start_run("e2e/sdk", project=sys.argv[1], commit=sys.argv[2]) as ru
     for step in range(5):
         run.log({"loss": 1 / (step + 1)}, step=step)
     (run.output_dir / "result.txt").write_text("ok\n")
+    (run.output_dir / "empty.txt").touch()
+    (run.output_dir / "big.bin").write_bytes(b"0123456789abcdef" * 2 * 65536)  # 2 MiB
     run.log_metrics({"accuracy": 0.75})
 """
 
@@ -280,6 +301,8 @@ def check_sdk(server, env, workdir, proxy):
     if proxy:
         if server.get(f"{url}/result.txt").strip() != b"ok":
             fail(f"Unexpected content for {url}/result.txt")
+        if server.get(f"{url}/empty.txt") != b"" or server.get(f"{url}/big.bin") != b"0123456789abcdef" * 2 * 65536:
+            fail(f"{url}/empty.txt or big.bin aren't as start_run() saved them")
         names = listing(server, url)
         if not {"result.txt", "series.jsonl"} <= names:
             fail(f"start_run()'s files aren't all in {url}/: {sorted(names)}")
@@ -291,6 +314,8 @@ def check_qa_run(server, env, workdir, proxy):
     project = workdir / "sample_project"
     # not the runs that tests of this checkout left in it
     shutil.copytree(Path(importlib.util.find_spec("qaboard").origin).parent / "sample_project", project, ignore=shutil.ignore_patterns("output"))
+    with (project / "qaboard.yaml").open("a") as f:
+        f.write("\nstorage:\n  linux: /not-mounted-here/qaboard\n")  # `qa init` sets none: runs send their files
     inputs = workdir / "inputs"
     inputs.mkdir()
     (inputs / "input.txt").write_text("hello\n")
@@ -384,6 +409,7 @@ inputs:
   batches: qa/batches.yaml
 artifacts:
   data: {glob: "data/*"}
+  build: {glob: "build/*"}
 """,
     "qa/batches.yaml": "e2e:\n  inputs:\n    - a.txt\n    - b.txt\n",
     "qa/main.py": """def run(context):
@@ -406,6 +432,7 @@ def check_artifacts(server, env, workdir, proxy):
     for path, content in ARTIFACTS_PROJECT_FILES.items():
         (project / path).parent.mkdir(parents=True, exist_ok=True)
         (project / path).write_text(content)
+    write_sizes(project / "build")
     subprocess.run(["git", "init", "-q"], cwd=project, check=True)
     project_env = {**env, "GITHUB_REPOSITORY": ARTIFACTS_PROJECT}
     run([*QA, "save-artifacts"], project_env, project)
@@ -430,6 +457,9 @@ def check_artifacts(server, env, workdir, proxy):
         fetched = Path(r.stdout.strip())
         if not fetched.is_relative_to(cache) or (fetched / "qa/main.py").read_text() != ARTIFACTS_PROJECT_FILES["qa/main.py"]:
             fail(f"qa fetch-artifacts didn't fetch qa/main.py as it was sent, in {fetched}")
+        for name in SIZES:
+            if (fetched / "build" / name).read_bytes() != (project / "build" / name).read_bytes():
+                fail(f"qa fetch-artifacts didn't fetch build/{name} as it was sent, in {fetched}")
         log(f"qa fetch-artifacts: {fetched}")
 
     # Started as from the web app (signed in): the server runs `qa batch` from the artifacts, with a token for its runs

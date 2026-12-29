@@ -5,7 +5,8 @@ See backend/first_admin.py.
 import logging
 from flask import request, jsonify
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from .. import first_admin
 
@@ -71,7 +72,7 @@ def setup_first_admin():
     db_session.rollback()
     return jsonify({"error": f"profile is {' or '.join(first_admin.PROFILES)}.", "reason": "invalid", "field": "profile"}), 400
 
-  user = first_admin.new_local_user(user_name, password, full_name=full_name, email=email, is_admin=True)
+  user = first_admin.new_local_user(str(user_name), str(password), full_name=full_name, email=email, is_admin=True)
   audit('setup.first_admin', 'user', user.id, user.user_name, user=user, meta={"login_type": "LOCAL", "defaults": defaults, "profile": profile})
   first_admin.save_new_server_settings(user, recommended=defaults == 'recommended', profile=profile)
   db_session.commit()

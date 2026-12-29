@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clamp_position, contours, format_size, format_value, intensity_stats, label_stats, lut_of, pane_to_slice, pane_transform, render_labels, render_slice, value_at, label_rgb } from '../slices';
+import { clamp_position, contours, format_size, format_value, intensity_stats, label_name, label_stats, lut_of, pane_to_slice, pane_transform, render_labels, render_slice, value_at, label_rgb } from '../slices';
 
 // 4 x 3 x 2 voxels: each says where it is
 const dims = [4, 3, 2];
@@ -57,6 +57,13 @@ describe('labels', () => {
     // label 2: above, below, and the slice's edge on its right
     expect(outlines.get(2)).toEqual([3, 1, 4, 1, 3, 2, 4, 2, 4, 1, 4, 2]);
     expect([...outlines.keys()]).toEqual([1, 2]);
+  });
+
+  it('names labels, those without a name by their number', () => {
+    // from YAML, the keys are texts
+    expect([1, 2, 3].map(label => label_name({ '1': 'Lesion', '3': ' ' }, label))).toEqual(['Lesion', '2', '3']);
+    expect(label_name(undefined, 4)).toBe('4');
+    expect(label_name('Lesion', 1)).toBe('1');
   });
 
   it('counts labels and finds their centers', () => {

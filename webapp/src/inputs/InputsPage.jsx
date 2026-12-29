@@ -1,7 +1,7 @@
 // /<project>/inputs: every input the project's runs (and its subprojects') used, to find some and save them as a
 // collection. The URL says what's shown, so links can be shared:
 //   ?q=<search>&folder=<folder of the full paths>&meta=<{key: [values]}, JSON>&database=<database>&live=0 (also inputs
-//   whose runs were all deleted)&missing=show|only (inputs whose file the server found missing: hidden by default)
+//   whose runs were all deleted)&recorded=<days>&modified=<days> (2025-03-01..2025-03-31, dates.js)&missing=show|only (inputs whose file the server found missing: hidden by default)
 //   &unreachable=show|only (inputs in folders the server doesn't see, "not on the server": hidden by default, but those
 //   in the viewer's home folder)
 //   &sort=path&input=<id> (the viewer)
@@ -20,12 +20,13 @@ import {
   PopoverNext, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { useSelected, updateSelected } from "../selection";
-import { useUrlText, useSiteConfig, useSharedPaths } from "../hooks";
+import { Link } from "../routing/router";
+import { useSelected, updateSelected } from "../routing/selection";
+import { useUrlText } from "../hooks/useUrlText";
+import { useSiteConfig, useSharedPaths } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
@@ -33,6 +34,8 @@ import {
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
 } from "./api";
 import { Metadata } from "./Metadata";
+import { Dates } from "./Dates";
+import { date_kinds, describe_days } from "./dates";
 import { default_input_meta, missing_badge } from "./InputGrid";
 import { useCheckFiles, CheckFilesStatus } from "./CheckFiles";
 import { usePagedInputs } from "./usePaged";
@@ -48,6 +51,7 @@ import { toaster } from "../toaster";
 import { ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref, is_named } from '../publicIds';
 import { Callout } from "../components/headings";
+import { plural_number } from "../utils/plural";
 
 
 // Saving collections needs the collections.write permission: developers and owners of the project
@@ -61,8 +65,8 @@ export const WriteButton = ({ allowed, who, ...props }) => allowed
   : <Tooltip content={who} placement="top"><AnchorButton {...props} onClick={undefined} disabled/></Tooltip>;
 
 
-// Below the fixed navbar, like the project's other pages
-export const Page = styled.main`
+// Below the fixed navbar, like the project's other pages. Not a `main`: App.jsx has the project pages' only one
+export const Page = styled.div`
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -391,7 +395,6 @@ const Guide = styled.section`
 
 // "2024/night/cam0/scene_040" => "2024/nig…cam0/scene_040": the end of a path tells inputs apart
 const middle = (text, max) => text.length <= max ? text : `${text.slice(0, Math.floor(max / 3))}…${text.slice(text.length - Math.ceil(max * 2 / 3) + 1)}`;
-const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // The input a smart search looks like, by its name
 const SimilarName = ({ project, id }) => {
@@ -572,7 +575,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, ask: filters.ask, similar: filters.similar } };
+  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, ask: filters.ask, similar: filters.similar } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -632,9 +635,9 @@ const InputsPage = () => {
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.missing === 'only' || filters.unreachable === 'only' || smart);
+  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || smart);
   const clearFilters = () => setFilters({
-    q: '', folder: '', database: '', meta: '', ask: '', similar: '',
+    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', ask: '', similar: '',
     missing: filters.missing === 'only' ? 'hide' : filters.missing,
     unreachable: filters.unreachable === 'only' ? 'hide' : filters.unreachable,
   });
@@ -648,10 +651,10 @@ const InputsPage = () => {
   const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
   const show_guide = !guide_hidden && !collections.isPending && collections.list.length === 0 && count > 0;
 
-  return <Page aria-labelledby="inputs-title">
+  return <Page>
     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 420px', minWidth: 0 }}>
-        <h1 id="inputs-title" className={Classes.HEADING}>Inputs</h1>
+        <h1 className={Classes.HEADING}>Inputs</h1>
         <p className={`qa-lede ${Classes.TEXT_MUTED}`}>
           Every input the runs of <strong>{project}</strong> and its subprojects used. Find the ones you need, save them as a collection, and run on it from a batch file or Python.
         </p>
@@ -694,6 +697,7 @@ const InputsPage = () => {
           className="qa-inputs-search qa-path-search"
         />}
         <Folders project={project} filters={filters} setFilters={setFilters}/>
+        <Dates dates={facets.data?.dates} filters={filters} setFilters={setFilters}/>
         <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={facets.isPending} docs_root={docs_root}/>
       </aside>
 
@@ -743,6 +747,7 @@ const InputsPage = () => {
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
+          {date_kinds.filter(({ kind }) => filters[kind]).map(({ kind, words }) => <Tag key={kind} minimal icon="calendar" onRemove={() => setFilters({ [kind]: '' })}>{words} {describe_days(filters[kind])}</Tag>)}
           {filters.missing === 'only' && <Tag minimal icon="search" intent={Intent.WARNING} onRemove={() => setMissing('hide')} title="Only the inputs whose file the server found missing">file missing</Tag>}
           {filters.missing === 'hide' && missing_count > 0 && <Button
             variant="minimal" size="small" icon="eye-off" onClick={() => setMissing('show')}
@@ -785,7 +790,7 @@ const InputsPage = () => {
               icon="search"
               title="No inputs match"
               // the filters are the tags above, and what's hidden the buttons below: no sentence that lists them again
-              description={smart && counted?.smart ? <>None of the {plural(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
+              description={smart && counted?.smart ? <>None of the {plural_number(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
               action={<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {filtered && <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>}
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
@@ -805,8 +810,8 @@ const InputsPage = () => {
                 ? <><span>All <strong>{count.toLocaleString('en')}</strong> matching inputs are selected.</span>
                     <Button variant="minimal" size="small" intent={Intent.PRIMARY} text="Clear selection" onClick={() => setSelection(empty_selection)}/></>
                 : too_many
-                  ? <span>All {plural(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected. These filters match {count.toLocaleString('en')}, more than a collection holds ({max_collection_inputs.toLocaleString('en')}): narrow them to select every match.</span>
-                  : <><span>All {plural(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected.</span>
+                  ? <span>All {plural_number(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected. These filters match {count.toLocaleString('en')}, more than a collection holds ({max_collection_inputs.toLocaleString('en')}): narrow them to select every match.</span>
+                  : <><span>All {plural_number(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected.</span>
                       <Button variant="minimal" size="small" intent={Intent.PRIMARY} loading={selecting_all} text={`Select all ${count.toLocaleString('en')} matching`} onClick={selectAllMatching}/></>}
             </MatchingBanner>}
             <InputGrid
@@ -827,7 +832,7 @@ const InputsPage = () => {
           </>}
 
         {selected_count > 0 && <SelectionBar role="region" aria-label="Selection" className={Classes.DARK}>
-          <strong>{plural(selected_count, 'input')} selected</strong>
+          <strong>{plural_number(selected_count, 'input')} selected</strong>
           <Button variant="minimal" text="Clear" onClick={() => setSelection(empty_selection)}/>
           <span style={{ flex: 1 }}/>
           {paths_known

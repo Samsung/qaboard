@@ -18,6 +18,9 @@ from .cron import next_run, Cron, CronError, timezone
 from .params import ParamsError
 from .report import DatabaseReporter, utcnow
 
+
+from backend.clock import iso
+
 logger = logging.getLogger(__name__)
 
 
@@ -28,6 +31,12 @@ STALE_AFTER = datetime.timedelta(minutes=10)
 MAX_ATTEMPTS = 5
 # errors of old jobs are deleted, their counters stay
 KEEP_ERRORS = datetime.timedelta(days=90)
+# what jobs save in their progress only to resume (e.g. every folder a scan read): nobody needs it once they ended
+RESUME_KEYS = ('projects_finished', 'paths_finished', 'done', 'resume')
+
+
+def without_resume_state(progress) -> dict:
+  return {k: v for k, v in (progress or {}).items() if k not in RESUME_KEYS}
 
 
 class Busy(Exception):
@@ -93,6 +102,7 @@ def cancel(job: Job, force=False) -> Job:
   if job.status == 'queued':
     job.status = 'cancelled'
     job.finished_at = utcnow()
+    job.progress = without_resume_state(job.progress)
   elif job.status == 'running':
     job.cancel_requested = True
     if force:
@@ -161,7 +171,7 @@ def claim(worker_id: str, interactive: Optional[bool] = None, lane: Optional[str
 
 def run(job_id: int, stopping=lambda: False, echo=True) -> str:
   """Runs a claimed job. Returns its new status. Never raises: what went wrong is saved with the job."""
-  job = db_session.get(Job, job_id)
+  job = db_session.get_one(Job, job_id)
   kind, params = job.kind, dict(job.params or {})
   db_session.commit()
   report = DatabaseReporter(job_id, stopping=stopping, echo=echo)
@@ -210,6 +220,7 @@ def run(job_id: int, stopping=lambda: False, echo=True) -> str:
     job.log = [*(job.log or []), {"at": utcnow().isoformat() + 'Z', "level": 'warning', "message": "The worker is stopping: queued again, it will resume"}][-300:]
   else:
     job.finished_at = utcnow()
+    job.progress = without_resume_state(job.progress)
     job.log = [*(job.log or []), {"at": utcnow().isoformat() + 'Z', "level": 'error' if status == 'failed' else 'success' if status == 'done' else 'warning',
                "message": {"failed": "Failed", "cancelled": "Cancelled", "done": "Done", "done_with_errors": f"Done, with {report.nb_errors} errors"}[status] + freed(report.progress, params)}][-300:]
   db_session.commit()
@@ -320,10 +331,6 @@ def purge_old_errors(now=None) -> int:
 
 # --- what we answer ---
 
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
-
-
 def serialize_job(job: Job, with_log=False) -> dict:
   params = job.params or {}
   module = kinds.KINDS.get(job.kind)
@@ -343,7 +350,7 @@ def serialize_job(job: Job, with_log=False) -> dict:
     "status": job.status,
     "cancel_requested": bool(job.cancel_requested),
     # without what they need to resume
-    "progress": {k: v for k, v in (job.progress or {}).items() if k not in ('projects_finished', 'resume')},
+    "progress": without_resume_state(job.progress),
     "error": job.error,
     "created_at": iso(job.created_at),
     "created_by": job.created_by_label,
@@ -379,8 +386,8 @@ def serialize_error(error: JobError) -> dict:
 
 
 def serialize_schedule(schedule: JobSchedule) -> dict:
-  module = kinds.KINDS.get(schedule.kind)
   try:
+    module = kinds.KINDS[schedule.kind]
     description = module.describe(module.validate(schedule.params or {}))
   except Exception:
     description = schedule.kind

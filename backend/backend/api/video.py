@@ -10,16 +10,18 @@ import threading
 
 from flask import request, jsonify, Response
 
-from backend import app
+from backend.flask_app import app
 from .auth import login_required, reads_only
 from .files import readable_file
-from .image import image_cache_dir, MAX_REGION_PIXELS, _for_javascript
+from .image import file_key, image_cache_dir, MAX_REGION_PIXELS, _for_javascript
 from .. import videos
 
 # Once read, keyed by the files and when they changed. Removed after a month.
 videos_cache_dir = image_cache_dir / 'videos'
 videos_cache_dir.mkdir(exist_ok=True, parents=True)
 VIDEOS_VERSION = 1
+# what probe() says: 2, whether H.264 and VP9 files are lossless
+INFO_VERSION = 2
 
 
 def _clean():
@@ -49,11 +51,6 @@ def _cached(key, compute):
   return body, False
 
 
-def _file_key(path):
-  stat = path.stat()
-  return [str(path), stat.st_size, stat.st_mtime_ns]
-
-
 def _video_path(url):
   path, denied = readable_file(url)
   if denied:
@@ -73,7 +70,7 @@ def get_video_info():
   if videos.av is None:
     return jsonify({"error": "The server can't read videos: it needs PyAV"}), 501
   try:
-    body, hit = _cached(['info', *_file_key(path)], lambda: videos.probe(path))
+    body, hit = _cached(['info', INFO_VERSION, *file_key(path)], lambda: videos.probe(path))
   except Exception as e:
     return jsonify({"error": f"Can't read the video: {e}"}), 400
   return Response(body, mimetype='application/json', headers={'X-Video-Cache': 'hit' if hit else 'miss'})
@@ -145,7 +142,7 @@ def get_video_diff():
   count = min(100, max(1, int(data.get('count') or 20)))
   start = time.time()
   try:
-    body, hit = _cached(['diff', *_file_key(path_new), *_file_key(path_ref), count], lambda: videos.compare(path_new, path_ref, count=count))
+    body, hit = _cached(['diff', *file_key(path_new), *file_key(path_ref), count], lambda: videos.compare(path_new, path_ref, count=count))
   except ValueError as e:
     return jsonify({"error": str(e)}), 400
   except Exception as e:

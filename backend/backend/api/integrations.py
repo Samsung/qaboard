@@ -16,7 +16,8 @@ from requests import Request
 from requests.utils import quote
 from requests.auth import HTTPBasicAuth
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..config import qaboard_data_dir
 from ..git_hosts import git_hosts
 from ..git_utils import check_project_path
@@ -371,24 +372,44 @@ def admin_webhook_hosts() -> set:
   return hosts
 
 
-def webhook_allowed_hosts(project_id=None, commit_id=None):
-  """(hostnames, hostname templates) the webhook proxy can call"""
+def hosts_of_configs(configs, urls_of):
+  """(hostnames, hostname templates): the admins', the projects' git hosts and those of the URLs of (project data, qaboard.yaml)"""
   hosts = admin_webhook_hosts()
   templates = set()
-  if project_id:
-    for project_data, config in configs_of(project_id, commit_id):
-      git = (project_data or {}).get('git') or {}
-      if isinstance(git, dict) and isinstance(git.get('web_url'), str):
-        hostname = urlparse(git['web_url']).hostname
-        if hostname:
-          hosts.add(hostname.lower())
-      if not isinstance(config, dict):
-        continue
-      for url in integration_urls(config.get('integrations')):
-        host = url_host_template(url)
-        if host:
-          (templates if '${' in host else hosts).add(host)
+  for project_data, config in configs:
+    git = (project_data or {}).get('git') or {}
+    if isinstance(git, dict) and isinstance(git.get('web_url'), str):
+      hostname = urlparse(git['web_url']).hostname
+      if hostname:
+        hosts.add(hostname.lower())
+    if not isinstance(config, dict):
+      continue
+    for url in urls_of(config):
+      host = url_host_template(url)
+      if host:
+        (templates if '${' in host else hosts).add(host)
   return hosts, templates
+
+
+def webhook_allowed_hosts(project_id=None, commit_id=None):
+  """(hostnames, hostname templates) the webhook proxy can call"""
+  configs = configs_of(project_id, commit_id) if project_id else []
+  return hosts_of_configs(configs, lambda config: integration_urls(config.get('integrations')))
+
+
+def recreation_allowed_hosts(project):
+  """
+  (hostnames, hostname templates) `recreate_artifacts.webhook` can call: those of the project's qaboard.yaml, from its
+  reference branch. Never a commit's own: whoever pushes a branch would choose where the server sends requests.
+  """
+  def urls_of(config):
+    yield from integration_urls(config.get('integrations'))
+    recreate = config.get('recreate_artifacts')
+    webhook = recreate.get('webhook') if isinstance(recreate, dict) else None
+    if isinstance(webhook, dict) and isinstance(webhook.get('url'), str):
+      yield webhook['url']
+  data = project.data or {}
+  return hosts_of_configs([(data, data.get('qatools_config'))], urls_of)
 
 
 def is_webhook_allowed(url, allowed):
@@ -569,7 +590,7 @@ def gitlab_project(data, permission):
   project_data = project.data or {}
   git = project_data.get('git') or {}
   config = project_data.get('qatools_config') or {}
-  repo = git.get('path_with_namespace') or project.id_git
+  repo = project.id_git
   # the web app sends the repository's path. GitLab's numeric ids work too.
   if data.get('project_id') is None or str(data['project_id']) not in {repo, *([str(git['id'])] if git.get('id') is not None else [])}:
     raise IntegrationError(f"The repository of {project_id} is {repo}", 403)
@@ -632,7 +653,7 @@ def gitlab_job():
   """
   Get information about a GitlabCI manual job.
   """
-  data = request.get_json(silent=True)
+  data = request.get_json(silent=True) or {}
   try:
     host, project_id = gitlab_project(data, 'project.read')
     if data.get('job_id'):
@@ -656,7 +677,7 @@ def gitlab_play_manual_job():
   """
   if refused := server_actions.refusal('ci_jobs'):
     return refused
-  data = request.get_json(silent=True)
+  data = request.get_json(silent=True) or {}
   try:
     host, project_id = gitlab_project(data, 'runs.act')
     if not gitlab_job_declared(data['project'], data.get('commit_id'), data.get('job_name')):
@@ -705,7 +726,7 @@ def github_workflow(data, dispatch=False):
   project_data = project.data or {}
   git = project_data.get('git') or {}
   config = project_data.get('qatools_config') or {}
-  repo = git.get('path_with_namespace') or project.id_git
+  repo = project.id_git
   if data.get('repo') != repo:
     raise IntegrationError(f"The repository of {project_id} is {repo}", 403)
   check_project_path(repo) # e.g. org/repo
@@ -1023,7 +1044,7 @@ def jenkins_build_trigger():
     if refused := secrets_refusal(project_id):
       return refused
     try:
-      secrets = project_secrets.resolve(project_id, data, trusted_integrations(project_id), 'jenkins', ignore=('project',))
+      secrets = project_secrets.resolve(project_id or '', data, trusted_integrations(project_id), 'jenkins', ignore=('project', 'wait'))
       build_url = secrets.value.get('build_url')
       secrets.check_host(urlparse(build_url).hostname if isinstance(build_url, str) else None)
     except project_secrets.SecretError as e:
@@ -1168,7 +1189,7 @@ def jenkins_jobs(config):
 
 
 # Without a project, we look at all the projects: qa batch can start hundreds of builds
-_declared_jenkins_jobs = {"at": None, "build_urls": set()}
+_declared_jenkins_jobs: dict = {"at": None, "build_urls": set()}
 
 def declared_jenkins_jobs() -> set:
   """The Jenkins jobs of all the projects' qaboard.yaml, read again every few minutes"""
@@ -1281,7 +1302,9 @@ def jenkins_job_url_problem(build_url, project_id=None, commit_id=None):
 def trigger_jenkins_build(data, declared=False):
   """
   Triggers a Jenkins build, waits a little for Jenkins to start it, and returns the response and its status code.
-  data: {build_url, params|parameters?, token?, cause?, project?, commit?}
+  data: {build_url, params|parameters?, token?, cause?, project?, commit?, wait?}
+  wait: false answers with the queue item as soon as Jenkins queued the build, for clients that follow it with
+  jenkins_build (the web app). Not the default: the windows runner takes "pending" for the end of the build.
   declared: the job comes from the project's qaboard.yaml (recreate_artifacts), not from the client.
   """
   server_actions.require('ci_jobs')
@@ -1340,6 +1363,8 @@ def trigger_jenkins_build(data, declared=False):
     return jenkins_same_host(url, build_url)
 
   build_queue_location = ensure_absolute(build_queue_location)
+  if data.get('wait') is False:
+    return jsonify({"status": "pending", "url": build_queue_location})
   time.sleep(5) # jenkins' "quiet period"
   sleep_total = 5
   error = None

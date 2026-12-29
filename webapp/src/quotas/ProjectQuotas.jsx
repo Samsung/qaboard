@@ -5,8 +5,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Classes, HTMLTable, InputGroup, Intent, SegmentedControl, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { useSiteConfig } from "../hooks";
+import { Link } from "../routing/router";
+import { useSiteConfig } from "../hooks/server";
 import { Loading, QueryError } from "../components/states";
 import { docsUrl } from "../admin/settings/SettingRow";
 import { formatBytes } from "../storage/format";
@@ -106,7 +106,7 @@ export const ProjectQuotas = ({ project }) => {
     {!data.sees_members && <p className={Classes.TEXT_MUTED}>Only the project's members see what others use.</p>}
     {data.members.length > 0 && <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="People's quotas">
-        <thead><tr><th>User</th><th style={{ width: '40%' }}>Used</th><th>Limit</th><th aria-label="Actions"/></tr></thead>
+        <thead><tr><th>User</th><th style={{ width: '40%' }}>Used</th><th>Limit</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
         <tbody>
           {data.members.map(member => <tr key={member.user_name} data-testid="quota-member">
             <td style={{ overflowWrap: 'anywhere' }}><strong>{member.user_name}</strong></td>

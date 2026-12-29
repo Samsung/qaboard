@@ -14,7 +14,7 @@ import "../../App.css";
 import LoggedMedia from './LoggedMedia';
 import { MediaContext } from './context';
 import { Thumbnail } from './ImageGrid';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 import { fileQuery } from '../../api/queries';
 
 FocusStyleManager.onlyShowFocusOnTabs();

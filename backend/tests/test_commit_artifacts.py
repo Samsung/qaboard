@@ -187,6 +187,52 @@ def test_listing_without_uploaded_artifacts(api, dummy_app, commit):
   assert listing(api, dummy_app, commit="f" * 40)[1] == 404
 
 
+def groups(api, dummy_app, commit=COMMIT, project="group/repo/sub"):
+  with dummy_app.test_request_context(f"/api/v1/commit/{commit}/artifacts/groups?project={project}"):
+    response = api.get_commit_artifact_groups(commit)
+  response, status = response if isinstance(response, tuple) else (response, 200)
+  return response.get_json(), status
+
+
+def test_groups_say_what_was_saved(api, dummy_app, commit, monkeypatch):
+  assert groups(api, dummy_app) == ({"files": {}, "groups": [], "saved_at": None, "problems": []}, 200)
+  send_artifacts(api, dummy_app, {"qaboard.yaml": b"a", "sub/qaboard.yaml": b"b"})
+  listed = {"qaboard.yaml": {"sha256": "1", "st_size": 1, "in_git": True}, "build/tool": {"md5": "2", "st_size": 4, "in_git": False}, "../../etc/passwd": {}, "/etc/passwd": {}}
+  assert put(api, dummy_app, "sub/manifests/binaries.json", json.dumps(listed).encode())[1] == 200
+  # `qa save-artifacts --file 'build/*'`: a group with a / in its name
+  assert put(api, dummy_app, "sub/manifests/__build/*.json", json.dumps({"build/tool": {"md5": "2", "st_size": 4}}).encode())[1] == 200
+  commit.data = {**commit.data, "artifacts_sent_by": {"user_id": 1, "user_name": "ci", "trusted": True}}
+  body, status = groups(api, dummy_app)
+  assert status == 200
+  assert set(body["files"]) == {"qaboard.yaml", "sub/qaboard.yaml", "build/tool"}, "never out of the folder"
+  assert body["files"]["qaboard.yaml"]["groups"] == ["__qaboard.yaml", "binaries"]
+  assert body["files"]["build/tool"] == {"md5": "2", "st_size": 4, "groups": ["__build/*", "binaries"]}
+  assert set(body["groups"]) == {"__qaboard.yaml", "binaries", "__build/*"}
+  assert datetime.datetime.fromisoformat(body["saved_at"]).tzinfo and body["sent_by"] == {"user_name": "ci", "trusted": True}
+  # pods fetch the files of those groups too
+  assert "sub/manifests/__build/*.json" in listing(api, dummy_app)[0]["files"]
+
+  # a list that can't be read doesn't hide the others
+  (commit.artifacts_dir / "manifests/binaries.json").write_text("{not json")
+  body, _ = groups(api, dummy_app)
+  assert "sub/qaboard.yaml" in body["files"] and "binaries" in body["problems"][0]
+
+  commit.artifacts_deleted = True
+  assert groups(api, dummy_app)[0] == {"files": {}, "groups": [], "saved_at": None, "problems": [], "deleted": True}
+  assert groups(api, dummy_app, commit="f" * 40)[1] == 404
+  monkeypatch.setattr(api, "is_authorized_user", lambda user, project_id: False)
+  monkeypatch.setattr(api, "forbidden_project", lambda project_id: (dummy_app.response_class("{}", mimetype="application/json"), 403))
+  assert groups(api, dummy_app)[1] == 403
+
+
+def test_groups_read_only_the_storage(api, dummy_app, commit, tmp_path):
+  (tmp_path / "sub/manifests").mkdir(parents=True)
+  (tmp_path / "sub/manifests/x.json").write_text('{"secret": {}}')
+  commit.commit_dir_override = str(tmp_path)
+  body, status = groups(api, dummy_app)
+  assert status == 200 and body["files"] == {} and body["problems"]
+
+
 def test_artifacts_stay_where_they_were_sent(api, dummy_app, upload_root, commit, tmp_path, monkeypatch):
   send_artifacts(api, dummy_app, {"qaboard.yaml": b"a"})
   # the project's new runs now go to a bucket: its commits' artifacts don't move
@@ -342,7 +388,7 @@ def test_batch_tokens(monkeypatch):
   from backend import tokens
   minted = []
   monkeypatch.setattr(tokens, "mint", lambda user, **kwargs: (minted.append((user, kwargs)), (None, "qab_bat_secret"))[1])
-  monkeypatch.setitem(sys.modules["backend"].__dict__, "db_session", MagicMock())
+  monkeypatch.setitem(sys.modules["backend.database"].__dict__, "db_session", MagicMock())
   alice = SimpleNamespace(id=1, user_name="alice")
   # projects with a shared storage: nothing changes
   assert tokens.mint_for_batch(SimpleNamespace(user=alice), a_commit(uploaded=False), "c0ffee00-1", "local", batch_label="tuning") is None
@@ -366,7 +412,7 @@ def test_batch_tokens(monkeypatch):
 def test_batch_tokens_with_a_shared_storage_when_the_server_requires_tokens(monkeypatch):
   from backend import tokens, settings
   monkeypatch.setattr(tokens, "mint", lambda user, **kwargs: (None, "qab_bat_secret"))
-  monkeypatch.setitem(sys.modules["backend"].__dict__, "db_session", MagicMock())
+  monkeypatch.setitem(sys.modules["backend.database"].__dict__, "db_session", MagicMock())
   alice = SimpleNamespace(id=1, user_name="alice")
   for mode, expected in (("off", None), ("warn", None), ("token", "qab_bat_secret")):
     monkeypatch.setattr(settings, "setting", lambda key, mode=mode: mode if key == "ingest.auth" else None)

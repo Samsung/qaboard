@@ -329,28 +329,19 @@ class TestRun(unittest.TestCase):
 
 
 class TestEngine(unittest.TestCase):
-  def test_engine(self):
-    self.assertEqual(pipelines.engine({}, environ={}), 'builtin')
-    self.assertEqual(pipelines.engine({"pipelines": {"engine": "entrypoint"}}, environ={}), 'entrypoint')
-    self.assertEqual(pipelines.engine({"pipelines": {"engine": "entrypoint"}}, environ={"QABOARD_PIPELINES_ENGINE": "builtin"}), 'builtin')
-    self.assertEqual(pipelines.engine({}, environ={"QABOARD_PIPELINES_ENGINE": "entrypoint"}), 'entrypoint')
-    with mock.patch('click.secho') as secho:
-      self.assertEqual(pipelines.engine({"pipelines": {"engine": "buildin"}}, environ={}), 'builtin')
+  def test_qaboard_pipelines_are_opt_in(self):
+    # projects that ran pipelines in their own run() keep doing it, their old branches too
+    self.assertEqual(pipelines.engine({}, environ={}), 'entrypoint')
+    self.assertEqual(pipelines.engine({"pipelines": {"engine": "builtin"}}, environ={}), 'builtin')
+    self.assertEqual(pipelines.engine({}, environ={"QABOARD_PIPELINES_ENGINE": "builtin"}), 'builtin')
+    self.assertEqual(pipelines.engine({"pipelines": {"engine": "builtin"}}, environ={"QABOARD_PIPELINES_ENGINE": "entrypoint"}), 'entrypoint')
+    with mock.patch('click.secho') as secho: # a typo must not change who runs the pipelines
+      self.assertEqual(pipelines.engine({"pipelines": {"engine": "buildin"}}, environ={}), 'entrypoint')
     self.assertIn('unknown pipelines engine "buildin"', secho.call_args[0][0])
-
-  def test_hw_alg_keeps_its_own_pipelines_until_it_opts_in(self):
-    # its old branches keep running in CI, with their qaboard.yaml
-    hw_alg = {"project": {"name": "CDE-Users/HW_ALG/CIS"}}
-    self.assertEqual(pipelines.engine(hw_alg, environ={}), 'entrypoint')
-    self.assertEqual(pipelines.engine({**hw_alg, "pipelines": {"engine": "builtin"}}, environ={}), 'builtin')
-    self.assertEqual(pipelines.engine(hw_alg, environ={"QABOARD_PIPELINES_ENGINE": "builtin"}), 'builtin')
-    with mock.patch('click.secho'):
-      self.assertEqual(pipelines.engine({**hw_alg, "pipelines": {"engine": "typo"}}, environ={}), 'entrypoint')
-    self.assertEqual(pipelines.engine({"project": {"name": "group/other"}}, environ={}), 'builtin')
     with mock.patch.dict(os.environ, {"QABOARD_PIPELINES_ENGINE": ""}):
-      self.assertTrue(pipelines.is_builtin('pipeline', {}))
-      self.assertFalse(pipelines.is_builtin('default', {}))
-      self.assertFalse(pipelines.is_builtin('pipeline', {"pipelines": {"engine": "entrypoint"}}))
+      self.assertTrue(pipelines.is_builtin('pipeline', {"pipelines": {"engine": "builtin"}}))
+      self.assertFalse(pipelines.is_builtin('default', {"pipelines": {"engine": "builtin"}}))
+      self.assertFalse(pipelines.is_builtin('pipeline', {}))
 
 
 BATCHES = """
@@ -477,25 +468,17 @@ class TestPipelinesCli(unittest.TestCase):
   """Whole pipelines in the sample project, run with the CLI"""
   @classmethod
   def setUpClass(cls):
-    cls.project_dir = Path(__file__).resolve().parent.parent / 'qaboard/sample_project'
+    from tests.sample_project import copy_sample_project
     cls.tmp = Path(tempfile.mkdtemp(prefix='qa-pipelines-'))
+    # a committed copy of the sample project: runs leave nothing in the checkout, and see no local changes
+    cls.project_dir = copy_sample_project(cls.tmp)
     cls.batches_file = cls.tmp / 'batches.yaml'
     cls.batches_file.write_text(BATCHES)
     cls.created = set()
-    cls.clean()
-
-  @classmethod
-  def clean(cls):
-    # local runs are saved in the project, under output/: other tests use it too, we remove what is ours
-    for label in ('pipeline-images', 'pipeline-one-image', 'pipeline-two-batches', 'first-syntax-images', 'cached-images', 'entrypoint-engine'):
-      shutil.rmtree(cls.project_dir / 'output' / label, ignore_errors=True)
-    for output_dir in cls.created:
-      shutil.rmtree(output_dir.parent, ignore_errors=True)
 
   @classmethod
   def tearDownClass(cls):
     shutil.rmtree(cls.tmp, ignore_errors=True)
-    cls.clean()
 
   def qa(self, *args, env=None):
     environ = {
@@ -506,11 +489,11 @@ class TestPipelinesCli(unittest.TestCase):
       "QA_STORAGE": str(self.tmp / 'storage'),
       "QABOARD_IGNORE_SITE": "1",
       "QA_BATCH_QUIET": "1",
-      "PYTHONPATH": str(self.project_dir.parent.parent),
+      "PYTHONPATH": str(Path(__file__).resolve().parent.parent),
       **(env or {}),
     }
-    if not env or 'QABOARD_PIPELINES_ENGINE' not in env:
-      environ.pop('QABOARD_PIPELINES_ENGINE', None)
+    # QA-Board's pipelines are opt-in
+    environ['QABOARD_PIPELINES_ENGINE'] = (env or {}).get('QABOARD_PIPELINES_ENGINE', 'builtin')
     return subprocess.run([sys.executable, '-m', 'qaboard', *args], cwd=str(self.project_dir), env=environ,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')
 
@@ -620,7 +603,9 @@ class TestPipelinesCli(unittest.TestCase):
   def test_a_batch_without_runs_fails(self):
     # often a typo in the batch's name
     (output_dir,), result = self.run_pipeline('typo-batch', expect_success=False)
-    self.assertIn('imagez has no runs. Is the name of the batch right?', result.stdout + result.stderr)
+    # qa batch says it, and suggests the names it knows
+    self.assertIn('"imagez" is not a batch defined', result.stdout + result.stderr)
+    self.assertIn('Did you mean images', result.stdout + result.stderr)
     self.assertFalse((output_dir / 'after.txt').exists())
 
   def test_misspelled_parameters_are_left_with_a_warning(self):
@@ -693,10 +678,16 @@ class TestPipelinesCli(unittest.TestCase):
     runs = json.loads((output_dir / 'steps/images/runs.json').read_text())
     self.assertEqual([r['extra_parameters'] for r in runs], [{"gain": 2}] * 3)
 
-  def test_projects_can_keep_doing_pipelines_in_their_entrypoint(self):
-    # the sample project's run() does nothing with the steps
-    (output_dir,), result = self.run_pipeline('my-pipeline', env={"QABOARD_PIPELINES_ENGINE": "entrypoint", "QA_LABEL": "entrypoint-engine"})
-    self.assertFalse((output_dir / 'pipeline.json').exists())
+  def test_without_opting_in(self):
+    # pipelines go to the project's run(), as before: the projects that have them define the `pipeline` input type
+    entrypoint = {"QABOARD_PIPELINES_ENGINE": "entrypoint"}
+    result = self.batch('first-syntax', '--list', env=entrypoint)
+    self.assertNotEqual(result.returncode, 0)
+    self.assertIn('pipelines: {engine: builtin}', result.stdout + result.stderr)
+    # `steps:` is QA-Board's syntax
+    result = self.batch('my-pipeline', '--list', env=entrypoint)
+    self.assertNotEqual(result.returncode, 0)
+    self.assertIn('has steps: to run pipelines with QA-Board, set `pipelines: {engine: builtin}`', result.stdout + result.stderr)
 
 
 if __name__ == '__main__':

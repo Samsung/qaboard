@@ -1,7 +1,7 @@
 
 [project]
 name = "qaboard"
-version = "2.0.0"
+version = "2.2.0"
 description = "Self-hosted quality tracking for people and coding agents: every commit's outputs and metrics next to a reference's, with tuning."
 readme = "README.md"
 authors = [
@@ -50,6 +50,8 @@ dev = [
     "green",
     # tests/test_schemas.py
     "jsonschema",
+    # tests/test_scoring.py: the coco extra
+    "pycocotools>=2.0.8",
     # lint (`ruff check backend qaboard`) and types (`ty check`): configured below, pinned because new versions add
     # rules and checks. .gitlab-ci.yml installs the same versions
     "ruff==0.17.6",
@@ -83,6 +85,16 @@ mlflow = [
 # `qa mcp`: an MCP server for coding agents and chat clients (qaboard/mcp_server.py)
 mcp = [
     "mcp>=2.3",
+]
+# What robots' recordings say: events, plots and metrics (qaboard/recordings.py). rosbags reads ROS messages and converts .bag and .db3
+recordings = [
+    "mcap>=1.2",
+    "mcap-protobuf-support>=0.5",
+    "rosbags>=0.11",
+]
+# coco_metrics(): AP and recall from COCO files (qaboard/scoring.py)
+coco = [
+    "pycocotools>=2.0.8",
 ]
 # Site packages (qaboard-site-<site>, in your site directory's <site>/cli) are installed next to qaboard, not as extras:
 # uv resolves every extra, even unused ones, and the site packages' dependencies are often on private git hosts.
@@ -169,7 +181,7 @@ select = [
 "backend/benchmarks/**" = ["F401", "F811", "F841"]
 "backend/conftest.py" = ["F401", "F811", "F841"]
 
-# Types: `uv run ty check`, over the qaboard package
+# Types: `uv run ty check`, over the qaboard package (the backend's: [tool.ty] in backend/pyproject.toml)
 [tool.ty.environment]
 # the oldest Python qaboard supports
 python-version = "3.11"
@@ -184,8 +196,8 @@ include = ["qaboard"]
 # like mypy's --ignore-missing-imports, but other unresolved imports (a typo in a qaboard module) are still errors
 allowed-unresolved-imports = [
     "anyio.**", "billiard.**", "cde.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
-    "dask_kubernetes.**", "distributed.**", "git.**", "idb_client.**", "jsonschema.**", "kombu.**", "kubernetes.**",
-    "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pydantic.**", "pynvml", "referencing.**",
+    "dask_kubernetes.**", "distributed.**", "faster_coco_eval.**", "git.**", "idb_client.**", "jsonschema.**", "kombu.**", "kubernetes.**",
+    "mcap.**", "mcap_protobuf.**", "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pycocotools.**", "pydantic.**", "pynvml", "referencing.**", "rosbags.**",
     "starlette.**", "torch.**", "uvicorn.**", "wandb.**",
 ]
 

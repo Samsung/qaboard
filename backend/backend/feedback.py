@@ -58,7 +58,7 @@ def clean_errors(errors) -> list:
   return kept
 
 
-def clean(body: dict) -> dict:
+def clean(body: Optional[dict]) -> dict:
   """What the web app sent => the event's meta. Raises FeedbackError."""
   if not isinstance(body, dict):
     raise FeedbackError("Send JSON: {kind, message}.")
@@ -71,8 +71,8 @@ def clean(body: dict) -> dict:
   message = message.strip()
   if len(message) > MAX_MESSAGE:
     raise FeedbackError(f"Keep it under {MAX_MESSAGE} characters: the admins can ask you for more.")
-  raw_context = body.get('context') if isinstance(body.get('context'), dict) else {}
-  context = {key: value[:size] for key, size in CONTEXT_FIELDS.items() if isinstance(value := raw_context.get(key), str) and value}
+  raw_context = value if isinstance(value := body.get('context'), dict) else {}
+  context: dict = {key: value[:size] for key, size in CONTEXT_FIELDS.items() if isinstance(value := raw_context.get(key), str) and value}
   errors = clean_errors(raw_context.get('errors'))
   if errors:
     context['errors'] = errors
@@ -102,7 +102,7 @@ def who(user) -> str:
   return f"{user.full_name} ({user.user_name})" if user.full_name and user.full_name != user.user_name else user.user_name
 
 
-def send(user, body: dict):
+def send(user, body: Optional[dict]):
   """Records the feedback: the caller commits, then the notifications are sent. Raises FeedbackError."""
   from .audit import audit
   meta = clean(body)

@@ -91,7 +91,7 @@ Downgrade drops the index and the column: links with public ids stop working, in
   integers is a 404) or a public id. Handlers find the run with `ref_filter` (`find_output`/`readable_output` in
   `api/outputs.py`). `POST /api/v1/batch/redo` takes both in `output_ids`.
 - Filters: what the web app and `qa` search for a run ends with `id:<public_id> id:<id>{changes}`
-  (`filter_batch` in `webapp/src/utils.js`, `searched_text` in `qaboard/filters.py`, kept identical). Old links,
+  (`filter_batch` in `webapp/src/utils/runFilters.js`, `searched_text` in `qaboard/filters.py`, kept identical). Old links,
   `id:<id>$`, keep matching; new ones are `id:<public_id>`, without `$` (nothing else can match it).
 
 ## Where a run's id travels
@@ -227,7 +227,7 @@ Collections are project-scoped too, but named by their name in links and `qa` (`
 ## What still exposes integers
 - Without `api.hide_integer_ids`, `id` is in every answer next to `public_id`, for older `qa` and scripts.
 - With it: the ids of a job's errors (`job_errors`, Admin → Jobs) and admins' own tables, which have no public id.
-- Ids in bodies sent by older clients (`docs/warts.md`, Security): the server takes them, it doesn't send them.
+- Ids in bodies sent by older clients (`docs/todo/security.md`): the server takes them, it doesn't send them.
 
 ## Next steps
 1. Save the backfill as a scheduled job on new servers, or run it after the upgrade on its own.

@@ -148,7 +148,7 @@ const editMode = (page: Page, mode: 'Guided' | 'YAML') => form(page).getByRole('
 shot('tuning/auto-form', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'summary' }),
-  alt: 'Run tests / tuning with Search automatically chosen, filled with the int8 model\'s tuning: four parameters with their ranges or values, '
+  alt: 'Run tests / tuning with Search automatically chosen, filled with the int8 model\'s tuning: four parameters with their ranges, '
     + 'AP on small objects and mAP to improve, the model size to keep small, and 20 evaluations, each part ticked green, '
     + 'and the runs it starts counted next to the Start button.',
   caption: 'Automated tuning: the parameters to tune, the metrics to improve and the budget, each ticked once it has '
@@ -291,7 +291,7 @@ clip('tuning/launch-to-analysis', {
     await ui.click(picker);
     await ui.click(page.locator('.bp6-popover .bp6-menu-item', { hasText: EXPERIMENT }).first());
     await ui.caption('Its Tuning analysis compares the runs');
-    // the sidebar's item (webapp/src/views.js)
+    // the sidebar's item (webapp/src/routing/views.js)
     await ui.click(page.getByText(/^Tuning analysis$/i).first());
     // from its title: the page kept the form's scroll
     await page.evaluate(() => window.scrollTo(0, 0));

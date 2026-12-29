@@ -15,10 +15,11 @@ The environment can do it instead, for automated installs:
 """
 import logging
 import os
+import re
 import hmac
 import hashlib
 import secrets
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,9 @@ def user_name_format_problem(user_name) -> Optional[str]:
     return "Choose another user name: it names your projects, like alice/my-project."
   if len(user_name) > 100:
     return "This user name is too long."
+  # look-alikes of another account's name: letters of other alphabets, invisible characters
+  if not re.fullmatch(r'[A-Za-z0-9._-]+', user_name):
+    return "User names only have letters (a-z), digits, -, _ and ."
   return None
 
 
@@ -72,6 +76,13 @@ def user_name_problem(user_name) -> Optional[str]:
   if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first():
     return "This user name is already taken."
   return None
+
+
+def is_namespace(user_name) -> bool:
+  """Whether a group or an organization has this name, in any case: no one signs up as them, their projects aren't theirs"""
+  from .models import Namespace
+  from .search import escape_like
+  return Namespace.query.filter(Namespace.path.ilike(escape_like(user_name), escape='\\')).first() is not None
 
 
 def email_problem(email) -> Optional[str]:
@@ -111,8 +122,9 @@ def setup_token() -> str:
   """xxxx-xxxx-xxxx-xxxx-xxxx-xxxx: 96 bits, the same in every process and replica, that share SECRET_KEY"""
   if os.environ.get('QABOARD_SETUP_TOKEN', '').strip():
     return os.environ['QABOARD_SETUP_TOKEN'].strip()
-  from backend import app
-  key = app.secret_key.encode() if isinstance(app.secret_key, str) else app.secret_key
+  from backend.flask_app import app
+  secret: Any = app.secret_key  # always set (backend/flask_app.py)
+  key = secret.encode() if isinstance(secret, str) else secret
   digest = hmac.new(key, b'qaboard first admin setup token', hashlib.sha256).hexdigest()[:24]
   return '-'.join(digest[i:i + 4] for i in range(0, 24, 4))
 
@@ -167,6 +179,9 @@ NEW_SERVER_SETTINGS = {
   # the member pickers find the people who share a project, namespace or group with you, others by their exact name
   # or email: signed-in users can't list the server's users (backend/directory.py)
   'users.directory': 'shared',
+  # developers could change what the server does for a project (integrations...) by saying they're on its reference
+  # branch. Existing servers' CIs may send results with people's tokens (backend/sender_trust.py)
+  'projects.configuration_from': 'verified',
   # any signed-in user would start tasks on the Celery workers that wait for an SSH connection (WebCDE, api/tasks.py)
   'actions.ssh_sessions': False,
 }
@@ -182,10 +197,15 @@ PROFILES = {
   'several-organizations': {
     # runs send their files (uploads, buckets): the server reads no folder that clients name (backend/storage.py)
     'storage.shared_folders': False,
-    # an input, its metadata and its runs are a namespace's own (backend/input_scopes.py); results need a token
+    # an input, its metadata and its runs are a namespace's own (backend/inputs/scopes.py); results need a token
     'inputs.shared_by': 'namespace',
     # only the people owners give a role see a project
     'projects.default_visibility': 'private',
+    # whoever creates a project would choose what the server calls, builds or runs, with its own network and credentials
+    # (backend/server_actions.py)
+    'actions.webhooks': False,
+    'actions.ci_jobs': False,
+    'actions.restore_artifacts': False,
   },
 }
 DEFAULT_PROFILE = 'one-organization'
@@ -253,7 +273,7 @@ def create_env_admin() -> Optional[str]:
   password = env_admin_password()
   if not password:
     return None
-  from backend import db_session
+  from backend.database import db_session
   from .models import User
   from .admins import is_admin
   from .audit import system_audit
@@ -290,7 +310,7 @@ def create_env_admin() -> Optional[str]:
 
 def new_local_user(user_name: str, password: str, full_name=None, email=None, is_admin=False):
   """An active local account (it's created by an admin, or at setup): added and flushed, the caller commits"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import User
   from .api.auth import generate_password_hash
   user = User(
@@ -319,7 +339,7 @@ def first_start():
   if _started:
     return
   _started = True
-  from backend import db_session
+  from backend.database import db_session
   try:
     done = create_env_admin()
     if done:

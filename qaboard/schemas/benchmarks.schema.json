@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://samsung.github.io/qaboard/benchmarks.schema.json",
   "title": "QA-Board benchmarks (*.benchmarks.json)",
-  "description": "A benchmark harness's results, for the web app's benchmark viewer and qaboard.benchmarks.benchmark_metrics. QA-Board also reads pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH and go test -bench files: write this format for other harnesses (qaboard.benchmarks.write_benchmarks). Docs: https://samsung.github.io/qaboard/docs/viewers#benchmarks",
+  "description": "A benchmark harness's results, for the web app's benchmark viewer and qaboard.benchmarks.benchmark_metrics. QA-Board also reads pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, BenchmarkDotNet, Catch2, go test -bench, k6, vegeta and Locust files: write this format for other harnesses (qaboard.benchmarks.write_benchmarks). Docs: https://samsung.github.io/qaboard/docs/viewers#benchmarks",
   "type": "object",
   "required": ["qaboard_benchmarks", "benchmarks"],
   "properties": {

@@ -115,7 +115,7 @@ def audit(action: str, target_type: Optional[str] = None, target_id=None, target
   `user` sets who acted when the request isn't authenticated yet, e.g. at sign-in.
   Returns the event, added to the session: the caller commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import AuditEvent
   if action not in ACTIONS:
     if strict:
@@ -307,7 +307,7 @@ def serialize(event) -> dict:
 def purge(retention_days: int) -> int:
   """Deletes the events older than the retention. Returns how many."""
   import datetime
-  from backend import db_session
+  from backend.database import db_session
   from .clock import utcnow
   from .models import AuditEvent
   cutoff = utcnow() - datetime.timedelta(days=retention_days)

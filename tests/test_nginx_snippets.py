@@ -54,6 +54,15 @@ class TestNginxSnippets(unittest.TestCase):
         self.assertIn(snippet, block, (conf, location))
     self.assertIn("restrictFiles: true", (root / "charts" / "qaboard" / "values.yaml").read_text())
 
+  def test_the_charts_pages_have_the_app_headers(self):
+    """The chart's configuration has a copy of snippets/qaboard-app-headers.conf for the web app's pages"""
+    headers = re.findall(r'^add_header .*;$', (SNIPPETS / "qaboard-app-headers.conf").read_text(), re.M)
+    self.assertEqual(len(headers), 5)
+    text = (SNIPPETS.parent.parent.parent / "charts" / "qaboard" / "files" / "qaboard.conf").read_text()
+    block = text[text.index("location / {"):text.index("\n  }", text.index("location / {"))]
+    for header in headers:
+      self.assertIn(header, block)
+
   def test_the_image_server_gets_the_url_the_client_used(self):
     """Cantaloupe builds info.json's ids from X-Forwarded-*, and prefers X-Forwarded-Port to X-Forwarded-Host's port:
     not nginx's own port, which isn't the published one (e.g. 80 for 5151:80)"""
@@ -327,19 +336,21 @@ class TestNginxErrors(unittest.TestCase):
     """error_page in a location replaces the server's: the API's locations that set some add it again"""
     page = "error_page 502 503 504 /__qaboard/errors/unavailable.$qaboard_error_type;"
     self.assertIn(page, (SNIPPETS / "qaboard-errors.conf").read_text())
-    for snippet in ("qaboard-uploads-auth.conf", "qaboard-admins-only.conf"):
+    for snippet in ("qaboard-uploads-auth.conf", "qaboard-admins-only.conf", "qaboard-iiif-auth.conf"):
       self.assertIn(page, (SNIPPETS / snippet).read_text(), snippet)
     server = (SNIPPETS / "qaboard-files-server.conf").read_text()
     refused = server[server.index("location @qaboard_upload_refused {"):]
     refused = refused[:refused.index("\n}")]
     self.assertIn(page, refused)
-    # A 500 of the upload itself, after the check said yes (e.g. nginx couldn't write the body), stays a 500: asking
-    # the check again would answer its 204, and the client would think the file was sent
+    # A 500 of the upload itself, after the check said yes (e.g. nginx couldn't write the body), stays a 500, and one of
+    # a check that wasn't asked too: asking the check again would answer its 204, and the client would think the file
+    # was sent (with a real nginx: test_nginx_files.py)
     uploads = (SNIPPETS / "qaboard-uploads-auth.conf").read_text()
     self.assertIn("error_page 401 403 500 = @qaboard_upload_refused;", uploads)
     self.assertIn("auth_request_set $qaboard_upload_check_status $upstream_status;", uploads)
     self.assertIn("recursive_error_pages on;", uploads)
-    self.assertRegex(refused, r'if \(\$qaboard_upload_check_status ~ "\^2"\) \{\s*return 500;')
+    self.assertRegex(refused, r'if \(\$qaboard_upload_check_status !~ "\[45\]\[0-9\]\[0-9\]\$"\) \{\s*return 500 ')
+    self.assertIn("uwsgi_param QABOARD_UPLOAD_REFUSED 1;", refused)
 
   def test_programs_get_json_browsers_get_a_page(self):
     text = (SNIPPETS.parent / "conf.d" / "qaboard-errors.conf").read_text()
@@ -706,6 +717,14 @@ class TestNginxBucketsTLS(unittest.TestCase):
     self.assertIn("- QABOARD_BUCKET_CA_FILE=${QABOARD_BUCKET_CA_FILE:-}", proxy)
     self.assertIn('"QABOARD_BUCKET_CA_FILE"', (self.root / "charts" / "qaboard" / "templates" / "proxy.yaml").read_text())
     self.assertIn("environ.get('QABOARD_BUCKET_CA_FILE')", (self.root / "backend" / "backend" / "buckets.py").read_text())
+
+  def test_clients_use_tls_1_2_or_later(self):
+    text = (SNIPPETS.parent / "nginx.conf.template").read_text()
+    self.assertEqual(re.findall(r'^\s*ssl_protocols\s+([^;]+);', text, re.M), ["TLSv1.2 TLSv1.3"])
+    ciphers = re.search(r'^\s*ssl_ciphers\s+([^;]+);', text, re.M).group(1)
+    # forward secrecy, no CBC nor 3DES
+    self.assertTrue(all(cipher.startswith("EECDH+") for cipher in ciphers.split(":")), ciphers)
+    self.assertNotIn("3DES", ciphers)
 
   def test_no_https_upstream_goes_unverified(self):
     """Every proxy_pass of the repository's configurations, the chart's and the sites': plain HTTP to services next to

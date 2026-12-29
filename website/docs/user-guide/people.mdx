@@ -1,0 +1,37 @@
+---
+id: people
+title: People's pages
+sidebar_label: People's pages
+description: "See what a colleague ran lately, their tuning experiments first, and the projects they work on, from their page at /~their-user-name."
+---
+Wondering what a colleague tried, or whether their tuning finished? Their page shows what they ran lately and the
+projects they work on. Open it by clicking their name where a batch or a run says who sent it, or go to
+`/~their-user-name`, e.g. `/~alice`. Yours is **Your page** in your account menu.
+
+You need to be signed in. A page only shows what is in the projects you can open: projects you can't see aren't
+listed, nor counted. On servers shared by several organizations, you only find the pages of people you share a
+project or a group with.
+
+## What it shows
+- **Who they are**: their name, user name and job title, as your company's sign-in gives them. Never their email.
+- **Running now**: their batches with runs that wait or run.
+- **What they ran**: their batches, the latest first, from the web app or their terminal. The CI's are hidden: turn
+  on **Include the CI** to see them too (it says how many there are). The page's link keeps your choice.
+- **Projects**: the projects where they ran batches or wrote commits in the last year, the latest first. Click one to
+  open the project's page with their work selected: the toggle above the list shows their name next to **Yours** and
+  **Everyone**, and the dates, **Batches** or **Commits** and **Hide the CI** work as usual
+  ([yours or everyone's](/docs/user-guide/finding-results#yours-or-everyones)). Projects where only the CI ran their
+  commits are folded under **… only from the CI**.
+- **Links**, when you may open them: their **Runs activity**, their **Storage usage** (where you see other people's),
+  and for admins, **Manage account**.
+
+<details>
+<summary>What counts as theirs</summary>
+
+- The batches they started: from the web app, or with `qa`. Runs sent without a token count by the user name `qa`
+  gave (`$USER` or `QA_USER`): anyone can send runs with any name, so they are unverified. Someone who ran `qa`
+  without an account has a page too, listing those runs.
+- The commits they wrote: their author's email is their account's, or one of the git emails they added in
+  **Settings → Profile**, unless someone else's account has it too. Anyone can type a colleague's email there, so
+  an email two accounts claim counts for nobody else's page. On your own lists, everything you claim counts.
+</details>

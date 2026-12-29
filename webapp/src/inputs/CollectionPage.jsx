@@ -5,17 +5,17 @@
 import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
-import { DateTime } from "luxon";
 import {
   Alert, AnchorButton, Button, Classes, Colors, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem,
   PopoverNext, SegmentedControl, Tab, Tabs, Tag, TextArea, Tooltip,
 } from "@blueprintjs/core";
 
-import { Link, history, useRouter } from "../router";
-import { useSelected, updateSelected } from "../selection";
-import { useUrlText, useUser } from "../hooks";
+import { Link, history, useRouter } from "../routing/router";
+import { useSelected, updateSelected } from "../routing/selection";
+import { useUrlText } from "../hooks/useUrlText";
+import { useUser } from "../hooks/server";
 import { copyWithToast, copyLink } from "../utils/clipboard";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { toaster } from "../toaster";
 import {
   collectionQuery, collectionInputsQuery, collection_ref, collection_path, inputs_path, pretty_name, python_snippet,
@@ -33,8 +33,16 @@ import { CodeBlock } from "../components/CodeBlock";
 import { CannotShow, ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref } from '../publicIds';
 import { Callout } from "../components/headings";
-import { toRelative, formatDateTime } from '../utils/dates';
+import { TabPanels } from "../components/TabPanels";
+import { plural_number } from "../utils/plural";
+import { full_date, relative } from "./dates";
 
+
+const collection_tabs = [
+  { id: 'inputs', icon: 'media', title: 'Inputs' },
+  { id: 'python', icon: 'code', title: 'Python' },
+  { id: 'yaml', icon: 'document', title: 'Batch file' },
+];
 
 const Columns = styled.div`
   display: flex;
@@ -44,6 +52,8 @@ const Columns = styled.div`
   .qa-collection-main {
     flex: 999 1 560px;
     min-width: 0;
+  }
+  .qa-collection-main, .qa-collection-tab {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -161,9 +171,6 @@ const EditBar = styled.div`
   box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.4), 0 8px 24px rgba(17, 20, 24, 0.35);
 `;
 
-const full_date = date => date ? formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED) : '';
-const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
-const plural = (n, word) => `${Number(n ?? 0).toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // Code to copy
 const Code = ({ code, language, what, label }) => <div className="qa-code">
@@ -313,7 +320,7 @@ const CollectionPage = () => {
       const inputs = next_members(members, { removed: [...removed] });
       const saved = await actions.save(collection, { inputs, base_version, notes: editing.notes });
       const new_version = saved?.latest_version ?? base_version + 1;
-      toaster.show({ message: `Saved ${pretty_name(collection.name)}@${new_version}, with ${plural(inputs.length, 'input')}`, intent: Intent.SUCCESS, icon: 'floppy-disk', timeout: 5000 });
+      toaster.show({ message: `Saved ${pretty_name(collection.name)}@${new_version}, with ${plural_number(inputs.length, 'input')}`, intent: Intent.SUCCESS, icon: 'floppy-disk', timeout: 5000 });
       setEditing(null);
       setConflict(null);
       set({ version: '' });
@@ -367,7 +374,7 @@ const CollectionPage = () => {
               key={v.version}
               icon={v.version === version ? 'tick' : 'blank'}
               text={<>@{v.version}{v.version === latest && <span className={Classes.TEXT_MUTED}> · latest</span>}</>}
-              label={`${plural(v.size, 'input')} · ${relative(v.created_at)}`}
+              label={`${plural_number(v.size, 'input')} · ${relative(v.created_at)}`}
               title={[v.notes, creator_name(v) && `by ${creator_name(v)}`].filter(Boolean).join('\n')}
               onClick={() => set({ version: v.version === latest ? '' : String(v.version), input: '' })}
             />)}
@@ -378,7 +385,7 @@ const CollectionPage = () => {
           {collection.shared === false && <Tag minimal icon="person" title="Only you see it, in your lists and your batches">personal</Tag>}
         </div>
         <div className={`qa-meta ${Classes.TEXT_MUTED}`}>
-          <Tag minimal icon="media">{plural(shown_version.size ?? collection.size, 'input')}</Tag>
+          <Tag minimal icon="media">{plural_number(shown_version.size ?? collection.size, 'input')}</Tag>
           {(collection.pinned_for ?? []).map(g => <Tag key={pin_key(g)} minimal icon="pin" intent={Intent.PRIMARY}>{pin_label(g)}</Tag>)}
           <span title={full_date(shown_version.created_at ?? collection.created_at)}>
             {is_latest && versions.length > 1 ? 'Saved' : 'Created'} by <strong>{creator_name(shown_version) ?? creator_name(collection) ?? 'someone'}</strong> {relative(shown_version.created_at ?? collection.created_at)}
@@ -434,61 +441,61 @@ const CollectionPage = () => {
     <Columns>
       <div className="qa-collection-main">
         <Tabs id="collection-tabs" selectedTabId={tab} onChange={value => set({ tab: value }, { replace: true })} large={false}>
-          <Tab id="inputs" icon="media" title="Inputs"/>
-          <Tab id="python" icon="code" title="Python"/>
-          <Tab id="yaml" icon="document" title="Batch file"/>
+          {collection_tabs.map(({ id, icon, title }) => <Tab disabled={false} key={id} id={id} icon={icon} title={title}/>)}
         </Tabs>
 
-        {tab === 'python' && <PythonTab collection={collection} version={version} project={project}/>}
-        {tab === 'yaml' && <YamlTab collection={collection} version={version}/>}
-        {tab === 'inputs' && <>
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-            <InputGroup
-              type="search"
-              leftIcon="search"
-              placeholder="Search its inputs"
-              aria-label="Search the collection's inputs"
-              value={search}
-              onChange={onSearch}
-              fill
-              style={{ minWidth: 0 }}
-              className="qa-collection-search"
-            />
-            <span className={Classes.TEXT_MUTED} style={{ fontSize: 13 }} aria-live="polite">
-              {paged.isPending ? '' : search ? `${plural(paged.count, 'input')} match` : plural(paged.count, 'input')}
-            </span>
-          </div>
-          {/* deleted files: batches on this version would fail on them (the server checks them: backend/input_files.py) */}
-          {paged.first?.missing > 0 && <Callout intent={Intent.WARNING} icon="search" role="status" title={`${plural(paged.first.missing, 'input')} of this version ${paged.first.missing === 1 ? 'has' : 'have'} a missing file`}>
-            Batches on it would fail on {paged.first.missing === 1 ? 'it' : 'them'}: {can_write ? 'remove them in a new version, or bring their files back' : 'bring their files back, or ask its owners for a new version without them'}.
-            Their tiles say <em>file missing</em>.
-          </Callout>}
-          {paged.error ? <ViewError error={paged.error} refetch={paged.refetch} what="its inputs"/>
-            : !paged.isPending && paged.count === 0
-              ? <NonIdealState
-                  icon={search ? 'search' : 'folder-close'}
-                  title={search ? 'No inputs match' : 'This version has no inputs'}
-                  action={can_write && !search ? <Link to={inputs_path(project, { add_to: ref(collection) })}><Button icon="add" text="Add inputs"/></Link> : undefined}
-                />
-              : <InputGrid
-                  project={project}
-                  label={`Inputs of ${name}@${version}`}
-                  count={paged.isPending ? 12 : paged.count}
-                  item_at={paged.item_at}
-                  loadMore={paged.loadMore}
-                  selectable={!!editing}
-                  selection={selection}
-                  onSelectionChange={setSelection}
-                  onOpen={openViewer}
-                  removed={removed}
-                  badge={missing_badge}
-                />}
-        </>}
+        <TabPanels parentId="collection-tabs" tabs={collection_tabs} selected={tab} className="qa-collection-tab">
+          {tab === 'python' && <PythonTab collection={collection} version={version} project={project}/>}
+          {tab === 'yaml' && <YamlTab collection={collection} version={version}/>}
+          {tab === 'inputs' && <>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <InputGroup
+                type="search"
+                leftIcon="search"
+                placeholder="Search its inputs"
+                aria-label="Search the collection's inputs"
+                value={search}
+                onChange={onSearch}
+                fill
+                style={{ minWidth: 0 }}
+                className="qa-collection-search"
+              />
+              <span className={Classes.TEXT_MUTED} style={{ fontSize: 13 }} aria-live="polite">
+                {paged.isPending ? '' : search ? `${plural_number(paged.count, 'input')} match` : plural_number(paged.count, 'input')}
+              </span>
+            </div>
+            {/* deleted files: batches on this version would fail on them (the server checks them: backend/inputs/files.py) */}
+            {paged.first?.missing > 0 && <Callout intent={Intent.WARNING} icon="search" role="status" title={`${plural_number(paged.first.missing, 'input')} of this version ${paged.first.missing === 1 ? 'has' : 'have'} a missing file`}>
+              Batches on it would fail on {paged.first.missing === 1 ? 'it' : 'them'}: {can_write ? 'remove them in a new version, or bring their files back' : 'bring their files back, or ask its owners for a new version without them'}.
+              Their tiles say <em>file missing</em>.
+            </Callout>}
+            {paged.error ? <ViewError error={paged.error} refetch={paged.refetch} what="its inputs"/>
+              : !paged.isPending && paged.count === 0
+                ? <NonIdealState
+                    icon={search ? 'search' : 'folder-close'}
+                    title={search ? 'No inputs match' : 'This version has no inputs'}
+                    action={can_write && !search ? <Link to={inputs_path(project, { add_to: ref(collection) })}><Button icon="add" text="Add inputs"/></Link> : undefined}
+                  />
+                : <InputGrid
+                    project={project}
+                    label={`Inputs of ${name}@${version}`}
+                    count={paged.isPending ? 12 : paged.count}
+                    item_at={paged.item_at}
+                    loadMore={paged.loadMore}
+                    selectable={!!editing}
+                    selection={selection}
+                    onSelectionChange={setSelection}
+                    onOpen={openViewer}
+                    removed={removed}
+                    badge={missing_badge}
+                  />}
+          </>}
+        </TabPanels>
 
         {editing && <EditBar role="region" aria-label="Editing" className={Classes.DARK}>
           <strong>Editing</strong>
           <span className={Classes.TEXT_MUTED}>
-            {selected.length > 0 ? `${plural(selected.length, 'input')} selected` : 'Select inputs to remove them'}
+            {selected.length > 0 ? `${plural_number(selected.length, 'input')} selected` : 'Select inputs to remove them'}
             {removed.size > 0 && ` · ${removed.size.toLocaleString('en')} to remove`}
           </span>
           {selected.length > 0 && !selected.every(i => removed.has(i.id)) && <Button intent={Intent.DANGER} icon="remove" text={`Remove ${selected.length}`} onClick={removeSelected}/>}
@@ -516,7 +523,7 @@ const CollectionPage = () => {
               <Link to={collection_path(project, collection, v.version === latest ? null : v.version)} aria-current={v.version === version ? 'page' : undefined}>
                 <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 13 }}>
                   <strong className={Classes.MONOSPACE_TEXT}>@{v.version}</strong>
-                  <span style={{ whiteSpace: 'nowrap' }}>{plural(v.size, 'input')}</span>
+                  <span style={{ whiteSpace: 'nowrap' }}>{plural_number(v.size, 'input')}</span>
                   {v.version === latest && <span className={Classes.TEXT_MUTED} style={{ marginLeft: 'auto', fontSize: 12 }}>latest</span>}
                 </span>
                 <span className={Classes.TEXT_MUTED} style={{ display: 'block', fontSize: 12 }} title={full_date(v.created_at)}>{relative(v.created_at)}{creator_name(v) ? ` · ${creator_name(v)}` : ''}</span>

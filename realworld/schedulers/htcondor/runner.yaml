@@ -1,0 +1,11 @@
+runners:
+  default: dask
+  dask:
+    concurrency: 8         # at most 8 runs at the same time
+    cluster:
+      type: htcondor
+      cores: 2             # runs per worker job
+      memory: 1GB          # per worker job: for its 2 runs
+      disk: 1GB
+      job_extra_directives:
+        allowed_execute_duration: 1800   # its time limit, in seconds

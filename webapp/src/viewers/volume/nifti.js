@@ -35,7 +35,7 @@ export class VolumeError extends Error {
 export const as_bytes = data => (data instanceof Uint8Array ? data : new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength));
 const is_gzip = bytes => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
-const NOT_NIFTI = 'This is not a NIfTI file (.nii or .nii.gz, NIfTI-1 or NIfTI-2)';
+export const NOT_A_VOLUME = 'This is not a NIfTI file (.nii or .nii.gz, NIfTI-1 or NIfTI-2), nor an MRC map (.mrc or .map, gzipped or not)';
 
 // 348 (NIfTI-1) or 540 (NIfTI-2), from the header's first 4 bytes, in the file's byte order
 const header_size = bytes => {
@@ -44,10 +44,10 @@ const header_size = bytes => {
     const size = view.getInt32(0, little_endian);
     if (size === 348 || size === 540) return { size, little_endian };
   }
-  throw new VolumeError(NOT_NIFTI);
+  throw new VolumeError(NOT_A_VOLUME);
 };
 
-const ascii = (bytes, from, length) => {
+export const ascii = (bytes, from, length) => {
   let text = '';
   for (let i = from; i < from + length && bytes[i]; i++) text += String.fromCharCode(bytes[i]);
   return text.trim();
@@ -56,15 +56,15 @@ const ascii = (bytes, from, length) => {
 // The header, from the file's first bytes (348 or 540 at least)
 export const parse_header = data => {
   const bytes = as_bytes(data);
-  if (bytes.length < 4) throw new VolumeError(NOT_NIFTI);
+  if (bytes.length < 4) throw new VolumeError(NOT_A_VOLUME);
   const { size, little_endian } = header_size(bytes);
-  if (bytes.length < size) throw new VolumeError(NOT_NIFTI);
+  if (bytes.length < size) throw new VolumeError(NOT_A_VOLUME);
   const view = new DataView(bytes.buffer, bytes.byteOffset, size);
   const version = size === 348 ? 1 : 2;
   const magic = version === 1 ? ascii(bytes, 344, 4) : ascii(bytes, 4, 4);
   if (magic === 'ni1' || magic === 'ni2')
     throw new VolumeError('This is the header of a NIfTI pair (.hdr and .img): the viewer reads volumes saved as one .nii or .nii.gz file');
-  if (magic !== `n+${version}`) throw new VolumeError(NOT_NIFTI);
+  if (magic !== `n+${version}`) throw new VolumeError(NOT_A_VOLUME);
 
   const int64 = at => Number(view.getBigInt64(at, little_endian));
   const dim = Array.from({ length: 8 }, (_, i) => (version === 1 ? view.getInt16(40 + 2 * i, little_endian) : int64(16 + 8 * i)));
@@ -77,7 +77,7 @@ export const parse_header = data => {
   const description = version === 1 ? ascii(bytes, 148, 80) : ascii(bytes, 240, 80);
 
   const rank = dim[0];
-  if (!(rank >= 1 && rank <= 7)) throw new VolumeError(NOT_NIFTI);
+  if (!(rank >= 1 && rank <= 7)) throw new VolumeError(NOT_A_VOLUME);
   const sizes = dim.slice(1, rank + 1);
   if (sizes.some(n => !(n >= 1))) throw new VolumeError(`This NIfTI file has no voxels: its dimensions are ${sizes.join(' × ')}`);
   const dims = [0, 1, 2].map(i => sizes[i] ?? 1);
@@ -120,7 +120,7 @@ const check_size = ({ dims }) => {
 // The decompressed bytes of a gzip file, chunk by chunk, so that we stop when we have the voxels we show
 async function* gunzip(bytes) {
   if (typeof DecompressionStream === 'undefined')
-    throw new VolumeError("This browser can't decompress .nii.gz files: update it, or save the volume as .nii");
+    throw new VolumeError("This browser can't decompress .gz files: update it, or save the volume without compression");
   const stream = new DecompressionStream('gzip');
   const writer = stream.writable.getWriter();
   // errors show when we read; when we stop reading early, the write is aborted
@@ -153,8 +153,15 @@ const swap_bytes = (bytes, size) => {
 };
 const system_is_little_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
+// undefined until we have it all
+export const nifti_header = head => head.length < 4 || head.length < header_size(head).size ? undefined : parse_header(head);
+
 // The volume of a .nii or .nii.gz file's bytes
-export const parseNifti = async data => {
+export const parseNifti = data => read_voxels(data, nifti_header);
+
+// The header, then the voxels, of a file gzipped or not. header_of: the header from the file's first bytes, undefined
+// when it needs more. { dims, array, vox_offset, little_endian }, and what else describes the volume
+export const read_voxels = async (data, header_of) => {
   const bytes = as_bytes(data);
   let header;
   let head = new Uint8Array(0);   // the file's start, until we have its header
@@ -172,9 +179,8 @@ export const parseNifti = async data => {
         joined.set(chunk, head.length);
         head = joined;
       } else head = chunk;
-      if (head.length < 4) continue;
-      if (head.length < header_size(head).size) continue;
-      header = parse_header(head);
+      header = header_of(head);
+      if (!header) continue;
       voxels = new Uint8Array(check_size(header) * header.array.BYTES_PER_ELEMENT);
       rest = head;
     }
@@ -187,10 +193,10 @@ export const parseNifti = async data => {
     position += rest.length;
     if (filled === voxels.length) break;
   }
-  if (!header) throw new VolumeError(NOT_NIFTI);
+  if (!header) throw new VolumeError(NOT_A_VOLUME);
   if (filled < voxels.length) {
     const count = voxels.length / header.array.BYTES_PER_ELEMENT;
-    throw new VolumeError(`This NIfTI file is cut short: it has ${Math.floor(filled / header.array.BYTES_PER_ELEMENT).toLocaleString('en')} of its ${count.toLocaleString('en')} voxels`);
+    throw new VolumeError(`This file is cut short: it has ${Math.floor(filled / header.array.BYTES_PER_ELEMENT).toLocaleString('en')} of its ${count.toLocaleString('en')} voxels`);
   }
 
   const { array, little_endian, vox_offset: _, ...described } = header;

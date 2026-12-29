@@ -2,7 +2,7 @@
 The roles and what they allow, in one place (docs/design/user-management.md, Appendix D.1).
 Roles are ordered: a role allows what the roles below it allow. Adding one (e.g. maintainer) is a change here.
 """
-from typing import Optional
+from typing import Optional, TypeGuard
 
 
 ROLES = ('viewer', 'developer', 'owner')
@@ -45,26 +45,27 @@ def allows(role: Optional[str], permission: str) -> bool:
   return LEVELS[role] >= LEVELS[required_role(permission)]
 
 
-def is_valid_project_id(project_id, new: bool = False) -> bool:
+def is_valid_project_id(project_id, new: bool = False) -> TypeGuard[str]:
   """
   Project ids clients send: a/b/c, without . or .. or empty segments. Else `a/../b` would get the grants and
   visibility of `a`, and reach the files of `b`. Slashes around are tolerated (like in `prefixes`), not in `new` ids.
+  New ids don't start with ~: /~alice is alice's page (docs/design/user-pages.md).
   """
   if not isinstance(project_id, str) or '\0' in project_id:
     return False
-  if new and project_id != project_id.strip('/'):
+  if new and (project_id != project_id.strip('/') or project_id.startswith('~')):
     return False
   parts = project_id.strip('/').split('/')
   return all(part not in ('', '.', '..') for part in parts)
 
 
-def prefixes(project_id: str) -> list:
+def prefixes(project_id: Optional[str]) -> list:
   """a/b/c -> [a/b/c, a/b, a]: the paths whose grants and visibility apply to a project"""
   parts = [part for part in (project_id or '').strip('/').split('/') if part]
   return ['/'.join(parts[:n]) for n in range(len(parts), 0, -1)]
 
 
-def applies_to(resource_id: str, project_id: str) -> bool:
+def applies_to(resource_id: Optional[str], project_id: Optional[str]) -> bool:
   """Whether a grant or a visibility on `resource_id` applies to the project, by path segments (a/b: not a/bc)"""
   resource_id = (resource_id or '').strip('/')
   project_id = (project_id or '').strip('/')

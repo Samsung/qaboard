@@ -11,6 +11,7 @@ import requests
 from moto import mock_aws
 
 from .conftest import new_token, bearer
+from .test_public_ids import setting  # noqa: F401 (fixture)
 from .test_access import team, ingest, PROJECT, SHA  # noqa: F401 (fixtures)
 from .test_admin_cli import events
 
@@ -237,7 +238,8 @@ def test_runs_send_big_files_to_the_bucket_and_the_server_keeps_the_index(team, 
   # only the big file that isn't part of the index
   assert answer["direct"] is True and answer["min_size"] == 1024 and list(answer["files"]) == ['plots/big.bin']
   signed = answer["files"]['plots/big.bin']
-  assert 'x-amz-checksum-sha256' in signed["headers"]
+  # with the algorithm's name: Ceph doesn't check a checksum that comes without it
+  assert 'x-amz-checksum-sha256' in signed["headers"] and signed["headers"]["x-amz-sdk-checksum-algorithm"] == 'SHA256'
   # its size and SHA-256 are part of what is signed
   assert 'content-length' in signed["url"] and 'x-amz-checksum-sha256' in signed["url"]
   assert requests.put(signed["url"], data=BIG, headers=signed["headers"]).status_code == 200
@@ -309,6 +311,41 @@ def test_owners_choose_the_largest_file_and_runs_are_told_why(team, s3):
   assert list(plan(team['bob'], token, run["id"], [{"path": "core.12345", "size": 5000}]).get_json()["files"]) == ['core.12345']
 
 
+def test_files_too_large_for_the_admins_bucket_send_people_to_them(team, s3, monkeypatch):
+  """The bucket of a group, or of every project: its limit isn't the project's owners' to raise"""
+  token = new_token(team['bob'])["token"]
+  for scope in ('group/', '*'):
+    assert connect(team['root'], scope=scope, prefix=scope.strip('/*') or 'all', max_file_size=4096).status_code == 200
+    run = start_run(team['bob'], token)
+    why = plan(team['bob'], token, run["id"], [{"path": "core.1", "size": 5000}]).get_json()["refused"]["core.1"]["error"]
+    assert "the bucket this server gives the project takes files up to 4 KB" in why, scope
+    assert "QA-Board's administrators can raise the bucket's limit" in why and "owner can raise" not in why
+    # what owners can do themselves, where the server lets them
+    assert "a project owner can connect the project's own bucket (" in why and "/docs/storage/buckets)" in why
+  monkeypatch.setenv('QABOARD_PROJECT_BUCKETS', 'admins')
+  why = plan(team['bob'], token, run["id"], [{"path": "core.1", "size": 5000}]).get_json()["refused"]["core.1"]["error"]
+  assert "administrators can raise" in why and "own bucket" not in why
+  # once the project has its own, its owners are the ones to ask
+  monkeypatch.delenv('QABOARD_PROJECT_BUCKETS')
+  assert connect(team['alice'], max_file_size=4096).status_code == 200
+  run = start_run(team['bob'], token)
+  why = plan(team['bob'], token, run["id"], [{"path": "core.1", "size": 5000}]).get_json()["refused"]["core.1"]["error"]
+  assert "the project's bucket takes" in why and "a project owner can raise the limit in Admin → Storage" in why and "administrators" not in why
+
+
+def test_files_too_large_for_the_server_are_refused_before_they_are_sent(team, s3, monkeypatch):
+  from backend import config
+  monkeypatch.setattr(config, 'upload_max_file_size', 4096)
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  answer = plan(team['bob'], token, run["id"], [{"path": "core.1", "size": 5000}, {"path": "ok.bin", "size": 4096}, {"path": "x"}, "junk"]).get_json()
+  assert answer["direct"] is False and answer["max_file_size"] == 4096 and list(answer["refused"]) == ['core.1']
+  # the same words as when the file is sent
+  response = team['bob'].put(f'/api/v1/output/{run["id"]}/files/core.1', data=b'x' * 5000, headers=bearer(token))
+  assert response.status_code == 413 and response.get_json() == answer["refused"]["core.1"]
+  assert "core.1 is 4.9 KB: this server takes files up to 4 KB" in response.get_json()["error"]
+
+
 def test_by_default_the_bucket_takes_everything_but_the_runs_index(team, s3, monkeypatch):
   monkeypatch.delenv('QABOARD_INLINE_MAX')
   assert connect(team['alice']).status_code == 200
@@ -322,7 +359,8 @@ def test_by_default_the_bucket_takes_everything_but_the_runs_index(team, s3, mon
 def test_projects_without_a_bucket_say_so_once(team, s3):
   token = new_token(team['bob'])["token"]
   run = start_run(team['bob'], token)
-  assert plan(team['bob'], token, run["id"], []).get_json() == {"direct": False}
+  from backend import config
+  assert plan(team['bob'], token, run["id"], []).get_json() == {"direct": False, "max_file_size": config.upload_max_file_size}
   from backend.database import db_session
   from backend.models import Output
   assert db_session.get(Output, run["id"]).storage_url is None
@@ -559,7 +597,7 @@ def test_the_server_copies_files_of_buckets_up_to_a_size_once_at_a_time(team, s3
   assert sorted(p.name for p in bucket_files.cache_dir().rglob('*') if p.is_file()) == [other.name]
 
 
-def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, client, monkeypatch):
+def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, client, monkeypatch, setting):
   """Cantaloupe asks where an image is without a user (services/cantaloupe/delegates.rb, backend/image_server.py)"""
   import time
   from urllib.parse import quote
@@ -616,6 +654,12 @@ def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, c
   assert not (folder / 'plots/big.bin').exists()
   assert client.get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 401
   assert team['dave'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 403
+  assert team['carol'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 204
+  # projects.hide_from_outsiders: a file only in the bucket exists, for who reads the project
+  setting('QABOARD_HIDE_FROM_OUTSIDERS', '1')
+  for who in (client, team['dave']):
+    refused = who.get('/api/v1/files/authorize', environ_overrides=iiif)
+    assert (refused.status_code, refused.headers.get('X-QABoard-Hidden')) == (403, '1')
   assert team['carol'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 204
 
 
@@ -762,6 +806,8 @@ def test_secrets_stay_when_the_form_doesnt_send_them(team, s3):
   # testing a saved bucket again
   response = team['alice'].post(f'/api/v1/project/storage/{bucket["id"]}', json={"scope": PROJECT, "test": True})
   assert response.status_code == 200 and response.get_json()["test"]["ok"] is True
+  tested, = [e for e in events() if e.action == 'bucket.test']
+  assert tested.project_id == PROJECT and tested.meta == {"scope": PROJECT, "ok": True}
 
 
 # ==========================================
@@ -919,6 +965,52 @@ def test_unfinished_uploads_go_with_their_run(team, parts):
   output.delete(soft=False)
   db_session.commit()
   assert unfinished(parts) == ['qaboard/someone-else/file.bin']
+
+
+def test_unfinished_uploads_of_storages_that_dont_list_them_by_folder(team, parts, monkeypatch):
+  """MinIO and its forks list a file's uploads with its whole key as the prefix, or all the bucket's: nothing for a folder"""
+  from backend import buckets
+  assert connect(team['alice']).status_code == 200
+  bucket = buckets.for_project(PROJECT)
+  folder = 'qaboard/a/b/c/'
+  for key in (f'{folder}plots/big.bin', 'qaboard/a/b/other/big.bin'):
+    parts.create_multipart_upload(Bucket=BUCKET, Key=key)
+  real = buckets.client(bucket)
+
+  class MinIO:
+    def __getattr__(self, name):
+      return getattr(real, name)
+
+    def get_paginator(self, name):
+      paginator = real.get_paginator(name)
+      if name != 'list_multipart_uploads':
+        return paginator
+      whole = lambda page, prefix: {**page, "Uploads": [u for u in page.get('Uploads') or [] if prefix in ('', u['Key'])]}  # noqa: E731
+      return SimpleNamespace(paginate=lambda Bucket, Prefix='': [whole(page, Prefix) for page in paginator.paginate(Bucket=Bucket)])
+
+  monkeypatch.setattr(buckets, 'client', lambda bucket: MinIO())
+  # AWS filters by prefix: nothing found is nothing there, the rest of the bucket isn't listed
+  assert buckets.abort_uploads(bucket, folder) == 0
+  compatible = buckets.Bucket(id=None, scope=PROJECT, url=bucket.url, options={**bucket.options, "provider": 's3'})
+  assert buckets.abort_uploads(compatible, folder) == 1
+  assert unfinished(parts) == ['qaboard/a/b/other/big.bin']
+
+
+def test_a_bucket_another_process_just_connected_is_found(team, s3):
+  """Each server process keeps the buckets it read for a moment: one that doesn't know a run's bucket yet reads them again"""
+  import time
+  from backend import buckets
+  stale = {"expires": time.monotonic() + 60, "buckets": ()}
+  assert connect(team['alice']).status_code == 200
+  url = f"s3://{BUCKET}/qaboard/{PROJECT}/-/ab/cd/output/x/"
+  buckets._cache.update(stale)
+  assert buckets.of_url(url, PROJECT) is not None
+  buckets._cache.update(stale)
+  assert buckets.of_url(url, 'group/other') is None
+  s3.put_object(Bucket=BUCKET, Key='datasets/a.png', Body=b'x')
+  assert connect(team['alice'], purposes=['inputs'], prefix='datasets').status_code == 200
+  buckets._cache.update(stale)
+  assert buckets.for_inputs(f's3://{BUCKET}/datasets/a.png', PROJECT) is not None
 
 
 def test_a_completed_file_of_another_size_is_removed(team, parts, client):

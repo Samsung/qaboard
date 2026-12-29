@@ -4,6 +4,7 @@ reporting.RunReporter.send_input_preview). The server is the fake one of test_ac
 backend/api/inputs.py put_input_preview.
 """
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,21 +45,25 @@ class TestMake(unittest.TestCase):
     self.assertIsNone(input_previews.make(self.folder / 'missing.png'))
     self.assertIsNone(input_previews.make(self.folder))
 
-  def test_a_folder_is_shown_by_its_first_image(self):
-    """Folder inputs (use_parent_folder): a slice of a test set, a sequence"""
+  def test_a_folder_is_shown_by_a_picture_of_it(self):
+    """Folder inputs (use_parent_folder): the rule is input_folders.py's, tested in test_input_folders.py"""
     from PIL import Image
-    folder = self.folder / 'slices' / 'indoor'
-    (folder / 'images').mkdir(parents=True)
+    folder = self.folder / 'drive'
+    (folder / 'rgb').mkdir(parents=True)
     (folder / 'labels.json').write_text('{}')
-    Image.new('RGB', (40, 20), (0, 0, 255)).save(folder / 'images' / '2.png')
-    Image.new('RGB', (40, 20), (255, 0, 0)).save(folder / 'images' / '10.png')
-    self.assertEqual(input_previews.folder_image(folder), folder / 'images' / '10.png')
-    # right in the folder first
+    for i in range(1, 13):
+      Image.new('RGB', (40, 20), (20 * i, 0, 0)).save(folder / 'rgb' / f'{i}.png')
+    data, about = input_previews.make(folder)
+    self.assertEqual(about, {"kind": "sequence", "count": 12, "truncated": False, "each": 0, "format": ".png"})
+    with Image.open(io.BytesIO(data)) as preview:
+      self.assertEqual(preview.size, (40, 20))
+    # somebody chose
     Image.new('RGB', (30, 30), (0, 255, 0)).save(folder / 'cover.jpg')
-    self.assertEqual(input_previews.folder_image(folder), folder / 'cover.jpg')
-    with Image.open(io.BytesIO(input_previews.make(folder))) as preview:
+    with Image.open(io.BytesIO(input_previews.make(folder)[0])) as preview:
       self.assertEqual(preview.size, (30, 30))
-    self.assertIsNone(input_previews.folder_image(self.folder / 'missing'))
+    self.assertIsNone(input_previews.make(self.folder / 'missing'))
+    (self.folder / 'empty').mkdir()
+    self.assertIsNone(input_previews.make(self.folder / 'empty'))
 
   def test_the_sites_decoders_read_what_pillow_does_not(self):
     """The decoders of the "qaboard.thumbnails" entry points, the ones the server uses: tried first, in turn"""
@@ -78,11 +83,11 @@ class TestMake(unittest.TestCase):
         return None
       return thumbnails.from_pixels(np.fromfile(path, dtype=np.uint16).reshape(400, 600), {"isBW": True}, size)
     with mock.patch.object(thumbnails, 'site_decoders', return_value=(('broken', broken), ('raw', raw_decoder))):
-      with Image.open(io.BytesIO(input_previews.make(raw))) as preview:
+      with Image.open(io.BytesIO(input_previews.make(raw)[0])) as preview:
         self.assertEqual((preview.format, preview.mode, preview.size), ('JPEG', 'RGB', (600, 400)))
       self.assertEqual(calls, [('broken', str(raw), 1024), ('raw', str(raw), 1024)])
       # what they don't read is left to Pillow
-      with Image.open(io.BytesIO(input_previews.make(self.folder / 'a.png'))) as preview:
+      with Image.open(io.BytesIO(input_previews.make(self.folder / 'a.png')[0])) as preview:
         self.assertEqual(preview.size, (8, 8))
     self.assertIsNone(input_previews.make(raw))
 
@@ -91,7 +96,8 @@ class TestMake(unittest.TestCase):
     Image.new('RGBA', (3000, 1000), (255, 0, 0, 128)).save(self.folder / 'wide.png')
     Image.new('I;16', (64, 32), 40000).save(self.folder / 'deep.tiff')
     for name, size in (('wide.png', (1024, 341)), ('deep.tiff', (64, 32))):
-      data = input_previews.make(self.folder / name)
+      data, about = input_previews.make(self.folder / name)
+      self.assertIsNone(about)
       with Image.open(io.BytesIO(data)) as preview:
         self.assertEqual((preview.format, preview.mode, preview.size), ('JPEG', 'RGB', size))
 
@@ -112,7 +118,7 @@ class TestSending(unittest.TestCase):
     self.input.write_bytes(b'pixels')
     self.server = FakeServer(input_preview=7)
     self.addCleanup(self.server.close)
-    patch = mock.patch.object(input_previews, 'make', side_effect=lambda path: JPEG)
+    patch = mock.patch.object(input_previews, 'make', side_effect=lambda path: (JPEG, None))
     self.make = patch.start()
     self.addCleanup(patch.stop)
 
@@ -134,6 +140,14 @@ class TestSending(unittest.TestCase):
     self.assertEqual(self.server.previews, {('group/repo', 7): JPEG})
     self.assertEqual(self.previews_sent(), [('/api/v1/inputs/7/preview?project=group%2Frepo', JPEG, 'Bearer token')])
     self.make.assert_called_once_with(self.input)
+
+  def test_says_what_the_folder_is(self):
+    """The server doesn't see it: the tile's "240 frames" comes from the run"""
+    about = {"kind": "sequence", "count": 240, "truncated": False, "each": 0, "format": ".png"}
+    self.make.side_effect = lambda path: (JPEG, about)
+    self.assertTrue(input_previews.send(self.server.url, 'group/repo', 7, self.input, token='token'))
+    headers = {name.lower(): value for name, value in self.server.requests[-1][3].items()}
+    self.assertEqual(json.loads(headers['x-qaboard-folder']), about)
 
   def test_servers_that_hide_integer_ids(self):
     """The input is named by its public id (backend/integer_ids.py)"""
@@ -160,15 +174,15 @@ class TestSending(unittest.TestCase):
     self.assertFalse(input_previews.send(self.server.url, 'group/repo', 7, self.input, token='token'))
     self.assertEqual(self.previews_sent(), [])
     # not an image for the server, an input it doesn't know, a server that is away
-    self.make.side_effect = lambda path: b'not a jpeg'
+    self.make.side_effect = lambda path: (b'not a jpeg', None)
     self.assertFalse(input_previews.send(self.server.url, 'group/repo', 7, self.input, token='token'))
-    self.make.side_effect = lambda path: JPEG
+    self.make.side_effect = lambda path: (JPEG, None)
     self.assertFalse(input_previews.send(self.server.url, 'group/repo', 8, self.input, token='token'))
     self.assertFalse(input_previews.send('http://127.0.0.1:9', 'group/repo', 7, self.input, token='token'))
     self.make.side_effect = RuntimeError('a decoder crashed')
     self.assertFalse(input_previews.send(self.server.url, 'group/repo', 7, self.input, token='token'))
     self.assertEqual(self.server.previews, {})
     # the server has one already: nothing to do
-    self.make.side_effect = lambda path: JPEG
+    self.make.side_effect = lambda path: (JPEG, None)
     self.assertTrue(input_previews.send(self.server.url, 'group/repo', 7, self.input, token='token'))
     self.assertFalse(input_previews.send(self.server.url, 'group/repo', 7, self.input, token='token'))

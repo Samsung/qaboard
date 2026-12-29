@@ -1,0 +1,58 @@
+.picture {
+  position: absolute;
+  inset: 0;
+}
+.picture .frame {
+  position: absolute;
+  inset: 0;
+}
+/* the folder's picture isn't seen around a frame of another shape */
+.picture[data-scrubbing] > img:first-child {
+  visibility: hidden;
+}
+/* what the folder is, or the name of the frame shown: readable on any picture, in both themes */
+.badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(17, 20, 24, 0.72);
+  color: #f6f7f9;
+  font-size: 11px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.badge svg {
+  flex: none;
+  opacity: 0.8;
+}
+.badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* where the pointer is in the folder: a mark per frame */
+.marks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 1px;
+  height: 3px;
+  pointer-events: none;
+}
+.marks i {
+  flex: 1;
+  background: rgba(17, 20, 24, 0.55);
+}
+.marks i[data-shown] {
+  background: #4c90f0;
+}

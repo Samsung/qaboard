@@ -4,7 +4,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { IconNames } from '@blueprintjs/icons';
 
@@ -227,12 +227,17 @@ describe('the What\'s new popup', () => {
     </ReleaseNotesProvider>,
     { siteConfig: { docs_root: '/' }, user }
   );
-  beforeEach(() => { window.localStorage.clear(); window.history.pushState({}, '', '/'); });
+  beforeEach(() => { window.localStorage.clear(); window.history.pushState({}, '', '/'); vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  // the notes load, which starts the popup's delay (act() renders when it ends), then the popup has its time to open
+  const settle = async () => {
+    await act(async () => {});
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+  };
 
   test('does not open on a first visit, and remembers what was already published', async () => {
     renderApp();
     await waitFor(() => expect(window.localStorage.getItem(LAST_SEEN_KEY)).toBe(slug));
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
     expect(screen.queryByTestId('whats-new-unread')).not.toBeInTheDocument();
   });
@@ -241,7 +246,7 @@ describe('the What\'s new popup', () => {
     returning();
     renderApp({ user: { is_logged: false } });
     expect(await screen.findByTestId('whats-new-unread')).toBeInTheDocument();
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
   });
 
@@ -250,7 +255,7 @@ describe('the What\'s new popup', () => {
     window.history.pushState({}, '', `${pathname}?client_id=x`);
     renderApp();
     expect(await screen.findByTestId('whats-new-unread')).toBeInTheDocument();
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
   });
 
@@ -279,7 +284,7 @@ describe('the What\'s new popup', () => {
       </ReleaseNotesProvider>,
       { siteConfig: { docs_root: '/' }, user: signed_in }
     );
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     fireEvent.click(screen.getByLabelText("What's new"));
     fireEvent.change(await screen.findByPlaceholderText(/search the release notes/i), { target: { value: 'boat' } });
     expect(screen.getByText('Added boats')).toBeInTheDocument();
@@ -297,7 +302,7 @@ describe('the What\'s new popup', () => {
       { siteConfig: { docs_root: '/' }, user: signed_in }
     );
     expect(await screen.findByTestId('whats-new-unread')).toBeInTheDocument();
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
   });
 
@@ -306,7 +311,7 @@ describe('the What\'s new popup', () => {
     renderApp();
     // let the notes load
     await waitFor(() => expect(screen.getByLabelText("What's new")).toBeInTheDocument());
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
     expect(screen.queryByTestId('whats-new-unread')).not.toBeInTheDocument();
   });
@@ -322,7 +327,7 @@ describe('the What\'s new popup', () => {
       </ReleaseNotesProvider>,
       { siteConfig: { docs_root: '/' }, user: signed_in }
     );
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     fireEvent.click(screen.getByLabelText("What's new"));
     expect(await screen.findByRole('heading', { name: section })).toBeInTheDocument();
   });
@@ -340,7 +345,7 @@ describe('the What\'s new popup', () => {
         <WhatsNewButton />
       </ReleaseNotesProvider>
     );
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
   });
 
@@ -354,7 +359,7 @@ describe('the What\'s new popup', () => {
       </ReleaseNotesProvider>,
       { siteConfig: { docs_root: '/' }, user: signed_in }
     );
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await settle();
     expect(screen.queryByText('Hover boards')).not.toBeInTheDocument();
     expect(screen.queryByTestId('whats-new-unread')).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("What's new"));

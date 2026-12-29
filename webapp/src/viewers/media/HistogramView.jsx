@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { Classes } from "@blueprintjs/core";
 
 import { colorAt } from "../../image-viewer/colormaps";
-import { STEP_CURSOR_COLOR } from "../../sideColors";
+import { STEP_CURSOR_COLOR } from "../../design/sideColors";
 import { axisTicks } from "./axis";
 import { distribution, histogramRange, quantiles } from "./histogram";
 import { formatStep, nextStep, snap } from "./media";

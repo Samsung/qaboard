@@ -2,11 +2,11 @@
 // The recordings are tests/fixtures/recordings/ (make.py): the new run's path drifts from the reference's.
 // The Rerun viewer draws with WebGL 2: headless Chromium has it with SwiftShader.
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
-test.use({ launchOptions: {
-  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
-  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
+test.use({ launchOptions: async ({ launchOptions, browserName }, provide) => {
+  const args = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
+  await provide(browserName === 'chromium' ? { ...launchOptions, args } : launchOptions);
 } });
 // the viewer's WebAssembly is 75 MB: compiling it takes a while on CI's machines
 test.setTimeout(120_000);
@@ -50,7 +50,7 @@ const recordings = {
   ref: readFileSync(new URL('../../tests/fixtures/recordings/reference.mcap', import.meta.url)),
 };
 
-const setup = async (page, { manifests, missing = [] }) => {
+const setup = async (page, { manifests, missing = [], texts = {} }) => {
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
@@ -67,7 +67,8 @@ const setup = async (page, { manifests, missing = [] }) => {
       requested.push(hexsha);
       return route.fulfill({ body: recordings[hexsha], contentType: 'application/octet-stream' });
     }
-    return route.fulfill({ status: 404, body: '' });
+    const text = texts[hexsha]?.[pathname.split('/').at(-1)];
+    return text === undefined ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ body: text, contentType: 'text/plain' });
   });
   // the viewer is offline: no usage data, no update checks
   const outside = [];
@@ -99,10 +100,11 @@ test('shows the new recording next to the reference, loaded and synced, offline'
   await expect(viewer.locator('.qa-recording-pane canvas')).toHaveCount(2);
   await expect(page.getByText('Identical to the reference')).toHaveCount(0);
   await expect(page.getByLabel('Download recording.mcap')).toHaveCount(2);
-  await expect(viewer.getByRole('button', { name: 'Time synced' })).toBeVisible();
+  // both start at the same time: there's nothing to align
+  await expect(viewer.getByRole('button', { name: 'Same timestamps' })).toHaveCount(0);
 
   // the camera: moving one 3D view moves the other's
-  await expect(viewer.getByRole('button', { name: 'Camera synced' })).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Synced' })).toBeVisible();
   const cameras = () => viewer.evaluate(async root => Promise.all(['new', 'reference'].map(async side => {
     const rerun = root.rerunViewers[side];
     const view = (await rerun.getState()).views.find(v => v.class === '3D');
@@ -118,17 +120,27 @@ test('shows the new recording next to the reference, loaded and synced, offline'
     await page.mouse.move(x + 150, y + 40, { steps: 10 });
     await page.mouse.up();
   };
-  await drag(0);
-  await expect.poll(async () => {
-    const [new_, ref] = await cameras();
-    return !!new_ && JSON.stringify(new_) !== JSON.stringify(before) && JSON.stringify(new_) === JSON.stringify(ref);
-  }).toBe(true);
+  // Rerun sees a drag that ends before it draws its next frame as a click: again, when a frame takes a second (WebKit, on the CPU)
+  const dragUntil = (index, moved) => expect(async () => {
+    await drag(index);
+    await expect.poll(async () => moved(...(await cameras()).map(camera => JSON.stringify(camera)))).toBe(true);
+  }).toPass();
+  await dragUntil(0, (new_, ref) => !!new_ && new_ !== JSON.stringify(before) && new_ === ref);
   const after_new = (await cameras())[0];
-  await drag(1);
+  await dragUntil(1, (new_, ref) => ref !== JSON.stringify(after_new) && new_ === ref);
+
+  // the wheel's zoom goes on for a while in the one people use: the other ends at the same place
+  const before_zoom = (await cameras())[0];
+  const box = await viewer.locator('.qa-recording-canvas').first().boundingBox();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+  for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -120);
+  let last;
   await expect.poll(async () => {
-    const [new_, ref] = await cameras();
-    return JSON.stringify(ref) !== JSON.stringify(after_new) && JSON.stringify(new_) === JSON.stringify(ref);
-  }).toBe(true);
+    const now = await cameras();
+    const still = JSON.stringify(now) === JSON.stringify(last);
+    last = now;
+    return still && JSON.stringify(now[0]) !== JSON.stringify(before_zoom) && JSON.stringify(now[0]) === JSON.stringify(now[1]);
+  }, { intervals: [1000], timeout: 20_000 }).toBe(true);
 
   // A/B: one at a time
   await viewer.getByRole('button', { name: 'A/B' }).click();
@@ -149,9 +161,57 @@ test('shows the new recording alone when the reference has none', async ({ page 
 });
 
 test('stops waiting when a recording can\'t be downloaded', async ({ page }) => {
-  // the manifest lists the file, the server doesn't have it: Rerun says so in the view
+  // the manifest lists the file, the server doesn't have it: its side says so, the other one opens
   await setup(page, { manifests: { new: manifest(recordings.new, 'new'), ref: manifest(recordings.ref, 'ref') }, missing: ['ref'] });
   const viewer = page.locator('.qa-recording');
   await expect(viewer).toHaveAttribute('data-loaded', 'true', { timeout: 100_000 });
+  await expect(viewer.getByText("The server doesn't have this file anymore")).toBeVisible();
   await expect(viewer.getByRole('button', { name: 'From above' })).toBeEnabled();
+});
+
+test("doesn't open a recording too large for a browser, and offers it to other tools", async ({ page }) => {
+  await setup(page, { manifests: { new: { 'recording.mcap': { st_size: 2_000_000_000, md5: 'new' } }, ref: {} }, missing: ['new'] });
+  const viewer = page.locator('.qa-recording');
+  await expect(viewer.getByText('This recording is too large to open here')).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Download 2.0 GB' })).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Open anyway' })).toHaveCount(0);
+  await expect(viewer.locator('canvas')).toHaveCount(0);
+});
+
+test('clicking an event moves both recordings there, and the topics\' plots', async ({ page }) => {
+  const event = (time, name) => JSON.stringify({ time, name, severity: 'error' });
+  const texts = {
+    new: {
+      'recording.events.jsonl': `${event(0.5, 'collision')}\n${event(1.2, 'planner')}`,
+      'recording.series.json': JSON.stringify({ format: 'qaboard-series', version: 1, started_at: 0, series: {
+        speed: { points: 3, step: [0, 1, 2], time: [0, 1, 2], value: [1, 2, 3], axis: 'time', x: [0, 1, 2] },
+      } }),
+    },
+    ref: { 'recording.events.jsonl': event(0.8, 'lidar') },
+  };
+  const listed = hexsha => ({ ...manifest(recordings[hexsha], hexsha), ...Object.fromEntries(Object.keys(texts[hexsha]).map(path => [path, { st_size: 1, md5: `${hexsha}-${path}` }])) });
+  await setup(page, { manifests: { new: listed('new'), ref: listed('ref') }, texts });
+  const viewer = page.locator('.qa-recording');
+  // how long after the start of each recording they are, in seconds
+  const times = () => viewer.evaluate(async root => Promise.all(['new', 'reference'].map(async side => {
+    const recording = (await root.rerunViewers[side].getState()).recordings[0];
+    const { timeline, time } = recording.currentTime;
+    const { timeRange } = recording.timelines.find(({ name }) => name === timeline);
+    return [recording.playState, Math.round((Number(time) - Number(timeRange.start)) / 1e7) / 100];
+  })));
+  // before they are loaded: they start there, although qaboard.yaml says at the end
+  await page.getByRole('button', { name: /collision/ }).click();
+  await expect(viewer).toHaveAttribute('data-loaded', 'true', { timeout: 100_000 });
+  await expect.poll(times).toEqual([['paused', 0.5], ['paused', 0.5]]);
+  expect(decodeURIComponent(page.url())).toContain('"moment":{"run":1,"time":0.5}');
+  // the reference's own
+  await page.getByRole('button', { name: /lidar/ }).click();
+  await expect.poll(times).toEqual([['paused', 0.8], ['paused', 0.8]]);
+  const cursor = page.getByTestId('series-viewer').locator('.shapelayer path');
+  await expect(cursor).toHaveCount(1);
+  const place = async () => (await cursor.boundingBox()).x;
+  const before = await place();
+  await page.getByRole('button', { name: /planner/ }).click();
+  await expect.poll(times).toEqual([['paused', 1.2], ['paused', 1.2]]);
+  await expect.poll(place).toBeGreaterThan(before);
 });

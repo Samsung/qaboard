@@ -5,7 +5,7 @@
 import { screen, fireEvent } from '@testing-library/react';
 
 import AuthButton from '../Auth';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', is_admin: false };
@@ -36,6 +36,17 @@ test('admins see the admin panel', async () => {
   renderWithProviders(<AuthButton/>, { user: { ...alice, is_admin: true }, siteConfig: {} });
   await openMenu();
   expect(screen.getByRole('menuitem', { name: 'Admin' })).toHaveAttribute('href', '/admin');
+});
+
+test.each([
+  [{ requests: [{ id: 5 }], storage_requests: 2 }, '3 access and storage requests to review', '/admin/requests'],
+  [{ requests: [], storage_requests: 1 }, '1 storage request to review', '/admin/storage/quotas'],
+])('admins see how many requests wait for them, and where', async (answer, title, href) => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(url => Promise.resolve(new Response(JSON.stringify(url.includes('/admin/access-requests') ? answer : {}))));
+  renderWithProviders(<AuthButton/>, { user: { ...alice, is_admin: true }, siteConfig: {} });
+  expect(await screen.findByTitle(title)).toBeInTheDocument();
+  await openMenu();
+  expect(screen.getByRole('menuitem', { name: /Admin/ })).toHaveAttribute('href', href);
 });
 
 test('in the sidebar, a click shows its links in a panel', async () => {

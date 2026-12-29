@@ -1,7 +1,7 @@
 // The video viewer on the commit page, with real videos, against a mocked API.
 // The fixtures are AV1: Playwright's Chromium can't decode H.264.
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = { outputs: { visualizations: [{ name: 'Camera', path: 'video.mp4' }] } };
@@ -207,14 +207,14 @@ test('says which frames show, their decoded values, and where the videos differ'
         pixels.push(Object.fromEntries(params));
         const [w, h] = [Number(params.get('w')), Number(params.get('h'))];
         return route.fulfill({
-          body: Buffer.alloc(w * h * 3, 77),
+          body: Buffer.alloc(w * h * 3, Buffer.from([77, 128, 131])),
           contentType: 'application/octet-stream',
           headers: { 'X-Pixels-Dtype': 'uint8', 'X-Pixels-Shape': `${h},${w},3`, 'X-Pixels-Mode': 'Y Cb Cr, 8-bit' },
         });
       },
       '/api/v1/output/video/diff': route => route.fulfill({ json: {
         frames, compared: 100, complete: true, reason: null, width: 320, height: 180, max_value: 255,
-        regions: [{ x: 200, y: 100, w: 80, h: 60, value: 141 / 255, diff: 1, frame: 74, start: 0, end: 99 }],
+        regions: [{ x: 200, y: 100, w: 80, h: 60, value: 141 / 255, diff: 1, frame: 74, start: 70, end: 78 }],
       } }),
     },
   });
@@ -229,13 +229,14 @@ test('says which frames show, their decoded values, and where the videos differ'
   await stage.hover();
   for (let i = 0; i < 11; i++) await page.keyboard.press('ArrowRight');
   await expect(frame).toHaveText('frame 11 / 100');
-  // its type (P) is known once the server compared the videos
-  await expect(page.getByLabel('Frames shown')).toHaveText('Frame 11 · both');
+  await expect(frame).toHaveAttribute('data-frames', 'exact');
+  // nothing to warn about
+  await expect(page.getByLabel('Frames shown')).toHaveCount(0);
 
   // the decoded values of the pixel under the pointer, of that very frame
   const box = await stage.boundingBox();
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
-  await expect(page.locator('.qiv-readout')).toContainText('decoded 77 77 77');
+  await expect(page.locator('.qiv-readout')).toContainText('decoded 77 128 131');
   expect(pixels.some(p => p.frame === '11' && p.video_url.endsWith('/output/video.mp4'))).toBe(true);
 
   // a click pins the pixel, like in the image viewer: its values stay while the mouse moves, and the video doesn't play
@@ -251,6 +252,20 @@ test('says which frames show, their decoded values, and where the videos differ'
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
   await expect(readout).not.toContainText(pinned);
 
+  // zoomed in as far as it goes, the three values are written on each pixel. They used not to fit: only the grid showed
+  await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.5);
+  for (let i = 0; i < 30; i++) await page.mouse.wheel(0, -400);
+  await expect(page.locator('.qiv-values-badge').first()).toContainText('Y Cb Cr, 8-bit');
+  // the grid's lines are translucent, the digits aren't
+  const digits = () => page.locator('.video-pixel-values').evaluateAll(canvases => canvases.map(canvas => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    return data.filter((value, i) => i % 4 === 3 && value > 230).length > 1000;
+  }));
+  await expect.poll(digits).toEqual([true, true]);
+  // on their pixels: the video's box isn't rounded to whole pixels, which the zoom would magnify
+  expect(await page.locator('video').evaluateAll(videos => videos.map(v => [v.offsetWidth, v.offsetHeight]))).toEqual([[320, 180], [320, 180]]);
+  await page.keyboard.press('0');
+
   // what's in the files
   await page.getByRole('button', { name: "What's in the files" }).click();
   await expect(page.locator('.video-info')).toContainText('av1 (Main)');
@@ -263,9 +278,96 @@ test('says which frames show, their decoded values, and where the videos differ'
   await expect(page.locator('.video-difference-strip')).toBeVisible();
   await page.getByRole('button', { name: 'Regions of interest' }).click();
   await page.getByText('Differences, whole video').click();
-  await expect(frame).toHaveText('frame 74 / 100');
-  await expect(page.getByLabel('Frames shown')).toHaveText('Frame 74 · bothP');
+  // it says when: a period, and how long
+  await expect(page.getByText(/#1 · diff 55% · frames 70–78 \(0\.4 s\)/).first()).toBeVisible();
   await expect(page.locator('.video-region-outline').first()).toBeVisible();
+  // it loops on these frames, with a bit of the video around them, from a keyframe
+  await expect(page.getByRole('slider', { name: 'Start of the loop' })).toHaveAttribute('aria-valuenow', '50');
+  await expect(page.getByRole('slider', { name: 'End of the loop' })).toHaveAttribute('aria-valuenow', '86');
+  const seen = await page.getByLabel('New video').evaluate(async video => {
+    const all = [];
+    while (all.length < 400 && all.filter((time, i) => i > 0 && time < all[i - 1] - 0.5).length < 2) {
+      all.push(video.currentTime);
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    return { restarts: all.filter((time, i) => i > 0 && time < all[i - 1] - 0.5).length, from: Math.min(...all), to: Math.max(...all) };
+  });
+  expect(seen.restarts).toBe(2);
+  expect(seen.from).toBeGreaterThan(1.99);
+  expect(seen.to).toBeLessThan(3.6);
+  // or pauses on the frame where it differs most
+  await page.getByRole('radio', { name: 'Worst frame' }).click();
+  await expect(frame).toHaveText('frame 74 / 100');
+  await expect(frame).toHaveAttribute('data-frames', 'exact');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+});
+
+test('numbers the frames like the project does, and goes to the one clicked on a plot', async ({ page }) => {
+  const config = { outputs: { visualizations: [
+    { name: 'Camera', path: 'video.mp4', frame_step: 2 },
+    { name: 'Quality', path: 'psnr.plotly.json' },
+  ] } };
+  // a clip cut from a recording, whose plot counts the recording's frames
+  const cut = data => {
+    const copy = structuredClone(data);
+    copy.data.qatools_config = config;
+    for (const run of Object.values(copy.batches.default.outputs)) run.configurations = ['base', { view: { videos: { first_frame: 1200 } } }];
+    return copy;
+  };
+  const numbers = Array.from({ length: 100 }, (_, i) => 1200 + 2 * i);
+  const psnr = { data: [{ type: 'scatter', mode: 'lines+markers', name: 'PSNR', x: numbers, y: numbers.map((_, i) => 30 + (i % 7)) }],
+    layout: { height: 300, hovermode: 'closest', xaxis: { title: { text: 'Frame' } }, yaxis: { title: { text: 'PSNR' } } } };
+  const manifest = hexsha => ({
+    'video.mp4': { st_size: videos[hexsha].length, md5: hexsha },
+    'psnr.plotly.json': { st_size: 1000, md5: `psnr-${hexsha}` },
+  });
+  await setup(page, {
+    manifests: { new: manifest('new'), ref: manifest('ref') },
+    server: {
+      '/api/v1/project': route => route.fulfill({ json: { qatools_config: config } }),
+      '/api/v1/commit/new': route => route.fulfill({ json: cut(commit('new', 1, 'New')) }),
+      '/api/v1/commit/ref': route => route.fulfill({ json: cut(commit('ref', 2, 'Reference')) }),
+      '/api/v1/output/video/info': route => route.fulfill({ json: fixtureInfo }),
+    },
+  });
+  // after setup's routes: the last one wins
+  await page.route('**/psnr.plotly.json*', route => route.fulfill({ json: psnr }));
+  await loaded(page.getByLabel('New video'));
+  await loaded(page.getByLabel('Reference video'));
+  const frame = page.getByLabel('Frame', { exact: true });
+  await expect(frame).toHaveText('frame 1200 in 1200–1398');
+
+  // type a number
+  await page.locator('.video-stage').hover();
+  await page.keyboard.press('g');
+  await page.getByLabel('Go to frame').fill('1242');
+  await page.keyboard.press('Enter');
+  await expect(frame).toHaveText('frame 1242 in 1200–1398');
+  await expect(frame).toHaveAttribute('data-frames', 'exact');
+  expect((await times(page)).every(time => Math.abs(time - 21.5 / 25) < 0.021)).toBe(true);
+
+  // click a point of the plot
+  const plot = page.locator('.js-plotly-plot').first();
+  await plot.scrollIntoViewIfNeeded();
+  await expect(page.getByText('Click a point to show its frame in the video.')).toBeVisible();
+  const click = async i => {
+    const at = await plot.evaluate((gd, index) => {
+      const { xaxis, yaxis } = gd._fullLayout;
+      const { left, top } = gd.getBoundingClientRect();
+      return { x: left + xaxis._offset + xaxis.d2p(1200 + 2 * index), y: top + yaxis._offset + yaxis.d2p(30 + (index % 7)) };
+    }, i);
+    await page.mouse.move(at.x, at.y, { steps: 3 });
+    // Plotly finds the point under the mouse at most every 50 ms, and a click is on the last one it found
+    await expect(plot.locator('.hoverlayer .hovertext')).toContainText(`(${1200 + 2 * i}`);
+    await page.mouse.click(at.x, at.y);
+  };
+  await click(60);
+  await expect(frame).toHaveText('frame 1320 in 1200–1398');
+  await expect.poll(() => plot.evaluate(gd => gd.layout.shapes?.map(shape => shape.x0))).toEqual([1320]);
+  // the page's link opens on it
+  await expect(page).toHaveURL(/1320/);
+  await page.reload();
+  await expect(frame).toHaveText('frame 1320 in 1200–1398');
 });
 
 test('highlights the values picked on the histogram', async ({ page }) => {
@@ -328,16 +430,18 @@ test('takes the whole screen, the videos centered and as large as they fit', asy
     const [stage, header, transport] = await Promise.all(['.video-stage', '.qiv-header', '.video-transport'].map(s => page.locator(s).boundingBox()));
     return { stage, top: header.y + header.height, bottom: transport.y };
   };
-  // the transport at the bottom of the screen, the videos centered above it
+  // the transport at the bottom of the screen, the videos centered above it. In Firefox, full screen is as large as the
+  // screen, not as the viewport
   const centered = async () => {
     const { stage, top, bottom } = await boxes();
+    const [width, height] = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
     const room = bottom - top;
     return [
       Math.abs((stage.y - top) - (bottom - stage.y - stage.height)) <= 2,
-      Math.abs((stage.x) - (1280 - stage.x - stage.width)) <= 2,
+      Math.abs((stage.x) - (width - stage.x - stage.width)) <= 2,
       // they fill the room's width or its height
-      1280 - 24 - stage.width <= 2 || room - stage.height <= 4,
-      bottom > 720 - 60,
+      width - 24 - stage.width <= 2 || room - stage.height <= 4,
+      bottom > height - 60,
     ];
   };
   for (const mode of ['Side by side', 'Wipe', 'Single', 'Difference']) {
@@ -349,9 +453,36 @@ test('takes the whole screen, the videos centered and as large as they fit', asy
   await expect(page.locator('.video-stage')).toHaveClass(/video-stacked/);
   const { stage } = await boxes();
   expect(stage.width).toBeGreaterThan(1280 * 2 / 3);
+  // zoomed in, the videos fill the empty bands above and under them, and the pixel under the pointer stays there
+  await page.getByRole('radio', { name: 'Side by side' }).click();
+  const readout = page.locator('.qiv-readout');
+  const fitted = (await boxes()).stage;
+  expect(fitted.height).toBeLessThan(450);
+  await page.mouse.move(fitted.x + fitted.width * 0.2, fitted.y + fitted.height * 0.3);
+  await expect(readout).toContainText(/x \d+ y \d+/);
+  const position = async () => (await readout.textContent()).match(/x (\d+) y (\d+)/).slice(1).map(Number);
+  const [x, y] = await position();
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200);
+  await expect.poll(async () => {
+    const { stage, top, bottom } = await boxes();
+    return bottom - top - stage.height <= 4;
+  }).toBe(true);
+  const [zoomed_x, zoomed_y] = await position();
+  expect(Math.abs(zoomed_x - x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(zoomed_y - y)).toBeLessThanOrEqual(1);
+  await page.keyboard.press('0');
+  await expect.poll(async () => (await boxes()).stage.height).toBe(fitted.height);
+  await page.getByRole('radio', { name: 'Difference' }).click();
+  await expect(page.locator('.video-stage')).toHaveClass(/video-stacked/);
   // f leaves
   await page.locator('.video-stage').hover();
   await page.keyboard.press('f');
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
+  // a screen a bit less wide than the videos: side by side still means it. Browsers don't resize a window in full screen
+  await page.getByRole('radio', { name: 'Side by side' }).click();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(async () => (await boxes()).bottom).toBeGreaterThan(await page.evaluate(() => window.innerHeight) - 60);
   await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
 });

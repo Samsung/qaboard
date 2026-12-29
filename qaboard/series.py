@@ -29,6 +29,10 @@ matching the two series' steps once they are downsampled. The declarations are k
 
     {..., "axes": {"val/*": "epoch"},
      "series": {"val/loss": {..., "axis": "epoch", "x": [1, 2, ...]}}}
+
+Values that are about a moment rather than a step, a robot's speed, have the axis "time" (`SeriesWriter(by_time_since=...)`):
+`x` is then the same as `time`.
+
 The web app reads both files into the same model (webapp/src/viewers/series/series.js): both are tested on
 tests/fixtures/series/. Change one, change the other.
 
@@ -130,6 +134,15 @@ def _round(value: float) -> float:
   return float(f"{value:.6g}")
 
 
+def _round_time(seconds: float) -> float:
+  """To the millisecond, halves up like Math.round() in the web app: round() takes them to the even one"""
+  milliseconds = seconds * 1000
+  if not math.isfinite(milliseconds):
+    return seconds
+  below = math.floor(milliseconds)
+  return (below + (milliseconds - below >= 0.5)) / 1000
+
+
 def _round_x(value: float) -> float:
   """Values of an axis: whole numbers as they are (step 1234567 is not 1234570), others like values"""
   if isinstance(value, int) or value == int(value):
@@ -183,7 +196,7 @@ class Downsampled:
     series: dict[str, Any] = {
       'points': self.points,
       'step': [b[0] for b in self.buckets],
-      'time': [round(b[1] - started_at, 3) for b in self.buckets],
+      'time': [_round_time(b[1] - started_at) for b in self.buckets],
       # buckets without a finite value (NaN, infinities) are null: a gap in the plot
       'value': [_round(b[2] / b[3]) if b[3] else None for b in self.buckets],
     }
@@ -195,6 +208,25 @@ class Downsampled:
       series['axis'] = self.axis
       series['x'] = [_round_x(b[7]) if b[7] is not None else None for b in self.buckets]
     return series
+
+  @classmethod
+  def from_dict(cls, series: dict[str, Any], started_at: float, max_points: int = MAX_POINTS) -> 'Downsampled':
+    """to_dict() read back, to add points to it (without its axis). Raises ValueError or TypeError"""
+    self = cls(max_points)
+    steps, values, self.points = series['step'], series['value'], int(series['points'])
+    if not steps or not len(steps) <= self.points:
+      raise ValueError("not a series' points")
+    # all the buckets but the last are full
+    while self.stride * len(steps) < self.points:
+      self.stride *= 2
+    lows, highs = series.get('min', values), series.get('max', values)
+    for i, (step, time, value) in enumerate(zip(steps, series['time'], values)):
+      count = min(self.stride, self.points - i * self.stride)
+      if count < 1:
+        raise ValueError("not a series' points")
+      finite = count if value is not None else 0
+      self.buckets.append([int(step), started_at + float(time), value * finite if finite else 0.0, finite, lows[i], highs[i], count, None])
+    return self
 
 
 def _not_json(constant: str) -> float:
@@ -274,7 +306,7 @@ def parse_series(text: str, max_points: int = MAX_POINTS) -> dict[str, Any]:
   # e.g. another program's series.json: an object, but not lines of values
   if not series:
     raise ValueError('no line has a number')
-  return {'started_at': round(started_at or 0.0, 3), 'series': {key: s.to_dict(started_at or 0.0) for key, s in series.items()}}
+  return {'started_at': _round_time(started_at or 0.0), 'series': {key: s.to_dict(started_at or 0.0) for key, s in series.items()}}
 
 
 def _is_finite(value: Any) -> bool:
@@ -339,16 +371,18 @@ def _saved_axes(path: Path) -> dict[str, str]:
 class SeriesWriter:
   """
   Appends to a run's series.jsonl, and keeps its series.json up to date: `append()` buffers, `flush()` writes.
-  With `resume`, continues the files that are there: steps go on from the last one.
+  With `resume`, continues the files that are there: steps go on from the last one. Without `history`, only the
+  plots continue: `aggregate()` knows what is added from then on.
   Not thread-safe: callers hold a lock, which `flush(lock)` holds only while it copies what to write, not while it
   writes (slow on some network file systems): `append()` doesn't wait for the files.
   """
   def __init__(self, output_dir: str | Path, resume: bool = False, max_points: int = MAX_POINTS,
-               name: str = '', history: bool = True, axes: Mapping[str, str] | None = None):
+               name: str = '', history: bool = True, axes: Mapping[str, str] | None = None, by_time_since: float | None = None):
     """
     - name: the files are <name>.series.jsonl and <name>.series.json, e.g. system.series.json (qaboard/system_metrics.py)
     - history: whether to write the .jsonl with every point, or only the .json, whose size is bounded
     - axes: the horizontal axis of series, see set_axis. With `resume`, those of the files are kept, under these.
+    - by_time_since: plots the series by time instead of by step, in seconds since this one: a recording's start
     """
     self.output_dir = Path(output_dir)
     self.max_points = max_points
@@ -357,9 +391,11 @@ class SeriesWriter:
     self.history = history
     self.series: dict[str, Downsampled] = {}
     self.last: dict[str, float] = {}       # the last finite value of each series
+    self.not_finite: dict[str, int] = {}   # the series that are NaN or infinite now, and since which step
     self.stats: dict[str, list[float]] = {}  # of its finite values: [min, max, sum, how many]
     self.last_step = -1
-    self.started_at: float | None = None
+    self.started_at: float | None = by_time_since
+    self.by_time = by_time_since is not None
     self.rows = 0
     self._dirty = False
     self._file: IO[str] | None = None
@@ -372,15 +408,29 @@ class SeriesWriter:
         self.set_axis(pattern, key)
     for pattern, key in (axes or {}).items():
       self.set_axis(pattern, key)
-    if resume:
+    if resume and history:
       for step, time, values in read_history(self.output_dir / self.history_name):
         self._add(step, time, values)
+    elif resume:
+      self._resume_summary()
     else:
       for file_name in (self.history_name, self.summary_name):
         try:
           (self.output_dir / file_name).unlink()
         except OSError:
           pass
+
+  def _resume_summary(self) -> None:
+    """Continues the points of the .json, all there is without a history. What can't be read starts over"""
+    try:
+      saved = _parse_summary(json.loads((self.output_dir / self.summary_name).read_text(encoding='utf-8')))
+      started_at = float(saved['started_at'])
+      series = {key: Downsampled.from_dict(s, started_at, self.max_points) for key, s in saved['series'].items()}
+    except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+      return
+    if series:
+      self.series, self.started_at = series, started_at
+      self.last_step = max(s.buckets[-1][0] for s in series.values())
 
   def set_axis(self, pattern: str, key: str) -> None:
     """
@@ -404,6 +454,8 @@ class SeriesWriter:
 
   def axis_of(self, key: str) -> str | None:
     """The series that is the axis of `key`, None for its steps"""
+    if self.by_time:
+      return 'time'
     axis = self.axes.get(key)
     if axis is None:
       axis = next((how for pattern, how in self.axes.items() if pattern != '*' and fnmatchcase(key, pattern)), None)
@@ -420,15 +472,20 @@ class SeriesWriter:
       series = self.series.get(key)
       if series is None:
         series = self.series[key] = Downsampled(self.max_points)
-        series.axis = self.axis_of(key) if self.axes else None
+        series.axis = self.axis_of(key) if self.axes or self.by_time else None
       x = None
-      if series.axis is not None:
+      if self.by_time:
+        x = _round_time(time - self.started_at)
+      elif series.axis is not None:
         # logged with it, else the last value before, like wandb's step_sync
         x = values.get(series.axis)
         if x is None or not math.isfinite(x):
           x = self.last.get(series.axis)
       series.add(step, value, time, x)
-      if math.isfinite(value):
+      if not math.isfinite(value):
+        self.not_finite.setdefault(key, step)
+      else:
+        self.not_finite.pop(key, None)
         self.last[key] = value
         stats = self.stats.get(key)
         if stats is None:
@@ -467,7 +524,7 @@ class SeriesWriter:
     return {
       'format': FORMAT,
       'version': VERSION,
-      'started_at': round(started_at, 3),
+      'started_at': _round_time(started_at),
       'updated_at': round(time_module.time(), 3),
       **({'axes': dict(self.axes)} if self.axes else {}),
       'series': {key: series.to_dict(started_at) for key, series in self.series.items()},

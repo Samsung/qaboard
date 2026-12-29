@@ -1,12 +1,12 @@
 // The slow work on volumes: decompressing and reading files, the values' percentiles, the labels' sizes. Runs in a
 // Web Worker (worker.js) when there is one, so that the page stays responsive with large volumes, else here (tests).
-import { parseNifti } from './nifti';
+import { parseVolume } from './mrc';
 import { as_labels, intensity_stats, label_stats } from './slices';
 
 export const tasks = {
   // kind: 'labels' for label maps: integers, with what each label takes; else intensities, with their range
   parse: async ({ buffer, kind }) => {
-    const volume = await parseNifti(buffer);
+    const volume = await parseVolume(buffer);
     if (kind === 'labels') {
       const labels = as_labels(volume);
       return { ...labels, ...label_stats(labels) };

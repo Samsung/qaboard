@@ -319,3 +319,23 @@ def test_reading_settings_leaves_the_session_alone(admin):
   assert git_hosts.default
   assert not (db_session.registry.has() and db_session().in_transaction())
   assert engine.pool.checkedout() == 0
+
+
+def test_a_read_during_a_save_doesnt_bring_back_the_old_value(client, monkeypatch):
+  """A thread that read the settings just before a save finishes after it: what it read is older"""
+  from backend import settings
+  from backend.database import db_session
+  from backend.models import Setting
+  settings.invalidate_cache()
+  dumps, saved = json.dumps, []
+  def saves_meanwhile(*args, **kwargs):
+    # the rows are read, not in the cache yet
+    if not saved:
+      saved.append(True)
+      db_session.add(Setting(key='ingest.auth', value={"value": "warn"}))
+      db_session.commit()
+      settings.invalidate_cache()
+    return dumps(*args, **kwargs)
+  monkeypatch.setattr(settings.json, 'dumps', saves_meanwhile)
+  assert settings.setting('ingest.auth') != 'warn' and saved
+  assert settings.setting('ingest.auth') == 'warn'

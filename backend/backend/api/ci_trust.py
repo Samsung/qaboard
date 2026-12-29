@@ -5,7 +5,8 @@ exchange their OIDC ID token for a short-lived token of the account.
 import logging
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import ci_trust
 from .. import service_accounts as accounts
 from .auth import session_required
@@ -60,8 +61,8 @@ def oauth_error(e: ci_trust.CiTrustError):
 @app.route('/api/v1/auth/token-exchange/', methods=['POST'])
 def token_exchange():
   """
-  RFC 8693: {grant_type, subject_token (the CI job's ID token), subject_token_type, service_account? (a hint)}, as a
-  form or JSON => {access_token, issued_token_type, token_type, expires_in, service_account}
+  RFC 8693: {grant_type, subject_token (the CI job's ID token), subject_token_type, service_account? (a hint),
+  project? (the job's: one of its service accounts is chosen)}, as a form or JSON => {access_token, issued_token_type, token_type, expires_in, service_account}
   """
   body = request.get_json(silent=True) if request.is_json else request.form
   body = body if hasattr(body, 'get') else {}
@@ -69,9 +70,11 @@ def token_exchange():
     return oauth_error(ci_trust.CiTrustError(f"grant_type must be {ci_trust.GRANT_TYPE}.", 400, 'unsupported_grant_type'))
   if body.get('subject_token_type', ci_trust.SUBJECT_TOKEN_TYPES[0]) not in ci_trust.SUBJECT_TOKEN_TYPES:
     return oauth_error(ci_trust.CiTrustError(f"subject_token_type must be {' or '.join(ci_trust.SUBJECT_TOKEN_TYPES)}.", 400, 'invalid_request'))
-  hint = body.get('service_account')
+  def text(name):
+    value = body.get(name)
+    return value.strip() if isinstance(value, str) and value.strip() else None
   try:
-    account, token, secret = ci_trust.exchange(body.get('subject_token'), hint if isinstance(hint, str) and hint.strip() else None)
+    account, token, secret = ci_trust.exchange(body.get('subject_token'), text('service_account'), text('project'))
   except ci_trust.CiTrustError as e:
     db_session.rollback()
     return oauth_error(e)

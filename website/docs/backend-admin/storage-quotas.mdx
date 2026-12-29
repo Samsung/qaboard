@@ -5,11 +5,10 @@ sidebar_label: Storage quotas
 description: "Limit what projects and people store on your QA-Board server: defaults for everyone, limits per project, group and person, requests for more, a mode that only reports, and cost estimates."
 ---
 
-Give each project and each person a share of the storage, and let projects organize themselves inside theirs: you set
-the defaults and the projects' limits, projects' owners set their people's, and everyone can ask for more from the web
-app. A server only reports who is over until you choose to enforce: files over a limit are then refused before they
-are sent. What people see: [Storage quotas](/docs/user-guide/storage-quotas)
-in the user guide.
+Give each project and each person a share of the storage. You set the defaults and the projects' limits, projects' owners
+set their people's, and everyone can ask for more from the web app. A server only reports who is over until you choose to
+enforce: files over a limit are then refused before they are sent. For what people see, read
+[Storage quotas](/docs/user-guide/storage-quotas) in the user guide.
 
 ## Set them up
 Everything is in **Admin → Storage → Storage quotas**. A good first setup, in this order:
@@ -20,7 +19,7 @@ Everything is in **Admin → Storage → Storage quotas**. A good first setup, i
    - **Each person, in each project**: what one person stores in one project. Owners can change it for their project.
    - **Each person, all projects together**: a ceiling per person.
 3. Look at the **Projects** and **People** tabs: usage next to the limit each would get. **Change** the ones that need
-   more, or **No limit** to exempt them.
+   more, or **No limit** to exempt them. The tabs list the 500 biggest: search to find the others by name.
 4. When the limits look right, tell people where to look (**Storage usage → Quotas**), then set **Storage quotas**
    to `enforce` in **Admin → Settings** (or `QABOARD_STORAGE_QUOTA_MODE=enforce`).
 
@@ -35,7 +34,8 @@ No limit is set until you set one, and a server without limits checks nothing.
 | A person's limit in a project, the project's default | set | set, and decide requests | ask the owners |
 | The limit of a bucket the project connected | set | set | |
 
-Requests for you are under **Requests for more storage**, and you get an email for each if the server
+Requests for you are under **Requests for more storage**: they are counted next to **Storage** in the admin pages, and
+next to your name in the app. You also get an email for each if the server
 [sends emails](/docs/backend-admin/settings). Approve what was asked or another size.
 
 ## Every kind of limit
@@ -101,7 +101,7 @@ them through their API, and a bill also depends on storage classes, discounts, r
 | Setting | Environment variable | Default | |
 |---|---|---|---|
 | `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `report` | `report`: show who is over, refuse nothing. `enforce`: refuse files over a limit |
-| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, and emailed about |
+| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, also by `qa` after it sends files, and emailed about |
 | `storage.quota_emails` | `QABOARD_STORAGE_QUOTA_EMAILS` | `true` | [Emails](#emails) when a quota is nearly full, then full |
 | `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | For cost estimates |
 | `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | Shown next to cost estimates |
@@ -109,9 +109,10 @@ them through their API, and a bill also depends on storage classes, discounts, r
 <details>
 <summary>How exact are quotas?</summary>
 
-Exact enough to stop a batch that fills the storage, not a reservation system. Each server process keeps what it
-knows of usage for a minute and shares what it admitted every two seconds: several runs sending at the same moment
-can pass a limit by what they send meanwhile. Sizes are known before files are sent, and a run's files for a bucket
+Exact enough to stop a batch that fills the storage, not a reservation system. Server processes tell each other what
+they admitted every two seconds, and look more often as a limit fills: several runs sending at the same moment can
+pass a limit by what they send meanwhile. We measured 110 to 120 MB stored for a limit of 100 MB, with 80 runs sending
+5 MB each to a server of 4 processes. The limits of groups of projects are looser: each process looks once a minute. Sizes are known before files are sent, and a run's files for a bucket
 are accepted or refused together, up to 1000 at a time.
 
 </details>
@@ -128,14 +129,14 @@ curl -X POST "$QABOARD_URL/api/v1/storage/quotas" -H "Authorization: Bearer $TOK
 ```
 
 `subject` is `project`, `group`, `user` or `member`; `scope` a project, a group (`team-a/`) or `*`; `user_name` a
-user or `*` for a default. `GET /api/v1/admin/storage/quotas` lists everything.
+user or `*` for a default. `GET /api/v1/admin/storage/quotas` lists everything, and with `?q=camera` only the
+projects and people with `camera` in their name.
 
 </details>
 
 <details>
 <summary>What isn't there yet</summary>
 
-- No email when a quota gets nearly full: people, owners and you see it in the web app.
 - Commits' artifacts are refused when a limit is full, but their size isn't counted. Exports and inputs aren't either.
 - No limits per group of people, and no limits that end at a date.
 

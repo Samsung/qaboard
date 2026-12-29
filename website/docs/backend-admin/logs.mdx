@@ -41,7 +41,11 @@ In JSON, each line has `time`, `level`, `logger`, `message`, and the fields of t
 ```
 
 ## Follow a request
-Each response has an `X-Request-ID` header, and everything the backend logs while answering it has that id. QA-Board's nginx gives each request an id, writes it in its access log and sends it to the backend: both logs share ids. When a proxy in front of nginx (e.g. an ingress) already sends an `X-Request-ID`, nginx and the backend keep it if it looks like an id: up to 64 letters, digits, `.`, `_`, `:` or `-` (nginx's own `$request_id` is 32 hexadecimal digits). The ids then match in all three. Other values are replaced by a new id. In the text format, control characters in messages, e.g. a newline in a requested path, are escaped: each record stays on one line.
+Each response has an `X-Request-ID` header, and everything the backend logs while answering it has that id. QA-Board's nginx gives each request an id, writes it in its access log and sends it to the backend, so both logs share ids.
+
+A proxy in front of nginx (e.g. an ingress) may already send an `X-Request-ID`. nginx and the backend keep it if it looks like an id: up to 64 letters, digits, `.`, `_`, `:` or `-` (nginx's own `$request_id` is 32 hexadecimal digits). The ids then match in all three. Other values are replaced by a new id.
+
+In the text format, control characters in messages, e.g. a newline in a requested path, are escaped: each record stays on one line.
 
 A user who sees an error can give you the request id from their browser's network panel; `grep` it in the logs:
 

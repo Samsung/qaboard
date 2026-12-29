@@ -4,15 +4,14 @@
 // When the project has none yet: what they're for.
 import { useState } from "react";
 import styled from "styled-components";
-import { DateTime } from "luxon";
 import { Button, Card, Classes, Colors, Icon, InputGroup, Intent, Switch, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { CodeBlock } from "../components/CodeBlock";
-import { useSelected } from "../selection";
-import { useUser } from "../hooks";
-import { match_query } from "../utils";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { useSelected } from "../routing/selection";
+import { useUser } from "../hooks/server";
+import { match_query } from "../utils/runFilters";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { usePrefsStore } from "../stores/prefs";
 import {
   organize_collections, collections_tree, collection_path, collection_ref, inputs_path, pretty_name, short_name,
@@ -24,7 +23,7 @@ import { collections_icon } from "./icons";
 import { Page, who_can_create } from "./InputsPage";
 import { ViewError, NonIdealState } from "../components/states";
 import { Callout } from "../components/headings";
-import { toRelative } from '../utils/dates';
+import { relative } from "./dates";
 
 
 const Ways = styled.div`
@@ -92,7 +91,6 @@ export const EmptyCollections = ({ project, inherited = [] }) => <div style={{ m
   </Callout>}
 </div>;
 
-const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 // who saved the latest version, else who created it
 const updater_name = c => c?.updated_by?.full_name || c?.updated_by?.user_name || creator_name(c);
 const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
@@ -243,10 +241,10 @@ const CollectionsPage = () => {
   const is_searching = search.trim().length > 0;
   const { pinned, favorites, own: all, ancestors } = organize_collections(list.filter(c => matcher(collection_search_text(c))), project);
   const props = { project, is_logged: !!user?.is_logged, toggleFavorite };
-  return <Page aria-labelledby="collections-title">
+  return <Page>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
       <div style={{ marginRight: 'auto', maxWidth: 720 }}>
-        <h1 id="collections-title" className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Icon icon={collections_icon} size={20}/>Collections</h1>
+        <h1 className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Icon icon={collections_icon} size={20}/>Collections</h1>
         <p className={`qa-lede ${Classes.TEXT_MUTED}`} style={{ margin: '6px 0 0' }}>
           Named, versioned sets of inputs that batches and scripts run on: those of {project} and of its parent projects.
           {' '}The inputs themselves are on the <Link to={inputs_path(project)}>Inputs</Link> page.

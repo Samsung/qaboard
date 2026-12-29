@@ -15,8 +15,6 @@ const runs = {
 const shared = shared_configuration(Object.values(runs));
 const withShared = (ui, value = shared) => render(<SharedConfigurationContext value={value}>{ui}</SharedConfigurationContext>);
 
-beforeEach(() => act(() => usePrefsStore.setState({ hide_shared_settings: true, shorten_long_settings: true })));
-
 describe('ConfigurationsTags', () => {
   it('shows all the settings of a run shown alone, with its tuning parameters', () => {
     render(<ConfigurationsTags configurations={runs[1].configurations} tuning={{ nr: 2 }} />);
@@ -110,9 +108,11 @@ describe('ConfigurationDiff', () => {
   it('opens from the "Config" mismatch tag on click or with the keyboard, not on hover', async () => {
     render(<MismatchTags configurations={['a', { gain: 4 }]} mismatch={{ configurations: ['a', { gain: 3 }] }} />);
     const tag = screen.getByRole('button', { name: /Config/ });
+    vi.useFakeTimers();
     fireEvent.mouseEnter(tag);
-    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.queryByText('Settings compared to the reference run')).not.toBeInTheDocument();
+    vi.useRealTimers();
     fireEvent.keyDown(tag, { key: 'Enter' });
     fireEvent.keyUp(tag, { key: 'Enter' });
     expect(await screen.findByText('Settings compared to the reference run')).toBeInTheDocument();
@@ -132,6 +132,17 @@ describe('ConfigurationOverview', () => {
     expect(screen.getByText(/1 of 2 runs/)).toBeInTheDocument();
     expect(screen.getByText('gain')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Hide them/ })).toBeChecked();
+  });
+
+  it("doesn't list the changes of runs started from code: trying other settings is their point", () => {
+    const from_code = { data: { sdk: {} } };
+    const outputs = {
+      1: { ...runs[1], ...from_code, reference_id: 10, reference_mismatch: { configurations: runs[2].configurations } },
+      2: { ...runs[2], ...from_code, reference_id: 11, reference_mismatch: null },
+    };
+    withShared(<ConfigurationOverview new_batch={batch(outputs)} />);
+    expect(screen.getByText('All 2 runs')).toBeInTheDocument();
+    expect(screen.queryByText(/1 of 2 runs/)).toBeNull();
   });
 
   it('says when runs are filtered', () => {
@@ -205,10 +216,12 @@ describe('long settings', () => {
   it("shows what's hidden from a menu that opens on click, not on hover", async () => {
     withShared(<ConfigurationsTags configurations={runs[1].configurations} />);
     const trigger = screen.getByRole('button', { name: /^What's hidden: 3 settings shared by all 2 runs/ });
+    vi.useFakeTimers();
     fireEvent.mouseEnter(screen.getByText('3 shared'));
     fireEvent.mouseEnter(trigger);
-    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.queryByText(/Hidden to show/)).not.toBeInTheDocument();
+    vi.useRealTimers();
     fireEvent.click(trigger);
     expect(await screen.findByText(/Hidden to show/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
@@ -241,7 +254,7 @@ describe('long settings', () => {
 
 describe('a run with tuning parameters', () => {
   it('runs them on more tests: Run tests / tuning, filled with them', async () => {
-    const selection = await import('../../selection');
+    const selection = await import('../../routing/selection');
     vi.spyOn(selection, 'useSelected').mockReturnValue({ new_project: 'proj' });
     const update = vi.spyOn(selection, 'updateSelected').mockImplementation(() => {});
     act(() => usePrefsStore.setState({ tuning: { proj: { experiment_name: 'mine', selected_group: 'smoke' } } }));

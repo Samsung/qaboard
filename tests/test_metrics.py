@@ -43,12 +43,87 @@ class TestMetrics(unittest.TestCase):
     with self.assertRaises(TypeError):
       m.Metric(1, smaller_is_beter=True)  # type: ignore
 
-  def test_split_metrics(self):
+  def test_normalize(self):
+    # the same rules for run(), run.log_metrics(), metrics.json and `qa upload`: the table of the docs, "Values"
     m = metrics_module()
-    values, definitions = m.split_metrics({"latency": m.Metric(12.5, suffix=" ms"), "is_failed": False, "status": "ok"})
-    self.assertEqual(values, {"latency": 12.5, "is_failed": False, "status": "ok"})
-    self.assertIs(type(values["latency"]), float)
-    self.assertEqual(definitions, {"latency": {"suffix": " ms"}})
+    badge = {"text": "v2", "href": "https://example.com"}
+    for given, values, definitions in [
+      ({"a": 1, "b": True, "c": "ok", "d": None}, {"a": 1, "b": True, "c": "ok", "d": None}, {}),
+      ({"a": m.Metric(12.5, suffix=" ms")}, {"a": 12.5}, {"a": {"suffix": " ms"}}),
+      ({"a": {"value": 12.5, "suffix": " ms"}}, {"a": 12.5}, {"a": {"suffix": " ms"}}),
+      ({"a": {"value": "ship", "label": "Verdict"}}, {"a": "ship"}, {"a": {"label": "Verdict"}}),
+      ({"a": {"value": 3}}, {"a": 3}, {}),
+      # what the code adds to a value with fields wins
+      ({"a": {"value": m.Metric(3, suffix=" s"), "suffix": " ms", "label": "A"}}, {"a": 3}, {"a": {"suffix": " s", "label": "A"}}),
+      # nested: definitions are by name
+      ({"a": {"p99": m.Metric(12, suffix=" ms"), "n": 3, "cold": {"p99": {"value": 40, "key": True}}}}, {"a/p99": 12, "a/n": 3, "a/cold/p99": 40}, {"a/p99": {"suffix": " ms"}, "a/cold/p99": {"key": True}}),
+      # without any field: a dict of metrics, nothing is lost
+      ({"a": {"value": 3, "std": 0.1}}, {"a/value": 3, "a/std": 0.1}, {}),
+      ({"a": {"value": {"b": 1}}}, {"a/value/b": 1}, {}),
+      ({"a": {}}, {}, {}),
+      ({"a": badge, "b": {"c": badge}}, {"a": badge, "b/c": badge}, {}),
+      ({"a": float("nan"), "b": float("inf"), "c": m.Metric(float("nan"), suffix=" s")}, {"a": None, "b": None, "c": None}, {"c": {"suffix": " s"}}),
+      # the last one wins, with its own definition
+      ({"a/b": m.Metric(1, suffix=" s"), "a": {"b": 2}}, {"a/b": 2}, {}),
+      # not metrics: they stay as they are, at the top only
+      ({"params": {"lr": 1}, "missed": ["too dark"], "a": {"params": {"lr": 1}}}, {"params": {"lr": 1}, "missed": ["too dark"], "a/params/lr": 1}, {}),
+      ({"params": 25e6, "missed": m.Metric(3, suffix=" faces")}, {"params": 25e6, "missed": 3}, {"missed": {"suffix": " faces"}}),
+      ({"a": [1, 2]}, {"a": [1, 2]}, {}),
+    ]:
+      with self.subTest(given=given):
+        self.assertEqual(m.normalize(given, self.fail), (values, definitions))
+    self.assertIs(type(m.normalize({"a": m.Metric(1)})[0]["a"]), float)
+
+  def test_normalize_numbers_of_other_libraries(self):
+    import decimal
+    import numpy as np
+    m = metrics_module()
+    values, _ = m.normalize({"a": np.float32(0.5), "b": np.array(3), "c": np.bool_(True), "d": np.float64("nan"), "e": decimal.Decimal("1.5"), "f": {"value": np.int64(2), "suffix": "x"}})
+    self.assertEqual(json.dumps(values), '{"a": 0.5, "b": 3, "c": true, "d": null, "e": 1.5, "f": 2}')
+
+  def test_normalize_cuts_long_texts(self):
+    m, said = metrics_module(), []
+    values, _ = m.normalize({"summary": "x" * 501, "a": {"fits": "x" * 500}}, said.append)
+    self.assertEqual({k: len(v) for k, v in values.items()}, {"summary": 500, "a/fits": 500})
+    self.assertEqual(len(said), 1)
+    self.assertIn("The metric summary is cut to 500 characters, of 501: save long texts as files", said[0])
+
+  def test_patterns(self):
+    m = metrics_module()
+    m.define_metric("ap/*", suffix="%", scale=100, smaller_is_better=False)
+    m.define_metric("*/small", label="Small", suffix="!")
+    m.define_metric("ap/all", label="mAP", suffix=" %", key=True)
+    m.define_metric("*", precision=2)
+    self.assertEqual(self.sent({"ap/all": 0.4, "ap/small": 0.2, "ap": 1, "is_failed": False}, metrics_file={"ap": {}}), {
+      # a metric's own name wins, whatever the order
+      "ap/all": {"suffix": " %", "scale": 100, "smaller_is_better": False, "label": "mAP", "key": True, "precision": 2},
+      # then the latest pattern
+      "ap/small": {"suffix": "!", "scale": 100, "smaller_is_better": False, "label": "Small", "precision": 2},
+      "ap": {"precision": 2},
+      "is_failed": {"precision": 2, "smaller_is_better": None},
+    })
+    # only * is special: benchmarks are named like this
+    self.assertEqual(m.definitions_for(["sort[8]/time", "sort8/time"], {"sort[8]*": {"suffix": " ns"}}), {"sort[8]/time": {"suffix": " ns"}})
+    # and a metric with a * in its name isn't a pattern
+    self.assertEqual(m.definitions_for(["get<int*>", "get<int8>"], {"get<int*>": {"key": True}}), {"get<int*>": {"key": True}})
+
+  def test_metrics_files(self):
+    m = metrics_module()
+    metrics_json = self.output_dir / 'metrics.json'
+    metrics_json.write_text('{"ap": {"cat": {"value": 0.5, "suffix": "%", "sufix": "!"}, "dog": {"value": 0.4, "suffix": "%"}}, "loss": NaN}')
+    values, definitions = m.read_metrics_file(metrics_json)
+    self.assertEqual(values, {"ap/cat": 0.5, "ap/dog": 0.4, "loss": None})
+    # a typo: left out, with a warning
+    self.assertEqual(definitions["ap/cat"], {"suffix": "%", "sufix": "!"})
+    self.assertEqual(m.resolve_definitions(values, {}, self.output_dir, definitions)["ap/cat"], {"suffix": "%"})
+    # metrics_definitions.json < metrics.json < define_metric
+    (self.output_dir / 'metrics_definitions.json').write_text('{"ap/*": {"suffix": " /1", "label": "AP", "precision": 3}}')
+    m.define_metric("ap/dog", precision=1)
+    self.assertEqual(m.resolve_definitions(values, {}, self.output_dir, definitions)["ap/dog"], {"suffix": "%", "label": "AP", "precision": 1})
+    for content in ('[1]', '{"half": '):
+      metrics_json.write_text(content)
+      with self.assertRaises(ValueError):
+        m.read_metrics_file(metrics_json)
 
   def sent(self, metrics, inline=None, metrics_file=None):
     """What `qa` sends to QA-Board at the end of a run"""
@@ -122,6 +197,27 @@ class TestMetrics(unittest.TestCase):
     m.define_metric("loss", group="Training", aggregation="average")
     self.assertEqual(self.sent({"loss": 1.0}, metrics_file={}), {"loss": {"group": "Training", "aggregation": "average", "smaller_is_better": None}})
 
+  def test_tolerance(self):
+    m = metrics_module()
+    self.assertEqual(m.Metric(31.2, tolerance="2%").definition, {"tolerance": "2%"})
+    self.assertEqual(m.clean_definition({"tolerance": " 2.0 %"}), ({"tolerance": "2%"}, []))
+    self.assertEqual(m.Metric(31.2, tolerance=0.05).definition, {"tolerance": 0.05})
+    m.define_metric("psnr", tolerance=0)
+    self.assertEqual(m.declared_metrics(), {"psnr": {"tolerance": 0}})
+    for value in ("a lot", -1, True, None):
+      self.assertEqual(m.clean_definition({"tolerance": value}), ({}, ["tolerance"]), value)
+
+  def test_key_metrics(self):
+    from qaboard import Metric, define_metric
+    self.assertEqual(Metric(1, key=True).definition, {'key': True})
+    define_metric("psnr", key=True, suffix=" dB")
+    # its first argument was named `key` before
+    define_metric(key="ssim", label="SSIM")
+    self.assertEqual(metrics_module().declared_metrics(), {"psnr": {"key": True, "suffix": " dB"}, "ssim": {"label": "SSIM"}})
+    with self.assertRaises(TypeError):
+      define_metric(key=True)
+    self.assertEqual(metrics_module().clean_definition({"key": "yes"}), ({}, ["key"]))
+
   def test_numpy_values(self):
     try:
       import numpy as np
@@ -157,6 +253,14 @@ class TestMetrics(unittest.TestCase):
     # and the code can change them
     m.define_metric("latency", smaller_is_better=False)
     self.assertEqual(self.sent({"latency": 1.0}), {"latency": {"smaller_is_better": False}})
+
+  def test_a_tolerance_in_another_unit(self):
+    m = metrics_module()
+    self.assertEqual(m.clean_definition({'suffix': ' dB', 'tolerance': '0.10dB'}), ({'suffix': ' dB', 'tolerance': '0.1 dB'}, []))
+    self.assertEqual(m.clean_definition({'suffix': '%', 'tolerance': '2 pts'}), ({'suffix': '%', 'tolerance': '2 pts'}, []))
+    self.assertEqual(m.clean_definition({'suffix': ' ms', 'tolerance': '0.1 dB'}), ({'suffix': ' ms'}, ['tolerance']))
+    # its unit may be declared elsewhere
+    self.assertEqual(m.clean_definition({'tolerance': '0.1 dB'}), ({'tolerance': '0.1 dB'}, []))
 
   def test_definitions_file(self):
     m = metrics_module()

@@ -6,7 +6,7 @@ Folders that are gone count as nothing left, checked once per batch (common.Fold
 from sqlalchemy import text
 from sqlalchemy.orm import joinedload
 
-from ..database import db_session
+from ..database import db_session, end_transaction
 from ..models import Output, Batch
 from .. import storage_usage
 from . import params as p
@@ -28,7 +28,7 @@ def validate(params: dict) -> dict:
 
 
 def describe(params: dict) -> str:
-  return f"Measure what the deleted runs of {', '.join(params['projects'])}{' except ' + ', '.join(params['exclude_projects']) if params['exclude_projects'] else ''} left on disk"
+  return f"Measure what the deleted runs of {p.in_words(params['projects'])}{' except ' + p.in_words(params['exclude_projects']) if params['exclude_projects'] else ''} left on disk"
 
 
 def run(params: dict, report: Reporter):
@@ -52,6 +52,7 @@ def run(params: dict, report: Reporter):
                .options(joinedload(Output.batch).joinedload(Batch.ci_commit)).all())
     batch_ids = set()
     for output in outputs:
+      end_transaction(db_session)  # the previous run's: measuring big folders takes a while
       try:
         output_dir = output.output_dir
         missing = not folders.exists(output_dir, outside_storage=True)

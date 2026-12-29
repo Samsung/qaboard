@@ -17,6 +17,7 @@ don't account for them, and they can be big, so we track them (models/Export.py)
 import logging
 import re
 from backend import clock
+from backend.clock import iso
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse, parse_qs, unquote
@@ -164,7 +165,7 @@ def origin(path) -> dict:
   line = re.search(r'^URL=(\S+)', content, re.MULTILINE)
   url = urlparse(line.group(1)) if line else None
   match = re.match(r'/(?P<project>.+)/commit/(?P<hexsha>[0-9a-f]{7,40})/?$', url.path) if url else None
-  if not match:
+  if url is None or not match:
     return {}
   batch = parse_qs(url.query).get('batch')
   return {"project_id": unquote(match['project']), "hexsha": match['hexsha'], "batch_label": batch[0] if batch else None}
@@ -193,10 +194,6 @@ def found(path: str, session=db_session, owner: Optional[str] = None, bytes=None
     logger.warning("Could not measure the export %s: %s", path, e)
   session.flush()
   return export
-
-
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
 
 
 def serialize(export: Export) -> dict:

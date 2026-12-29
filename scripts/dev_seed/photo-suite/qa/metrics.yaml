@@ -1,0 +1,25 @@
+default_metric: psnr
+summary_metrics: [psnr, ssim, halo]
+main_metrics: [psnr, ssim, halo, runtime]
+
+available_metrics:
+  psnr:
+    label: PSNR
+    suffix: ' dB'
+    smaller_is_better: false
+    target: 30
+  ssim:
+    label: SSIM
+    smaller_is_better: false
+  halo:
+    label: Halo around edges
+    short_label: Halo
+    suffix: '%'
+    scale: 100
+    smaller_is_better: true
+    target: 0.12
+  runtime:
+    label: Runtime
+    suffix: ' ms'
+    scale: 1000
+    smaller_is_better: true

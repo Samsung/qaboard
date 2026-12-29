@@ -11,7 +11,8 @@ from flask import request, jsonify, g
 from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import User, Token, AuditEvent
 from ..admins import is_admin, is_env_admin, env_admin_candidates
 from ..audit import audit, diff, serialize as serialize_event, with_public_refs
@@ -152,7 +153,7 @@ def checklist() -> list:
          f"QABOARD_TUNING_RUNNER={runner}: anyone who can send a project's artifacts or start its batches runs code as the backend's account, with what it can read. Use kubernetes or lsf for a shared server.",
          "Not set, the server starts no batches: set QABOARD_TUNING_RUNNER to kubernetes or lsf to start them from the web app." if runner is None else None)
 
-  from backend import app
+  from backend.flask_app import app
   secure = bool(app.config.get('SESSION_COOKIE_SECURE'))
   item('https', secure, 'warning', "Cookies are only sent over HTTPS" if secure else "Cookies can be sent over plain HTTP",
        "Serve QA-Board over HTTPS and set QABOARD_URL=https://…: session cookies then get the Secure flag.")
@@ -575,7 +576,7 @@ def admin_create_user():
                          ('password', None if generated else first_admin.password_problem(password))]:
     if problem:
       return jsonify({"error": problem, "field": field}), 400
-  user = first_admin.new_local_user(user_name, password, full_name=full_name, email=email, is_admin=make_admin)
+  user = first_admin.new_local_user(str(user_name), str(password), full_name=full_name, email=email, is_admin=make_admin)
   audit('user.create', 'user', user.id, user.user_name, meta={"login_type": "LOCAL", "is_admin": make_admin, "generated_password": generated})
   db_session.commit()
   return jsonify({"user": serialize_user(user, 0), **({"password": password} if generated else {})}), 201
@@ -605,7 +606,7 @@ def admin_reset_password(user_id):
   if not generated and (problem := first_admin.password_problem(password)):
     return jsonify({"error": problem, "field": "password"}), 400
   from .auth import generate_password_hash
-  user.password = generate_password_hash(password)
+  user.password = generate_password_hash(str(password))
   signed_out = revoke_all(user.id)
   audit('user.password_reset', 'user', user.id, user.user_name, meta={"generated_password": generated, "sessions_revoked": signed_out})
   db_session.commit()
@@ -671,15 +672,16 @@ def admin_update_user(user_id):
     if not identities.set_unlinked(user, body['allow_sign_in'], False):
       return jsonify({"error": f"{user.user_name} didn't unlink {body['allow_sign_in']}: they can sign in with it already."}), 400
   changes = diff(before, state())
+  meta = {}
+  if 'status' in changes and user.status == 'disabled':
+    from ..sign_in.sessions import revoke_all
+    meta["sessions_revoked"] = revoke_all(user.id)
   if changes:
-    audit('user.update', 'user', user.id, user.user_name, changes=changes)
+    audit('user.update', 'user', user.id, user.user_name, changes=changes, meta=meta)
   if 'status' in body and user.status != 'pending':
     from ..sign_in.access import decide
     # also when the status didn't change: an active user's stale request is decided, not left pending
     decide(user, user.status, by=me)
-  if 'status' in changes and user.status == 'disabled':
-    from ..sign_in.sessions import revoke_all
-    revoke_all(user.id)
   db_session.commit()
   counts = active_token_counts([user.id])
   return jsonify(serialize_user(user, counts.get(user.id, 0)))
@@ -693,10 +695,7 @@ def admin_revoke_user_tokens(user_id):
   user, error = get_user_or_404(user_id)
   if error:
     return error
-  revoked = 0
-  for token in Token.query.filter(Token.user_id == user.id).all():
-    if tokens_lib.revoke(token, by=g.actor.user, reason='admin'):
-      revoked += 1
+  revoked = tokens_lib.revoke_all(db_session, user, by=g.actor.user, reason='admin')
   db_session.commit()
   return jsonify({"revoked": revoked})
 

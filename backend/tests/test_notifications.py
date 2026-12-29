@@ -26,9 +26,9 @@ metrics_config = {
 }
 
 
-def run(id, params=None, failed=False, psnr=None, noise=None, input=None, batch='sweep'):
+def run(id, params=None, failed=False, psnr=None, noise=None, input=None, batch='sweep', missed=None):
   metrics = {} if failed else {k: v for k, v in {'psnr': psnr, 'noise': noise}.items() if v is not None}
-  return {'id': id, 'input': input or f'scene_{id}.dng', 'platform': 'linux', 'batch': batch, 'params': params or {}, 'is_failed': failed, 'metrics': metrics}
+  return {'id': id, 'input': input or f'scene_{id}.dng', 'platform': 'linux', 'batch': batch, 'params': params or {}, 'is_failed': failed, 'metrics': metrics, 'missed': missed}
 
 
 info = {
@@ -69,12 +69,18 @@ def test_summary_counts_and_metrics():
   runs = [run(1, psnr=31, noise=0.01), run(2, psnr=29, noise=0.03), run(3, psnr=33, noise=0.01), run(4, failed=True)]
   summary = summarize(runs, metrics_config)
   assert (summary['total'], summary['succeeded'], summary['failed']) == (4, 3, 1)
-  # medians of the successful runs, only for metrics they have
+  # averages of the successful runs, only for metrics they have
   assert [m['name'] for m in summary['metrics']] == ['psnr', 'noise']
   psnr, noise = summary['metrics']
   assert (psnr['value'], psnr['target'], psnr['meets_target']) == ('31 dB', '30 dB', True)
   # smaller is better, as a string in metrics.yaml
-  assert (noise['value'], noise['target'], noise['meets_target']) == ('1%', '2%', True)
+  assert (noise['value'], noise['target'], noise['meets_target']) == ('1.67%', '2%', True)
+  # unless their definition says otherwise. A target is for a run, not for a total
+  available = metrics_config['available_metrics']
+  as_defined = {**metrics_config, 'available_metrics': {**available, 'noise': {**available['noise'], 'aggregation': 'median'}, 'psnr': {**available['psnr'], 'aggregation': 'sum'}}}
+  psnr, noise = summarize(runs, as_defined)['metrics']
+  assert (noise['value'], noise['aggregation'], noise['meets_target']) == ('1%', 'median', True)
+  assert (psnr['value'], psnr['aggregation'], psnr['target'], psnr['meets_target']) == ('93 dB', 'total', None, None)
   # a single combination of parameters: nothing to rank
   assert summary['ranking'] is None
   assert summary['failed_runs'][0]['input'] == 'scene_4.dng'
@@ -106,6 +112,37 @@ def test_summary_without_metrics_config():
   assert len(summary['failed_runs']) == 8 and summary['more_failed'] == 2
 
 
+def test_summary_with_metrics_declared_in_code_only():
+  available = {
+    'frames': {'smaller_is_better': None}, 'psnr': {'label': 'PSNR', 'smaller_is_better': False},
+    'compute_time': {'smaller_is_better': True}, 'noise': {'smaller_is_better': True}, 'gone': {'smaller_is_better': True},
+  }
+  runs = [run(1, {'strength': 0.1}, psnr=29), run(2, {'strength': 0.3}, psnr=32, noise=0.1), run(3, {'strength': 0.3}, failed=True)]
+  for r in runs[:2]:
+    r['metrics'].update(frames=3, compute_time=1.5, other=7)
+  summary = summarize(runs, {'available_metrics': available})
+  # those all the runs that worked have
+  assert [m['label'] for m in summary['metrics']] == ['PSNR', 'frames']
+  # the best is the highest PSNR: nobody said which way is better for frames
+  assert summary['ranking']['metric'] == 'PSNR' and summary['ranking']['direction'] == 'higher is better'
+  assert [row['value'] for row in summary['ranking']['rows']] == ['32', '29']
+
+
+def test_no_ranking_by_a_metric_without_direction():
+  runs = [run(1, {'strength': 0.1}, psnr=29), run(2, {'strength': 0.3}, psnr=32)]
+  assert summarize(runs, {'main_metrics': ['psnr'], 'available_metrics': {'psnr': {'smaller_is_better': None}}})['ranking'] is None
+  runs = [run(1, {'strength': 0.1}, noise=29), run(2, {'strength': 0.3}, noise=32)]
+  summary = summarize(runs, {'main_metrics': ['noise']})
+  assert [m['value'] for m in summary['metrics']] == ['30.5'] and summary['ranking'] is None
+
+
+def test_ranking_by_a_metric_whose_name_says_the_direction():
+  runs = [run(1, {'strength': 0.1}, psnr=29), run(2, {'strength': 0.3}, psnr=32)]
+  ranking = summarize(runs, {'main_metrics': ['psnr']})['ranking']
+  assert ranking['direction'] == 'higher is better, a guess from its name'
+  assert [row['value'] for row in ranking['rows']] == ['32', '29']
+
+
 def test_render_partial_failure():
   runs = [run(1, {'strength': 0.1}, psnr=29), run(2, {'strength': 0.3}, psnr=32), run(3, {'strength': 0.3}, failed=True)]
   subject, html, text = render_batch_email(summarize(runs, metrics_config), info)
@@ -120,6 +157,57 @@ def test_render_partial_failure():
   assert re.search(r'1 of 3 runs failed in 1 h 02 min · best PSNR: 32 dB with strength=0.3', html)
   assert 'View results: https://qa.example.com/isp/denoiser/commit/abcdef1234567890?batch=sweep' in text
   assert 'you started this batch from QA-Board' in text
+
+
+LOW = 'PSNR 28.1 dB (target ≥ 30 dB)'
+
+
+def test_render_failures_and_missed_targets():
+  runs = [run(1, psnr=31), run(2, psnr=28.1, missed=LOW), run(3, psnr=28.1, missed='a <face> is missing'), run(4, failed=True)]
+  summary = summarize(runs, metrics_config)
+  assert (summary['succeeded'], summary['failed'], summary['missed']) == (3, 1, 2)
+  subject, html, text = render_batch_email(summary, info)
+  assert subject == 'sweep: 1 of 4 runs failed, 2 miss their targets · isp/denoiser'
+  assert '1 of 4 runs failed in 1 h 02 min. 2 miss their targets.' in text
+  assert 'RUNS THAT MISS THEIR TARGETS' in text and f'- scene_2.dng (linux): {LOW}\n  https://' in text
+  assert 'a &lt;face&gt; is missing' in html and '<face>' not in html
+  assert 'filter=id%3A2' in html
+  # bad results aren't among the failed runs
+  assert [r['id'] for r in summary['failed_runs']] == [4] and [r['id'] for r in summary['missed_runs']] == [2, 3]
+
+
+def test_render_missed_targets_without_failures():
+  runs = [run(i, psnr=28.1, missed=LOW) for i in range(1, 11)] + [run(11, psnr=33)]
+  summary = summarize(runs, metrics_config)
+  assert (len(summary['missed_runs']), summary['more_missed']) == (8, 2)
+  subject, html, text = render_batch_email(summary, info)
+  assert subject == 'sweep: 10 of 11 runs miss their targets · isp/denoiser'
+  assert 'All 11 runs succeeded in 1 h 02 min. 10 miss their targets.' in text
+  assert 'filter=status%3Amissed' in html and 'with failures' not in html
+  # one
+  subject, _, text = render_batch_email(summarize(runs[-2:], metrics_config), info)
+  assert '1 of 2 runs misses its targets' in subject and '1 misses its targets.' in text
+
+
+def test_missed_targets_are_not_mentioned_without_any():
+  runs = [run(1, psnr=31), run(2, failed=True)]
+  subject, html, text = render_batch_email(summarize(runs, metrics_config), info)
+  assert subject == 'sweep: 1 of 2 runs failed · isp/denoiser'
+  assert not re.search(r'miss(es)? (its|their) targets', html + text)
+
+
+def test_a_failed_run_that_misses_targets_is_only_failed():
+  """What the runs of a batch say: their reasons, with the labels and units of the metrics"""
+  import backend.notifications.batches as batches
+  missed = [{'metric': 'psnr', 'value': 28.1, 'target': 30, 'smaller_is_better': False}]
+  output = lambda id, **kwargs: MagicMock(id=id, public_id=None, extra_parameters={}, metrics={'psnr': 28.1}, missed=missed, test_input=MagicMock(path='a.dng'), **kwargs)
+  notification = MagicMock()
+  notification.batch.data, notification.ci_commit.data = {}, {'qatools_metrics': metrics_config}
+  session = MagicMock()
+  query = session.query.return_value
+  query.join.return_value = query.filter.return_value = query.params.return_value = query
+  query.all.return_value = [(output(1, is_failed=False), 'sweep'), (output(2, is_failed=True), 'sweep')]
+  assert [r['missed'] for r in batches.command_runs(session, notification)] == [LOW, None]
 
 
 def test_render_with_another_app_name():
@@ -155,6 +243,16 @@ def test_render_out_of_disk_space():
   # with the runs it started
   _, html, text = render_batch_email(summarize([run(1, psnr=31), run(2, failed=True)], metrics_config), {**info, 'failure': failure})
   assert 'Runs: 2' in text and 'Out of disk space' in html
+
+
+def test_no_agent_email():
+  failure = {'reason': 'no_agent', 'error': "No agent of acme/app asked for work in 2 hours: start one (`qa agent run`) and start the batch again."}
+  subject, html, text = render_batch_email(summarize([], metrics_config), {**info, 'failure': failure, 'app_name': 'QA Marks'})
+  assert 'never started, no agent took it' in subject
+  assert 'Never started' in html and 'disk space (or' not in html + text
+  assert 'and start the batch again.\n' in text and 'again..' not in text
+  assert 'QA Marks stopped waiting' in text
+  assert 'Runs: 0' not in text and 'Error:' not in text
 
 
 def test_notify_failure(monkeypatch):
@@ -225,6 +323,8 @@ def test_recipients():
   assert recipient_for('jdoe', 'john.doe@corp.com', settings) == 'john.doe@corp.com'
   models.User.query.filter.return_value.one_or_none.return_value = MagicMock(email='jd@corp.com')
   assert recipient_for('jdoe', None, settings) == 'jd@corp.com'
+  models.User.query.filter.return_value.one_or_none.return_value = MagicMock(email=None, kind='service')
+  assert recipient_for('ci-bot', None, settings) is None
   models.User.query.filter.return_value.one_or_none.return_value = None
   assert recipient_for('jdoe', '', settings) == 'jdoe@example.com'
   assert recipient_for('jdoe', None, email_settings({'QABOARD_SMTP_HOST': 'smtp'})) is None
@@ -315,6 +415,7 @@ def test_send_records_failures(monkeypatch):
   notification.status = 'sending'
   batches.send_batch_notification(session, notification)
   assert notification.status == 'sent'
+  assert (notification.data['runs'], notification.data['failed'], notification.data['missed']) == (1, 0, 0)
   assert sent == [('jdoe@example.com', 'sweep: 1 run succeeded · p', {'X-QABoard-Project': 'p', 'X-QABoard-Batch': 'sweep', 'X-QABoard-Status': 'succeeded'})]
 
 

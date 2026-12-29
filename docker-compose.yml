@@ -57,6 +57,11 @@ volumes:
   # the models of the embeddings service, downloaded on its first start
   embedding_models: {}
 
+networks:
+  default: {}
+  # The services that decode users' images: they reach the backend and the proxy, not the database, redis nor rabbitmq
+  images: {}
+
 configs:
   # pgAdmin's password for the database (services/pgadmin/servers.json): the database's, from .env.
   # In a .pgpass, escape ':' and '\' as '\:' and '\\' (QABOARD_DB_PASSWORD without them is simpler)
@@ -106,6 +111,7 @@ services:
     depends_on:
       - db
       - redis
+    networks: [default, images]
     expose:
     - "3000"
     volumes:
@@ -124,6 +130,8 @@ services:
     - QABOARD_DB_PORT
     - REDIS_HOST=redis
     - REDIS_PORT=6379
+    # QABOARD_REDIS_PASSWORD in .env, URL-safe characters. Empty: redis takes connections without a password
+    - REDIS_PASSWORD=${QABOARD_REDIS_PASSWORD:-}
     - QABOARD_LOGIN_TYPE=${QABOARD_LOGIN_TYPE:-LOCAL} # LOCAL/LDAP/SAML
     # Where the `qa batch` it starts (tuning, redo) reaches QA-Board: through the proxy, which serves the files they fetch
     - QABOARD_HOST=${QABOARD_HOST:-proxy}
@@ -153,6 +161,9 @@ services:
     # Inside the Docker network: always 5672, whatever port the host publishes (QABOARD_PORT_RABBITMQ)
     - CELERY_BROKER_URL=pyamqp://${QABOARD_RABBITMQ_USER:-guest}:${QABOARD_RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
     - QABOARD_RUN_MIGRATIONS
+    # When the tables to migrate are in use (backend/backend/migration_locks.py)
+    - QABOARD_MIGRATIONS_RETRY_SECONDS
+    - QABOARD_MIGRATIONS_END_IDLE_SECONDS
     # 0: don't run the server's jobs (Admin > Storage) next to uwsgi, if you run `qaboard-admin jobs worker` elsewhere
     - QABOARD_JOBS_WORKER
     # The backend's logs (website/docs/backend-admin/logs.mdx): DEBUG/INFO/WARNING (default INFO), and text or json (default text)
@@ -249,6 +260,9 @@ services:
     # Through the proxy, which serves the API and the runs' files (images, logs). Links and the OAuth metadata name
     # QABOARD_URL: set it to the URL users reach QA-Board at (https:// for remote clients)
     command: ["qa", "mcp", "--http", "--host", "0.0.0.0", "--port", "8000", "--server", "http://proxy", "--public-url", "${QABOARD_URL:-http://localhost:5151}"]
+    environment:
+    # compare_files reads URLs on the internet, and on these hosts of your network ("files.example.com, ..."). none: no URLs
+    - QABOARD_MCP_URL_HOSTS=${QABOARD_MCP_URL_HOSTS:-}
     expose:
     - "8000"
     # No depends_on the proxy: deployments/deploy.py starts the proxy after the backend (nginx needs "backend" to start)
@@ -267,6 +281,7 @@ services:
     build:
       context: services/embeddings
     profiles: [embeddings]
+    networks: [images]
     environment:
     - QABOARD_CLIP_MODEL=${QABOARD_CLIP_MODEL:-ViT-B-32/laion2b_s34b_b79k}
     expose:
@@ -301,6 +316,7 @@ services:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:proxy${QABOARD_VERSION:+-$QABOARD_VERSION}"
     build:
       context: services/nginx
+    networks: [default, images]
     # # https://github.com/docker-library/docs/tree/master/nginx#using-environment-variables-in-nginx-configuration
     command: >-
       /bin/bash -c "
@@ -354,6 +370,7 @@ services:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:cantaloupe${QABOARD_VERSION:+-$QABOARD_VERSION}"
     build:
       context: ./services/cantaloupe
+    networks: [images]
     expose:
     - "8182"
     volumes:
@@ -383,7 +400,8 @@ services:
   # More configuration options, e.g. reverse proxying with nginx:
   # https://www.pgadmin.org/docs/pgadmin4/development/container_deployment.html
   pgadmin:
-    image: dpage/pgadmin4:9
+    # An exact version: services/pgadmin/entrypoint.sh uses its setup.py, which changes between minor versions
+    image: dpage/pgadmin4:9.20
     # The image's entrypoint, and the account nginx signs QA-Board's admins in as, where pgAdmin trusts it (sirc.yml)
     entrypoint: ["/bin/sh", "/qaboard-entrypoint.sh"]
     environment:
@@ -411,6 +429,7 @@ services:
   redis:
     image: redis:7
     restart: always
-    command: redis-server --save 60 1 --loglevel warning
+    # Without QABOARD_REDIS_PASSWORD: no password. It's only reachable on the `default` network
+    command: ["redis-server", "--save", "60 1", "--loglevel", "warning", "--requirepass", "${QABOARD_REDIS_PASSWORD:-}"]
     volumes:
       - redis_data:/data

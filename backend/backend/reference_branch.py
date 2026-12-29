@@ -14,7 +14,7 @@ def reference_branch_of(project_data, config=None) -> str:
   reference = project_config.get('reference_branch') if isinstance(project_config, dict) else None
   if reference:
     return str(reference)
-  git = data.get('git') if isinstance(data.get('git'), dict) else {}
+  git = value if isinstance(value := data.get('git'), dict) else {}
   default_branch = git.get('default_branch')
   if isinstance(default_branch, str) and default_branch:
     return default_branch

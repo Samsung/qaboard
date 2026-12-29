@@ -2,15 +2,15 @@
 id: quality-gate-pull-requests
 title: The gate on pull requests
 sidebar_label: Gate on pull requests
-description: Post the quality gate's verdict where changes are reviewed, as a commit status and one comment on the pull request or merge request that every gate job updates.
+description: Post the quality gate's verdict on the pull request or merge request, as one comment that every gate job updates and a commit status, and choose what blocks the merge.
 ---
 import StatusBadge from '@site/src/components/StatusBadge';
 
 <StatusBadge status="experimental" />
 
-Show the [quality gate](/docs/quality-gate)'s verdict where the change is reviewed: a commit status that branch
-protection can require, and one comment on the pull request (GitLab: merge request) with the gate's tables, updated
-on each push. The CI job's exit code stays the verdict; these only report it.
+Show the [quality gate](/docs/quality-gate)'s verdict where the change is reviewed. `qa gate` can set a commit status that
+branch protection can require, and post one comment on the pull request (GitLab: merge request) with its tables, updated
+on each push. Then you choose [what blocks the merge](#block-the-merge).
 
 :::caution[Experimental]
 `qa gate`'s options and the comment's content may change without notice, like the rest of the
@@ -21,8 +21,8 @@ on each push. The CI job's exit code stays the verdict; these only report it.
 1. **Give the job a token that can write:**
    - **GitHub Actions:** `GITHUB_TOKEN`, with `statuses: write` and `pull-requests: write` in the workflow's
      `permissions`.
-   - **GitLab CI:** a project access token with the `api` scope, role Developer or more, as a masked CI/CD variable
-     named `GITLAB_ACCESS_TOKEN`.
+   - **GitLab CI:** a project access token with the `api` scope and the Developer role, as a CI/CD variable named
+     `GITLAB_ACCESS_TOKEN`, masked and not protected ([which token](#gitlab-tokens)).
 2. **Add the options to `qa gate`:**
 
    ```bash
@@ -42,11 +42,117 @@ on each push. The CI job's exit code stays the verdict; these only report it.
    **Metrics diff**. Later runs edit it: reviewers read one comment, about the latest results.
 
 A commit without an open pull request, like a push to your main branch, gets no comment and no warning. Failing to
-comment never changes the exit code.
+comment never changes the exit code. The first comment notifies the people who follow the pull request; its updates don't, so an email can say *fail* after the gate passes.
+
+## Block the merge {/* #block-the-merge */}
+A comment asks people to look, a required check stops them. Block rarely: a gate that blocks good changes gets removed.
+
+1. **Report first.** Post the comment for a few weeks and require nothing. Watch what fails, and [adjust the limits](/docs/quality-gate#quick-start).
+   On GitLab, give the job `allow_failure: true`, and leave `--post-status gitlab` out: a failed status fails the pipeline, whatever the job may do.
+2. **Choose what blocks**: crashes, unsafe actions, tests that no longer run, and regressions far above the noise. Keep the other rules
+   as warnings, with [`on_fail: warn`](/docs/quality-gate#quick-start): they're in the comment, for reviewers to judge.
+3. **Require the check** on the branch:
+
+   <Tabs>
+   <TabItem value="github" label="GitHub" default>
+
+   In the repository's **Settings**, add a branch ruleset (or a branch protection rule) for your main branch, turn on **Require status
+   checks to pass**, and add `qaboard/gate`, the status that `--post-status github` posts.
+
+   Require this status rather than the CI job. When a commit removes the `qa gate` step the job still passes, and GitHub counts a
+   skipped job as passed too. The status would be missing, which blocks. Pull requests from forks have a read-only token and can't post it: if you take some, require the job.
+
+   </TabItem>
+   <TabItem value="gitlab" label="GitLab">
+
+   In the project's **Settings → Merge requests**, under **Merge checks**, turn on **Pipelines must succeed**. The gate's job must
+   not have `allow_failure: true`. Leave **Skipped pipelines are considered successful** off: GitLab then refuses merge requests whose
+   pipeline was skipped, or that have none.
+
+   GitLab can't require the gate itself: a commit that removes its job from *.gitlab-ci.yml* has a pipeline that succeeds. To prevent it,
+   keep the pipeline's file in another project: in **Settings → CI/CD → General pipelines**, set **CI/CD configuration file** to
+   `gitlab-ci.yml@<group>/<project>`. Whoever pushes needs to be able to read that project.
+
+   </TabItem>
+   </Tabs>
+
+4. **Have the rules reviewed too.** Whoever changes the CI job or *qaboard.yaml* can change the verdict. List them in a
+   *CODEOWNERS* file, and require a review from code owners in the same settings (on GitLab, a paid feature):
+
+   ```text title="CODEOWNERS"
+   /qaboard.yaml        @your-org/quality
+   /.github/workflows/  @your-org/quality
+   ```
+
+   Or set the rules that must hold [in the web app](/docs/quality-gate#project-rules), where commits don't reach.
+
+An undecidable gate blocks too: the job exits with 2, and the status is an error (GitLab: failed). `--wait` waits for results that are on their way.
+With `--allow-undecidable`, for projects that don't have a reference yet, both pass, and the status says that nothing was decided.
+
+## Accept a regression {/* #accept */}
+Some regressions are worth it: 2% slower for a much better image. Someone who can write to the repository (on GitLab: who can merge
+into the target branch) accepts one in a comment on the pull request, with how far it may go and why. The rules don't change, and the next pull request is checked as before.
+
+1. **Copy the line** for the check that failed, under its table in the gate's comment.
+2. **Post it as a new comment**, with your reason:
+
+   ```text
+   /qa accept latency_p99 up to 3.2%: the new denoiser needs it, and it's within the frame budget
+   ```
+
+   The bound and the reason are both required. Write one line per check, several in a comment if you like. For a limit on each
+   test, the bound is for the worst one, with how many are over: `up to 12% on 3 tests`. For `max_change`, it says which way: `up to 5% lower` doesn't accept
+   that it's higher.
+3. **The gate runs again**, reads the comments, and passes. On GitLab, that's for you to do: run the gate's job again, in the pipeline. The title says *pass, with 1 regression accepted*, and the table what was
+   accepted, up to where, by whom and why.
+
+When a later commit makes it worse than what was accepted, the gate fails again, with a new line to copy. After the merge, the gate of
+your main branch reads the comments of the pull request that the commit comes from.
+
+**Set it up.** `qa gate --post-comment github` (or `gitlab`) reads the comments each time it runs. On GitLab there's nothing else to set up: no pipeline
+starts when someone comments, so a member runs the gate's job again. On GitHub, to have it run when someone comments:
+
+1. Give the gate its own job, named `gate`, like in the [quality gate's example](/docs/quality-gate#quick-start): it can then run again
+   without the tests.
+2. Add this workflow to your default branch, where GitHub looks for those that comments start:
+
+   <RepoFile path="website/snippets/ci/github-actions-accept.yml" title=".github/workflows/qaboard-accept.yml" untested />
+
+   `WORKFLOW` is the file of the workflow that runs the gate.
+
+Without it, run the gate's job again from the **Actions** tab, or push.
+
+**Who can**, when the gate runs:
+- **GitHub:** people who can write to the repository.
+- **GitLab:** people who can merge into the merge request's target branch: Maintainers when it's protected, and Developers when they're allowed to merge into it
+  or when it isn't protected. When the same commit is in several open merge requests, they must be able to merge them all.
+
+Not bots or apps, including an agent that comments through an
+app on your behalf. An agent that uses a person's own token can't be told from that person: don't give agents one that can write
+if people must decide. The [`accept` key](/docs/quality-gate-reference#set-the-rules) of the gate's settings goes further: `write` (the
+default), `others` (not the author of the pull request) or `never`. The [project's rules](/docs/quality-gate#project-rules) can't be
+accepted unless the owners allow it: `accept` in the project's gate settings, which only the API sets for now.
+
+**What it doesn't do:**
+- It can't accept a gate that is undecidable, a `gate:` section with an error, or a commit that loosens its rules when the project
+  fails those.
+- Some failures have no line to copy, as one number can't say how bad they are. Fix them, or change the rule:
+  - runs that lost their value, or a metric that no run returns anymore;
+  - a limit in % when the reference is 0;
+  - with `per_test_max_change`, tests that are higher and others that are lower;
+  - a limit in the unit of a metric whose `scale` isn't the reference's;
+  - two rules that only differ by their limit.
+- It can't accept a change against an earlier commit of the same branch: each commit could be a bit worse than the one before.
+- What's accepted for a rule doesn't count for another one: a commit that changes the rule, not only its limit, needs a new line. So does one
+  that changes `gate.reference`: the line then has it, like `psnr [vs develop]`.
+- Edited comments don't count, as someone else could have changed them: write a new one. Nor do quotes and code blocks.
+- QA-Board doesn't record the decision: it's the comment on the pull request.
+- When the comments or the permissions can't be read, nothing is accepted, and the output says why.
 
 ## What the comment says {/* #what-the-comment-says */}
-The comment has the verdict, the gate's table, and the link to the Metrics diff, like the terminal's output and the
-GitHub Actions job summary. It also says what a reviewer should know and that doesn't change the verdict:
+The comment starts with the verdict and what failed: GitHub and GitLab send it by email too, and it's what an inbox shows. Then come the
+link to the Metrics diff, and a table of the checks that failed or that need a look. Those that passed are folded below it. The GitHub
+Actions job summary is the same. It also says what a reviewer should know and that doesn't change the verdict:
 
 <Shot id="ci/pr-comment" caption="The comment on a pull request whose p99 latency regressed: the verdict, the link to the Metrics diff, and each check against its limit." />
 
@@ -54,6 +160,12 @@ GitHub Actions job summary. It also says what a reviewer should know and that do
   how its earlier attempts ended. A result that took several tries may be a flaky test or a retried CI job: the
   earlier attempts' metrics are on the run's **attempt** tag, and their logs in the Logs view (see
   [run cards](/docs/user-guide/commit-page#run-cards)).
+- **Tests that differ.** Which of the reference's tests didn't run, how many are new, and which runs lost their value. Only a
+  [limit](/docs/quality-gate#missing-tests) makes missing tests fail the gate.
+- **An unusual reference.** "Compared with earlier commits of develop, not with main", when the gate's reference is the commit's own
+  branch: small regressions can then add up.
+- **Commands that didn't count.** Which `/qa accept` weren't accepted, and why.
+- **Warnings.** Rules with `on_fail: warn` whose limit is broken say *warning* in the table.
 - **Rules that changed.** When the commit's `gate:` rules differ from those of the reference's *qaboard.yaml*, the
   comment lists them, e.g. `psnr, median, max regression: 1% → 5% (looser)`. Loosening a rule can be the right
   call, and it's also the cheapest way to make a red gate green, for people and coding agents alike: it should be
@@ -76,17 +188,36 @@ keeps the others.
 
 ## Commit statuses {/* #commit-statuses */}
 `--post-status` posts a commit status named `qaboard/gate` (`qaboard/gate/<subproject>` in a
-[subproject](/docs/monorepo-subprojects)), that links to the Metrics diff. Require it in your branch protection rules
-if you like: the job's exit code already acts as a check.
+[subproject](/docs/monorepo-subprojects)), that links to the Metrics diff. You can [require it](#block-the-merge).
 
 - **GitHub:** `success`, `failure`, or `error` when the gate can't decide.
-- **GitLab:** `success`, or `failed`.
+- **GitLab:** `success`, or `failed`. It's in the pipeline of the gate's job, which it can fail, also when it's a merge request's pipeline. When you run the job
+  again, the new status replaces it.
+- With `--allow-undecidable`, a gate that can't decide posts `success`, with a description that starts with *Undecided*.
 
 :::note
 With `on: pull_request`, GitHub Actions runs on a temporary merge commit (`GITHUB_SHA`): `qa` uses the pull request's
 last commit instead, for the results and the status. Check it out too, see
 [GitHub Actions](/docs/ci-integration#example-with-github-actions). `on: push` is usually enough.
 :::
+
+## Which token on GitLab {/* #gitlab-tokens */}
+What a project access token can do (checked on GitLab 19.7, December 2026):
+
+| Token | Comment | Status on a branch | Status on a protected branch, like `main` |
+|---|---|---|---|
+| `api`, Maintainer | yes | yes | yes |
+| `api`, Developer | yes | yes | only if Developers may push to it or merge into it |
+| `api`, Reporter | yes | no | no |
+| `api`, Guest; or `read_api`; or `CI_JOB_TOKEN` | no | no | no |
+
+- **Prefer a Developer's token.** Every branch's jobs can read the variable, so whoever can push a branch can use the token. On `main`,
+  `qa gate` then warns that it can't post its status. The job still passes or fails as it should.
+- **Don't protect the variable**: GitLab gives protected variables only to the pipelines of protected branches and tags, not to your merge requests.
+- **Merge requests from forks** run their pipeline in the fork, without your variables: QA-Board refuses their results, and the job fails. A
+  member of your project can read the changes, then click **Run pipeline** in the merge request's **Pipelines** tab: it runs in your project, with
+  your variables, and the gate comments. The fork's code can then read them.
+- **With a private CA**, `qa` needs it to call GitLab: see [GitLab CI](/docs/ci-integration#example-with-gitlab-ci).
 
 ## Try it without posting {/* #dry-run */}
 `qa --dryrun gate --post-comment github` prints the comment it would post, and on which pull request (a new comment,
@@ -95,13 +226,14 @@ It still reads from GitHub or GitLab to find the pull request and the comment, w
 it prints the comment, and says why it couldn't look the pull request up.
 
 <details>
-<summary>Which pull requests, tokens and hosts</summary>
+<summary>Which pull requests and hosts</summary>
 
 - **GitHub:** `qa gate` reads the repository and the API's URL from `GITHUB_REPOSITORY` and `GITHUB_API_URL`, that
   GitHub Actions sets (GitHub Enterprise included). With `on: pull_request` (or `pull_request_target`), the comment
   goes to the event's pull request; with `on: push`, to the open pull requests GitHub lists for the commit, drafts
   included, three at most. Pull requests from forks get a read-only token: `qa gate` warns, and the table is still in
-  the job's summary.
+  the job's summary. `/qa accept` works the same: the comments read are those of these pull requests, or of the merged one for a commit
+  of the default branch.
 - **GitLab:** in GitLab CI, `qa gate` uses `CI_API_V4_URL` and `CI_PROJECT_ID`. Elsewhere it uses `GITLAB_HOST`
   (default `https://gitlab.com`) and the project's name from *qaboard.yaml*. In merge request pipelines the comment
   goes to that merge request (`CI_MERGE_REQUEST_IID`), in the project it targets when the pipeline runs in a fork;
@@ -119,6 +251,7 @@ it prints the comment, and says why it couldn't look the pull request up.
 ## Where to go next
 <Cards>
   <Card title="Quality gate" to="/docs/quality-gate">Write the rules, and run the gate in CI.</Card>
+  <Card title="Gate rules and options" to="/docs/quality-gate-reference">Every limit, option and key, and the JSON.</Card>
   <Card title="Set a project's gate rules" to="/docs/user-guide/project-gate" eyebrow="User guide">
     Rules no commit can change, set by the project's owners in the web app.
   </Card>

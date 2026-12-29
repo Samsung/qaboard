@@ -91,4 +91,22 @@ describe('regions menu and strip', () => {
       Element.prototype.scrollIntoView = original;
     }
   });
+
+  it("doesn't ask for thumbnails until it knows the image's size: regions can be outside", () => {
+    const set = { id: 'presets', label: 'Presets', regions };
+    const strip = (image, size) => <RegionsStrip set={set} index={0} image={image} size={size} onSelect={() => {}} onRetry={() => {}} outlines onOutlinesChange={() => {}} />;
+    const { container, rerender } = render(strip({ iiif: '/iiif/2/a' }, undefined));
+    expect(container.querySelectorAll('img').length).toBe(0);
+    // their place is kept, so that the page doesn't move
+    expect(container.querySelectorAll('.qiv-region-pending').length).toBe(3);
+    rerender(strip({ iiif: '/iiif/2/a' }, size));
+    expect([...container.querySelectorAll('img')].map(img => img.getAttribute('src'))).toEqual([
+      '/iiif/2/a/100,50,200,100/,40/0/default.jpg',
+      '/iiif/2/a/800,400,100,50/,40/0/default.jpg',
+    ]);
+    expect(container.querySelectorAll('.qiv-region-pending').length).toBe(0);
+    // other images have no thumbnails: no place for them
+    rerender(strip('/a.png', undefined));
+    expect(container.querySelectorAll('.qiv-region-pending').length).toBe(0);
+  });
 });

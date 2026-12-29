@@ -3,8 +3,8 @@
  * Run with: cd webapp && npm test -- controls
  */
 import { config_visualizations, controls_defaults, save_controls } from '../controls';
-import { history } from '../../router';
-import { parse_query } from '../../selection';
+import { history } from '../../routing/router';
+import { parse_query } from '../../routing/selection';
 
 
 describe('controls_defaults', () => {

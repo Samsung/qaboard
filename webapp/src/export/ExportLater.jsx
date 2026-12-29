@@ -8,12 +8,13 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Button, Classes, Intent, ProgressBar, Tag } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../api/http";
-import { Link, history } from "../router";
+import { Link, history } from "../routing/router";
 import { Callout } from "../components/headings";
 import { toaster } from "../toaster";
 import { ref } from "../publicIds";
-import { kind_of, state_label, plural } from "./destinations";
+import { kind_of, state_label } from "./destinations";
 import { useWatched } from "./watched";
+import { plural } from "../utils/plural";
 
 export const is_active = item => item?.state === 'queued' || item?.state === 'running';
 export const is_on_agent = item => item?.destination === 'agent';

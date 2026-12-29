@@ -2,7 +2,7 @@
  * The run panel's files, configuration and links (runs/files.js). Run with: cd webapp && npm test -- runs/__tests__/files
  */
 import { run_params, varying_params } from '../../viewers/series/comparison';
-import { configuration_json, configuration_rows, file_url, integration_links, is_checkpoint, load_snippet, run_files, run_links } from '../files';
+import { configuration_json, configuration_rows, integration_links, is_checkpoint, load_snippet, run_files, run_links } from '../files';
 
 describe('checkpoints', () => {
   it('are saved models, whatever the framework, and what is in checkpoint folders', () => {
@@ -12,7 +12,7 @@ describe('checkpoints', () => {
       expect([path, is_checkpoint(path)]).toEqual([path, false]);
   });
 
-  it('come first, the listing itself is left out, sizes add up', () => {
+  it('come first, sizes add up', () => {
     const files = run_files({
       'log.txt': { st_size: 300 }, 'checkpoints/last.pt': { st_size: 2000 }, 'checkpoints/best.pt': { st_size: 1000 },
       'manifest.outputs.json': { st_size: 50 }, 'series.json': { st_size: 10 },
@@ -21,13 +21,12 @@ describe('checkpoints', () => {
     // the best, the last, the exports, then the latest first
     expect(run_files({ 'checkpoints/epoch-2.pt': {}, 'checkpoints/epoch-10.pt': {}, 'export/m.onnx': {}, 'checkpoints/last.pt': {}, 'best.ckpt': {} }).checkpoints.map(f => f.path))
       .toEqual(['best.ckpt', 'checkpoints/last.pt', 'export/m.onnx', 'checkpoints/epoch-10.pt', 'checkpoints/epoch-2.pt']);
-    expect(files.others.map(f => f.path)).toEqual(['log.txt', 'series.json']);
-    expect(files.count).toBe(4);
-    expect(files.total_size).toBe(3310);
+    expect(files.others.map(f => f.path)).toEqual(['log.txt', 'manifest.outputs.json', 'series.json']);
+    expect(files.count).toBe(5);
+    expect(files.total_size).toBe(3360);
   });
 
-  it('have URLs and code that load them', () => {
-    expect(file_url('/s/runs/1', 'checkpoints/epoch=3 #1.pt')).toBe('/s/runs/1/checkpoints/epoch%3D3%20%231.pt');
+  it('have code that loads them', () => {
     const code = load_snippet('https://qa/p/runs?run=1', 'checkpoints/best.pt');
     expect(code).toContain('qb.runs("https://qa/p/runs?run=1")[0]');
     // works without a shared storage too: downloaded once when the run's folder isn't mounted

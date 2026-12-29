@@ -71,6 +71,13 @@ class TestCantaloupeConfig(unittest.TestCase):
     # the derivative and info caches are keyed by identifier, as for the storage's files
     self.assertEqual(values["cache.server.resolve_first"], "false")
 
+  def test_what_a_request_can_use_is_limited(self):
+    values = properties()
+    self.assertTrue(0 < int(values["max_pixels"]) <= 400_000_000)
+    self.assertGreater(int(values["processor.pdf.max_memory_bytes"]), 0)
+    # no page nor API to change the server's configuration
+    self.assertEqual((values["endpoint.admin.enabled"], values["endpoint.api.enabled"]), ("false", "false"))
+
   def test_the_secret_goes_to_the_image_server_and_the_backend_only(self):
     """Compose and the chart give it to both; nginx never has it, and doesn't serve the backend's route for it"""
     compose = (ROOT / "docker-compose.yml").read_text()
@@ -95,6 +102,10 @@ class TestCantaloupeConfig(unittest.TestCase):
     for path in [*(ROOT / "services" / "nginx").rglob("*"), chart / "files" / "qaboard.conf"]:
       if path.is_file():
         self.assertNotIn("IMAGE_SERVER_SECRET", path.read_text(errors="ignore"), path)
+
+  def test_shared_caches_do_not_keep_images(self):
+    values = properties()
+    self.assertEqual((values["cache.client.public"], values["cache.client.private"], values["cache.client.shared_max_age"]), ("false", "true", ""))
 
   @unittest.skipUnless(shutil.which("ruby"), "ruby isn't installed")
   def test_the_delegate_script(self):

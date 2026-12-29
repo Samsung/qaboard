@@ -5,7 +5,7 @@
 import { useMemo } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 
-import { useSiteConfig, useUser } from '../hooks';
+import { useSiteConfig, useUser } from '../hooks/server';
 import { annotationProvider, regionProviders } from '../viewers/images/regionProviders';
 import { regionsQuery, sizeKey } from '../viewers/images/regionSearch';
 import { useRegionSetStore } from '../viewers/images/regionSetStore';

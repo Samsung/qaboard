@@ -34,10 +34,12 @@ Modes:
   named "{command_id[:8]}_dask" on LSF, "qa{command_id[:8]}_dask" elsewhere (SGE and Torque want a letter first).
   They are stopped when the batch ends. If the scheduler refuses the worker jobs, we stop with its error. If no worker
   starts within `worker_start_timeout` seconds, we stop too (default: 900 on kubernetes and local, else 0: wait).
+  Worker jobs that end before the batch (their time limit, a node that died...) are replaced: worker_jobs.py.
 - With --no-wait, the same logic runs in a "driver" job, named "{command_id[:8]}_dask_driver" on LSF,
   "qa{command_id[:8]}_drv" on Slurm, PBS... (Torque keeps 15 characters), "qa-{command_id[:8]}-dask-driver" on Kubernetes.
-  The driver gets qa's environment from the scheduler (sbatch --export=ALL, qsub -V, HTCondor getenv; OAR can't:
-  the login environment), not from a file: logs_dir/tasks.json only has the runs and job options. It's sent with:
+  The driver gets qa's environment with the job on LSF and Slurm, else from a file in the home folder that only its
+  user can read (write_driver_env), and its paths and the runs from logs_dir/tasks.json.
+  It's sent with:
   - lsf, kubernetes: the matching runner's submit_detached(). `driver` are options of that runner for this job
     (e.g. a CPU queue). Default: `runners.lsf` / `runners.kubernetes`. On Kubernetes the driver pod creates the
     DaskCluster: its ServiceAccount needs the permissions `qa doctor` lists.
@@ -116,25 +118,33 @@ import re
 import sys
 import json
 import math
+import shlex
 import shutil
 import asyncio
 import getpass
 import time
 import signal
+import logging
+import warnings
 import threading
 import subprocess
 from pathlib import Path
 from copy import deepcopy
 from dataclasses import dataclass, field, replace, fields
 from typing import Any
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 
-from .. import ui
+from .. import stopped, ui
 from .base import BaseRunner
 from .job import Job
+from .env import is_secret
 from .labels import label_value
+from .worker_jobs import WorkerJobs, lost_together
+from ..system_metrics import SHARED_JOB, job_cgroup
 from ..run import RunContext
 from ..checks import Check, OK, WARNING, ERROR, SKIPPED
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -222,7 +232,7 @@ def forwarded_env(cluster_type: str = 'lsf', kubernetes: dict[str, Any] | None =
 
 def run_env(env: dict[str, str]) -> dict[str, str]:
   """The environment of a run on a worker. Like with the LSF runner, runs are headless."""
-  environment = {**os.environ, **env, "MPLBACKEND": "agg"}
+  environment = {**os.environ, **env, "MPLBACKEND": "agg", SHARED_JOB: "1"}
   # Otherwise runs that use matplotlib, OpenCV or Qt open X11 connections back to the submitter's display
   environment.pop("DISPLAY", None)
   return environment
@@ -236,13 +246,22 @@ _processes: dict[str, set[subprocess.Popen]] = {}
 _processes_lock = threading.Lock()
 
 
-def run_command(command: str, cwd: str | None, env: dict[str, str], log_path: str | None, command_id: str) -> int:
-  """Executed on a worker thread. Returns the command's return code."""
+def run_command(command: str, cwd: str | None, env: dict[str, str], log_path: str | None, command_id: str) -> int | dict[str, Any]:
+  """
+  Executed on a worker thread. Returns the command's return code, or, when a signal killed it: it couldn't tell anyone,
+  {"return_code", "why"}. (not always a dict: an existing cluster's workers may have another version of qaboard)
+  """
   # Goes to the worker's logs
   print(f"[qaboard] start: {command}\n          logs: {log_path}", file=sys.stderr, flush=True)
+  cgroup = job_cgroup()
+  oom_kills = cgroup.oom_kills() if cgroup else None
   return_code = _run_command(command, cwd, env, log_path, command_id)
   print(f"[qaboard] end (return code {return_code}): {log_path}", file=sys.stderr, flush=True)
-  return return_code
+  why = stopped.killed_by(return_code)
+  if why and cgroup and (cgroup.oom_kills() or 0) > (oom_kills or 0):
+    limit = cgroup.limit()
+    why = f"out of memory: killed by the kernel{f', its worker job may use {limit / 1e9:.3g} GB for all its runs' if limit else ''}"
+  return {"return_code": return_code, "why": why} if why else return_code
 
 
 def _run_command(command: str, cwd: str | None, env: dict[str, str], log_path: str | None, command_id: str) -> int:
@@ -298,15 +317,18 @@ def kill_command(command_id: str) -> int:
   return len(processes)
 
 
-def doctor_probe(cwd: str) -> dict[str, Any]:
-  """Executed on a worker by `qa doctor --test-job`: where and as whom runs execute, and whether they see the project."""
+def doctor_probe(cwd: str, env: dict[str, str]) -> dict[str, Any]:
+  """
+  Executed on a worker by `qa doctor --test-job`: where and as whom runs execute, and whether they see the project and
+  `qa`, with the environment runs get: PBS, SGE... don't give their jobs the PATH of who submits them.
+  """
   import socket
-  out = subprocess.run('id; hostname', shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', env=run_env({}))
+  out = subprocess.run('id; hostname', shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', env=run_env(env))
   return {
     "host": socket.gethostname(),
     "output": out.stdout.strip(),
     "sees_cwd": os.path.isdir(cwd),
-    "qa": shutil.which('qa'),
+    "qa": shutil.which('qa', path=run_env(env).get('PATH')),
   }
 
 
@@ -328,6 +350,23 @@ def logs_dir(options: DaskOptions, command_id: str) -> Path:
     directory = Path.home() / '.qaboard' / 'dask-logs' / command_id[:8]
   directory.mkdir(parents=True, exist_ok=True)
   return directory
+
+
+def path_for_directives(directory: Path) -> Path:
+  """
+  The folder of the jobs' logs, as dask-jobqueue can write it in the job script (`#SBATCH -e <path>`): it doesn't quote
+  it, so when it has spaces, quotes... we give a link to it, in the home folder.
+  """
+  if shlex.quote(str(directory)) == str(directory):
+    return directory
+  link = Path.home() / '.qaboard' / 'dask-logs' / f"to-{directory.name}"
+  link.parent.mkdir(parents=True, exist_ok=True)
+  for old in link.parent.glob('to-*'):
+    if old != link and time.time() - old.lstat().st_mtime > 30 * 24 * 3600:
+      old.unlink(missing_ok=True)
+  if not link.is_symlink():
+    link.symlink_to(directory, target_is_directory=True)
+  return link
 
 
 def job_names(cluster_type: str, command_id: str) -> tuple[str, str]:
@@ -378,7 +417,7 @@ def jobqueue_kwargs(options: DaskOptions, cluster_type: str, job_name: str, log_
       "memory": f"{lsf['max_memory']}MB" if lsf.get('max_memory') else "4GB",
       "job_extra_directives": job_extra_directives,
       # Otherwise LSF sends emails with the worker logs...
-      "log_directory": str(log_directory),
+      "log_directory": str(path_for_directives(log_directory)),
       **user_kwargs,
     }
   else:
@@ -387,9 +426,16 @@ def jobqueue_kwargs(options: DaskOptions, cluster_type: str, job_name: str, log_
       "processes": 1,
       "memory": "4GB",
       **({"disk": "1GB"} if cluster_type == 'htcondor' else {}),
-      "log_directory": str(log_directory),
+      "log_directory": str(path_for_directives(log_directory)),
       **user_kwargs,
     }
+  if cluster_type == 'oar':
+    # dask-jobqueue doesn't use log_directory there: the logs would be in the folder where we submit, the project's
+    logs = f"{kwargs['log_directory']}/%jobname%-%jobid%"
+    kwargs['job_extra_directives'] = [f'-O {logs}.out', f'-E {logs}.err', *(kwargs.get('job_extra_directives') or [])]
+  if shlex.quote(sys.executable) != sys.executable:
+    # e.g. a virtual environment in a folder with a space: dask-jobqueue writes it as it is in the job's script
+    kwargs.setdefault('python', shlex.quote(sys.executable))
   if cluster_type == 'htcondor':
     # HTCondor jobs have no name, but a batch name
     kwargs['job_extra_directives'] = {**(kwargs.get('job_extra_directives') or {}), 'batch_name': job_name}
@@ -401,10 +447,20 @@ def jobqueue_kwargs(options: DaskOptions, cluster_type: str, job_name: str, log_
   return {k: v for k, v in kwargs.items() if v is not None}
 
 
+def import_jobqueue():
+  """dask_jobqueue. Importing it replaces the SIGINT handler (its runner.py): Ctrl-C would exit with 0, without stopping the runs"""
+  handler = signal.getsignal(signal.SIGINT)
+  import dask_jobqueue
+  if threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGINT) is not handler:
+    signal.signal(signal.SIGINT, handler)
+  return dask_jobqueue
+
+
 def recording_job_class(job_class, submit_errors: list[str]):
   """
   The dask-jobqueue Job class, that also records why jobs could not be submitted. Else we would never know:
-  the cluster logs the error and keeps waiting for the worker.
+  the cluster logs the error and keeps waiting for the worker. And closing a job that ended already isn't an error:
+  PBS, SGE... refuse to cancel it, and the cluster would then keep it, and not start others.
   """
   class Job(job_class):
     async def start(self):
@@ -413,17 +469,27 @@ def recording_job_class(job_class, submit_errors: list[str]):
       except Exception as e:
         submit_errors.append(str(e))
         raise
+
+    async def close(self):
+      try:
+        await super().close()
+      except Exception as e:
+        if not getattr(self, 'job_id', None):
+          raise
+        logger.debug("could not cancel job %s: %s", self.job_id, e)
   Job.__name__ = Job.__qualname__ = job_class.__name__
   return Job
 
 
 def make_jobqueue_cluster(options: DaskOptions, cluster_type: str, command_id: str, nb_runs: int, log_directory: Path):
-  import dask_jobqueue
-  cluster_class = getattr(dask_jobqueue, jobqueue_classes[cluster_type])
+  cluster_class = getattr(import_jobqueue(), jobqueue_classes[cluster_type])
   kwargs = jobqueue_kwargs(options, cluster_type, job_names(cluster_type, command_id)[0], log_directory)
   Path(kwargs['log_directory']).mkdir(parents=True, exist_ok=True)
   submit_errors: list[str] = []
-  cluster = cluster_class(job_cls=recording_job_class(cluster_class.job_cls, submit_errors), **kwargs)
+  with warnings.catch_warnings():
+    # other `qa batch` run on this machine: the dashboard, that we don't use, gets another port
+    warnings.filterwarnings('ignore', message='Port .* is already in use')
+    cluster = cluster_class(job_cls=recording_job_class(cluster_class.job_cls, submit_errors), **kwargs)
   cluster.qaboard_submit_errors = submit_errors
 
   # Each job has `processes` workers, each running `cores // processes` runs at the same time
@@ -432,8 +498,10 @@ def make_jobqueue_cluster(options: DaskOptions, cluster_type: str, command_id: s
   nb_worker_jobs = math.ceil(nb_runs / runs_per_job)
   if 'QA_BATCH_VERBOSE' in os.environ:
     ui.echo(cluster.job_script(), dim=True)
-  ui.echo(f"Starting {nb_worker_jobs} dask worker(s) on {display_names[cluster_type]} ({runs_per_job} runs each). Logs: {kwargs['log_directory']}")
+  ui.echo(f"Starting {nb_worker_jobs} dask worker(s) on {display_names[cluster_type]} ({runs_per_job} runs each). Logs: {log_directory if kwargs['log_directory'] == str(path_for_directives(log_directory)) else kwargs['log_directory']}")
+  cluster.scheduler.add_plugin(lost_together(), name='qaboard-lost-together')
   cluster.scale(jobs=nb_worker_jobs)
+  cluster.qaboard_worker_jobs = WorkerJobs(cluster, cluster_type, nb_worker_jobs, runs_per_job, Path(kwargs['log_directory']))
   return cluster
 
 
@@ -643,11 +711,33 @@ def job_to_task(job: Job, job_options: dict[str, Any]) -> dict[str, Any]:
     # Commands start with "cd {subproject}" if needed. Note: job_options['cwd'] is where the user called `qa` from.
     "cwd": os.getcwd() if cluster_type != 'kubernetes' else task_path(os.getcwd(), cluster_type),
     "output_dir": task_path(output_dir, cluster_type) if output_dir else None,
+    **({"id": job.id} if job.id is not None else {}),
+    **({"failed_report": job.failed_report} if job.failed_report else {}),
   }
 
 
-def run_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], env: dict[str, str] | None = None):
-  """Executes the tasks on dask workers, with at most `concurrency` in flight. Blocks until all are done."""
+def batch_was_stopped(tasks: list[dict[str, Any]]) -> bool:
+  """Whether QA-Board stopped it, that knows the runs by their `id` (servers from before August 2027 don't say)"""
+  run_id = next((task['id'] for task in tasks if task.get('id') is not None), None)
+  if run_id is None:
+    return False
+  from ..api import get_output
+  return bool((get_output(run_id) or {}).get('batch_stopped_at'))
+
+
+def tell_why(jobs: list[Job], tasks: list[dict[str, Any]]):
+  """The runs that couldn't say why they failed: `qa batch` tells QA-Board (JobGroup.settle_pending_run)"""
+  for job, task in zip(jobs, tasks, strict=True):
+    job.why_failed = task.get('why')
+    job.killed_by_scheduler = task.get('killed_by_scheduler', False)
+
+
+def run_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], env: dict[str, str] | None = None,
+              on_failed: Callable[[list[dict[str, Any]]], None] = lambda tasks: None):
+  """
+  Executes the tasks on dask workers, with at most `concurrency` in flight. Blocks until all are done.
+  `on_failed` gets those that failed without being able to say why (`why`).
+  """
   from distributed import Client
   options = dict_to_DaskOptions(job_options)
   cluster_type = get_cluster_type(options)
@@ -659,11 +749,17 @@ def run_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], env: dic
   cluster = None
   client = None
   in_flight: dict[Any, dict[str, Any]] = {}
-  def abort(_signo=None, _stackframe=None):
+  def abort(_signo=None, _stackframe=None, why: str | None = None):
+    stopped.note(_signo)
+    left = [task for task in tasks if not task.get('ended')]
+    if why:
+      for task in left:
+        task['why'] = why
     ui.echo('Aborted.')
     if client is not None:
       client.cancel(list(in_flight))
       client.run(kill_command, command_id)
+    on_failed([{'why': "its batch was stopped", **task} for task in left])
     # sys.exit: the finally clause below closes the cluster (and stops the workers)
     sys.exit(1)
   # Before starting the cluster: if we're stopped while it starts, we still delete it
@@ -676,7 +772,7 @@ def run_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], env: dic
     else:
       cluster = make_cluster(options, command_id, nb_runs=len(tasks), log_directory=logs_dir(options, command_id))
       client = Client(cluster)
-    run_tasks_on(tasks, options, cluster, client, env, command_id, in_flight, abort, quiet)
+    run_tasks_on(tasks, options, cluster, client, env, command_id, in_flight, abort, quiet, on_failed)
   finally:
     if client is not None:
       client.close()
@@ -690,8 +786,9 @@ def run_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], env: dic
         ui.warning(f"Could not delete the DaskCluster: {e}")
 
 
-def run_tasks_on(tasks: list[dict[str, Any]], options: DaskOptions, cluster, client, env: dict[str, str], command_id: str, in_flight: dict[Any, dict[str, Any]], abort, quiet: bool):
-  from distributed import Event, wait
+def run_tasks_on(tasks: list[dict[str, Any]], options: DaskOptions, cluster, client, env: dict[str, str], command_id: str, in_flight: dict[Any, dict[str, Any]], abort, quiet: bool,
+                 on_failed: Callable[[list[dict[str, Any]]], None]):
+  from distributed import Event, KilledWorker, wait
   def submit(index: int, task: dict[str, Any]):
     log_path = str(Path(task['output_dir']) / "log.dask.txt") if task['output_dir'] else None
     return client.submit(
@@ -718,6 +815,7 @@ def run_tasks_on(tasks: list[dict[str, Any]], options: DaskOptions, cluster, cli
   nb_done, nb_failed = 0, 0
   started_at, start_timeout = time.time(), worker_start_timeout(options)
   submit_errors: list[str] = getattr(cluster, 'qaboard_submit_errors', [])
+  worker_jobs: WorkerJobs | None = getattr(cluster, 'qaboard_worker_jobs', None)
   seen_workers, no_worker_since, reported_errors = False, None, 0
   while pending or in_flight:
     if stop_event.is_set():
@@ -737,10 +835,24 @@ def run_tasks_on(tasks: list[dict[str, Any]], options: DaskOptions, cluster, cli
       task = in_flight.pop(future)
       nb_done += 1
       try:
-        return_code = future.result()
-        error = f"return code {return_code}" if return_code != 0 else None
-      except Exception as e: # e.g. KilledWorker, if the worker died several times while running it
-        error = f"{type(e).__name__}: {e}"
+        result = future.result()
+        return_code = result['return_code'] if isinstance(result, dict) else result
+        task['why'] = result['why'] if isinstance(result, dict) else None
+        error = task['why'] or (f"return code {return_code}" if return_code != 0 else None)
+      except KilledWorker as e:
+        task['killed_by_scheduler'] = True
+        ended_because = worker_jobs.why_ended(str(getattr(e.last_worker, 'name', ''))) if worker_jobs else None
+        error = task['why'] = f"its worker job ended {f'{e.allowed_failures + 1} times ' if e.allowed_failures else ''}while it ran{f': {ended_because}' if ended_because else ''}"
+      except Exception as e:
+        error = task['why'] = f"{type(e).__name__}: {e}"
+      # We have its result. Else, when the worker that ran it is gone, Dask runs it again to have the result back:
+      # the exceptions of `wait`'s timeouts hold on to the futures until Python's garbage collector runs
+      future.release()
+      task['ended'] = True
+      if worker_jobs:
+        worker_jobs.run_ended()
+      if task['why']:
+        on_failed([task])
       if error:
         nb_failed += 1
         ui.echo(f"[{nb_done}/{len(tasks)}] Failed ({error}): {task['output_dir']}", fg='red')
@@ -751,18 +863,28 @@ def run_tasks_on(tasks: list[dict[str, Any]], options: DaskOptions, cluster, cli
       ui.error(f"Could not submit dask worker jobs:\n{submit_errors[-1]}")
       reported_errors = len(submit_errors)
       if not seen_workers:
-        abort()
+        # dask-jobqueue's error: the command, its exit code, and what it said
+        said = submit_errors[-1].partition('stderr:\n')[2].strip() or submit_errors[-1]
+        abort(why=f"its worker job was refused: {' '.join(said.split())}")
+    if worker_jobs and (pending or in_flight):
+      if why := worker_jobs.check(len(pending) + len(in_flight), lambda: batch_was_stopped(tasks)):
+        ui.error(f"{why[0].upper()}{why[1:]}, giving up.", hint=f"Their logs: {worker_jobs.log_directory}")
+        abort(why=why)
+    # when we can tell, jobs that wait in the queue may wait as long as they need, like the first ones
+    in_queue = worker_jobs and worker_jobs.jobs and worker_jobs.finds_unstarted_jobs
     if client.scheduler_info()['workers']:
       seen_workers, no_worker_since = True, None
+    elif seen_workers and in_queue:
+      no_worker_since = None
     elif seen_workers:
       no_worker_since = no_worker_since or time.time()
       if time.time() - no_worker_since > options.no_worker_timeout:
         ui.error(f"No dask worker for {options.no_worker_timeout}s, giving up.")
-        abort()
+        abort(why=f"no worker was left to run it for {options.no_worker_timeout:g}s")
     elif start_timeout and time.time() - started_at > start_timeout:
       ui.error(f"No dask worker started within {start_timeout}s, giving up.",
                hint=["Check the workers' logs and status", "Or wait longer with runners.dask.worker_start_timeout (seconds, 0: forever)"])
-      abort()
+      abort(why=f"no worker started within {start_timeout:g}s")
   ui.echo(f"{len(tasks)} runs done, {nb_failed} failed.")
 
 
@@ -782,11 +904,74 @@ def can_start_driver(options: DaskOptions) -> bool:
   return bool(shutil.which(submit_commands[cluster_type]))
 
 
-# Only what the driver needs: its job gets our environment from the scheduler (see driver_env_directives),
-# so tasks.json has no secrets (e.g. QABOARD_TOKEN) and can be in the batch directory.
+# tasks.json is in the batch directory, that may be served without authentication: no secrets there (e.g. QABOARD_TOKEN).
+def driver_paths() -> dict[str, str]:
+  """What the driver can't do without, even if it can't read driver_env_file: a login shell sets PATH again in its job"""
+  names = ('PATH', 'LD_LIBRARY_PATH', 'PYTHONPATH', 'VIRTUAL_ENV', 'CONDA_PREFIX')
+  return {k: v for k, v in os.environ.items() if not is_secret(k, v) and (k in names or k.startswith(('QABOARD_', 'QA_')))}
+
+
+def write_driver_env(command_id: str, env: dict[str, str]) -> Path:
+  """
+  Our environment, for the driver's job, that reads it once and deletes it (read_driver_env). In the home folder, where
+  `qa auth login` keeps tokens, and only we can read it: on PBS, Grid Engine and HTCondor, every user of the cluster can read
+  the environment that is sent with a job (`qstat -f`, `qstat -j`, `condor_q -l`). OAR has no option to send it.
+  """
+  directory = Path.home() / '.qaboard' / 'dask-drivers'
+  directory.mkdir(parents=True, exist_ok=True)
+  directory.chmod(0o700)
+  # those of drivers that never started
+  for old in directory.glob('*.json'):
+    if time.time() - old.stat().st_mtime > 30 * 24 * 3600:
+      old.unlink(missing_ok=True)
+  path = directory / f'{command_id}.json'
+  with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
+    json.dump(env, f)
+  return path
+
+
+def driver_env(data: dict[str, Any]) -> dict[str, str]:
+  """In the driver: what tasks.json says of its environment"""
+  env = dict(data.get('paths') or {})
+  if env_file := data.get('env_file'):
+    try:
+      env = {**env, **json.loads(Path(env_file).read_text())}
+      Path(env_file).unlink()
+    except FileNotFoundError:
+      pass # we read it already, or the home folder isn't the same here
+  return env
+
+
 def write_tasks(path: Path, data: dict[str, Any]):
+  # what the runs' failed_report have in common (the commit, qaboard.yaml...) is written once
+  reports = [task['failed_report'] for task in data['tasks'] if task.get('failed_report')]
+  common = {k: v for k, v in reports[0].items() if all(k in r and r[k] == v for r in reports[1:])} if reports else {}
+  tasks = [{**task, 'failed_report': {k: v for k, v in task['failed_report'].items() if k not in common}} if task.get('failed_report') else task
+           for task in data['tasks']]
   with path.open('w') as f:
-    json.dump(data, f, indent=2, default=str)
+    json.dump({**data, "tasks": tasks, "failed_report": common}, f, indent=2, default=str)
+
+
+def report_failed(tasks: list[dict[str, Any]], common: dict[str, Any]):
+  """
+  Tells QA-Board why runs failed, when they couldn't: they were killed, or never started. `qa batch` does it when it
+  waits for the runs (JobGroup.settle_pending_run); with --no-wait, only their driver knows.
+  """
+  def report(task: dict[str, Any]):
+    from ..api import api_prefix, as_json, get_output, _post_results
+    try:
+      output = get_output(task['id'])
+      if output and (output['is_pending'] or (task.get('killed_by_scheduler') and output['is_failed'])):
+        data = {**common, **task['failed_report']}
+        data['data'] = {**(data.get('data') or {}), 'stopped': task['why']}
+        _post_results(f"{api_prefix}/output/", as_json(data), ends=True).raise_for_status()
+    except Exception as e:
+      ui.warning(f"Could not tell QA-Board that the run in {task['output_dir']} failed: {type(e).__name__}: {e}")
+  told = [task for task in tasks if task.get('why') and 'failed_report' in task]
+  if told:
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as pool:
+      list(pool.map(report, told))
 
 
 # JobQueueCluster kwargs that its Job class doesn't take
@@ -796,8 +981,9 @@ _cluster_only_kwargs = {
 }
 # The workers' resources and time limit, that the driver doesn't get unless set in `driver`
 _driver_ignored_kwargs = {'cores', 'processes', 'memory', 'disk', 'walltime', 'resource_spec', 'job_cpu', 'job_mem', 'job_extra_directives'}
-# So that the driver job gets our environment, like with bsub. OAR can't: the driver gets the login environment.
-driver_env_directives: dict[str, Any] = {'slurm': ['--export=ALL'], 'pbs': ['-V'], 'moab': ['-V'], 'sge': ['-V'], 'htcondor': {'getenv': 'True'}}
+# Slurm gives the driver job our environment, like bsub. The others: write_driver_env.
+# HTCondor's execution machines usually can't submit jobs: its driver runs where we submit it (the local universe).
+driver_directives: dict[str, Any] = {'slurm': ['--export=ALL'], 'htcondor': {'universe': 'local'}}
 
 
 def jobqueue_driver_kwargs(options: DaskOptions, cluster_type: str, name: str, log_directory: Path) -> dict[str, Any]:
@@ -808,7 +994,7 @@ def jobqueue_driver_kwargs(options: DaskOptions, cluster_type: str, name: str, l
     **options.driver,
   }
   kwargs = jobqueue_kwargs(options, cluster_type, name, log_directory, user_kwargs=user_kwargs)
-  directives = driver_env_directives.get(cluster_type)
+  directives = driver_directives.get(cluster_type)
   if isinstance(directives, dict):
     kwargs['job_extra_directives'] = {**directives, **(kwargs.get('job_extra_directives') or {})}
   elif directives:
@@ -821,8 +1007,7 @@ def submit_jobqueue_driver(options: DaskOptions, cluster_type: str, script: str,
   Submits `script` with the scheduler's submit command (sbatch, qsub...), reusing dask-jobqueue's Job class:
   it makes the job script's header from the same kwargs as the workers, and knows how to call the submit command.
   """
-  import dask_jobqueue
-  cluster_class = getattr(dask_jobqueue, jobqueue_classes[cluster_type])
+  cluster_class = getattr(import_jobqueue(), jobqueue_classes[cluster_type])
   kwargs = jobqueue_driver_kwargs(options, cluster_type, name, log_directory)
   job = cluster_class.job_cls(
     scheduler="tcp://unused:8786",
@@ -851,7 +1036,7 @@ def start_local_driver(tasks_path: Path, directory: Path) -> dict[str, Any]:
   """A process that keeps running after `qa batch` exits."""
   with (directory / 'driver.log').open('w') as log:
     process = subprocess.Popen(
-      [sys.executable, '-m', 'qaboard.runners.dask_runner', str(tasks_path)],
+      [sys.executable, '-W', 'ignore::RuntimeWarning:runpy', '-m', 'qaboard.runners.dask_runner', str(tasks_path)],
       stdin=subprocess.DEVNULL,
       stdout=log,
       stderr=subprocess.STDOUT,
@@ -878,7 +1063,12 @@ def start_driver(tasks: list[dict[str, Any]], job_options: dict[str, Any]) -> di
       raise Exception(f"Can't send the dask driver: the {cluster_type} runner is not available. Try `pip install \"{runner_extras[cluster_type]}\"`.")
   directory = logs_dir(options, command_id)
   tasks_path = directory / 'tasks.json'
-  write_tasks(tasks_path, {"tasks": tasks, "job_options": job_options})
+  data: dict[str, Any] = {"tasks": tasks, "job_options": job_options}
+  if cluster_type in jobqueue_classes and cluster_type not in ('lsf', 'slurm'): # they send it with the job
+    data['env_file'] = str(write_driver_env(command_id, forwarded_env(cluster_type)))
+  if cluster_type != 'kubernetes': # pods use the image's paths
+    data['paths'] = driver_paths()
+  write_tasks(tasks_path, data)
   # The paths the driver sees
   cwd, pod_directory = os.getcwd(), str(directory)
   if cluster_type == 'kubernetes':
@@ -892,7 +1082,9 @@ def start_driver(tasks: list[dict[str, Any]], job_options: dict[str, Any]) -> di
   # Pods use the image's python
   python = 'python3' if cluster_type == 'kubernetes' else f'"{sys.executable}"'
   # The driver writes its own logs: on LSF the job's output is only written at the end
-  script = f'cd "{cwd}" && {python} -m qaboard.runners.dask_runner "{pod_directory}/tasks.json" > "{pod_directory}/driver.log" 2>&1'
+  # runpy warns that qaboard.runners imported the module already
+  command = f'{python} -W ignore::RuntimeWarning:runpy -m qaboard.runners.dask_runner "{pod_directory}/tasks.json" > "{pod_directory}/driver.log" 2>&1'
+  script = f'cd "{cwd}" && {command}'
   if Runner is not None and cluster_type == 'lsf':
     name = job_names(cluster_type, command_id)[1]
     info = Runner.submit_detached(script, name, directory / 'driver.lsf.log', {**options.lsf, **options.driver, "command_id": command_id})
@@ -903,7 +1095,13 @@ def start_driver(tasks: list[dict[str, Any]], job_options: dict[str, Any]) -> di
     info = Runner.submit_detached(script, name, Path(pod_directory) / 'driver.k8s.log', driver_options)
   else:
     name = job_names(cluster_type, command_id)[1]
-    info = submit_jobqueue_driver(options, cluster_type, script, name, directory)
+    # `exec`: the driver gets the scheduler's SIGTERM, not the shell that would wait for it, and stops its runs and workers
+    try:
+      info = submit_jobqueue_driver(options, cluster_type, f'cd "{cwd}" && exec {command}', name, directory)
+    except Exception:
+      if 'env_file' in data:
+        Path(data['env_file']).unlink(missing_ok=True)
+      raise
   ui.echo(f"Sent the dask driver to {display_names[cluster_type]} ({name}). Logs: {directory}")
   return info
 
@@ -919,22 +1117,23 @@ def stop_jobqueue_jobs(cluster_type: str, command_id: str, user: str | None = No
   if user is not None and not re.match(r'^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$', user):
     raise ValueError(f"Invalid user name: {user!r}")
   workers, driver = job_names(cluster_type, command_id)
+  # The driver goes first: else it gives the runs of the workers that end to those that are left, and they start again
   qselect_user = f' -u "{user}"' if user else ''
-  pbs = (f'ids=$(qselect -N "{workers}"{qselect_user}) && ids2=$(qselect -N "{driver}"{qselect_user}) '
+  pbs = (f'ids=$(qselect -N "{driver}"{qselect_user}) && ids2=$(qselect -N "{workers}"{qselect_user}) '
          '&& if [ -n "$ids$ids2" ]; then qdel $ids $ids2; fi')
   # The names have no SQL LIKE wildcards: we compare them exactly
-  oar_where = f"(job_name = '{workers}' or job_name = '{driver}')" + (f" and job_user = '{user}'" if user else '')
-  condor_constraint = f'(JobBatchName =?= "{workers}" || JobBatchName =?= "{driver}")' + (f' && Owner =?= "{user}"' if user else '')
+  oar_user = f" and job_user = '{user}'" if user else ''
+  condor_user = f' && Owner =?= "{user}"' if user else ''
   scancel_user = f' --user "{user}"' if user else ''
   qdel_user = f'-u "{user}" ' if user else ''
   # The commands, the tools they need, and what they say when the jobs are already gone
   commands: dict[str, tuple[list[str], list[str], tuple[str, ...]]] = {
-    'slurm': ([f'scancel --name "{workers}"{scancel_user}', f'scancel --name "{driver}"{scancel_user}'], ['scancel'], ()),
-    'sge': ([f'qdel {qdel_user}"{workers}" "{driver}"'], ['qdel'], ('does not exist',)),
+    'slurm': ([f'scancel --name "{name}"{scancel_user}' for name in (driver, workers)], ['scancel'], ()),
+    'sge': ([f'qdel {qdel_user}"{driver}" "{workers}"'], ['qdel'], ('does not exist',)),
     'pbs': ([pbs], ['qselect', 'qdel'], ('Unknown Job',)),
     'moab': ([pbs], ['qselect', 'qdel'], ('Unknown Job',)),
-    'oar': ([f'oardel --sql "{oar_where}"'], ['oardel'], ('No job',)),
-    'htcondor': ([f"condor_rm -constraint '{condor_constraint}'"], ['condor_rm'], ("Couldn't find",)),
+    'oar': ([f'oardel --sql "job_name = \'{name}\'{oar_user}"' for name in (driver, workers)], ['oardel'], ('No job',)),
+    'htcondor': ([f"condor_rm -constraint 'JobBatchName =?= \"{name}\"{condor_user}'" for name in (driver, workers)], ['condor_rm'], ("Couldn't find",)),
   }
   cancel_commands, tools, already_gone = commands[cluster_type]
   missing = [tool for tool in tools if not shutil.which(tool)]
@@ -1041,7 +1240,7 @@ def doctor_scheduler(options: DaskOptions, test_job: bool) -> Iterator[Check]:
       if not nthreads:
         yield Check("Dask: test job", SKIPPED, "No worker to run it.")
       else:
-        yield probe_check(client)
+        yield probe_check(client, options)
   if not can_start_driver(options):
     cluster_type = get_cluster_type(options)
     yield Check("Dask: --no-wait driver", WARNING,
@@ -1049,8 +1248,9 @@ def doctor_scheduler(options: DaskOptions, test_job: bool) -> Iterator[Check]:
                 fix=f"Run `qa batch` where `{submit_commands.get(cluster_type, cluster_type)}` works, or set runners.dask.cluster.type to the scheduler you have.")
 
 
-def probe_check(client, timeout: float = 120) -> Check:
-  result = client.submit(doctor_probe, os.getcwd(), pure=False).result(timeout=timeout)
+def probe_check(client, options: DaskOptions, timeout: float = 120) -> Check:
+  env = forwarded_env(get_cluster_type(options), options.kubernetes)
+  result = client.submit(doctor_probe, os.getcwd(), env, pure=False).result(timeout=timeout)
   message = f"A worker on {result['host']} ran `id; hostname`:\n{result['output']}"
   if not result['sees_cwd']:
     return Check("Dask: test job", ERROR, f"{message}\nbut it doesn't see the project directory {os.getcwd()}: runs would fail.",
@@ -1069,6 +1269,7 @@ def doctor_test_job(options: DaskOptions, timeout: float = 300) -> Check:
   test_options = replace(options, concurrency=1)
   cluster = make_cluster(test_options, command_id, nb_runs=1, log_directory=logs_dir(test_options, command_id))
   submit_errors: list[str] = getattr(cluster, 'qaboard_submit_errors', [])
+  worker_jobs: WorkerJobs | None = getattr(cluster, 'qaboard_worker_jobs', None)
   try:
     with Client(cluster) as client:
       deadline = time.time() + timeout
@@ -1076,11 +1277,16 @@ def doctor_test_job(options: DaskOptions, timeout: float = 300) -> Check:
         if submit_errors:
           return Check("Dask: test job", ERROR, f"Could not submit the worker job:\n{submit_errors[-1]}",
                        fix="Check runners.dask.cluster (queue, account, resources...).")
+        if worker_jobs:
+          worker_jobs.check(runs_left=0) # doesn't start others
+          if worker_jobs.ids and not worker_jobs.jobs:
+            return Check("Dask: test job", ERROR, f"The worker job ended before its worker started: {worker_jobs.last_why or 'its logs do not say why'}",
+                         fix=f"Check runners.dask.cluster (job_script_prologue, resources...), and the job's logs in {logs_dir(test_options, command_id)}.")
         if time.time() > deadline:
           return Check("Dask: test job", WARNING, f"No worker started within {timeout}s: it may still be waiting in the queue.",
                        fix=f"Check the worker job's status and logs in {logs_dir(test_options, command_id)}.")
         time.sleep(1)
-      return probe_check(client)
+      return probe_check(client, options)
   finally:
     close_cluster(cluster)
 
@@ -1159,7 +1365,7 @@ def _doctor(job_options: dict[str, Any], test_job: bool) -> Iterator[Check]:
     yield Check("Dask: local cluster", OK, f"Workers run on this machine ({os.cpu_count()} CPUs).")
   else:
     try:
-      import dask_jobqueue
+      dask_jobqueue = import_jobqueue()
       yield Check("Dask: dask-jobqueue installed", OK, f"dask-jobqueue {dask_jobqueue.__version__}")
     except ImportError:
       yield Check("Dask: dask-jobqueue installed", ERROR, f"Dask workers on {display_names[cluster_type]} need the `dask-jobqueue` package.", fix='pip install "qaboard[dask]"')
@@ -1183,7 +1389,7 @@ def _doctor(job_options: dict[str, Any], test_job: bool) -> Iterator[Check]:
       kwargs = jobqueue_kwargs(options, cluster_type, job_names(cluster_type, job_options.get('command_id') or 'x' * 8)[0], Path(log_directory))
       try:
         job = cluster_class.job_cls(scheduler="tcp://scheduler:8786", name="doctor", **{k: v for k, v in kwargs.items() if k not in _cluster_only_kwargs})
-        yield Check("Dask: worker job options", OK, f"Worker jobs will be submitted with (x's: the batch's command id):\n{job.job_header}")
+        yield Check("Dask: worker job options", OK, f"Worker jobs will be submitted with:\n{job.job_header or job.job_script()}")
       except Exception as e:
         yield Check("Dask: worker job options", ERROR, f"{type(e).__name__}: {e}",
                     fix=f"Check runners.dask.cluster: besides `type`, they are kwargs of dask_jobqueue.{jobqueue_classes[cluster_type]}, see https://jobqueue.dask.org")
@@ -1202,6 +1408,7 @@ def _doctor(job_options: dict[str, Any], test_job: bool) -> Iterator[Check]:
 class DaskRunner(BaseRunner):
   """Execute runs on Dask workers, by default started as LSF jobs."""
   type = "dask"
+  reports_failures = True
   # Batches with their own share the workers, with their own limit (see start_groups)
   group_options = ('concurrency',)
 
@@ -1213,7 +1420,11 @@ class DaskRunner(BaseRunner):
 
   @staticmethod
   def start_jobs(jobs: list[Job], job_options: dict[str, Any], blocking=True):
-    return DaskRunner.start_tasks([job_to_task(job, job_options) for job in jobs], job_options, blocking)
+    tasks = [job_to_task(job, job_options) for job in jobs]
+    try:
+      return DaskRunner.start_tasks(tasks, job_options, blocking)
+    finally:
+      tell_why(jobs, tasks)
 
   @classmethod
   def start_groups(cls, groups: list[tuple[dict[str, Any], list[Job]]], blocking=True):
@@ -1232,7 +1443,10 @@ class DaskRunner(BaseRunner):
       tasks.extend({**job_to_task(job, job_options), "group": index, "concurrency": concurrency} for job in jobs)
     # Not more than the groups can run, so that we don't start useless workers
     concurrency = min(max(limits), sum(min(limit, len(jobs)) for limit, (_, jobs) in zip(limits, groups)))
-    return DaskRunner.start_tasks(tasks, {**groups[0][0], "concurrency": concurrency}, blocking)
+    try:
+      return DaskRunner.start_tasks(tasks, {**groups[0][0], "concurrency": concurrency}, blocking)
+    finally:
+      tell_why([job for _, jobs in groups for job in jobs], tasks)
 
   @staticmethod
   def start_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], blocking=True):
@@ -1309,7 +1523,11 @@ class DaskRunner(BaseRunner):
 if __name__ == '__main__':
   # The --no-wait driver.
   # We import from the module: functions defined in __main__ would be pickled by value, with their own copy of the globals.
-  from qaboard.runners.dask_runner import run_tasks as _run_tasks  # ty: ignore[missing-module-member]: ty doesn't see a module import itself
+  from qaboard.runners.dask_runner import run_tasks as _run_tasks, report_failed as _report_failed, driver_env as _driver_env  # ty: ignore[missing-module-member]: ty doesn't see a module import itself
   with open(sys.argv[1]) as f:
     data = json.load(f)
-  _run_tasks(data['tasks'], data['job_options'])
+  env = {**os.environ, **_driver_env(data)}
+  if env != dict(os.environ):
+    # qaboard is imported already, with e.g. another QABOARD_URL: we start again with it
+    os.execve(sys.executable, [sys.executable, *sys.orig_argv[1:]], env)
+  _run_tasks(data['tasks'], data['job_options'], on_failed=lambda tasks: _report_failed(tasks, data.get('failed_report') or {}))

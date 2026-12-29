@@ -1,10 +1,13 @@
 """The pure parts of scripts/dev.py, the local development server"""
 import importlib.util
+import io
 import os
 import stat
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('dev_script', REPO / 'scripts' / 'dev.py')
@@ -29,6 +32,14 @@ class TestDevScript(unittest.TestCase):
     self.assertIn("isn't on this machine", dev.refusal(state, dev.marker('abc'), 'https://qaboard.example'))
     self.assertIn("isn't the one", dev.refusal(state, None, 'http://localhost:5151'))
     self.assertIn("isn't the one", dev.refusal(state, dev.marker('other'), 'http://localhost:5151'))
+
+  def test_env_gives_the_integration_tests_the_servers_redis(self):
+    state = {'ports': {'server': 5151}, 'postgres': {'port': 5555}}
+    for redis, expected in ({'redis_port': 6400}, True), ({}, False):
+      with mock.patch.object(dev, 'load_state', return_value={**state, **redis}), redirect_stdout(io.StringIO()) as out:
+        dev.env_command(None)
+      self.assertIn('@127.0.0.1:5555/postgres', out.getvalue())
+      self.assertEqual('export REDIS_HOST=127.0.0.1 REDIS_PORT=6400' in out.getvalue(), expected)
 
   def test_proxy_route(self):
     self.assertEqual(dev.proxy_route('GET', '/s/tmp/out.png?x=1'), 'files')

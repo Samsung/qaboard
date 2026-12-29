@@ -4,9 +4,12 @@
 // - speedscope JSON (py-spy --format speedscope, rbspy, many converters): sampled and evented profiles.
 // - Chrome/V8 .cpuprofile (node --cpu-prof, Chrome DevTools).
 // - a tree in d3-flame-graph's format, {name, value, children}, with inclusive values: QA-Board's *.flame.json.
-// What browsers can't reasonably read, `perf script`'s text and pprof's protobuf, gets a message that says how to
-// convert it with `qaboard.flamegraphs` (qaboard/flamegraphs.py).
+// - pprof's protobuf (Go, and many other profilers), gzipped or not: pprof.js. It's binary: the viewer gets its
+//   bytes, a Uint8Array, instead of a text (decodeProfileBytes).
+// What browsers can't reasonably read, `perf script`'s text, gets a message that says how to convert it with
+// `qaboard.flamegraphs` (qaboard/flamegraphs.py).
 // The files the web app opens with this viewer without a `type` in qaboard.yaml: is_flame_graph in ../OutputViewer.jsx.
+import { parsePprof } from './pprof';
 import { childNamed, mergeTrees, newNode, parseUnit, sumValues } from './profile';
 
 export class ProfileFormatError extends Error {}
@@ -176,8 +179,13 @@ const parseTree = data => {
 // ---------------------------------------------------------------------------- detection
 const PERF_SCRIPT = /^\S.*?\s+\d+(\/\d+)?\s.*:\s*(\d+\s+)?\S+:\s*$[\r\n]+^\s+[0-9a-f]+\s+\S/m;
 
-// path: a hint, the content decides
-export const detectFormat = (text, path = '') => {
+// pprof's first field is usually its sample types (0x0a)
+const is_pprof = (first, path) => first === 0x0a || /\.(pb|pprof)(\.gz)?$/i.test(path);
+
+// source: a text, or the bytes of a binary file (decodeProfileBytes). path: a hint, the content decides
+export const detectFormat = (source, path = '') => {
+  if (source instanceof Uint8Array) return is_pprof(source[0], path) ? 'pprof' : 'binary';
+  const text = source;
   const start = text.slice(0, 4096).trimStart();
   // folded stacks can start with a bracket: "[unknown];main 3", "[kernel.kallsyms];do_syscall_64 1"
   const folded_bracket = /^\[[^\s",[\]{}]+\](;|\s+[\d.e+]+\s*$)/.test(start.split('\n', 1)[0]);
@@ -186,13 +194,12 @@ export const detectFormat = (text, path = '') => {
     if (/"callFrame"\s*:/.test(start) || /\.cpuprofile$/i.test(path)) return 'cpuprofile';
     return 'json';
   }
-  // pprof's protobuf: binary, and its first field is usually its sample types (0x0a)
   let binary = false;
   for (let i = 0; i < Math.min(512, text.length) && !binary; i++) {
     const code = text.charCodeAt(i);
     binary = code < 9 || code === 0xFFFD;
   }
-  if (binary && (text.charCodeAt(0) === 0x0a || /\.(pb|pprof)(\.gz)?$/i.test(path))) return 'pprof';
+  if (binary && is_pprof(text.charCodeAt(0), path)) return 'pprof';
   if (binary) return 'binary';
   if (PERF_SCRIPT.test(text.slice(0, 65536))) return 'perf-script';
   return 'folded';
@@ -211,12 +218,18 @@ export const parseProfile = (text, path = '', { unit: unit_option } = {}) => {
   let profile;
   if (format === 'perf-script')
     throw new ProfileFormatError(`This is the text of \`perf script\`: in your run, save it as folded stacks with ${HELPER}(output_dir / "cpu.folded", "perf.script.txt").`);
-  if (format === 'pprof')
-    throw new ProfileFormatError(`This is a pprof profile: in your run, save it as folded stacks with ${HELPER}(output_dir / "cpu.folded", "cpu.pb.gz").`);
+  if (format === 'pprof' && typeof text === 'string')
+    throw new ProfileFormatError('This is a pprof profile, read as text: give the viewer its bytes.');
   if (format === 'binary')
-    throw new ProfileFormatError('This is a binary file, not a profile the viewer reads: folded stacks, speedscope, .cpuprofile or {name, value, children}.');
+    throw new ProfileFormatError('This is a binary file, not a profile the viewer reads: folded stacks, speedscope, .cpuprofile, pprof or {name, value, children}.');
   if (format === 'folded') {
     profile = parseFolded(text);
+  } else if (format === 'pprof') {
+    try {
+      profile = parsePprof(text);
+    } catch (error) {
+      throw new ProfileFormatError(error.message);
+    }
   } else {
     let data;
     try {
@@ -244,12 +257,14 @@ export const selectTree = (profile, which = 'all') => {
   return mergeTrees(same_unit.map(p => p.tree));
 };
 
-// gzip-compressed files (*.folded.gz) are decompressed, unless the server already did (Content-Encoding)
+// A file's text, or its bytes when it's binary (pprof). gzip-compressed files (*.folded.gz) are decompressed, unless the
+// server already did (Content-Encoding)
 export const decodeProfileBytes = async buffer => {
-  const bytes = new Uint8Array(buffer);
+  let bytes = new Uint8Array(buffer);
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
     const stream = new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'));
-    return new Response(stream).text();
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
   }
+  if (bytes.subarray(0, 512).some(byte => byte < 9)) return bytes;
   return new TextDecoder().decode(bytes);
 };

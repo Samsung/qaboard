@@ -80,20 +80,23 @@ _ENGINES = ('builtin', 'entrypoint')
 _warned_engines: set = set()
 
 
+# How to use QA-Board's pipelines, for messages
+OPT_IN = 'set `pipelines: {engine: builtin}` in qaboard.yaml (or $QABOARD_PIPELINES_ENGINE=builtin)'
+
+
 def default_engine(config: Optional[Dict]) -> str:
   """
-  FIXME: SIRC-specific. HW_ALG's wrapper does its pipelines in its own run(), and its old branches keep running in CI:
-  its projects keep doing them until they opt in with `pipelines.engine: builtin`. Remove once HW_ALG migrated.
+  QA-Board's engine is opt-in for now: projects that ran pipelines in their own run() check it on their pipelines
+  first, and their old branches keep running in CI as they did. To decide: docs/todo/cli-sdk.md (Pipelines).
   """
-  name = str(((config or {}).get('project') or {}).get('name') or '')
-  return 'entrypoint' if 'hw_alg' in name.lower() else 'builtin'
+  return 'entrypoint'
 
 
 def engine(config: Optional[Dict], environ=os.environ) -> str:
   """
   Who runs the runs of type `pipeline`: 'builtin' (this module) or 'entrypoint' (the project's run() function, for
   the projects that had their own pipelines before they were part of QA-Board).
-  $QABOARD_PIPELINES_ENGINE, else `pipelines.engine` in qaboard.yaml, else the default (builtin).
+  $QABOARD_PIPELINES_ENGINE, else `pipelines.engine` in qaboard.yaml, else the default (`default_engine`).
   """
   value = environ.get('QABOARD_PIPELINES_ENGINE') or ((config or {}).get('pipelines') or {}).get('engine')
   if value:
@@ -865,7 +868,7 @@ class Pipeline:
         state["returncode"] = returncode
         raise PipelineError(
           f'Step {step.index} ({step.name}): the batch {"failed before it saved its runs" if returncode else "saved no runs"} '
-          f'(exit code {returncode}): see its output above. qa batch needs --save-runs (qaboard >= 2.0).'
+          f'(exit code {returncode}): see its output above.'
         )
     assert runs is not None
     # recorded before we say the step failed: later steps (allow_failure) and people debugging see what ran

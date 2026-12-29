@@ -2,7 +2,7 @@ import { vi, beforeEach, afterEach, it, expect } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 
 const analytics = vi.hoisted(() => ({ captureException: vi.fn(() => 'abc'), captureFeedback: vi.fn(), reportsErrors: vi.fn(() => false) }));
-vi.mock('../../analytics', () => analytics);
+vi.mock('../../telemetry/analytics', () => analytics);
 // Monaco that crashes, e.g. on what people pasted
 vi.mock('../MonacoEditorImpl', () => ({
   default: () => { throw new Error('monaco boom'); },

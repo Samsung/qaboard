@@ -1,0 +1,59 @@
+{
+  "$schema": "https://samsung.github.io/qaboard/benchmarks.schema.json",
+  "qaboard_benchmarks": 1,
+  "source": "vegeta",
+  "context": {
+    "date": "2026-12-24T13:28:53.317523864Z",
+    "harness": "vegeta"
+  },
+  "benchmarks": [
+    {
+      "name": "all requests/p50",
+      "group": "all requests",
+      "value": 0.045272014000000006,
+      "unit": "s",
+      "statistic": "p50",
+      "stats": {
+        "mean": 0.043544852,
+        "median": 0.045272014000000006,
+        "min": 0.0021074460000000002,
+        "max": 0.102708669,
+        "samples": 250
+      }
+    },
+    {
+      "name": "all requests/p90",
+      "group": "all requests",
+      "value": 0.053752918000000004,
+      "unit": "s",
+      "statistic": "p90"
+    },
+    {
+      "name": "all requests/p95",
+      "group": "all requests",
+      "value": 0.056798347000000006,
+      "unit": "s",
+      "statistic": "p95"
+    },
+    {
+      "name": "all requests/p99",
+      "group": "all requests",
+      "value": 0.09387574100000001,
+      "unit": "s",
+      "statistic": "p99"
+    },
+    {
+      "name": "all requests/throughput",
+      "group": "all requests",
+      "value": 48.739187687413306,
+      "unit": "req/s",
+      "smaller_is_better": false
+    },
+    {
+      "name": "all requests/failed",
+      "group": "all requests",
+      "value": 2.0000000000000018,
+      "unit": "%"
+    }
+  ]
+}

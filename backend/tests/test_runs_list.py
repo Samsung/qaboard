@@ -6,12 +6,14 @@ rolled back: set QABOARD_TEST_DATABASE_URL (postgresql://user:password@host/db).
 """
 import os
 import re
+import sys
 import datetime
+from types import SimpleNamespace
 
 import pytest
 
 from backend.mine import Identity
-from backend.runs_list import RunsFilter, experiment_of, experiments_sql, experiment_rows, run_ids_sql, escape_like
+from backend.runs_list import MAX_OLDER, RunsFilter, count_older_sql, experiment_of, experiments_sql, experiment_rows, parse_sort, run_ids_sql, escape_like
 
 
 NOW = datetime.datetime(2026, 11, 17, 12, 0)
@@ -57,6 +59,7 @@ def postgres():
   connection = psycopg2.connect(url)
   try:
     cursor = connection.cursor()
+    # the columns' types are those of the real tables: outputs.data is json, not jsonb like the others
     cursor.execute("""
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, project_id text, hexsha text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (
@@ -65,7 +68,8 @@ def postgres():
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
         id serial PRIMARY KEY, batch_id integer, output_type text, created_date timestamp, started_at timestamp,
-        queued_at timestamp, is_pending boolean, is_running boolean, is_failed boolean, deleted boolean
+        queued_at timestamp, finished_at timestamp, is_pending boolean, is_running boolean, is_failed boolean, deleted boolean,
+        missed jsonb, metrics jsonb NOT NULL DEFAULT '{}', data json NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE projects (id text PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}') ON COMMIT DROP;
     """)
@@ -113,8 +117,12 @@ def tree(cursor, **kwargs):
   return {row['experiment']: row for row in rows}
 
 
-def ids(cursor, limit=100, offset=0, **kwargs):
-  return [row[0] for row in execute(cursor, *run_ids_sql(selection(**kwargs), limit, offset))]
+def ids(cursor, limit=100, offset=0, sort=None, **kwargs):
+  return [row[0] for row in execute(cursor, *run_ids_sql(selection(**kwargs), limit, offset, parse_sort(sort)))]
+
+
+def older(cursor, **kwargs):
+  return execute(cursor, *count_older_sql(selection(**kwargs)))[0][0]
 
 
 def test_experiments_and_runs(postgres):
@@ -175,6 +183,12 @@ def test_experiments_and_runs(postgres):
   assert ids(postgres, statuses=['running', 'failed']) == [r3, r2]
   assert ids(postgres, statuses=['finished']) == [r1, r5, r6, r7]
   assert ids(postgres, statuses=['pending']) == [r4]
+  # runs that miss their targets worked. r2 failed: only failed
+  postgres.execute("""UPDATE outputs SET missed='[{"reason": "too dark"}]' WHERE id IN (%s, %s, %s)""", (r1, r2, r4))
+  assert ids(postgres, statuses=['missed']) == [r1]
+  assert ids(postgres, statuses=['failed', 'missed']) == [r2, r1]
+  assert ids(postgres, statuses=['finished']) == [r1, r5, r6, r7]
+  assert {name: (row['failed'], row['missed']) for name, row in tree(postgres).items() if row['failed'] or row['missed']} == {'backbone/lr-sweep': (1, 1)}
   # the window
   assert ids(postgres, since=NOW - datetime.timedelta(hours=2, minutes=30)) == [r3, r2]
 
@@ -193,7 +207,98 @@ def test_old_runs_done_again_and_stale_flags(postgres):
   assert tree(postgres)['sweep']['running'] == 0
 
 
-def test_runs_from_code_are_marked_once(postgres):
+def test_runs_that_run_are_listed_whenever_they_started(postgres):
+  data = Data(postgres)
+  long_ago = NOW - datetime.timedelta(days=60)
+  batch = data.batch('@alice| long', latest=long_ago)
+  training = data.run(batch, started=long_ago, status='running')
+  ended = data.run(batch, started=long_ago)
+  # one that waits since then never started: its batch isn't recent either
+  data.run(data.batch('@alice| stuck', latest=long_ago), started=None, created=long_ago, status='pending')
+  assert ids(postgres) == [training]
+  assert {name: row['runs'] for name, row in tree(postgres).items()} == {'long': 1}
+  # what the window leaves out, to say so
+  assert older(postgres) == 2 and older(postgres, experiment='long') == 1
+  assert older(postgres, statuses=['failed']) == 0 and older(postgres, user='bob') == 0
+  assert ids(postgres, since=long_ago) != [training] and ended in ids(postgres, since=long_ago)
+
+
+def test_exact_dates(postgres):
+  data = Data(postgres)
+  day = lambda n: NOW - datetime.timedelta(days=n)
+  batch = data.batch('@alice| sweep')
+  runs = {n: data.run(batch, started=day(n), status='failed' if n == 3 else 'finished') for n in (1, 3, 5, 20)}
+  # it runs now, but didn't start then
+  data.run(batch, started=day(30), status='running')
+  dates = dict(since=day(6), until=day(2), exact=True)
+  assert ids(postgres, **dates) == [runs[3], runs[5]]
+  assert tree(postgres, **dates)['sweep']['runs'] == 2
+  # what is older, not what is later
+  assert older(postgres, **dates) == 2
+  # a run logged offline then, that the server got today
+  late = data.run(data.batch('@alice| offline'), started=day(4), created=NOW)
+  assert late in ids(postgres, **dates)
+
+
+def test_the_tree_counts_the_statuses_shown(postgres):
+  data = Data(postgres)
+  data.run(data.batch('@alice| good'))
+  bad = data.batch('@alice| bad')
+  data.run(bad, status='failed')
+  data.run(bad)
+  assert {name: row['runs'] for name, row in tree(postgres, statuses=['failed']).items()} == {'bad': 1}
+
+
+def test_an_experiment_without_runs_is_not_listed(postgres):
+  data = Data(postgres)
+  data.batch('@alice| deleted')
+  data.run(data.batch('@alice| only/old', latest=NOW), started=NOW - datetime.timedelta(days=30))
+  data.run(data.batch('@alice| kept'))
+  assert set(tree(postgres)) == {'kept'}
+
+
+def test_slashes_of_experiments_are_normalized(postgres):
+  assert experiment_of('@alice| a//b/') == 'a/b'
+  data = Data(postgres)
+  runs = [data.run(data.batch(label), started=NOW - datetime.timedelta(hours=i)) for i, label in enumerate(['@alice| a//b', 'a/b', '/a/b/', 'a///b//c'])]
+  assert {name: row['runs'] for name, row in tree(postgres).items()} == {'a/b': 3, 'a/b/c': 1}
+  assert ids(postgres, experiment='a/b') == runs == ids(postgres, experiment='a//b/')
+
+
+def test_sorted_by_a_metric_over_every_run(postgres):
+  data = Data(postgres)
+  batch = data.batch('@alice| sweep')
+  def run(hours, metrics, status='finished', data_='{}'):
+    id = data.run(batch, started=NOW - datetime.timedelta(hours=hours), status=status)
+    postgres.execute("UPDATE outputs SET metrics = %s, data = %s, finished_at = started_at + %s * interval '1 minute' WHERE id = %s", (metrics, data_, hours, id))
+    return id
+  # the best is the oldest
+  live = run(1, '{"val/loss": 0.5}', status='running')
+  none = run(2, '{}')
+  # not a number: texts, and numbers too large for a float don't break the page
+  text = run(3, '{"val/loss": "0.1"}')
+  huge = run(4, '{"val/loss": 1e400}')
+  # its last value was NaN: the finite one before isn't its result
+  diverged = run(5, '{"val/loss": 0.0001}', data_='{"not_finite": {"val/loss": 120}}')
+  best = run(6, '{"val/loss": 0.01}')
+  assert ids(postgres, sort='metrics.val/loss') == [best, live, huge, none, text, diverged]
+  assert ids(postgres, sort='-metrics.val/loss') == [huge, live, best, none, text, diverged]
+  assert ids(postgres, sort='metrics.val/loss', limit=1) == [best]
+  # equal: the latest first
+  assert ids(postgres, sort='metrics.unknown') == [live, none, text, huge, diverged, best]
+  assert ids(postgres, sort='started') == [best, diverged, huge, text, none, live]
+  assert ids(postgres, sort='-duration')[:2] == [best, diverged]
+  # a metric's name is data
+  assert len(ids(postgres, sort="metrics.x' OR 1=1 --")) == 6
+
+
+@pytest.mark.parametrize('sort', ['user', 'metrics.', '-', 'o.id', 'started; DROP TABLE outputs'])
+def test_unknown_sorts_are_refused(sort):
+  with pytest.raises(ValueError, match="Can't sort by"):
+    parse_sort(sort)
+
+
+def test_runs_from_code_are_marked_once(postgres, monkeypatch):
   from backend.runs_list import mark_runs_from_code
   data = Data(postgres)
   batch = data.batch('@alice| sweep', sdk=False)
@@ -202,11 +307,16 @@ def test_runs_from_code_are_marked_once(postgres):
   class Session:
     def execute(self, statement, params):
       sql = str(getattr(statement, 'text', statement))
-      return execute_only(postgres, sql, params)
+      execute_only(postgres, sql, params)
+      return SimpleNamespace(rowcount=postgres.rowcount)
     def commit(self):
-      pass
+      commits.append('commit')
+  # the session reads its objects again only when we changed them behind its back
+  commits = []
+  monkeypatch.setattr(sys.modules['backend.database'], 'end_transaction', lambda session: commits.append('end_transaction'))
   for _ in range(2):
     mark_runs_from_code(Session(), batch, 'kitefin/detector')
+  assert commits == ['commit', 'end_transaction']
   postgres.execute("SELECT data FROM batches WHERE id = %s", (batch,))
   assert postgres.fetchone()[0] == {'sdk': True}
   postgres.execute("SELECT data FROM projects WHERE id = 'kitefin/detector'")
@@ -245,6 +355,9 @@ def call(dummy_app, handler, url, user=None):
   ('project=p&status=done', 'Unknown status'),
   ('project=p&origin=laptop', 'Unknown origin'),
   ('project=p&since_days=0', 'since_days'),
+  ('project=p&from=yesterday', "isn't a date"),
+  ('project=p&to=2026-13-01', "isn't a date"),
+  ('project=p&origin=local&from=2026-12-05&to=2026-12-01', '`to` is before `from`'),
 ])
 def test_bad_selections_are_refused(runs_api, dummy_app, query, error):
   status, body, _ = call(dummy_app, runs_api.get_runs, f'/api/v1/runs?{query}')
@@ -269,7 +382,7 @@ def fake_db(runs_api, monkeypatch):
   reads = {'run_ids': [], 'loaded': 0}
   def setup(n):
     everything = fake_runs(n)
-    def run_ids(session, selection, limit, offset):
+    def run_ids(session, selection, limit, offset, sort=None):
       reads['run_ids'].append((limit, offset))
       return [r['id'] for r in everything[offset:offset + limit]]
     def load(ids):
@@ -277,6 +390,7 @@ def fake_db(runs_api, monkeypatch):
       return [everything[i] for i in ids]
     monkeypatch.setattr(runs_api, 'run_ids', run_ids)
     monkeypatch.setattr(runs_api, '_load', load)
+    monkeypatch.setattr(runs_api, 'count_older', lambda session, selection: 0)
     monkeypatch.setattr(runs_api, '_bounded', lambda: None)
     return reads
   return setup
@@ -308,10 +422,25 @@ def test_text_filter_says_when_it_did_not_see_every_run(runs_api, dummy_app, fak
   ('offset=100001', 'offset must be between'),
   ('since_days=365', 'at most 90 days'),
   ('since_days=365&origin=ci,local', 'at most 90 days'),
+  ('from=2020-01-01&to=2020-01-02', 'at most 90 days'),
 ])
 def test_wide_selections_are_refused(runs_api, dummy_app, query, error):
   status, body, _ = call(dummy_app, runs_api.get_runs, f'/api/v1/runs?project=p&{query}')
   assert status == 400 and error in body['error']
+
+
+def test_dates_are_days_or_times_in_any_zone(runs_api, dummy_app):
+  def window(query):
+    with dummy_app.test_request_context(f'/api/v1/runs?project=p&origin=local&{query}'):
+      selection = runs_api.runs_filter()
+      return selection.since, selection.until, selection.exact
+  day = datetime.datetime
+  # the last day is included
+  assert window('from=2026-12-01&to=2026-12-05') == (day(2026, 12, 1), day(2026, 12, 6), True)
+  assert window('from=2026-12-01T00:00:00%2B02:00') == (day(2026, 11, 30, 22), None, True)
+  # without a start, the days before the end
+  assert window('to=2026-12-05T10:00:00Z&since_days=2') == (day(2026, 12, 3, 10), day(2026, 12, 5, 10), True)
+  assert window('since_days=2')[1:] == (None, False)
 
 
 def test_long_windows_without_the_ci(runs_api, dummy_app, fake_db):
@@ -327,3 +456,23 @@ def test_slow_selections_say_what_to_do(runs_api, dummy_app, monkeypatch):
   monkeypatch.setattr(runs_api, 'experiments', slow)
   status, body, _ = call(dummy_app, runs_api.get_experiments, '/api/v1/experiments?project=p')
   assert status == 503 and body['reason'] == 'too_long'
+
+
+def test_what_the_window_leaves_out_is_said_once(runs_api, dummy_app, fake_db, monkeypatch):
+  fake_db(3)
+  monkeypatch.setattr(runs_api, 'count_older', lambda session, selection: 12)
+  _, _, headers = call(dummy_app, runs_api.get_runs, '/api/v1/runs?project=p&origin=webapp,local')
+  assert headers['X-Older'] == '12' and 'X-Older' in headers['Access-Control-Expose-Headers']
+  # not on the next pages, nor with the CI's runs: a project always has older ones
+  for query in ('origin=webapp,local&offset=1', 'origin=', 'origin=ci,local'):
+    _, _, headers = call(dummy_app, runs_api.get_runs, f'/api/v1/runs?project=p&{query}')
+    assert 'X-Older' not in headers
+
+
+def test_filters_name_what_they_look_at(runs_api):
+  matches = runs_api.match_query
+  text = runs_api.searched_text(fake_runs(1)[0])
+  for q in ('user:alice', 'user=alice', 'branch:main', 'experiment:sweep', 'alice', 'main', 'commit:abc'):
+    assert matches(q)(text), q
+  for q in ('user:bob', 'branch:alice', '-user:alice'):
+    assert not matches(q)(text), q

@@ -222,6 +222,8 @@ def restore(run, server, branch, download):
   skipped = binary_files(changes)
   if skipped:
     click.secho(f"  Binary files aren't saved with runs, they are as in the commit: {', '.join(_safe(p) for p in skipped[:5])}{'...' if len(skipped) > 5 else ''}", fg='yellow')
+  if changes.get('submodules'):
+    click.secho(f"  The run also had changes inside submodules, which aren't saved: {', '.join(_safe(p) for p in changes['submodules'][:5])}{'...' if len(changes['submodules']) > 5 else ''}", fg='yellow')
   if changes.get('excluded'):
     click.secho(f"  Left out when the run started (they look like secrets, or outputs.local_changes.exclude): {', '.join(_safe(p) for p in changes['excluded'][:5])}", fg='yellow')
   if changes.get('untracked_contents') == 'too_many':

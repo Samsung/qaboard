@@ -1,4 +1,4 @@
-// What the home page shows, from /api/v1/batches (backend/backend/api/api.py get_batches): the user's batches that
+// What the home page shows, from /api/v1/batches (backend/backend/api/commit_lists.py get_batches): the user's batches that
 // run, that failed, that ended, and other people's in the user's projects.
 import { queryOptions } from "@tanstack/react-query";
 

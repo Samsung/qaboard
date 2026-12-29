@@ -5,7 +5,8 @@ from pathlib import Path
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import CiCommit, Batch
 from .. import deleted_batches
 from ..storage import check_storage_path, UnsafePathError, shared_folders
@@ -38,7 +39,7 @@ def refresh_soon(batch_ids):
 
 
 # Keys of batch.data that only the server writes: clients (POST /api/v1/batch, unauthenticated) can't send them in `data`
-SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'best_iter')
+SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'stopped_commands', 'best_iter')
 
 
 def find_batch(batch_id):
@@ -210,7 +211,7 @@ def update_batch():
   db_session.add(batch)
   db_session.commit()
   response = {"status": "OK", "id": batch.id, "public_id": batch.public_id}
-  notification = failure_notification(data, command, ci_commit, batch) or cli_notification(data, command, ci_commit, batch)
+  notification = failure_notification(data, command, ci_commit, batch, submitted_by) or cli_notification(data, command, ci_commit, batch, submitted_by)
   if notification:
     response["notification"] = notification
   return jsonify(response)
@@ -243,7 +244,21 @@ def clean_failure(failed):
   }
 
 
-def failure_notification(data, command, ci_commit, batch):
+def notified_user(data, command_data, submitted_by):
+  """The user name `qa batch`'s emails are for: who sent the request, when we know it. Else who it says it is, or None"""
+  if submitted_by:
+    return submitted_by.get('user_name')
+  user_name = command_data.get('user') or data.get('user')
+  return user_name if isinstance(user_name, str) and user_name else None
+
+
+def notified(notification, user_name, submitted_by):
+  """What `qa batch` tells users: their address, or only the user name they gave when we don't know who asks"""
+  own = submitted_by and notification.user_name == user_name
+  return {"channel": "email", "recipient": notification.recipient if own else user_name}
+
+
+def failure_notification(data, command, ci_commit, batch, submitted_by=None):
   """
   `qa batch` says it can't go on, e.g. it ran out of disk space where nobody watched it: who started it gets an email
   now (notifications/batches.py notify_failure), once. Returns what the CLI is told, like cli_notification, or None.
@@ -264,9 +279,9 @@ def failure_notification(data, command, ci_commit, batch):
       return None
     if data.get('job_type') == 'ci':
       return {"error": "QA-Board doesn't send emails for CI runs."}
-    # Like all ingest, unauthenticated: we only ever email the user's own address, or the one the batch had asked for
-    user_name = command_data.get('user') or data.get('user')
-    if not isinstance(user_name, str) or not user_name:
+    # We only ever email the user's own address, or the one the batch had asked for
+    user_name = notified_user(data, command_data, submitted_by)
+    if not user_name:
       return {"error": "qa batch didn't say who you are."}
     try:
       notification, error = notify_failure(db_session, str(command_id), ci_commit, batch, user_name, failure, data={
@@ -281,11 +296,11 @@ def failure_notification(data, command, ci_commit, batch):
       return {"error": "QA-Board could not send the email."}
     if error:
       return {"error": error}
-    return {"channel": "email", "recipient": notification.recipient}
+    return notified(notification, user_name, submitted_by)
   return None
 
 
-def cli_notification(data, command, ci_commit, batch):
+def cli_notification(data, command, ci_commit, batch, submitted_by=None):
   """
   `qa batch` asks for an email when its runs end, unless users turned it off with QA_NOTIFY=none.
   Returns what the CLI tells users: {"channel", "recipient"} or {"error"}, or None if nothing was asked.
@@ -298,9 +313,9 @@ def cli_notification(data, command, ci_commit, batch):
     # `qa batch` doesn't ask in CI, we double-check (runs started from QA-Board are notified by QA-Board itself)
     if data.get('job_type') == 'ci':
       return {"error": "QA-Board doesn't send emails for CI runs."}
-    # Like all ingest, unauthenticated: we only ever email the user's own address (their account's, or user@domain)
-    user_name = command_data.get('user') or data.get('user')
-    if not isinstance(user_name, str) or not user_name:
+    # We only ever email the user's own address (their account's, or user@domain)
+    user_name = notified_user(data, command_data, submitted_by)
+    if not user_name:
       return {"error": "qa batch didn't say who you are."}
     notification, error = request_batch_notification(db_session, str(command_id), ci_commit, batch, user_name, data={
       "source": "cli",
@@ -310,7 +325,7 @@ def cli_notification(data, command, ci_commit, batch):
     })
     if error:
       return {"error": error}
-    return {"channel": "email", "recipient": notification.recipient}
+    return notified(notification, user_name, submitted_by)
   return None
 
 
@@ -395,7 +410,7 @@ def redo_batch():
     refs = [parse_ref(id) for id in data['output_ids']] if data.get('output_ids') is not None else None
     if refs is not None and None in refs:
       raise ValueError
-    output_ids = {value for _, value in refs} if refs is not None else None
+    output_ids = {ref[1] for ref in refs if ref is not None} if refs is not None else None
   except (TypeError, ValueError):
     return jsonify({"error": "output_ids must be a list of run ids"}), 400
   outputs = [
@@ -443,10 +458,11 @@ def move_batch():
     return forbidden
   if not isinstance(data.get('label'), str) or not data['label']:
     return jsonify({"error": "`label` is required"}), 400
+  # a copy: moving a run removes it from batch.outputs. Before we create the batch: the filter may be refused
+  outputs = list(filter_outputs(data.get('filter'), batch.outputs))
   dst_batch = batch.ci_commit.get_or_create_batch(data['label'])
   moved = 0
-  # a copy: moving a run removes it from batch.outputs
-  for o in list(filter_outputs(data.get('filter'), batch.outputs)):
+  for o in outputs:
     o.batch = dst_batch
     db_session.add(o)
     moved += 1
@@ -495,16 +511,20 @@ def delete_batch(batch_id):
     return jsonify(stop_status), 500
   filter = request.args.get('filter')
   ci_commit = batch.ci_commit
-  audit('batch.delete', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
+  event = audit('batch.delete', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
     "commit": ci_commit.hexsha, "soft": soft, "only_failed": only_failed, **({"filter": filter} if filter else {}),
   })
   batch_id = batch.id
   # lists still say people ran there (models/DeletedBatch.py)
   deleted = None if soft else deleted_batches.snapshot(db_session, batch)
-  batch.delete(session=db_session, soft=soft, only_failed=only_failed, filter=filter)
+  files_kept = batch.delete(session=db_session, soft=soft, only_failed=only_failed, filter=filter)
+  if files_kept:
+    event.meta = {**event.meta, "files_kept": files_kept}
   deleted_batches.record(db_session, deleted, deleted_by=g.user.get('user_name'))
   db_session.commit()
   refresh_soon([batch_id])
+  if files_kept:
+    return {"status": "OK", "warning": f"The files of {files_kept} run{'s' if files_kept > 1 else ''} were kept: other runs' files are in the same folder."}
   return {"status": "OK"}
 
 

@@ -1,6 +1,6 @@
 // Run tests / tuning with the values to try written as JavaScript, in the real code editor, against a mocked API.
 // The unit tests replace Monaco: what it does with the text (pastes, examples, its own errors) is checked here.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = { inputs: { batches: ['qa/batches.yaml'] }, artifacts: { binaries: { glob: 'build/*' } } };
@@ -24,10 +24,11 @@ const api = {
   '/api/v1/tests/group': { tests: [{ input_path: 'images/A.jpg', configurations: ['base'] }] },
 };
 
-test.beforeEach(async ({ page, context }) => {
+test.beforeEach(async ({ page, context, browserName }) => {
   // the "What's new" dialog would take the focus while we type
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // a permission only Chromium has
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => pathname.startsWith(k));
@@ -35,7 +36,7 @@ test.beforeEach(async ({ page, context }) => {
   });
 });
 
-test('values to try written as JavaScript', async ({ page }) => {
+test('values to try written as JavaScript', async ({ page, mod, browserName }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`/${project}/commit/abc123?selected_views=tuning`);
@@ -50,16 +51,25 @@ test('values to try written as JavaScript', async ({ page }) => {
 
   const replace = async text => {
     await editor.click();
-    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press(`${mod}+a`);
     await page.keyboard.press('Delete');
-    // (typing would close the brackets)
-    await page.keyboard.insertText(text);
+    // (typing would close the brackets. A line at a time: Firefox inserts the first of several twice, for Playwright only)
+    for (const [i, line] of text.split('\n').entries()) {
+      if (i) await page.keyboard.press('Enter');
+      await page.keyboard.insertText(line);
+    }
   };
   const paste = async text => {
-    await page.evaluate(value => navigator.clipboard.writeText(value), text);
+    if (browserName !== 'webkit') await page.evaluate(value => navigator.clipboard.writeText(value), text);
     await editor.click();
-    await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.press('ControlOrMeta+v');
+    await page.keyboard.press(`${mod}+a`);
+    if (browserName !== 'webkit') return page.keyboard.press('ControlOrMeta+v');
+    // pages can't write the clipboard there, and the keys to paste are a Mac's for the editor, and Linux's for the browser
+    return page.evaluate(value => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', value);
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
   };
 
   // a syntax error is underlined by the editor: its checks run
@@ -72,7 +82,7 @@ test('values to try written as JavaScript', async ({ page }) => {
 
   // where the code throws is underlined, and said below
   await replace('const a = 1\nreturn {x: [a, missing]}');
-  await expect(page.getByTestId('tuning-code-error')).toContainText('Line 2: ReferenceError: missing is not defined');
+  await expect(page.getByTestId('tuning-code-error')).toContainText(/Line 2: ReferenceError: (missing is not defined|Can't find variable: missing)/);
   await expect(editor.locator('.squiggly-error')).not.toHaveCount(0);
   await expect(page.getByTestId('tuning-start')).toBeDisabled();
 
@@ -91,7 +101,7 @@ test('values to try written as JavaScript', async ({ page }) => {
   const code = 'samples = 4;\nconst values = range(samples).map(i => i * 10);\nreturn {"block.gain": values}';
   await paste(code);
   await expect(page.getByTestId('tuning-code-result')).toContainText('4 combinations');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+  if (browserName !== 'webkit') expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
 
   // pasted register lines are still converted
   await paste('block.hal|gain=5\nblock.def|mode=on');

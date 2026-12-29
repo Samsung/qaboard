@@ -330,7 +330,9 @@ def main():
       time.sleep(2)
     check(not kubectl_json('get', 'pods', '-l', selector)['items'], "and their pods")
     # the pod's PID 1 (its script) forwarded SIGTERM to `qa run`, and waited for it to say the run failed
-    check(slow_log.is_file() and 'marked as failed' in slow_log.read_text(), "qa run got SIGTERM: its log says the run was aborted")
+    # it gets SIGTERM twice: from the pod's script, which signals every process, and from `timeout`
+    if not check(slow_log.is_file() and 'marked as failed' in slow_log.read_text(), "qa run got SIGTERM: its log says the run was aborted"):
+      print(slow_log.read_text()[-3000:] if slow_log.is_file() else f"no {slow_log}", flush=True)
     metrics = output_dir('a') / 'metrics.json'
     check(metrics.is_file() and json.loads(metrics.read_text()).get('is_failed') is True, "and its metrics.json is_failed")
 

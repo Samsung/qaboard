@@ -189,7 +189,7 @@ def mint(user, name: str, scopes: List[str], kind: str = 'personal', projects: O
   token.exchange for CI jobs' tokens, with `audit_meta`; None for routine tokens, like an app's hourly refresh, the
   caller audited their first). Returns (token, secret): the secret is only known now.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import Token
   from .audit import audit
   secret = generate(SERVICE_PREFIX if kind == 'service' else BATCH_PREFIX if kind == 'batch' else TEMPORARY_PREFIX if kind in TEMPORARY_KINDS else PREFIX)
@@ -238,7 +238,7 @@ def batch_needs_token(ci_commit) -> bool:
   return setting('ingest.auth') == 'token'
 
 
-def mint_for_batch(actor, ci_commit, command_id: str, runner: str, *, batch_label: str, log_dir=None, until_stopped: bool = False,
+def mint_for_batch(actor, ci_commit, command_id: str, runner: Optional[str], *, batch_label: str, log_dir=None, until_stopped: bool = False,
                    optimize: bool = False, runs: Optional[List[int]] = None, outputs_dir=None) -> Optional[str]:
   """
   The token of the runs of a batch QA-Board starts (tuning, redo, `qa batch --commit`) with `runner`, if they need
@@ -265,7 +265,7 @@ def mint_for_batch(actor, ci_commit, command_id: str, runner: str, *, batch_labe
   user = actor.user if actor is not None else None
   if user is None:
     raise ValueError("Sign in to start runs: they send their results with a token of yours.")
-  from backend import db_session
+  from backend.database import db_session
   _, secret = mint(
     user, name=f"Batch {command_id[:8]} of {ci_commit.project_id}", scopes=['read', 'ingest'], kind='batch',
     projects=[ci_commit.project_id], expires_at=utcnow() + datetime.timedelta(days=30), idle_expiry_days=1,
@@ -378,7 +378,7 @@ def revoke_export_tokens(export_id: int, reason: str) -> int:
   Revokes the tokens agents got with an export (e.g. it ended, or was deleted), and commits. Returns how many. Never
   raises: it comes after what people asked for
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import Token
   try:
     found = Token.query.filter(Token.kind == 'export', Token.revoked.isnot(True), Token.data['export_id'].astext == str(export_id)).all()
@@ -489,7 +489,7 @@ def revoke_batch_tokens(command_ids: List[str], reason: str, actor=None) -> int:
   Revokes the tokens of these batches (e.g. they were stopped), and commits. Returns how many. Never raises: it
   happens after what users asked for (stopping a batch, reporting why it failed to start), which must not fail.
   """
-  from backend import db_session
+  from backend.database import db_session
   try:
     revoked = [token for token in active_batch_tokens(command_ids) if revoke(token, reason=reason, actor=actor)]
     if revoked:
@@ -543,3 +543,12 @@ def revoke(token, by=None, reason: Optional[str] = None, actor=None):
     from .oauth import revoke_grant_of
     revoke_grant_of(token, by=by, actor=actor)
   return True
+
+
+def revoke_all(session, user, by=None, reason: Optional[str] = None, actor=None) -> int:
+  """Revokes all of a user's tokens (the caller commits), with an event for each and one for them all. Returns how many"""
+  from .audit import audit
+  from .models import Token
+  revoked = sum(revoke(token, by=by, reason=reason, actor=actor) for token in session.query(Token).filter(Token.user_id == user.id).all())
+  audit('token.revoke_all', 'user', user.id, user.user_name, meta={"revoked": revoked, **({"reason": reason} if reason else {})}, actor=actor)
+  return revoked

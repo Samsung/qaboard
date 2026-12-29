@@ -25,7 +25,7 @@ Status: decided 2026-11-03, M1-M3 in progress. Section 12 has the contract as bu
 
 ## 1. Where we are (verified)
 
-- `webapp/src/analytics.js` has `track(event, properties)`, which only does something when `POSTHOG_API_KEY` is set:
+- `webapp/src/telemetry/analytics.js` has `track(event, properties)`, which only does something when `POSTHOG_API_KEY` is set:
   then `posthog-js` is downloaded and gets the events. Four events exist: `command_palette_open`, `command_palette_select`,
   `release_notes_popup`, `release_notes_open`. Nothing is tracked otherwise. Sentry (errors, traces, replays) is separate.
 - The admin Overview counts users, admins, pending, disabled, active tokens, and "active in the last 30 days" from
@@ -121,7 +121,7 @@ From the CLI without a token, the body may carry `user_name`: recorded with `ver
 Properties in parentheses. Every event also gets `project_id` when it's about a project, and from the web app the
 `route` (the pattern of `route_paths`, e.g. `commit`, `history`, `dashboard`).
 
-**Web app, views** (`webapp/src/analytics.js`, on `pathname` changes, not on every query-string change):
+**Web app, views** (`webapp/src/telemetry/analytics.js`, on `pathname` changes, not on every query-string change):
 
 - `page_view` (route, project_id, commit_id, batch_label, has_reference, view: the commit page's tab)
   → active users, distinct commits looked at, which pages matter.
@@ -132,6 +132,8 @@ holding a zoom key doesn't send 200 events):
 - `commit_compare` (same_branch) when a reference commit is chosen or changed
 - `output_open` (viewer: images | video | plotly | text | html | pointcloud | flame_graph | junit | bit_accuracy | tof | slam | ...)
 - `image_viewer_use` (feature: compare | pixel_pin | flip | region | histogram | analysis | annotations | colormap | adjustments)
+- `recording_open` (outcome, format, a range of sizes, whether opened anyway), once per recording and outcome: do people have recordings that
+  don't fit in a browser's memory? If so, see `docs/todo/webapp.md`
 - `batch_start` (kind: tuning | automated_tuning | run_tests | redo, n_runs) when the web app starts one
 - `batch_stop`, `batch_delete`, `export_start`, `milestone_save`
 - kept: `command_palette_open`, `command_palette_select`, `release_notes_popup`, `release_notes_open`
@@ -236,7 +238,7 @@ question for the SIRC deployment, not a code one.
 **M1: the pipeline, and the web app** (backend + webapp, one PR each)
 - Migration, `UsageEvent` model, `backend/usage.py` (validation, allowlists, inserts), `POST /api/v1/events`,
   the `analytics.enabled` setting, tests with the PostgreSQL fixtures.
-- `webapp/src/analytics.js` queue + beacon, page views, the interaction events of section 5, `client_id`, tests.
+- `webapp/src/telemetry/analytics.js` queue + beacon, page views, the interaction events of section 5, `client_id`, tests.
 - Docs: admin page "Usage analytics" (what's recorded, settings, Metabase views), release note.
 
 **M2: the CLI** (qaboard, one PR)
@@ -319,7 +321,7 @@ id or by product, the first path element; `format=csv` on the tables):
   and `value_checklist` lists what to configure or look at (section 8), in the security checklist's item shape.
 - `qaboard-admin usage export --since --until [--format csv|json]` writes the raw events to stdout.
 
-**Web app**: `webapp/src/analytics.js` keeps `track(event, properties, {project_id})`: it feeds `posthog-js` when
+**Web app**: `webapp/src/telemetry/analytics.js` keeps `track(event, properties, {project_id})`: it feeds `posthog-js` when
 configured, and the queue to `/api/v1/events` when `analytics_enabled`. `/admin/usage` is the new admin tab,
 `/settings/activity` shows users their usage above their sign-ins, `/admin/users/:id` gets a Usage section.
 

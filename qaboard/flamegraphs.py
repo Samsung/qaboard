@@ -1,10 +1,10 @@
 """
 Flame graphs from what profilers write, for QA-Board's flame graph viewer (webapp/src/viewers/flame-graph.jsx).
 
-The viewer reads folded stacks, speedscope and Chrome's .cpuprofile files as profilers write them: a run can save
-them in its output directory with no conversion. This module is for the rest, what browsers can't reasonably read:
+The viewer reads folded stacks, speedscope, Chrome's .cpuprofile and pprof files as profilers write them: a run can save
+them in its output directory with no conversion (pprof.js has read_pprof's twin, tested on the same fixtures). This module is for the rest:
 - `perf script`'s text, often hundreds of MB, collapsed into folded stacks like Brendan Gregg's stackcollapse-perf.pl,
-- pprof's gzipped protobuf (Go, and many other profilers), read with a small decoder of profile.proto,
+- pprof's gzipped protobuf (Go, and many other profilers), to choose its sample type or make metrics of it,
 - stacks your own code collected, a {"outer;...;inner": value} dict,
 and to say the values' unit, or to rescale them, so that runs of different lengths compare:
 
@@ -28,8 +28,8 @@ from typing import NamedTuple, Union
 from collections.abc import Iterable, Iterator
 
 # Like the web app (is_flame_graph in webapp/src/viewers/fileTypes.js, both tested on tests/fixtures/file-types.json):
-# QA-Board's *flame.json, folded stacks, speedscope, Chrome's .cpuprofile, gzipped or not. Other names need `type: flame`
-FILE_PATTERN = re.compile(r'(flame\.json|\.folded|\.collapsed|\.stacks\.txt|\.speedscope\.json|\.cpuprofile)(\.gz)?$', re.IGNORECASE)
+# QA-Board's *flame.json, folded stacks, speedscope, Chrome's .cpuprofile, pprof, gzipped or not. Other names need `type: flame`
+FILE_PATTERN = re.compile(r'((flame\.json|\.folded|\.collapsed|\.stacks\.txt|\.speedscope\.json|\.cpuprofile|\.pprof)(\.gz)?|\.pb\.gz)$', re.IGNORECASE)
 
 # What the viewer knows how to show, besides any other word ("allocations", "cycles"), shown as is.
 # Extra words after the unit describe it: "microseconds of CPU per 1,000 requests".

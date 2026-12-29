@@ -17,11 +17,19 @@ def test_the_server_keeps_what_it_reads(monkeypatch):
   for kept in ('manifest.outputs.json', 'manifest.inputs.json', 'metrics.json', 'run.json', '.qaboard-upload-0123'):
     assert bucket_moves.stays_on_server(kept, 10, b), kept
   # what grew while the run went on, and anything else, whatever its name
-  for moved in ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'media/val/0_0.png', 'sub/metrics.json', 'old.bin', 'empty'):
+  for moved in ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'system.series.json', 'media/val/0_0.png', 'sub/metrics.json', 'old.bin', 'empty'):
     assert not bucket_moves.stays_on_server(moved, 0 if moved == 'empty' else 10, b), moved
   # operators who keep small files on their disk keep them after the run too
   monkeypatch.setenv('QABOARD_INLINE_MAX', '100')
   assert bucket_moves.stays_on_server('log.txt', 99, b) and not bucket_moves.stays_on_server('log.txt', 100, b)
+
+
+def test_the_server_keeps_what_grows_while_the_run_goes_on(monkeypatch):
+  monkeypatch.delenv('QABOARD_INLINE_MAX', raising=False)
+  # qaboard/upload.py sends these again and again: a bucket with versions would keep each one
+  for kept in ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'system.series.json', 'run.json'):
+    assert not buckets.goes_to_bucket(bucket(), kept, 10), kept
+  assert buckets.goes_to_bucket(bucket(), 'sub/system.series.json', 10)
 
 
 def test_files_to_move_never_follow_links(tmp_path, monkeypatch):

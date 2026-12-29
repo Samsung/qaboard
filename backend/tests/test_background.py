@@ -28,6 +28,16 @@ def test_work_runs_once_per_key_and_failures_dont_stop_the_thread(monkeypatch):
   assert done == ['slow', 'next', 'again']
 
 
+def test_a_folder_that_doesnt_answer_holds_only_its_lane(monkeypatch):
+  monkeypatch.setattr(background, "INLINE", False)
+  release, done = threading.Event(), threading.Event()
+  assert background.submit('share', lambda: release.wait(5), lane='disk')
+  assert background.submit('query', done.set)
+  assert done.wait(5) and not release.is_set()
+  release.set()
+  background.wait()
+
+
 def test_inline_runs_in_the_caller(monkeypatch):
   monkeypatch.setattr(background, "INLINE", True)
   done = []

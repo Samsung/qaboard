@@ -80,7 +80,6 @@ import csv
 import io
 import sys
 import json
-import math
 import time
 import errno
 import shutil
@@ -99,7 +98,9 @@ from sqlalchemy.orm import joinedload
 from qaboard.compat import linux_to_windows, mapped_to_linux, is_windows_path, pasted_path, windows_roots
 from qaboard.conventions import Reason
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
-from backend import app, db_session
+from qaboard.metrics import is_number
+from backend.flask_app import app
+from backend.database import db_session
 
 from backend.fs_utils import as_user, CannotActAsError, can_write, mkdir_shared, unix_identity, UnknownAccountError
 from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths
@@ -180,7 +181,7 @@ class ExportError(Exception):
 @dataclass
 class Item:
   """A run to export, under a name: the same reference run can be exported once per new run it's compared to"""
-  output: object
+  output: Output
   side: str
   fields: dict = field(default_factory=dict)
   # regions of interest to crop, see check_regions
@@ -215,10 +216,6 @@ def check_pattern(pattern: str) -> str:
   return pattern
 
 
-def is_number(value):
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
 def check_regions(regions, index):
   """A run's regions of interest, to crop: [{name, x, y, w, h, unit, image_width, image_height, file, label, source}]. Raises ExportError"""
   if regions is None:
@@ -236,7 +233,7 @@ def check_regions(regions, index):
     name = region.get('name')
     if not isinstance(name, str) or not name.strip():
       raise ExportError(f"{where}: regions need a `name`, it names their crops")
-    numbers = {}
+    numbers: dict = {}
     for key in ('x', 'y', 'w', 'h', 'image_width', 'image_height'):
       value = region.get(key)
       if value is None and key.startswith('image_'):
@@ -274,7 +271,7 @@ def region_key(region):
 @dataclass(frozen=True)
 class InBucket:
   """A run's file in its project's bucket"""
-  bucket: object  # buckets.Bucket
+  bucket: buckets.Bucket
   key: str
   size: int
 
@@ -1059,6 +1056,7 @@ class Writer(Protocol):
 
   def readable(self, path) -> None:
     """Raises if the server mustn't read a run's file for the user, e.g. an image it crops. Nothing to check by default"""
+    return None
 
   def place(self, f, doing: Doing) -> Optional[str]:
     """Makes ready where the file goes: None, else what's there (EXPORTED, or why the file is skipped). Says what it does in `doing`"""
@@ -1649,7 +1647,7 @@ class ExportRequest:
   details: dict
   key: str
   # the first new run, else the first run: its commit is the export's
-  first: object
+  first: Item
 
 
 def read_request(body, destination='folder'):
@@ -1673,7 +1671,7 @@ def read_request(body, destination='folder'):
   # it creates links or copies in a folder, or sends them: an action on the project's runs
   if forbidden := require_project_access(g.user, project_id):
     return None, forbidden
-  ids = sorted({r['id'] for r in runs})
+  ids = sorted({id for id in found.values() if id is not None})
   outputs = {o.id: o for o in (Output.query
     .options(joinedload(Output.batch).joinedload(Batch.ci_commit))
     .filter(Output.id.in_(ids))

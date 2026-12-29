@@ -2,7 +2,7 @@
 // Run with: cd webapp && npm test -- sides
 import { delta_words, match_counts, match_summary, matrix_rows, metric_cells, settings_matrix, shown_sides, several_shown, side_runs, side_warning, sorts_by_spread, spread, spread_sorter } from '../sides';
 import { sorted_ids, change_key } from '../../selectors/sorting';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const run = (id, metrics, extra) => ({ id, test_input_path: 'a.png', configurations: ['base'], extra_parameters: {}, platform: 'linux', metrics, ...extra });
 // a reference shown together: `runs`, its run for each new run's id
@@ -54,6 +54,15 @@ describe('side_runs', () => {
 
   test('the one-line warnings: a run that differs, no run, nothing while runs load', () => {
     expect(runs.map(side_warning)).toEqual([null, '≠ config', 'no run', '≠ settings', null]);
+  });
+
+  test('for runs started from code, other settings are no warning: trying some is their point', () => {
+    const from_code = { ...new_run, data: { sdk: {} } };
+    const warned = side_runs(sides, from_code, run('r1', { psnr: 30 }));
+    expect(warned.map(side_warning)).toEqual([null, null, 'no run', '≠ platform', null]);
+    const new_batch = { outputs: { n1: { ...from_code, reference_id: 'r1' } }, filtered: { outputs: ['n1'] } };
+    const counts = sides.slice(1, 4).map(side => match_counts(side, new_batch, { outputs: { r1: run('r1', {}) } }));
+    expect(counts.map(match_summary)).toEqual(['', '1 no run', '1 ≠ platform']);
   });
 
   test("a reference's row in the header counts the same runs, and says it in the cards' words", () => {
@@ -144,10 +153,10 @@ describe('sorting by a change', () => {
 });
 
 test('changes in words, for tooltips', () => {
-  expect(delta_words('v2.3 release', -0.03, 'develop')).toBe('v2.3 release is 3% lower than develop, the anchor');
-  expect(delta_words('develop', 0.25, 'new')).toBe('develop is 25% higher than new, the anchor');
-  expect(delta_words('develop', 0.001, 'new')).toBe('develop is less than 0.5% higher than new, the anchor');
-  expect(delta_words('develop', 0, 'new')).toBe('develop is the same as new, the anchor');
+  expect(delta_words('v2.3 release', -0.03, 'develop')).toBe('v2.3 release is 3% lower than develop, the baseline');
+  expect(delta_words('develop', 0.25, 'new')).toBe('develop is 25% higher than new, the baseline');
+  expect(delta_words('develop', 0.001, 'new')).toBe('develop is less than 0.5% higher than new, the baseline');
+  expect(delta_words('develop', 0, 'new')).toBe('develop is the same as new, the baseline');
 });
 
 test('the metrics matrix puts the longer list down the rows, unless users chose', () => {

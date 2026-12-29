@@ -1,12 +1,12 @@
 // Admin → Storage → Storage quotas: the defaults for every project and person, every limit, who is close to theirs,
 // and the requests admins decide (projects', and users' for all their projects).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tab, Tabs, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
+import { useSiteConfig } from "../hooks/server";
 import { Loading } from "../components/states";
 import { AdminError } from "../admin/states";
 import { docsUrl } from "../admin/settings/SettingRow";
@@ -73,7 +73,14 @@ const own = meter => !!meter.source && !meter.source.default;
 const current_of = meter => ({ limit: meter.limit, own: own(meter), note: own(meter) ? meter.source.note : '' });
 
 export const AdminQuotas = () => {
-  const { data, isPending, error, refetch } = useQuery(adminQuotasQuery);
+  const [typed, setTyped] = useState('');
+  // asked to the server a moment after admins stop typing
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(typed.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const { data, isPending, error, refetch } = useQuery(adminQuotasQuery(search));
   const { docs_root = '/' } = useSiteConfig();
   const [editing, setEditing] = useState(null);
   const [tab, setTab] = useState('projects');
@@ -81,6 +88,16 @@ export const AdminQuotas = () => {
   if (isPending) return <section aria-label="Storage quotas" style={{ marginBottom: 32 }}>{heading}<Loading label="Loading the storage quotas"/></section>;
   if (!data) return <section aria-label="Storage quotas" style={{ marginBottom: 32 }}>{heading}<AdminError error={error} refetch={refetch}/></section>;
   const default_text = key => data.defaults[key] ? limitText(data.defaults[key]) : 'No limit';
+  const search_input = label => <div style={{ width: 300, maxWidth: '100%', marginBottom: 12 }}>
+    <InputGroup
+      leftIcon="search"
+      placeholder={`${label}…`}
+      aria-label={label}
+      value={typed}
+      onChange={e => setTyped(e.target.value)}
+      rightElement={typed ? <Button variant="minimal" icon="cross" aria-label="Clear the search" onClick={() => { setTyped(''); setSearch(''); }}/> : undefined}
+    />
+  </div>;
   const cost = formatCost(data.server.monthly, data.currency);
   return <section aria-label="Storage quotas" style={{ marginBottom: 32 }}>
     {heading}
@@ -121,9 +138,11 @@ export const AdminQuotas = () => {
     <QuotaRequests requests={data.requests.filter(r => !r.decided_by_owners)}/>
 
     <Tabs id="admin-quotas" selectedTabId={tab} onChange={setTab} renderActiveTabPanelOnly>
-      <Tab id="projects" title="Projects" panel={<div style={{ overflowX: 'auto' }}>
-        {data.projects.length === 0 ? <p className={Classes.TEXT_MUTED}>No project stores anything yet.</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="Projects' quotas">
-          <thead><tr><th>Project</th><th style={{ width: '35%' }}>In QA-Board's storage</th><th>Limit</th><th>In its own bucket</th><th aria-label="Actions"/></tr></thead>
+      <Tab disabled={false} id="projects" title="Projects" panel={<>
+        {search_input('Search projects')}
+        <div style={{ overflowX: 'auto' }}>
+        {data.projects.length === 0 ? <p className={Classes.TEXT_MUTED}>{search ? `No project that stores something matches "${search}".` : 'No project stores anything yet.'}</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="Projects' quotas">
+          <thead><tr><th>Project</th><th style={{ width: '35%' }}>In QA-Board's storage</th><th>Limit</th><th>In its own bucket</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
           <tbody>
             {data.projects.map(({ project, server, bucket_used }) => <tr key={project} data-testid="quota-project-row">
               <td style={{ overflowWrap: 'anywhere' }}><Link to={`/${path_segment(project)}/admin/storage`}>{project}</Link></td>
@@ -136,10 +155,13 @@ export const AdminQuotas = () => {
             </tr>)}
           </tbody>
         </HTMLTable>}
-      </div>}/>
-      <Tab id="users" title="People" panel={<div style={{ overflowX: 'auto' }}>
-        {data.users.length === 0 ? <p className={Classes.TEXT_MUTED}>Nobody stores anything yet.</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="People's quotas">
-          <thead><tr><th>User</th><th style={{ width: '40%' }}>In QA-Board's storage, all projects together</th><th>Limit</th><th aria-label="Actions"/></tr></thead>
+        </div>
+      </>}/>
+      <Tab disabled={false} id="users" title="People" panel={<>
+        {search_input('Search user names')}
+        <div style={{ overflowX: 'auto' }}>
+        {data.users.length === 0 ? <p className={Classes.TEXT_MUTED}>{search ? `Nobody who stores something matches "${search}".` : 'Nobody stores anything yet.'}</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="People's quotas">
+          <thead><tr><th>User</th><th style={{ width: '40%' }}>In QA-Board's storage, all projects together</th><th>Limit</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
           <tbody>
             {data.users.map(user => <tr key={user.user_name} data-testid="quota-user-row">
               <td style={{ overflowWrap: 'anywhere' }}><Link to={`/storage/batches?scope=user&user=${encodeURIComponent(user.user_name)}`}>{user.user_name}</Link></td>
@@ -151,11 +173,12 @@ export const AdminQuotas = () => {
             </tr>)}
           </tbody>
         </HTMLTable>}
-      </div>}/>
-      <Tab id="limits" title={<>Every limit <Tag minimal round>{data.rows.length}</Tag></>} panel={<>
+        </div>
+      </>}/>
+      <Tab disabled={false} id="limits" title={<>Every limit <Tag minimal round>{data.rows.length}</Tag></>} panel={<>
         <div style={{ overflowX: 'auto' }}>
           {data.rows.length === 0 ? <p className={Classes.TEXT_MUTED}>No limit is set: projects and people store what the storage takes.</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="Every limit">
-            <thead><tr><th>For</th><th>Limit</th><th>Used</th><th>Note</th><th>Set by</th><th aria-label="Actions"/></tr></thead>
+            <thead><tr><th>For</th><th>Limit</th><th>Used</th><th>Note</th><th>Set by</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
             <tbody>
               {data.rows.map(row => <tr key={row.id} data-testid="quota-row">
                 <td style={{ overflowWrap: 'anywhere' }}>{row.about} {row.default && <Tag minimal>default</Tag>}</td>

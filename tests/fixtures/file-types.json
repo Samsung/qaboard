@@ -1,5 +1,5 @@
 {
-  "_": "Files recognized by their names, by the web app's viewers (webapp/src/viewers/fileTypes.js, is_series in viewers/series/series.js) and by Python (`qa upload`: qaboard/junit.py, qaboard/benchmarks.py; `qa mcp`: also qaboard/flamegraphs.py, qaboard/series.py): both are tested on these names.",
+  "_": "Files recognized by their names, by the web app's viewers (webapp/src/viewers/fileTypes.js, is_series in viewers/series/series.js) and by Python (`qa upload`: qaboard/junit.py, qaboard/benchmarks.py; `qa mcp`: also qaboard/flamegraphs.py, qaboard/series.py, qaboard/events.py): both are tested on these names.",
   "junit": {
     "yes": [
       "junit.xml",
@@ -88,7 +88,13 @@
       "out/codec-bench.jsonl",
       "gbench_benchmark.json",
       "a/b/perf.bench.ndjson",
-      "x.Benchmarks.NDJSON"
+      "x.Benchmarks.NDJSON",
+      "catch2.benchmarks.xml",
+      "Kitefin.Telemetry.CodecBenchmarks-report-full-compressed.json",
+      "BenchmarkDotNet.Artifacts/results/CodecBenchmarks-report-full.json",
+      "CodecBenchmarks-report-brief.json",
+      "locust_stats.csv",
+      "load/checkout.locust_stats.csv"
     ],
     "no": [
       "results.json",
@@ -97,7 +103,13 @@
       "benchmarks.txt",
       "benchmarks.json.bak",
       "mybenchmarks.json",
-      "workbench.json"
+      "workbench.json",
+      "lighthouse-report.json",
+      "CodecBenchmarks-report.csv",
+      "report-full.html",
+      "stats.csv",
+      "locust_stats_history.csv",
+      "benchmarks.csv"
     ]
   },
   "flame_graph": {
@@ -110,7 +122,10 @@
       "node.cpuprofile",
       "flame.json",
       "render.flame.json",
-      "CPU.FOLDED"
+      "CPU.FOLDED",
+      "cpu.pb.gz",
+      "out/heap.pprof",
+      "pprof.server.cpu.001.pprof.gz"
     ],
     "no": [
       "cpu.folded.txt",
@@ -119,7 +134,8 @@
       "profile.json",
       "flame.json.bak",
       "perf.script.txt",
-      "cpu.pb.gz"
+      "model.pb",
+      "pprof.txt"
     ]
   },
   "series": {
@@ -138,6 +154,89 @@
       "series.json.bak",
       "timeseries.csv",
       "series"
+    ]
+  },
+  "events": {
+    "yes": [
+      "events.jsonl",
+      "drive.events.jsonl",
+      "out/2026-12-01.log.events.jsonl",
+      "Events.JSONL"
+    ],
+    "no": [
+      "events.json",
+      "myevents.jsonl",
+      "user-events.jsonl",
+      "events.jsonl.bak",
+      ".events.jsonl",
+      "events"
+    ]
+  },
+  "viewer_type": {
+    "_": "Not names of files: the `type` of qaboard.yaml's visualizations. webapp/src/viewers/OutputViewer.jsx opens a viewer for them, qaboard/evidence/outputs.py has_viewer",
+    "yes": [
+      "image/*",
+      "image/png",
+      "video/*",
+      "video/mp4",
+      "plotly/json",
+      "plotly/html",
+      "text",
+      "text/plain",
+      "text/html",
+      "csv",
+      "text/csv",
+      "flame",
+      "flame/folded",
+      "junit/xml",
+      "benchmarks",
+      "benchmarks/jmh",
+      "series",
+      "events",
+      "media",
+      "transcript",
+      "transcript/inspect",
+      "audio",
+      "audio/wav",
+      "recording",
+      "recording/mcap",
+      "volume",
+      "volume/nifti",
+      "field",
+      "pointcloud/pcd",
+      "pointcloud/ply",
+      "pointcloud/las",
+      "pointcloud/txt",
+      "6dof/txt",
+      "files/bit-accuracy"
+    ],
+    "no": [
+      "texte",
+      "html",
+      "plotly",
+      "json",
+      "junit",
+      "serie",
+      "pointcloud",
+      "6dof",
+      "text/markdown",
+      "Text"
+    ]
+  },
+  "trajectory": {
+    "yes": [
+      "estimate.tum",
+      "out/run.TUM",
+      "KeyFrameTrajectory.tum"
+    ],
+    "no": [
+      "estimate.tum.json",
+      "tum.txt",
+      "tum",
+      "poses.txt",
+      "poses.tsv",
+      "KITTI/00.txt",
+      ""
     ]
   }
 }

@@ -3,6 +3,7 @@
 // compared with it. Tiles follow the anchor through its sync group (sync.js), like the viewers of a page do.
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { ImageName } from './compareWith';
 import { Comparison } from './comparison';
 import { formatSize, hasSource, sizesDiffer } from './grid';
 import { Crosshair, DiffLayer, PixelValues, RegionOutlines } from './overlays';
@@ -40,6 +41,8 @@ export const Tile = ({
   wipe,
   onWipeChange,
   showLabel = true,
+  // the images aren't all the same file: its name says which it is
+  files = false,
   // under the image's name, e.g. how far it is from the anchor
   note,
   regions,
@@ -140,7 +143,7 @@ export const Tile = ({
     {shown && regions?.length > 0 && <RegionOutlines controller={controller} pane="a" regions={regions} active={activeRegion} size={anchorSize} paneSize={own_size} onSelect={onSelectRegion} />}
     <Crosshair controller={controller} pane="a" />
     {mode === 'wipe' && compared && <>
-      <span className={`qiv-label ${anchorFirst ? 'qiv-label-left' : 'qiv-label-right'} qiv-label-quiet`} title={`${anchorFirst ? 'Left' : 'Right'} of the divider: ${anchorName}, the anchor`}><Icon icon="anchor" size={12} className="qiv-label-icon" />{anchorName}</span>
+      <span className={`qiv-label ${anchorFirst ? 'qiv-label-left' : 'qiv-label-right'} qiv-label-quiet`} title={`${anchorFirst ? 'Left' : 'Right'} of the divider: ${anchorName}, the baseline`}><Icon icon="alignment-bottom" size={12} className="qiv-label-icon" />{anchorName}</span>
       <div
         className="qiv-wipe"
         style={{ left: wipe * width }}
@@ -176,13 +179,13 @@ export const Tile = ({
     {showLabel && <button
       type="button"
       className={`qiv-label ${mode === 'wipe' && compared && anchorFirst ? 'qiv-label-right' : 'qiv-label-left'} ${onAnchor ? '' : 'qiv-label-fixed'}`}
-      style={{ background: color, color: textColor }}
-      title={available && onAnchor ? `Compare the other images with ${name}: make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back).${own_size ? ` ${formatSize(own_size)}.` : ''}` : undefined}
+      style={{ background: `color-mix(in srgb, ${color} 93%, #000)`, color: textColor }}
+      title={available && onAnchor ? `Compare the other images with ${name}: make it the baseline. To flip through the images one at a time, in place: t (Shift+t: back).${own_size ? ` ${formatSize(own_size)}.` : ''}` : undefined}
       disabled={!available}
       onClick={onAnchor}
       onPointerDown={event => event.stopPropagation()}
     >
-      {name}{sizesDiffer(own_size, anchorSize) && <span className="qiv-label-detail">{formatSize(own_size)}</span>}
+      <ImageName image={image} name={name} files={files} />{compared && mode === 'difference' && <>{' '}<span className="qiv-label-detail">difference</span></>}{sizesDiffer(own_size, anchorSize) && <span className="qiv-label-detail">{formatSize(own_size)}</span>}
     </button>}
     {note && available && !error && <span className="qiv-tile-note">{note}</span>}
     {!available && <div className="qiv-message qiv-pane-message qiv-tile-placeholder">

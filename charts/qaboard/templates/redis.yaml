@@ -12,11 +12,25 @@ spec:
   template:
     metadata:
       labels: {{- include "qaboard.selectorLabels" (list . "redis") | nindent 8 }}
+      annotations:
+        # restarts it with the backend when the password in values.yaml changes
+        checksum/password: {{ .Values.secret.values.QABOARD_REDIS_PASSWORD | default "" | sha256sum }}
     spec:
       containers:
         - name: redis
           image: {{ .Values.redis.image }}
-          args: ["--save", "", "--appendonly", "no", "--maxmemory", "1gb", "--maxmemory-policy", "allkeys-lru", "--loglevel", "warning"]
+          env:
+            # not there with an existingSecret that doesn't have it: no password
+            - name: QABOARD_REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ include "qaboard.secretName" . }}, key: QABOARD_REDIS_PASSWORD, optional: true}}
+          args:
+            - sh
+            - -c
+            # the image's entrypoint runs redis-server as the redis user, not root
+            - >-
+              exec docker-entrypoint.sh redis-server --save "" --appendonly no
+              --maxmemory 1gb --maxmemory-policy allkeys-lru --loglevel warning
+              --requirepass "$QABOARD_REDIS_PASSWORD"
           ports: [{name: redis, containerPort: 6379}]
           readinessProbe:
             tcpSocket: {port: redis}
@@ -32,4 +46,25 @@ metadata:
 spec:
   selector: {{- include "qaboard.selectorLabels" (list . "redis") | nindent 4 }}
   ports: [{name: redis, port: 6379, targetPort: redis}]
+{{- if .Values.redis.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "qaboard.fullname" . }}-redis
+  labels: {{- include "qaboard.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "qaboard.selectorLabels" (list . "redis") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "qaboard.selectorLabels" (list . "backend") | nindent 14 }}
+        # they load the backend's code, and use its cache
+        - podSelector:
+            matchLabels: {{- include "qaboard.selectorLabels" (list . "migrations") | nindent 14 }}
+      ports:
+        - {port: redis}
+{{- end }}
 {{- end }}

@@ -1,6 +1,6 @@
 // What the run panel shows besides the run's card (RunDetails.jsx): its files with its checkpoints first, its
 // configuration as rows, and links: the run's own, its commit's artifacts, the project's integrations.
-import { make_eval_templates_recursively } from "../utils";
+import { make_eval_templates_recursively } from "../integrations/evalTemplates";
 import { is_hidden } from "../configurations/tokens";
 
 // Saved models, whatever the framework: PyTorch, Lightning, safetensors, ONNX, Keras/TensorFlow, TensorRT, JAX, GGUF...
@@ -12,9 +12,6 @@ const MODEL_EXTENSIONS = new Set([
 const MODEL_FOLDERS = /(^|\/)(checkpoints?|ckpts?|models?|weights)(\/|$)/i;
 // names that say what generic files hold: model.bin, best_model.pkl
 const MODEL_NAMES = /(^|[/_.-])(model|checkpoint|ckpt|weights)[^/]*\.(bin|pkl|pickle|npz)$/i;
-
-// The files QA-Board writes for itself: the list of files itself
-const LISTINGS = new Set(['manifest.outputs.json']);
 
 export const is_checkpoint = path => {
   const extension = path.split('.').pop()?.toLowerCase();
@@ -34,7 +31,6 @@ const by_usefulness = (a, b) => (rank(a.path) - rank(b.path)) || b.path.localeCo
 // The manifest's files ({path: {st_size, md5}}) -> the checkpoints, the other files, the total size
 export const run_files = manifest => {
   const files = Object.entries(manifest ?? {})
-    .filter(([path]) => !LISTINGS.has(path))
     .map(([path, info]) => ({ path, size: info?.st_size ?? null }));
   const checkpoints = files.filter(file => is_checkpoint(file.path)).sort(by_usefulness);
   const others = files.filter(file => !is_checkpoint(file.path))
@@ -42,9 +38,6 @@ export const run_files = manifest => {
   const total_size = files.reduce((total, file) => total + (file.size ?? 0), 0);
   return { checkpoints, others, total_size, count: files.length };
 };
-
-// The URL of a file of the run, from its folder's: each part of the path is encoded, not the slashes
-export const file_url = (output_dir_url, path) => `${output_dir_url}/${path.split('/').map(encodeURIComponent).join('/')}`;
 
 // How to get a file from Python, from the address of this page, which opens the run. run.local_path() (qaboard/results.py)
 // gives the file in the run's folder where the storage is mounted, else downloads it once: run.output_dir is only there

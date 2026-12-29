@@ -5,7 +5,8 @@ projects, with the same policy (api/auth.py ingest_access).
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import projects
 from ..access import authorize, denied, owners, no_such_project
 from ..access.grants import AccessError, clean_path

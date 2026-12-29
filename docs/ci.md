@@ -36,12 +36,14 @@ would wait forever. Our branches' pull requests get CI from the push; their `pul
 From the repository's root. The end-to-end jobs need docker, and kind, kubectl and helm for Kubernetes.
 
 - **python**: `uv sync --extra dev`, then `green tests`, `uv run ruff check backend qaboard`, `uv run ty check` (both configured in `pyproject.toml`),
+  `uv run ty check --project backend` (configured in `backend/pyproject.toml`; needs the backend's environment, `uv sync` in `backend/`),
   `uv run website/release-notes/release_notes.py check --strict`. (The sites' packages and their tests live in the site
   repositories, qaboard-site-sirc and qaboard-site-dsk: their CI checks them against the qaboard commit they deploy with.)
   To find tests that depend on each other or on time: `uv run python .github/scripts/shuffled_tests.py --repeat 3`
   (`--load 4` alongside busy processes; a failure prints the seed to run again with `--seed`)
 - **webapp**: `cd webapp && npm ci && npm run lint && npm run typecheck && npm test -- --run && npm run build && npm run e2e`
-  (the first time: `npx playwright install chromium`). CI runs it in 3 parallel parts: the unit tests in 2 shards
+  (the first time: `npx playwright install chromium`). `E2E_BROWSERS=firefox,webkit npm run e2e` runs the Playwright tests in other browsers, which CI
+  doesn't, on purpose: `realworld/browsers/run.sh --e2e` has them, in Playwright's image. CI runs it in 3 parallel parts: the unit tests in 2 shards
   (`--shard=1/2`, `--shard=2/2`), and lint, types, build and the Playwright tests, then the app of `qa mcp` in an MCP
   Apps host (`tests/mcp_app/README.md`).
 
@@ -73,9 +75,11 @@ cd webapp && npm test -- --run --sequence.shuffle --sequence.seed=N --shard=K/2 
 ```
 
 A test that fails in some orders only usually reads state an earlier test left: in Python a module global of `qa`
-(`docs/warts.md`, CLI), in the web app a module-level store or registry (reset after each test by
+(`docs/todo/cli-sdk.md`), in the web app a module-level store or registry (reset after each test by
 `webapp/src/setupTests.js`: register new ones with `resetAfterEachTest`, `webapp/src/testState.js`).
-- **helm**: `helm lint charts/qaboard -f charts/qaboard/quickstart.yaml`, and `helm template` piped to `kubeconform`, as in the job
+- **helm**: `helm lint charts/qaboard -f charts/qaboard/quickstart.yaml`, then (kubeconform 0.7.0 on your PATH)
+  `python3 .github/scripts/validate_chart.py --cache ~/.cache/kubeconform charts/qaboard charts/qaboard/ci/*.yaml charts/qaboard/quickstart.yaml`.
+  It tries again only when the download of a schema fails
 - **docker**: `QABOARD_VERSION=dev docker compose build`, `./deployments/deploy.py deployments/production.env up --no-pull --init`,
   then `uv run --frozen python .github/scripts/uploads_e2e.py http://localhost:5151 --create-admin '...'` (the command is in its docstring)
 - **kubernetes-runner-e2e** (creates and deletes its own kind cluster):
@@ -93,6 +97,17 @@ A test that fails in some orders only usually reads state an earlier test left: 
 - **quickstart**: with images of your checkout (`QABOARD_IMAGE`, `QABOARD_VERSION`) and a demo-data image
   (`.github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"`), start
   `deployments/quickstart/compose.yml`, then `uv run .github/scripts/demo_data_e2e.py http://localhost:5151`
+
+## Actions
+
+Workflows name actions by their commit, with the version as a comment (`actions/checkout@<sha> # v7.0.1`): a tag can be
+moved to other code, which would run with our jobs' tokens. A test checks it. To pin an action you add, or update them
+all, use [pinact](https://github.com/suzuki-shunsuke/pinact) and read what changed:
+
+```bash
+pinact run            # tags to commits
+pinact run --update   # latest versions
+```
 
 ## Changing the mapping
 

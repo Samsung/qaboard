@@ -34,6 +34,10 @@ export const STATUSES = {
   missing: { label: 'missing', intent: 'warning' },
   unit: { label: 'unit changed', intent: 'warning' },
 };
+// Load tests also say which share of the requests failed: more isn't "slower"
+const LOAD_TEST_STATUSES = { ...STATUSES, slower: { ...STATUSES.slower, label: 'worse' }, faster: { ...STATUSES.faster, label: 'better' } };
+const isShare = benchmark => benchmark?.unit === '%';
+export const statusesOf = rows => rows.some(r => isShare(r.benchmark ?? r.ref)) ? LOAD_TEST_STATUSES : STATUSES;
 export const STATUS_ORDER = ['slower', 'faster', 'noise', 'same', 'added', 'missing', 'unit'];
 export const CHANGED = new Set(['slower', 'faster', 'added', 'missing', 'unit']);
 
@@ -86,7 +90,8 @@ export function summarize(rows) {
     if (row.status) counts[row.status] += 1;
     // the geometric mean of the ratios, the usual summary of a suite: each benchmark weighs the same
     const change = row.change;
-    if (change !== null && change > -1) {
+    // (not of the shares of failed requests: from 0.1% to 0.2% isn't twice as slow)
+    if (change !== null && change > -1 && !isShare(row.benchmark)) {
       log_sum += Math.log(1 + change);
       compared += 1;
     }

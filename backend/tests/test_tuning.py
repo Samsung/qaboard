@@ -137,6 +137,7 @@ def make_commit(tmp_path, config, batches=None):
     return SimpleNamespace(
         hexsha="abcdef",
         uploaded_artifacts_dir=None,
+        check_artifacts_dir=lambda: None,
         deleted=False,
         data={"qatools_config": config},
         project=SimpleNamespace(id="repo/sub", id_relative="sub", id_git="repo", data={}),
@@ -348,6 +349,7 @@ def batches_setup(tmp_path, monkeypatch):
     commit = SimpleNamespace(
         hexsha="94d909ca8934d5f214bd2280ff9ec7a4093f6ea2",
         uploaded_artifacts_dir=None,
+        check_artifacts_dir=lambda: None,
         project=project,
         data={"qatools_config": config},
         repo_artifacts_dir=artifacts,
@@ -356,6 +358,7 @@ def batches_setup(tmp_path, monkeypatch):
     ci_commit = MagicMock()
     ci_commit.query.filter.return_value.one.return_value = commit
     monkeypatch.setattr(tuning, "CiCommit", ci_commit)
+    monkeypatch.setattr(tuning, "id_filter", MagicMock()) # tested on a database, integration_tests/test_commit_ids.py
     monkeypatch.setattr(tuning, "Project", MagicMock(get_or_create=MagicMock(return_value=project)))
     monkeypatch.setattr(tuning, "qaboard_data_shared_dir", tmp_path / "shared")
     # listing tests needs the developer role (tested in integration_tests/test_access.py)
@@ -536,10 +539,13 @@ def test_missing_inputs_from_qa_batch_logs():
         "Working	directory changed to: /mnt/qaboard/group/repo/94/d909ca8934d5f2",
         'WARNING: No inputs found for the batch "night/*.raw" under /stage/datasets',
         'WARNING: No inputs found matching "day" [[\'*.jpg\']] under "/stage/datasets/v2".',
+        'warning: "nigth" is not a batch defined in batches.yaml.',
+        '         Tried as the path of an input instead: no inputs found matching "nigth" under /stage/datasets',
     ])
     assert missing_inputs_from_logs(logs) == [
         {"input": "night/*.raw", "database": "/stage/datasets"},
         {"input": "day", "database": "/stage/datasets/v2"},
+        {"input": "nigth", "database": "/stage/datasets"},
     ]
 
 
@@ -667,6 +673,23 @@ def test_listing_with_the_projects_code_without_collections(dummy_app, custom_it
     from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
     # the environment without the server's secrets, and without a collections file
     assert status == 200 and len(envs) == 1 and RESOLVED_COLLECTIONS_ENV not in envs[0]
+
+
+def test_listing_with_the_projects_code_an_unknown_batch(dummy_app, custom_iter_inputs, monkeypatch):
+    """`qa batch` fails: we explain why, like when we list the tests ourselves"""
+    import subprocess
+    import backend.api.tuning as tuning
+    stderr = ('error: "nightly" is not a batch defined in qa/tests/tests.yaml.\n'
+              '       Tried as the path of an input instead: no inputs found matching "nightly" by your entrypoint\'s `iter_inputs` under /stage/datasets\n')
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 1, "", stderr))
+    data, status = list_tests_response(dummy_app, "nightly")
+    assert status == 200 and data["tests"] == []
+    assert any("`nightly` is not defined in the batch files" in w for w in data["warnings"])
+    assert any("`nightly` under `/stage/datasets`" in w for w in data["warnings"])
+    # other errors are still errors
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 1, "", "error: Boom\n"))
+    data, status = list_tests_response(dummy_app, "nightly")
+    assert status == 500 and "Boom" in data["error"]
 
 
 @pytest.mark.parametrize("runner", [None, "lsf", "kubernetes"])
@@ -922,6 +945,7 @@ def lookup(monkeypatch, hexshas, exact=None):
     ci_commit.query.filter.return_value.first.return_value = SimpleNamespace(hexsha=exact) if exact else None
     ci_commit.query.filter.return_value.order_by.return_value.limit.return_value.all.return_value = [SimpleNamespace(hexsha=h) for h in hexshas]
     monkeypatch.setattr(tuning, "CiCommit", ci_commit)
+    monkeypatch.setattr(tuning, "id_filter", MagicMock()) # tested on a database, integration_tests/test_commit_ids.py
     return tuning.lookup_commit("group/repo", "abc")
 
 

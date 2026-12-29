@@ -43,13 +43,12 @@ cantaloupe:
   memory: {start: 256m, max: 1g}
 
 # Results: kind.yaml shares /tmp/qaboard between your computer and the cluster's node, at the same path.
-# The qa CLI saves results there (`storage: /tmp/qaboard` in qaboard.yaml), the server reads them there.
+# The server keeps there the files that `qa` sends it.
 # To use another folder, change it here and in kind.yaml.
 results:
   enabled: true
   mountPath: /tmp/qaboard
-  # runs from other computers and containers can send their files over HTTP
-  uploads: true
+  uploads: true  # the default
   hostPath: {path: /tmp/qaboard}
 
 # The docs' demo projects, restored the first time QA-Board starts. Their results are in a volume of their own.

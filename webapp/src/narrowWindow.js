@@ -1,4 +1,4 @@
-// Narrower than this, the app's sidebar collapses to icons by itself (siderState.js), whatever people chose on wider
+// Narrower than this, the app's sidebar collapses to icons by itself (sider/siderState.js), whatever people chose on wider
 // windows: the commit page's run cards and toolbars need ~950 px, and the sidebar expanded takes 200 px, the View
 // options rail 56 px. Laptops with a split screen, small browser windows, tablets and phones.
 // No other import: vite.config.js imports it too.

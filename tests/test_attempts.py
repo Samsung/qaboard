@@ -52,6 +52,18 @@ class TestAttemptDirs(unittest.TestCase):
     self.assertEqual(attempts.reserve(self.first), self.first)
     self.assertFalse((self.first / POINTER).exists())
 
+  def test_runs_inside_a_folder(self):
+    top = self.first.parent.parent
+    self.assertIsNone(attempts.run_inside(top / 'missing'))
+    top.mkdir(parents=True)
+    self.assertIsNone(attempts.run_inside(top))
+    run_in(self.first)
+    self.assertEqual(attempts.run_inside(top), self.first)
+    # a run's own folder: those are the runs its code started
+    self.assertIsNone(attempts.run_inside(self.first))
+    run_in(top)
+    self.assertIsNone(attempts.run_inside(top))
+
   def test_a_run_done_again_gets_a_new_directory(self):
     run_in(self.first)
     second = attempts.reserve(self.first)
@@ -189,7 +201,7 @@ class TestAttemptDirs(unittest.TestCase):
     run_in(self.first, **{'log.txt': 'one', 'log.lsf.txt': 'requeued job'})
     second = attempts.reserve(self.first)
     own = os.stat(self.first / 'log.lsf.txt')
-    with mock.patch('qaboard.utils.own_log_files', return_value={(own.st_dev, own.st_ino)}):
+    with mock.patch('qaboard.streams.own_log_files', return_value={(own.st_dev, own.st_ino)}):
       attempts.remove_previous(second)
     self.assertEqual((self.first / 'log.lsf.txt').read_text(), 'requeued job')
     self.assertFalse((second / 'log.attempt1.lsf.txt').exists())
@@ -267,7 +279,7 @@ class TestAttemptDirs(unittest.TestCase):
 
 class TestCleanOutputDirKeeps(unittest.TestCase):
   def test_keep(self):
-    from qaboard.utils import clean_output_dir
+    from qaboard.streams import clean_output_dir
     with tempfile.TemporaryDirectory() as tmp:
       output_dir = Path(tmp) / 'run'
       run_in(output_dir, **{POINTER: '2\n', 'out.txt': ''})

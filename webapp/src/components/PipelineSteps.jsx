@@ -6,11 +6,11 @@ import styled from "styled-components";
 import { Button, Classes, Icon, Intent, Spinner, Tag } from "@blueprintjs/core";
 
 import { fileQuery } from "../api/queries";
-import { updateSelected } from "../hooks";
+import { plural } from "../utils/plural";
+import { updateSelected } from "../routing/selection";
 import { LazyPopover } from "./LazyPopover";
 
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const statuses = {
   success: { icon: 'tick-circle', intent: Intent.SUCCESS, label: 'Succeeded' },
@@ -95,7 +95,7 @@ const StepDetails = ({ step, status }) => {
   const show_runs = () => updateSelected({
     selected_batch_new: step.label,
     filter_batch_new: step.batches?.length === 1 ? step.batches[0] : '',
-    selected_views: 'output-list',
+    selected_views: 'visualizations',
   });
   return <Details>
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -163,13 +163,35 @@ const script_name = commands => {
     }
 };
 
+// How a step of a pipeline the project's own run() did went: its engine returns `"step <N>: <the step>": "SUCCESS"` (or
+// "FAILED") as metrics, N the step's position among the configurations, from 1
+const step_statuses = metrics => {
+  const statuses = new Map();
+  for (const [key, value] of Object.entries(metrics ?? {})) {
+    const match = key.match(/^step (\d+): /);
+    if (match && (value === 'SUCCESS' || value === 'FAILED')) statuses.set(Number(match[1]) - 1, value === 'SUCCESS' ? 'success' : 'failed');
+  }
+  return statuses;
+};
+
+// What we know of each step without pipeline.json: what the step metrics say, else what the pipeline's own status says
+const fallback_status = (output, statuses, position, stopped) => {
+  if (output.is_pending || output.is_running) return 'pending';
+  if (statuses.has(position)) return statuses.get(position);
+  if (statuses.size > 0) return stopped ? 'skipped' : 'unknown';
+  return output.is_failed ? 'unknown' : 'success'; // a pipeline that succeeded did all its steps
+};
+
 // The steps a pipeline's configurations define: `{batch: ...}` or `{run: ...}`, with their options next to them
-// or, in the first syntax, as mappings in their list. `status`: what we can say without pipeline.json.
-export const defined_steps = (configurations, status = 'unknown') => {
+// or, in the first syntax, as mappings in their list, with their status from `output` (step_statuses)
+export const defined_steps = (configurations, output = {}) => {
   const seen = new Set();
+  const statuses = step_statuses(output.metrics);
+  let stopped = false;
   return (Array.isArray(configurations) ? configurations : [])
-    .filter(c => c && typeof c === 'object' && !Array.isArray(c) && ('run' in c || 'batch' in c))
-    .map((c, index) => {
+    .map((c, position) => ({ c, position }))
+    .filter(({ c }) => c && typeof c === 'object' && !Array.isArray(c) && ('run' in c || 'batch' in c))
+    .map(({ c, position }, index) => {
       const type = 'run' in c ? 'run' : 'batch';
       const items = Array.isArray(c[type]) ? c[type] : [c[type]];
       const values = items.filter(i => i !== null && typeof i !== 'object').map(String);
@@ -180,6 +202,8 @@ export const defined_steps = (configurations, status = 'unknown') => {
       let name = base;
       for (let n = 2; seen.has(name); n++) name = `${base}-${n}`;
       seen.add(name);
+      const status = fallback_status(output, statuses, position, stopped);
+      if (status === 'failed' && !(options.allow_failure || options['allow-failure'])) stopped = true;
       return {
         name, type, status,
         ...(type === 'batch' ? { batches: values } : { commands: values }),
@@ -192,7 +216,7 @@ export const defined_steps = (configurations, status = 'unknown') => {
 // Without pipeline.json (pipelines done by the project's own code, or from before the file), the steps of the definition
 export const PipelineSteps = ({ output, viewable = true }) => {
   const is_over = !output.is_pending && !output.is_running;
-  // queued: no pipeline.json until its job starts
+  // queued: no pipeline.json until its job starts; a pipeline the project's own run() does never has one
   const url = output.output_dir_url ? `${output.output_dir_url}/pipeline.json` : undefined;
   const { data } = useQuery({
     ...fileQuery(url, { is_running: !is_over }),
@@ -202,7 +226,7 @@ export const PipelineSteps = ({ output, viewable = true }) => {
     refetchInterval: output.is_running ? 5000 : false,
   });
   const reported = Array.isArray(data?.steps) ? data.steps : [];
-  const steps = reported.length > 0 ? reported : defined_steps(output.configurations, is_over ? 'unknown' : 'pending');
+  const steps = reported.length > 0 ? reported : defined_steps(output.configurations, output);
   if (steps.length === 0) return null;
   return <Steps data-testid="pipeline-steps" role="group" aria-label="Pipeline steps">
     {steps.map((step, index) => <span key={index} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

@@ -14,7 +14,7 @@ const flash = keyframes`
 
 import { errorMessage } from "../../api/http";
 import { toaster } from "../../toaster";
-import { useSiteConfig } from "../../hooks";
+import { useSiteConfig } from "../../hooks/server";
 import { WithCode } from "../../settings/format";
 import { saveSetting, importSettingFromEnv } from "../api";
 import { settingType, isEmpty, hasSecrets } from "./model";
@@ -164,7 +164,7 @@ export const SettingRow = ({ setting, highlighted, wide }) => {
           variant="minimal"
           icon={setting.secret ? 'eraser' : 'reset'}
           text={reset_text}
-          aria-label={`Reset ${setting.key} to its default`}
+          aria-label={`${reset_text}: ${setting.key}`}
           disabled={saving}
           onClick={() => save(null)}
         />

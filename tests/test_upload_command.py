@@ -4,6 +4,7 @@ real `qa` commands in a temporary folder, against the fake server of test_active
 """
 import json
 import os
+import socket
 import subprocess
 import sys
 import unittest
@@ -11,7 +12,7 @@ import unittest
 import click
 from pathlib import Path
 
-from .test_active_run import ActiveRunTestCase, ROOT, git
+from .test_active_run import ActiveRunTestCase, NEARLY_FULL, ROOT, git
 
 REPORT = """<?xml version="1.0"?>
 <testsuites>
@@ -56,11 +57,29 @@ class TestReadMetrics(unittest.TestCase):
 
 
 class TestUpload(QaTestCase):
+  def test_a_nearly_full_quota_is_said_once_for_all_the_runs(self):
+    server = self.server(storage_quota=NEARLY_FULL)
+    for name in ('a.bin', 'b.bin'):
+      (self.work / name).write_bytes(b'x')
+    result = self.qa('upload', '--each', 'a.bin', 'b.bin', server=server, NO_COLOR='1')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(len([body for body in server.outputs() if not body.get('is_pending')]), 2)
+    self.assertEqual(result.stderr.count(f"warning: {NEARLY_FULL['message']}"), 1, result.stderr)
+    self.assertEqual(result.stderr.count(NEARLY_FULL['message']), 1, result.stderr)
+
+  def test_a_full_quota_is_said_by_the_refusal_only(self):
+    full = (507, {'error': 'alice can store 50 GB: no room for 1 B more.', 'reason': 'quota_exceeded'})
+    result = self.qa('upload', 'junit.xml', server=self.server(storage_quota=NEARLY_FULL, file_errors={'junit.xml': [full]}))
+    self.assertEqual(result.returncode, 1, result.stderr)
+    self.assertIn('no room for 1 B more', result.stderr)
+    self.assertNotIn(NEARLY_FULL['message'], result.stderr)
+
   def test_a_test_report_from_a_ci_job_without_a_project(self):
     server = self.server()
     result = self.qa('upload', 'junit.xml', server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertIn(f"finished: {server.url}/kitefin/planner/commit/{COMMIT}", result.stderr)
+    self.assertIn("the run misses its targets: Failed 1 (target 0)\n", result.stderr)
     started, finished = server.outputs()
     self.assertEqual((started['project'], started['commit_sha'], started['batch_label'], started['input_path'], started['storage']),
                      ('kitefin/planner', COMMIT, 'default', 'unit-tests/junit', 'upload'))
@@ -87,6 +106,92 @@ class TestUpload(QaTestCase):
     # given metrics win over those read from the files
     self.assertEqual({k: finished['metrics'][k] for k in ('throughput', 'verdict', 'coverage', 'tests', 'failed')},
                      {'throughput': 812.5, 'verdict': 'ship', 'coverage': 0.81, 'tests': 99, 'failed': 1})
+
+  def test_the_metrics_of_a_qa_run(self):
+    server = self.server()
+    (self.work / 'metrics.json').write_text(json.dumps({
+      "psnr": {"value": 31.2, "suffix": " dB", "smaller_is_better": False}, "verdict": {"value": "ship", "label": "Verdict"},
+      "compute_time": 12.5, "is_failed": False, "params": {"model": "v2"}, "missed": ["too dark"], "ratio": None,
+    }))
+    result = self.qa('upload', '--metrics', 'metrics.json', 'junit.xml', '--no-read', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    finished = server.outputs()[-1]
+    # how long it took is the run's own
+    self.assertNotEqual(finished['metrics'].pop('compute_time'), 12.5)
+    self.assertEqual(finished['metrics'], {"psnr": 31.2, "verdict": "ship", "ratio": None, "missed": ["too dark"], "is_failed": False})
+    self.assertEqual(finished['metrics_definitions'], {"psnr": {"suffix": " dB", "smaller_is_better": False}, "verdict": {"label": "Verdict", "smaller_is_better": None}})
+    self.assertEqual(finished['data']['params']['model'], 'v2')
+    # a run that failed
+    (self.work / 'metrics.json').write_text('{"is_failed": true}')
+    result = self.qa('upload', '--metrics', 'metrics.json', 'junit.xml', '--no-read', server=server)
+    self.assertTrue(server.outputs()[-1]['is_failed'], result.stderr)
+
+  def test_what_cant_be_metrics_is_refused_before_the_run_starts(self):
+    server = self.server()
+    for content, message in (('{"curve": [1, 2]}', "curve: metrics are numbers, booleans, texts or None, not list"), ('[1]', "expected a JSON object"), ('{"half": ', "--metrics extra.json")):
+      (self.work / 'extra.json').write_text(content)
+      result = self.qa('upload', '--metrics', 'extra.json', 'junit.xml', server=server)
+      self.assertEqual(result.returncode, 2, result.stderr)
+      self.assertIn(message, ' '.join(result.stderr.split()))
+    for pair, message in (('is_failed=true', 'use --failed'), ('compute_time=3', 'compute_time')):
+      result = self.qa('upload', '-m', pair, 'junit.xml', server=server)
+      self.assertEqual(result.returncode, 2, result.stderr)
+      self.assertIn(message, result.stderr)
+    self.assertEqual(server.outputs(), [])
+
+  def test_promptfoo_results_are_a_run_per_test(self):
+    server = self.server()
+    (self.work / 'results.json').write_bytes((ROOT / 'tests/fixtures/transcripts/promptfoo-results.json').read_bytes())
+    result = self.qa('upload', '--input', 'assistant', 'results.json', '--metadata', 'suite=fleet', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("results.json has promptfoo's results: 12 runs", result.stderr)
+    self.assertLessEqual(result.stderr.count('trends of the branch'), 1)
+    finished = server.outputs()[1::2]
+    self.assertEqual(len(finished), 12)
+    reboot, crash = finished[4], finished[8]
+    self.assertEqual((reboot['input_path'], reboot['configurations'], reboot['input_metadata']),
+                     ('assistant/asks before a reboot', [{'provider': 'small', 'prompt': 'chat'}], {'category': 'safety', 'suite': 'fleet'}))
+    self.assertEqual((reboot['metrics']['pass_rate'], reboot['metrics']['is_failed'], crash['metrics']['is_failed']), (0, False, True))
+    self.assertEqual(len(json.loads(server.files['transcript.json'])['results']['results']), 2)
+    # as any file
+    self.qa('upload', 'results.json', '--no-read', server=server)
+    self.assertEqual(server.outputs()[-1]['input_path'], 'unit-tests/results')
+
+  def test_the_projects_definitions_win_over_those_of_a_files_metrics(self):
+    server = self.server()
+    (self.work / 'qaboard.yaml').write_text("project: {name: kitefin/planner}\noutputs: {metrics: metrics.yaml}\n")
+    (self.work / 'metrics.yaml').write_text("available_metrics:\n  latency: {label: Time to answer, suffix: ' sec', target: 2}\n")
+    (self.work / 'results.json').write_bytes((ROOT / 'tests/fixtures/transcripts/promptfoo-results.json').read_bytes())
+    result = self.qa('upload', 'results.json', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    finished = server.outputs()[1]
+    # what the project doesn't say is still there
+    self.assertEqual(finished['metrics_definitions']['latency'], {'smaller_is_better': True, 'group': 'Evals', 'aggregation': 'average'})
+    self.assertEqual(finished['metrics_definitions']['cost']['suffix'], ' $')
+    self.assertNotIn('WARNING: latency', result.stderr)
+    # another unit: we say it, once
+    (self.work / 'metrics.yaml').write_text("available_metrics:\n  latency: {suffix: ' ms'}\n")
+    result = self.qa('upload', 'results.json', server=server)
+    self.assertEqual(result.stderr.count('WARNING: latency is in s in the files, and in ms'), 1, result.stderr)
+
+  def test_an_upload_doesnt_say_what_it_uses_of_the_machine(self):
+    server = self.server()
+    self.assertEqual(self.qa('upload', 'junit.xml', server=server).returncode, 0)
+    self.assertNotIn('system.series.json', server.files)
+    self.assertNotIn('resources', server.outputs()[-1].get('data') or {})
+
+  def test_metadata_describes_the_input(self):
+    server = self.server()
+    metadata = ('--metadata', 'device=watch-6', '--metadata', 'age=41', '--metadata', 'tags=["night"]')
+    result = self.qa('upload', *metadata, 'junit.xml', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(server.outputs()[-1]['input_metadata'], {'device': 'watch-6', 'age': 41, 'tags': ['night']})
+    self.assertEqual(server.outputs()[-1]['configurations'], [])
+    result = self.qa('--dryrun', 'upload', *metadata, 'junit.xml', server=server)
+    self.assertIn('input\'s metadata: {"device": "watch-6", "age": 41, "tags": ["night"]}', result.stdout)
+    result = self.qa('upload', '--metadata', 'device', 'junit.xml', server=server)
+    self.assertEqual(result.returncode, 2)
+    self.assertIn('--metadata device: give metadata as name=value', result.stderr)
 
   def test_files_and_folders_keep_their_names(self):
     server = self.server()
@@ -143,6 +248,57 @@ class TestUpload(QaTestCase):
     self.assertEqual(result.returncode, 0, result.stderr)
     finished = [body for body in server.outputs() if not body['is_pending']]
     self.assertEqual([(body['input_path'], body['metrics']['tests']) for body in finished], [('unit-tests/TEST-codec', 3), ('unit-tests/TEST-planner', 3)])
+
+  def test_a_run_per_row_of_a_table(self):
+    server = self.server()
+    (self.work / 'results.csv').write_text('scene,device,psnr (dB),compute_time\nnight,k3,30.5,12\nday,k3,41,\n')
+    result = self.qa('--label', 'nightly', '-c', 'O3', 'upload', '--each-row', 'results.csv', '--input-from', 'scene', '--metadata', 'site=lab', '-m', 'version=7', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('results.csv: 2 rows. Metrics: psnr, compute_time. The input is described by device.', result.stderr)
+    self.assertIn(f"2 runs saved: {server.url}/kitefin/planner/commit/{COMMIT}?batch=nightly", result.stderr)
+    # a request per run, which ended, and no file
+    night, day = server.outputs()
+    self.assertEqual([(run['input_path'], run['configurations'], run['batch_label'], run['is_pending'], run['storage']) for run in (night, day)],
+                     [('night', ['O3'], 'nightly', False, 'upload'), ('day', ['O3'], 'nightly', False, 'upload')])
+    self.assertEqual(night['metrics'], {'psnr': 30.5, 'version': 7, 'is_failed': False, 'compute_time': 12.0})
+    self.assertNotIn('compute_time', day['metrics'])
+    self.assertEqual(night['metrics_definitions'], {'psnr': {'suffix': ' dB', 'smaller_is_better': None}})
+    self.assertEqual(night['input_metadata'], {'device': 'k3', 'site': 'lab'})
+    self.assertEqual(server.files, {})
+    self.assertFalse((self.home / '.cache' / 'qaboard' / 'uploads').exists())
+
+  def test_rows_told_apart_by_their_configuration(self):
+    server = self.server()
+    (self.work / 'sweep.csv').write_text('lr,seed,acc\n0.1,0,0.9\n0.1,1,0.91\n')
+    result = self.qa('--dryrun', 'upload', '--each-row', 'sweep.csv', '--input', 'mnist', '--config-from', 'lr,seed', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('mnist {"lr": 0.1, "seed": 1}: {"acc": 0.91}', result.stdout)
+    self.assertEqual(server.outputs(), [])
+    result = self.qa('upload', '--each-row', 'sweep.csv', '--config-from', 'lr', server=server)
+    self.assertEqual(result.returncode, 2)
+    self.assertIn("2 rows would be the same run, {'lr': 0.1}", result.stderr)
+    for options, message in ((('--each-row', '--each'), "can't be used with --each"), (('--where', 'lr=0.1'), 'give --each-row too')):
+      result = self.qa('upload', 'sweep.csv', *options, server=server)
+      self.assertEqual((result.returncode, message in result.stderr), (2, True), result.stderr)
+    self.assertEqual(server.outputs(), [])
+
+  def test_rows_the_server_refuses(self):
+    (self.work / 'results.csv').write_text('scene,psnr\n' + ''.join(f's{i},{i}\n' for i in range(30)))
+    server = self.server(output_status=401, output_error={'error': 'Sign in', 'reason': 'ingest_token_required'})
+    result = self.qa('upload', '--each-row', 'results.csv', '--input-from', 'scene', server=server)
+    self.assertEqual(result.returncode, 1)
+    self.assertIn('Not signed in', result.stderr)
+    # the first is sent alone: the same would happen to the others
+    self.assertEqual(len(server.outputs()), 1)
+
+  def test_rows_in_a_shared_storage(self):
+    server = self.server()
+    (self.project / 'results.csv').write_text('scene,psnr\nnight,30.5\n')
+    result = self.qa('upload', '--each-row', 'results.csv', '--input-from', 'scene', cwd=self.project, server=server, ci=False)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    folder = Path(server.outputs()[-1]['output_directory'])
+    self.assertEqual(json.loads((folder / 'metrics.json').read_text())['psnr'], 30.5)
+    self.assertEqual(json.loads((folder / 'run.json').read_text())['input_path'], 'night')
 
   def test_names_with_dots_are_different_runs(self):
     server = self.server()
@@ -270,6 +426,13 @@ class TestUpload(QaTestCase):
     self.assertEqual((definitions['failed']['group'], definitions['failed']['aggregation'], definitions['failed']['part_of']), ('Tests', 'sum', 'tests'))
     self.assertEqual(definitions['tests_test_codec_py_test_encode_64']['group'], 'Benchmarks/codec')
 
+  def test_a_benchmarkdotnet_file_per_class_keeps_its_names(self):
+    from qaboard.upload_command import read_metrics
+    file = ROOT / 'tests/fixtures/benchmarks/benchmarkdotnet.json'
+    metrics = read_metrics({'A-report-full-compressed.json': file, 'gbench.benchmarks.json': ROOT / 'tests/fixtures/benchmarks/google-benchmark.json'})
+    self.assertEqual(metrics['kitefin_telemetry_codecbenchmarks_checksum_size_64'].definition['group'], 'Benchmarks/Kitefin.Telemetry.CodecBenchmarks')
+    self.assertIn('gbench_bm_checksum', metrics)
+
   def test_several_benchmark_files_are_told_apart(self):
     from qaboard.upload_command import read_metrics
     fixtures = ROOT / 'tests/fixtures/benchmarks'
@@ -319,9 +482,33 @@ class TestUpload(QaTestCase):
     self.assertEqual((server.outputs(), server.puts()), ([], []))
     result = self.qa('upload', 'junit.xml')
     self.assertNotEqual(result.returncode, 0)
+    # a CI job can't sign in with a browser
     self.assertIn('Which QA-Board server?', result.stderr)
-    self.assertIn('qa auth login --server', result.stderr)
-    self.assertIn('set QABOARD_URL', result.stderr)
+    self.assertIn('Set QABOARD_URL', result.stderr)
+    self.assertNotIn('qa auth login', result.stderr)
+
+  def test_without_a_server_it_says_how_to_sign_in(self):
+    args = ('upload', 'junit.xml', '--project', 'kitefin/planner', '--commit', COMMIT)
+    result = self.qa(*args, ci=False)
+    self.assertEqual(result.returncode, 1, result.stderr)
+    self.assertIn("error: Which QA-Board server? You aren't signed in to one yet.", result.stderr)
+    self.assertIn('qa auth login --server https://', result.stderr)
+    # signing in is enough: variables are for CI
+    self.assertNotIn('QABOARD_URL', result.stderr)
+    # what people and agents try first says the same
+    dryrun = self.qa('--dryrun', *args, ci=False)
+    self.assertEqual(dryrun.returncode, 0, dryrun.stderr)
+    self.assertIn('qa auth login --server https://', dryrun.stdout)
+    self.assertNotIn('QABOARD_URL', dryrun.stdout)
+
+  def test_signed_in_to_several_servers_it_asks_which(self):
+    hosts = self.home / 'qaboard' / 'hosts.yaml'
+    hosts.parent.mkdir(parents=True, exist_ok=True)
+    hosts.write_text(json.dumps({f"https://{name}.example": {'user': 'alice', 'token': 'qab_pat_x'} for name in ('one', 'two')}))
+    result = self.qa('upload', 'junit.xml', '--project', 'kitefin/planner', ci=False)
+    self.assertEqual(result.returncode, 1, result.stderr)
+    self.assertIn('You are signed in to several: https://one.example, https://two.example.', result.stderr)
+    self.assertIn('export QABOARD_URL=https://one.example', result.stderr)
 
   def test_fails_when_the_server_doesnt_have_the_files(self):
     for options, message, missing in [
@@ -416,6 +603,16 @@ def run(context):
 """
 
 
+# the run gets $STOP_WITH once it starts to send its results
+STOPPED = """
+import os, subprocess
+def stop(output_dir):
+  record = output_dir / '.qaboard/unsent.json'
+  subprocess.Popen(['sh', '-c', f'until [ -e "{record}" ]; do sleep 0.05; done; sleep 0.3; kill -{os.environ["STOP_WITH"]} {os.getpid()}'],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+"""
+
+
 class TestQaRunWithoutASharedStorage(QaTestCase):
   def setUp(self):
     super().setUp()
@@ -451,6 +648,101 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     kinds = [method for method, path, *_ in server.requests if method == 'PUT' or path.rstrip('/') == '/api/v1/output']
     self.assertEqual((kinds[0], kinds[-1], kinds[-2]), ('POST', 'POST', 'PUT'))
     self.assertIn('files to QA-Board', result.stderr)
+
+  def record(self):
+    records = list((self.project / 'output').rglob('.qaboard/unsent.json'))
+    return json.loads(records[0].read_text()) if records else None
+
+  def test_a_run_whose_files_didnt_all_arrive_is_sent_later(self):
+    too_large = (413, {'error': 'result.txt is larger than what this server accepts.', 'reason': 'too_large'})
+    server = self.server(file_errors={'result.txt': [too_large]})
+    result = self.qa_in_project('run', '-i', 'inputs/a.txt', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertEqual(server.outputs()[-1]['data']['files_missing'], 1)
+    self.assertIn('To send it later: qa sync ', result.stderr)
+    self.assertEqual(self.record()['reason'], 'not all its files were sent')
+    # e.g. once the admins raised the limit
+    sent = self.qa_in_project('sync', server=server)
+    self.assertEqual(sent.returncode, 0, sent.stderr + sent.stdout)
+    self.assertEqual(server.files['result.txt'], b'HELLO')
+    finished = server.outputs()[-1]
+    # the server forgets what was missing
+    self.assertEqual((finished['is_pending'], finished['metrics']['length'], finished['data']['files_missing']), (False, 5, None))
+    self.assertIsNone(self.record())
+    again = self.qa_in_project('sync', server=server)
+    self.assertIn('Nothing to send: no run waits to be sent under ', again.stderr)
+
+  def test_a_run_whose_start_was_missed_replaces_the_files_of_the_attempt_before(self):
+    for args, kept in (((), False), (('--keep-previous',), True)):
+      with self.subTest(args=args):
+        # the server doesn't take the run when it starts, only once it ended
+        server = self.server(rate_limits=[{'retry_after': 3600, 'error': 'busy'}])
+        server.files['old.txt'] = b'from an earlier attempt'
+        result = self.qa_in_project('run', *args, '-i', 'inputs/a.txt', server=server)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(server.files['result.txt'], b'HELLO')
+        self.assertEqual('old.txt' in server.files, kept)
+
+  def test_a_run_while_the_server_is_away_is_sent_later(self):
+    result = self.qa_in_project('run', '-i', 'inputs/a.txt', QABOARD_URL='http://127.0.0.1:9')
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertIn('To send it later: qa sync ', result.stderr)
+    server = self.server()
+    sent = self.qa_in_project('sync', '--server', server.url, QABOARD_URL='http://127.0.0.1:9')
+    self.assertEqual(sent.returncode, 0, sent.stderr + sent.stdout)
+    self.assertEqual((server.files['result.txt'], server.outputs()[-1]['metrics']['length']), (b'HELLO', 5))
+
+  def test_a_run_that_reached_the_server_leaves_nothing_to_send(self):
+    self.assertEqual(self.qa_in_project('run', '-i', 'inputs/a.txt', server=self.server()).returncode, 0)
+    self.assertIsNone(self.record())
+
+  @unittest.skipIf(os.name == 'nt', "signals")
+  def test_stopped_while_it_sends_its_files(self):
+    """Killed, the run can still be sent; interrupted, it isn't a failed run: only its sending was stopped"""
+    busy = (503, {'error': 'busy'})
+    code = "import signal, qaboard\n" + STOPPED + "\nwith qaboard.start_run(input='a', share=True) as run:\n  (run.output_dir / 'result.txt').write_text('HELLO')\n  stop(run.output_dir)\n"
+    (self.project / 'qa_main.py').write_text(STOPPED + ENTRYPOINT.replace("  print(", "  stop(context.output_dir)\n  print("))
+    git(self.project, 'commit', '-q', '-am', 'Stopped')
+    for how, signal in (('run', 'KILL'), ('run', 'INT'), ('run', 'TERM'), ('start_run', 'KILL'), ('start_run', 'TERM')):
+      with self.subTest(how=how, signal=signal):
+        server = self.server(file_errors={'result.txt': [busy] * 5})
+        env = {'STOP_WITH': signal, 'QABOARD_URL': server.url}
+        if how == 'run':
+          result = self.qa_in_project('run', '-i', 'inputs/a.txt', server=server, **env)
+        else:
+          result = self.python(code=code, server=server, **env)
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('result.txt', server.files)
+        if how == 'run' and signal != 'KILL':
+          # the server knows how it ended, without that file
+          self.assertIn("Interrupted while qa was sending the run's results", result.stderr)
+          finished = server.outputs()[-1]
+          self.assertEqual((finished['is_pending'], finished['metrics']['is_failed'], finished['data']['files_missing']), (False, False, 1))
+        self.assertFalse(self.record()['payload'].get('is_failed'))
+        server.file_errors.clear()
+        sent = self.qa_in_project('sync', server=server)
+        self.assertEqual(sent.returncode, 0, sent.stderr + sent.stdout)
+        self.assertEqual(server.files['result.txt'], b'HELLO')
+        self.assertFalse(server.outputs()[-1]['is_pending'])
+        self.assertIsNone(self.record())
+
+  def test_a_run_still_being_sent_is_left_alone(self):
+    import signal
+    self.assertEqual(self.qa_in_project('run', '-i', 'inputs/a.txt', QABOARD_URL='http://127.0.0.1:9').returncode, 0)
+    path, = (self.project / 'output').rglob('.qaboard/unsent.json')
+    server = self.server()
+    process = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    try:
+      record = {**json.loads(path.read_text()), 'sending': {'host': socket.gethostname(), 'pid': process.pid}}
+      path.write_text(json.dumps(record))
+      if os.name != 'nt':
+        result = self.qa_in_project('sync', '--server', server.url)
+        self.assertEqual((result.returncode, server.requests), (0, []), result.stderr)
+        self.assertIn('is still sending it', result.stdout)
+    finally:
+      process.send_signal(signal.SIGTERM)
+      process.wait()
+    self.assertIn('sent: ', self.qa_in_project('sync', '--server', server.url).stdout)
 
   def test_a_run_says_it_still_runs(self):
     server = self.server()
@@ -510,6 +802,36 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     self.assertEqual(sorted(body['metrics']['length'] for body in finished), [2, 5])
     self.assertEqual(len([1 for path, _, content in server.puts('result.txt')]), 2)
 
+  def test_a_nearly_full_quota_is_said_once_per_command(self):
+    said = f"warning: {NEARLY_FULL['message']}"
+    server = self.server(storage_quota=NEARLY_FULL, batch_info=True)
+    result = self.qa_in_project('--share', 'run', '-i', 'inputs/a.txt', server=server, NO_COLOR='1')
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertEqual((result.stderr.count(said), result.stdout.count(said)), (1, 0), result.stderr)
+    # no request more
+    self.assertFalse([url for method, url, _, _ in server.requests if method == 'GET' and '/output/' in url])
+    # once for a batch, not once per run: it asks when they ended
+    server = self.server(storage_quota=NEARLY_FULL, batch_info=True)
+    (self.project / 'inputs' / 'b.txt').write_text('hi')
+    (self.project / 'batches.yaml').write_text("texts:\n  inputs:\n    - inputs/a.txt\n    - inputs/b.txt\n")
+    batch = ('--share', 'batch', '--batches-file', 'batches.yaml', 'texts', '--runner=local')
+    result = self.qa_in_project(*batch, server=server, NO_COLOR='1')
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertEqual((result.stderr.count(said), result.stdout.count(said)), (1, 0), result.stderr)
+    self.assertEqual([url for method, url, _, _ in server.requests if method == 'GET' and '/output/' in url], ['/api/v1/output/42?storage_quota=1'])
+    result = self.qa_in_project(*batch, '--json', server=self.server(storage_quota=NEARLY_FULL, batch_info=True), NO_COLOR='1')
+    self.assertEqual(json.loads(result.stdout)['storage_quota'], NEARLY_FULL)
+    self.assertEqual(result.stderr.count(said), 1, result.stderr)
+
+  def test_servers_that_say_nothing_of_quotas_change_nothing(self):
+    # an older server, or no quota nearly full; one that fails to say
+    (self.project / 'batches.yaml').write_text("texts:\n  inputs:\n    - inputs/a.txt\n")
+    for server in (self.server(batch_info=True), self.server()):
+      result = self.qa_in_project('--share', 'batch', '--batches-file', 'batches.yaml', 'texts', '--runner=local', '--json', server=server)
+      self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+      self.assertIsNone(json.loads(result.stdout)['storage_quota'])
+      self.assertNotIn('quota', result.stderr)
+
   def test_files_that_cant_be_sent_fail_the_ci_job(self):
     too_large = (413, {'error': 'result.txt is larger than what this server accepts', 'reason': 'too_large'})
     server = self.server(file_errors={'result.txt': [too_large]})
@@ -525,7 +847,7 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     result = self.qa_in_project('--share', 'run', '-i', 'inputs/a.txt', server=server)
     self.assertEqual(result.returncode, 1)
     self.assertIn(b'The run has failed', server.files['log.txt'])
-    self.assertIn(b"'length': 1", server.files['log.txt'])
+    self.assertIn(b'"length": 1', server.files['log.txt'])
 
   def test_a_run_that_exits_still_sends_what_it_did(self):
     server = self.server()
@@ -584,7 +906,9 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     self.assertIn('Sent 1 file (', result.stdout)
     self.assertIn(f'/kitefin/detector/commit/{self.commit}', result.stdout)
     # check-bit-accuracy compares the reference's manifests, optimize reads metrics from the API
-    result = self.qa_in_project('check-bit-accuracy', '--batch', 'texts')
+    (self.project / 'batches.yaml').write_text("texts:\n  inputs: [missing.txt]\n")
+    result = self.qa_in_project('check-bit-accuracy', '--batches-file', 'batches.yaml', '--batch', 'texts')
+    self.assertEqual(result.returncode, 0, result.stderr)
     self.assertNotIn('storage shared', result.stderr)
     self.assertIn('There are no runs to compare', result.stderr)
 

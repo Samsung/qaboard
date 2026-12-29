@@ -30,7 +30,7 @@ def record(user, provider_id: str, subject: str, email: Optional[str] = None, cl
   Creates or refreshes the identity a user signed in with. Added to the database session: the caller commits.
   `refresh_token`: for providers that refresh groups daily, stored encrypted.
   """
-  from backend import db_session
+  from backend.database import db_session
   from ..models import UserIdentity
   identity = find(provider_id, subject)
   if identity is None:
@@ -70,6 +70,17 @@ def set_unlinked(user, provider_id: str, value: bool) -> bool:
   # a new list: the column is JSONB, without mutation tracking
   user.unlinked_sign_in = [*providers, provider_id] if value else [p for p in providers if p != provider_id]
   return True
+
+
+def users_with_verified_email(email: str) -> list:
+  """The accounts that `email` was verified for (verified_emails), whatever the email they show"""
+  from sqlalchemy import func, or_
+  from ..models import User, UserIdentity
+  email = email.strip().lower()
+  if '@' not in email:
+    return []
+  by_identity = User.id.in_(UserIdentity.query.with_entities(UserIdentity.user_id).filter(func.lower(UserIdentity.email) == email))
+  return [user for user in User.query.filter(or_(func.lower(User.email) == email, by_identity)).order_by(User.id).limit(50) if email in verified_emails(user)]
 
 
 def verified_emails(user, identities=None) -> set:

@@ -9,7 +9,8 @@ from flask import request, jsonify, g
 from sqlalchemy import or_
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import AuditEvent
 from .. import tokens as tokens_lib
 from .auth import login_required
@@ -61,6 +62,8 @@ def update_preferences():
 @app.route('/api/v1/user/audit/', methods=['GET'])
 @login_required
 def my_audit_events():
+  if g.actor.limited_to_projects:
+    return jsonify({"error": "This token is limited to some projects: it can't read your activity in all of them.", "reason": "limited_token"}), 403
   user = g.actor.user
   query = AuditEvent.query.filter(or_(
     AuditEvent.actor_user_id == user.id,

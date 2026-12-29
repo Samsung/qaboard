@@ -3,7 +3,7 @@
  * Run with: cd webapp && npm test -- prefill_link
  */
 import { parse_prefill_link, form_from_link, describe_link, prefill_link, limits } from '../prefill_link';
-import { parse_query } from '../../../selection';
+import { parse_query } from '../../../routing/selection';
 
 const parse = data => parse_prefill_link(JSON.stringify(data));
 

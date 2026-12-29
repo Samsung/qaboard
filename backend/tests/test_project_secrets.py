@@ -269,6 +269,15 @@ def test_jenkins_jobs_get_their_token(jenkins, secrets):
   assert jenkins.audit.call_args.args[3] == "http://jenkins/job/x"
 
 
+def test_jenkins_jobs_get_their_token_without_waiting_for_the_build(jenkins):
+  """`wait: false`, like `project`, isn't in qaboard.yaml: the web app adds it"""
+  body = {**JENKINS["jenkins"], "params": {"commit": "abc"}, "project": "group/repo", "wait": False}
+  response_, status = jenkins.trigger_build(body)
+  assert status == 200 and response_.get_json() == {"status": "pending", "url": "http://jenkins/queue/item/7/api/json"}
+  params = jenkins.http.post.call_args.kwargs["params"]
+  assert params["token"] == "job-token-123" and "wait" not in params
+
+
 def test_jenkins_jobs_of_branches_dont_get_tokens(jenkins):
   for body in [
     {"build_url": "http://jenkins/job/mine", "params": {"commit": "abc"}, "token": "${secrets.JENKINS_JOB}", "project": "group/repo"},

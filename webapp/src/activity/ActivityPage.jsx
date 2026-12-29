@@ -11,7 +11,7 @@ import styled from "styled-components";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
@@ -19,9 +19,11 @@ import { useSubmissionStatus, whereItRuns } from "../components/logs/submissions
 import { JobDialog, ScheduleDialog } from "../admin/JobForm";
 import { overviewQuery, itemsQuery, runsQuery, failRuns, stopBatch, items_page_size, runs_page_size, match_keys } from "./api";
 import { WhoseRuns } from "../components/WhoseRuns";
-import { statuses, RunStatus, StatusBar, StatusText, Timeline, formatDuration, formatNumber, plural, secondsSince } from "./format";
+import { statuses, RunStatus, StatusBar, StatusText, Timeline, formatDuration, formatNumber, secondsSince } from "./format";
 import { pressable } from "../utils/pressable";
 import { Callout, Heading } from "../components/headings";
+import { plural_number } from "../utils/plural";
+import { useDebouncedText } from "../utils/useDebounced";
 
 
 export const groups = [
@@ -150,22 +152,6 @@ const MatchTags = ({ filters, setFilters, matched = {} }) => match_keys.filter(k
   return <Tag key={key} large minimal icon={tag.icon} onRemove={() => setFilters({ [key]: '', page: '' })} style={{ maxWidth: 420 }}>{tag.text}</Tag>;
 });
 
-// Text filters apply a moment after users stop typing
-const useDebounced = (value, onChange, delay = 400) => {
-  const [text, setText] = useState(value);
-  const [previous, setPrevious] = useState(value);
-  if (value !== previous) {
-    setPrevious(value);
-    setText(value);
-  }
-  useEffect(() => {
-    if (text === value) return;
-    const timer = setTimeout(() => onChange(text), delay);
-    return () => clearTimeout(timer);
-  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
-  return [text, setText];
-};
-
 const path_segment = project => (project ?? '').split('/').map(encodeURIComponent).join('/');
 export const commitUrl = ({ project_id, hexsha, batch_label }, extra = {}) => {
   const params = new URLSearchParams({ ...(batch_label ? { batch: batch_label } : {}), ...extra });
@@ -202,7 +188,7 @@ const FailDialog = ({ target, filters, is_admin, onClose }) => {
     setBusy(true);
     failRuns(queryClient, { ...target, filters })
       .then(answer => {
-        toaster.show({ message: `${plural(answer.runs, 'run')} marked as failed`, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
+        toaster.show({ message: `${plural_number(answer.runs, 'run')} marked as failed`, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
         onClose();
       })
       .catch(e => setError(errorMessage(e)))
@@ -217,8 +203,8 @@ const FailDialog = ({ target, filters, is_admin, onClose }) => {
       {preview && (preview.runs === 0
         ? <Callout icon="info-sign">No {mine ? 'run of yours' : 'run'} is waiting or running here.</Callout>
         : <p data-testid="fail-preview">
-          <strong>{plural(preview.runs, 'run')}</strong> waiting or running, in {plural(preview.batches, 'batch', 'batches')}
-          {Object.keys(preview.projects).length > 1 ? ` of ${plural(Object.keys(preview.projects).length, 'project')}` : ''}, will be marked as failed.
+          <strong>{plural_number(preview.runs, 'run')}</strong> waiting or running, in {plural_number(preview.batches, 'batch', 'batches')}
+          {Object.keys(preview.projects).length > 1 ? ` of ${plural_number(Object.keys(preview.projects).length, 'project')}` : ''}, will be marked as failed.
         </p>)}
       <p className={Classes.TEXT_MUTED}>
         Use it for runs whose job died without telling QA-Board, e.g. killed by LSF, or on a machine that rebooted.
@@ -229,7 +215,7 @@ const FailDialog = ({ target, filters, is_admin, onClose }) => {
     </DialogBody>
     <DialogFooter actions={<>
       <Button text="Cancel" onClick={onClose}/>
-      <Button intent={Intent.DANGER} text={preview?.runs ? `Mark ${plural(preview.runs, 'run')} as failed` : 'Mark as failed'} disabled={!preview?.runs} loading={busy} onClick={submit}/>
+      <Button intent={Intent.DANGER} text={preview?.runs ? `Mark ${plural_number(preview.runs, 'run')} as failed` : 'Mark as failed'} disabled={!preview?.runs} loading={busy} onClick={submit}/>
     </>}/>
   </Dialog>;
 };
@@ -281,19 +267,19 @@ const GroupTitle = ({ group, item, filters, setFilters }) => {
     case 'branch':
       return <>
         {item.key ? <strong>{item.key}</strong> : <span className={Classes.TEXT_MUTED}>(no branch)</span>}{only_button}{extras}
-        <Meta>{item.nb_projects === 1 ? project : plural(item.nb_projects, 'project')} · {plural(item.commits, 'commit')} · {plural(item.batches, 'batch', 'batches')}</Meta>
+        <Meta>{item.nb_projects === 1 ? project : plural_number(item.nb_projects, 'project')} · {plural_number(item.commits, 'commit')} · {plural_number(item.batches, 'batch', 'batches')}</Meta>
       </>;
     case 'project':
       return <>
         <Link to={`/${path_segment(item.key)}`}><strong>{item.key}</strong></Link>
         {filters.project !== item.key && <OnlyButton label={`Only ${item.key}`} onClick={() => setFilters({ project: item.key, page: '' })}/>}
-        <Meta>{plural(item.batches, 'batch', 'batches')} of {plural(item.commits, 'commit')}</Meta>
+        <Meta>{plural_number(item.batches, 'batch', 'batches')} of {plural_number(item.commits, 'commit')}</Meta>
       </>;
     case 'user':
       return <>
         <strong>{item.key || 'unknown'}</strong>
         {filters.user !== item.key && <OnlyButton label={`Only the runs of ${item.key || 'unknown'}`} onClick={() => setFilters({ scope: 'user', user: item.key, page: '' })}/>}
-        <Meta>{item.nb_projects === 1 ? project : plural(item.nb_projects, 'project')} · {plural(item.batches, 'batch', 'batches')}</Meta>
+        <Meta>{item.nb_projects === 1 ? project : plural_number(item.nb_projects, 'project')} · {plural_number(item.batches, 'batch', 'batches')}</Meta>
       </>;
     case 'command':
       return <>
@@ -316,7 +302,7 @@ const GroupTitle = ({ group, item, filters, setFilters }) => {
     default:
       return <>
         {item.key ? <strong>{item.key}</strong> : <span className={Classes.TEXT_MUTED}>(none)</span>}{only_button}
-        <Meta>{item.nb_projects === 1 ? project : plural(item.nb_projects, 'project')} · {plural(item.batches, 'batch', 'batches')}</Meta>
+        <Meta>{item.nb_projects === 1 ? project : plural_number(item.nb_projects, 'project')} · {plural_number(item.batches, 'batch', 'batches')}</Meta>
       </>;
   }
 };
@@ -423,13 +409,13 @@ const RunsTable = ({ filters, setFilters, group, item_key, now, live, show_batch
   return <Rows style={{ opacity: isPlaceholderData ? 0.6 : 1 }}>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Runs">
-        <thead><tr><th>Status</th><th>Input</th>{show_batch && <th>Batch</th>}{show_users && <th>By</th>}<th>Job</th><th>When</th><th aria-label="Actions"/></tr></thead>
+        <thead><tr><th>Status</th><th>Input</th>{show_batch && <th>Batch</th>}{show_users && <th>By</th>}<th>Job</th><th>When</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
         <tbody>
           {data.runs.map(run => {
             const results = commitUrl(run, { filter: run.input_path ?? '' });
             return <tr key={run.id} data-testid="run">
               <td>
-                <RunStatus status={run.status}/>
+                <RunStatus status={run.status} missed={run.missed}/>
                 {run.failed_reason && <Tooltip content={run.failed_reason}><Icon icon="info-sign" size={12} className={Classes.TEXT_MUTED} style={{ marginLeft: 4 }} role="img" aria-hidden={false} aria-label={run.failed_reason}/></Tooltip>}
               </td>
               <td style={{ minWidth: 200 }}>
@@ -511,12 +497,12 @@ const GroupsTable = ({ group, filters, setFilters, now, live, onFail, onStop }) 
       <HTMLTable compact style={{ width: '100%' }} aria-label={groups.find(g => g.id === group)?.label ?? group}>
         <thead>
           <tr>
-            <th style={{ width: 30 }} aria-label="Expand"/>
+            <th style={{ width: 30 }}><span className="qa-sr-only">Expand</span></th>
             <th>{groups.find(g => g.id === group)?.label.replace('…', '')}</th>
             <th>Runs</th>
             <th>Since</th>
             {show_users && <th>Run by</th>}
-            <th aria-label="Actions"/>
+            <th><span className="qa-sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -606,7 +592,7 @@ const StartingSoon = ({ submissions, show_users }) => {
     </Heading>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Batches starting soon">
-        <thead><tr><th>Status</th><th>Batch</th>{show_users && <th>By</th>}<th>Job</th><th>Submitted</th><th aria-label="Logs"/></tr></thead>
+        <thead><tr><th>Status</th><th>Batch</th>{show_users && <th>By</th>}<th>Job</th><th>Submitted</th><th><span className="qa-sr-only">Logs</span></th></tr></thead>
         <tbody>{submissions.map(s => <SoonRow key={s.id} submission={s} show_users={show_users}/>)}</tbody>
       </HTMLTable>
     </div>
@@ -621,7 +607,7 @@ const Stuck = ({ overview, filters, setFilters }) => {
   if (!stuck?.runs) return null;
   const schedule = stuck.schedule;
   const projects = filters.project || '*';
-  return <Callout intent={Intent.WARNING} icon="outdated" title={`${plural(stuck.runs, 'run')} pending for over a week`} style={{ marginBottom: 16 }} data-testid="stuck">
+  return <Callout intent={Intent.WARNING} icon="outdated" title={`${plural_number(stuck.runs, 'run')} pending for over a week`} style={{ marginBottom: 16 }} data-testid="stuck">
     <p style={{ marginBottom: 8 }}>
       Their job probably died without telling QA-Board (killed by LSF, a machine that rebooted…). They count as waiting or running until they're marked as failed.
       {overview.is_admin
@@ -651,7 +637,8 @@ const BusiestRows = styled.div`
   .number { text-align: right; white-space: nowrap; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 `;
-const Busiest = ({ title, rows, onSelect, label = key => key || '(none)' }) => {
+const key_or_none = key => key || '(none)';
+const Busiest = ({ title, rows, onSelect, label = key_or_none }) => {
   const busy = (rows ?? []).filter(r => r.waiting + r.running > 0);
   if (!busy.length) return null;
   return <Card compact style={{ minWidth: 0 }}>
@@ -710,8 +697,8 @@ export const Activity = ({ filters }) => {
   const [failing, setFailing] = useState(null);
   const [stopping, setStopping] = useState(null);
   const setFilters = changes => history.replace(activityUrl({ ...filters, ...changes }));
-  const [search, setSearch] = useDebounced(filters.search, search => setFilters({ search, page: '' }));
-  const [option, setOption] = useDebounced(filters.option, option => setFilters({ option, page: '' }));
+  const [search, setSearch] = useDebouncedText(filters.search, search => setFilters({ search, page: '' }));
+  const [option, setOption] = useDebouncedText(filters.option, option => setFilters({ option, page: '' }));
   const { data: overview, isPending, error, refetch, dataUpdatedAt } = useQuery(overviewQuery(filters, { live }));
   const nothing = overview && overview.starting_soon.length === 0 && ['waiting', 'running', 'done', 'failed'].every(s => !overview.totals[s]);
   const narrowed = narrowing_keys.some(key => filters[key] && key !== 'status');

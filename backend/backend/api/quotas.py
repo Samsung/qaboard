@@ -9,27 +9,24 @@ Who decides:
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from .. import buckets, quotas
 from ..access import authorize, can, denied
 from ..quotas import QuotaError, ANYONE, EVERYTHING, is_group
+from ..search import escape_like
 from ..sign_in.access import notify
 from ..settings import app_name
 from ..tokens import utcnow
 from .access import may_manage, managers_of, project_exists
 from .auth import login_required, hidden_refusal
-from .storage import me, others_projects
+from .storage import me, others_projects, is_admin
 from ..public_ids import resolves, ref_of
 from ..models import QuotaRequest
 
 
 MAX_ROWS = 500
-
-
-def is_admin() -> bool:
-  actor = g.get('actor')
-  return bool(actor is not None and actor.acts_as_admin)
 
 
 def refused(e: QuotaError):
@@ -178,8 +175,8 @@ def project_storage_quotas():
     "groups": quotas.group_meters(project_id, rows),
     # what a member without a limit of their own gets
     "member_default": {place: quotas.member_meter(project_id, ANYONE, place, rows, usage=0)["source"] and
-                       {"limit": quotas.effective('member', project_id, ANYONE, place, rows).limit,
-                        "own": quotas.is_own(quotas.effective('member', project_id, ANYONE, place, rows), 'member', project_id, ANYONE)}
+                       (default := quotas.effective('member', project_id, ANYONE, place, rows)) and
+                       {"limit": default.limit, "own": quotas.is_own(default, 'member', project_id, ANYONE)}
                        for place in places},
     "members": members,
     "sees_members": sees_members,
@@ -194,7 +191,10 @@ def project_storage_quotas():
 @app.route('/api/v1/admin/storage/quotas/', methods=['GET'])
 @login_required
 def admin_storage_quotas():
-  """Everything about quotas, for admins: defaults, every limit with its usage, the biggest projects and users"""
+  """
+  Everything about quotas, for admins: defaults, every limit with its usage, the biggest projects and users.
+  `q`: only the projects and users with this text in their name, to find those that aren't among the biggest
+  """
   if not is_admin():
     return jsonify({"error": "Only administrators see all the storage quotas.", "reason": "not_admin"}), 403
   quotas.invalidate()
@@ -204,8 +204,10 @@ def admin_storage_quotas():
   server_row = next((r for r in rows if r.subject == 'group' and r.scope == EVERYTHING), None)
   server = quotas.meter('group', EVERYTHING, 'server', quotas.used('group', EVERYTHING).server, server_row)
   price = quotas.price_of(None)
-  by_project = quotas.usage_by('project_id', "TRUE", {}, limit=MAX_ROWS)
-  by_user = quotas.usage_by('user_name', "TRUE", {}, limit=MAX_ROWS)
+  search = (request.args.get('q') or '').strip()[:100]
+  named = lambda column: quotas.usage_by(column, f"{column} ILIKE :q ESCAPE '\\'" if search else "TRUE",
+                                         {"q": f"%{escape_like(search)}%"} if search else {}, limit=MAX_ROWS)
+  by_project, by_user = named('project_id'), named('user_name')
   listed = lambda row: {
     "id": row.id, "public_id": row.public_id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "place": row.place, "limit": row.limit,
     "default": row.is_default, "about": quotas.describe(row.subject, row.scope, row.user_name, row.place),
@@ -312,7 +314,7 @@ def request_storage_quota():
     return jsonify({"error": "Nothing limits this yet: there is nothing to ask for.", "reason": "no_limit"}), 400
   if wanted is None or wanted <= now["limit"]:
     return jsonify({"error": f"Ask for more than the current limit ({quotas.human(now['limit'])})."}), 400
-  message = body.get('message') if isinstance(body.get('message'), str) else ''
+  message = value if isinstance(value := body.get('message'), str) else ''
   existing = QuotaRequest.query.filter_by(user_id=user.id, subject=subject, scope=scope, user_name=user_name, place=place, status='pending').first()
   row = existing or QuotaRequest(user_id=user.id, subject=subject, scope=scope, user_name=user_name, place=place, status='pending', created_at=utcnow())
   row.requested_bytes, row.message = wanted, message.strip()[:2000]
@@ -376,7 +378,7 @@ def decide_storage_quota(request_id):
     audit('quota.set', 'quota', target, about, project_id=project_id, changes={"limit": {"from": (before or {}).get('limit'), "to": granted}},
           meta={"subject": row.subject, "scope": row.scope, "user": row.user_name, "place": row.place, "limit": quotas.human(granted), "request": row.id})
   row.status = {'approve': 'approved', 'deny': 'denied', 'cancel': 'cancelled'}[decision]
-  row.answer = (body.get('answer') if isinstance(body.get('answer'), str) else '').strip()[:2000]
+  row.answer = (value if isinstance(value := body.get('answer'), str) else '').strip()[:2000]
   row.decided_at, row.decided_by_id = utcnow(), g.actor.user.id
   audit(f'quota_request.{row.status}', 'quota', target, about, project_id=project_id,
         meta={"user": row.user.user_name if row.user else None, "wanted": quotas.human(row.requested_bytes),

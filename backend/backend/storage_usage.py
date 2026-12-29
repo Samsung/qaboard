@@ -17,12 +17,13 @@ import os
 import re
 import datetime
 from backend import clock
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Sequence
 
 from sqlalchemy import text
 
 from .database import db_session
 from .public_ids import parse_ref, id_of, commit_id_of, commit_key
+from .search import escape_like
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ def common_folder(batch_dir: Optional[str], has_default_dirs: bool, min_override
   paths = []
   if has_default_dirs and batch_dir:
     paths.append(str(batch_dir))
-  if min_override:
+  if min_override and max_override:
     if min_override == max_override:
       paths.append(min_override.rstrip('/') or '/')
     else:
@@ -141,7 +142,7 @@ def _refresh(where: str, params: dict, delete_where: str):
   return len(values)
 
 
-def refresh_batches(batch_ids: Iterable[int]) -> int:
+def refresh_batches(batch_ids: Iterable[Optional[int]]) -> int:
   """Recomputes the usage of these batches, e.g. after deleting runs. Commits."""
   ids = sorted({int(i) for i in batch_ids if i is not None})
   count = 0
@@ -151,7 +152,7 @@ def refresh_batches(batch_ids: Iterable[int]) -> int:
   return count
 
 
-def refresh_soon(batch_ids: Iterable[int] = (), commit_ids: Iterable[int] = ()):
+def refresh_soon(batch_ids: Iterable[Optional[int]] = (), commit_ids: Iterable[int] = ()):
   """After changes in the web app (deletions, moves...): users see them right away. It never fails the change itself."""
   try:
     refresh_batches(batch_ids)
@@ -185,7 +186,7 @@ def refresh_recent(since: datetime.datetime) -> int:
 
 
 def max_batch_id() -> int:
-  return db_session.execute(text("SELECT coalesce(max(id), 0) FROM batches")).scalar()
+  return db_session.execute(text("SELECT coalesce(max(id), 0) FROM batches")).scalar_one()
 
 
 def updated_at() -> Optional[datetime.datetime]:
@@ -193,10 +194,6 @@ def updated_at() -> Optional[datetime.datetime]:
 
 
 # --- queries ---
-
-def like_escape(value: str) -> str:
-  return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-
 
 def normalize_folder(folder: Optional[str]) -> Optional[str]:
   """"/algo/x/ " => "/algo/x". Only absolute paths."""
@@ -220,7 +217,7 @@ def is_pattern(project: str) -> bool:
 
 def glob_like(pattern: str) -> str:
   """A project pattern as a LIKE pattern, with ESCAPE '\\'"""
-  return like_escape(pattern).replace('*', '%').replace('?', '_')
+  return escape_like(pattern).replace('*', '%').replace('?', '_')
 
 
 def projects_condition(column: str, projects: List[str], name: str = 'projects'):
@@ -271,7 +268,7 @@ class Filters:
       else:
         conditions.append(f"({alias}.folder = :folder OR {alias}.folder LIKE :folder_like ESCAPE '\\' OR :folder LIKE ({alias}.folder || '/%'))")
         params['folder'] = self.folder
-        params['folder_like'] = like_escape(self.folder) + '/%'
+        params['folder_like'] = escape_like(self.folder) + '/%'
     if self.branch:
       conditions.append(f"({alias}.branch = :branch OR {alias}.branch = 'origin/' || :branch)")
       params['branch'] = self.branch
@@ -280,8 +277,8 @@ class Filters:
       params['older_than'] = utcnow() - datetime.timedelta(days=self.older_than_days)
     if self.search:
       conditions.append(f"({alias}.project_id ILIKE :search ESCAPE '\\' OR {alias}.branch ILIKE :search ESCAPE '\\' OR {alias}.batch_label ILIKE :search ESCAPE '\\' OR {alias}.hexsha LIKE :search_sha ESCAPE '\\')")
-      params['search'] = f"%{like_escape(self.search)}%"
-      params['search_sha'] = f"{like_escape(self.search.lower())}%"
+      params['search'] = f"%{escape_like(self.search)}%"
+      params['search_sha'] = f"{escape_like(self.search.lower())}%"
     return " AND ".join(conditions), params
 
   def partial_sql(self, alias='u'):
@@ -334,7 +331,7 @@ def by_user(filters: Filters, limit=20) -> list:
 
 def nb_users(filters: Filters) -> int:
   where, params = filters.where()
-  return db_session.execute(text(f"SELECT count(DISTINCT user_name) FROM storage_usage u WHERE {where} AND u.nb_runs > 0"), params).scalar()
+  return db_session.execute(text(f"SELECT count(DISTINCT user_name) FROM storage_usage u WHERE {where} AND u.nb_runs > 0"), params).scalar_one()
 
 
 GROUPS = ('batch', 'commit', 'branch')
@@ -445,7 +442,7 @@ def folders(filters: Filters, path: Optional[str], limit=200) -> dict:
   where, params = inner.where()
   start = 2 if path == '/' else len(path) + 2
   inside = "u.folder LIKE '/%'" if path == '/' else "u.folder LIKE :like ESCAPE '\\'"
-  params = {**params, "path": path, "like": like_escape(path) + '/%', "start": start, "limit": limit}
+  params = {**params, "path": path, "like": escape_like(path) + '/%', "start": start, "limit": limit}
   children = db_session.execute(text(f"""
     SELECT split_part(substr(u.folder, :start), '/', 1) AS name, sum(u.bytes), sum(u.nb_runs), count(DISTINCT u.batch_id),
            min(u.folder || '/'), max(u.folder || '/')
@@ -483,7 +480,7 @@ def top_folders(filters: Filters, depth=4, limit=8) -> list:
   return [{"path": f, "bytes": int(b), "runs": int(r)} for f, b, r in rows if f]
 
 
-def selected_rows(filters: Filters, group: str, keys: Optional[list] = None, max_rows=100_000) -> list:
+def selected_rows(filters: Filters, group: str, keys: Optional[list] = None, max_rows=100_000) -> Sequence:
   """The rows (batch, user) of a selection: some batches, commits or branches, or all that match the filters"""
   where, params = filters.where()
   if keys is not None:

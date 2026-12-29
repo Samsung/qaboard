@@ -3,7 +3,8 @@ The admin panel's Sign-in section: providers (OIDC ones can be added here), thei
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit, diff
 from ..tokens import utcnow
 from ..sign_in import providers as providers_lib, doctor, sessions, presets
@@ -151,6 +152,7 @@ def provider_fields(body: dict, existing=None):
 
 def describe_row(row):
   provider = providers_lib.get(row.id)
+  assert provider is not None  # its row was just saved
   return {**provider.describe(), "redirect_uri": callback_url(provider)}
 
 
@@ -229,17 +231,25 @@ def admin_test_provider(provider_id):
   return jsonify({"checks": checks, "ok": all(c["ok"] for c in checks)})
 
 
+# AccessRequest.status, or every request
+REQUEST_STATUSES = ('pending', 'approved', 'denied', 'all')
+
+
 @app.route('/api/v1/admin/access-requests', methods=['GET'])
 @app.route('/api/v1/admin/access-requests/', methods=['GET'])
 @admin_required
 def admin_access_requests():
-  from ..models import AccessRequest
+  from ..models import AccessRequest, QuotaRequest
   status = request.args.get('status', 'pending')
+  if status not in REQUEST_STATUSES:
+    return jsonify({"error": f"status must be one of {', '.join(REQUEST_STATUSES)}"}), 400
   query = AccessRequest.query
   if status != 'all':
     query = query.filter(AccessRequest.status == status)
   rows = query.order_by(AccessRequest.created_at.desc()).limit(200).all()
-  return jsonify({"requests": [serialize_request(r) for r in rows]})
+  # what else waits for an admin, for the web app's count: storage requests, but members' (their project's owners decide)
+  storage_requests = QuotaRequest.query.filter(QuotaRequest.status == 'pending', QuotaRequest.subject != 'member').count()
+  return jsonify({"requests": [serialize_request(r) for r in rows], "storage_requests": storage_requests})
 
 
 @app.route('/api/v1/admin/users/<ref:user_id>/revoke-sessions', methods=['POST'])

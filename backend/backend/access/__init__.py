@@ -13,11 +13,16 @@ Tokens never have more than their user, their scopes and their projects allow.
 import datetime
 from backend import clock
 from dataclasses import dataclass, field
-from typing import Optional, List
+from functools import cached_property
+from typing import TYPE_CHECKING, Optional, List
 
 from flask import g, has_request_context, jsonify
 
 from .policy import ROLES, VISIBILITIES, RESTRICTIVENESS, required_role, required_scope, highest, allows, prefixes, applies_to, is_valid_project_id
+
+if TYPE_CHECKING:
+  from ..models import User
+  from .refresh import Refreshed
 
 
 @dataclass
@@ -32,18 +37,25 @@ class Decision:
   reason: Optional[str] = None
   required: Optional[str] = None
   # refusals: what reading the user's groups again found (access/refresh.py), once `groups_checked`
-  groups: Optional[object] = None
+  groups: Optional["Refreshed"] = None
   groups_checked: bool = False
 
 
 @dataclass
 class Context:
   """What we need to know about a user to decide, loaded once per request"""
-  user: Optional[object]
+  user: Optional["User"]
   is_admin: bool = False
-  group_ids: List[int] = field(default_factory=list)
   # (resource_type, resource_id, role, via)
   grants: list = field(default_factory=list)
+
+  @cached_property
+  def group_ids(self) -> List[int]:
+    """Read when asked for: deciding only needs the grants"""
+    if self.user is None:
+      return []
+    from ..models import GroupMember
+    return [m.group_id for m in GroupMember.query.filter(GroupMember.user_id == self.user.id).all()]
 
 
 def _request_cache() -> dict:
@@ -68,17 +80,18 @@ def context_of(user) -> Context:
   else:
     from ..admins import is_admin
     from ..models import GroupMember, RoleGrant
-    from sqlalchemy import or_, and_
-    group_ids = [m.group_id for m in GroupMember.query.filter(GroupMember.user_id == user.id).all()]
-    subjects = [and_(RoleGrant.subject_type == 'user', RoleGrant.subject_id == user.id)]
-    if group_ids:
-      subjects.append(and_(RoleGrant.subject_type == 'group', RoleGrant.subject_id.in_(group_ids)))
+    from sqlalchemy import or_, and_, select
+    # one query, nearly every request makes it
+    group_ids = select(GroupMember.group_id).where(GroupMember.user_id == user.id)
     rows = (RoleGrant.query
-            .filter(or_(*subjects))
+            .filter(or_(
+              and_(RoleGrant.subject_type == 'user', RoleGrant.subject_id == user.id),
+              and_(RoleGrant.subject_type == 'group', RoleGrant.subject_id.in_(group_ids)),
+            ))
             .filter(or_(RoleGrant.expires_at.is_(None), RoleGrant.expires_at > now()))
             .all())
     grants = [(r.resource_type, r.resource_id, r.role, 'grant' if r.subject_type == 'user' else 'group') for r in rows]
-    context = Context(user=user, is_admin=is_admin(user), group_ids=group_ids, grants=grants)
+    context = Context(user=user, is_admin=is_admin(user), grants=grants)
   cache[key] = context
   return context
 
@@ -92,7 +105,7 @@ def visibility_rules() -> dict:
   return cache['visibility']
 
 
-def yaml_key(project_id: str) -> Optional[str]:
+def yaml_key(project_id: Optional[str]) -> Optional[str]:
   """The key of QABOARD_LOGIN_RESTRICTED_YAML's projects that restricts the project, if it has rules"""
   from ..api.auth import is_login_restricted, restricted_project_key, restrictions
   if not is_login_restricted or not project_id:
@@ -101,7 +114,7 @@ def yaml_key(project_id: str) -> Optional[str]:
   return key if key is not None and restrictions('projects').get(key) else None
 
 
-def effective_visibility(project_id: str) -> dict:
+def effective_visibility(project_id: Optional[str]) -> dict:
   """{effective, own, inherited_from, default, parent}: the most restrictive of the rules on the project and its prefixes"""
   from ..settings import setting
   rules = visibility_rules()
@@ -121,11 +134,33 @@ def effective_visibility(project_id: str) -> dict:
   return {"effective": visibility, "own": own, "inherited_from": inherited_from, "default": default, "parent": parent}
 
 
-def role_of(user, project_id: str):
+def role_of(user, project_id: Optional[str]):
   """(role, via) of a user (None: anonymous) on a project"""
-  from ..settings import setting
   if project_id is not None and not is_valid_project_id(project_id):
     return None, None
+  if not project_id or not has_request_context():
+    return _role_of(user, project_id)
+  # Lists of projects, and files in a folder many projects share, ask for hundreds of projects. Users have the same role
+  # on all those that no rule names: what they have without any project. We decide it once per request.
+  cache = _request_cache()
+  key = ('rules', getattr(user, 'id', None))
+  if key not in cache:
+    from ..api.auth import is_login_restricted
+    if is_login_restricted or hides_projects():
+      # QABOARD_LOGIN_RESTRICTED_YAML matches the start of ids, and hidden projects depend on whether they exist
+      cache[key] = None
+    else:
+      named = {(resource_id or '').strip('/') for resource_type, resource_id, _, _ in context_of(user).grants if resource_type == 'project'}
+      cache[key] = (named | set(visibility_rules()), _role_of(user, None))
+  if cache[key] is not None:
+    named, role = cache[key]
+    if named.isdisjoint(prefixes(project_id)):
+      return role
+  return _role_of(user, project_id)
+
+
+def _role_of(user, project_id: Optional[str]):
+  from ..settings import setting
   context = context_of(user)
   if context.is_admin:
     return 'owner', 'admin'

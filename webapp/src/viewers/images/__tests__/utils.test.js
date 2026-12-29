@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { iiif_url, getIiifEndpoint, run_image_urls } from '../utils';
+import { iiif_url, getIiifEndpoint, is_image, run_image_urls } from '../utils';
 
 describe('run_image_urls', () => {
   const run = '/s/mnt/qaboard/project/run';
@@ -30,6 +30,26 @@ describe('run_image_urls', () => {
     expect(run_image_urls(run, 'frame.tiff', { 'frame.tiff': {} }).url).toBeUndefined();
     expect(run_image_urls(run, 'frame.raw').url).toBeUndefined();
   });
+});
+
+describe('names that mean something in URLs', () => {
+  it('are kept, and asked for as they are', () => {
+    const name = 'a b/100% #1 %20 é?.png';
+    const { iiif, url, href, file } = run_image_urls('/s/data/50%25', name);
+    for (const each of [url, href, file]) {
+      expect(each).not.toMatch(/[#? ]/);
+      expect(decodeURIComponent(each)).toBe(`/s/data/50%/${name}`);
+    }
+    expect(iiif).not.toMatch(/[#? ]/);
+    expect(decodeURIComponent(iiif)).toBe(`/iiif/2/data/50%/${name}`);
+  });
+});
+
+it('knows images by their extension', () => {
+  for (const path of ['a.png', 'a.jpg', 'a.bmp', 'a.avif', 'a.tiff'])
+    expect([path, is_image({ path })]).toEqual([path, true]);
+  for (const path of ['a.txt', 'a.mp4', undefined])
+    expect([path, !!is_image({ path })]).toEqual([path, false]);
 });
 
 describe('iiif_url', () => {

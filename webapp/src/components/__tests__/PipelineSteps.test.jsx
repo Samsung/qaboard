@@ -80,7 +80,7 @@ test('the steps of the definition, in both syntaxes', () => {
     { batch: ['a', { label: 'y' }, 'b', { 'allow-failure': true }] },
     { name: 'calibrate', run: 'python calibrate.py' },
     { run: ['cd /tmp', 'ls'] },
-  ])).toEqual([
+  ], { is_failed: true })).toEqual([
     { name: 'images', type: 'batch', status: 'unknown', batches: ['images'] },
     { name: 'a+b', type: 'batch', status: 'unknown', batches: ['a', 'b'], allow_failure: true },
     { name: 'calibrate', type: 'run', status: 'unknown', commands: ['python calibrate.py'] },
@@ -92,10 +92,25 @@ test('the steps of the definition, in both syntaxes', () => {
 });
 
 test('without pipeline.json, shows the steps of the definition', async () => {
-  // pipelines from before the file, or done by the project's own code
+  // pipelines from before the file, or done by the project's own code: one that succeeded did all its steps
   render({ ...output, configurations: [{ batch: 'images' }, { run: 'python report.py' }] }, {});
   await waitFor(() => expect(screen.getAllByTestId('pipeline-step')).toHaveLength(2));
-  expect(screen.getAllByTestId('pipeline-step').map(s => s.dataset.status)).toEqual(['unknown', 'unknown']);
+  expect(screen.getAllByTestId('pipeline-step').map(s => s.dataset.status)).toEqual(['success', 'success']);
+});
+
+test('the status of the steps of pipelines the project ran, from the step metrics its engine returns', () => {
+  // "step <N>: <the step>", N among all the configurations (here 'base' is 1), the steps allowed to fail go on
+  const configurations = ['base', { batch: ['a', { allow_failure: true }] }, { run: 'python calibrate.py' }, { run: 'python report.py' }, { batch: 'b' }];
+  const metrics = {
+    is_failed: true, psnr: 30,
+    "step 2: {'batch': ['a', {'allow_failure': True}]}": 'FAILED',
+    "step 3: {'run': 'python calibrate.py'}": 'SUCCESS',
+    "step 4: {'run': 'python report.py'}": 'FAILED',
+  };
+  expect(defined_steps(configurations, { is_failed: true, metrics }).map(s => s.status)).toEqual(['failed', 'success', 'failed', 'skipped']);
+  // without the step metrics
+  expect(defined_steps(configurations, { is_failed: true }).map(s => s.status)).toEqual(['unknown', 'unknown', 'unknown', 'unknown']);
+  expect(defined_steps(configurations, { is_running: true, is_pending: true, metrics }).map(s => s.status)).toEqual(['pending', 'pending', 'pending', 'pending']);
 });
 
 test('a pipeline waiting for its job has not started', async () => {

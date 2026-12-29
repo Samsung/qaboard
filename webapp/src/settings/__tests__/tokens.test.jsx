@@ -4,7 +4,7 @@
  * Run with: cd webapp && npm test -- settings
  */
 import { MemoryRouter } from 'react-router';
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { DateTime } from 'luxon';
 
 import { TokensTab } from '../TokensTab';
@@ -115,9 +115,10 @@ describe('TokensTab', () => {
     expect(await dialog.findByText('Copy your token now')).toBeInTheDocument();
     const [, init] = fetch.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(init.body).projects).toEqual(['group/*']);
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     // a closing dialog keeps its content until its transition ends
-    await new Promise(resolve => setTimeout(resolve, 400));
+    vi.useFakeTimers();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.getByDisplayValue(secret)).toBeInTheDocument();
   });
 

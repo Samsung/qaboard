@@ -18,8 +18,7 @@ Do the integration right rather than fast: the people reviewing results will liv
   codes): parse it instead of the text. Shapes: https://samsung.github.io/qaboard/docs/using-the-qa-cli#json-output
 - **Find the server**: `qa auth status` (`--json`) says which server `qa` uses and whether you're signed in. A server
   that is configured (by `QABOARD_URL`, a sign-in, or the project's or the site's settings) is the one to use: never
-  propose another. Without one, ask the user for `QABOARD_URL`: the address people open the web app at (and
-  `QA_STORAGE` if the server reads a shared folder).
+  propose another. Without one, ask the user for `QABOARD_URL`: the address people open the web app at.
 - **The user has no server**: say so and let them choose, don't choose for them:
   1. start one on their computer, a few commands with Docker
      (https://samsung.github.io/qaboard/docs/get-started/quickstart): results stay on their machine;
@@ -36,11 +35,12 @@ Do the integration right rather than fast: the people reviewing results will liv
   only. `qa run` and `qa batch` send results to the server whenever they can, also before you commit (the run is
   then on the commit you started from, with your local changes); without a server you can still integrate: results
   stay in `output/`, and `qa` says why. `qa --offline` keeps them there on purpose: use it while trying things out.
-- **Pick the storage with `qa doctor`**: once `qaboard.yaml` exists, its "Server sees the storage" check says whether
-  the server reads the `storage` folder (a server without a shared storage reads none: its "Results storage" check is
-  then an error); if not, `QA_STORAGE=upload qa doctor` says whether it accepts the files
-  over HTTP (`storage: upload` in `qaboard.yaml`). Don't keep a `storage` the server doesn't read: runs would show
-  without their files.
+- **Leave `storage` out**: runs then send their files to the server over HTTP, with a token (`qa auth login`,
+  `QABOARD_TOKEN` in CI). `qa doctor` says whether the server accepts them. Set a `storage` folder only when the user
+  says that the server and every machine running `qa` mount it at the same path, and outputs are big or runs go to
+  LSF/Celery from the web app: `qa doctor`'s "Server sees the storage" check must then be ok, else runs show without
+  their files. Keep a `storage` that the project or the site's settings already have, unless `qa doctor` says the
+  server doesn't read it.
 - **Install**: `pip install qaboard` (or `uv add qaboard`), on Python 3.11 or newer. The project's requirements file should list it.
 - **Look at what exists**: a `qaboard.yaml` means an integration exists; read it and `qa/main.py` before changing
   anything. `qa batch --list-batches` names the batches; `qa --dryrun batch <name> --list` shows what a batch would
@@ -50,18 +50,23 @@ Do the integration right rather than fast: the people reviewing results will liv
     pipelines, simulators, benchmarks: anything that processes an input and writes files.
   - **Import**: results already exist (a benchmark, a vendor's outputs): `run()` copies or links them and computes
     metrics. See https://samsung.github.io/qaboard/docs/running-your-code#import-existing-results
-  - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH or
-    `go test -bench`. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
+  - **Import a table** (CSV, TSV: hap.py's extended.csv, a sweep): a run per row, without code:
+    `qa upload --each-row results.csv --input-from scene` (`--config-from lr,seed`, `--where Filter=PASS`; `qa --dryrun upload`
+    prints what the columns become). https://samsung.github.io/qaboard/docs/upload-results#each-row
+  - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH,
+    BenchmarkDotNet, Catch2 or `go test -bench`, or load tests with k6, vegeta or Locust. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
     it in `outputs.visualizations`, and returns `benchmark_metrics(path)` (`from qaboard.benchmarks import
     benchmark_metrics`). One input per suite or binary is enough. Configure the harness to repeat measurements:
     QA-Board calls changes within the reported spread noise, it doesn't repeat runs.
     https://samsung.github.io/qaboard/docs/benchmarks
   - **Training loops and notebooks** don't fit a wrapper: create the run from the code itself with
-    `qaboard.start_run()` (experimental), `run.log({...}, step=...)` at each step (log `epoch` too, with
+    `qaboard.start_run()`, `run.log({...}, step=...)` at each step (log `epoch` too, with
     `start_run(x={"val/*": "epoch"})` to plot validation metrics by it), `run.log_metrics()` at the end
     (https://samsung.github.io/qaboard/docs/log-from-code). Name experiments `<area>/<question>`
     (`experiment="backbone/lr-sweep"`), seeds in `configs`, and save checkpoints under
-    `run.output_dir / "checkpoints"`: the web app's Runs page lists them. Evaluate the trained model with a `run()`
+    `run.output_dir / "checkpoints"`: the web app's Runs page lists them. What describes the input (device, scene, activity)
+    goes in `metadata={...}`: the web app groups runs by it, and it doesn't identify the run
+    (https://samsung.github.io/qaboard/docs/log-from-code#metadata). Evaluate the trained model with a `run()`
     that takes the model id as a tuning parameter (https://samsung.github.io/qaboard/docs/deep-learning).
     Trainings on machines without network: `start_run(share="later")`, then `qa sync <run folder>` from a machine
     that reaches the server; runs whose server was away are kept to send the same way
@@ -90,11 +95,8 @@ inputs:
   use_parent_folder: true      # the input is the folder containing the matched file
   batches: qa/batches.yaml
 outputs:
-  metrics: qa/metrics.yaml     # optional: which metrics to show by default
   visualizations: []           # what each run card shows, see step 4
-storage:
-  linux: /mnt/qaboard          # optional: a folder the server reads at this path, where shared runs save files.
-                               # Without `storage` (or `storage: upload`), runs save in output/ and send their files to the server
+# no `storage`: runs save their files in output/ and send them to the server
 ```
 
 Every key: `references/qaboard-yaml.md`. Check the file in the editor with the schema above, or run `qa get config`.
@@ -123,11 +125,17 @@ def run(context):
 - `qa/main.py`'s folder is on the import path: keep helpers next to it, import the project's own code.
 - Return a flat dict of numbers. Wrap them in `Metric(...)` where they're returned (the default), or call
   `define_metric("psnr", ...)` once at module level for a metric returned from many places: the web app then knows the
-  unit, the target and which way is better, and the gate can use them. Only the metrics a run returns get definitions:
+  unit, the target and which way is better, and the gate can use them. Without it, QA-Board guesses the direction of a few
+  names only (`rmse`, `psnr`...) and says it's a guess: declare them. Only the metrics a run returns get definitions:
   `define_metric` for a metric the run doesn't return does nothing. Don't write `metrics_definitions.json` from
   Python: `qa` writes it at the end of the run. Strings become tags; `"params": {...}` adds configuration tags (e.g.
   the model evaluated), `"badges": [...]` links (model card, training run).
-- Return `"is_failed": True` when the output is unusable; don't raise for expected failures.
+- Don't write a field's usual scores yourself: `from qaboard.scoring import bd_rate, x_at, ranking_metrics, coco_metrics`
+  gives the BD-rate of a codec, where a curve reaches a value (SNR at 10% BLER), NDCG/recall/MRR with the count of
+  unjudged documents, and COCO's AP per size and class (`qaboard[coco]`). What wasn't measured is `None` or left out:
+  don't turn it into 0. https://samsung.github.io/qaboard/docs/scoring
+- Return `"is_failed": True` when the output is unusable; don't raise for expected failures. A bad result isn't a
+  failure: give the metric a pass/fail target (`target=30, target_passfail=True`), or return `"missed": "why"`.
 - Code in another language: run it with `subprocess`, stream its output (it goes to the run's `log.txt`), and read
   its `metrics.json` from `output_dir` (`qa` merges it). It can write `metrics_definitions.json` next to it (your
   Python's `Metric`/`define_metric` win over it).
@@ -160,11 +168,12 @@ into `context.params`). Check with `qa --dryrun batch ci`, then run `qa batch ci
 ## 4. Visualizations
 List the files `run()` writes that people should see, in `outputs.visualizations`. The extension picks the viewer:
 images (`.png`, `.jpg`, `.tif`...), videos, Plotly plots (`*.plotly.json`: `{"data": [...], "layout": {...}}`), flame
-graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, `*.cpuprofile`; `perf script` and pprof through
+graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, pprof's `*.pb.gz`, `*.cpuprofile`; `perf script` through
 `qaboard.flamegraphs.save_flame_graph`, https://samsung.github.io/qaboard/docs/flame-graphs), benchmark files
 (`*.benchmarks.json`, `*-bench.json`...), LLM conversations (`transcript.json`: `{"messages": [...]}` in OpenAI's, Anthropic's or Inspect's shape; Inspect
-JSON logs with `type: transcript`), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, `.nii.gz`; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
-(`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), text (diffed).
+JSON logs with `type: transcript`; promptfoo's `results.json`: `qa upload results.json` makes a run per test, with its pass rate and cost), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 2D fields of numbers (`.npy`, `.npz`, NetCDF `.nc`, `.fits`, float or georeferenced `.tif`: save the array, not a PNG of it), 3D volumes (NIfTI `.nii`, MRC `.mrc` and `.map`, gzipped too; `unit: Å` when the file can't say it; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
+(`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), what happened during the run and when
+(`events.jsonl`, `*.events.jsonl`: a JSON object per line, `{"time": 12.4, "name": "collision", "severity": "error", "text": "with pallet_3"}`, shown without configuration as what is new and gone against the reference; write the file even when it's empty, https://samsung.github.io/qaboard/docs/viewers#events), CSV and TSV (`.csv`, `.tsv`; other names with `type: csv`: signals over time open as curves on the reference's axes, lists as a table; `key: peak` matches rows, https://samsung.github.io/qaboard/docs/viewers#csv), S-parameters (`.s2p`...) and ngspice's or LTspice's `.raw` as curves (`columns: [V(out)]` picks the signals, https://samsung.github.io/qaboard/docs/viewers#signals), text (diffed; `path_groundtruth: truth.txt` marks the words of transcripts and translations that are wrong).
 `path: "frames/:frame.png"` makes one visualization with a slider over the files; `default_hidden: true` for debug
 files. https://samsung.github.io/qaboard/docs/visualizations
 
@@ -176,25 +185,36 @@ Add a job that installs `qaboard`, builds, and runs `qa batch ci` with `QABOARD_
 CI; `QABOARD_TOKEN` with the `ingest` scope marks them verified). Run it on the reference branch too, or there is
 nothing to compare with. Templates: https://samsung.github.io/qaboard/docs/ci-integration
 
-Then `qa gate` after `qa batch`, with rules in `qaboard.yaml` (experimental):
+Then `qa gate` after `qa batch`, with rules in `qaboard.yaml` (experimental). Don't invent limits: get them from results.
+1. `qa gate --init >> qaboard.yaml` writes rules for the key metrics, with limits above what they usually move by (it needs
+   results of the reference branch, and refuses if there's a `gate:` section). Keep those worth stopping a change for.
+2. `qa gate --explain` (or `--explain --json`) says what each rule does and what's wrong with it. Exit 1: fix the errors.
+3. `qa gate --backtest 20` says which of the reference branch's last commits they'd have failed. Show the user: are they the
+   ones they'd have wanted to stop? Where they aren't sure, `on_fail: warn` in the rule says it without failing.
+
 ```yaml
 gate:
   reference: main
-  labels: [default]            # the results to check (`qa --label`); the CI's label is "default"
   expect_batches: [ci]         # undecidable until `qa batch ci` has runs
   rules:
-    - {metric: map, min: 0.15}
-    - {metric: ap_small, max_regression: 10%}
-    - {metric: map, per_test_max_regression: 25%}
+    - {metric: ap_small, max_regression: 10%}                      # the median over the tests
+    - {metric: map, min: 0.15, per_test_max_regression: 25%}       # and no test much worse than in the reference
+    - {metric: unsafe_actions, per_test_max: 0}                    # not once: `max: 0` would check the median
+    - {metric: latency_p99, per_test_max_regression: 10%, allowed_tests: 2, on_fail: warn}   # noisy, and new
   max_failed_runs: 0
+  max_missing_tests: 0         # when CI always runs every test. Without it, dropped tests are only said
+  max_missed_runs: 0           # runs that worked and miss their targets. Not checked without it
 ```
+Rules by need (noisy numbers, pass/fail metrics, simulations, platforms, evals): https://samsung.github.io/qaboard/docs/quality-gate#recipes
 Once CI saves the artifacts (`qa save-artifacts`), anyone can run a batch on a pushed commit as the web app does:
 `qa --label <name> batch --commit <sha> <batch>`, without a checkout of that commit.
 https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#from-the-command-line
 
-Rules about regressions need the metric's `smaller_is_better`. A rule with `batch: perf` checks only the runs of
-`qa batch perf`: the gate can't decide until those exist. `qa gate --post-status github --post-comment github`
-reports on the pull request. From a laptop, `qa --label X batch ci` saves `@<user>| X`: `qa gate --label X
+Rules about regressions need the metric's `smaller_is_better`; `max_change` and `per_test_max_change` don't, for
+results that shouldn't move either way. A rule with `batch: perf` checks only the runs of
+`qa batch perf`, one with `input: metals/*` only the runs on those inputs: the gate can't decide until those exist. `qa gate --post-status github --post-comment github`
+reports on the pull request; whether it blocks the merge is the user's choice, a required check:
+https://samsung.github.io/qaboard/docs/quality-gate-pull-requests#block-the-merge. From a laptop, `qa --label X batch ci` saves `@<user>| X`: `qa gate --label X
 --reference-label default` compares it with the reference branch's CI results. Without `gate.rules` on metrics, PASS
 only means no run failed. https://samsung.github.io/qaboard/docs/quality-gate#local
 
@@ -204,14 +224,14 @@ change is "better" only after comparing its runs with the reference's in the Met
 `qaboard-results` skill.
 
 ## Checklist before saying it's done
-- [ ] `qa run --input <one input>` works from a clean checkout, prints the metrics, exits 0; `output/...` has the files.
+- [ ] `qa run --input <one input>` works from a clean checkout, prints the metrics (as JSON, on its last line of stdout), exits 0; `output/...` has the files.
 - [ ] `qa --dryrun batch ci` lists the expected runs; `qa batch ci` passes (`--json`: `"ok": true`); a failing input returns `is_failed: True`.
 - [ ] `qa doctor` reports no error. If the user wants it, `qa completion install` completes batch names and options in their shell.
 - [ ] Metrics are declared (`Metric`/`define_metric`/metrics file) with `smaller_is_better`, units and targets where
       they exist. Names are stable snake_case keys; labels are for people.
 - [ ] `qa batch ci` shows the runs in the web app with their visualizations (ask the user to look, or use the
       `qaboard-results` skill to read them back).
-- [ ] CI job added; the reference branch runs it; `qa gate` has rules for the metrics that matter.
+- [ ] CI job added; the reference branch runs it; `qa gate` has rules for the metrics that matter, `--explain` has no error, and the user saw `--backtest`.
 - [ ] `qaboard.yaml` has no secrets, no absolute user paths; `output/` is in `.gitignore`.
 - [ ] Nothing in the repository deletes or rewrites files under `storage`: runs' folders are shared.
 

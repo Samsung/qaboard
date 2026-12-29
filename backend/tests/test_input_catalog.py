@@ -1,5 +1,5 @@
 """
-The SQL of inputs and collections (backend/input_catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
+The SQL of inputs and collections (backend/inputs/catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
 (postgresql://user:password@host/db). It works in temporary tables, in a transaction that is rolled back: nothing is
 written. The tables are those of the migration b8d0f2a4c6e1, and the columns of the others that the SQL reads.
 """
@@ -11,16 +11,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import input_catalog as catalog
-from backend import metadata_store
-from backend.input_catalog import InputFilters
-from backend.metadata_sync import sync_sql
+from backend.inputs import catalog
+from backend.inputs import metadata_store
+from backend.inputs.catalog import InputFilters
+from backend.inputs.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
 
 
 NOW = datetime.datetime(2026, 11, 20, 12, 0, 0)
 
 
-# the metadata facets, counted in memory (backend/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
+# the metadata facets, counted in memory (backend/inputs/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
 # same answers
 @pytest.fixture(params=['memory', 'sql'])
 def db(request, monkeypatch):
@@ -44,13 +44,13 @@ def db(request, monkeypatch):
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
-        file_missing_since timestamp
+        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp, file_owner text
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
         id serial PRIMARY KEY, public_id varchar(32) UNIQUE, batch_id integer, test_input_id integer, created_date timestamp, deleted boolean,
-        is_failed boolean, is_pending boolean, is_running boolean, platform text, configurations jsonb NOT NULL DEFAULT '[]',
+        is_failed boolean, is_pending boolean, is_running boolean, missed jsonb, platform text, configurations jsonb NOT NULL DEFAULT '[]',
         output_dir_override text, data json NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
       CREATE INDEX ON outputs (test_input_id);
@@ -99,7 +99,7 @@ def db(request, monkeypatch):
         value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
       ) ON COMMIT DROP;
     """)
-    # the triggers that fill input_metadata (backend/metadata_sync.py), on the temporary test_inputs
+    # the triggers that fill input_metadata (backend/inputs/metadata_sync.py), on the temporary test_inputs
     cursor.execute(sync_sql('pg_temp.'))
 
     class Result:
@@ -117,7 +117,7 @@ def db(request, monkeypatch):
     # the live filter, refreshed for every query: tests add runs with SQL, which live_changed() doesn't see. In the
     # test's transaction, rolled back after it
     monkeypatch.setattr(catalog, "ensure_hidden", lambda projects: [catalog.refresh_hidden(p) for p in projects])
-    # the metadata facets' stores (backend/metadata_store.py): this test's, built from its tables. Not shared through
+    # the metadata facets' stores (backend/inputs/metadata_store.py): this test's, built from its tables. Not shared through
     # Redis: tests' versions (counts, ids) repeat
     monkeypatch.setattr(metadata_store, "_stores", {})
     monkeypatch.setattr(metadata_store, "SHARED", False)
@@ -126,6 +126,14 @@ def db(request, monkeypatch):
     monkeypatch.setattr(background, "INLINE", True)
     # which process refreshed the live filter isn't shared through Redis either: tests' projects and generations repeat
     monkeypatch.setattr(catalog, "claim_refresh", lambda project_id, full, generation: True)
+    # nor the metadata's generation and the cached facets: tests running at the same time change it, and versions repeat
+    from backend import hybrid_cache
+    fake_redis = FakeRedis()
+    monkeypatch.setattr(hybrid_cache, "redis_client", fake_redis)
+    monkeypatch.setattr(hybrid_cache, "redis_available", lambda: True)
+    monkeypatch.setattr(catalog, "redis_client", fake_redis)
+    monkeypatch.setattr(catalog, "redis_available", lambda: True)
+    catalog.cached_facets.cache_clear()
     yield SimpleNamespace(cursor=cursor, connection=connection)
   finally:
     connection.rollback()
@@ -224,14 +232,14 @@ def test_add_inputs_before_any_run(db, inputs):
   new = one(db.cursor, "SELECT * FROM input_projects WHERE test_input_id = %s AND project_id = 'a'", added[0]['id'])
   assert (new['runs'], new['first_run_at'], new['last_run_at']) == (1, later, later)
   assert catalog.add_inputs('a', []) == []
-  # merged: the keys sent replace those of before, from any project (docs/warts.md)
+  # merged: the keys sent replace those of before, from any project (docs/todo/inputs.md)
   catalog.add_inputs('ab', [{"database": "/data", "path": "new/1.raw", "metadata": {"sensor": "other", "lux": 3}}], now=NOW)
   assert one(db.cursor, "SELECT data FROM test_inputs WHERE id = %s", added[0]['id'])['data'] == {"metadata": {"sensor": "other", "scene": "night", "lux": 3}}
 
 
 def test_added_inputs_are_those_of_their_scope(db, inputs, monkeypatch):
-  """inputs.shared_by: namespace (backend/input_scopes.py): the same path is an input per namespace, with its metadata"""
-  from backend import input_scopes
+  """inputs.shared_by: namespace (backend/inputs/scopes.py): the same path is an input per namespace, with its metadata"""
+  from backend.inputs import scopes as input_scopes
   monkeypatch.setattr(input_scopes, "scope_of", lambda project_id, database: f"repo/{project_id}" if input_scopes.is_relative(database) else f"ns/{project_id[0]}")
   monkeypatch.setattr(input_scopes, "ensure_scoped_uniqueness", lambda session: None)
   sent = [{"database": "/data", "path": "night/street.png", "metadata": {"by": "a"}}, {"database": "tests/data", "path": "x.png", "metadata": None}]
@@ -401,6 +409,71 @@ def test_the_folders_start_where_the_inputs_are(db, inputs):
   assert (found['root'], [f['name'] for f in found['folders']]) == ('/a', ['bc', 'bd'])
 
 
+def test_date_filters_sorts_and_facets(db, inputs):
+  c = db.cursor
+  def dated(path, recorded, modified, metadata=None, created=None):
+    i = add_input(c, path)
+    c.execute("UPDATE test_inputs SET recorded_at = %s, file_created_at = %s, file_modified_at = %s, data = %s WHERE id = %s",
+              (recorded, created, modified, json.dumps({"metadata": metadata or {}}), i))
+    add_run(c, 'dates', i)
+  dated('1.jpg', '2024-12-20 23:30', '2025-03-01 23:30', {"iso": 100})
+  dated('2.jpg', '2024-12-21 00:10', '2025-03-01 10:00', {"iso": 800})
+  dated('3.jpg', '2025-12-20 12:00', '2025-12-20 12:00', {"iso": 800})
+  # doesn't say when it was recorded: when its file was created
+  dated('4.raw', None, '2025-03-02 08:00', {"iso": 100}, created='2024-12-20 23:30')
+  def found(**filters):
+    answer = catalog.list_inputs(['dates'], InputFilters(**filters), sort='path')
+    listed = [i['path'] for i in answer['inputs']]
+    # the page, the count and "Select all matching" agree
+    assert answer['total'] == len(listed) == catalog.list_input_ids(['dates'], InputFilters(**filters))['total']
+    return listed, answer
+  listed, answer = found(dates={"recorded": ['2024-12-20', '2024-12-20']})
+  assert listed == ['1.jpg', '4.raw']
+  # counted without its own filter: users see where else there are some
+  assert answer['dates']['recorded'] == {"count": 4, "unknown": 0, "days": [['2024-12-20', 2], ['2024-12-21', 1], ['2025-12-20', 1]], "estimated": {"file": 1, "run": 0}}
+  assert answer['dates']['modified'] == {"count": 2, "unknown": 0, "days": [['2025-03-01', 1], ['2025-03-02', 1]]}
+  # a file's date is an instant: its day is the time zone's. A camera's isn't
+  listed, answer = found(dates={"recorded": ['2024-12-20', '2024-12-20']}, tz='Asia/Jerusalem')
+  assert listed == ['1.jpg']
+  assert answer['dates']['recorded']['days'] == [['2024-12-20', 1], ['2024-12-21', 2], ['2025-12-20', 1]]
+  # the other facets are those of the matches
+  assert [(f['key'], f['count']) for f in answer['metadata']] == [('iso', 1)]
+  assert found(dates={"recorded": ['2024-12-21', None]})[0] == ['2.jpg', '3.jpg']
+  assert found(dates={"recorded": [None, '2024-12-21']})[0] == ['1.jpg', '2.jpg', '4.raw']
+  # modification times: the days of the time zone, in the filter and in the counts
+  assert found(dates={"modified": ['2025-03-01', '2025-03-01']})[0] == ['1.jpg', '2.jpg']
+  listed, answer = found(dates={"modified": ['2025-03-01', '2025-03-01']}, tz='Asia/Jerusalem')
+  assert listed == ['2.jpg']
+  assert answer['dates']['modified']['days'] == [['2025-03-01', 1], ['2025-03-02', 2], ['2025-12-20', 1]]
+  # with the other filters; a key's facet is counted with the dates
+  listed, answer = found(dates={"recorded": ['2024-01-01', '2024-12-31'], "modified": ['2025-01-01', None]}, metadata={"iso": ["800"]})
+  assert listed == ['2.jpg']
+  assert [(v['value'], v['count']) for v in answer['metadata'][0]['values']] == [('100', 2), ('800', 1)]
+  assert catalog.metadata_values(['dates'], InputFilters(dates={"recorded": ['2025-01-01', None]}), 'iso')['count'] == 1
+  filters = InputFilters(dates={"recorded": ['2025-01-01', None]}, tz='Europe/Paris')
+  assert InputFilters.from_key(filters.key()).key() == filters.key()
+  assert [i['path'] for i in catalog.list_inputs(['dates'], InputFilters(), sort='recorded')['inputs']] == ['3.jpg', '2.jpg', '4.raw', '1.jpg']
+  assert [i['path'] for i in catalog.list_inputs(['dates'], InputFilters(), sort='modified')['inputs']] == ['3.jpg', '4.raw', '1.jpg', '2.jpg']
+
+  # nothing else is known: its first run in the project
+  c.execute("UPDATE test_inputs SET recorded_at = NULL WHERE path = '2.jpg'")
+  c.execute("UPDATE input_projects SET first_run_at = '2023-05-05 12:00' WHERE project_id = 'dates' AND test_input_id = (SELECT id FROM test_inputs WHERE path = '2.jpg')")
+  listed, answer = found(dates={"recorded": ['2023-05-05', '2023-05-05']})
+  assert listed == ['2.jpg'] and answer['dates']['recorded']['estimated'] == {"file": 1, "run": 1}
+  assert [i['path'] for i in catalog.list_inputs(['dates'], InputFilters(), sort='recorded')['inputs']][-1] == '2.jpg'
+
+
+def test_new_dates_reach_the_cached_facets(db, inputs):
+  assert catalog.list_inputs(['a'], InputFilters(), cached=True)['dates']['recorded']['estimated']['run'] > 0
+  db.cursor.execute("UPDATE test_inputs SET recorded_at = '2025-03-01', dates_checked_at = now() WHERE id = %s", (inputs.street,))
+  assert ['2025-03-01', 1] not in catalog.list_inputs(['a'], InputFilters(), cached=True)['dates']['recorded']['days']
+  catalog.dates_changed()
+  assert ['2025-03-01', 1] in catalog.list_inputs(['a'], InputFilters(), cached=True)['dates']['recorded']['days']
+  # new metadata may say another date: read again by the job
+  catalog.add_inputs('a', [{"database": "/data", "path": "night/street.png", "metadata": {"date": "2024-01-01"}}])
+  assert one(db.cursor, "SELECT dates_checked_at FROM test_inputs WHERE id = %s", inputs.street)['dates_checked_at'] is None
+
+
 def test_metadata_filters_and_facets(db, inputs):
   c = db.cursor
   def with_metadata(path, metadata):
@@ -540,6 +613,10 @@ def test_sorts(db, inputs):
   # a key nobody has, or that looks like SQL: a parameter, every input by path
   assert names("meta:x' OR 1=1 --") == names('path')
   assert catalog.list_input_ids(['sorted'], InputFilters(), sort='meta_desc:iso')['total'] == 5
+  # by owner, each one's latest used first, then those whose owner isn't known: nobody could tell, or not read yet
+  for path, owner in (('b/2.png', 'bob'), ('a/9.png', 'alice'), ('c/1.png', 'bob'), ('e/3.png', '')):
+    c.execute("UPDATE test_inputs SET file_owner = %s WHERE path = %s", (owner, path))
+  assert names('owner') == ['a/9.png', 'c/1.png', 'b/2.png', 'e/3.png', 'd/5.png']
 
 
 def test_only_the_metadata(db, inputs):
@@ -569,7 +646,7 @@ def test_pages_with_the_live_filter_keep_their_order(db, inputs):
 
 
 def test_inputs_whose_file_is_missing(db, inputs, people, monkeypatch):
-  from backend import input_files
+  from backend.inputs import files as input_files
   monkeypatch.setattr(input_files, "execute", catalog.execute)
   assert input_files.save({inputs.rain1: input_files.MISSING, inputs.rain2: input_files.UNKNOWN, inputs.street: input_files.FOUND}, now=NOW) == {"marked": 1, "cleared": 0}
   # marked once: the date it was first found missing stays
@@ -667,6 +744,26 @@ def test_what_uses_an_input(db, inputs):
   assert [(f['id'], f['name'], f['in_latest'], f['versions'], f['latest_version']) for f in found] == [(hard, 'night/hard', True, 1, 1), (was, 'was', False, 1, 2)]
   assert [f['name'] for f in catalog.input_collections(inputs.street, ['a'], user_id=2)] == ['bobs', 'night/hard', 'was']
   assert catalog.input_collections(inputs.street, ['other'], user_id=1) == []
+
+
+def test_batches_of_an_input_name_the_commit_of_their_latest_run(db, inputs):
+  c = db.cursor
+  def add(sha, days_ago):
+    run = add_run(c, 'a', inputs.sun, days_ago=days_ago or 1, label='tune')
+    c.execute("UPDATE ci_commits SET hexsha = %s, branch = %s WHERE id = (SELECT b.ci_commit_id FROM batches b JOIN outputs o ON o.batch_id = b.id WHERE o.id = %s)", (sha, f"on-{sha}", run))
+    if days_ago is None:
+      c.execute("UPDATE outputs SET created_date = NULL WHERE id = %s", (run,))
+  def tune():
+    return next((b['commit'], b['branch'], b['runs']) for b in catalog.input_batches(inputs.sun, ['a']) if b['batch'] == 'tune')
+  add('no-date', None)
+  assert tune() == ('no-date', 'on-no-date', 1)
+  add('latest', 2)
+  add('older', 3)
+  add('no-date-2', None)
+  assert tune() == ('latest', 'on-latest', 4)
+  # at the same time: the last one recorded
+  add('same-time', 2)
+  assert tune() == ('same-time', 'on-same-time', 5)
 
 
 def test_databases_ignore_their_own_filter(db, inputs):
@@ -861,7 +958,7 @@ def test_favorites_and_pins(db, inputs, people):
   assert catalog.group_exists(6) and not catalog.group_exists(7)
 
 
-# The metadata as rows (backend/metadata_sync.py), and the facets counted in memory (backend/metadata_store.py)
+# The metadata as rows (backend/inputs/metadata_sync.py), and the facets counted in memory (backend/inputs/metadata_store.py)
 
 def metadata_rows(cursor, input_id):
   cursor.execute("""
@@ -904,6 +1001,22 @@ def test_input_metadata_follows_test_inputs(db):
   c.execute("DELETE FROM input_projects WHERE test_input_id = %s", (found[1]['id'],))
   c.execute("DELETE FROM test_inputs WHERE id = %s", (found[1]['id'],))
   assert metadata_rows(c, found[1]['id']) == []
+
+
+def test_metadata_with_unicode_spaces_is_saved(db):
+  """PostgreSQL's \\s matches U+2003 in most locales, but its numeric doesn't read it: saving the input failed"""
+  from decimal import Decimal
+  c = db.cursor
+  metadata = {"em": "\u2003800", "ideographic": "800\u3000", "ascii": " \t\n\r\f\v800 "}
+  i = one(c, "INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'spaces.png', %s) RETURNING id", json.dumps({"metadata": metadata}))['id']
+  assert [(key, value, number) for key, value, number, _ in metadata_rows(c, i)] == [
+    ('ascii', metadata["ascii"], Decimal(800)), ('em', metadata["em"], None), ('ideographic', metadata["ideographic"], None)]
+  # filters cast the same text, from rows (PostgreSQL casts constants before CASE looks at them)
+  number = numeric_sql("m.value", "(m.value #>> '{}')")
+  c.execute(f"SELECT m.key, {number} AS number FROM test_inputs t, jsonb_each(t.meta) m WHERE t.id = %s ORDER BY 1", (i,))
+  assert [(r['key'], r['number']) for r in c.fetchall()] == [('ascii', Decimal(800)), ('em', None), ('ideographic', None)]
+  # `qa batch` reads them the same
+  assert re.search(NUMERIC_TEXT, metadata["ascii"], re.ASCII) and not re.search(NUMERIC_TEXT, metadata["em"], re.ASCII)
 
 
 def random_metadata(rng, n):
@@ -1062,7 +1175,7 @@ def test_facets_version_follows_what_the_facets_count(db, inputs):
 
 
 class FakeRedis:
-  """What metadata_store asks of Redis"""
+  """What metadata_store, input_catalog and hybrid_cache ask of Redis"""
   def __init__(self):
     self.data = {}
   def get(self, key):
@@ -1074,11 +1187,15 @@ class FakeRedis:
       return None
     self.data[key] = value if isinstance(value, bytes) else str(value).encode()
     return True
+  def incr(self, key):
+    self.data[key] = str(int(self.data.get(key, 0)) + 1).encode()
   def delete(self, *keys):
     for k in keys:
       self.data.pop(k, None)
   def exists(self, key):
     return int(key in self.data)
+  def scan_iter(self, match):
+    return [k for k in self.data if k.startswith(match.removesuffix('*'))]
   def pipeline(self, transaction=True):
     redis = self
     class Pipeline:
@@ -1107,23 +1224,25 @@ def shared_stores(monkeypatch):
   built = []
   monkeypatch.setattr(metadata_store, "build_safely", lambda projects: built.append(projects) or f"built by {os.getpid()}")
   key = metadata_store.REDIS_KEY.format(pickle.dumps(('p',)).hex())
-  return SimpleNamespace(redis=redis, built=built, key=key, pickle=pickle)
+  return SimpleNamespace(redis=redis, built=built, key=key)
 
 
 def test_one_process_builds_a_store_the_others_wait_for_it(shared_stores):
   import threading
+  from backend import cache_values
   s = shared_stores
+  version_key = s.key + metadata_store.VERSION_SUFFIX
   # another process holds the lock: we wait for its copy, and don't build
   s.redis.set(s.key + metadata_store.LOCK_SUFFIX, 1)
   def other_process_done():
-    s.redis.set(s.key, s.pickle.dumps("built elsewhere"))
-    s.redis.set(s.key + metadata_store.VERSION_SUFFIX, s.pickle.dumps((1,)))
+    s.redis.set(s.key, cache_values.dumps(s.key, "built elsewhere"))
+    s.redis.set(version_key, cache_values.dumps(version_key, (1,)))
     s.redis.delete(s.key + metadata_store.LOCK_SUFFIX)
   threading.Timer(0.3, other_process_done).start()
   assert metadata_store.store_of(['p'], (1,)) == "built elsewhere" and s.built == []
   # another version: we build it (holding the lock meanwhile), and share it
   assert metadata_store.store_of(['p'], (2,)).startswith("built by") and s.built == [['p']]
-  assert s.pickle.loads(s.redis.get(s.key + metadata_store.VERSION_SUFFIX)) == (2,)
+  assert cache_values.loads(version_key, s.redis.get(version_key)) == (True, (2,))
   assert not s.redis.exists(s.key + metadata_store.LOCK_SUFFIX)
 
 

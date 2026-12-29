@@ -34,9 +34,10 @@ const useSettled = (value, delay) => {
 // a tile's value (null while missing).
 // onState({ status, error }), if given, says what users see: status 'off', 'loading' (the viewer's rendering shows),
 // 'shown' (the app's tiles), or 'failed' (none came: `error` says why; also set when only some failed).
+// canvasRef, if given, a ref: the canvas, e.g. to save it.
 // handleRef, if given, a ref: { view(ratio) }, the view paint gets, for other layers that draw these tiles themselves (in
 // their own frame: the difference draws the mask of where the values differ). null until the tiles are revealed.
-export const TileLayer = ({ controller, pane = 'a', size, active, width, height, tilesKey, load, paint, delay = 0, onState, handleRef, className = 'qiv-server-tiles', style }) => {
+export const TileLayer = ({ controller, pane = 'a', size, active, width, height, tilesKey, load, paint, delay = 0, onState, handleRef, canvasRef, className = 'qiv-server-tiles', style }) => {
   const canvas = useRef(null);
   const [owner] = useState(() => ({}));
   const settled = useSettled(active ? tilesKey : null, delay);
@@ -72,6 +73,7 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
     return { ...current, size, ratio, get: tile => sharedTiles.get(keyOf(tile)) ?? null };
   };
   useLayoutEffect(() => {
+    if (canvasRef) canvasRef.current = canvas.current;
     if (handleRef) handleRef.current = { view: ratio => revealedView(wanted(), ratio) };
   });
   useEffect(() => () => {
@@ -257,5 +259,30 @@ export const DiffValuesLayer = ({ controller, first, second, size, diff, active,
     paint={paint}
     onState={onState}
     handleRef={handle}
+  />;
+};
+
+
+// --- Numbers ---
+
+// The difference of two images drawn from numbers (the viewer's `numeric`), that the app draws from the numbers themselves:
+// getDifferenceTile(first, second, { scale, x, y }, { signal }) resolves to a canvas.
+export const NumericDifferenceLayer = ({ controller, first, second, size, numeric, active, width, height, canvasRef, onState }) => {
+  const key = first && second ? `numbers|${imageKey(first)}|${imageKey(second)}|${numeric.differenceKey}` : null;
+  const load = (tile, signal) => numeric.getDifferenceTile(first, second, { scale: tile.scale, x: tile.tx, y: tile.ty }, { signal })
+    .then(value => ({ value, bytes: 4 * value.width * value.height }));
+  const paint = (context, view) => drawTiles(context, { ...view, sourceOf: view.get });
+  return <TileLayer
+    controller={controller}
+    pane="a"
+    size={size}
+    active={active}
+    width={width}
+    height={height}
+    tilesKey={key}
+    load={load}
+    paint={paint}
+    canvasRef={canvasRef}
+    onState={onState}
   />;
 };

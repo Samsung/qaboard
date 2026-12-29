@@ -112,21 +112,25 @@ class TestPprof(unittest.TestCase):
       _field(2, _packed(1, [3, 2, 1]) + _packed(2, [1, 4096, 1024])),
       _field(2, _field(1, 2) + _field(1, 1) + _field(2, 2) + _field(2, 2048) + _field(2, 0)),  # not packed
       _field(2, _packed(1, [4, 1]) + _packed(2, [1, -5, 0])),
+      _field(2, _packed(1, [1 << 63 | 1, 1]) + _packed(2, [1, 7, 0])),  # an id and an address beyond 2^53: a hash, the kernel
       _field(3, _field(1, 1) + _field(5, 6)),
       _field(4, _field(1, 1) + _field(4, _field(1, 1))),
       _field(4, _field(1, 2) + _field(4, _field(1, 2))),
       _field(4, _field(1, 3) + _field(2, 1) + _field(3, 0x7f12)),
       _field(4, _field(1, 4) + _field(3, 0xbeef)),
+      _field(4, _field(1, 1 << 63 | 1) + _field(3, 0xffffffff81000010)),
       _field(5, _field(1, 1) + _field(2, 4)),
       _field(5, _field(1, 2) + _field(2, 5)),
       *[_field(6, s) for s in strings],
     ])
     profile = read_pprof(gzip.compress(data), sample_type='alloc_space')
     self.assertEqual(profile.unit, 'bytes')
-    self.assertEqual(profile.stacks, {'main;decode;[libz.so.1]': 4096, 'main;decode': 2048, 'main;0xbeef': -5})
+    self.assertEqual(profile.stacks, {'main;decode;[libz.so.1]': 4096, 'main;decode': 2048, 'main;0xbeef': -5, 'main;0xffffffff81000010': 7})
     # the default is the last sample type, like go tool pprof
     self.assertEqual(read_pprof(data).stacks, {'main;decode;[libz.so.1]': 1024})
     self.assertEqual(detect_format(gzip.compress(data)), 'pprof')
+    # the web app's tests read it from the file (webapp/src/viewers/flamegraph/__tests__/pprof.test.js)
+    self.assertEqual((FIXTURES / 'heap.pprof').read_bytes(), data)
 
 
 class TestFolded(unittest.TestCase):

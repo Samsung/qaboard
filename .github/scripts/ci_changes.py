@@ -49,16 +49,19 @@ JOBS: Dict[str, List[str]] = {
   # tests live in the site repositories, qaboard-site-sirc and qaboard-site-dsk, and run in their CI.)
   "python": [
     "**",
-    "!webapp/**",
+    "!webapp/**", "webapp/src/api/schema.d.ts",
     "!charts/**", "charts/qaboard/values.yaml", "charts/qaboard/files/**",
     "!website/**", "website/docs/**", "website/release-notes/**", "website/media.json",
     "!.github/**", ".github/scripts/check_migrations.py", ".github/scripts/shuffled_tests.py",
+    ".github/scripts/validate_chart.py",
   ],
   # vite bundles the release notes and the schemas, the viewers' tests read the shared fixtures; the job also runs the
   # app of `qa mcp` in an MCP Apps host, with the tools of `qa mcp` on the tests' fake QA-Board (tests/mcp_app/)
   "webapp": [
     "webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**",
-    "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence*.py",
+    "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence/**",
+    # its texts, that the screenshots look for (src/__tests__/screenshotTexts.test.js)
+    "docs-media/shots/**",
   ],
   # Builds every image (the backend's has qaboard/ and tests/, the frontend's the release notes), deploys them, tests
   # the backend, uploads end to end, a rolling deploy. The website's pages are built by website.yml.
@@ -75,7 +78,7 @@ JOBS: Dict[str, List[str]] = {
     "website/package.json", "website/yarn.lock", "website/release-notes/**",
     "deployments/*", "deployments/example/**", *DOCKERFILES, ".github/site-directory.docker-bake.hcl",
   ],
-  "helm": ["charts/**", "deployments/example/values.yaml"],
+  "helm": ["charts/**", "deployments/example/values.yaml", ".github/scripts/validate_chart.py"],
   # E2E: the Docker Compose quickstart, with its demo data
   "quickstart": ["deployments/quickstart/**", *DEMO_DATA, *DOCKERFILES],
   # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes, smart search

@@ -1,6 +1,6 @@
 // Admin pages' error states: an admin whose role was removed meanwhile gets "not_admin" (403)
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorReason } from "../api/http";
 import { CannotShow, QueryError, NonIdealState } from "../components/states";
 

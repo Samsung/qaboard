@@ -11,7 +11,8 @@ import time
 from celery.app.control import Inspect
 from qaboard.runners.celery_app import app as celery_app, ssh_task
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from .. import server_actions
 from .auth import login_required

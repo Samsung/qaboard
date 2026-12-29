@@ -192,7 +192,7 @@ def trigger(settings: Dict, ci_commit, user: Optional[Dict] = None) -> Dict:
     elif 'jenkins' in settings:
       web_url = _trigger_jenkins(fill(settings['jenkins'], variables), ci_commit)
     else:
-      web_url = _trigger_webhook(fill(settings['webhook'], variables))
+      web_url = _trigger_webhook(fill(settings['webhook'], variables), ci_commit)
   except Exception as e:
     # not the message: a webhook's URL can have a token
     logger.warning("Could not recreate the artifacts of %s: %s", ci_commit, type(e).__name__)
@@ -201,12 +201,17 @@ def trigger(settings: Dict, ci_commit, user: Optional[Dict] = None) -> Dict:
 
 
 def _trigger_gitlab(spec, ci_commit) -> Optional[str]:
-  from .api.integrations import api_host, gitlab_job_named
+  from .api.integrations import gitlab_job_named
+  from .git_hosts import git_hosts
   require('ci_jobs')
-  git_data = ci_commit.project.data.get('git', {}) or {}
-  # api_host only returns hosts configured on the server (QABOARD_GIT_HOSTS): tokens never go anywhere else
-  gitlab_host = spec.get('gitlab_host') or git_data.get('host') or ('/'.join(git_data['web_url'].split('/')[:3]) if git_data.get('web_url') else None)
-  host = api_host(gitlab_host, 'gitlab')
+  project_data = ci_commit.project.data or {}
+  config = project_data.get('qatools_config') or {}
+  # only hosts configured on the server (QABOARD_GIT_HOSTS): tokens never go anywhere else
+  host = git_hosts.for_repo(project_data.get('git'), (config.get('project') or {}).get('url'))
+  if host.type != 'gitlab':
+    raise ValueError(f"The repository of {ci_commit.project.id} is on {host.url}, not on GitLab")
+  if not host.token:
+    raise ValueError(f"Missing a token for {host.url}: set it in QABOARD_GIT_HOSTS (or GITLAB_ACCESS_TOKEN)")
   project_id = quote(str(ci_commit.project.id_git), safe='')
   # the latest job with this name in the commit's last pipeline
   job = gitlab_job_named(host, project_id, ci_commit.hexsha, spec['job_name'])
@@ -231,14 +236,22 @@ def _trigger_jenkins(spec, ci_commit) -> Optional[str]:
   return data.get('web_url') or data.get('url')
 
 
-def _trigger_webhook(spec) -> Optional[str]:
+def _trigger_webhook(spec, ci_commit) -> Optional[str]:
   require('webhooks')
+  from . import limits
+  from .api.integrations import admin_webhook_hosts, is_webhook_allowed, recreation_allowed_hosts, WEBHOOKS_SENT_PER_MINUTE
   method = str(spec.get('method', 'POST')).upper()
   kwargs = {k: spec[k] for k in ('params', 'json', 'data', 'headers') if k in spec}
   if 'auth' in spec:
     kwargs['auth'] = (spec['auth']['username'], spec['auth']['password'])
+  # anyone who sends results writes a commit's qaboard.yaml
+  host = urlparse(spec['url']).hostname
+  if not is_webhook_allowed(spec['url'], recreation_allowed_hosts(ci_commit.project)):
+    raise ValueError(f"QA-Board's server doesn't call {host}: it only calls the hosts in the `recreate_artifacts` and `integrations` of the "
+                     "project's qaboard.yaml, on its reference branch.")
+  if limits.count('webhooks_sent', f"project:{ci_commit.project.id}", per='minute') > WEBHOOKS_SENT_PER_MINUTE:
+    raise ValueError(f"Too many requests: this server sends at most {WEBHOOKS_SENT_PER_MINUTE} webhooks per minute. Try again in a minute.")
   # only to addresses projects' requests reach (backend/outbound.py). No redirects: the server would follow them anywhere
-  from .api.integrations import admin_webhook_hosts
   checks = outbound.policy(admin_webhook_hosts())
   if refusal := outbound.check_url(spec['url'], checks):
     raise ValueError(refusal)
@@ -248,8 +261,10 @@ def _trigger_webhook(spec) -> Optional[str]:
     except requests.RequestException as e:
       if refusal := outbound.refusal_of(e):
         raise ValueError(refusal) from None
-      raise
-  r.raise_for_status()
+      # not the exception's text: it has the URL, that can have a token
+      raise ValueError(f"Could not reach {host}: {type(e).__name__}") from None
+  if r.status_code >= 400:
+    raise ValueError(f"{host} answered {r.status_code}")
   try:
     body = r.json()
     web_url = body.get('web_url') or body.get('url') if isinstance(body, dict) else None

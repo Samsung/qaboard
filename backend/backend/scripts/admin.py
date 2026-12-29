@@ -13,9 +13,8 @@ import getpass
 
 import click
 
-import backend
-from backend import db_session
-from backend.models import User, Token
+from backend.database import db_session
+from backend.models import User
 from backend.audit import system_audit, purge
 from backend.settings import setting
 from backend import tokens as tokens_lib
@@ -78,12 +77,13 @@ def setup_token():
 @click.argument('user_name')
 def remove_admin(user_name):
   """Removes the admin role USER_NAME (or email) has in the database"""
+  from backend.admins import is_env_admin
   user = find_user(user_name)
   if user.is_admin:
     user.is_admin = False
     system_audit('user.update', target_type='user', target_id=user.id, target_label=user.user_name, changes={"is_admin": {"from": True, "to": False}})
     db_session.commit()
-  if backend.admins.is_env_admin(user):
+  if is_env_admin(user):
     click.echo(f"Removed {user.user_name}'s admin role in the database: they stay an admin through $QABOARD_ADMINS.")
   else:
     click.echo(f"{user.user_name} is not an admin anymore.")
@@ -104,10 +104,7 @@ def revoke_tokens(user_name):
   """Revokes all the tokens of a user"""
   from backend.actor import Actor
   user = find_user(user_name)
-  count = 0
-  for token in Token.query.filter(Token.user_id == user.id).all():
-    if tokens_lib.revoke(token, reason='qaboard-admin', actor=Actor(label='qaboard-admin')):
-      count += 1
+  count = tokens_lib.revoke_all(db_session, user, reason='qaboard-admin', actor=Actor(label='qaboard-admin'))
   db_session.commit()
   click.echo(f"Revoked {count} token{'s' if count != 1 else ''} of {user.user_name}.")
 

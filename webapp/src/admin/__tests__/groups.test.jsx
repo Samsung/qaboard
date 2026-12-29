@@ -5,8 +5,8 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history, RouteMatch, matchRoutes } from '../../router';
-import { app_routes } from '../../routes';
+import { history, RouteMatch, matchRoutes } from '../../routing/router';
+import { app_routes } from '../../routing/routes';
 import { AdminPage } from '../AdminPage';
 import { Groups, GroupDetail } from '../Groups';
 import { InstanceRoles } from '../InstanceRoles';
@@ -202,6 +202,7 @@ describe('Roles on all projects', () => {
     renderAt('/admin', <InstanceRoles/>);
     const row = within(await screen.findByTestId('instance-grant-4'));
     expect(row.getByText('qa')).toBeInTheDocument();
+    expect(row.getByText('Never')).toBeInTheDocument();
     expect(calls(fetch, 'GET', '/api/v1/admin/grants')[0][0]).toBe('/api/v1/admin/grants?resource_type=instance');
 
     await pick(screen.getByLabelText('User or group'), 'car', 'Carol');

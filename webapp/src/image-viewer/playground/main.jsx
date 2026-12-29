@@ -1,4 +1,5 @@
 // A page with the image viewer alone, with generated images: npm start, then open /image-viewer.html
+// ?images=5 for more images than two: the tiles compared with an anchor
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -302,12 +303,13 @@ const App = () => {
       <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme} theme</button>
     </p>
     <ImageViewer
-      image={{ url: images.a, label: 'new' }}
-      reference={{ url: images.b, label: 'reference', detail: 'The same file in the reference run' }}
+      image={{ url: images.a, label: 'new', name: 'chart.png' }}
+      reference={{ url: images.b, label: 'reference', name: 'chart.png', detail: 'The same file in the reference run' }}
       compareWith={[
         { id: 'gt/chart.png', image: images.gt, group: 'Suggested', detail: 'Same name, in gt/' },
-        { id: 'input.png', image: images.input, group: 'This run' },
-        ...Array.from({ length: 30 }, (_, i) => ({ id: `debug/stage_${i + 1}.png`, image: images.input, group: 'This run' })),
+        { id: 'input.png', image: images.input, group: 'Suggested' },
+        ...[{ id: 'new', label: 'new', color: '#2d72d2' }, { id: 'reference', label: 'reference', color: '#9752fe' }].flatMap(source =>
+          Array.from({ length: 30 }, (_, i) => ({ id: `${source.id}/debug/stage_${i + 1}.png`, label: `debug/stage_${i + 1}.png`, image: images.input, source, group: `Other files of ${source.label}` }))),
       ]}
       compareScopes={[
         { value: 'all', label: 'All runs', title: 'Every run compares with its own file of that name', phrase: 'in every run' },

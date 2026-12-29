@@ -4,11 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, Classes, HTMLTable } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { Time } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
 import { formatNumber } from "../activity/format";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 import { Heading, HeadingLevel } from "../components/headings";
 
 
@@ -26,6 +26,7 @@ export const event_labels = {
   commit_compare: 'Comparisons',
   output_open: 'Outputs opened',
   image_viewer_use: 'Image viewer features',
+  recording_open: 'Recordings shown',
   batch_start: 'Batches started',
   batch_stop: 'Batches stopped',
   batch_delete: 'Batches deleted',

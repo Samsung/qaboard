@@ -19,7 +19,7 @@ people start (backend/agents.py), which calls nothing here: api/agents.py adds `
 import datetime
 import logging
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from qaboard.conventions import EXPORT_ROOT_NAME
 from .export_destinations.agent import KIND
@@ -50,12 +50,12 @@ def clean_roots(value) -> Optional[list]:
 
 def projects_of(export) -> list:
   """The projects of the export's runs (its own, and its references'): what the claim's token reads"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import Output, Batch, CiCommit
   from .public_ids import id_of
   ids = [i for i in (id_of(Output, r.get('id')) for r in (export.request or {}).get('runs') or [] if isinstance(r, dict)) if i is not None]
   found = {p for (p,) in db_session.query(CiCommit.project_id).join(Batch, Batch.ci_commit_id == CiCommit.id)
-           .join(Output, Output.batch_id == Batch.id).filter(Output.id.in_(ids)).distinct()} if ids else set()
+           .join(Output, Output.batch_id == Batch.id).filter(Output.id.in_(ids)).distinct() if p} if ids else set()
   return sorted(found | {export.project_id})
 
 
@@ -67,7 +67,7 @@ def claim(token, info: dict, now: Optional[datetime.datetime] = None) -> Optiona
   one of its roots, claimed for it, with what it needs to write it, and the claim's token (the only time it is shown).
   None when there is none. Commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy.orm.attributes import flag_modified
   from .models import Export
   from . import agents, export_jobs, tokens
@@ -137,7 +137,7 @@ def report(token, export_id, body: dict) -> dict:
   What the agent says of an export it claimed: {claim_id, status: running|done|failed, done, failed, files, bytes,
   path, message}. Answers {state, stop}: stop when it was deleted or failed meanwhile. Commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy.orm.attributes import flag_modified
   from .models import Export
   from . import export_jobs, tokens
@@ -156,7 +156,7 @@ def report(token, export_id, body: dict) -> dict:
   def count(key):
     value = body.get(key)
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
-  data = {**(export.data or {}), "claim": {**claim_of(export), "reported_at": now.isoformat()}}
+  data: dict[str, Any] = {**(export.data or {}), "claim": {**claim_of(export), "reported_at": now.isoformat()}}
   if count('done') is not None:
     data['nb_done'] = count('done')
   if count('failed') is not None:

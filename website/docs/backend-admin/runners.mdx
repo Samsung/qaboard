@@ -9,11 +9,11 @@ When users click **Start** in **Run tests / tuning**, **Redo** on a run, or **St
 `qa` for them. This page sets up where it does, so your users can run batches without a terminal, on your cluster,
 as themselves.
 
-**By default, the server starts no batches**: `QABOARD_TUNING_RUNNER` isn't set. Unless a project has
-[agents](/docs/backend-admin/agents), the web app grays out **Start** and **Redo** before users click, and says why,
-what they can do (start an agent, run `qa batch` from CI or a terminal, ask you) and how a server runs batches, with
-links to these pages; admins also get a link to the setting. `qa batch --commit` says the same. Redo still goes
-through the [LSF bridge](#lsf) if you set one. Setting `QABOARD_TUNING_RUNNER` is the opt-in.
+**By default, the server starts no batches**: `QABOARD_TUNING_RUNNER` isn't set, and setting it is the opt-in. Unless a
+project has [agents](/docs/backend-admin/agents), the web app grays out **Start** and **Redo** before users click. It says
+why, and what they can do: start an agent, run `qa batch` from CI or a terminal, or ask you. It links to these pages, and
+for admins to the setting. `qa batch --commit` says the same. Redo still goes through the [LSF bridge](#lsf) if you set
+one.
 
 <Shot id="tuning/manual-form" caption="What users see: they choose tests and parameters, and Start sends the batch to the runner this page sets up." />
 
@@ -98,16 +98,34 @@ What the server does with the bridge:
 - **Stop**: `bkill` on the batch's jobs, including the workers of Dask batches.
 
 :::caution[Test the template by hand]
-The commands QA-Board puts in `{bsub_command}` have quotes and here-documents: keep `{bsub_command}` in quotes in the
-template, as above, so that they reach the bridge host unchanged (`qa` escapes them for those quotes), and check it by
-running the template with `bjobs -w` in place of `{bsub_command}` from the backend's container.
+The commands QA-Board puts in `{bsub_command}` have quotes and here-documents. Keep `{bsub_command}` in quotes in the
+template, as above, so that they reach the bridge host unchanged (`qa` escapes them for those quotes). To check the
+template, run it from the backend's container with `bjobs -w` in place of `{bsub_command}`.
 :::
+
+## Stop batches on Slurm, PBS, Grid Engine, HTCondor or OAR {/* #stop-on-hpc */}
+These batches run on [Dask workers](/docs/dask-integration), started from a terminal or by the CI. **Stop runs** in the web app cancels
+their jobs with the scheduler's command: `scancel`, `qselect` and `qdel` (PBS), `qdel` (Grid Engine), `condor_rm` or
+`oardel`. The server's image doesn't have them, and without them the web app says which one is missing.
+
+Rather than installing the scheduler in the image, put a script of that name on the backend's `PATH`, that runs the
+command on a login node:
+
+```bash title="/usr/local/bin/scancel"
+#!/bin/bash
+exec ssh qaboard@<login-node> "$(basename "$0") $(printf '%q ' "$@")"
+```
+
+`printf %q` keeps the arguments' quotes through ssh, which HTCondor's and OAR's need. Make it executable, mount it with
+the ssh key in the backend's container, and use an account that may cancel other people's jobs: an operator of Slurm, PBS
+(`qmgr -c 'set server operators += qaboard@<login-node>'`; root isn't one by default) or Grid Engine.
+QA-Board gives the command the batch's job names and the user who started it, never another user's jobs.
 
 ## On Kubernetes {/* #kubernetes */}
 With `QABOARD_TUNING_RUNNER=kubernetes`, the server starts `qa batch` in a *driver* pod: a Job of one pod, named
 `qa-<first 8 characters of the command id>-driver-<random>`. It runs in the namespace of the commit's
 `runners.kubernetes` settings (else the first allowed namespace), with their image and mounts, as the signed-in
-user's UID and GID, from the server's [users' accounts](/docs/backend-admin/user-management#users-accounts). Its
+user's UID and GID, from the server's [users' accounts](/docs/backend-admin/project-access#users-accounts). Its
 `qa batch --no-wait` creates the runs' Jobs with the namespace's *runs* ServiceAccount, then ends.
 
 With the Helm chart:
@@ -140,7 +158,7 @@ Projects need, in the *qaboard.yaml* of the commits they run:
   artifacts, at the same paths as the server's. See [Run batches on Kubernetes](/docs/kubernetes-runner).
 - Or no mounts, for [projects without a shared storage](/docs/storage/artifacts#uploaded): the pods download the
   commit's artifacts from QA-Board and send their results back with the batch's token, and the driver sends its log.
-  That token only sends this batch's results ([uploads](/docs/backend-admin/uploads#security)).
+  That token only sends this batch's results ([uploads](/docs/backend-admin/uploads-reference#security-batch-token)).
 
 <details>
 <summary>Limits without a shared storage</summary>
@@ -200,9 +218,13 @@ namespace where batches run:
   server first asks its registry whether it has it, with the credentials of `image_pull_secrets` only if its
   ServiceAccount may read Secrets in the namespace, never its own: *No image for this commit* fails the batch right
   away. The server's requests to the registry go to the host the project's *qaboard.yaml* names.
-- Not the commit's `job_template`, `workdir` (the driver runs in the commit's artifacts), `forward_env` (the pod doesn't get the server's environment), `resources` (it gets
-  `QABOARD_KUBERNETES_DRIVER_RESOURCES`), `timeout` and `pod_timeout` (none: `qa optimize` runs as long as its
-  experiment), nor `run_as` (`image` only if you allow it, with `QABOARD_KUBERNETES_ALLOW_RUN_AS_IMAGE`).
+- Not these settings of the commit:
+  - `job_template`;
+  - `workdir`: the driver runs in the commit's artifacts;
+  - `forward_env`: the pod doesn't get the server's environment;
+  - `resources`: it gets `QABOARD_KUBERNETES_DRIVER_RESOURCES`;
+  - `timeout` and `pod_timeout`: the pod has none, because `qa optimize` runs as long as its experiment;
+  - `run_as`: `image` only if you allow it, with `QABOARD_KUBERNETES_ALLOW_RUN_AS_IMAGE`.
 - No QA-Board token: if the server requires one to save results (`ingest.auth` set to `token`), the runs need one, see
   [give the runs a token](/docs/kubernetes-runner#token).
 - The server retries the Kubernetes API for about 15 seconds when it starts or stops a batch, so that users don't wait
@@ -307,10 +329,10 @@ The server only runs `qa batch` itself, in its container, when you set `QABOARD_
 It keeps what `qa` needs: `PATH`, `HOME`, the locale, `QABOARD_HOST` and `QABOARD_PROTOCOL`, proxies, CA bundles,
 `QA_RUNNERS_LSF_BRIDGE`.
 
-This is defense in depth. The projects' code still runs in the server's container, as its account: it can read the
+This is defense in depth. The projects' code still runs in the server's container, as its account. It can read the
 files the server can, like its SAML keys, the LSF bridge's ssh key or a Kubernetes ServiceAccount's token, and reach
 what the server can, like its database. Running the projects' code on the server means trusting every developer of
-every project with the server's container: when you don't, use `lsf` or `kubernetes`, where `qa batch` runs as the
+every project with the server's container. When you don't, use `lsf` or `kubernetes`, where `qa batch` runs as the
 user who started it, away from the server.
 
 ## Users and files {/* #users-and-files */}
@@ -334,7 +356,7 @@ user who started it, away from the server.
 | `QABOARD_DASK_SCHEDULERS` | Comma-separated addresses of the Dask schedulers the server may connect to, to stop batches |
 | `CELERY_BROKER_URL` | The broker, given to `qa batch` with `celery` |
 | `QABOARD_HOST`, `QABOARD_PROTOCOL` | The server's address, given to `qa batch` with `celery` |
-| `QABOARD_ACCOUNTS_COMMAND` | Where the server finds users' UIDs, for `kubernetes`. See [users' accounts](/docs/backend-admin/user-management#users-accounts) |
+| `QABOARD_ACCOUNTS_COMMAND` | Where the server finds users' UIDs, for `kubernetes`. See [users' accounts](/docs/backend-admin/project-access#users-accounts) |
 | `QABOARD_KUBERNETES_*` | The namespaces, accounts and mounts the server may use on Kubernetes: see [One namespace per team](#kubernetes-trust) |
 
 All the server's variables are in [Environment variables](/docs/deploy#optional-environment-variables).

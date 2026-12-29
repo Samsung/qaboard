@@ -19,14 +19,17 @@ const visibleRows = (nodes, is_expanded, parent = null, rows = []) => {
   return rows;
 };
 
-// Lower is shown first: differences that count for bit-accuracy, other differences, then identical files.
+// Lower is shown first: differences that count for bit-accuracy, files that may differ, other differences, then
+// identical files.
 // Folders before files: a folder row tells about many files.
 const rank = node => {
-  const { differs, checked } = node.nodeData ?? {};
+  const { differs, checked, unknown, match } = node.nodeData ?? {};
   const is_file = node.childNodes === undefined ? 1 : 0;
-  if (differs && checked) return 0 + is_file;
-  if (differs) return 2 + is_file;
-  return 4 + is_file;
+  const only_unknown = unknown && (is_file || match);
+  if (differs && checked && !only_unknown) return 0 + is_file;
+  if (differs && checked) return 2 + is_file;
+  if (differs) return 4 + is_file;
+  return 6 + is_file;
 };
 
 const collectFiles = (node, files) => {
@@ -80,16 +83,18 @@ export const file_states = [
   { state: 'different', label: 'different', icon: 'cross' },
   { state: 'added', label: 'added', icon: 'plus' },
   { state: 'removed', label: 'removed', icon: 'minus' },
+  { state: 'unknown', label: "can't tell (no hash)", icon: 'help' },
   { state: 'same', label: 'identical', icon: 'duplicate' },
   { state: 'not_checked', label: 'not checked', icon: 'document' },
 ];
 
-const file_state = ({ checked, match, missing_from_new, missing_from_reference }, has_reference) => {
+const file_state = ({ checked, match, unknown, missing_from_new, missing_from_reference }, has_reference) => {
   if (!checked) return 'not_checked';
   // without a reference, there is nothing to compare with
   if (!has_reference) return undefined;
   if (missing_from_reference) return 'added';
   if (missing_from_new) return 'removed';
+  if (unknown) return 'unknown';
   if (!match) return 'different';
   return 'same';
 };

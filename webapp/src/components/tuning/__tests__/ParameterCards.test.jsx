@@ -7,7 +7,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ParameterCards } from '../ParameterCards';
 import { explore } from '../explore';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
 
 // the card: which run it shows, against which
@@ -47,7 +47,7 @@ describe('ParameterCards', () => {
     expect(first).toContain('vs 1000');
     expect(within(card_of('a.png · base')).getByTestId('card').dataset.keep).toBe('true');
 
-    const slider = within(within(card_of('a.png · base')).getByTestId('parameter-strength')).getByRole('slider');
+    const slider = within(within(card_of('a.png · base')).getByTestId('parameter-strength')).getByRole('slider', { name: 'strength' });
     fireEvent.keyDown(slider, { key: 'ArrowRight', which: 39, keyCode: 39 });
     for (const name of ['a.png · base', 'b.png · base']) {
       const id = shown(name).match(/run (\d+)/)[1];

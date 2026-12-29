@@ -6,7 +6,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { Button, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, ProgressBar, Spinner } from '@blueprintjs/core';
 
 import { errorMessage, isAbort } from '../../api/http';
-import { useComparison } from '../../hooks';
+import { useComparison } from '../../comparison/useComparison';
 import { formatDifference, regionProviders } from './regionProviders';
 import { limiter, regionsKey, regionsQuery, runPairs, sizeKey, useStartedSearches } from './regionSearch';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
@@ -95,7 +95,7 @@ export const RegionsTriage = ({ path, path_ref, provider: provider_id, onProvide
       </p>
       <div style={{ maxHeight: '50vh', overflowY: 'auto' }}>
         <table className="bp6-html-table bp6-compact bp6-interactive" style={{ width: '100%' }}>
-          <thead><tr><th>Run</th><th>Largest difference</th><th>Regions</th><th aria-label="Go to the run" /></tr></thead>
+          <thead><tr><th>Run</th><th>Largest difference</th><th>Regions</th><th><span className="qa-sr-only">Go to the run</span></th></tr></thead>
           <tbody>
             {rows.map(row => <tr key={row.output_new.id} onClick={row.status === 'done' && row.regions.length ? () => onShow(row.output_new.id) : undefined}>
               <td style={{ wordBreak: 'break-all' }}>{runName(row.output_new)}</td>

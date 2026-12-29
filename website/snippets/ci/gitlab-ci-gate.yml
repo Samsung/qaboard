@@ -1,6 +1,6 @@
 # Runs your test set on every push, then fails the pipeline when the results regress against the
-# reference (qa gate is experimental). The runner must mount the results storage at the same path as
-# the server (e.g. /mnt/qaboard): with the docker executor, add it to the runner's volumes.
+# reference (qa gate is experimental). The runner must reach the server, and QABOARD_TOKEN be a masked
+# CI/CD variable: qa sends it the runs' files.
 stages: [test, gate]
 
 variables:
@@ -22,8 +22,7 @@ quality-gate:
   when: always
   script:
     # posts a commit status, and a comment on the commit's merge request, with GITLAB_ACCESS_TOKEN
-    # (a masked CI/CD variable, scope api)
+    # (a masked CI/CD variable that isn't protected: a project access token, scope api, role Developer)
+    # Until your reference branch has results, the gate can't decide, and fails: add --allow-undecidable for the first ones.
+    # Then remove it, as a commit that renames all its tests can't be decided either
     - qa gate --post-status gitlab --post-comment gitlab
-  # optional: when the gate can't decide (exit code 2), warn instead of failing the pipeline
-  allow_failure:
-    exit_codes: 2

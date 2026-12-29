@@ -1,5 +1,5 @@
 // Dynamic options: values found in each output's files (e.g. :frame/out.png), merged for the controls panel
-import { calculateOptionValues, configureOption, defaultRule, mergeOptions, optionLabel, parseVisualizationOptions, resolveOptionValue } from '../utils/dynamicOptions';
+import { calculateOptionValues, compute_options, configureOption, defaultRule, mergeOptions, optionLabel, parseVisualizationOptions, resolveOptionValue } from '../utils/dynamicOptions';
 
 const options_for = (path, files) => {
   const { options } = parseVisualizationOptions([{ name: 'Out', path }]);
@@ -75,4 +75,23 @@ test('option names are shown like labels', () => {
   expect(optionLabel('frame')).toBe('Frame');
   expect(optionLabel('Debug_maps')).toBe('Debug maps');
   expect(optionLabel('noise-level')).toBe('Noise level');
+});
+
+describe("an option is only for the visualizations that use it", () => {
+  const stages = { name: 'Stage', path: 'stages/:stage.jpg' };
+  const manifest = Object.fromEntries(['stages/1.jpg', 'stages/2.jpg', 'out.jpg'].map(path => [path, {}]));
+
+  test('not for those without files in the run', () => {
+    const { options } = compute_options([stages, { name: 'Stage, hw-model', path: 'stages/:stage.png' }], manifest);
+    expect(options.stage).toMatchObject({ values: ['1', '2'], views: ['Stage'], paths: ['stages/:stage.jpg'] });
+  });
+  test('both, when both have files', () => {
+    const { options } = compute_options([stages, { name: 'Stage, hw-model', path: 'stages/:stage.png' }], { ...manifest, 'stages/3.png': {} });
+    expect(options.stage).toMatchObject({ values: ['1', '2', '3'], views: ['Stage', 'Stage, hw-model'] });
+  });
+  test('not for those that show every file, or give the pattern to their viewer', () => {
+    expect(compute_options([{ ...stages, display: 'all' }], manifest).options).toEqual({});
+    expect(compute_options([{ ...stages, display: 'viewer' }], manifest).options).toEqual({});
+    expect(compute_options([{ ...stages, display: 'single' }], manifest).options.stage.views).toEqual(['Stage']);
+  });
 });

@@ -1,7 +1,8 @@
 // The audio viewer's computations. Run with: cd webapp && npm test -- --run src/viewers/audio
-import { CLIP, dbfs, difference, fft, frequencyRow, levels, loudness, matchingGains, mixdown, peaks, rowFrequency, stft, summarize } from '../dsp';
+import { align, CLIP, dbfs, delayOf, difference, fft, frequencyRow, levels, loudness, matchingGains, mixdown, peaks, rowFrequency, stft, summarize } from '../dsp';
 import { formatDb, formatRate, formatTime, timeTicks } from '../format';
 import { magma } from '../colormap';
+import { waveformLevel } from '../draw';
 
 const sine = (frequency, rate, seconds, amplitude = 1) =>
   Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => amplitude * Math.sin(2 * Math.PI * frequency * i / rate));
@@ -58,6 +59,58 @@ describe('levels', () => {
     expect(Array.from(diff)).toEqual([0, 0.25, 0.25]);
     // different channel counts: the mixdowns
     expect(difference([Float32Array.from([1]), Float32Array.from([0])], [Float32Array.from([0.5])])).toHaveLength(1);
+  });
+});
+
+describe('the height of waveforms', () => {
+  it('is the samples, or their level in dB down to -60', () => {
+    expect([0, 0.5, -0.25, 1.5].map(v => waveformLevel(v, false))).toEqual([0, 0.5, -0.25, 1]);
+    // 18 dB lower: 70% of the lane instead of 13%
+    expect(waveformLevel(10 ** (-18 / 20), true)).toBeCloseTo(0.7, 6);
+    expect(waveformLevel(-0.1, true)).toBeCloseTo(-2 / 3, 6);
+    expect([0, 0.0005, 1, -2].map(v => waveformLevel(v, true))).toEqual([0, 0, 1, -1]);
+  });
+});
+
+describe('aligning', () => {
+  let seed = 7;
+  const noise = length => Float32Array.from({ length }, () => (seed = (seed * 48271) % 2147483647) / 2147483647 - 0.5);
+  // late by `delay` samples, or early when it's negative
+  const moved = (samples, delay) => Float32Array.from(samples, (_, i) => samples[i - delay] ?? 0);
+  const peak = channels => levels(channels).peak;
+
+  it.each([0, 1, -1, 37, -480, 7000])('finds a delay of %i samples', delay => {
+    const sound = noise(20000);
+    expect(delayOf([moved(sound, delay)], [sound], 8000)).toBe(delay);
+    // quieter, with noise, in stereo
+    const other = moved(sound, delay).map((v, i) => 0.3 * v + 0.05 * sound[(i * 7) % 20000]);
+    expect(delayOf([other, other], [sound, sound], 8000)).toBe(delay);
+  });
+
+  it('measures long sounds where they are loud, and takes the shortest delay of a tone', () => {
+    const long = new Float32Array(600000);
+    long.set(noise(100000), 450000);
+    expect(delayOf([moved(long, 12)], [long], 48000)).toBe(12);
+    const tone = sine(1000, 48000, 1);  // a period is 48 samples
+    expect(delayOf([moved(tone, 5)], [tone], 48000)).toBe(5);
+  });
+
+  it("doesn't align sounds that have nothing in common, or silence", () => {
+    expect(delayOf([noise(20000)], [noise(20000)], 8000)).toBeNull();
+    expect(delayOf([new Float32Array(100)], [noise(100)], 8000)).toBeNull();
+  });
+
+  it('leaves nothing of a delay alone, the ends included', () => {
+    const sound = noise(5000);
+    for (const delay of [3, -3]) {
+      const late = moved(sound, delay);
+      expect(peak(difference([late], [sound]))).toBeGreaterThan(0.4);
+      expect(peak(difference(...align([late], [sound], delay)))).toBe(0);
+    }
+    // a longer reference, as long as the new one once aligned
+    const [a, b] = align([sound.subarray(0, 4000)], [sound], 0);
+    expect([a[0].length, b[0].length]).toEqual([4000, 4000]);
+    expect(peak(difference(a, b))).toBe(0);
   });
 });
 
