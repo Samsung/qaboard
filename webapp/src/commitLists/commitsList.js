@@ -1,10 +1,11 @@
 // @ts-check
 // The lists of commits and batches of a project's pages: whose, with the CI's or not, how many
-import { useMemo, useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
+import { persist } from "zustand/middleware";
 
-import { userQuery, logged_out_user, projectQuery, commitsQuery, commitsPagesQuery, commits_of, commits_page_size, anyBatchQuery } from "../api/queries";
+import { userQuery, logged_out_user, projectQuery, commitsQuery, commitsPagesQuery, commits_of, commits_page_size, anyBatchQuery, list_of_another_day } from "../api/queries";
 import { usePrefsStore } from "../stores/prefs";
 import { reference_branch_of } from "../defaults";
 import { chosen_metrics, list_metric_keys, with_key_metrics } from "../metrics/keyMetrics";
@@ -13,7 +14,7 @@ import { useUser } from "../hooks/server";
 /** @import { Query } from "@tanstack/react-query" */
 /** @import { StoreApi, UseBoundStore } from "zustand" */
 /** @import { CommitsList, ListedCommit, Metrics, Project, Selection, User } from "../api/types" */
-/** @typedef {{ scope: 'mine' | 'all', is_default: boolean, has_scope: boolean, ready: boolean, user_id: number | null, hide_ci: boolean, user: string | null, fell_back?: boolean, may_show_ci?: boolean }} ListScope */
+/** @typedef {{ scope: 'mine' | 'all', is_default: boolean, has_scope: boolean, ready: boolean, user_id: number | null, hide_ci: boolean, user: string | null, fell_back?: boolean, may_show_ci?: boolean, wants_no_ci: boolean }} ListScope */
 
 // The metrics the commits endpoint aggregates per batch (median, average), with their targets:
 // The Trends page's (dashboard_metrics), else those that rows of commits and the branch's chart show (metrics/keyMetrics.js).
@@ -56,7 +57,7 @@ export function useListScope(selected) {
   const { route, branch } = selected;
   const has_scope = route.is_commits && !branch;
   const hide_ci_info = useHideCi(selected, has_scope, user);
-  const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci, user: null };
+  const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci, wants_no_ci: hide_ci_info.hide_ci, user: null };
   // without them, their list would be empty
   const hide_ci = info.hide_ci && !(hide_ci_info.is_default && own_results === 'ci');
   /** @type {Omit<ListScope, "is_default">} */
@@ -123,14 +124,21 @@ function useHideCi(selected, has_scope, user) {
   return { hide_ci: Array.isArray(batches) && batches.length > 0, is_default: true, ready: !isPending || !project };
 }
 
-// What users have in the projects where their list was empty, for the session: 'ci', commits that only the CI ran:
-// their list shows the CI's results, or 'none': they see everyone's. Shared by the page and the sidebar.
+// What users have in the projects where their list was empty: 'ci', commits that only the CI ran: their list shows the
+// CI's results, or 'none': they see everyone's. Shared by the page and the sidebar. It takes a few requests one after
+// the other to know: we remember it, and check it once per session (`checked`), they may have run something since.
 /** @typedef {'ci' | 'none'} OwnResults */
-/** @type {UseBoundStore<StoreApi<{ keys: Record<string, OwnResults>, add: (key: string, results: OwnResults) => void }>>} */
-const useOwnResults = create(set => ({
+/** @typedef {{ keys: Record<string, OwnResults>, checked: Record<string, boolean>, add: (key: string, results: OwnResults) => void, check: (key: string, is_empty: boolean) => void }} OwnResultsStore */
+/** @type {UseBoundStore<StoreApi<OwnResultsStore>>} */
+export const useOwnResults = create()(persist(/** @type {(set: StoreApi<OwnResultsStore>["setState"]) => OwnResultsStore} */ (set => ({
   keys: {},
-  add: (key, results) => set(state => ({ keys: { ...state.keys, [key]: results } })),
-}));
+  checked: {},
+  add: (key, results) => set(state => ({ keys: { ...state.keys, [key]: results }, checked: { ...state.checked, [key]: true } })),
+  check: (key, is_empty) => set(state => ({
+    keys: is_empty ? state.keys : Object.fromEntries(Object.entries(state.keys).filter(([other]) => other !== key)),
+    checked: { ...state.checked, [key]: true },
+  })),
+})), { name: 'qaboard-own-results', partialize: state => /** @type {OwnResultsStore} */ ({ keys: state.keys }) }));
 
 // The commits shown on the current page: the project's latest, a branch's or a committer's,
 // in the date range from the URL. On the Trends page they come with all their outputs.
@@ -144,7 +152,8 @@ const useOwnResults = create(set => ({
  * @returns {CommitsList}
  */
 export function useCommitsListState(selected, project_data, { enabled, refetchInterval, ignore_search = false }) {
-  const { project, branch, committer, date_range, route, selected_batch_new } = selected;
+  const { project, branch, committer, date_range, has_dates, route, selected_batch_new } = selected;
+  const queryClient = useQueryClient();
   const paginated = !route.is_history;
   const search = paginated && !ignore_search ? selected.search.trim() : '';
   const dashboard = route.is_history;
@@ -162,6 +171,8 @@ export function useCommitsListState(selected, project_data, { enabled, refetchIn
   // only mine, without the CI's (see useListScope)
   const scope_info = useListScope(selected);
   const { fell_back } = scope_info;
+  // the default would be their own list, if they had one
+  const has_own_default = scope_info.has_scope && scope_info.is_default && (!!fell_back || scope_info.scope === 'mine');
   const addOwnResults = useOwnResults(state => state.add);
   // Searches look at all the commits, whoever ran them and wherever from: e.g. a commit found by its id, whose
   // batches were deleted
@@ -198,7 +209,14 @@ export function useCommitsListState(selected, project_data, { enabled, refetchIn
   // Infinite queries refetch all their pages one after the other: we only refresh lists users didn't scroll through
   /** @type {number | ((query: Query<any, any, any, any>) => number | false) | undefined} */
   const pages_refetch_interval = refetchInterval && (query => (query.state.data?.pages?.length ?? 0) > 1 ? false : refetchInterval);
-  const pages_query = useInfiniteQuery({ ...commitsPagesQuery({ ...params, q: search || undefined, page_size }), enabled: can_fetch && paginated, refetchInterval: pages_refetch_interval });
+  const pages_options = commitsPagesQuery({ ...params, q: search || undefined, page_size });
+  const pages_query = useInfiniteQuery({
+    ...pages_options,
+    enabled: can_fetch && paginated,
+    refetchInterval: pages_refetch_interval,
+    placeholderData: (previous, previous_query) => (!has_dates && !search ? list_of_another_day(queryClient, pages_options.queryKey) : undefined)
+      ?? /** @type {Function} */ (pages_options.placeholderData)(previous, previous_query),
+  });
   const query = paginated ? pages_query : all_query;
 
   const default_branch = reference_branch_of(project_data, null) ?? undefined;
@@ -223,10 +241,31 @@ export function useCommitsListState(selected, project_data, { enabled, refetchIn
   const no_own_commits = own_list_empty && own_commits.isSuccess && !own_commits.isPlaceholderData && own_commits.data.length === 0;
   const own_batches = useInfiniteQuery({ ...anyBatchQuery({ project, scope: 'mine', viewer: scope_info.user_id }), enabled: no_own_commits });
   const show_ci = own_list_empty && !!scope_info.may_show_ci && own_commits.isSuccess && !own_commits.isPlaceholderData && own_commits.data.length > 0;
-  const show_everyone = no_own_commits && scope_info.is_default && own_batches.data?.pages[0]?.batches?.length === 0;
-  if (show_ci || show_everyone)
-    addOwnResults(`${scope_info.user_id}|${project}`, show_ci ? 'ci' : 'none');
-  const finding_own = own_list_empty && (own_commits.isLoading || (no_own_commits && own_batches.isLoading) || show_ci || show_everyone);
+  // that they ran nothing may be an answer from their last visit: we wait for today's before we remember it
+  const no_own_batches = own_batches.data?.pages[0]?.batches?.length === 0;
+  const checking_batches = own_batches.isLoading || (scope_info.is_default && no_own_batches && own_batches.isFetching);
+  const show_everyone = no_own_commits && scope_info.is_default && no_own_batches && !checking_batches;
+  const own_key = `${scope_info.user_id}|${project}`;
+  const found_own = show_ci ? 'ci' : show_everyone ? 'none' : null;
+  useEffect(() => {
+    if (found_own) addOwnResults(own_key, found_own);
+  }, [found_own, own_key, addOwnResults]);
+  const finding_own = own_list_empty && (own_commits.isLoading || (no_own_commits && checking_batches) || !!found_own);
+  // Remembered from another session: is their own list still empty? If not they get it back, already loaded
+  const to_check = useOwnResults(state => !!state.keys[own_key] && !state.checked[own_key]);
+  const checkOwnResults = useOwnResults(state => state.check);
+  const own_again = useInfiniteQuery({
+    ...commitsPagesQuery({ ...params, scope: 'mine', viewer: scope_info.user_id, origin: scope_info.wants_no_ci ? 'webapp,local' : undefined, page_size }),
+    enabled: can_fetch && to_check && has_own_default && !search,
+    placeholderData: undefined,
+  });
+  const own_again_empty = own_again.isSuccess && !own_again.isFetching ? commits_of(own_again.data).length === 0 : undefined;
+  useEffect(() => {
+    if (to_check && own_again_empty !== undefined) checkOwnResults(own_key, own_again_empty);
+  }, [to_check, own_again_empty, own_key, checkOwnResults]);
+  // lists of my commits, or without the CI's, may not have the default branch's latest commit: we ask for it.
+  // Branch and committer pages keep their latest listed commit.
+  const filtered = query_scope === 'mine' || (query_hide_ci && !branch && !committer);
   // Thanks to TanStack Query's structural sharing, refetches that bring nothing new keep the same arrays
   const derived = useMemo(() => {
     const all = data ?? [];
@@ -234,18 +273,18 @@ export function useCommitsListState(selected, project_data, { enabled, refetchIn
     // deleted, to run tests on them again. Trends asks for the CI's batch only and draws results: it hides commits
     // without them, except recent ones (their CI may still be running).
     const commits = dashboard && all.some(has_batches) ? all.filter(c => c.is_recent || has_batches(c)) : all;
-    // lists of my commits, or without the CI's, may not have the default branch's latest commit: we ask for it.
-    // Branch and committer pages keep their latest listed commit.
-    const filtered = query_scope === 'mine' || (query_hide_ci && !branch && !committer);
     const latest_commit = filtered ? undefined : branch ? all[0] : all.find(c => c.branch === default_branch);
     return { commits, ids: all.map(c => c.id), latest_commit };
-  }, [data, dashboard, branch, committer, default_branch, query_scope, query_hide_ci]);
+  }, [data, dashboard, branch, default_branch, filtered]);
 
   // The project's latest commit on its default branch may not be in the pages we loaded:
-  // other branches can have many more recent commits. We then ask for it.
-  const wants_latest = enabled && !!project && paginated && !branch && !committer && !!default_branch && query.isSuccess && !derived.latest_commit;
+  // other branches can have many more recent commits. We then ask for it. Lists that can't have it don't wait to know:
+  // it shows above them, and would push them down later.
+  const wants_latest = enabled && !!project && paginated && !branch && !committer && !!default_branch && (filtered ? can_fetch : query.isSuccess) && !derived.latest_commit;
+  const latest_options = commitsQuery({ project, branch: default_branch, from: params.from, to: params.to, metrics, limit: 1 });
   const { data: latest_on_default } = useQuery({
-    ...commitsQuery({ project, branch: default_branch, from: params.from, to: params.to, metrics, limit: 1 }),
+    ...latest_options,
+    placeholderData: () => has_dates ? undefined : list_of_another_day(queryClient, latest_options.queryKey),
     enabled: wants_latest,
     refetchInterval,
   });

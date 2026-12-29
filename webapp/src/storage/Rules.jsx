@@ -70,8 +70,11 @@ export const Rules = ({ project }) => {
 // "Results deleted after 1 month": a button on the project's pages, that opens the rules
 export const RulesButton = ({ project }) => {
   const { is_logged } = useUser();
-  const { data } = useQuery({ ...rulesQuery(project), enabled: !!is_logged && !!project });
+  const { data, isLoading } = useQuery({ ...rulesQuery(project), enabled: !!is_logged && !!project });
   const rules = data?.rules ?? [];
+  // its place: showing up later, it can push the list down (the toolbar wraps)
+  if (is_logged && isLoading)
+    return <Button variant="minimal" size="small" icon="automatic-updates" text="Results kept" className={Classes.SKELETON} disabled aria-hidden="true"/>;
   if (!is_logged || !data) return null;
   const garbage = rules.find(rule => rule.kind === 'garbage_collect' && !rule.dry_run && rule.after);
   const text = garbage ? `Results deleted after ${garbage.after}` : rules.length ? 'Deletion rules' : 'Results kept';

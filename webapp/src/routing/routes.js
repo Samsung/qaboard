@@ -35,7 +35,7 @@ const ChooseNamePage = page(() => import("../login/ChooseNamePage"));
 const PersonPage = page(() => import("../people/PersonPage"));
 
 // The pages most clicks lead to are fetched ahead of time (App.jsx): the first click shows them at once
-export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
+export const preloadMainPages = () => Promise.all([ProjectHome.preload(), CiCommitList.preload(), CiCommitResults.preload()]);
 
 /** @type {Record<string, any>} */
 const pages = {
