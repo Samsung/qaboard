@@ -2,7 +2,7 @@
 // with the names and colors of what the page compares. It downloads and decodes the files itself.
 import { useState } from "react";
 
-import { useLabels } from "../comparison/useComparison";
+import { useLabels, usePage } from "../comparison/useComparison";
 import { AudioViewer } from "./audio/AudioViewer";
 import { isRegion } from "./audio/regions";
 import { file_state, state_of_file } from "./fileState";
@@ -10,6 +10,7 @@ import { usePutAway } from "./putAway";
 import { usePrefsStore } from "../stores/prefs";
 import { run_file_url } from "../utils/paths";
 import { is_time_region, run_view } from "./runView";
+import { useTimedAnnotations } from "./timedAnnotations";
 
 // what people chose, for all the sounds
 const useAudioPrefs = () => ({
@@ -57,6 +58,8 @@ const AudioFileViewer = ({
   const resolved_labels = useLabels(labels);
   const prefs = useAudioPrefs();
   const paused = usePutAway();
+  // what people marked on the run's input. Not on the rows of a grid of sounds
+  const annotations = useTimedAnnotations(output_new, usePage()?.project, { enabled: !compact });
   const src = run_file_url(output_new, path);
   // without the reference's file, we show the new one alone
   const has_ref = !!src && !!output_ref && !output_ref.deleted && output_ref.id !== output_new.id;
@@ -75,6 +78,7 @@ const AudioFileViewer = ({
     region={isRegion(linked_region) ? linked_region : undefined}
     onSelectionChange={saveRegion}
     regions={timeRegions(output_new)}
+    editableRegions={annotations}
   />;
 };
 
