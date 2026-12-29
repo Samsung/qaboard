@@ -1003,10 +1003,6 @@ shot('commit/image-raw-values', {
   },
 });
 
-   await ui.settle();
-  },
-});
-
 // Output files: the tree of a run's files, only those that differ from the reference's by default. A folder opens with
 // its caret (a click on its name does nothing), a file shows its diff below the tree.
 const treeCaret = (scope: Locator, folder: string) => scope.locator('.bp6-tree-node-content')
