@@ -2005,6 +2005,18 @@
   user-select: text;
   cursor: text;
 }
+/* valuesBelow: a line under the images, the values and the images' size */
+.qiv-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 26px;
+}
+.qiv-footer-size {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
 .qiv-base-toggle,
 .qiv-pin-chip {
   flex: 0 0 auto;

@@ -2,7 +2,7 @@
 // selected and its images. "Run chain" runs it again with the values changed, as a batch of the commit (request.js).
 // ?simulation=<run> says which run, &simulated=<run> which of its simulations is open.
 import { useEffect, useMemo, useState } from "react";
-import { Button, Checkbox, Classes, Intent, Spinner, Tag } from "@blueprintjs/core";
+import { Button, Checkbox, Classes, Icon, Intent, Spinner, Tag } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../api/http";
 import { useRefreshCommit } from "../hooks/commits";
@@ -12,7 +12,7 @@ import { useBatchSituation } from "../batches/batchSituation";
 import { track } from "../telemetry/analytics";
 import { toaster } from "../toaster";
 import { run_ref } from "../utils/runFilters";
-import { is_running, run_status } from "../runs/runStatus";
+import { run_status } from "../runs/runStatus";
 import { BatchesUnavailable } from "../batches/BatchesUnavailable";
 import { NonIdealState } from "../components/states";
 import { batchSubmissions } from "../components/logs/submissions";
@@ -28,8 +28,10 @@ import { PalettePicker, useLook, usePalette } from "./Palette";
 import { PixelIcons } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
 import { MetricsSettings, RunMetrics, useMetricKeys } from "./RunMetrics";
-import { StreamImages } from "./StreamImages";
+import { ImagesWindow, StreamsOf } from "./ImagesWindow";
+import { useImagesWindow, window_param } from "./imagesWindow";
 import { useFullScreen } from "./useFullScreen";
+import { useWindowSize } from "./useWindowSize";
 import "./simulation.css";
 import "./chrome.css";
 import "./clean.css";
@@ -37,6 +39,7 @@ import "./clean.css";
 const no_edits = {};
 const no_files = {};
 const no_parameters = {};
+const no_picks = {};
 
 const show_simulation = output => updateSelected({ simulated: output ? String(run_ref(output)) : undefined }, { replace: true, defaults: url_defaults });
 
@@ -46,6 +49,7 @@ export const SimulationView = ({ project, commit, config, metrics, controls, onC
   // here: the page keeps its look between two runs, and without one
   const palette = usePalette();
   const look = useLook();
+  if (query[window_param]) return <ImagesWindow id={String(query[window_param])} project={project} commit={commit} config={config}/>;
   const run = find_run(commit, query.simulation)?.run;
   if (!run) return <><PixelIcons palette={palette} look={look}/>{commit?.is_loaded ? <NonIdealState
     icon="search"
@@ -159,6 +163,21 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
     : loading ? 'Reading the parameters' : invalid.length ? `Not valid: ${invalid.join(', ')}` : undefined;
   const shown_metrics = useMetricKeys(project, metrics, shown.metrics ?? no_parameters);
 
+  // What the images show, here or in their own window. `picks`: the streams people chose
+  const { height: window_height } = useWindowSize();
+  const [picks, setPicks] = useState(no_picks);
+  const onPick = pick => setPicks(picks => ({ ...picks, ...pick }));
+  const view = { output: shown, original: opened ? run : null, label: name, block, inputs: input_streams(shown_blocks, selected), picks,
+    not_run: stopped_after ? `${opened ? name : 'The original run'} stopped after ${stopped_after}: ${block.name} didn't run.` : null };
+  const { image_mode, image_diff, diff } = controls;
+  const images_window = useImagesWindow({
+    view: { ...view, controls: { image_mode, image_diff, diff } },
+    onChange: ({ pick, controls: changes }) => pick ? onPick(pick) : onControlsChange(changes),
+  });
+  const openImagesWindow = () => {
+    if (!images_window.open()) toaster.show({ message: 'The browser blocked the window: allow pop-ups for this site, then try again', intent: Intent.WARNING, timeout: 10000 }, 'simulation-images');
+  };
+
   return <>
     <PixelIcons palette={palette} look={look}/>
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
@@ -213,7 +232,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           />
         </div>
       </div>
-      <div className="qa-sim-panels">
+      <div className="qa-sim-panels" data-images-out={images_window.is_open || undefined}>
         <div className="qa-sim-panel">
           <h3>Blocks</h3>
           <ListScroll>
@@ -230,25 +249,18 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
             {block && <BlockParams key={block.id} block={block} values={values} originals={originals} edits={edits} onEdit={edit} onReset={reset}/>}
           </div>
         </div>
-        <div className="qa-sim-panel">
-          <h3>Images {block && <small>{block.name}</small>}</h3>
+        {images_window.is_open ? <button type="button" className="qa-sim-panel qa-sim-images-out" title="Close the images' window and put them back here" onClick={images_window.close}>
+          <Icon icon="import" size={14}/>
+          <span>Bring the images back</span>
+        </button> : <div className="qa-sim-panel">
+          <h3>
+            Images {block && <small>{block.name}</small>}
+            <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
+          </h3>
           <div className="qa-sim-scroll">
-            {ready && stopped_after ? <p className="qa-sim-note">{opened ? name : 'The original run'} stopped after {stopped_after}: {block.name} didn't run.</p> : ready ? <StreamImages
-              project={project}
-              commit={commit}
-              config={config}
-              output={shown}
-              original={opened ? run : null}
-              label={name}
-              block={block}
-              inputs={input_streams(shown_blocks, selected)}
-              around={around}
-              palette={palette}
-              controls={controls}
-              onControlsChange={onControlsChange}
-            /> : <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>{name} {is_running(shown) ? 'is running' : 'waits to start'}…</div>}
+            <StreamsOf {...{ view, project, commit, config, palette, controls, onControlsChange, onPick }} height={window_height - around - 40}/>
           </div>
-        </div>
+        </div>}
       </div>
       <div className="qa-sim-status" aria-live="polite">
         {/* which run it is: the history's button says it */}

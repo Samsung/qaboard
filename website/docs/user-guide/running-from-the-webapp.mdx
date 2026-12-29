@@ -113,7 +113,12 @@ your way when you do: it goes away once the new one does everything you need.
   it: the run skips it. Click again to undo. The blocks that won't run are in the shade.
 - **Parameters**: the values of the selected block, as the run had them. Changed values are highlighted; the arrow
   next to one brings back the run's.
-- **Images**: what the block read and wrote.
+- **Images**: what the block read and wrote, a tab per stream, in the [image viewer](/docs/user-guide/image-viewer). The
+  line under an image has its size and the values under the pointer.
+
+The button at the top right of **Images** opens them in their own window, e.g. on another screen. It follows the
+simulation: select a block, or run the chain, and its images change. Close the window, or click **Bring the images
+back**, to put them back in their place.
 
 The bar at the top says which run it is. **Run** opens another run of the commit, and **Commit** the same input and
 configuration on another commit of the branch. **Branch** goes to the latest commit of another branch that has runs. Values you changed but didn't run are lost. **All runs** goes back to the commit's page.

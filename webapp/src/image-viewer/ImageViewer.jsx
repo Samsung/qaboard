@@ -29,6 +29,8 @@ const ZOOM_STEP = 1.5;
 // With quietToolbar: the tools that show only when the pointer is over the viewer or it has the focus (image-viewer.css).
 // Not the ones that say what's on, e.g. a blind test or adjusted colors
 const SECONDARY = 'qiv-secondary';
+// With valuesBelow, the line under the images (.qiv-footer)
+const FOOTER_HEIGHT = 26;
 // The keyboard shortcuts work all over the page: they go to the viewer in full screen, else the one under the mouse, else
 // the one with the focus, else the one used last if it's in view, else the first in view
 const viewers = new Set();
@@ -123,6 +125,7 @@ export const ImageViewer = ({
   compact = false,
   onCompactChange,
   quietToolbar = false,
+  valuesBelow = false,
   compareWith = [],
   compared: compared_prop,
   defaultCompared = null,
@@ -422,7 +425,7 @@ export const ImageViewer = ({
   const analysis_panel = useRef(null);
   const analysis_height = useHeight(analysis_panel, fullscreen && show_analysis);
   const max_height = Math.max(120, fullscreen
-    ? window_height - header_height - (show_analysis ? analysis_height : 0) - 24
+    ? window_height - header_height - (show_analysis ? analysis_height : 0) - 24 - (valuesBelow ? FOOTER_HEIGHT : 0)
     : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
   const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen, reveal_analysis);
   const fit = (columns, rows) => Math.floor(Math.max(0, Math.min(
@@ -929,6 +932,25 @@ export const ImageViewer = ({
   const announced_count = announced ? announced.total ?? announced.regions.length : 0;
   const adjusted = changedAdjustments(adjustments).length > 0;
 
+  // The values under the pointer: above the images, or under them (valuesBelow), next to the images' size
+  const readout = !numeric && !n_way && show_details && <Readout
+    controller={controller}
+    tiles={tiles}
+    images={images}
+    comparing={comparing}
+    names={names}
+    order={[first, second]}
+    neutral={hidden}
+    diff={diff}
+    base={base}
+    onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
+    pinHint={single ? 'Shift+click a pixel to pin it' : 'click a pixel to pin it'}
+    hint={touch_first ? `${single ? 'Tap to show the other image' : 'Tap a pixel for its values'} · pinch to zoom · ${cooperative ? 'two fingers to move' : 'drag to move'}` : undefined}
+    sizes={{ a: size_a, b: size_b }}
+    labeled={valuesBelow || (!single && comparing)}
+  />;
+  const size_text = sizes_differ ? [first, second].map(name => `${names[name]} ${formatSize(snapshot[name]) ?? '…'}`).join(' · ') : formatSize(main_size);
+
   return <div
     ref={root}
     className={`qiv ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !target && !hidden ? 'qiv-vs-other' : ''} ${n_way ? 'qiv-n-way' : ''} ${compact && !fullscreen ? `qiv-compact ${chrome ? 'qiv-chrome-open' : ''}` : ''} ${quietToolbar && !fullscreen ? 'qiv-quiet' : ''} ${className}`}
@@ -1121,22 +1143,7 @@ export const ImageViewer = ({
       onPair={(i, j) => setPair([imageKey(list[i]), imageKey(list[j])])}
     />}
     {numeric && numeric.renderHeader?.({ controller, tiles, images, sizes, names, order: [first, second], comparing, mode, neutral: hidden, active: visible })}
-    {!numeric && !n_way && show_details && <Readout
-      controller={controller}
-      tiles={tiles}
-      images={images}
-      comparing={comparing}
-      names={names}
-      order={[first, second]}
-      neutral={hidden}
-      diff={diff}
-      base={base}
-      onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
-      pinHint={single ? 'Shift+click a pixel to pin it' : 'click a pixel to pin it'}
-      hint={touch_first ? `${single ? 'Tap to show the other image' : 'Tap a pixel for its values'} · pinch to zoom · ${cooperative ? 'two fingers to move' : 'drag to move'}` : undefined}
-      sizes={{ a: size_a, b: size_b }}
-      labeled={!single && comparing}
-    />}
+    {!valuesBelow && readout}
     {names_above && <div className="qiv-names" style={{ width: stage_width }}>
       {[first, second].map(name => label(name, 'left', { left: paneStyle(name).left, maxWidth: pane_width }))}
     </div>}
@@ -1331,6 +1338,10 @@ export const ImageViewer = ({
       {mode === 'single' && !n_way && label(first, 'left')}
       <Minimap controller={controller} image={hidden ? images[first] : images.a} size={size_a} />
     </div>
+    {valuesBelow && <div className="qiv-footer">
+      {readout}
+      {size_text && <span className="qiv-footer-size" title="The size of the image, in pixels">{size_text}</span>}
+    </div>}
     {show_analysis && !fullscreen && analysis_seen === false && <div className="qiv-analysis-cue-wrap">
       <button
         type="button"

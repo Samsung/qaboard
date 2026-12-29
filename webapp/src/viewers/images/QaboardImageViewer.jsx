@@ -387,6 +387,8 @@ const ImageViewerForRuns = ({
   // reference's, with its image
   boxes,
   boxes_ref,
+  // pages about one run (../../simulation/): all the tools always show, and the values and the size are under the images
+  one_run = false,
 }) => {
   const labels = useLabels(labels_);
   // What the run asks for its images (its `view.images`, askedView.js): the comparison mode, the analysis panel, what
@@ -599,7 +601,8 @@ const ImageViewerForRuns = ({
     compact={contact_sheet && !fullscreen}
     onCompactChange={on => setRunsLayout(on ? 'sheet' : 'cards')}
     // many viewers on a page: their tools show on hover
-    quietToolbar
+    quietToolbar={!one_run}
+    valuesBelow={one_run}
     compareWith={compare_with}
     compared={compared}
     onComparedChange={value => { use('compare'); setCompared(path, output_new.id, value, compared_page); }}

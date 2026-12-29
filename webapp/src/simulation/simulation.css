@@ -112,7 +112,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim .bp6-text-muted { color: var(--sim-muted); }
 /* it fills the window: the page doesn't scroll, its panels do. Unless the window is too short, or a message is above */
 .qa-sim { height: calc(100vh - var(--sim-above) - 24px); min-height: 480px; }
-@media (min-height: 600px) { html:has(.qa-sim[data-fits]) { overflow: hidden; } }
+@media (min-width: 1101px) and (min-height: 600px) { html:has(.qa-sim[data-fits]) { overflow: hidden; } }
 /* over the whole page, under its menus and messages */
 .qa-sim[data-full-screen] { position: fixed; inset: 0; z-index: 19; height: auto; overflow: auto; }
 
@@ -259,7 +259,7 @@ html.bp6-dark .qa-sim-thumb { background: var(--sim-text); }
 .qa-sim-image h4 > :first-child { margin-left: 8px; }
 .qa-sim-image h4 button { margin-bottom: -1px; padding: 1px 9px; font: var(--sim-size)/17px var(--sim-font); color: var(--sim-muted); background: var(--sim-face); border: 1px solid var(--sim-shade); border-radius: var(--sim-round) var(--sim-round) 0 0; box-shadow: inset 1px 1px var(--sim-light); cursor: pointer; }
 .qa-sim-image h4 button[aria-pressed="true"] { padding-top: 3px; color: var(--sim-text); background: var(--sim-field); border-bottom-color: var(--sim-field); }
-.qa-sim-image h4 .qa-sim-stream { padding-bottom: 2px; font-weight: 400; }
+.qa-sim-image h4 button:disabled { opacity: 0.6; cursor: default; }
 .qa-sim-image .output-card { box-shadow: none; background: none; border-radius: 0; }
 
 /* the status bar: one frame around all it says, and the button to choose the metrics */
@@ -318,8 +318,27 @@ html.bp6-dark .qa-sim-menu .bp6-popover-content.bp6-popover-content { background
 .qa-sim-menu .bp6-menu-header > .bp6-heading { padding: 0; font: 700 var(--sim-size) var(--sim-font); color: var(--sim-muted); }
 .qa-sim-menu .bp6-menu-item.bp6-disabled { opacity: 0.6; }
 
+/* the images' own window (ImagesWindow.jsx) covers its page */
+html[data-sim-images] :is(#qa-sider, .qa-comparison-header, button:has(> .qa-feedback-label)) { visibility: hidden; }
+.qa-sim-sheet { flex: 1; min-height: 0; overflow: auto; background: var(--sim-field); border: 1px solid var(--sim-shade); border-radius: var(--sim-round-window); }
+.qa-sim-sheet[data-columns] { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+/* the output is two images: the simulation's and the original's */
+.qa-sim-sheet[data-columns="compared"] { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.qa-sim-sheet[data-columns] > * { min-width: 0; overflow: auto; }
+.qa-sim-sheet[data-columns] > :only-child { grid-column: 1 / -1; }
+.qa-sim-sheet[data-columns] > * + * { border-left: 1px solid var(--sim-shade); }
+/* the button that takes them there, at the end of their caption, and what stays in their place */
+.qa-sim-take-out { display: flex; align-self: center; margin: -2px 0 -2px auto; padding: 3px 6px; color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
+.qa-sim-take-out:hover { background: var(--sim-caption-end); }
+.qa-sim-take-out:active { box-shadow: var(--sim-sunken); }
+.qa-sim-panels[data-images-out] { grid-template-columns: minmax(350px, 1.15fr) minmax(280px, 1fr) 30px; }
+.qa-sim-images-out { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 10px 6px; writing-mode: vertical-rl; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); background: var(--sim-face); cursor: pointer; }
+.qa-sim-images-out:hover { background: var(--sim-caption-end); }
+
 /* narrow windows: one panel under the other, the page scrolls */
 @media (max-width: 1100px) {
-  .qa-sim-panels { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .qa-sim-panels, .qa-sim-panels[data-images-out] { flex: none; grid-template: none / minmax(0, 1fr); }
+  .qa-sim:not([data-full-screen]) { height: auto; }
+  .qa-sim-images-out { writing-mode: horizontal-tb; }
   .qa-sim-panel:not(:last-child) .qa-sim-scroll { max-height: 45vh; }
 }

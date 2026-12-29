@@ -371,6 +371,9 @@ export interface ImageViewerProps {
    * E.g. for pages with many viewers. Not in full screen */
   quietToolbar?: boolean;
 
+  /** The values under the pointer show on a line under the images, with the images' size, instead of above them */
+  valuesBelow?: boolean;
+
   /** Other images users can compare the image with instead of the reference, e.g. its ground truth: picked in the "vs" menu */
   compareWith?: CompareWithItem[];
   /** The id of the item of compareWith the image is compared with, null for the reference. Controlled with onComparedChange, or not */
