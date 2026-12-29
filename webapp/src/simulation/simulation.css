@@ -104,9 +104,11 @@ html.bp6-dark[data-sim-palette] .qa-sim .bp6-tag { font-size: 15px; }
 html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; }
 .qa-sim { display: flex; flex-direction: column; font: var(--sim-size)/1.35 var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); padding: 2px; border-radius: calc(var(--sim-round-window) + 2px); }
 .qa-sim .bp6-text-muted { color: var(--sim-muted); }
+/* it fills the window: the page doesn't scroll, its panels do. Unless the window is too short, or a message is above */
+.qa-sim { height: calc(100vh - var(--sim-above) - 24px); min-height: 480px; }
+@media (min-height: 600px) { html:has(.qa-sim[data-fits]) { overflow: hidden; } }
 /* over the whole page, under its menus and messages */
-.qa-sim[data-full-screen] { position: fixed; inset: 0; z-index: 19; overflow: auto; }
-.qa-sim[data-full-screen] .qa-sim-panels { flex: 1 0 auto; }
+.qa-sim[data-full-screen] { position: fixed; inset: 0; z-index: 19; height: auto; overflow: auto; }
 
 /* captions: the window's and the panels' */
 .qa-sim-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 5px 8px; }
@@ -148,14 +150,21 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-palette button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: 1px; }
 
 .qa-sim[data-full-screen] { border-radius: 0; }
-.qa-sim-panels { display: grid; grid-template-columns: minmax(300px, 1.15fr) minmax(280px, 1fr) minmax(340px, 1.5fr); gap: 3px; height: var(--qa-sim-height, 700px); min-height: 420px; }
+.qa-sim-panels { display: grid; grid-template-columns: minmax(350px, 1.15fr) minmax(280px, 1fr) minmax(340px, 1.5fr); grid-template-rows: minmax(0, 1fr); gap: 3px; flex: 1; min-height: 300px; }
 .qa-sim-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--sim-shade); border-radius: var(--sim-round-window); }
 .qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
 .qa-sim-panel > h3 small { font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
 .qa-sim-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--sim-shade) transparent; }
 /* the blocks' window ends at the last one, and scrolls when they don't fit */
 .qa-sim-panel:first-child { align-self: start; max-height: 100%; }
-.qa-sim-panel:first-child .qa-sim-scroll { flex: 0 1 auto; }
+.qa-sim-list { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.qa-sim-list .qa-sim-scroll { scrollbar-width: none; scroll-padding-top: 26px; }
+/* its scrollbar (BallScroll.jsx), under the titles */
+.qa-sim-lane { --ball: 10px; position: absolute; right: 0; bottom: 0; z-index: 2; width: 22px; padding: 4px 4px 8px; background: var(--sim-field); border-left: 1px solid var(--sim-line); }
+.qa-sim-track { position: relative; height: 100%; padding: 2px; border: 1px solid var(--sim-shade); border-radius: 7px; touch-action: none; cursor: pointer; }
+.qa-sim-ball { position: absolute; left: 1px; right: 1px; top: calc(1px + var(--at) * (100% - var(--ball) - 2px)); height: var(--ball); background: var(--sim-shade); border-radius: 5px; }
+.qa-sim-track:hover .qa-sim-ball { background: var(--sim-select); }
+.qa-sim-list[data-scrolls] .qa-sim-blocks :is(td, th):last-child { padding-right: 28px; }
 .qa-sim-panel:first-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-note { margin: 0; padding: 10px; color: var(--sim-muted); }
 
@@ -163,7 +172,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-blocks { width: 100%; border-collapse: separate; border-spacing: 0; }
 .qa-sim-blocks th { position: sticky; top: 0; z-index: 1; padding: 3px 7px; font-weight: 400; text-align: left; white-space: nowrap; background: var(--sim-field); }
 .qa-sim-blocks th::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
-.qa-sim-blocks td { height: 20px; padding: 0 6px; white-space: nowrap; border-bottom: 1px solid var(--sim-line); }
+.qa-sim-blocks td { height: 24px; padding: 0 6px; white-space: nowrap; border-bottom: 1px solid var(--sim-line); }
 .qa-sim-blocks td + td { border-left: 1px solid var(--sim-line); }
 /* the signs and the numbers have their columns */
 .qa-sim-blocks .qa-sim-gutter { width: 44px; min-width: 44px; max-width: 44px; padding: 0; font-size: 0; }
@@ -180,7 +189,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 /* a line under the last block that runs */
 .qa-sim-blocks tr[data-stop] td { border-bottom-color: var(--sim-select); }
 /* where runs stop, and the blocks they skip: signs under those of the title, faint on the row under the pointer until they're on */
-.qa-sim-switch, .qa-sim-sign { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 19px; padding: 0; vertical-align: top; color: var(--sim-text); background: none; border: 0; }
+.qa-sim-switch, .qa-sim-sign { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 23px; padding: 0; vertical-align: top; color: var(--sim-text); background: none; border: 0; }
 .qa-sim-sign { height: 16px; }
 [data-sign="stop"] { color: var(--sim-select); }
 .qa-sim-switch { opacity: 0; cursor: pointer; }

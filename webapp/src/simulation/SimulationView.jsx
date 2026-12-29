@@ -22,6 +22,7 @@ import { check_value } from "../components/tuning/values";
 import { no_catalog } from "../components/tuning/params";
 import { blocks_of_run, chain_from, change_label, input_streams } from "./chain";
 import { close_simulation, find_run, same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
+import { BallScroll } from "./BallScroll";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { PalettePicker, useLook, usePalette } from "./Palette";
@@ -161,7 +162,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   return <>
     <PixelIcons palette={palette} look={look}/>
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
-    <div className="qa-sim" data-full-screen={full_screen || undefined} style={{ '--qa-sim-height': `calc(100vh - ${around}px)` }} data-testid="simulation">
+    <div className="qa-sim" data-full-screen={full_screen || undefined} data-fits={!situation.blocked || undefined} style={{ '--sim-above': `${header_height}px` }} data-testid="simulation">
       <div className="qa-sim-bar">
         {/* the page's header says which run it is (RunHeader.jsx), but full screen hides it */}
         <div className="qa-sim-run">
@@ -213,13 +214,13 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
       <div className="qa-sim-panels">
         <div className="qa-sim-panel">
           <h3>Blocks</h3>
-          <div className="qa-sim-scroll">
+          <BallScroll>
             {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index].id)} edited_blocks={edited_blocks}
               onStop={stop && (block => edit(stop, block?.id ?? ''))}
               onBypass={(block, on) => edit(block.bypass, on)}
             />
               : <Missing {...{ user, loading, pending, error: error ?? catalog.errors[0] ?? answered.warnings[0] }}/>}
-          </div>
+          </BallScroll>
         </div>
         <div className="qa-sim-panel">
           <h3>Parameters {block && <small>{block.name}</small>}</h3>
