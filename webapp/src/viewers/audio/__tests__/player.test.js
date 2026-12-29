@@ -80,6 +80,26 @@ describe('the audio player', () => {
     expect(created.sources.map(source => [source.loopStart, source.loopEnd])).toEqual([[1.5, 1.8], [1.5, 1.8]]);
     player.dispose();
   });
+
+  it('plays a region once: it stops at its end, and goes on from there', async () => {
+    const player = createPlayer({ new: track(2) });
+    player.setLoop({ start: 0, end: 0.5 });
+    await player.playOnce({ start: 1, end: 1.5 });
+    const context = contexts.at(-1);
+    expect(created.sources.at(-1).loop).toBe(false);
+    context.currentTime += 0.4;
+    expect(player.time()).toBeCloseTo(1.4, 1);
+    expect(player.playing).toBe(true);
+    context.currentTime += 0.2;
+    player.time();
+    expect(player.playing).toBe(false);
+    expect(player.time()).toBeCloseTo(1.5);
+    await player.play();
+    context.currentTime += 0.2;
+    player.time();
+    expect(player.playing).toBe(true);
+    player.dispose();
+  });
 });
 
 describe('decoding', () => {

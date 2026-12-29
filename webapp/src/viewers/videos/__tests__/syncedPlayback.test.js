@@ -529,3 +529,37 @@ describe('SyncedPlayback', () => {
     expect(leader.callbacks.size).toBe(0);
   });
 });
+
+describe('playing some frames once', () => {
+  test('stops on the last one, and plays on from there', () => {
+    const { leader, follower, playback } = setup();
+    playback.setFps(25);
+    playback.playOnce({ start: 25, end: 30 });
+    leader.finishSeek();
+    follower.finishSeek();
+    expect(playback.playing).toBe(true);
+    playBoth(leader, follower, 0.1);
+    expect(playback.playing).toBe(true);
+    playBoth(leader, follower, 0.4);
+    leader.finishSeek();
+    follower.finishSeek();
+    expect(playback.playing).toBe(false);
+    expect(playback.frameAt(leader.currentTime)).toBe(30);
+    playback.play();
+    playBoth(leader, follower, 0.5);
+    expect(playback.playing).toBe(true);
+  });
+
+  test('seeking elsewhere forgets it', () => {
+    const { leader, follower, playback } = setup();
+    playback.setFps(25);
+    playback.playOnce({ start: 25, end: 30 });
+    leader.finishSeek();
+    follower.finishSeek();
+    playback.seek(1.1);
+    leader.finishSeek();
+    follower.finishSeek();
+    playBoth(leader, follower, 1);
+    expect(playback.playing).toBe(true);
+  });
+});
