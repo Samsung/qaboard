@@ -2,105 +2,205 @@
 id: annotations
 title: Annotations
 sidebar_label: Annotations
-description: "Draw and label boxes on your inputs, see the ones everyone else drew on them, find inputs by their annotations, and save their regions as crops in collections."
+description: "Draw regions on your inputs, say what they are and what to look at, share them, see several sets at once with your detector's boxes, and run tests on just those regions."
 ---
-Mark regions of your inputs, like the defects you see or the patches you want to train on: draw boxes on an input,
-label them, add a note, and keep them in a set, like `noise/flat-areas`. Everyone who can open the input sees them, from any
-project, and you see theirs. Then find the inputs that have them, see them on your runs' images, and run batches on just those regions.
+Mark the parts of an image that matter: a defect to check, an object your detector should find, a flat area to measure noise
+on. Each region has a label, a description that says why it's there, and a color. Everyone who can open the image sees it, from
+any project, and it shows again on your runs' images, next to what your code found.
 
-You'll do four things:
+<Shot
+  id="inputs/annotate"
+  caption="Two regions to check on this photo, and why, over the labels of the test set. The panel says who made each set."
+/>
 
-1. [Draw boxes](#draw): open an input on the **Inputs** page, press <kbd>R</kbd> and drag.
-2. [Label and edit them](#edit): select one to move, resize, label or delete it.
-3. [Find inputs by their annotations](#find): filter the Inputs page by set and label.
-4. [Save regions as crops in a collection](#crops): pick boxes, then **Save as collection**.
+New here? [Work with your data](/docs/user-guide/data) follows a case from the first region to a test.
 
-QA-Board keeps boxes, labels and notes: what a review needs. For polygons, masks or labeling queues, use a
-labeling tool next to it.
+## Draw a region, and say what to look at {/* #draw */}
+<Anchor id="edit" />
 
-## Draw boxes {/* #draw */}
-1. On the [Inputs page](/docs/user-guide/inputs-and-collections), open an input: double-click it, or press
-   <kbd>Enter</kbd>.
-2. Press <kbd>R</kbd> (or click **Draw**) and drag on the image. Drawing stops after one box: press <kbd>R</kbd>
-   again for the next.
+1. On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, double-click an input to open it.
+2. Press <kbd>R</kbd>, or click **Draw**, and drag on the image. The region is saved as you draw it. Press <kbd>R</kbd> again for
+   the next one.
+3. In the **Annotations** panel, add **Labels**: *cyclist*, *flare*. They show next to the region, and you can
+   [filter inputs](#find) by them. The panel suggests those already used in the set.
+4. Write a **Description**: why the region is there, and what to look at, e.g. *False colors on the roof: the green tint
+   should be gone*. It shows wherever people point at the region, also on your runs' images: *cyclist …* means there is more to read.
 
-Your first box makes a set of your own, named after you, like `alice/annotations`. In the **Annotations** panel, **Draw into** says
-which set your boxes go in: pick another, or **New set…** to name one after what you're marking.
+To change a region, click it, then drag it or its handles. Arrows move it by a pixel, with <kbd>Shift</kbd> by ten, and
+**Rectangle** takes exact numbers, in the input's pixels. <kbd>Del</kbd> deletes it: **Undo**, in the message, brings it back.
+**History** says who changed what, and when. If someone changed the same region meanwhile, you see their version, and which of
+your changes wasn't saved.
 
-Boxes are saved as you draw them, in the input's own pixels. **Add rectangle** puts one in the middle of the image,
-to place by typing its coordinates instead of dragging.
+<Anchor id="colors" />
 
-### Sets, and who sees them {/* #sets */}
-Every box is in a set, named like a path: `noise/flat-areas`, `labels/pedestrians`. By default, everyone who can open the
-input sees your set, whichever project they open it from, and only you edit it. The line under **Draw into** says
-so: click it to change who sees the set and who edits it.
+**Color** is **Automatic** until you pick one: a region has its set's color, the same on every image. Give a region its own to make it stand
+out, or change the set's with the gear next to its name.
 
-| | |
+## Share it, or keep it to your project {/* #sets */}
+Every region is in a **set**. Your first one makes yours, named after you: `alice/annotations`. **Draw into** says which set your
+regions go in, and **New set…** makes one for what you're marking.
+
+By default, everyone who can open the image sees your set, and only you edit it. The line under **Draw into** says so: click it to change that.
+
+| Setting | Choices, the default first |
 |---|---|
 | **Who sees it** | Everyone who can open the image, only your project (and those under it), or only you |
 | **Who can edit it** | Only you, or everyone who sees it |
 
-If other people annotated in the set, QA-Board says what they won't see anymore before it restricts it. Runs and collections
-that used its boxes keep their copy.
+- **In a set you can't edit**, click a region, then **Copy to** your set to change the copy. Or ask its author to let
+  others edit it.
+- **When you restrict a set** that others drew in, QA-Board first says who won't see their regions anymore. Runs and
+  collections that used them keep their copy.
+- **When a set is no longer useful**, archive it with the gear: it leaves the lists, and its regions stay readable. A server admin
+  can edit the sets of someone who left.
 
-The panel lists your sets first, then the others', with who made them. Untick a set to hide it: it stays hidden for you, on every
-image. You can't change a box in a set that only its author edits: select it, then **Copy to** your set, or ask
-them to let others edit it.
+### Name sets like folders {/* #namespaces */}
+Slashes make groups: `noise/flat-areas` and `noise/texture` are both under `noise/`. People then
+[turn on the whole group](#layers) at once, with the sets you add to it later. Start names with a topic or your team, and
+say in the set's description what its regions mark.
 
-The gear next to a set renames it, describes it, or archives it: archived sets leave the pickers, their boxes stay. If someone left,
-a server admin can edit their sets.
+| Name | What's in it |
+|---|---|
+| `labels/road-users` | The ground truth: every person, bicycle and vehicle |
+| `review/missed` | What to check before a release, with the reason |
+| `noise/flat-areas`, `noise/texture` | Where the camera team measures noise, and detail |
 
-## Label and edit them {/* #edit */}
-Click a box, or its row in the panel, to select it. Then:
+## See several sets at once {/* #layers */}
+<Anchor id="in-runs" />
 
-- Drag it to move it, or drag a handle to resize it. Arrows move it by a pixel, with <kbd>Shift</kbd> by ten.
-- Type its exact **Rectangle**: `x`, `y`, width and height, in the input's pixels.
-- Add **Labels**: suggestions come from the labels already used in the set. The first one is the box's main label.
-- Write a **Note**, e.g. *banding in the sky*, for anything else to remember.
-- **Delete** it (<kbd>Del</kbd>), and **Undo** from the message if it was a mistake.
+An image shows as many sets as you want, each in its color. When you open an input, they all show, and the panel lists them: untick those
+you don't need. They stay hidden on the next inputs.
 
-<kbd>Esc</kbd> unselects. **History** lists every change to a box: who made it, when, and what it was before.
-If someone changed the same box meanwhile, you see their version, and which of your changes wasn't saved.
+On your runs' images, click **Layers** in the viewer's toolbar. It lists all there is to show on this image, with how many regions
+each has:
+
+| Layer | Shown by default |
+|---|---|
+| **Boxes of new**, **Boxes of main**: what the run and its reference [found and logged](#compare), solid for new, dashed for the reference | Yes |
+| **Used by this run**: the regions [the run is about](#crops), dotted | Yes |
+| **Presets**: the [regions of interest](/docs/user-guide/image-viewer#presets) your project set | When the run has none of the above |
+| Sets of annotations, like **noise/flat-areas**, dotted | No: tick those you want |
+
+<Shot
+  id="commit/image-layers-menu"
+  caption="Layers lists what this image can show. Ticking noise/ turns on both of its sets, and those added to it later."
+/>
+
+- **What you tick applies to every run of the page**, and QA-Board remembers it for the project: you find the same layers on
+  another commit, tomorrow, or on another computer. **Back to the default** forgets your choices.
+- **Point at a region** to read its label, its layer and its description. Click its label to zoom on it, and keep them above the image.
+- **With one layer shown**, a detector's boxes have a color per label. With several, a color per layer.
+- <kbd>[</kbd> and <kbd>]</kbd> go from region to region, through the layers shown. <kbd>o</kbd> hides the outlines, to see the image
+  under them.
+
+Regions show at the same place on images of another size, and on the image of a [crop](#crops). You edit them on the Inputs page only.
+
+## Compare a detector with the ground truth {/* #compare */}
+Log your detector's boxes with the image, and draw the ground truth, or import it, as a set. The viewer shows both on the image, with
+the boxes of the reference run:
+
+<Shot
+  id="commit/image-layers"
+  caption="Solid: the new model's boxes. Dashed: the release's. Dotted: the labels. The new model has no box on the second cyclist, nor on the two people waiting."
+/>
+
+1. **Log the boxes.** This script runs a detector on each image of a [collection](/docs/user-guide/inputs-and-collections#save-a-collection).
+   Boxes are in the image's pixels, from its top left corner:
+
+   ```python title="evaluate.py" {13-15}
+   import qaboard
+   from my_detector import detect   # yours. It gives, for example:
+   # [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}]
+
+   show = {"view": {"images": {"annotations": ["labels/road-users"]}}}
+
+   for item in qaboard.collections.get("street/release"):
+       with qaboard.start_run(
+           input=item.path, database=item.database,
+           configs=["int8", show], label="street",
+       ) as run:
+           boxes = detect(item.absolute_path)
+           run.log({
+               "detections": qaboard.Image(item.absolute_path, boxes=boxes),
+           })
+   ```
+
+   `view` opens the images with that set turned on, for everyone, until they choose
+   ([every option](/docs/visualizations#per-test-views)). `start_run()` is explained in [log from your code](/docs/log-from-code). If
+   QA-Board starts your code with `qa run`, [write the boxes in a file](/docs/viewers#media-from-run) instead.
+2. **Add the ground truth.** Draw it in a set, or [import the labels you have](/docs/http-api#annotations), e.g. from a COCO
+   file.
+3. **Open the commit**, and click a run's image. To see only confident boxes, raise **score ≥** above the images. Click a label next to it
+   to hide its boxes.
+
+QA-Board shows where they differ, and doesn't score it: compute recall or mAP in your code, and log them as
+[metrics](/docs/log-from-code#metrics).
+
+## Run tests on regions {/* #crops */}
+A test set can be made of regions: only the defects, the faces, the flat areas. Each one is then a run of its own, with its own
+metrics.
+
+1. In the **Annotations** panel, tick the regions you want.
+2. Click **Save as collection**, or **Add to collection…** if you have one.
+3. List the [collection](/docs/user-guide/inputs-and-collections#use-a-collection) in a batch file, and start the batch.
+
+<Shot
+  id="inputs/collection-of-regions"
+  caption="A collection of regions: each tile shows its region, cut out of the photo, with its labels. No file was made."
+/>
+
+Runs are named after the labels: *crossing.jpg · cyclist*. Their images open on the region they used.
+
+### In your code {/* #run-on-regions */}
+`run()` gets the region as `context.input_region`, in the input's pixels, or `None` for a whole input. Cut the image there:
+
+```python title="qa/main.py" {6-8}
+from PIL import Image
+
+def run(context):
+    image = Image.open(context.input_path)
+    # {"type": "bbox", "x": 352, "y": 196, "w": 160, "h": 206}
+    if region := context.input_region:
+        x, y, w, h = (region[key] for key in "xywh")
+        image = image.crop((x, y, x + w, y + h))
+    ...
+```
+
+In a script, `item.region` has it for each item of `qaboard.collections.get("street/missed@1")`.
+
+### When someone redraws a region {/* #redrawn */}
+Results never change behind your back:
+
+- **The collection keeps the region as it was** when you saved it, with its labels. To use the new one, save a new version.
+- **The run remembers the region it used.** If it was redrawn since, its label says *redrawn since*.
+- **The comparison stays with the same region**: the reference's run about it, even if someone redrew it between the two. The run then
+  says **Area redrawn**, because the numbers are about two different areas. Without a run about this region in the reference, it says
+  **new area**.
 
 ## Find inputs by their annotations {/* #find */}
-On the Inputs page, the **Annotations** filters list the sets with how many inputs have boxes in each, and their
-labels. **With annotations** keeps the inputs that have any. Thumbnails show how many annotations an input has.
-The page's link keeps these filters.
-
-## Save regions as crops in a collection {/* #crops */}
-A collection can list regions of inputs, not just whole inputs: the defects to check, or the patches to train on.
-1. In the **Annotations** panel, tick the boxes you want.
-2. Click **Save as collection**, or **Add to collection…** to add them to one you have.
-
-Each box becomes a member of the collection: its input and the region, `x`, `y`, `w`, `h` in the input's pixels,
-copied when you save it: moving the box later doesn't change the collection's versions. Two boxes of the same input
-are two members. The collection's page shows each region cropped, and batches on the
-collection give each run its region: see [crops in collections](/docs/user-guide/inputs-and-collections#crops). Each run
-remembers its box, with the labels it had when you saved the collection.
-
-## On your runs' images {/* #in-runs */}
-When a run's input has annotations, its image viewer lists **QA-Board annotations** in its regions menu, on the
-run's input and on its outputs: a box shows at the same place on images of another size, and on the image of a
-[crop](#crops), where the boxes outside of it are left out. They're read-only there: edit them from the Inputs page.
-
-The images of a run on a [crop](#crops) open on the box it used, where it was when the run used it: if someone redrew it since,
-its label says **redrawn since**. Click the sets' names above the regions to show the others. A batch can open its runs' images on more
-sets, or none, with [`view.images.annotations`](/docs/visualizations#per-test-views).
+On the Inputs page, **Annotations** lists the sets and labels, with how many inputs have each. Click one to keep those inputs, or
+**With annotations** for all that have some. The page's link keeps the filter.
 
 <details>
-<summary>Annotations from other apps</summary>
+<summary>Annotations from another app</summary>
 
-If your administrators connected other annotation apps ([annotations](/docs/backend-admin/annotations)), their groups
-show in the same panel, below QA-Board's sets, read-only. Copying them into a QA-Board set comes later.
+When your administrators [connected another annotation app](/docs/backend-admin/annotations), its regions show in the same panel and
+under **Layers**, read-only. Click one to open it there.
+
 </details>
 
 <details>
-<summary>Raw inputs, and images the browser can't open</summary>
+<summary>Raw images: which pixels are the numbers in?</summary>
 
-The viewer shows the server's preview of inputs browsers can't decode, like raw sensor files: at most 1024 pixels wide.
-Boxes are always saved in the input's own pixels, as the image is shown (rotated by its EXIF orientation): the
-panel says which, e.g. *In the input's pixels, 4000×3000: shown on its 1024×768 preview, scaled*.
-QA-Board learns an input's size when the server makes its preview. Until it knows it, you can't draw on the preview,
-and the panel says why. If it stays unknown for a raw format, ask your administrators: their
-[thumbnail decoder](/docs/backend-admin/thumbnails) must say the image's size.
+Always the input's own, as the image is shown (rotated by its EXIF orientation). Browsers can't open raw sensor files, so you draw on a
+preview, and QA-Board converts. The panel says so: *In the input's pixels, 4000×3000: shown on its 1024×768 preview, scaled*.
+
+If the panel says that the input's size isn't known, you can't draw on it: ask your administrators, whose
+[thumbnail decoder](/docs/backend-admin/thumbnails) must give the size.
+
 </details>
+
+## What QA-Board leaves to other tools {/* #limits */}
+Regions are boxes, on images. For polygons, masks, or thousands of images to label by a team, use a labeling tool and
+[bring its boxes back](/docs/data-lifecycle#annotation-tools). To pick annotations directly in a batch file, without a collection: not yet, see the
+[roadmap](/docs/roadmap#data).

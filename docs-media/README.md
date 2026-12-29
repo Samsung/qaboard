@@ -35,7 +35,7 @@ docs-media/
     playwright.config.ts
     lib/               # index.ts (the only import for specs), demo.ts, waits.ts, overlay.ts, record.ts, ids.ts
                        # capture.setup.ts (checks before capturing), test/ (the lib's tests, on fixture pages)
-    <area>.spec.ts     # one file per area: commit.spec.ts, history.spec.ts...
+    <area>.spec.ts     # one file per area: commit.spec.ts, history.spec.ts... but annotations.spec.ts (inputs/*, commit/*)
   tapes/
     <area>-<subject>.tape   # VHS tapes; the shot id is <area>/<subject>
     _settings.tape     # the settings every tape starts with
@@ -62,7 +62,7 @@ website/
   `commit`, `logs`, `history`, `tuning`, `files`, `whats-new`, `auth`, `landing`, `activity` (Runs activity),
   `storage` (Storage usage), `account` (Settings), `access` (a project's Access tab), `project-admin` (a project's
   other Admin pages: Quality), `admin` (the admin panel), `runs` (a project's Runs page), `inputs` (a project's
-  Inputs and Collections pages).
+  Inputs and Collections pages, with annotations).
   The area is where the shot is taken in the app (or `cli`/`quickstart`/`ci` for terminals and CI), not the doc page.
 - The subject names what's shown, not how: `commit/flame-diff`, not `commit/flame-graph-2`.
 - An id is permanent. If what it shows changes meaning, retire it and pick a new id. To retire a shot, also when no page uses it
@@ -489,6 +489,11 @@ shot('commit/pixel-tooltip', {
   builds `gateway-bench`, about 2 minutes), and differs from one recording to the next (up to 8% of a frame: timings,
   request ids, how loaded the machine is): its `dedupeTolerance` is 0.15. `ci/step-summary` also runs `qa`
   (`qa gate --format markdown`) with `uv`.
+- **The annotations' shots** (`annotations.spec.ts`) create their data on the stack first, and delete it after:
+  [`demo/annotated_photos.py`](demo/annotated_photos.py) puts five photos in `<results>/datasets/street`, what three people marked on
+  them, a collection of regions, and really runs the detector on both ([`demo/street/`](demo/street/)). The first time takes minutes: it
+  exports the detector's models (PyTorch), cached in `<results>/.qaboard-demo-runs/`. Exports copy files as their user, so the stack
+  gives Arjun a Unix account (`QABOARD_ACCOUNTS_COMMAND` in `compose.demo.yml`).
 - **The tuning forms** list a batch's tests from the inputs in the commit's artifacts folder: the examples' `inputs`
   folder isn't saved there, so `tuning.spec.ts` links it into the detector's commits while it captures, and removes
   the links afterwards ([`demo/webapp_runs.py`](demo/webapp_runs.py) `link`, `unlink`). **`tuning/launch-to-analysis`**

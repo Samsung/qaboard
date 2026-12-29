@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 450" width="1000" height="450" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <title>What you can do with your data, as a loop</title>
+  <desc>Six steps in a loop. 1, Find: the Inputs page lists every input your runs used, to filter by folder, metadata or what is marked on them. 2, Mark: draw a region on an input, with a label and a description, in a set like labels/road-users. 3, Collect: save inputs, or only regions of them, as a versioned collection like street/missed@1. 4, Run: a batch file lists the collection, and the code runs once per input or region. 5, Look: each run's images show what the code found, the reference's, and the annotations, together. 6, Keep: save what's interesting as a new collection, which remembers the runs it came from. An arrow goes from Keep back to Find.</desc>
+  <style>
+    .qbd-loop-card { fill: var(--qb-dg-card, #ffffff); stroke: var(--qb-dg-line, #d0d5dd); }
+    .qbd-loop-t { fill: var(--qb-dg-text, #1c1e21); font-size: 19px; font-weight: 700; }
+    .qbd-loop-n { fill: var(--qb-dg-new, #1f6feb); font-size: 15px; font-weight: 700; }
+    .qbd-loop-m { fill: var(--qb-dg-muted, #5c6470); font-size: 14px; }
+    .qbd-loop-c { fill: var(--qb-dg-text, #1c1e21); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    .qbd-loop-line { fill: none; stroke: var(--qb-dg-strong, #8a929e); stroke-width: 2; }
+    .qbd-loop-head { fill: var(--qb-dg-strong, #8a929e); }
+    .qbd-loop-img { fill: var(--qb-dg-thumb, #c9d3df); }
+    .qbd-loop-img2 { fill: var(--qb-dg-thumb2, #8d9cb0); }
+    .qbd-loop-new { fill: none; stroke: var(--qb-dg-new, #1f6feb); stroke-width: 2.5; }
+    .qbd-loop-ref { fill: none; stroke: var(--qb-dg-ref, #c2410c); stroke-width: 2.5; stroke-dasharray: 6 4; }
+    .qbd-loop-ann { fill: none; stroke: var(--qb-dg-ci, #1a7f37); stroke-width: 2.5; stroke-dasharray: 2 3; }
+    .qbd-loop-hl { fill: var(--qb-dg-new-bg, #e3eefe); }
+  </style>
+  <rect class="qbd-loop-card" x="10" y="10" width="290" height="190" rx="10"/>
+  <text class="qbd-loop-n" x="26" y="136">1</text><text class="qbd-loop-t" x="44" y="137">Find</text>
+  <text class="qbd-loop-m" x="26" y="161">Every input your runs used, by folder,</text><text class="qbd-loop-m" x="26" y="181">metadata, or what is marked on it.</text>
+  <rect class="qbd-loop-img" x="26" y="26" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-img" x="92" y="26" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-new" x="92" y="26" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-img" x="158" y="26" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-new" x="158" y="26" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-img" x="224" y="26" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-img" x="26" y="70" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-img" x="92" y="70" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-img" x="158" y="70" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-new" x="158" y="70" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-img" x="224" y="70" width="58" height="36" rx="4"/>
+  <rect class="qbd-loop-card" x="355" y="10" width="290" height="190" rx="10"/>
+  <text class="qbd-loop-n" x="371" y="136">2</text><text class="qbd-loop-t" x="389" y="137">Mark</text>
+  <text class="qbd-loop-m" x="371" y="161">Draw a region, label it, and say why</text><text class="qbd-loop-m" x="371" y="181">it matters. Everyone sees it.</text>
+  <rect class="qbd-loop-img" x="371" y="24" width="140" height="84" rx="4"/>
+  <circle class="qbd-loop-img2" cx="409" cy="56" r="8.0"/><rect class="qbd-loop-img2" x="400" y="66" width="18" height="34" rx="6"/>
+  <circle class="qbd-loop-img2" cx="472" cy="56" r="5.4"/><rect class="qbd-loop-img2" x="466" y="63" width="12" height="23" rx="4"/>
+  <rect class="qbd-loop-ann" x="395" y="43" width="28" height="61" rx="2"/>
+  <rect class="qbd-loop-ann" x="462" y="47" width="19" height="41" rx="2"/>
+  <text class="qbd-loop-c" x="523" y="44">cyclist</text>
+  <text class="qbd-loop-m" x="523" y="66">barely found:</text><text class="qbd-loop-m" x="523" y="84">look here</text>
+  <rect class="qbd-loop-card" x="700" y="10" width="290" height="190" rx="10"/>
+  <text class="qbd-loop-n" x="716" y="136">3</text><text class="qbd-loop-t" x="734" y="137">Collect</text>
+  <text class="qbd-loop-m" x="716" y="161">A test set with versions: whole inputs,</text><text class="qbd-loop-m" x="716" y="181">or only the regions you marked.</text>
+  <rect class="qbd-loop-img" x="716" y="48" width="80" height="56" rx="4"/>
+  <rect class="qbd-loop-img" x="804" y="48" width="80" height="56" rx="4"/>
+  <rect class="qbd-loop-img" x="892" y="48" width="80" height="56" rx="4"/>
+  <circle class="qbd-loop-img2" cx="756" cy="60" r="7.0"/><rect class="qbd-loop-img2" x="747" y="69" width="18" height="32" rx="6"/>
+  <circle class="qbd-loop-img2" cx="844" cy="68" r="5.6"/><rect class="qbd-loop-img2" x="837" y="76" width="14" height="26" rx="6"/>
+  <circle class="qbd-loop-img2" cx="932" cy="56" r="7.7"/><rect class="qbd-loop-img2" x="922" y="66" width="20" height="35" rx="6"/>
+  <text class="qbd-loop-c" x="716" y="37">street/missed@1</text>
+  <rect class="qbd-loop-card" x="700" y="250" width="290" height="190" rx="10"/>
+  <text class="qbd-loop-n" x="716" y="376">4</text><text class="qbd-loop-t" x="734" y="377">Run</text>
+  <text class="qbd-loop-m" x="716" y="401">A batch file names the collection: your</text><text class="qbd-loop-m" x="716" y="421">code runs once per input or region.</text>
+  <rect class="qbd-loop-hl" x="716" y="264" width="258" height="84" rx="5"/>
+  <text class="qbd-loop-c" x="728" y="286">regions:</text>
+  <text class="qbd-loop-c" x="728" y="306">&#160;&#160;collections:</text>
+  <text class="qbd-loop-c" x="728" y="326">&#160;&#160;&#160;&#160;- street/missed@1</text>
+  <rect class="qbd-loop-card" x="355" y="250" width="290" height="190" rx="10"/>
+  <text class="qbd-loop-n" x="371" y="376">5</text><text class="qbd-loop-t" x="389" y="377">Look</text>
+  <text class="qbd-loop-m" x="371" y="401">What your code found, the reference’s</text><text class="qbd-loop-m" x="371" y="421">boxes and the annotations, together.</text>
+  <rect class="qbd-loop-img" x="371" y="264" width="140" height="84" rx="4"/>
+  <circle class="qbd-loop-img2" cx="409" cy="296" r="8.0"/><rect class="qbd-loop-img2" x="400" y="306" width="18" height="34" rx="6"/>
+  <circle class="qbd-loop-img2" cx="472" cy="296" r="5.4"/><rect class="qbd-loop-img2" x="466" y="303" width="12" height="23" rx="4"/>
+  <rect class="qbd-loop-ann" x="392" y="280" width="34" height="67" rx="2"/>
+  <rect class="qbd-loop-new" x="396" y="284" width="26" height="59" rx="2"/>
+  <rect class="qbd-loop-ref" x="388" y="276" width="42" height="75" rx="2"/>
+  <rect class="qbd-loop-ann" x="460" y="285" width="23" height="45" rx="2"/>
+  <path class="qbd-loop-new" d="M 525 280 h 26"/>
+  <text class="qbd-loop-c" x="559" y="284">new</text>
+  <path class="qbd-loop-ref" d="M 525 304 h 26"/>
+  <text class="qbd-loop-c" x="559" y="308">main</text>
+  <path class="qbd-loop-ann" d="M 525 328 h 26"/>
+  <text class="qbd-loop-c" x="559" y="332">labels</text>
+  <rect class="qbd-loop-card" x="10" y="250" width="290" height="190" rx="10"/>
+  <text class="qbd-loop-n" x="26" y="376">6</text><text class="qbd-loop-t" x="44" y="377">Keep</text>
+  <text class="qbd-loop-m" x="26" y="401">Save what is interesting as a collection</text><text class="qbd-loop-m" x="26" y="421">that remembers its runs. Start again.</text>
+  <rect class="qbd-loop-img" x="26" y="276" width="74" height="60" rx="4"/>
+  <rect class="qbd-loop-new" x="194" y="276" width="74" height="60" rx="4"/>
+  <rect class="qbd-loop-img" x="200" y="282" width="62" height="48" rx="3"/>
+  <path class="qbd-loop-line" d="M 110 306 h 62"/><path class="qbd-loop-head" d="M 184 306 l -13 -6 v 12 Z"/>
+  <path class="qbd-loop-line" d="M 308 105 h 34"/><path class="qbd-loop-head" d="M 350 105 l -12 -6 v 12 Z"/>
+  <path class="qbd-loop-line" d="M 653 105 h 34"/><path class="qbd-loop-head" d="M 695 105 l -12 -6 v 12 Z"/>
+  <path class="qbd-loop-line" d="M 692 345 h -34"/><path class="qbd-loop-head" d="M 650 345 l 12 -6 v 12 Z"/>
+  <path class="qbd-loop-line" d="M 347 345 h -34"/><path class="qbd-loop-head" d="M 305 345 l 12 -6 v 12 Z"/>
+  <path class="qbd-loop-line" d="M 845.0 206 v 26"/><path class="qbd-loop-head" d="M 845.0 244 l -6 -12 h 12 Z"/>
+  <path class="qbd-loop-line" d="M 155.0 244 v -26"/><path class="qbd-loop-head" d="M 155.0 206 l -6 12 h 12 Z"/>
+</svg>
