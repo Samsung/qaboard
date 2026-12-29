@@ -20,6 +20,17 @@ def test_parse_bsub_job_id():
     assert parse_bsub_job_id(None) is None
 
 
+def test_pipeline_batches_include_the_batches_of_their_steps():
+    from backend.api.tuning import pipeline_batches
+    merged = {
+        "aliases": {"night": ["night-1", "night-2"]},
+        "pipe": {"type": "pipeline", "steps": [{"batch": "a"}, {"run": "python x.py"}, [{"batch": ["night", "b"]}]]},
+        "old": {"type": "pipeline", "configurations": [{"batch": "c"}, "base"]},
+    }
+    assert pipeline_batches(["pipe"], merged) == ["pipe", "a", "night-1", "night-2", "b"]
+    assert pipeline_batches(["old"], merged) == ["old", "c"]
+
+
 def test_record_submission_keeps_other_data():
     from backend.api.tuning import record_submission
     batch = SimpleNamespace(data={"commands": {"abc": {"argv": ["qa", "batch"]}}})

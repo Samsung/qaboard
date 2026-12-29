@@ -52,6 +52,16 @@ class TestSelect(unittest.TestCase):
     self.assertEqual(result["inputs"], ["some/input.txt"])
     self.assertNotIn("day", parsed(result["yaml"]))
 
+  def test_the_batches_of_pipeline_steps(self):
+    # `steps:`, with lists of steps from YAML anchors, run their batches too
+    files = [("f.yaml", {
+      "a": {"inputs": ["a"]},
+      "b": {"inputs": ["b"]},
+      "c": {"inputs": ["c"]},
+      "pipe": {"type": "pipeline", "steps": [{"batch": "a"}, {"run": "python x.py"}, [{"batch": ["b", "c"]}]]},
+    })]
+    self.assertEqual(snapshot(["pipe"], files)["batches"], ["pipe", "a", "b", "c"])
+
   def test_last_file_wins_and_file_defaults_are_copied(self):
     files = [
       ("commit.yaml", {"database": "/db/commit", "a": {"inputs": ["old"]}, "b": {"inputs": ["b"]}}),

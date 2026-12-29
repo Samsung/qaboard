@@ -85,14 +85,16 @@ def _names(value) -> list:
 
 
 def _pipeline_steps(definition) -> list[str]:
-  """The batches a pipeline's steps run (`configurations: [{batch: name or [names]}]`)."""
+  """The batches a pipeline's steps run (`steps: [{batch: name or [names]}]`, or in its `configurations`)."""
   if not isinstance(definition, dict) or definition.get('type') != 'pipeline':
     return []
   steps: list[str] = []
   for key, value in definition.items():
-    if str(key).lower() not in ('configuration', 'configurations', 'configs'):
+    if str(key).lower() not in ('steps', 'configuration', 'configurations', 'configs'):
       continue
-    for step in _names(value):
+    # YAML anchors can give lists of steps: - *common-steps
+    items = [s for item in _names(value) for s in (item if isinstance(item, list) else [item])]
+    for step in items:
       if isinstance(step, dict) and 'batch' in step:
         steps.extend(n for n in _names(step['batch']) if isinstance(n, str))
   return steps
