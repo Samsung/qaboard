@@ -70,6 +70,10 @@ describe('moving', () => {
     expect(nudgeRect(rect, 'ArrowLeft', { shift: true }, bounds)).toEqual({ x: 0, y: 10, w: 20, h: 10 });
     expect(nudgeRect(rect, 'ArrowDown', {}, bounds)).toEqual({ x: 10, y: 11, w: 20, h: 10 });
     expect(nudgeRect(rect, 'a', {}, bounds)).toBe(null);
+    // its size, never empty nor out of the image
+    expect(nudgeRect(rect, 'ArrowRight', { resizes: true }, bounds)).toEqual({ x: 10, y: 10, w: 21, h: 10 });
+    expect(nudgeRect(rect, 'ArrowUp', { resizes: true, shift: true }, bounds)).toEqual({ x: 10, y: 10, w: 20, h: 1 });
+    expect(nudgeRect({ x: 10, y: 45, w: 20, h: 4 }, 'ArrowDown', { resizes: true, shift: true }, bounds)).toEqual({ x: 10, y: 45, w: 20, h: 5 });
   });
 });
 

@@ -650,7 +650,7 @@ export const RegionEditor = ({
       {!drawing && <div
         className="qiv-edit-body"
         style={layout.body}
-        title={`${regionName(active)}: drag to move (arrows: 1 pixel, Shift+arrows: 10), Alt+drag to copy, a side or a corner to resize`}
+        title={`${regionName(active)}: drag to move (arrows: 1 pixel, Shift+arrows: 10, Alt+arrows: resize), Alt+drag to copy, a side or a corner to resize`}
         onPointerDown={event => { if (event.button === 0) beginChange(event, active); }}
       />}
       {layout.sides.map(({ handle, ...box }) => <span

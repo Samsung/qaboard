@@ -973,6 +973,8 @@ export const ImageViewer = ({
         return true;
       }
       if (editing && onEditingKey(event)) return true;
+      // Alt with an arrow only resizes a region: it's the browser's, to go back
+      if (event.altKey && !event.getModifierState?.('AltGraph')) return false;
       switch (event.key) {
         case '1': case '2': case '3': case '4':
           if (!comparing && !n_way) return false;
@@ -1035,7 +1037,7 @@ export const ImageViewer = ({
   useEffect(() => {
     const onKeyDown = event => {
       // (AltGr writes some characters, e.g. [ on German keyboards)
-      if (event.defaultPrevented || (event.altKey && !event.getModifierState?.('AltGraph'))) return;
+      if (event.defaultPrevented || (event.altKey && !event.getModifierState?.('AltGraph') && !NUDGE_KEYS.has(event.key))) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input:not([type="range"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
       if (keyboardViewerOf(event) !== root.current || !on_key.current(event)) return;

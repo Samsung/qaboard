@@ -5,8 +5,11 @@ sidebar_label: Annotations
 description: "Mark regions on your images, sounds and videos, say what they are and what to look at, share them, see several sets at once with your detector's boxes, and run tests on just those regions."
 ---
 Mark the parts of an input that matter: a defect to check on an image, an object your detector should find, the seconds of a recording
-where there's wind. Each region has a label, a description that says why it's there, and a color. Everyone who can open the input sees
-it, from any project, and it shows again on your runs' results, next to what your code found.
+where there's wind. Each region has a label, a description that says why it's there, and a color.
+
+- **Mark**: open an input, press <kbd>R</kbd>, drag, type a label. It's saved.
+- **Share**: everyone who can open the input sees it there, from any project. You can [keep it to yourself](#sets).
+- **On your runs' results**, people turn on the sets they want to see, next to what your code found: [how](#layers).
 
 <Shot
   id="inputs/annotate"
@@ -19,28 +22,32 @@ New here? [Work with your data](/docs/user-guide/data) follows a case from the f
 ## Draw a region, and say what to look at {/* #draw */}
 <Anchor id="edit" />
 
-1. On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, double-click an input to open it. From a run's image,
-   **Annotate this input**, in **Layers**, brings you there.
+1. On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, double-click an input to open it. From a run,
+   **Annotate this input**, in the **⋯** menu of its card, brings you there.
 2. Press <kbd>R</kbd>, or click **Draw**, and drag on the image. The region is saved as you draw it.
 3. Type its **label** in the field that opens next to it, then <kbd>Enter</kbd>: *cyclist*, *flare*. Commas make several. The field
-   suggests the labels of the set, the last you used first: <kbd>Enter</kbd> alone uses it again.
-4. For regions to review, <kbd>Tab</kbd> goes to the **description**: why the region is there, and what to look at, e.g. *False colors on the roof:
+   suggests the labels of the set: <kbd>Tab</kbd> completes what you typed. <kbd>Enter</kbd> alone uses the last label again.
+4. For regions to review, <kbd>Tab</kbd> then goes to the **description**: why the region is there, and what to look at, e.g. *False colors on the roof:
    the green tint should be gone*. It shows wherever people point at the region, also on your runs' images.
 5. Draw the next one: drawing stays on, also on the next images, until you press <kbd>R</kbd> or <kbd>Esc</kbd>.
 
 You need to be signed in, and to see the project: no other role. On sounds and videos, regions also have [a start and an end](#time).
 
 To change a region, click it, then drag it or its handles, or type its `x`, `y`, `w` and `h` in the **Annotations** panel, in the input's pixels.
-Where several overlap, click again to reach the next one. Everything is saved as you go: the line under the image says what you just did,
-with **Undo**. **History**, in the panel, says who changed what, and when.
+Where several overlap, click again to reach the next one. **History**, in the panel, says who changed what, and when.
+
+Everything is saved as you go: the line under the image says what you just did, with **Undo**. If the server can't be reached, keep
+working: the line says how many changes wait, and QA-Board sends them again. Only don't close the page before they're saved.
 
 ### Mark many, fast {/* #fast */}
 - **Labels are on the keys <kbd>1</kbd> to <kbd>9</kbd>**, as the panel shows. Draw, press <kbd>2</kbd>, draw again. Or press <kbd>2</kbd> before you draw: all
   the next regions have this label, until you press another number. The pencil next to the labels changes which are on the keys.
+- **To see what's missing**, choose **Color by**: **Label**, in the panel. Each label has its color.
 - **Go to the next image** with <kbd>j</kbd>, and back with <kbd>k</kbd> (or <kbd>Page Down</kbd>, <kbd>Page Up</kbd>).
 - **Same regions on the next image?** <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> copies those of the previous one, in the same set.
 - **To change many at once**, tick them in the panel, or <kbd>Shift</kbd>-click them, on as many images as you want: they stay ticked until
-  **Clear**. Then relabel, copy, delete or [collect](#crops) them together.
+  **Clear**. Then relabel, copy, delete or [collect](#crops) them together. The keys <kbd>1</kbd> to <kbd>9</kbd> and <kbd>Del</kbd> act on those
+  ticked on the image you see.
 
 <details>
 <summary>All the keys</summary>
@@ -50,9 +57,10 @@ On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>.
 | Keys | |
 |---|---|
 | <kbd>R</kbd> | Start, stop drawing. <kbd>Ctrl</kbd>+drag draws one region at any time |
-| <kbd>1</kbd> … <kbd>9</kbd> | Label the region selected, or the next ones |
+| <kbd>1</kbd> … <kbd>9</kbd> | Label the regions ticked, else the one selected, else the next ones |
 | <kbd>Enter</kbd> | Change the label of the region selected |
-| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move it by a pixel, with <kbd>Shift</kbd> by ten. In a sound, by 0.01 s, or 0.1 s |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move the region selected by a pixel, with <kbd>Shift</kbd> by ten. When none of yours is selected, <kbd>←</kbd> <kbd>→</kbd> go to the previous and next images |
+| <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Resize it. In a sound, move its end |
 | <kbd>Del</kbd> | Delete it |
 | <kbd>Ctrl</kbd>+<kbd>D</kbd>, or <kbd>Alt</kbd>+drag | Make a copy |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy it, or those ticked if it's one of them, and paste, also on another input |
@@ -90,7 +98,7 @@ Everyone who can open the input sees your set, and only you edit it. The line un
 
 | Setting | Choices, the default first |
 |---|---|
-| **Who sees it** | Everyone who can open the input; those who open it from your project, or from one under it; or only you |
+| **Who sees it** | Everyone who can open the input, from any project; people on this project, and on those under it; or only you |
 | **Who can edit its annotations** | Only you, or everyone who sees it. The set stays yours: only you rename it, color it, share it or archive it |
 
 :::note[Collections start the other way]
@@ -101,8 +109,8 @@ Your annotations are visible to everyone from the start. The [collections](#crop
   fixed, ask the author, whose name is next to the set.
 - **When you restrict a set** that others drew in, QA-Board first says who won't see their regions anymore. Runs and
   collections that used them keep their copy.
-- **When a set is no longer useful**, archive it with the gear: it leaves the lists and the images. **New set…** with the same name
-  brings it back. A server admin can edit the sets of someone who left.
+- **When a set is no longer useful**, archive it with the gear: its regions don't show anymore, and you can't draw in it. To have it back,
+  make a **New set…** with the same name, then **Bring it back**. A server admin can edit the sets of someone who left.
 - **To check who changed what** in all the sets, developers and owners read the project's [audit log](/docs/user-guide/project-audit-log).
 
 ### Name sets like folders {/* #namespaces */}
@@ -119,7 +127,7 @@ say in the set's description what its regions mark.
 ## See several sets at once {/* #layers */}
 <Anchor id="in-runs" />
 
-An image shows as many sets as you want, each in its color. On the Inputs page, they all show: untick those you don't need.
+An image shows as many sets as you want, each in its color. On the Inputs page, they all show: the eye next to a set hides it.
 
 On your runs' images, only what's about the run shows at first. A run's card says when its input has more, e.g. **3 sets of annotations**: click
 it, or **Layers** above an open image, and tick those you want:

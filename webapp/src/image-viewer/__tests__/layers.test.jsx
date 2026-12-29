@@ -291,4 +291,17 @@ describe('the viewer', () => {
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
     expect(done).toHaveLength(3);
   });
+
+  it('Alt with the arrows resizes the region selected; without one, it is for the browser', async () => {
+    const changed = vi.fn();
+    const viewer = selected => <ImageViewer image="/new.png" editableRegions={[{ id: 1, x: 10, y: 10, w: 20, h: 20, imageWidth: 100, imageHeight: 100 }]} selectedRegion={selected} onRegionChange={changed} />;
+    const { container, rerender } = render(viewer(1));
+    await act(async () => {});
+    fireEvent.pointerEnter(container.firstChild);
+    expect(fireEvent.keyDown(document.body, { key: 'ArrowRight', altKey: true })).toBe(false);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(changed).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({ x: 10, w: 21, h: 20 }), { reason: 'nudge' });
+    rerender(viewer(null));
+    expect(fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true })).toBe(true);
+  });
 });

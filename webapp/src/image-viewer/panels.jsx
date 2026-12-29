@@ -1048,7 +1048,7 @@ export const EDITING_SHORTCUTS = [
   ['Shift, Alt', 'While drawing or resizing: keep it square, or its proportions; around its center', 'drawing'],
   ['Space', 'Held while drawing: move the rectangle. Else: drag to pan, like the middle button'],
   ['Click', 'Select a region; again: the next one under it'],
-  ['← ↑ → ↓', 'Move it by a pixel, Shift: by 10. Delete deletes it, Esc unselects it'],
+  ['← ↑ → ↓', 'Move it by a pixel, Shift: by 10, Alt: resize it. Delete deletes it, Esc unselects it'],
   ['[ ]', 'Previous / next region'],
   ['Enter', 'Edit its label (or double-click it)', 'edit'],
   ['1 … 9', 'Its label; when none is selected, the label of the next ones', 'labels'],
