@@ -283,7 +283,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   await expect(panel.getByRole('combobox', { name: 'Draw into' })).toHaveValue('own');
   await panel.getByRole('button', { name: 'Add region' }).click();
   await expect(panel.getByRole('list', { name: 'Your sets' })).toContainText('alice/annotations');
-  await expect(page.getByText(/Your boxes go to your own set, alice\/annotations/)).toBeVisible();
+  await expect(page.getByText('Added a region to your own set, alice/annotations')).toBeVisible();
 
   // bob sees it from his project, whose it is, and why he can't change it
   let theirs = await open_bob();
