@@ -87,9 +87,12 @@ Member = Tuple[int, Optional[dict]]
 
 # A region's keys: `type` (`bbox`, the only one for now, like facts': facts.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
 # and the box it came from (`fact`: a fact's id, sent as an integer or public id, stored as its public id once the API
-# checked that the user sees it: api/collections.py check_regions)
+# checked that the user sees it: api/collections.py check_regions).
+# `annotation` ({labels, set, project, version}): the box as it was when the member was saved. Only the server writes it, versions
+# are frozen: clients that send members back send it too, it's ignored
 REGION_COORDINATES = ('x', 'y', 'w', 'h')
 REGION_KEYS = ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'fact')
+SAVED_WITH_REGION = 'annotation'
 MAX_COORDINATE = 1_000_000
 
 
@@ -107,7 +110,7 @@ def clean_region(value, where: str = 'region') -> Optional[dict]:
   kind = value.get('type') or 'bbox'
   if kind not in REGION_TYPES:
     raise CollectionError(f"`{where}.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
-  unknown = [str(k) for k in value if k not in REGION_KEYS]
+  unknown = [str(k) for k in value if k not in REGION_KEYS and not (k == SAVED_WITH_REGION and isinstance(value[k], dict))]
   if unknown:
     raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. It has {', '.join(REGION_KEYS)}", reason='invalid_region')
   region: dict = {'type': kind}

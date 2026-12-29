@@ -51,6 +51,7 @@ class TestResultsPayload(unittest.TestCase):
     self.assertEqual(payload['data'], {'job_options': {'type': 'local'}, 'collection': 'night/hard@2', 'collection_version': 2, 'collection_id': 7})
     self.assertNotIn('collection', payload)
     self.assertEqual(self.payload({'project': 'g/repo', 'collection': 'night'})['data'], {'collection': 'night'})
+    self.assertEqual(self.payload({'project': 'g/repo', 'annotations': [{'id': 'abcdefghijklmnop'}]})['data'], {'annotations': [{'id': 'abcdefghijklmnop'}]})
     # runs started without a collection send nulls: the server forgets the collection of a run redone from a plain input
     payload = self.payload({'project': 'g/repo', 'collection': None, 'collection_version': None, 'collection_id': None})
     self.assertEqual(payload['data'], {'collection': None, 'collection_version': None, 'collection_id': None})

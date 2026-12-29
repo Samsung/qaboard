@@ -519,6 +519,25 @@ def test_a_run_started_without_a_collection_forgets_the_one_of_before(outputs_ap
   assert not {"collection", "collection_version", "collection_id"} & set(output.data)
 
 
+def test_runs_say_which_annotations_they_are_about(outputs_api, dummy_app):
+  """`qa batch` sends them with the collection (qaboard/payloads.py): kept if they look like some, forgotten with the collection"""
+  output = outputs_api.test_output
+  box = {"id": "abcdefghijklmnop", "set": "noise/flat", "project": "group", "labels": ["flat-dark", "sky"], "version": 3, "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
+  def send(value):
+    notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"annotations": value})
+    return output.data.get("annotations")
+  assert send([box]) == [box]
+  # collections saved before the labels were kept
+  assert send([{"id": "abcdefghijklmnop"}]) == [{"id": "abcdefghijklmnop"}]
+  # a region of a type we don't know is kept, for clients that do; what isn't an annotation is dropped, one by one
+  later = {**box, "region": {"type": "interval", "start": 1.5, "end": 2}}
+  assert send(["a", {"labels": ["a"]}, {"id": "../a"}, {"id": True}, later]) == [later]
+  assert send([{**box, "labels": ["a", 3, "x" * 500], "set": 4, "project": [], "version": True, "region": "left", "more": 1}]) == [{"id": "abcdefghijklmnop", "labels": ["a", "x" * 100]}]
+  for wrong in (None, [], "abcdefghijklmnop", box, ["a"]):
+    assert send([box]) and send(wrong) is None, wrong
+  assert "annotations" not in output.data
+
+
 def test_runs_say_which_artifacts_they_ran_from(outputs_api, dummy_app):
   """A hash (qaboard/commit_artifacts.py folder_hash), null from a checkout"""
   output = outputs_api.test_output

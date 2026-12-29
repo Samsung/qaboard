@@ -30,7 +30,7 @@ from ..inputs import catalog
 from ..inputs.collections import (
   CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref, lookup_projects,
   is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
-  is_shared, is_owner, is_visible_to, name_taken_message, region_key, MAX_DESCRIPTION, MAX_NOTES,
+  is_shared, is_owner, is_visible_to, name_taken_message, region_key, MAX_DESCRIPTION, MAX_NOTES, SAVED_WITH_REGION,
 )
 from ..access import can
 from ..audit import audit, capped, diff
@@ -144,10 +144,12 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
   Members about a region of their input (crops) are in the input's pixels: when the server knows the input's size, a
   region of another size is refused (a client that sent a preview's pixels), and one without a size gets the input's.
   The box a region came from (`fact`) must be one the user sees from the project, on that input: it is stored by its
-  public id. `kept`: {(input id, region_key): region} of the version the new one starts from: those members are kept
-  as they were saved, unchecked (an input whose size changed since doesn't block new versions).
+  public id, with its labels, its set and its version as they are now (`annotation`): the version of the collection
+  keeps them, whatever the box becomes. `kept`: {(input id, region_key): region} of the version the new one starts
+  from: those members are kept as they were saved, unchecked (an input whose size changed since doesn't block new versions).
   The members, with their regions' sizes. Raises CollectionError.
   """
+  from ..inputs.facts import labels_of
   kept = kept or {}
   added = [(index, input_id, region) for index, (input_id, region) in enumerate(members)
            if region is not None and (input_id, region_key(region)) not in kept]
@@ -170,7 +172,8 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
       fact = facts.get(region['fact'])
       if fact is None or fact['input_id'] != input_id:
         raise CollectionError(f"inputs[{index}].region.fact: no box {region['fact']} on this input", reason='fact_not_found')
-      region = {**region, 'fact': fact.get('public_id') or fact['id']}
+      region = {**region, 'fact': fact.get('public_id') or fact['id'],
+                SAVED_WITH_REGION: {'labels': labels_of(fact), 'set': fact['set_name'], 'project': fact['set_project'], 'version': fact['version']}}
     checked[index] = region
   def saved(index, input_id, region):
     if region is None:
@@ -180,7 +183,7 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
 
 
 def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
-  """{ref: fact} of the facts named by `refs` (integer or public ids) whose set the user sees from the project"""
+  """{ref: fact, with its `set_name` and `set_project`} of the facts named by `refs` (integer or public ids) whose set the user sees from the project"""
   if not refs:
     return {}
   from ..inputs import fact_catalog
@@ -190,8 +193,10 @@ def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
   for fact in fact_catalog.facts_by_ref(refs):
     if fact['set_id'] not in sets:
       fact_set = fact_catalog.set_by_id(fact['set_id'])
-      sets[fact['set_id']] = fact_set is not None and fact_set['project_id'] in prefixes(project_id) and is_visible_to(fact_set, user_id)
-    if sets[fact['set_id']]:
+      seen = fact_set is not None and fact_set['project_id'] in prefixes(project_id) and is_visible_to(fact_set, user_id)
+      sets[fact['set_id']] = fact_set if seen else None
+    if fact_set := sets[fact['set_id']]:
+      fact = {**fact, 'set_name': fact_set['name'], 'set_project': fact_set['project_id']}
       found[fact['id']] = fact
       if fact.get('public_id'):
         found[fact['public_id']] = fact

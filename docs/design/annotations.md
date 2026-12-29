@@ -160,7 +160,9 @@ active (the sets seen are per user).
   recorded size wins, as for boxes). A new version checks the crops it adds only: those of the version it starts from
   are kept as they were saved, so an input whose size changed since doesn't block new versions.
 - A crop's `fact` (the box it came from) must be a box on that input in a set the user sees from the project: it's
-  stored by its public id. The region is a copy: versions stay immutable when the box later moves.
+  stored by its public id. The region is a copy: versions stay immutable when the box later moves. So is what the box
+  was: the server saves its labels, its set and its version with the region (`region.annotation`, `{labels, set, project, version}`),
+  from the box, never from the client. Members saved before only have `fact`.
 - These are regions of an existing input (no new file). Crops cut out of runs' images by the commit page's export to a
   collection are new files, registered as new inputs with their lineage (`docs/rfcs/input-facts.md`, "Two kinds of
   crops"): they have no `region`.
@@ -171,6 +173,11 @@ active (the sets seen are per user).
 - **Runs**: `qa batch` gives a crop's run its region as the extra parameter `input_region` (`{type: 'bbox', x, y, w, h}`), read with
   `RunContext.input_region`. Being a parameter, it makes another run (folder, identity on the server) than the whole
   input's or another region's, survives redo and runners, and the tuning analysis treats it as describing the input.
+- **Which annotations a run is about**: `qa batch` sends them with the collection (`RUN_DATA_FIELDS` in `qaboard/payloads.py`), and
+  the run's answer has them: `data.annotations`, `[{id, set, project, labels, version, region: {type, ...}}]`, as the collection saved them, not as
+  they are now. `set` is a name alone, `project` the set's, if it has one. One for a crop, a list for runs that use several later. Clients skip the types of regions they don't know.
+  Not a parameter, and `run()` doesn't get it: everything
+  `run()` can read is in the hash of the run's folder, and relabeling a box doesn't change its results.
 
 ## Web app
 - **Inputs viewer, Annotations panel**: sets (QA-Board's, then external sources' groups), toggles, "Draw into" with

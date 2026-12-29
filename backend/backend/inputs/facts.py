@@ -12,7 +12,7 @@ import re
 from typing import Optional, List, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
-from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to  # noqa: F401
+from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, MAX_NAME  # noqa: F401
 
 
 # per input and set, of those not deleted: more answers 413
@@ -238,6 +238,33 @@ def labels_of(row) -> List[str]:
   """All the labels of a fact: its key, then value's labels"""
   value = row.get('value') if isinstance(row.get('value'), dict) else {}
   return [label for label in [row.get('key') or '', *(value.get('labels') or [])] if label]
+
+
+MAX_RUN_ANNOTATIONS = 100
+
+
+def annotations_of_run(value) -> List[dict]:
+  """
+  The annotations a run says it's about ([{id, set, project, labels, version, region}], `annotations` in qaboard/payloads.py): the
+  entries that look like one, with what we know of them. Of a region we keep any type: clients skip those they don't know
+  """
+  from ..public_ids import parse_ref
+  found = []
+  for item in value[:MAX_RUN_ANNOTATIONS] if isinstance(value, list) else []:
+    ref = item.get('id') if isinstance(item, dict) else None
+    parsed = parse_ref(ref) if ref is not None and not isinstance(ref, bool) else None
+    if parsed is None:
+      continue
+    set_name, project, labels, version, region = (item.get(key) for key in ('set', 'project', 'labels', 'version', 'region'))
+    found.append({
+      'id': parsed[1],
+      **({'set': set_name[:MAX_NAME]} if isinstance(set_name, str) and set_name else {}),
+      **({'project': project[:MAX_NAME]} if isinstance(project, str) and project else {}),
+      **({'labels': [label[:MAX_LABEL] for label in labels if isinstance(label, str) and label][:MAX_LABELS]} if isinstance(labels, list) else {}),
+      **({'version': version} if isinstance(version, int) and not isinstance(version, bool) else {}),
+      **({'region': region} if isinstance(region, dict) and isinstance(region.get('type'), str) and len(json.dumps(region)) <= MAX_ATTRIBUTES_SIZE else {}),
+    })
+  return found
 
 
 def clean_method(value) -> str:

@@ -69,7 +69,7 @@ def run(context):
 
 **What she sees.** One result per area, named after its label and compared with the same area on the reference branch. If someone moved the box since, QA-Board says so instead of comparing two different areas.
 
-**What works today.** She ticks boxes in the viewer and saves them as a collection of crops. A batch on that collection runs once per crop, and the run receives `context.input_region`. The run doesn't record which annotation it came from.
+**What works today.** She ticks boxes in the viewer and saves them as a collection of crops. A batch on that collection runs once per crop, and the run receives `context.input_region`. The run records which annotation it came from, with its labels, set and version when the collection was saved.
 
 ## Story 4: the areas become a training set
 
@@ -116,7 +116,7 @@ for area in areas:
 **Missing, in the order we need them:**
 
 1. Share sets between teams in separate projects (story 2)
-2. Pick annotations in a batch, and record which one each run used (story 3)
+2. Pick annotations in a batch (story 3)
 3. Read annotations from Python, with their labels (story 4)
 4. Snap boxes to a rule, like aligning to green (story 1)
 5. Regions other than boxes (story 5)

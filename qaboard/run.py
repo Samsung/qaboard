@@ -91,6 +91,9 @@ class RunContext:
     collection: str | None = None
     collection_version: int | None = None
     collection_id: int | str | None = None
+    # The annotations it's about (payloads.py RUN_DATA_FIELDS). Like the collection, None in `qa run`, on purpose: run()
+    # reads only what is in the hash of its folder, and labels aren't
+    annotations: list[dict[str, Any]] | None = None
 
     @property
     def input_region(self) -> dict | None:

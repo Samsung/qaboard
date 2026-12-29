@@ -81,6 +81,10 @@ def test_answers_are_what_is_documented(client, storage):
   done.metrics = {"psnr": 28.5, "is_failed": False, "note": "dark"}
   done.missed = [{"metric": "psnr", "value": 28.5, "target": 30, "smaller_is_better": False}]
   done.configurations = ["base", {"isp": {"gain": 4}}]
+  # on a collection's crop
+  annotation = {"id": "abcdefghijklmnop", "set": "review/flare", "project": "group", "labels": ["flare", "sky"], "version": 2,
+                "region": {"type": "bbox", "x": 1, "y": 2, "w": 30, "h": 40, "image_width": 640, "image_height": 480}}
+  done.data = {**(done.data or {}), "annotations": [annotation, {"id": "bcdefghijklmnopq"}]}
   # what clients may not know
   unknown = world.batch('group/repo', hexsha='c' * 40, label='@alice| tuning', branch='')
   world.run(unknown, deleted=False)
@@ -108,6 +112,7 @@ def test_answers_are_what_is_documented(client, storage):
   assert 'artifacts' in get(f'/commit/{"a" * 8}?project=group/repo')
   # without the pending and failed runs: complete
   assert get(f'/commit/{"b" * 8}/compare?project=group/repo&reference={"b" * 8}')['status'] == 'complete'
+  assert get(f'/output/{runs[0].id}')['data']['annotations'][0] == annotation
   answers = [
     *(('Commit', c) for c in commits), *(('Commit', c) for c in get('/commits?project=group/repo&limit=10')),
     *(('CommitWithRuns', get(f'/commit/{id * 8}?project=group/repo')) for id in 'abc'),

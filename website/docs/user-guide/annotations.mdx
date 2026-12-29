@@ -63,7 +63,8 @@ A collection can list regions of inputs, not just whole inputs: the defects to c
 Each box becomes a member of the collection: its input and the region, `x`, `y`, `w`, `h` in the input's pixels,
 copied when you save it: moving the box later doesn't change the collection's versions. Two boxes of the same input
 are two members. The collection's page shows each region cropped, and batches on the
-collection give each run its region: see [crops in collections](/docs/user-guide/inputs-and-collections#crops).
+collection give each run its region: see [crops in collections](/docs/user-guide/inputs-and-collections#crops). Each run
+remembers its box, with the labels it had when you saved the collection.
 
 ## On your runs' images {/* #in-runs */}
 When your project has sets you see, a run's image viewer lists **QA-Board annotations** in its regions menu, on the

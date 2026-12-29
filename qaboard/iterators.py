@@ -431,7 +431,7 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
     if region := region_of(input_):
       # a member about a region of its input (a crop): the run's (RunContext.input_region), another run than the input's
-      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region})
+      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotations=annotations_of(input_))
     contexts.append(context)
   if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
     for context, metadata in zip(contexts, filter_metadata(contexts, qatools_config), strict=True):
@@ -456,6 +456,19 @@ def region_of(collection_input) -> dict | None:
     return {'type': region.get('type') or 'bbox', **{k: int(region[k]) for k in ('x', 'y', 'w', 'h')}}
   except (KeyError, TypeError, ValueError):
     return None
+
+
+def annotations_of(collection_input) -> list[dict] | None:
+  """
+  The annotation a collection member's region came from, as saved with the collection: [{id, set, project, labels, version, region}]. Only its
+  id and region from collections saved before servers kept the rest, None when the region wasn't an annotation's
+  """
+  region = getattr(collection_input, 'region', None)
+  if not isinstance(region, dict) or region.get('fact') is None:
+    return None
+  saved = region.get('annotation')
+  size = {key: region[key] for key in ('image_width', 'image_height') if key in region}
+  return [{'id': region['fact'], **(saved if isinstance(saved, dict) else {}), 'region': {**(region_of(collection_input) or {}), **size}}]
 
 
 def _only_filter(batch: dict):
@@ -972,7 +985,7 @@ def load_runs_file(path) -> list[dict[str, Any]]:
   """
   Reads the runs listed for `qa batch --runs-file`, e.g. when QA-Board redoes runs:
     {"runs": [{"input_path", "database", "type", "platform", "configurations", "extra_parameters", "job_options", "batch",
-               "collection", "collection_version", "collection_id"}]}
+               "collection", "collection_version", "collection_id", "annotations"}]}
   input_path is relative to the database. Only input_path and database are required.
   """
   try:
@@ -1022,6 +1035,7 @@ def iter_runs(runs: list[dict[str, Any]], default_type: str, default_platform: s
       collection=run.get('collection') if isinstance(run.get('collection'), str) else None,
       collection_version=_int_or_none(run.get('collection_version')),
       collection_id=_int_or_none(run.get('collection_id')),
+      annotations=run.get('annotations') if isinstance(run.get('annotations'), list) else None,
     )
 
 

@@ -51,6 +51,12 @@ What each section means: [README.md](README.md).
 
 ## To decide
 
+### Annotations
+- Once annotations are shared like the inputs they're on, across projects (the rules are in the comments of PR #753, not built),
+  someone who can open an input but not a project could learn the names of its sets, and the project's, also from runs' answers
+  (`data.annotations`). Accepted for on-premise servers, whose people read the same storage. To clarify for servers where they
+  don't: hide them like `made_from` hides runs (`backend/inputs/lineage.py`), or share by namespace like `inputs.shared_by`. [S, behaviour]
+
 ### Collections from runs, lineage
 - Exported files saved as a collection (`backend/export_collections.py`) live in the export's folder: deleting the
   export (Storage usage → Exports, or by hand) leaves the collection with missing files, found by thumbnails and

@@ -36,6 +36,7 @@ from ..missed import save_missed
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
 from ..attempts import SENT_LATER, is_same_attempt, newer_attempt, record_attempt, sent_later_of
+from ..inputs.facts import annotations_of_run
 from ..inputs.catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..runs_list import mark_runs_from_code
@@ -110,8 +111,11 @@ def update_run_data(output, data: dict) -> None:
     kept.pop('files_missing', None)
     if 'files_missing' in data:
       output.data.pop('files_missing', None)
+  # the annotations it's about: we don't keep what doesn't look like one
+  if 'annotations' in kept:
+    kept['annotations'] = annotations_of_run(kept['annotations']) or None
   # a run started without a collection says so with nulls (qaboard/payloads.py RUN_DATA_FIELDS): it forgets the one of before
-  for key in ('collection', 'collection_version', 'collection_id', 'input_git', 'artifacts'):
+  for key in ('collection', 'collection_version', 'collection_id', 'annotations', 'input_git', 'artifacts'):
     if key in kept and kept[key] is None:
       del kept[key]
       output.data.pop(key, None)

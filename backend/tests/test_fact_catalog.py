@@ -180,6 +180,9 @@ def test_facts_by_ref(db, inputs, sets):
   public_id = facts.fact_by_id(first)['public_id']
   assert [f['id'] for f in facts.facts_by_ref([first])] == [first]
   assert [(f['id'], f['set_id'], f['input_id']) for f in facts.facts_by_ref([public_id])] == [(first, sets.cars, inputs.street)]
+  # what a collection keeps of the box
+  saved = facts.fact_by_id(first)
+  assert [(f['key'], f['value'], f['version']) for f in facts.facts_by_ref([first])] == [(saved['key'], saved['value'], saved['version'])]
   assert facts.facts_by_ref([]) == [] and facts.facts_by_ref([999, 'abcdefghijklmnop']) == []
 
 

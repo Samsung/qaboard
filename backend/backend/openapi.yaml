@@ -9917,6 +9917,11 @@ components:
             earlier attempts whose logs are in the run's folder, as `log.attempt<N>.txt`. Failed runs can say why:
             `stopped` when the run was killed politely (`stopped by SIGTERM after 3 min 5 s (Slurm job 1234)`),
             `failed_reason` when the server ended it.
+          properties:
+            annotations:
+              type: array
+              description: "The annotations the run is about, when its batch ran on a collection's crops. Absent for the others, and for older runs."
+              items: {$ref: "#/components/schemas/RunAnnotation"}
           additionalProperties: true
         created_date: {type: string, format: date-time}
         queued_at: {type: [string, "null"], format: date-time}
@@ -10402,6 +10407,20 @@ components:
         image_width: {type: integer, minimum: 1, description: "The input's size it's in: to scale it on images of other sizes."}
         image_height: {type: integer, minimum: 1}
 
+    RunAnnotation:
+      type: object
+      description: >-
+        An annotation a run is about, as it was when the collection the run comes from was saved, and as the run got it: it
+        may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
+      required: [id]
+      properties:
+        id: {description: "The fact's public id.", oneOf: [{type: string}, {type: integer}]}
+        set: {type: string, description: "The name of its set, e.g. `review/flare`. Absent when the collection didn't keep it."}
+        project: {type: string, description: "The set's project, if it has one."}
+        labels: {type: array, items: {type: string}, description: "Its labels, the main one first."}
+        version: {type: integer, description: "The fact's version."}
+        region: {$ref: "#/components/schemas/FactRegion"}
+
     FactKey:
       type: string
       maxLength: 100
@@ -10441,6 +10460,14 @@ components:
         image_width: {type: integer, minimum: 1}
         image_height: {type: integer, minimum: 1}
         fact: {description: "The box it came from (integer or public id; stored as its public id): one you see from the project, on this input.", oneOf: [{type: integer}, {type: string}]}
+        annotation:
+          type: object
+          description: "Answers only, with `fact`: the box as it was when this version of the collection was saved. What clients send is ignored. Absent from members saved before QA-Board kept it."
+          properties:
+            labels: {type: array, items: {type: string}, description: "Its labels, the main one first."}
+            set: {type: string, description: "The name of its set."}
+            project: {type: string, description: "The set's project, if it has one."}
+            version: {type: integer, description: "The version of the box (`Fact.version`)."}
 
     Member:
       type: object

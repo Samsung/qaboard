@@ -581,7 +581,14 @@ export type Run = {
    * killed politely (`stopped by SIGTERM after 3 min 5 s (Slurm job 1234)`), `failed_reason` when the server ended
    * it.
    */
-  data: Record<string, any>;
+  data: {
+    /**
+     * The annotations the run is about, when its batch ran on a collection's crops. Absent for the others, and for
+     * older runs.
+     */
+    annotations?: Array<RunAnnotation>;
+    [key: string]: any;
+  };
   created_date: string;
   queued_at: string | null;
   started_at: string | null;
@@ -1140,6 +1147,24 @@ export type FactRegion = {
   image_height?: number;
 };
 
+/**
+ * An annotation a run is about, as it was when the collection the run comes from was saved, and as the run got it:
+ * it may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
+ */
+export type RunAnnotation = {
+  /** The fact's public id. */
+  id: string | number;
+  /** The name of its set, e.g. `review/flare`. Absent when the collection didn't keep it. */
+  set?: string;
+  /** The set's project, if it has one. */
+  project?: string;
+  /** Its labels, the main one first. */
+  labels?: Array<string>;
+  /** The fact's version. */
+  version?: number;
+  region?: FactRegion;
+};
+
 /** A box's main label (`flare`); `""` for a box without labels. */
 export type FactKey = string;
 
@@ -1187,6 +1212,20 @@ export type Region = {
    * input.
    */
   fact?: number | string;
+  /**
+   * Answers only, with `fact`: the box as it was when this version of the collection was saved. What clients send
+   * is ignored. Absent from members saved before QA-Board kept it.
+   */
+  annotation?: {
+    /** Its labels, the main one first. */
+    labels?: Array<string>;
+    /** The name of its set. */
+    set?: string;
+    /** The set's project, if it has one. */
+    project?: string;
+    /** The version of the box (`Fact.version`). */
+    version?: number;
+  };
 };
 
 export type Member = {

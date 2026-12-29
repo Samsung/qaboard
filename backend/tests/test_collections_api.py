@@ -733,6 +733,11 @@ def test_resolve(apis, dummy_app):
   apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png'}]
   # latest
   assert call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a&ref=night/hard').get_json()['version'] == 2
+  # a crop: its region as saved
+  region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['sky'], 'set': 'review', 'project': 'a', 'version': 1}}
+  apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png', 'region': region}]
+  data = call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a/b&ref=night/hard@1').get_json()
+  assert data['inputs'][0]['region'] == region
 
 
 def test_crops_are_members_with_a_region(apis, dummy_app):
@@ -817,14 +822,19 @@ def test_crops_say_which_box_they_came_from(apis, dummy_app):
   def create(region, input_id=5):
     return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST',
                 json={'project': 'a', 'name': 'crops', 'inputs': [{'input': input_id, 'region': region}]})
-  box = {'id': 40, 'public_id': 'abcdefghijklmnop', 'set_id': 7, 'input_id': 5, 'deleted_at': None}
+  box = {'id': 40, 'public_id': 'abcdefghijklmnop', 'set_id': 7, 'input_id': 5, 'key': 'flat-dark', 'value': {'labels': ['sky']}, 'version': 3, 'deleted_at': None}
   apis.sql.facts_facts_by_ref.return_value = [box]
-  apis.sql.facts_set_by_id.return_value = {'id': 7, 'project_id': 'a', 'shared': True, 'created_by_id': 1}
+  apis.sql.facts_set_by_id.return_value = {'id': 7, 'name': 'noise/flat', 'project_id': 'a', 'shared': True, 'created_by_id': 1}
   region = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}
-  # by its integer or public id: stored by its public id
+  # by its integer or public id: stored by its public id, with what the box is now. Not what the client says of it
+  saved = {**region, 'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'a', 'version': 3}}
   for ref in (40, 'abcdefghijklmnop'):
-    assert create({**region, 'fact': ref}).status_code == 201
-    assert apis.sql.create_collection.call_args[0][3] == [(5, {**region, 'fact': 'abcdefghijklmnop'})]
+    for claim in ({}, {'annotation': {'labels': ['mine'], 'set': 'other', 'version': 99}}):
+      assert create({**region, 'fact': ref, **claim}).status_code == 201
+      assert apis.sql.create_collection.call_args[0][3] == [(5, saved)]
+  # a region that isn't a box's says nothing of one
+  assert create({**region, 'annotation': {'labels': ['mine']}}).status_code == 201
+  assert apis.sql.create_collection.call_args[0][3] == [(5, region)]
   # another input's box, a box that doesn't exist
   for input_id, ref in ((6, 40), (5, 41)):
     response = create({**region, 'fact': ref}, input_id)
