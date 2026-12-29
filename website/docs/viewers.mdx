@@ -555,7 +555,8 @@ from PIL import Image
 
 def run(context):
     image = Image.open(context.input_path).convert("RGB")
-    boxes = detect(image)    # yours: [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}, ...]
+    # yours. It gives, for example: [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}]
+    boxes = detect(image)
     image.save(context.output_dir / "photo.jpg")
     line = {"_step": 0, "key": "detections", "kind": "image", "index": 0, "path": "photo.jpg",
             "width": image.width, "height": image.height, "boxes": boxes}

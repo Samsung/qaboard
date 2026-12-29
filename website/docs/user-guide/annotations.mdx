@@ -42,7 +42,7 @@ regions go in, and **New set…** makes one for what you're marking.
 
 By default, everyone who can open the image sees your set, and only you edit it. The line under **Draw into** says so: click it to change that.
 
-| | |
+| Setting | Choices, the default first |
 |---|---|
 | **Who sees it** | Everyone who can open the image, only your project (and those under it), or only you |
 | **Who can edit it** | Only you, or everyone who sees it |
@@ -74,12 +74,12 @@ need.
 On your runs' images, click **Layers** in the viewer's toolbar. It lists all there is to show on this image, with how many regions
 each has:
 
-| Layer | Its lines | Shown by default |
-|---|---|---|
-| **Used by this run**: the regions [the run is about](#crops) | Dotted | Yes |
-| **Boxes of new**, **Boxes of main**: those the run and its reference [logged](#compare) | Solid for new, dashed for the reference | Yes |
-| **Presets**: the [regions of interest](/docs/user-guide/image-viewer#presets) your project set | | When the run has none of the above |
-| Sets of annotations, like **noise/flat-areas** | Dotted | No: tick them |
+| Layer | Shown by default |
+|---|---|
+| **Boxes of new**, **Boxes of main**: what the run and its reference [found and logged](#compare), solid for new, dashed for the reference | Yes |
+| **Used by this run**: the regions [the run is about](#crops), dotted | Yes |
+| **Presets**: the [regions of interest](/docs/user-guide/image-viewer#presets) your project set | When the run has none of the above |
+| Sets of annotations, like **noise/flat-areas**, dotted | No: tick those you want |
 
 <Shot
   id="commit/image-layers-menu"
@@ -106,17 +106,22 @@ the boxes of the reference run:
 1. **Log the boxes.** This script runs a detector on each image of a [collection](/docs/user-guide/inputs-and-collections#save-a-collection).
    Boxes are in the image's pixels, from its top left corner:
 
-   ```python title="evaluate.py" {8,10}
+   ```python title="evaluate.py" {13-15}
    import qaboard
-   from my_detector import detect   # yours: [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}, ...]
+   from my_detector import detect   # yours. It gives, for example:
+   # [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}]
 
    show = {"view": {"images": {"annotations": ["labels/road-users"]}}}
 
    for item in qaboard.collections.get("street/release"):
-       with qaboard.start_run(input=item.path, database=item.database, configs=["int8", show], label="street") as run:
+       with qaboard.start_run(
+           input=item.path, database=item.database,
+           configs=["int8", show], label="street",
+       ) as run:
            boxes = detect(item.absolute_path)
-           run.log_metrics({"detections": len(boxes)})
-           run.log({"detections": qaboard.Image(item.absolute_path, boxes=boxes)})
+           run.log({
+               "detections": qaboard.Image(item.absolute_path, boxes=boxes),
+           })
    ```
 
    `view` opens the images with that set turned on, for everyone, until they choose
@@ -135,7 +140,7 @@ A test set can be made of regions: only the defects, the faces, the flat areas. 
 metrics.
 
 1. In the **Annotations** panel, tick the regions you want.
-2. Click **Save as collection**, or **Add to collection…**.
+2. Click **Save as collection**, or **Add to collection…** if you have one.
 3. List the [collection](/docs/user-guide/inputs-and-collections#use-a-collection) in a batch file, and start the batch.
 
 <Shot
@@ -148,12 +153,13 @@ Runs are named after the labels: *crossing.jpg · cyclist*. Their images open on
 ### In your code {/* #run-on-regions */}
 `run()` gets the region as `context.input_region`, in the input's pixels, or `None` for a whole input. Cut the image there:
 
-```python title="qa/main.py" {5-7}
+```python title="qa/main.py" {6-8}
 from PIL import Image
 
 def run(context):
     image = Image.open(context.input_path)
-    if region := context.input_region:   # {"type": "bbox", "x": 352, "y": 196, "w": 160, "h": 206}
+    # {"type": "bbox", "x": 352, "y": 196, "w": 160, "h": 206}
+    if region := context.input_region:
         x, y, w, h = (region[key] for key in "xywh")
         image = image.crop((x, y, x + w, y + h))
     ...
