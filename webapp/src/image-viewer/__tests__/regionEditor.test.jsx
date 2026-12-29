@@ -28,7 +28,7 @@ const move = (element, [x, y], more) => fireEvent.pointerMove(element, { clientX
 const up = (element, [x, y], more) => fireEvent.pointerUp(element, { button: 0, clientX: x, clientY: y, pointerId: 1, ...more });
 const drag = (element, from, to, then = element, more = {}) => {
   down(element, from, more);
-  move(then, to, more);
+  move(then, to, { buttons: 1, ...more });
   up(then, to, more);
 };
 const click = (element, at, more = {}) => { down(element, at, more); up(element, at, more); };

@@ -20,6 +20,7 @@ import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { usePicked } from "./picked";
 import { LABEL_COLORS, labelColor } from "../viewers/media/media";
 import { plural_number } from "../utils/plural";
+import { ctrl_key } from "../utils/keyNames";
 import { useLabelKeys } from "./labelKeys";
 import { thumbnail_url } from "./api";
 import {
@@ -90,6 +91,10 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   // the image the viewer shows: its size, and whether it's the server's preview (InputPicture says it)
   const [image_size, setImageSize] = useState(null);
   const [preview, setPreview] = useState(null);
+  // of a sound or a video, once its viewer knows it: { duration, snap(time), frameAt(time) }
+  const [playing, setPlaying] = useState(null);
+  // a start was marked, and waits for its end: Esc is for it
+  const [marking, setMarking] = useState(false);
   // 'new-group' while the dialog shows
   const [dialog, setDialog] = useState(null);
   // the set drawn into last: here, else in another project. It follows people to their other browsers
@@ -104,6 +109,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     setHovered(null);
     setImageSize(null);
     setPreview(null);
+    setPlaying(null);
+    setMarking(false);
   }
 
   const group_info = useAnnotationGroups(project);
@@ -214,6 +221,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   });
   const setDrawing = value => {
     setDrawingState(value);
+    if (value !== drawing) store.say(value ? 'Drawing: drag where the region goes' : 'Not drawing anymore');
     if (value) return;
     setActiveLabel(null);
     setDrawnLabeled(null);
@@ -317,7 +325,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const addRectangle = () => {
     const size = frame.size;
     if (!size) return toaster.show({ message: frame.problem ?? "The image isn't loaded yet: its size is needed to add a region.", intent: Intent.WARNING, timeout: 4000 });
-    create({ ...centeredRect(size), imageWidth: size.width, imageHeight: size.height }, { label: false });
+    create({ ...centeredRect(size), imageWidth: size.width, imageHeight: size.height });
   };
   // A box as it is, for the set users draw into. `size`: its image's
   const copy_of = (a, size) => {
@@ -328,7 +336,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const copy = a => {
     if (!draw_group || !can_draw) return;
     remember_used(draw_group);
-    const { id } = store.create(copy_of(a, frame.size));
+    const { id } = store.create(copy_of(a, frame.size), { quiet: true });
+    store.say_made(id, `Copied to ${draw_group.name}`);
     select(id);
   };
   const update = (id, changes) => editable(id) ? store.update(id, changes) : null;
@@ -371,6 +380,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     if (!can_draw) return false;
     const next = toggle && active_label === main ? null : main;
     setActiveLabel(next);
+    store.say(next ? `The next regions are ${next}` : 'The next regions have no label');
     if (next) {
       label_keys.used([next]);
       setDrawingState(true);
@@ -396,16 +406,26 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     const chosen = ticked.some(a => a.id === id) ? ticked : [find(id)].filter(Boolean);
     if (chosen.length === 0) return;
     useClipboard.setState({ items: chosen.map(plain_copy), from: input.id, pasted: 0 });
-    store.say(`Copied ${chosen.length > 1 ? plural_number(chosen.length, 'region') : annotation_label(chosen[0]) || 'the region'}: Ctrl+V pastes, on other inputs too`);
+    store.say(`Copied ${chosen.length > 1 ? plural_number(chosen.length, 'region') : annotation_label(chosen[0]) || 'the region'}: ${ctrl_key}+V pastes, on other inputs too`);
+  };
+  // A time in the file, on its frames
+  const fit_time = ({ start, end }) => {
+    if (!playing) return { start, end };
+    const fit = time => playing.snap(Math.max(0, Math.min(time, playing.duration)));
+    return { start: fit(start), end: fit(end) };
   };
   // Where a copy goes on this input: at the same place, inside it. On the input it's from, a bit further, to see it
   const placed = (fields, { shift = 0, time } = {}) => {
     const size = frame.size ?? (fields.image_width ? { width: fields.image_width, height: fields.image_height } : null);
-    const step = size ? Math.max(4, Math.round(Math.max(size.width, size.height) / 60)) * shift : 0;
+    // at another time of a video, it's at the same place: people follow an object
+    const elsewhere = has_time(fields) && Number.isFinite(time) && time !== fields.start;
+    const step = size && !elsewhere ? Math.max(4, Math.round(Math.max(size.width, size.height) / 60)) * shift : 0;
+    const length = fields.end - fields.start;
+    const start = Number.isFinite(time) ? time : fields.start;
     return {
       ...fields,
       ...(has_box(fields) ? { ...clampRect({ x: fields.x + step, y: fields.y + step, w: fields.w, h: fields.h }, size), image_width: size?.width, image_height: size?.height } : {}),
-      ...(has_time(fields) && Number.isFinite(time) ? { start: time, end: time + fields.end - fields.start } : {}),
+      ...(has_time(fields) ? fit_time({ start: playing ? Math.max(0, Math.min(start, playing.duration - length)) : start, end: start + length }) : {}),
     };
   };
   // a box is for a picture, a time for what plays
@@ -488,6 +508,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     selected_editable: !is_external_id(selected) && selected !== null && editable(selected),
     setSelected: select,
     media,
+    playing,
+    fit_time,
     // pointed at, in the list or the viewer
     hovered,
     setHovered,
@@ -538,7 +560,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     dialog,
     setDialog,
     // Esc is for the viewer (stop drawing, unselect) or the dialog, not to close the Inputs viewer
-    captures_escape: (drawing && can_draw) || selected !== null || dialog !== null,
+    captures_escape: marking || (drawing && can_draw) || selected !== null || dialog !== null,
     // the viewers' props
     viewer: {
       editableRegions: regions,
@@ -570,7 +592,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
       onUndo: store.undoLast,
       onRedo: store.redoLast,
       focusRegion: focus,
-      onImageSize: setImageSize,
+      ...(media === 'image' ? { onImageSize: setImageSize } : { onImageSize: setImageSize, onMedia: setPlaying, onMarkingChange: setMarking, pageKeys: true }),
     },
   };
 };

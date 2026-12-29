@@ -142,11 +142,16 @@ const resizeAround = (rect, handle, dx, dy, bounds, { proportional, center }) =>
   return clampRect({ x: left, y: top, w: width, h: height }, bounds);
 };
 
-// Moved with an arrow key (see NUDGE), 10 pixels with Shift. null for other keys.
-export const nudgeRect = (rect, key, { shift = false } = {}, bounds) => {
+// Moved with an arrow key (see NUDGE), 10 pixels with Shift; `resizes`: its right and bottom sides only. null for other keys.
+export const nudgeRect = (rect, key, { shift = false, resizes = false } = {}, bounds) => {
   const step = NUDGE[key];
   if (!step) return null;
   const k = shift ? 10 : 1;
+  if (resizes) return {
+    ...rect,
+    w: clamp(rect.w + step[0] * k, 1, bounds?.width ? bounds.width - rect.x : Infinity),
+    h: clamp(rect.h + step[1] * k, 1, bounds?.height ? bounds.height - rect.y : Infinity),
+  };
   return moveRect(rect, step[0] * k, step[1] * k, bounds);
 };
 

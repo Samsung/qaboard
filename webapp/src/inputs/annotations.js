@@ -218,8 +218,8 @@ export const group_name_problem = name => {
 
 // Who sees a set, the widest first. `project`: the one a set is restricted to, or would be
 export const SEEN_BY = [
-  { kind: 'everyone', icon: 'globe', label: () => 'Everyone who can open the input' },
-  { kind: 'project', icon: 'projects', label: project => `Only ${project}` },
+  { kind: 'everyone', icon: 'globe', label: () => 'Everyone who can open the input, from any project' },
+  { kind: 'project', icon: 'projects', label: project => `People on this project (${project})` },
   { kind: 'personal', icon: 'person', label: () => 'Only me' },
 ];
 // Whether fewer people would see the set
@@ -386,7 +386,7 @@ const region_change = (before, after) => {
 };
 
 // "0:12.4–0:15", "800×600 at (20, 10)", or both
-const place_words = a => [has_time(a) && interval_words(a), has_box(a) && box_text(a)].filter(Boolean).join(', ');
+export const place_words = a => [has_time(a) && interval_words(a), has_box(a) && box_text(a)].filter(Boolean).join(', ');
 // Shorter, for lists: "0:12.4–0:15", "800×600"
 export const size_words = a => has_time(a) ? interval_words(a) : `${a.w}×${a.h}`;
 // "+street −day", '' for the same labels

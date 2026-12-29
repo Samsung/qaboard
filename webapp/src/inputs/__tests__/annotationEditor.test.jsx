@@ -136,20 +136,22 @@ describe('the label field, next to the region just drawn', () => {
     await saved();
   });
 
-  test("what's marked is what's saved, however people leave; Shift+Enter saves the text as it is", async () => {
+  test("what's marked is what's saved, however people leave: the text, or what Tab or the arrows took", async () => {
     const { facts } = await open(serve({}, { labels: ['car-truck'] }));
     await screen.findByRole('button', { name: /1\s*car-truck/ });
     draw(1);
     type('car', null);
-    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('car-truck');
+    expect(within(screen.getByRole('listbox', { name: 'Labels' })).getByRole('option', { selected: true })).toHaveTextContent('New label car');
     draw(50);
-    type('car', null);
-    fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true });
+    type('car-', null);
+    fireEvent.keyDown(field(), { key: 'Tab' });
+    expect(field()).toHaveValue('car-truck');
+    fireEvent.keyDown(field(), { key: 'Enter' });
     // nothing typed: nothing is saved by leaving
     draw(100);
     draw(150);
     await saved();
-    expect(labels_of(facts[5])).toEqual(['car-truck', 'car', '', '']);
+    expect(labels_of(facts[5])).toEqual(['car', 'car-truck', '', '']);
   });
 
   test('a suggestion is taken by a click, not before: the viewer is still there when it ends', async () => {
@@ -206,15 +208,16 @@ describe('the label field, next to the region just drawn', () => {
     expect(facts[5][0]).toMatchObject({ key: 'night', value: { labels: ['snow'], description: 'The halo' }, version: 2 });
   });
 
-  test('suggestions: last used, then those that start with it, then a new one', () => {
+  test("suggestions: last used; else what's typed, new or not, then the labels that start with it, that Tab completes", () => {
     const at_hand = { keys: ['car', 'cargo bike', 'person'], recent: ['person'], known: [{ label: 'scar', count: 2 }] };
     const names = typed => suggest(typed, at_hand).options.map(o => o.is_new ? `+${o.label}` : o.label);
     expect(names('')).toEqual(['person', 'car', 'cargo bike', 'scar']);
     expect(names('car')).toEqual(['car', 'cargo bike', 'scar']);
-    expect(names('ca')).toEqual(['car', 'cargo bike', 'scar', '+ca']);
-    expect(suggest('ca', at_hand).first).toBe(true);
-    // in the middle of a label isn't what people meant: Enter takes the text
-    expect(suggest('sca', { ...at_hand, known: [{ label: 'a scar', count: 1 }] })).toMatchObject({ first: false });
+    expect(names('ca')).toEqual(['+ca', 'car', 'cargo bike', 'scar']);
+    expect(suggest('ca', at_hand).completes).toBe(1);
+    expect(suggest('car', at_hand).completes).toBeNull();
+    // in the middle of a label isn't what people meant
+    expect(suggest('sca', { ...at_hand, known: [{ label: 'a scar', count: 1 }] }).completes).toBeNull();
     expect(names('CAR')).toEqual(['car', 'cargo bike', 'scar']);
   });
 });
@@ -266,6 +269,45 @@ describe('the keys 1-9', () => {
     act(() => { editor.current.removeTicked(); });
     await waitFor(() => expect(facts[5].map(f => f.id)).toEqual([11]));
     expect(editor.current.removeTicked()).toBe(false);
+  });
+
+  test('a digit in the field: a label, or the start of one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { facts } = await open(serve({}, { labels: ['car', 'truck', 'bus', 'bike', 'tram'] }));
+    await screen.findByRole('button', { name: /5\s*tram/ });
+    const digit = key => {
+      fireEvent.keyDown(field(), { key });
+      fireEvent.change(field(), { target: { value: key } });
+    };
+    // nothing comes next: its label
+    draw(1);
+    digit('5');
+    expect(field()).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    expect(field()).toBeNull();
+    // something does: a text
+    draw(50);
+    digit('5');
+    fireEvent.keyDown(field(), { key: '0' });
+    type('50 Hz hum', null);
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    // a letter is a key of the viewer
+    const on_page = vi.fn();
+    window.addEventListener('keydown', on_page);
+    draw(100);
+    digit('2');
+    fireEvent.keyDown(field(), { key: 'j' });
+    expect(field()).toBeNull();
+    expect(on_page).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: 'j' }));
+    window.removeEventListener('keydown', on_page);
+    // drawn over before the wait is over
+    draw(150);
+    digit('1');
+    draw(200);
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    await saved();
+    expect(labels_of(facts[5])).toEqual(['tram', '50 Hz hum', 'truck', 'car', '']);
   });
 
   test('colors by label: each key has its own', async () => {
@@ -408,6 +450,27 @@ describe('in time: sounds and videos', () => {
     fireEvent.keyDown(end, { key: 'Enter' });
     expect(screen.getByText('The end is after the start')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /wind.*0:12\.4–0:16\.5/ })).toBeInTheDocument();
+  });
+
+  test('times are in the file, on its frames; pasted at another time, a box stays where it is', async () => {
+    const { facts } = await open(serve({ 5: [fact(9, { region: { type: 'interval', x: 10, y: 20, w: 30, h: 40, image_width: 1000, image_height: 500, start: 1, end: 3 } })] }), { input: photo(5, { path: 'a.mp4', name: 'a.mp4', image_width: 1000, image_height: 500 }), media: 'video' });
+    act(() => { viewer().onMedia({ duration: 10, snap: time => Math.round(time * 4) / 4, frameAt: time => Math.round(time * 4) }); });
+    act(() => { viewer().onRegionSelect(9); });
+    expect(screen.getByText('Frames 4 to 11')).toBeInTheDocument();
+    const end = screen.getByRole('textbox', { name: 'end (time)' });
+    fireEvent.change(end, { target: { value: '25' } });
+    fireEvent.keyDown(end, { key: 'Enter' });
+    expect(screen.getByText('The video ends at 0:10')).toBeInTheDocument();
+    await saved();
+    expect(facts[5][0].region.end).toBe(10);
+    fireEvent.change(end, { target: { value: '3.1' } });
+    fireEvent.keyDown(end, { key: 'Enter' });
+    await saved();
+    expect(facts[5][0].region.end).toBe(3);
+    act(() => { viewer().onRegionCopy?.(9); });
+    act(() => { viewer().onRegionPaste({ time: 9 }); });
+    await saved();
+    expect(facts[5][1].region).toMatchObject({ x: 10, y: 20, start: 8, end: 10 });
   });
 
   test('marked while listening: no field to type in', async () => {

@@ -699,11 +699,7 @@ const InputsPage = () => {
     const input = item_at(index);
     if (input) setFilters(input_address(input), { replace: true });
   };
-  const closeViewer = () => {
-    setFilters(no_input, { replace: true });
-    // back to where users were in the grid
-    requestAnimationFrame(() => document.querySelector(`[role="gridcell"][data-index="${viewed_index}"]`)?.focus());
-  };
+  const closeViewer = () => setFilters(no_input, { replace: true });
 
   const meta_filters = Object.entries(filters.meta);
   // the metadata keys to sort by: those that tell inputs apart

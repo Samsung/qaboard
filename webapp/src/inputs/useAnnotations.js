@@ -169,14 +169,15 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   };
   // The last thing done, in words: {input_id, message, undo()?}. For the image shown only
   const [said, setSaid] = useState(null);
-  const say = (message, entry) => {
+  // `saved`: whether it's about a change, that the server has
+  const say = (message, entry, { saved = !!entry } = {}) => {
     if (entry) entry.words = message;
-    setSaid({ input_id, message, undo: entry ? () => say_after(undos.undo(entry), 'Undone', entry) : null });
+    setSaid({ input_id, message, saved, undo: entry ? () => say_after(undos.undo(entry), 'Undone', entry) : null });
   };
   // "Undone: labeled car". Nothing when there was nothing to undo
   const say_after = async (promise, verb, entry) => {
     const answer = await promise;
-    if (answer !== null && answer !== undefined) say(entry?.words ? `${verb}: ${entry.words[0].toLowerCase()}${entry.words.slice(1)}` : verb);
+    if (answer !== null && answer !== undefined) say(entry?.words ? `${verb}: ${entry.words[0].toLowerCase()}${entry.words.slice(1)}` : verb, undefined, { saved: true });
     return answer;
   };
   // changes on their way to the server
@@ -541,6 +542,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     },
     createMany,
     say,
+    // says what made a region, in other words than "Added"
+    say_made: (id, words) => say(words, drawings.current.get(id)),
     // what was just done here, and whether it's saved
     said: said && String(said.input_id) === String(input_id) ? said : null,
     saving: saving_count > 0,

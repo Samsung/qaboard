@@ -677,7 +677,7 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0].body).toEqual({ others_can_edit: true, project: 'p' });
     // nobody else annotated in it: nothing to ask
-    fireEvent.click(await share(everyone, 'Who sees it: Only p'));
+    fireEvent.click(await share(everyone, 'Who sees it: People on this project (p)'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2));
     expect(sent(calls, 'PATCH')[1].body).toEqual({ kind: 'project', project: 'p' });
   });
@@ -685,7 +685,7 @@ describe('the Annotations panel', () => {
   test("a set that isn't made yet: made as they choose", async () => {
     const { calls } = renderPanel(server(nothing_yet));
     await screen.findByRole('combobox', { name: 'Draw into' });
-    fireEvent.click(await share(/Everyone who can open the input sees it/, 'Who sees it: Only p'));
+    fireEvent.click(await share(/Everyone who can open the input sees it/, 'Who sees it: People on this project (p)'));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/fact-sets', body: { project: 'p', name: 'alice/annotations', kind: 'project' } });
     await waitFor(() => expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7'));
@@ -701,8 +701,8 @@ describe('the Annotations panel', () => {
     await screen.findByRole('combobox', { name: 'Draw into' });
     fireEvent.click(await share(/sees it, and can edit its annotations/, 'Who sees it: Only me'));
     const alert = await screen.findByRole('alertdialog');
-    expect(alert).toHaveTextContent("Bob B made 2 annotations in noise/flat. They won't see it anymore, nor their boxes in it.");
-    expect(alert).toHaveTextContent('Runs and collections that used its boxes keep their copy.');
+    expect(alert).toHaveTextContent("Bob B made 2 annotations in noise/flat. They won't see it anymore, nor their regions in it.");
+    expect(alert).toHaveTextContent('Runs and collections that used its regions keep their copy.');
     expect(sent(calls, 'PATCH')).toEqual([]);
     fireEvent.click(within(alert).getByRole('button', { name: 'Make it only mine' }));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
@@ -715,7 +715,7 @@ describe('the Annotations panel', () => {
     await screen.findByRole('button', { name: /^day/ });
     fireEvent.change(screen.getByRole('combobox', { name: 'Draw into' }), { target: { value: '__new__' } });
     const dialog = await screen.findByRole('dialog', { name: /New set of annotations/ });
-    expect(within(dialog).getByRole('radio', { name: 'Everyone who can open the input' })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: 'Everyone who can open the input, from any project' })).toBeChecked();
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'noise/flat' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
     expect(await within(dialog).findByText(/Bob B already has a set named noise\/flat/)).toBeInTheDocument();
@@ -767,7 +767,7 @@ describe('the Annotations panel', () => {
     const dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
     // personal: nobody else to edit it
     expect(within(dialog).getByRole('radio', { name: 'Everyone who sees it' })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Only p' }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'People on this project (p)' }));
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Everyone who sees it' }));
     expect(dialog).toHaveTextContent('The set stays yours: its name, its color and archiving it.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));

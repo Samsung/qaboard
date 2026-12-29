@@ -76,6 +76,7 @@ const N_WAY_MODES = MODES.map(m => ({ ...m, label: m.value === 'side-by-side' ? 
 let last_analysis;
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
+const CTRL = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl';
 const NUDGE_KEYS = new Set(Object.keys(NUDGE));
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
 // Ctrl+C is for the text people selected
@@ -727,10 +728,11 @@ export const ImageViewer = ({
     if (nudged_ref.current && nudged_ref.current.id !== id) flushNudge();
     setSelectedRegionSetting(id);
   };
-  const nudge = (key, shift) => {
+  // `resizes`: with Alt, its right and bottom sides move
+  const nudge = (key, shift, resizes) => {
     const region = selected_region;
     const current = nudged_ref.current?.id === region.id ? nudged_ref.current.rect : region;
-    const rect = nudgeRect(current, key, { shift }, regionFrame(region, size_a));
+    const rect = nudgeRect(current, key, { shift, resizes }, regionFrame(region, size_a));
     if (!rect) return;
     nudged_ref.current = { id: region.id, rect };
     setNudged(nudged_ref.current);
@@ -924,7 +926,7 @@ export const ImageViewer = ({
     }
     if (!editor_shown) return false;
     if (NUDGE_KEYS.has(event.key) && can_edit(selected_region)) {
-      nudge(event.key, event.shiftKey);
+      nudge(event.key, event.shiftKey, event.altKey);
       return true;
     }
     if (event.key === '[' || event.key === ']') {
@@ -1353,7 +1355,7 @@ export const ImageViewer = ({
         {can_draw && <Button
           icon="draw-rectangle"
           label="Draw"
-          title={drawing ? 'Stop drawing (R, or Esc)' : 'Draw regions: drag on the image (R). Ctrl+drag draws one'}
+          title={drawing ? 'Stop drawing (R, or Esc)' : `Draw regions: drag on the image (R). ${CTRL}+drag draws one`}
           className={drawing ? 'qiv-intent' : ''}
           active={drawing}
           aria-pressed={drawing}
@@ -1363,8 +1365,8 @@ export const ImageViewer = ({
             leaveButton(event);
           }}
         >Draw <kbd aria-hidden="true">R</kbd></Button>}
-        {onUndo && <Button icon="undo" title="Undo (Ctrl+Z)" label="Undo" disabled={!canUndo} onClick={event => { flushNudge(); onUndo(); leaveButton(event); }} />}
-        {onRedo && <Button icon="undo" title="Redo (Ctrl+Shift+Z)" label="Redo" className="qiv-redo" disabled={!canRedo} onClick={event => { onRedo(); leaveButton(event); }} />}
+        {onUndo && <Button icon="undo" title={`Undo (${CTRL}+Z)`} label="Undo" disabled={!canUndo} onClick={event => { flushNudge(); onUndo(); leaveButton(event); }} />}
+        {onRedo && <Button icon="undo" title={`Redo (${CTRL}+Shift+Z)`} label="Redo" className="qiv-redo" disabled={!canRedo} onClick={event => { onRedo(); leaveButton(event); }} />}
       </span>}
       <Popover align="end" button={props => <Button
         {...props}

@@ -43,22 +43,21 @@ export const useLabelKeys = (project, group) => {
 };
 const none = [];
 
-// What the field suggests for what's typed: [{label, key?, count?, is_new?}], and the one Enter picks.
-// Nothing typed: the last used first. Else the labels that start with it, then those that have it, then the text itself as a new label.
-// `first`: Enter picks the first one, as nothing is written yet or it completes what's typed. Else Enter takes the text as it is.
+// What the field suggests for what's typed: [{label, key?, count?, is_new?}], the first being what Enter saves.
+// Nothing typed: the last used first. Else what's typed, as it is, new or not: "car" isn't "car-truck". Then the labels that start with it,
+// and those that have it: Tab takes the first of these (`completes`: its index), the arrows any.
 export const suggest = (typed, { keys = [], recent = [], known = [], taken = [], max = 8 }) => {
   const text = typed.trim().toLowerCase();
   const counts = new Map(known.map(({ label, count }) => [label, count]));
   const all = clean_labels([...recent, ...keys, ...counts.keys()]).filter(label => !taken.includes(label));
-  const found = !text ? all : [
-    // the label itself is the first of those that start with it
-    ...all.filter(label => label.toLowerCase().startsWith(text)).sort((a, b) => (b.toLowerCase() === text) - (a.toLowerCase() === text)),
-    ...all.filter(label => !label.toLowerCase().startsWith(text) && label.toLowerCase().includes(text)),
-  ];
-  const options = found.slice(0, max).map(label => ({ label, key: keys.indexOf(label) + 1 || undefined, count: counts.get(label) }));
-  const exact = found.some(label => label.toLowerCase() === text);
+  const option = label => ({ label, key: keys.indexOf(label) + 1 || undefined, count: counts.get(label) });
+  if (!text) return { options: all.slice(0, max).map(option), completes: null };
+  // the case they gave it before
+  const exact = all.find(label => label === typed.trim()) ?? all.find(label => label.toLowerCase() === text);
+  const longer = all.filter(label => label.toLowerCase() !== text);
+  const found = [...longer.filter(label => label.toLowerCase().startsWith(text)), ...longer.filter(label => !label.toLowerCase().startsWith(text) && label.toLowerCase().includes(text))].slice(0, max - 1);
   return {
-    options: text && !exact ? [...options, { label: typed.trim(), is_new: true }] : options,
-    first: found.length > 0 && (!text || found[0].toLowerCase().startsWith(text)),
+    options: [exact ? option(exact) : { label: typed.trim(), is_new: true }, ...found.map(option)],
+    completes: !exact && found[0]?.toLowerCase().startsWith(text) ? 1 : null,
   };
 };

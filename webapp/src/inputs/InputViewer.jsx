@@ -1,5 +1,5 @@
 // An input full screen: its picture (InputPicture.jsx), its annotations, previous / next, and the runs of the project that used it.
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Overlay2, Spinner, Tag } from "@blueprintjs/core";
@@ -21,6 +21,7 @@ import { try_now, useUnsavedStore } from "./keepTrying";
 import { MissedTag } from "../components/MissedTags";
 import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
+import { alt_key, ctrl_key } from "../utils/keyNames";
 
 
 const Shell = styled.div`
@@ -173,17 +174,17 @@ const Shell = styled.div`
     letter-spacing: 0.04em;
     color: ${Colors.GRAY4};
   }
-  dl {
+  .qa-viewer-aside dl {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 4px 12px;
     margin: 0;
     font-size: 13px;
   }
-  dt {
+  .qa-viewer-aside dt {
     color: ${Colors.GRAY4};
   }
-  dd {
+  .qa-viewer-aside dd {
     margin: 0;
     overflow-wrap: anywhere;
   }
@@ -232,6 +233,25 @@ const Shell = styled.div`
       flex: none;
       max-width: none;
       border-left: 0;
+    }
+  }
+  /* the picture has the whole width, the arrows are under it */
+  @media (max-width: 600px) {
+    .qa-viewer-stage {
+      flex-wrap: wrap;
+      justify-content: space-between;
+      padding: 8px;
+    }
+    .qa-viewer-image {
+      order: -1;
+      flex: 0 0 100%;
+      height: auto;
+    }
+  }
+  /* no keyboard: nothing to say about its keys */
+  @media (pointer: coarse) {
+    .qa-viewer-keys {
+      display: none;
     }
   }
 `;
@@ -424,18 +444,19 @@ const Said = ({ editor }) => {
   </div>;
   return <div className="qa-viewer-said">
     <span role="status">{said?.message ?? ''}</span>
-    {said?.undo && <Button size="small" variant="minimal" icon="undo" text="Undo" title="Undo (Ctrl+Z)" onClick={said.undo}/>}
-    {(saving || said) && <span className="qa-viewer-saved">{saving ? 'Saving…' : <><Icon icon="tick" size={12}/> Saved</>}</span>}
+    {said?.undo && <Button size="small" variant="minimal" icon="undo" text="Undo" title={`Undo (${ctrl_key}+Z)`} onClick={said.undo}/>}
+    {(saving || said?.saved) && <span className="qa-viewer-saved">{saving ? 'Saving…' : <><Icon icon="tick" size={12}/> Saved</>}</span>}
   </div>;
 };
 
 // The keys that matter now: what's selected, else drawing, else browsing. The others are in the viewers' help
 const Keys = ({ editor, is_image, can_annotate, has_frames }) => {
-  const { drawing, can_draw, selected, selected_editable, active_label, label_keys, labeling } = editor;
+  const { media, marking, drawing, can_draw, selected, selected_editable, active_label, label_keys, labeling } = editor;
   const draws = can_annotate && can_draw;
   if (labeling && selected !== null) return <div className="qa-viewer-keys">
     <span><Key>Enter</Key> save</span>
-    <span><Key>Tab</Key> say why it’s there</span>
+    <span><Key>Tab</Key> complete, then why it’s there</span>
+    {media !== 'image' && <span><Key>Shift</Key>+<Key>Space</Key> play it</span>}
     {label_keys.keys.length > 0 && <span><Key>1</Key>{label_keys.keys.length > 1 && <>–<Key>{label_keys.keys.length}</Key></>} labels</span>}
     <span><Key>Page Down</Key> save, next input</span>
     <span><Key>Esc</Key> skip</span>
@@ -444,19 +465,21 @@ const Keys = ({ editor, is_image, can_annotate, has_frames }) => {
     {selected_editable ? <>
       <span><Key>Enter</Key> label</span>
       {label_keys.keys.length > 0 && <span><Key>1</Key>{label_keys.keys.length > 1 && <>–<Key>{label_keys.keys.length}</Key></>} labels</span>}
-      <span><Key>←</Key> <Key>→</Key> move</span>
+      <span><Key>←</Key> <Key>→</Key> move, with <Key>{alt_key}</Key> {media === 'audio' ? 'its end' : 'resize'}</span>
       <span><Key>Del</Key> delete</span>
-      <span><Key>Ctrl</Key>+<Key>D</Key> duplicate</span>
-      <span><Key>z</Key> zoom on it</span>
+      <span><Key>{ctrl_key}</Key>+<Key>D</Key> duplicate</span>
+      {media === 'image' && <span><Key>z</Key> zoom on it</span>}
     </> : <>
-      <span><Key>←</Key> <Key>→</Key> previous / next</span>
-      {draws && <span><Key>R</Key> {drawing ? 'stop drawing' : 'draw'}</span>}
+      {media === 'image'
+        ? <span><Key>←</Key> <Key>→</Key> previous / next</span>
+        : <><span><Key>Space</Key> play</span><span><Key>Page Down</Key> next input</span></>}
+      {draws && media !== 'audio' && <span><Key>R</Key> {drawing ? 'stop drawing' : 'draw'}</span>}
       {draws && drawing && label_keys.keys.length > 0 && <span><Key>1</Key>{label_keys.keys.length > 1 && <>–<Key>{label_keys.keys.length}</Key></>} {active_label ? 'another label' : 'choose the label first'}</span>}
       {draws && !drawing && !is_image && <span><Key>I</Key> <Key>O</Key> mark the start, the end</span>}
       {is_image && !drawing && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
       {has_frames && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
     </>}
-    <span><Key>Esc</Key> {selected !== null ? 'unselect' : drawing && draws ? 'stop drawing' : 'back to the grid'}</span>
+    <span><Key>Esc</Key> {marking ? 'forget the start' : selected !== null ? 'unselect' : drawing && draws ? 'stop drawing' : 'back to the grid'}</span>
   </div>;
 };
 
@@ -503,8 +526,8 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       }
       if (plain && (event.key === 'Delete' || event.key === 'Backspace') && annotations.selected === null && annotations.removeTicked()) return event.preventDefault();
       // the arrows move the selected annotation (the viewers) when it can be edited: a read-only one doesn't move,
-      // and the arrows still go to the previous and next inputs
-      if (annotations.selected_editable || !plain) return;
+      // and the arrows still go to the previous and next inputs. On sounds and videos they go through time
+      if (annotations.selected_editable || !plain || annotations.media !== 'image') return;
       const arrow = { ArrowLeft: previous, ArrowRight: next }[event.key];
       if (!arrow) return;
       event.preventDefault();
@@ -517,6 +540,32 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const editing = { ...annotations.viewer, renderSelectedRegion: () => <RegionLabel editor={annotations}/> };
   const name = input ? input_name(input) : '';
   const shell = useRef(null);
+  // The keys are always for the viewer: what had the focus may go away (a region deleted, a field saved), and leave it to the page
+  const keep_focus = () => {
+    const root = shell.current;
+    if (!root || document.activeElement !== document.body) return;
+    if (!document.fullscreenElement || document.fullscreenElement.contains(root)) root.focus({ preventScroll: true });
+  };
+  useLayoutEffect(keep_focus);
+  useEffect(() => {
+    // once what takes the focus has it, if anything does
+    const later = () => setTimeout(keep_focus);
+    document.addEventListener('focusout', later);
+    document.addEventListener('fullscreenchange', later);
+    return () => {
+      document.removeEventListener('focusout', later);
+      document.removeEventListener('fullscreenchange', later);
+    };
+  }, []);
+  // on a small screen, people scrolled to its annotations: the next input's picture is at the top
+  const body = useRef(null);
+  useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [index]);
+  // closed: back to where people are in the grid
+  const latest_index = useRef(index);
+  useEffect(() => { latest_index.current = index; });
+  useEffect(() => () => {
+    requestAnimationFrame(() => !shell.current && document.querySelector(`[role="gridcell"][data-index="${latest_index.current}"]`)?.focus());
+  }, []);
   return <Overlay2
     childRef={shell}
     isOpen
@@ -532,7 +581,8 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     className={Classes.DARK}
     transitionDuration={0}
   >
-    <Shell ref={shell} role="dialog" aria-modal="true" aria-label={input ? `${name}, ${index + 1} of ${count}` : 'Input'} className={Classes.DARK} tabIndex={-1}>
+    <Shell ref={shell} role="dialog" aria-modal="true" aria-label={input ? `${name}, ${index + 1} of ${count}` : 'Input'} className={Classes.DARK} tabIndex={-1} aria-live="off">
+      <div className="qa-sr-only" role="status">{name && `${name}, ${index + 1} of ${count}`}</div>
       <header className="qa-viewer-header">
         <Button icon="cross" text={<>Close <Key>Esc</Key></>} onClick={onClose} aria-label="Close the viewer"/>
         <span className="qa-viewer-title" title={input ? full_path(input) : undefined}>{name || <span className={Classes.SKELETON}>loading</span>}</span>
@@ -545,7 +595,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
         {input && shared_paths && !in_repository(input) && <FileButton project={project} input={input}/>}
       </header>
-      <div className="qa-viewer-body">
+      <div className="qa-viewer-body" ref={body}>
         <div className="qa-viewer-main">
           <div className="qa-viewer-stage">
             <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label="Previous input" disabled={!has_previous} onClick={previous}/>
