@@ -766,7 +766,7 @@ shots:
   - id: commit/pipeline
     kind: still
     project: image-quality
-    shows: 'A calibration pipeline first on its commit''s page: its steps (calibration images, calibrate, evaluation images, report), its metrics and the noise profile it fitted.'
+    shows: 'The card of a calibration pipeline on its commit''s page: its steps (calibration images, calibrate, evaluation images, report), its metrics and the noise profile it fitted.'
     pages: [pipelines, user-guide/commit-page]
     needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3

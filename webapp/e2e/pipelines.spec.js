@@ -1,4 +1,4 @@
-// Pipelines on the commit page: their card comes first and shows their steps, against a mocked API.
+// Pipelines on the commit page: their card comes first in its section and shows their steps, against a mocked API.
 import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
@@ -110,7 +110,7 @@ test('a pipeline is the first card, with its steps', async ({ page }) => {
   await expect(page.locator('.output-card[data-output-id="201"]')).toBeVisible();
 });
 
-test('the pipeline stays first when other runs regressed', async ({ page }) => {
+test('with sections, the pipeline is the first of its own', async ({ page }) => {
   const reference = {
     ...commit, id: 'def456', hexsha: 'def456', data: { qatools_config, qatools_metrics },
     batches: { default: { ...commit.batches.default, id: 3, outputs: { 301: output(301, { test_input_path: 'images/A.png', data: { batch: 'evaluation' }, metrics: { psnr: 40 } }) } } },
@@ -125,6 +125,8 @@ test('the pipeline stays first when other runs regressed', async ({ page }) => {
     return id ? route.fulfill({ json: answers[id] }) : route.fallback();
   });
   await page.goto(`/${project}/commit/abc123?reference=def456&selected_views=visualizations`);
-  await expect(page.locator('.qa-runs-section-label')).toHaveText(['Pipelines', 'Regressed', 'Without a reference run']);
-  await expect(page.locator('.output-card[data-output-id]').first()).toHaveAttribute('data-output-id', '103');
+  await expect(page.locator('.qa-runs-section-label')).toHaveText(['Regressed', 'Without a reference run']);
+  const cards = page.locator('.output-card[data-output-id]');
+  await expect(cards).toHaveCount(3);
+  expect(await cards.evaluateAll(all => all.map(card => card.getAttribute('data-output-id')))).toEqual(['101', '103', '102']);
 });

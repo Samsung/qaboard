@@ -223,8 +223,8 @@ choose in the View options' **Display** section.
 
 ### Pipelines {/* #pipelines */}
 Some runs are **pipelines**: they run batches and scripts one after the other, for instance images, then a
-calibration, then an evaluation and a report. Their name ends with *(pipeline)*, and they come first, before the
-other runs, however the runs are sorted: when the runs are in sections, in one of their own.
+calibration, then an evaluation and a report. Their name ends with *(pipeline)*. They have their own
+metrics, which say [in which section](#order) they are, and they come first in it. Without sections, they're before the other runs.
 
 A pipeline's card shows its **steps** in order. Each step has its status, how long it took and, for a batch, its
 number of runs, how many failed and how many were reused from an earlier time. While the pipeline runs, the card

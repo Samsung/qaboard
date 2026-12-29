@@ -3,7 +3,7 @@
 // or a key of their inputs' metadata (`meta.scene`). Pure functions.
 import { attention_kinds, attention_order } from "./attention";
 import { configurationSummary } from "../configurations/tokens";
-import { is_pipeline } from "../utils/runName";
+import { pipelines_first } from "./sorting";
 /** @import { Attention, AttentionKind, Run, RunsSection } from "../api/types" */
 
 export const no_group = 'none';
@@ -49,24 +49,18 @@ export const group_options = outputs => {
 export const group_label = group_by => group_by.startsWith(meta_prefix) ? group_by.slice(meta_prefix.length)
   : ({ attention: 'What changed', none: 'None', batch: 'Batch', configuration: 'Configuration' })[group_by] ?? group_by;
 
-const pipelines_key = 'pipelines';
 const says_nothing = new Set(['area', 'unmatched', 'uncompared', 'pending']);
 /**
  * The sections, or null without groups: [{ key, label, kind, ids }], each with at least one run.
  * - key: identifies the section, also when it's folded. kind: for sections by what changed, a key of attention_kinds.
  * - By what changed: in the order of attention_order, or reversed when the runs are. By a value: the section of the
  *   first run comes first, so the one with the worst run when those are first; runs without a value are last.
- * - Pipelines have their own section before the others, whatever the groups and the order: they started the other runs.
+ * - In each section, pipelines are first.
  * attention: id => attention_of. reversed: what needs a look comes last
  * @type {(ids: string[], outputs: Record<string, Run>, group_by: string | undefined, attention: (id: string) => Attention, reversed?: boolean) => RunsSection[] | null}
  */
 export const grouped = (ids, outputs, group_by, attention, reversed = false) => {
   if (!group_by || group_by === no_group) return null;
-  const pipelines = ids.filter(id => is_pipeline(outputs[id]));
-  if (pipelines.length > 0 && pipelines.length < ids.length) {
-    const sections = grouped(ids.filter(id => !is_pipeline(outputs[id])), outputs, group_by, attention, reversed);
-    return sections && [{ key: pipelines_key, label: 'Pipelines', kind: null, ids: pipelines }, ...sections];
-  }
   const by_kind = group_by === 'attention';
   /** @type {Map<string | undefined, string[]>} */
   const groups = new Map();
@@ -80,17 +74,17 @@ export const grouped = (ids, outputs, group_by, attention, reversed = false) => 
     // one section that says nothing, e.g. for a project without metrics: the runs alone
     if (kinds.length === 1 && says_nothing.has(kinds[0])) return null;
     if (reversed) kinds.reverse();
-    return kinds.map(kind => ({ key: `attention:${kind}`, label: attention_kinds[kind].label, kind, ids: /** @type {string[]} */ (groups.get(kind)) }));
+    return kinds.map(kind => ({ key: `attention:${kind}`, label: attention_kinds[kind].label, kind, ids: pipelines_first(/** @type {string[]} */ (groups.get(kind)), outputs) }));
   }
   const missing = groups.get(undefined);
   groups.delete(undefined);
-  const sections = [...groups].map(([value, ids]) => ({ key: `${group_by}:${value}`, label: /** @type {string} */ (value), kind: null, ids }));
-  if (missing) sections.push({ key: `${group_by}:`, label: `No ${group_label(group_by).toLowerCase()}`, kind: null, ids: missing });
+  const sections = [...groups].map(([value, ids]) => ({ key: `${group_by}:${value}`, label: /** @type {string} */ (value), kind: null, ids: pipelines_first(ids, outputs) }));
+  if (missing) sections.push({ key: `${group_by}:`, label: `No ${group_label(group_by).toLowerCase()}`, kind: null, ids: pipelines_first(missing, outputs) });
   return sections;
 };
 
 // Whether a section starts folded: nothing to see in its runs, and something to see in others. When nothing needs a
-// look, the page shows the runs rather than a list of closed sections. Pipelines don't count: they're always open.
+// look, the page shows the runs rather than a list of closed sections.
 /** @type {(section: RunsSection, sections: RunsSection[]) => boolean} */
 export const starts_folded = (section, sections) => !!attention_kinds[/** @type {AttentionKind} */ (section.kind)]?.folded
-  && sections.some(({ kind, key }) => key !== pipelines_key && !attention_kinds[/** @type {AttentionKind} */ (kind)]?.folded);
+  && sections.some(({ kind }) => !attention_kinds[/** @type {AttentionKind} */ (kind)]?.folded);

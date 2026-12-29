@@ -1,7 +1,7 @@
 // Sorting runs on the commit page: by name, batch, database, status, configuration, metrics...
 // Run with: cd webapp && npm test -- sorting
-import { change_key, change_size, changed_metric, default_sort_by, effective_sort_order, order_labels, sort_label, sorted_by_attention, sorted_ids } from '../sorting';
-import { grouped, starts_folded } from '../groups';
+import { change_key, change_size, changed_metric, default_sort_by, effective_sort_order, order_labels, pipelines_first, sort_label, sorted_ids } from '../sorting';
+import { grouped } from '../groups';
 import { compute_batches } from '../batches';
 import { normalize_commit } from '../../api/normalize';
 
@@ -21,32 +21,19 @@ describe('sorted_ids', () => {
     expect(sort(runs, 'test_input_path', -1)).toEqual([1, 2, 3]);
   });
 
-  test('pipelines come first, whatever the order', () => {
-    const runs = [run(1, 'a.png', { metrics: { psnr: 30 } }), run(2, 'PIPELINE', { batch: 'calibration', metrics: { psnr: 10 } }), run(3, 'b.png', { metrics: { psnr: 40 } }), run(4, 'x', { output_type: 'pipeline' })];
-    expect(sort(runs, 'test_input_path')).toEqual([2, 4, 1, 3]);
-    expect(sort(runs, 'test_input_path', -1)).toEqual([4, 2, 3, 1]);
-    expect(sort(runs, 'psnr', -1)).toEqual([2, 4, 3, 1]);
-    expect(sort(runs, 'psnr', 1)).toEqual([2, 4, 1, 3]);
-  });
-
-  test('pipelines come first when what changed does, in a section of their own', () => {
-    const outputs = by_id([run(1, 'a.png'), run(2, 'PIPELINE', { output_type: 'pipeline', batch: 'calibration' }), run(3, 'b.png'), run(4, 'c.png')]);
-    const of = kind => ({ kind, change: null, others: [], missed: null, reasons: null, like_reference: false, fixed: false });
-    const attention = { 1: of('same'), 2: of('unmatched'), 3: of('regressed'), 4: of('improved') };
-    const ids = [1, 2, 3, 4];
-    const placed = new Map(ids.map(id => [id, attention[id]]));
-    expect(sorted_by_attention(ids, outputs, placed)).toEqual([2, 3, 4, 1]);
-    expect(sorted_by_attention(ids, outputs, placed, -1)).toEqual([2, 1, 4, 3]);
-
-    const sections = (group_by, reversed, some = ids) => grouped(some, outputs, group_by, id => attention[id], reversed);
-    expect(sections('attention').map(({ label, ids }) => [label, ids])).toEqual([['Pipelines', [2]], ['Regressed', [3]], ['Improved', [4]], ['Same metrics', [1]]]);
-    expect(sections('attention', true)[0].ids).toEqual([2]);
-    expect(sections('configuration')[0].ids).toEqual([2]);
-    // alone, they're runs like others; next to runs that say nothing, no section at all
-    expect(sections('attention', false, [2])).toBeNull();
-    // an open pipeline doesn't fold the only other section
-    const [, same] = sections('attention', false, [1, 2]);
-    expect(starts_folded(same, sections('attention', false, [1, 2]))).toBe(false);
+  test('pipelines come first in each section, not before all of them', () => {
+    const outputs = by_id([
+      run(1, 'a.png', { batch: 'day' }), run(2, 'PIPELINE', { output_type: 'pipeline', batch: 'night' }),
+      run(3, 'b.png', { batch: 'night' }), run(4, 'c.png', { batch: 'night' }),
+    ]);
+    const kinds = { 1: 'regressed', 2: 'unmatched', 3: 'unmatched', 4: 'improved' };
+    const sections = (ids, group_by, reversed) => grouped(ids, outputs, group_by, id => ({ kind: kinds[id] }), reversed).map(({ label, ids }) => [label, ids]);
+    expect(sections([1, 4, 3, 2], 'attention')).toEqual([['Regressed', [1]], ['Improved', [4]], ['Without a reference run', [2, 3]]]);
+    expect(sections([3, 2, 4, 1], 'attention', true)).toEqual([['Without a reference run', [2, 3]], ['Improved', [4]], ['Regressed', [1]]]);
+    // the first run says which section is first, not the pipeline
+    expect(sections([1, 3, 2, 4], 'batch')).toEqual([['day', [1]], ['night', [2, 3, 4]]]);
+    // without sections, the runs are one
+    expect(pipelines_first([4, 1, 2, 3], outputs)).toEqual([2, 4, 1, 3]);
   });
 
   test('sorts by batch, then by name', () => {

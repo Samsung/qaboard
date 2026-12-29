@@ -25,8 +25,8 @@ test.afterAll(() => pipelines('delete'));
 
 // Against the last release, which has no pipeline: against another batch of the commit, cards would show how the two are defined
 const batchUrl = (d: Demo, batch: string) => d.commitUrl(IQ, COMMIT, { reference: 'isp-4-2', view: 'output-list', batch });
-// the pipeline's card is the first
-const card = (page: Page, index = 0) => page.locator('.output-card.bp6-card').nth(index);
+// The pipeline's card is the first of its section: after the runs that regressed or improved, when the reference has them
+const card = (page: Page) => page.locator('.output-card.bp6-card').filter({ hasText: '(pipeline)' }).first();
 const step = (page: Page, name: string) => card(page).getByTestId('pipeline-step').filter({ hasText: name });
 const details = (page: Page, text: string) => page.locator('.bp6-popover').filter({ hasText: text });
 
@@ -39,7 +39,10 @@ async function cardDownTo(page: Page, below: Locator) {
 
 // The pipeline's card below the bars, and its steps read from pipeline.json (their durations)
 async function showPipeline(ui: Ui) {
+  // cards load when they're near the screen, and push those below
+  await card(ui.page).scrollIntoViewIfNeeded();
   await step(ui.page, 'report').waitFor();
+  await ui.settle();
   await card(ui.page).evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - 150));
   await ui.cursor.moveTo({ x: 1430, y: 10 });
   await ui.settle();
@@ -59,7 +62,7 @@ shot('commit/pipeline', {
   url: d => batchUrl(d, 'default'),
   alt: 'The card of a calibration pipeline: its four steps, all succeeded, calibration-images, calibrate, evaluation-images and report; its '
     + 'metrics; and its plot, the raw noise in the gray patches against their signal, at ISO 100, 3200 and 12800, each with its fitted line.',
-  caption: 'The pipeline comes first, with its steps in order. Its metrics and its plot are made from all the runs of its batches.',
+  caption: 'A pipeline\'s card has its steps in order. Its metrics and its plot are made from all the runs of its batches.',
   viewport: { width: 1440, height: 1200 },
   actions: async ui => {
     await showPipeline(ui);

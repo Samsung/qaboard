@@ -6,7 +6,7 @@ import { filter_batch } from "../utils/runFilters";
 import { can_have_reference, matching_output, index_outputs, is_new_area } from "../matching/match";
 import { suggest_pairs } from "../matching/names";
 import { empty_batch } from "../defaults";
-import { default_sort_by, effective_sort_order, sorted_by_attention, sorted_ids } from "./sorting";
+import { default_sort_by, effective_sort_order, pipelines_first, sorted_by_attention, sorted_ids } from "./sorting";
 import { attention_metrics, attention_of } from "./attention";
 import { default_group_by, grouped } from "./groups";
 import { misses_targets } from "../metrics/missed";
@@ -296,13 +296,13 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
   /** @type {(by: string, order?: 1 | -1) => string[]} */
   const sort_ids = (by, order) => sorted_ids(new_filtered.filtered.outputs, outputs, by, order, ref_batch.outputs, selected.spread, available_metrics);
   const sorted = sort_by === 'attention'
-    ? sorted_by_attention(sort_ids(default_sort_by(all_runs, metrics?.default_metric)), outputs, new Map(new_filtered.filtered.outputs.map(id => [id, placed(id)])), sort_order)
+    ? sorted_by_attention(sort_ids(default_sort_by(all_runs, metrics?.default_metric)), new Map(new_filtered.filtered.outputs.map(id => [id, placed(id)])), sort_order)
     : sort_ids(sort_by, sort_order);
   const default_group = default_group_by(sort_by);
   const group_by = selected.group_by || default_group;
   // every view shows the runs in this order: the sections' one after the other
   const sections = grouped(sorted, outputs, group_by, placed, sort_by === 'attention' && sort_order === -1);
-  const filtered_ids = sections ? sections.flatMap(section => section.ids) : sorted;
+  const filtered_ids = sections ? sections.flatMap(section => section.ids) : pipelines_first(sorted, outputs);
 
   /** @type {NewBatch} */
   const new_batch = {
