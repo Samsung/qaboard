@@ -132,6 +132,9 @@ the boxes of the reference run:
            })
    ```
 
+   **If your collection has regions**, crop each image to `run.region` before you call `detect`: else each run has the whole image's
+   results, under the region's name ([run tests on regions](#run-on-regions)).
+
    `view` opens the images with that set turned on, for everyone, until they choose
    ([every option](/docs/visualizations#per-test-views)). `start_run()` is explained in [log from your code](/docs/log-from-code). If
    QA-Board starts your code with `qa run`, [write the boxes in a file](/docs/viewers#media-from-run) instead.
@@ -162,7 +165,7 @@ def with_groups(boxes, truth):    # iou() is yours: how much two boxes overlap
 boxes = with_groups(detect(item.absolute_path), truth.get(item.path, []))
 ```
 
-QA-Board doesn't score detections: compute recall or mAP in your code, and log them as [metrics](/docs/log-from-code#metrics).
+Here any box that overlaps the truth counts as found, whatever its label: adapt it to your rules. QA-Board doesn't score detections: compute recall or mAP in your code, and log them as [metrics](/docs/log-from-code#metrics).
 
 ## Run tests on regions {/* #crops */}
 A test set can be made of regions: only the defects, the faces, the flat areas. Each one is then a run of its own, with its own
