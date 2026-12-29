@@ -262,13 +262,18 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim-metrics dd.qa-sim-before { font-weight: 400; color: var(--sim-muted); }
 .qa-sim-metrics dd.qa-sim-delta { min-width: 52px; }
 /* the button to choose them */
-.qa-sim-status > .bp6-popover-target { flex: none; align-self: center; padding: 0; margin-left: auto; box-shadow: none; }
-.qa-sim .qa-sim-status > .bp6-popover-target > .bp6-button, .qa-sim .qa-sim-status > .bp6-button[aria-haspopup] { align-self: center; min-width: 30px; padding: 1px 6px; margin-left: auto; }
+.qa-sim .qa-sim-status > .qa-sim-gear { flex: none; align-self: center; margin-left: auto; padding: 0; box-shadow: none !important; }
+.qa-sim .qa-sim-status .qa-sim-gear .bp6-button { min-width: 30px; padding: 1px 6px; background: none !important; border-color: transparent; box-shadow: none !important; }
+.qa-sim .qa-sim-status .qa-sim-gear .bp6-button:is(:hover, [aria-expanded="true"], .bp6-active) .bp6-icon { color: var(--sim-select) !important; }
 .qa-sim-choices { padding: 8px 10px; gap: 6px; min-width: 220px; font: var(--sim-size)/1.35 var(--sim-font); color: var(--sim-text); }
-.qa-sim-choices > [role="group"] { display: flex; flex-direction: column; min-height: 0; padding: 0 3px; overflow-y: auto; }
+.qa-sim-choices > [role="group"] { display: flex; flex-direction: column; min-height: 0; margin: 0 -5px; padding: 0 5px; overflow-y: auto; }
 .qa-sim-choices label { display: flex; align-items: center; gap: 8px; min-height: 24px; cursor: pointer; }
-.qa-sim-choices input[type="checkbox"] { width: 13px; height: 13px; margin: 0; accent-color: var(--sim-select); }
-.qa-sim-choices p { margin: 0; color: var(--sim-muted); }
+.qa-sim-choices input[type="checkbox"] { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0; appearance: none; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: 50%; cursor: pointer; }
+.qa-sim-choices input[type="checkbox"]:checked { background: var(--sim-select); border-color: var(--sim-select); }
+.qa-sim-choices input[type="checkbox"]:checked::before { content: ""; width: 8px; height: 4px; margin-top: -2px; border: solid var(--sim-select-text); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.qa-sim-choices input[type="checkbox"]:focus-visible { outline: 1px solid var(--sim-select); outline-offset: 1px; }
+/* a click leaves no ring, only the keyboard shows one */
+.qa-sim-choices input[type="checkbox"]:focus:not(:focus-visible) { outline: none !important; }
 .qa-sim-choices .bp6-button { font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); }
 .qa-sim-choices .bp6-button:disabled { opacity: 0.55; }
 /* better or worse, without colors that aren't the palette's */
@@ -278,6 +283,9 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 
 /* the menus of the history and of the header, on top of the page */
 .qa-sim-menu.bp6-popover { border-radius: var(--sim-round); box-shadow: 3px 3px rgb(0 0 0 / 25%); }
+html.bp6-dark .qa-sim-menu .bp6-popover-content.bp6-popover-content { background: var(--sim-face); }
+/* plain windows, not speech bubbles */
+.qa-sim-menu .bp6-popover-arrow { display: none; }
 .qa-sim-menu .bp6-popover-content { border-radius: var(--sim-round); background: var(--sim-face); border: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); }
 .qa-sim-menu .bp6-menu { padding: 3px; font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: none; border-radius: 0; }
 .qa-sim-menu .bp6-menu-item { padding: 2px 6px; font-size: var(--sim-size); color: var(--sim-text); border-radius: var(--sim-round-mark); }

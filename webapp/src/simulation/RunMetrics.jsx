@@ -71,11 +71,10 @@ const Choices = ({ project, available_metrics, choices, chosen, own }) => {
       {found.length === 0 && <span>No metric matches</span>}
       {found.length > choices_limit && <span>The first {choices_limit} metrics: type to find others</span>}
     </div>
-    <p>Only you see this choice.</p>
     <Button size="small" text="Back to the project's metrics" disabled={!own} onClick={() => setMetrics(project, null)}/>
   </div>;
 };
 
-export const MetricsSettings = props => <PopoverNext placement="top-end" minimal popoverClassName="qa-sim-menu" content={<Choices {...props}/>}>
-  <Button size="small" variant="minimal" icon="cog" aria-label="Choose the metrics" title="Choose the metrics to show"/>
-</PopoverNext>;
+export const MetricsSettings = props => <span className="qa-sim-gear"><PopoverNext placement="top-end" minimal popoverClassName="qa-sim-menu" content={<Choices {...props}/>}>
+  <Button size="small" variant="minimal" icon="cog" aria-label="Choose the metrics" title="Choose the metrics you see here. Others keep theirs"/>
+</PopoverNext></span>;
