@@ -5,9 +5,11 @@
 // - 409 stale_version: someone changed it meanwhile. We show theirs, drop ours, and say what wasn't saved
 // - deleting hides it at once. A change saved after the delete (sent before it) doesn't show it again: deleted
 //   annotations stay hidden until they're restored, or the delete fails
-// - what people did is undone with the toast's Undo, or Ctrl+Z from the last one: a box drawn is deleted, a deleted one
-//   restored, a change put back. It's another change for the server: the history has both
-import { useRef } from "react";
+// - what people did is undone with Undo, or Ctrl+Z from the last one: a region drawn is deleted, a deleted one restored, a change put
+//   back; and done again with Ctrl+Shift+Z. It's another change for the server: the history has both
+// - what was done is said quietly, in the viewer (`said`: a line with Undo): hundreds of regions make hundreds of messages. Toasts
+//   are for errors, conflicts, and what people change in someone else's set or on several images
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
@@ -17,14 +19,14 @@ import { track } from "../telemetry/analytics";
 import { plural_number } from "../utils/plural";
 import {
   annotationGroupsQuery, inputAnnotationsQuery, inputAnnotationsKey, createAnnotation, updateAnnotation, deleteAnnotation,
-  restoreAnnotation, createAnnotationGroup, OWN_GROUP, own_group, updateAnnotationGroup, stale_annotation, temporary_id, person, annotation_label, change_done,
+  restoreAnnotation, createAnnotationGroup, OWN_GROUP, own_group, updateAnnotationGroup, stale_annotation, temporary_id, person, annotation_label, change_done, whose_set, REGION_FIELDS,
 } from "./annotations";
 
 
 // What a change was, for messages: "the new position", "the labels"
 const describe_changes = changes => {
   const parts = [];
-  if (['x', 'y', 'w', 'h'].some(key => key in changes)) parts.push('the new position');
+  if (REGION_FIELDS.some(key => key in changes)) parts.push('the new position');
   if ('labels' in changes) parts.push('the labels');
   if ('description' in changes) parts.push('the description');
   if ('color' in changes) parts.push('the color');
@@ -33,6 +35,7 @@ const describe_changes = changes => {
 
 // One at a time: the last thing people did
 const undo_toast = 'annotation-undo';
+const no_region = Object.fromEntries(REGION_FIELDS.map(key => [key, null]));
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // The Inputs page's filters by set and label, and its tiles' counts: asked again once people are back on it (InputsPage.jsx), not
@@ -84,25 +87,52 @@ export const useAnnotationGroups = project => {
 };
 
 
-// What people did in the viewer, the last one last: [{input_id, undo()}]
+// What people did in the viewer, the last one last: {input_id, undo(), redo()}. Each is done or undone, once at a time: the message's
+// Undo and Ctrl+Z don't undo it twice. Doing something new forgets what was undone, on the same input.
 export const useUndos = () => {
   const done = useRef([]);
+  const undone = useRef([]);
+  const here = (entry, input_id) => entry.input_id === undefined || String(entry.input_id) === String(input_id);
+  const without = (list, entry) => list.filter(e => e !== entry);
   const remember = entry => {
     done.current.push(entry);
+    undone.current = undone.current.filter(e => !here(e, entry.input_id));
     return entry;
   };
-  const forget = entry => { done.current = done.current.filter(e => e !== entry); };
-  // once each: the toast's Undo and Ctrl+Z don't undo it twice
-  const undone = useRef(new WeakSet());
+  const forget = entry => {
+    done.current = without(done.current, entry);
+    undone.current = without(undone.current, entry);
+  };
   const undo = entry => {
-    if (!entry || undone.current.has(entry)) return Promise.resolve(null);
-    undone.current.add(entry);
-    forget(entry);
+    if (!entry || !done.current.includes(entry)) return Promise.resolve(null);
+    done.current = without(done.current, entry);
+    if (entry.redo) undone.current.push(entry);
     return entry.undo();
   };
+  const redo = entry => {
+    if (!entry || !undone.current.includes(entry)) return Promise.resolve(null);
+    undone.current = without(undone.current, entry);
+    done.current.push(entry);
+    return entry.redo();
+  };
+  // Several made together (`make()`, that remembers each), undone together
+  const together = (input_id, make) => {
+    const before = done.current;
+    done.current = [];
+    make();
+    const made = done.current;
+    done.current = before;
+    if (made.length === 0) return null;
+    return remember({
+      input_id,
+      undo: () => Promise.all(made.toReversed().map(entry => entry.undo())),
+      redo: () => Promise.all(made.map(entry => entry.redo())),
+    });
+  };
   // Ctrl+Z: what was done on the image shown, not on another that people don't see
-  const undoLast = input_id => undo(done.current.findLast(e => e.input_id === undefined || String(e.input_id) === String(input_id)));
-  return { remember, forget, undo, undoLast };
+  const undoLast = input_id => undo(done.current.findLast(e => here(e, input_id)));
+  const redoLast = input_id => redo(undone.current.findLast(e => here(e, input_id)));
+  return { remember, forget, undo, redo, together, undoLast, redoLast };
 };
 
 
@@ -112,9 +142,19 @@ export const useUndos = () => {
 export const useInputAnnotations = (project, input_id, { user, own_set_name, onSaved, set_of } = {}) => {
   const queryClient = useQueryClient();
   const undos = useUndos();
-  const said_undo = (message, entry, icon = 'edit') => toaster.show({
-    message, intent: Intent.NONE, icon, timeout: 10000, action: { text: 'Undo', icon: 'undo', onClick: () => undos.undo(entry) },
-  }, undo_toast);
+  const undo_action = entry => ({ text: 'Undo', icon: 'undo', onClick: () => undos.undo(entry) });
+  const said_undo = (message, entry, icon = 'edit') => toaster.show({ message, intent: Intent.NONE, icon, timeout: 10000, action: undo_action(entry) }, undo_toast);
+  // The last thing done, in words: {input_id, message, undo()?}. For the image shown only
+  const [said, setSaid] = useState(null);
+  const say = (message, entry) => setSaid({ input_id, message, undo: entry ? () => undos.undo(entry) : null });
+  // changes on their way to the server
+  const [saving_count, setSavingCount] = useState(0);
+  const while_saving = promise => {
+    setSavingCount(n => n + 1);
+    const over = () => setSavingCount(n => n - 1);
+    promise.then(over, over);
+    return promise;
+  };
   const query = useQuery(inputAnnotationsQuery(input_id, project));
   const key = inputAnnotationsKey(input_id, project);
   // for each annotation: the changes sent or waiting (their promise chain), and those not saved yet
@@ -178,21 +218,22 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   // one change after the other, for each annotation
   const enqueue = (id, task) => {
     const previous = chains.current.get(id) ?? Promise.resolve();
-    const next = previous.catch(() => {}).then(task);
+    const next = while_saving(previous.catch(() => {}).then(task));
     chains.current.set(id, next);
     return next;
   };
 
-  // A box drawn: {group, x, y, w, h, image_width, image_height, labels?, description?, color?}. Resolves the saved annotation.
+  // A region drawn: {group, x, y, w, h, image_width, image_height, start, end, labels?, description?, color?}, without what it doesn't
+  // have. Resolves the saved annotation.
   const create = fields => {
     const id = temporary_id();
-    const drawn = undos.remember({ input_id, undo: () => remove(id, { undoes: true }) });
+    const drawn = undos.remember({ input_id, undo: () => remove(id, { undoes: true }), redo: () => enqueue(id, async () => restore({ id: await savedId(id) })) });
     const now = new Date().toISOString();
     setAnnotations(list => [...list, {
-      id, input: input_id, labels: [], description: '', color: null, method: 'manual', created_by: user, created_at: now, updated_by: user,
+      id, input: input_id, ...no_region, labels: [], description: '', color: null, method: 'manual', created_by: user, created_at: now, updated_by: user,
       updated_at: now, version: 0, can_edit: true, saving: true, ...fields,
     }]);
-    const saving = createAnnotation(input_id, fields, project).then(saved => {
+    const saving = while_saving(createAnnotation(input_id, fields, project)).then(saved => {
       // what users changed meanwhile goes on top, then to the server, after the changes waiting
       aliases.current.set(id, saved.id);
       if (unsaved.current.has(id)) unsaved.current.set(saved.id, unsaved.current.get(id));
@@ -210,6 +251,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       }
       show(saved.id, saved);
       onSaved?.(id, saved, made);
+      say(`Added ${annotation_label(fields) || 'a region'}`, drawn);
       track('annotation_create', { method: fields.method ?? 'manual', labels: fields.labels?.length ?? 0 }, { project_id: project });
       recount();
       return saved;
@@ -217,7 +259,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       undos.forget(drawn);
       setAnnotations(list => list.filter(a => a.id !== id));
       unsaved.current.delete(id);
-      toaster.show({ message: `Could not save the box: ${errorMessage(error)}`, intent: Intent.DANGER, icon: 'error', timeout: 8000 });
+      toaster.show({ message: `Could not save the region: ${errorMessage(error)}`, intent: Intent.DANGER, icon: 'error', timeout: 8000 });
       throw error;
     });
     // the toast says it: callers who don't wait for it don't get an unhandled rejection
@@ -227,14 +269,14 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     return { id, saving };
   };
 
-  // changes: some of {x, y, w, h, labels, description, color}. Shown at once, sent after the changes before them.
+  // changes: some of {x, y, w, h, start, end, labels, description, color}. Shown at once, sent after the changes before them.
   // `undoes`: they put back what was there
   const update = (given_id, changes, { undoes = false } = {}) => {
     const id = keyOf(given_id);
     const before = find(id);
     const changed = !!before && Object.keys(changes).some(key => !same(before[key], changes[key]));
     const previous = Object.fromEntries(Object.keys(changes).map(key => [key, before?.[key]]));
-    const entry = changed && !undoes ? undos.remember({ input_id, undo: () => update(id, previous, { undoes: true }) }) : null;
+    const entry = changed && !undoes ? undos.remember({ input_id, undo: () => update(id, previous, { undoes: true }), redo: () => update(id, changes, { undoes: true }) }) : null;
     unsaved.current.set(id, [...(unsaved.current.get(id) ?? []), changes]);
     setAnnotations(list => list.map(a => a.id === id ? { ...a, ...changes } : a));
     const done = () => {
@@ -263,10 +305,11 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
         queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
         queryClient.invalidateQueries({ queryKey: ['collection-changed-regions'] });
         if ('labels' in changes) refresh_inputs(queryClient);
-        // moved, resized, relabeled: said, as it's easy to do by mistake
-        const words = entry && change_done(before, { ...before, ...changes }, set_of?.(before));
-        if (words) said_undo(words, entry);
-        if (undoes) toaster.show({ message: 'Undone', intent: Intent.NONE, icon: 'undo', timeout: 2000 }, undo_toast);
+        // moved, resized, relabeled: said, as it's easy to do by mistake. Louder in someone else's set
+        const group = set_of?.(before);
+        const words = entry && change_done(before, { ...before, ...changes }, group);
+        if (words && group && !group.mine) said_undo(words, entry);
+        else if (words) say(words, entry);
         return saved;
       } catch (error) {
         undos.forget(entry);
@@ -279,7 +322,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
           else reload();
           const by = person(current?.updated_by);
           toaster.show({
-            message: `${by ? `${by} changed` : 'Someone changed'} this box meanwhile: it's reloaded, ${describe_changes(changes)} wasn't saved. Make your change again on theirs.`,
+            message: `${by ? `${by} changed` : 'Someone changed'} this region meanwhile: it's reloaded, ${describe_changes(changes)} wasn't saved. Make your change again on theirs.`,
             intent: Intent.WARNING, icon: 'refresh', timeout: 10000,
           });
           return null;
@@ -297,7 +340,6 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       const restored = await restoreAnnotation(annotation.id, project);
       show(annotation.id, restored?.id !== undefined ? restored : annotation, { revive: true });
       recount();
-      toaster.show({ message: 'Restored the annotation', intent: Intent.SUCCESS, icon: 'undo', timeout: 3000 }, undo_toast);
       return restored;
     } catch (error) {
       toaster.show({ message: `Could not restore the annotation: ${errorMessage(error)}`, intent: Intent.DANGER, icon: 'error', timeout: 8000 });
@@ -311,7 +353,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     const id = keyOf(given_id);
     const before = find(id);
     if (!before) return Promise.resolve(null);
-    const entry = { input_id, undo: () => enqueue(id, async () => restore({ ...before, id: await savedId(id) })) };
+    const entry = { input_id, undo: () => enqueue(id, async () => restore({ ...before, id: await savedId(id) })), redo: () => remove(id, { undoes: true }) };
     if (!undoes) undos.remember(entry);
     deleted.current.add(id);
     setAnnotations(list => list.filter(a => a.id !== id));
@@ -329,8 +371,11 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
         await deleteAnnotation(real, version, project);
         recount();
         track('annotation_delete', {}, { project_id: project });
-        const label = annotation_label(before);
-        said_undo(`Deleted the annotation${label ? ` ${label}` : ''}`, entry, 'trash');
+        const group = set_of?.(before);
+        const words = `Deleted ${annotation_label(before) || 'the region'}`;
+        if (undoes) return real;
+        if (group && !group.mine) said_undo(`${words}, in ${whose_set(group)}`, entry, 'trash');
+        else say(words, entry);
         return real;
       } catch (error) {
         undos.forget(entry);
@@ -339,7 +384,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
           deleted.current.delete(id);
           if (current) show(real, current, { revive: true });
           else reload();
-          toaster.show({ message: 'Someone changed this box meanwhile: it\'s reloaded, and wasn\'t deleted. Delete it again if you still want to.', intent: Intent.WARNING, icon: 'refresh', timeout: 10000 });
+          toaster.show({ message: 'Someone changed this region meanwhile: it\'s reloaded, and wasn\'t deleted. Delete it again if you still want to.', intent: Intent.WARNING, icon: 'refresh', timeout: 10000 });
           return null;
         }
         deleted.current.delete(id);
@@ -379,33 +424,48 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     return { done, failed, error };
   };
   const version_of = annotation => versions.current.get(annotation.id) ?? annotation.version;
-  // `verb`: "Deleted". `undo(done)`: how to undo it
-  const together = async (picks, task, { verb, icon, undo }) => {
+  // `verb`: "Deleted". `undo(done)`: how to undo it, `redo(done)`: to do it again
+  const together = async (picks, task, { verb, icon, undo, redo }) => {
     const { done, failed, error } = await for_each(picks, task);
     const why = stale_annotation(error) !== undefined ? 'someone changed them meanwhile' : errorMessage(error);
-    if (done.length > 0) said_undo(`${verb} ${plural_number(done.length, 'region')}${failed ? `. Not the other ${failed}: ${why}` : ''}`, undos.remember({ undo: () => undo(done) }), icon);
+    if (done.length > 0) said_undo(`${verb} ${plural_number(done.length, 'region')}${failed ? `. Not the other ${failed}: ${why}` : ''}`, undos.remember({ undo: () => undo(done), redo: () => redo(done) }), icon);
     else if (failed) toaster.show({ message: `Could not do it for ${plural_number(failed, 'region')}: ${why}`, intent: Intent.DANGER, icon: 'error', timeout: 8000 });
     return done;
   };
-  const undone = async (done, task) => {
+  const again = async (done, task, message = 'Undone') => {
     const { failed, error } = await for_each(done, task);
     toaster.show(failed
-      ? { message: `Could not undo it for ${plural_number(failed, 'region')}: ${errorMessage(error)}`, intent: Intent.WARNING, icon: 'undo', timeout: 8000 }
-      : { message: 'Undone', intent: Intent.NONE, icon: 'undo', timeout: 2000 }, undo_toast);
+      ? { message: `Could not do it for ${plural_number(failed, 'region')}: ${errorMessage(error)}`, intent: Intent.WARNING, icon: 'undo', timeout: 8000 }
+      : { message, intent: Intent.NONE, icon: message === 'Undone' ? 'undo' : 'redo', timeout: 2000 }, undo_toast);
   };
   const set_labels = labels_of => ({ annotation }) => updateAnnotation(annotation.id, version_of(annotation), { labels: labels_of(annotation) }, project, saved_states.current.get(annotation.id) ?? annotation);
   // `labels_of(annotation)`: its new labels
   const relabelMany = (picks, labels_of) => together(picks.filter(({ annotation }) => !same(annotation.labels, labels_of(annotation))), set_labels(labels_of), {
-    verb: 'Changed the labels of', icon: 'tag', undo: done => undone(done, set_labels(annotation => annotation.labels)),
+    verb: 'Changed the labels of', icon: 'tag', undo: done => again(done, set_labels(annotation => annotation.labels)), redo: done => again(done, set_labels(labels_of), 'Done again'),
   });
   const delete_one = ({ annotation }) => deleteAnnotation(annotation.id, version_of(annotation), project);
+  const restore_one = ({ annotation }) => restoreAnnotation(annotation.id, project);
   const removeMany = picks => together(picks, delete_one, {
-    verb: 'Deleted', icon: 'trash', undo: done => undone(done, ({ annotation }) => restoreAnnotation(annotation.id, project)),
+    verb: 'Deleted', icon: 'trash', undo: done => again(done, restore_one), redo: done => again(done, delete_one, 'Done again'),
   });
+  const copied = ({ input, saved }) => ({ input, annotation: saved });
   // Copies in the set `group`, that say what they are copies of. `copy_of(pick)`: the fields to create
   const copyMany = (picks, group, copy_of) => together(picks, pick => createAnnotation(pick.input.id, copy_of(pick), project), {
-    verb: 'Copied', icon: 'duplicate', undo: done => undone(done.map(({ input, saved }) => ({ input, annotation: saved })), delete_one),
+    verb: 'Copied', icon: 'duplicate', undo: done => again(done.map(copied), delete_one), redo: done => again(done.map(copied), restore_one, 'Done again'),
   });
+
+  // Drawn together, e.g. pasted: one thing to undo. Their ids
+  const createMany = list => {
+    let ids = [];
+    undos.together(input_id, () => { ids = list.map(fields => create(fields).id); });
+    return ids;
+  };
+  // null: there was nothing to undo
+  const say_after = async (promise, words) => {
+    const answer = await promise;
+    if (answer !== null && answer !== undefined) say(words);
+    return answer;
+  };
 
   return {
     annotations: query.data?.annotations ?? [],
@@ -419,7 +479,13 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     update,
     remove,
     undos,
-    undoLast: () => undos.undoLast(input_id),
+    undoLast: () => say_after(undos.undoLast(input_id), 'Undone'),
+    redoLast: () => say_after(undos.redoLast(input_id), 'Done again'),
+    createMany,
+    say,
+    // what was just done here, and whether it's saved
+    said: said && String(said.input_id) === String(input_id) ? said : null,
+    saving: saving_count > 0,
     relabelMany,
     removeMany,
     copyMany,

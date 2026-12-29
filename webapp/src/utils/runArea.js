@@ -107,3 +107,14 @@ export const describes_input = runs => {
     .filter(c => is_object(c) && Object.keys(c).length === 1 && 'annotation' in c).flatMap(c => leaf_names(/** @type {Record<string, any>} */ (c)))));
   return name => annotation.has(name) ? 'annotation' : REGION.test(name) || name.startsWith(`${INPUT_REGION}.`) ? 'region' : null;
 };
+
+// "0:12.4", "1:02:03.5": to the millisecond, without trailing zeros
+/** @type {(seconds: number) => string} */
+export const time_text = seconds => {
+  const ms = Math.round(seconds * 1000);
+  const [h, m, s] = [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, (ms % 60000) / 1000];
+  const padded = `${s < 10 ? '0' : ''}${Number(s.toFixed(3))}`;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${padded}` : `${m}:${padded}`;
+};
+/** @type {(region: { start: number, end: number }) => string} */
+export const interval_words = ({ start, end }) => `${time_text(start)}–${time_text(end)}`;

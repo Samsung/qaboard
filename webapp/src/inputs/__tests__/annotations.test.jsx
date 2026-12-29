@@ -302,13 +302,13 @@ describe('the Annotations panel', () => {
 
   test("409: someone changed it meanwhile. Theirs shows, and users are told what wasn't saved", async () => {
     const { calls } = renderPanel(server({
-      'PATCH /api/v1/facts/9': () => [409, { reason: 'stale_version', version: 3, error: 'Someone changed this box meanwhile', fact: to_fact(annotation(9, { x: 99, version: 3, updated_by: { full_name: 'Bob B' } })) }],
+      'PATCH /api/v1/facts/9': () => [409, { reason: 'stale_version', version: 3, error: 'Someone changed this region meanwhile', fact: to_fact(annotation(9, { x: 99, version: 3, updated_by: { full_name: 'Bob B' } })) }],
     }));
     fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
     act(() => { editor.current.viewer.onRegionChange(9, { x: 1, y: 20, w: 30, h: 40 }); });
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'x (pixels)' })).toHaveValue('99'));
     expect(sent(calls, 'PATCH')).toHaveLength(1);
-    expect(last_toast()).toMatchObject({ intent: 'warning', message: expect.stringMatching(/Bob B changed this box meanwhile.*the new position wasn't saved/) });
+    expect(last_toast()).toMatchObject({ intent: 'warning', message: expect.stringMatching(/Bob B changed this region meanwhile.*the new position wasn't saved/) });
   });
 
   test('deleting hides it at once; Undo restores it', async () => {
@@ -367,7 +367,7 @@ describe('the Annotations panel', () => {
     const count = calls.length;
     await act(async () => { await editor.current.viewer.onUndo(); });
     expect(calls.slice(count).filter(c => c.method !== 'GET')).toEqual([]);
-    expect(last_toast()).toMatchObject({ message: 'Deleted the annotation', action: { text: 'Undo' } });
+    expect(last_toast()).toMatchObject({ message: "Deleted day, in Bob B's set", action: { text: 'Undo' } });
     // Esc is the viewer's again: nothing is selected
     await waitFor(() => expect(editor.current.captures_escape).toBe(false));
   });
@@ -399,7 +399,7 @@ describe('the Annotations panel', () => {
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
     expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([10]);
     await act(async () => { deleted(); });
-    await waitFor(() => expect(last_toast()).toMatchObject({ message: expect.stringMatching(/^Deleted the annotation/) }));
+    await waitFor(() => expect(last_toast()).toMatchObject({ message: expect.stringMatching(/^Deleted day/) }));
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
   });
 
@@ -582,7 +582,7 @@ describe('the Annotations panel', () => {
     expect(within(details).getByRole('textbox', { name: 'x (pixels)' })).toBeDisabled();
     expect(within(details).queryByRole('button', { name: /Delete/ })).toBeNull();
     // why, and what they can do: a copy in their set
-    expect(details).toHaveTextContent('Only Bob B edits theirs. Copy the box to your set to change it, or ask them to let others edit theirs.');
+    expect(details).toHaveTextContent('Only Bob B edits theirs. Copy the region to your set to change it, or ask them to let others edit theirs.');
     fireEvent.click(within(details).getByRole('button', { name: 'Copy to sandbox' }));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0].body).toMatchObject({ set: 2, region: { x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300 }, key: 'theirs' });
@@ -645,7 +645,7 @@ describe('the Annotations panel', () => {
     // not someone else's set, even if they can edit it
     expect(await screen.findByRole('combobox', { name: 'Draw into' })).toHaveDisplayValue('alice/annotations');
     expect(screen.getByRole('button', { name: 'Everyone who can open the image sees it. Only you edit it.' })).toBeInTheDocument();
-    expect(screen.getByText('Your first box makes this set.')).toBeInTheDocument();
+    expect(screen.getByText('Your first region makes this set.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Draw/ }));
     expect(editor.current.drawing).toBe(true);
     // two, before the server answered
@@ -655,7 +655,7 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).toMatchObject({ project: 'p', region: { x: 10 } });
     expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
     await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
-    expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your boxes go to your own set, alice/annotations. Everyone who can open the image sees it. Only you edit it.']);
+    expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your regions go to your own set, alice/annotations. Everyone who can open the image sees it. Only you edit it.']);
     expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
   });
 
