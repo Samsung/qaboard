@@ -762,35 +762,15 @@ shots:
     pages: [user-guide/commit-page]
     needs: docs-media/demo/done_again.py (reruns.spec.ts runs it)
     phase: 3
-    status: planned
-    standin:
-      # The web app (npm start) with the API mocked: the run, its metrics and its attempts are three real `qa run` of
-      # the example's steady-high on a 4-CPU VM, the first stopped after 6 s, as the server would record them
-      light: standins/commit/attempt-tag.webp
-      dark: standins/commit/attempt-tag-dark.webp
-      width: 640
-      height: 351
-      alt: 'A run card of the gateway''s steady-high profile, tagged "attempt 3". Its tooltip: the run was done again, these are its latest attempt''s results; attempt 1 failed, attempt 2 succeeded, with its metrics (cpu_per_req 357.2, goodput 3811...), and the logs of earlier attempts are in the Logs view.'
-      caption: A run done again shows its latest attempt; the tag says how the earlier ones ended and what they measured.
-  # Pipelines: no demo project has one yet. Their stand-ins come from `uv run docs-media/standins/pipelines.py`: the
-  # web app's production build with the API mocked, on real runs of the camera ISP example (its run() on its charts,
-  # with the default flags) and a real fit of their raw noise, on a 4-CPU VM, not on the demo stack. The pipeline's
-  # scripts (calibrate.py, report.py, publish_profile.py) aren't in the example, and the failed publish is staged
+    status: published
   - id: commit/pipeline
     kind: still
     project: image-quality
-    shows: 'A calibration pipeline first on its commit''s page: its steps (calibration images, calibrate, evaluation images, report), its metrics and the noise profile it fitted; an evaluation run below it.'
+    shows: 'A calibration pipeline first on its commit''s page: its steps (calibration images, calibrate, evaluation images, report), its metrics and the noise profile it fitted.'
     pages: [pipelines, user-guide/commit-page]
     needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3
-    status: planned
-    standin:
-      light: standins/commit/pipeline.webp
-      dark: standins/commit/pipeline-dark.webp
-      width: 968
-      height: 927
-      alt: 'The calibration pipeline''s card: four steps, all succeeded, calibration-images (6 runs, 11s), calibrate, evaluation-images (8 runs, 13s) and report; its metrics, PSNR 27.8 dB, worst PSNR 17.4 dB, SSIM 0.79, overshoot 3.55%, MTF50 0.313 cy/px; and its plot, the raw noise of the gray patches against their signal on log axes, at ISO 100, 3200 and 12800, each with its fitted line. Below, the card of an evaluation run on the slanted edge, with its MTF curve.'
-      caption: The pipeline comes first, with its steps in order. Its metrics and its plot are the report's, made from all the runs of its batches.
+    status: published
   - id: commit/pipeline-step
     kind: still
     project: image-quality
@@ -798,14 +778,7 @@ shots:
     pages: [pipelines]
     needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3
-    status: planned
-    standin:
-      light: standins/commit/pipeline-step.webp
-      dark: standins/commit/pipeline-step-dark.webp
-      width: 980
-      height: 273
-      alt: 'The details of the calibration-images step, open under the pipeline''s steps: Succeeded in 11s, it runs the batch calibration-images, 6 runs, with the command qa --label calibration batch calibration-images --batches-file qa/batches.yaml --action-on-existing=run --action-on-pending=sync, and a "Show its 6 runs" button.'
-      caption: A step's details give the command it ran. "Show its 6 runs" opens the runs of the batch, in the batch they were put in.
+    status: published
   - id: commit/pipeline-running
     kind: still
     project: image-quality
@@ -813,14 +786,7 @@ shots:
     pages: [pipelines]
     needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3
-    status: planned
-    standin:
-      light: standins/commit/pipeline-running.webp
-      dark: standins/commit/pipeline-running-dark.webp
-      width: 980
-      height: 93
-      alt: 'The calibration pipeline''s card while it runs: calibration-images (6 runs, 11s) and calibrate succeeded, evaluation-images has a spinner, and report is grayed out, not started.'
-      caption: While the pipeline runs, its card follows it, one step after the other.
+    status: published
   - id: commit/pipeline-failed
     kind: still
     project: image-quality
@@ -828,14 +794,7 @@ shots:
     pages: [pipelines, user-guide/commit-page]
     needs: docs-media/demo/calibration_pipeline.py (pipelines.spec.ts runs it)
     phase: 3
-    status: planned
-    standin:
-      light: standins/commit/pipeline-failed.webp
-      dark: standins/commit/pipeline-failed-dark.webp
-      width: 980
-      height: 305
-      alt: 'The calibration pipeline''s card with a fifth step, publish_profile, in red after 30s. Its details: Failed, Allowed to fail, the command exited with the code 1, the command python qa/publish_profile.py with the path of the pipeline''s calibration.yaml, and an "Open the pipeline''s log" button.'
-      caption: A failed step has a red border. Allowed to fail, it didn't stop the pipeline, which is still marked as failed.
+    status: published
   - id: commit/core-heatmap
     kind: still
     project: serving-latency
@@ -941,18 +900,7 @@ shots:
     features: [recording]
     needs: merge-loop-closure vs fw-26-08, with recording.mcap in the runs (examples/robotics-3d/qa/recording.py)
     phase: 3
-    status: planned
-    standin:
-      # `uv run docs-media/standins/make.py commit/recording`: the recording viewer's playground on the recording.mcap of
-      # `python qa/main.py figure8-fast` with the flags of both commits, not on the demo stack: the labels are the
-      # runs' branches (main), not the milestone's name. A capture needs a real device scale factor of 2 (a window, as
-      # make.py does): with Playwright's emulated one, the Rerun viewer draws its UI twice too big.
-      light: standins/commit/recording.webp
-      dark: standins/commit/recording-dark.webp
-      width: 1440
-      height: 662
-      alt: "The recording viewer on the fast figure-8's recording.mcap, merge-loop-closure on the left, main on the right, both paused at 39.9 s and seen from above. On the left, the map the robot built, in orange, is twisted away from the true walls and shelves, in green, and the estimated path, in orange, leaves the true figure-8, in green. On the right, the map and the path lie on the ground truth. Next to each 3D view, the depth camera's last image."
-      caption: "The robot's recording, new and reference at the same time, seen from the same place: false loop closures twist the new map away from the true walls."
+    status: published
   - id: commit/events
     kind: still
     project: null
@@ -962,8 +910,8 @@ shots:
     phase: 3
     status: planned
     standin:
-      # `uv run docs-media/standins/make.py commit/events`: the list's playground, on its own made-up mission. No demo project writes
-      # events yet
+      # `uv run docs-media/standins/make.py commit/events`: the list's playground, on its own made-up mission. The robots' demo project
+      # only has loop closures as events: no error, no collision
       light: standins/commit/events.webp
       dark: standins/commit/events-dark.webp
       width: 960
@@ -1083,16 +1031,7 @@ shots:
     pages: [landing]
     needs: docs-media/demo/done_again.py (reruns.spec.ts runs it)
     phase: 3
-    status: planned
-    standin:
-      # The web app (npm start) with the API mocked, on three real `qa run` of the example on a 4-CPU VM (see
-      # commit/attempt-tag). The log's "Outputs:" line printed the VM's scratch folder: it shows the demo's path
-      light: standins/logs/attempts.webp
-      dark: standins/logs/attempts-dark.webp
-      width: 700
-      height: 438
-      alt: 'The Logs view of the gateway''s steady-high run, cropped for a landing tile: three logs, log.txt, log.attempt2.txt and log.attempt1.txt. The first attempt''s is open: the gateway-bench command, the load, a first repeat at p99 8.29 ms, then two errors highlighted, a missed deadline and "The run was aborted: marked as failed."'
-      caption: A run done again keeps its earlier attempts' logs, next to its own.
+    status: published
 
   # Trends, formerly History: the area keeps its name (ids are permanent)
   - id: history/trends-tests
@@ -1616,7 +1555,7 @@ shots:
     pages: [user-guide/project-gate]
     needs: the demo stack's admin
     phase: 3
-    status: planned
+    status: published
     experimental: true
   - id: project-admin/gate
     kind: still

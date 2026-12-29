@@ -202,6 +202,8 @@ the same: see [How runs are matched](/docs/user-guide/comparing-results#how-runs
 **Was it flaky?** **attempt 2** means that the run was done again, e.g. after a machine failed. Hover the tag to see how the earlier
 attempts ended and what they measured: it's orange when one failed.
 
+<Shot id="commit/attempt-tag" />
+
 **How did this input do over time?** Hover the run's name and click **Trends**. The name also gives its batch, its input's path and
 its metadata, to copy.
 
@@ -232,7 +234,7 @@ made from all the runs.
 
 <Shot
   id="commit/pipeline"
-  caption="The calibration pipeline comes before the evaluation runs it started. Its four steps succeeded; its metrics and its noise profile come from its report, over all the runs."
+  caption="A calibration pipeline: its four steps succeeded. Its metrics and its noise profile are its own, made from all its runs."
 />
 
 When a step failed, it has a red border: its details say how the command ended, with a button to the pipeline's

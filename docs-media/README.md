@@ -371,6 +371,7 @@ export interface ShotOptions {
   revision?: number;                                   // bump to publish a capture the dedupe would keep as unchanged
   dedupeTolerance?: number;                            // share of differing pixels still "unchanged", default 0.0005 (clips 0.002)
   themes?: Theme[];                                    // default both; e.g. ['light'] for a page that has no dark theme
+  window?: boolean;                                    // stills: in a real window, for WebGL viewers that need a real scale of 2
 }
 
 export interface ClipOptions extends Omit<ShotOptions, 'target'> {  // actions: set the scene before recording, not drawn
@@ -440,7 +441,7 @@ shot('commit/pixel-tooltip', {
   2. no request in flight for 500 ms, ignoring long-polling (a request in flight for over 10 s); the page's load
      events count as activity;
   3. no `.bp6-spinner`, `.bp6-skeleton` or animated `.bp6-progress-bar` visible, except the spinners that say a run is running
-     (its status, `aria-label="Running"`, and in tags): they stay while it runs;
+     (its status, `aria-label="Running"`, in tags, and the step a pipeline is at): they stay while it runs;
   4. `ui.tiles()`: no `/iiif/` request in flight for 750 ms and every `.openseadragon-canvas` has drawn. The viewer
      tracks OpenSeadragon's `fully-loaded-change` internally but doesn't expose it: until it does (a `data-shot`
      attribute is the proposed fix), the network rule decides;
@@ -494,6 +495,12 @@ shot('commit/pixel-tooltip', {
   them, a collection of regions, and really runs the detector on both ([`demo/street/`](demo/street/)). The first time takes minutes: it
   exports the detector's models (PyTorch), cached in `<results>/.qaboard-demo-runs/`. Exports copy files as their user, so the stack
   gives Arjun a Unix account (`QABOARD_ACCOUNTS_COMMAND` in `compose.demo.yml`).
+- **The pipelines' shots** (`pipelines.spec.ts`) and **a run done three times** (`reruns.spec.ts`) also create their data first and delete
+  it after, for real: [`demo/calibration_pipeline.py`](demo/calibration_pipeline.py) runs three pipelines of the camera ISP
+  ([`demo/calibration/`](demo/calibration/)) on a commit of their own, one of them held until its shot is taken, and
+  [`demo/done_again.py`](demo/done_again.py) runs the gateway's benchmark three times, stopped the first time.
+- **`commit/recording`** is captured in a window (`window: true`): with an emulated scale, the Rerun viewer draws its UI twice too
+  big. It has its own display, Xvfb, which `playwright install --with-deps chromium` installs. WebGL runs on the CPU: about a minute.
 - **The tuning forms** list a batch's tests from the inputs in the commit's artifacts folder: the examples' `inputs`
   folder isn't saved there, so `tuning.spec.ts` links it into the detector's commits while it captures, and removes
   the links afterwards ([`demo/webapp_runs.py`](demo/webapp_runs.py) `link`, `unlink`). **`tuning/launch-to-analysis`**
@@ -513,22 +520,19 @@ fail on the planned shot. Once the shot is published in `website/media.json`, th
 files and its `standin:` key in the same pull request.
 
 ```yaml
-  - id: commit/recording
+  - id: commit/events
     status: planned
     standin:
-      light: standins/commit/recording.webp      # relative to docs-media/: .webp or .png, at scale 2
-      dark: standins/commit/recording-dark.webp  # optional
-      width: 1440                                # CSS px (the image's pixels / 2)
-      height: 662
+      light: standins/commit/events.webp         # relative to docs-media/: .webp or .png, at scale 2
+      dark: standins/commit/events-dark.webp     # optional
+      width: 960                                 # CSS px (the image's pixels / 2)
+      height: 267
       alt: ...                                   # what this image shows, its own numbers included
       caption: ...
 ```
 
-The recording viewer's stand-in comes from a script, [`standins/make.py`](standins/make.py): it runs an example at two
-commits of its story and takes pictures of the viewer's playground on the two files:
-`uv run docs-media/standins/make.py commit/recording`.
-The pipelines' come from [`standins/pipelines.py`](standins/pipelines.py): real runs of the camera ISP example, shown by
-the web app's production build with its API mocked by Playwright.
+The only one left, the list of events, comes from a script, [`standins/make.py`](standins/make.py), that takes pictures of
+the viewer's playground.
 
 Say in a comment how it was made and how it differs from the capture (other numbers, mocked data). Stand-ins follow
 the same rules as captures: the demo world only, real outputs and measurements, never a made-up number.

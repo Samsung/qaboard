@@ -7,11 +7,8 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 
 ### Screenshots
 - **A regression that was accepted**: none of the quality gate's shots (`cli/gate`, `ci/step-summary`, `ci/pr-comment`) shows one. [S, docs]
-- **`commit/recording`** is a stand-in (`docs-media/standins/make.py`): a capture on the demo needs a real device scale factor
-  of 2 (a headful browser with `--force-device-scale-factor=2`). The demo was recomputed in December 2026, after
-  the example started to write *recording.mcap*: check that its runs have it.
-- **The other stand-ins**, `commit/attempt-tag` and `logs/attempts`, wait for a story with reruns (seed.py has none).
-  See their `needs:` in `shots.yaml`.
+- **`commit/events`** is a stand-in, on a made-up mission (`docs-media/standins/make.py`). `examples/robotics-3d` writes events, but only
+  its loop closures: a real shot needs missions with a collision, a planner's error or a timeout, and a reseed. [M]
 - **A shot of the transcript viewer** (`commit/transcript`), for `user-guide/other-viewers#transcripts`,
   `docs/viewers#transcripts` and the agent use case: needs `examples/agent-evals` to write *transcript.json*
   (`docs/evals-and-reviews-plan.md`, step 1) and a reseed of the snapshot (the Docs media workflow with
@@ -30,8 +27,7 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 ### Docs
 - **Should the docs of a release be built in strict mode?** `QABOARD_MEDIA_STRICT=1` fails on shots that aren't published yet, but no
   workflow sets it, not even for release tags: a release's docs show placeholders and stand-ins, with a warning. Today it would fail on
-  7 shots that pages show: `commit/events`, `commit/recording`, `logs/attempts`, `commit/pipeline` and its `-step`, `-running` and
-  `-failed`. Capture them first (see above, and their `needs:` in `shots.yaml`). [S]
+  the one shot that pages show and isn't captured, `commit/events` (see above). [S]
 - **`slides/flame-graphs.jpg`** (blog, June 2020) is the last screenshot from before the overhaul. It shows a
   person's name, an internal branch and project, and class names of internal code, public since 2020: replace it with
   a shot of the demo, or keep it as the post's picture of its time.
