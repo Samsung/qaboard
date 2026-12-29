@@ -173,6 +173,9 @@ def workspace(project: str, home: Path, facts: dict, head: tuple[str, str] | Non
     log(f"  building the workspace {target} from {example.relative_to(REPO)}")
     shutil.copytree(example, target, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns(".venv", "build", "target", "output", "__pycache__", "*.pyc", ".git"))
+    # results go to the demo stack's storage, like seed.py's
+    config = target / "qaboard.yaml"
+    config.write_text(f"{config.read_text().rstrip()}\n\nstorage:\n  linux: {os.environ.get('QABOARD_DEMO_RESULTS', '/mnt/qaboard')}\n")
     # a repository without commits or remotes: re-initializing one keeps its HEAD and refs
     subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", str(target)], check=True)
     if head:

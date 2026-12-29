@@ -382,7 +382,7 @@ def existing(db: Database) -> int:
 
 
 def delete(db: Database):
-  """Deletes the trainings' batches, their runs and their folders"""
+  """Deletes the trainings' batches, their runs and their folders, and the Runs page they gave the project"""
   rows = db.sql(f"""
     SELECT o.output_dir_override FROM outputs o JOIN batches b ON o.batch_id = b.id JOIN ci_commits c ON b.ci_commit_id = c.id
     WHERE c.project_id = {sql_str(PROJECT)} AND ({EXPERIMENT_FILTER}) AND (b.data ? 'sdk')
@@ -399,6 +399,8 @@ def delete(db: Database):
     WHERE o.batch_id = b.id AND b.ci_commit_id = c.id AND c.project_id = {sql_str(PROJECT)} AND ({EXPERIMENT_FILTER}) AND (b.data ? 'sdk');
     DELETE FROM batches b USING ci_commits c
     WHERE b.ci_commit_id = c.id AND c.project_id = {sql_str(PROJECT)} AND ({EXPERIMENT_FILTER}) AND (b.data ? 'sdk');
+    UPDATE projects SET data = data - 'has_runs_from_code' WHERE id = {sql_str(PROJECT)} AND NOT EXISTS (
+      SELECT 1 FROM batches b JOIN ci_commits c ON b.ci_commit_id = c.id WHERE c.project_id = {sql_str(PROJECT)} AND (b.data ? 'sdk'));
   """)
 
 

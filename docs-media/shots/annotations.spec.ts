@@ -39,7 +39,7 @@ async function hideGuide(ui: Ui) {
 
 shot('inputs/annotated-inputs', {
   project: DE,
-  url: d => d.url(DE, 'inputs', { search: 'street/' }),
+  url: d => d.url(DE, 'inputs', { q: 'street/' }),
   alt: 'The Inputs page of the detector on five photos: a night boulevard, hikers, a crossing, taxis and bikes. A blue badge on each says '
     + 'how many annotations it has. On the left, the Annotations filters: four sets, then labels like person and bicycle, with counts.',
   caption: 'Tiles say how many regions people marked, and the filters list the sets and their labels.',
@@ -56,7 +56,7 @@ shot('inputs/annotated-inputs', {
 // crossing.jpg in the Inputs viewer, Arjun's region on the second cyclist selected
 shot('inputs/annotate', {
   project: DE,
-  url: d => d.url(DE, 'inputs', { search: 'street/' }),
+  url: d => d.url(DE, 'inputs', { q: 'street/' }),
   alt: 'A crossing in the Inputs viewer. Green boxes: the labels, on cyclists and people. Orange: two regions to review, the second '
     + 'cyclist\'s selected. The panel has its rectangle, label, description (the int8 model misses this cyclist) and color, and the sets '
     + 'with who made them.',

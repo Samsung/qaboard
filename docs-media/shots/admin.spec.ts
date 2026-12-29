@@ -64,7 +64,7 @@ shot('admin/settings', {
 async function usersWithoutDates(page: Page) {
   const section = await page.getByRole('region', { name: 'Users' }).boundingBox();
   const table = await page.getByRole('table', { name: 'Users' }).boundingBox();
-  const dates = await page.getByRole('columnheader', { name: 'Last sign-in' }).boundingBox();
+  const dates = await page.getByRole('columnheader', { name: 'Last seen' }).boundingBox();
   if (!section || !table || !dates) throw new Error('[admin.spec] the users\' table has no box');
   const padding = 16;
   return { x: section.x - padding, y: section.y - padding, width: dates.x - section.x + padding, height: table.y + table.height - section.y + 2 * padding };

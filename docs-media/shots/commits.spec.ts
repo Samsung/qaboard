@@ -57,7 +57,7 @@ shot('commits/branch-evolution', {
   project: SL,
   url: d => d.url(SL, 'commits/main', { from: day(d, -42), to: day(d, 0) }),
   alt: 'The Trends card above main\'s commits, open: a chart of the median p99 of each commit\'s CI batch over six weeks, '
-    + 'falling steeply, then flat at a few milliseconds. The point of the int8 commit is hovered: below the chart, its commit, compared '
+    + 'the first ones off the chart, then down to a few milliseconds. The point of the int8 commit is hovered: below the chart, its commit, compared '
     + 'with the one before it.',
   // a click keeps the point's commit as the reference (CommitsEvolution.jsx: onClick), for the points hovered next
   caption: 'Open the Trends card of a branch to chart a metric over its commits. Hover a point: its commit and the one '
@@ -99,8 +99,8 @@ shot('commits/trends-closed', {
 shot('commits/trends-open', {
   project: SQ,
   url: sdkMain,
-  alt: 'The Trends card of the fleet SDK\'s main branch, open: tiles with a sparkline each. Tests: 1,218, up from 262 '
-    + 'over 20 commits (the 609 tests run in two modes); Tests failing: 0, in 3 commits of 20; Test time; and '
+  alt: 'The Trends card of the fleet SDK\'s main branch, open: tiles with a sparkline each. 609 tests in 2 '
+    + 'configurations, 956 more over 20 commits; Tests failing: 0, in 3 commits of 20; Test time; and '
     + 'Benchmarks: how many got better since the CRC lookup table.',
   caption: 'Open, the card has the headline numbers of the branch\'s tests and benchmarks: click one to open its section '
     + 'on the Trends page.',
@@ -260,7 +260,7 @@ shot('commits/compact', {
   // two weeks of everyone's commits: the allocators, the queue policies, the batcher's crash and the agent's cache
   url: d => d.url(SL, 'commits', { from: day(d, -31), to: day(d, -20), scope: 'all', hide_ci: '0', view: 'commits' }),
   alt: 'The inference gateway\'s commits in the compact list: one line each, grouped by day, in aligned columns: a '
-    + 'status icon, hash, message, branch, committer, date, the default batch\'s average p99 and its runs; the batcher change '
+    + 'status icon, hash, message, branch, committer, date, the default batch\'s median p99 and its runs; the batcher change '
     + 'that crashed shows a red icon and "1 failed".',
   caption: 'Compact puts each commit on one line, in columns that line up from one day to the next: hover a cell for '
     + 'what doesn\'t fit.',

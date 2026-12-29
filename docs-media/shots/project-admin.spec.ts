@@ -32,9 +32,9 @@ shot('project-admin/gate', {
   project: 'serving-latency',
   login: ADMIN,
   url: d => `${d.baseUrl}/${GATEWAY}/admin/gate`,
-  alt: 'The Quality tab of kitefin/inference-gateway: its metrics with their latest values, targets and rules, then the reference\'s qaboard.yaml rules, then the project '
-    + 'rules: p99 10% for every run, throughput 5% only for qa batch capacity, no failed run and none that misses its targets, '
-    + 'wait for the ci batch, and "Fail the gate" when a commit loosens its rules.',
+  alt: 'The Quality tab of kitefin/inference-gateway: its metrics with their latest values, targets and rules, the rules of the '
+    + 'reference\'s qaboard.yaml, then the project rules: p99 10% for every run, throughput 5% only for qa batch capacity, '
+    + 'and "Fail the gate" when a commit loosens its rules.',
   caption: 'What the project measures, and what blocks a change. Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.',
   viewport: { width: 1440, height: 1600 },
   actions: async ui => {

@@ -908,6 +908,8 @@ shot('commit/histogram-range', {
     const box = await stableBox(plot);
     const at = (value: number) => ({ x: box.x + box.width * (value + 0.5) / 256, y: box.y + box.height * 0.6 });
     await ui.drag(at(0), at(RANGE_MAX));
+    // without it the capture would show the histogram alone, and pass
+    await analysisPanel(scope).getByText(/^Highlighted:/).waitFor();
     await blur(ui);
     await mouseOff(ui);
     await panelInView(ui, scope);
@@ -1521,9 +1523,9 @@ shot('commit/run-menu', {
 // the rows of shelf bays (merge-loop-closure): on the fast figure-8, false loop closures pull the trajectory and the
 // map meters away from the truth, against the release before loop closure (fw-26-08). Visualizations, in
 // qaboard.yaml's order: 0 Trajectory, 1 Depth camera, 2 Position error, 3 Map from above, then hidden by default:
-// 4 Map in 3D, 5 Loop closures
+// 4 Map in 3D, 5 Loop closures. The web app adds Events before them (the loop closures, read from the recording)
 const R3D = 'robotics-3d';
-const R3D_VIZ = ['Trajectory', 'Depth camera', 'Position error', 'Map, from above', 'Map in 3D', 'Loop closures'] as const;
+const R3D_VIZ = ['Trajectory', 'Depth camera', 'Position error', 'Map, from above', 'Map in 3D', 'Loop closures', 'Events'] as const;
 const showOnlyR3d = (name: (typeof R3D_VIZ)[number]) => ({ show: Object.fromEntries(R3D_VIZ.map(v => [v, v === name])) });
 const falseClosures = (d: Demo, show: (typeof R3D_VIZ)[number]) =>
   d.commitUrl(R3D, 'merge-loop-closure', { reference: 'fw-26-08', view: 'output-list', filter: 'figure8-fast', controls: showOnlyR3d(show) });
@@ -1542,7 +1544,8 @@ shot('commit/trajectory-6dof', {
     await ui.plots();
     await mouseAway(ui);
   },
-  target: page => viewer(page),
+  // the plots over time, then in 3D
+  target: page => [0, 1].map(i => cards(page).first().locator('.js-plotly-plot').nth(i)),
   padding: 4,
 });
 
