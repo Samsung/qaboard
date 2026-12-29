@@ -65,12 +65,19 @@ JOBS: Dict[str, List[str]] = {
     # its texts, that the screenshots look for (src/__tests__/screenshotTexts.test.js)
     "docs-media/shots/**",
   ],
-  # Builds every image (the backend's has qaboard/ and tests/, the frontend's the release notes), deploys them, tests
-  # the backend, uploads end to end, a rolling deploy. The website's pages are built by website.yml.
-  "docker": [
+  # The backend's tests, in its image, on two versions of PostgreSQL: what that image is built from
+  "backend": [
     "backend/**", "qaboard/**", "pyproject.toml", "uv.lock",
-    # not in the images (.dockerignore)
+    # not in the image (.dockerignore)
     "tests/**", "!tests/scripts/**", "!tests/realworld/**",
+    # docker-compose.yml and production.yml give its settings and the database's
+    "services/db/**", "deployments/deploy.py", "deployments/production.env", "production.yml",
+    "backend/Dockerfile", ".dockerignore", "docker-compose.yml",
+  ],
+  # Builds every image (the frontend's has the release notes), deploys them, uploads end to end, a rolling deploy. The
+  # website's pages are built by website.yml. The tests are in the backend's image, but the backend job runs them.
+  "docker": [
+    "backend/**", "!backend/tests/**", "!backend/integration_tests/**", "qaboard/**", "pyproject.toml", "uv.lock",
     "webapp/**", "website/release-notes/**", "website/package.json", "website/yarn.lock",
     "services/**", "deployments/*", "deployments/example/**", *DOCKERFILES,
     ".github/scripts/uploads_e2e.py", ".github/scripts/load.py",
