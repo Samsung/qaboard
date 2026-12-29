@@ -37,6 +37,8 @@ on `1`–`9`: of the region selected, or, when none is, of the next regions (the
 **Nothing is lost, nothing gets in the way.** Changes show at once and are saved. A quiet line says what was done, with Undo. Toasts are for errors, and for what people should know (someone else's set, a conflict).
 `Ctrl+Z`, `Ctrl+Shift+Z`. Draw again right away: what was typed is saved.
 When the server can't be reached, changes stay on the screen, are sent again (`keepTrying.js`), and the line says how many wait. The page warns before it's closed.
+**What isn't saved yet is kept apart from what the server said** (`pendingAnnotations.js`), and laid over it when shown: an answer that left the server before a change can't undo it on the screen. It's by project and
+outlives the viewer. Changes to a region are sent one after the other, each from the version the server has.
 **The keys are always for the viewer.** What had the focus may go away (a region deleted, a field saved): the focus goes back to the dialog (`InputViewer.jsx`), never to the page.
 **Go through inputs without leaving the keyboard**: `PageDown`, `PageUp` always go to the next and previous input, `j` `k` on images too (players have their own `k`). `←` `→` go there too, unless a region is selected: they move it. On sounds and videos the arrows only go through time.
 **A drag never moves what isn't selected**, and draws over whatever is there while drawing: the most common complaint about such editors.
@@ -95,7 +97,8 @@ pageKeys: bool                                                       // the view
 | | |
 |---|---|
 | `webapp/src/inputs/useAnnotationEditor.js` | what's selected, drawn into, labels' keys, clipboard: makes the viewers' props |
-| `webapp/src/inputs/useAnnotations.js`, `keepTrying.js` | saving, conflicts, undo and redo; what the server couldn't be told yet |
+| `webapp/src/inputs/pendingAnnotations.js`, `keepTrying.js` | what isn't saved yet, and sending it: once, in order, until it's saved |
+| `webapp/src/inputs/useAnnotations.js` | what's said of it, conflicts, undo and redo |
 | `webapp/src/inputs/RegionLabel.jsx`, `labelKeys.js` | the label field, its suggestions, the keys 1-9 |
 | `webapp/src/image-viewer/regionEditor.jsx`, `regionEditing.js` | boxes over a picture, and their geometry |
 | `webapp/src/viewers/timeline/` | intervals over time |
