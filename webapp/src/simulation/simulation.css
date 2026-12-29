@@ -370,6 +370,10 @@ html:not([data-sim-look="clean"], .bp6-dark) .qa-sim .qiv.qiv-outside { --qiv-pr
 html:not([data-sim-look="clean"], .bp6-dark) .qa-sim :is(.qiv-tool-group > div .qiv-button:is(.qiv-active, [aria-expanded="true"]), :is(.qiv-outside-analysis, .qiv-sensor-box) .qiv-button.qiv-active) { background: var(--sim-pressed); border-color: var(--sim-edge); box-shadow: inset 2px 2px 2px -1px var(--sim-edge), inset -1px -1px var(--sim-light); }
 .qa-sim .qiv-tool-group .qiv-popover { font-size: var(--sim-size); border-color: var(--sim-edge); border-radius: var(--sim-round); }
 .qa-sim .qiv-tool-group .qiv-popover .qiv-button { font: inherit; }
+.qa-sim .qiv-tool-group .qiv-popover:has(.qiv-shortcuts) { width: 820px; max-width: calc(100vw - 24px); max-height: calc(100vh - 140px); padding: 8px 10px; overflow: auto; }
+.qa-sim .qiv-shortcuts, .qa-sim .qiv-shortcuts tbody { display: block; }
+.qa-sim .qiv-shortcuts tbody { columns: 2; column-gap: 20px; }
+.qa-sim .qiv-shortcuts tr { display: grid; grid-template-columns: 92px 1fr; break-inside: avoid; }
 
 /* the images, each in its frame: the input is large, small on the left, or closed */
 .qa-sim-frames { flex: 1; min-height: 160px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 3px 10px; padding: 0 6px 8px; }

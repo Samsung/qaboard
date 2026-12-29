@@ -206,7 +206,7 @@ export const ValuesPanel = ({ source, available, unavailable, onChange }) => {
         {option.disabled && <span className="qiv-option-description">{unavailable ?? 'Not available for these images.'}</span>}
       </span>
     </label>)}
-    <div className="qiv-hint">They show once you zoom in enough. The line above the images shows both for the pixel under the pointer. <kbd>p</kbd> shows or hides them.</div>
+    <div className="qiv-hint">They show once you zoom in enough. Both also show for the pixel under the pointer, with the images. <kbd>p</kbd> shows or hides them.</div>
   </div>;
 };
 

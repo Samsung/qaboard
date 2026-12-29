@@ -151,7 +151,7 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
         <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
       </> : <>
         {view === 'histogram' && <Histogram controller={controller} comparing={comparing} names={names} channels={channels} range={range} onRangeChange={onRangeChange} />}
-        {view === 'profiles' && <Profiles controller={controller} comparing={comparing} names={names} channels={channels} onGuideChange={onGuideChange} defaultSource={profilesOf} />}
+        {view === 'profiles' && <Profiles controller={controller} comparing={comparing} names={names} channels={channels} onGuideChange={onGuideChange} defaultSource={profilesOf} roomy={sensorTool} />}
         {view === 'stats' && <Stats controller={controller} comparing={comparing} names={names} channels={channels} />}
       </>}
     </div>
@@ -167,6 +167,11 @@ const profile_settings = { source: null, band: 'std', scale: 'fit' };
 const SOURCES = [
   { value: 'view', label: 'Average of the view' },
   { value: 'pointer', label: 'Row and column under the pointer' },
+];
+// the same, both in sight where there is room
+const SOURCES_SHORT = [
+  { value: 'view', label: 'Average of the view', title: 'The average of each column and row of the view' },
+  { value: 'pointer', label: 'Under the pointer', title: 'The values along the row and column under the pointer: move it over the images' },
 ];
 const BANDS = [
   { value: 'std', label: 'Band: ±1 std dev' },
@@ -211,7 +216,7 @@ const readProfiles = (controller, comparing, line) => {
   return series.filter(Boolean);
 };
 
-const Profiles = ({ controller, comparing, names, channels, onGuideChange, defaultSource }) => {
+const Profiles = ({ controller, comparing, names, channels, onGuideChange, defaultSource, roomy }) => {
   const [settings, setSettings] = useState(() => ({ ...profile_settings }));
   const change = patch => {
     Object.assign(profile_settings, patch);
@@ -258,7 +263,8 @@ const Profiles = ({ controller, comparing, names, channels, onGuideChange, defau
     : { x: `average of each column, ${band === 'minmax' ? 'with its min and max' : band === 'std' ? '±1 std dev' : 'by x'}`, y: `average of each row, ${band === 'minmax' ? 'with its min and max' : band === 'std' ? '±1 std dev' : 'by y'}` };
   return <div className="qiv-profiles">
     <div className="qiv-profiles-settings">
-      <Select value={source} options={SOURCES} onChange={value => change({ source: value })} label="Profiles of" title="The average of each column and row of the view, or the values along the row and column under the pointer" />
+      {roomy ? <Segmented className="qiv-analysis-values" value={source} options={SOURCES_SHORT} onChange={value => change({ source: value })} label="Profiles of" />
+        : <Select value={source} options={SOURCES} onChange={value => change({ source: value })} label="Profiles of" title="The average of each column and row of the view, or the values along the row and column under the pointer" />}
       {!at_pointer && <Select value={settings.band} options={BANDS} onChange={value => change({ band: value })} label="Band" title="Around the average: how much the values vary across each column or row" />}
       <Select value={scale} options={SCALES} onChange={value => change({ scale: value })} label="Values axis" title="Fit the values axis to the values, or show all the 8-bit values" />
       {at_pointer && !pointed && <span className="qiv-muted">The center of the view: move the pointer over the images</span>}
