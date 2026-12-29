@@ -1,5 +1,5 @@
 // The keys and the toolbar of the editable regions, in the whole viewer. What needs the image drawn is in regionEditor.test.jsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import OpenSeadragon from 'openseadragon';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,11 +23,11 @@ const fakeContext = () => new Proxy({}, {
   set: (target, key, value) => (target[key] = value, true),
 });
 
-let said;
+const said = {};
 const Viewer = ({ initial = null, ...props }) => {
   const [selected, setSelected] = useState(initial);
   const [drawing, setDrawing] = useState(false);
-  said = { selected, drawing };
+  useEffect(() => { Object.assign(said, { selected, drawing }); });
   return <ImageViewer
     image="/a.png" reference="/b.png" editableRegions={regions} selectedRegion={selected} onRegionSelect={setSelected} drawing={drawing} onDrawingChange={setDrawing}
     onRegionCreate={vi.fn()} onRegionChange={vi.fn()} onRegionDelete={vi.fn()} {...props}
