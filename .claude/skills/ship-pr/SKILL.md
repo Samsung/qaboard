@@ -44,7 +44,7 @@ gh api repos/arthur-flam/qaboard/issues/<number>/labels -f 'labels[]=run-e2e'
 A push reads the label when its CI starts: push again (or re-run the workflow) after adding it.
 
 Same PR, when they apply (root `CLAUDE.md` "Rules that apply everywhere"): release notes (skill `release-notes`),
-docs (`website/docs/user-guide/`, `skills/`: `uv run scripts/docs_for_change.py` lists the likeliest pages), audit events (skill `new-endpoint`), the "Change together" pairs.
+docs (`website/docs/user-guide/`, `skills/`: `uv run tests/scripts/docs_for_change.py` lists the likeliest pages), audit events (skill `new-endpoint`), the "Change together" pairs.
 
 ## 3. Commit and push
 End every commit message with the attribution lines your session gives (a system reminder: `Co-Authored-By: ...`,
@@ -59,8 +59,8 @@ GraphQL is refused in cloud sessions, so `gh pr create`/`gh pr view`/`gh pr chec
 gh api repos/arthur-flam/qaboard/pulls -f title="..." -f head=<branch> -f base=master -F body=@/path/to/body.md \
   --jq '.number, .html_url'
 ```
-(`-F body=@file` reads the body from a file: easier than quoting Markdown.) The body ends with the PR attribution
-lines your session gives. Don't merge unless asked.
+(`-F body=@file` reads the body from a file: easier than quoting Markdown.) The body follows
+`.github/pull_request_template.md`, and ends with the PR attribution lines your session gives. Don't merge unless asked.
 
 ## 5. Read CI
 `ci-ok` is the one required check (`docs/ci.md` "Required check"; job `ci-ok` at the end of

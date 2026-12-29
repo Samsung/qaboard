@@ -8,9 +8,8 @@ authors = [
     {name = "Arthur Flam", email = "arthur.flam@samsung.com"},
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -40,10 +39,16 @@ dependencies = [
     # previews of inputs for servers that don't read their files (input_previews.py), thumbnails (thumbnails.py)
     "pillow",
 ]
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["quality", "regression-testing", "benchmark", "metrics", "experiment-tracking", "visualization", "computer-vision", "machine-learning", "evaluation"]
 
 [project.urls]
-Homepage = "https://github.com/Samsung/qaboard"
+Homepage = "https://samsung.github.io/qaboard"
+Documentation = "https://samsung.github.io/qaboard/docs/introduction"
+Source = "https://github.com/Samsung/qaboard"
+Issues = "https://github.com/Samsung/qaboard/issues"
+"Release notes" = "https://samsung.github.io/qaboard/release-notes"
 
 [project.optional-dependencies]
 dev = [
@@ -139,6 +144,8 @@ exclude = [
 
 [tool.hatch.build.targets.sdist]
 include = ["/qaboard", "/qatools", "/tests", "/README.md", "/LICENSE"]
+# what the developers of this repository run by hand
+exclude = ["/tests/scripts", "/tests/realworld"]
 
 [tool.hatch.build.targets.wheel]
 packages = [

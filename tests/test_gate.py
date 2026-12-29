@@ -1093,7 +1093,7 @@ class TestGateServer(unittest.TestCase):
     self.assertEqual((url, status['state']), (f'https://gitlab.example/api/v4/projects/kitefin%2Fcamera-isp/statuses/{SHA}', 'failed'))
 
   def test_gitlab_status_in_the_jobs_pipeline(self):
-    """GitLab finds a pipeline by its id, commit and `ref`: 404 when they don't agree, as seen on GitLab 19.7 (realworld/gitlab)"""
+    """GitLab finds a pipeline by its id, commit and `ref`: 404 when they don't agree, as seen on GitLab 19.7 (tests/realworld/gitlab)"""
     g = gate_module()
     def posted(**env):
       env = {'GITLAB_ACCESS_TOKEN': 'token', 'CI_API_V4_URL': 'https://gitlab.example/api/v4', 'CI_PROJECT_ID': '42', 'CI_PIPELINE_ID': '7',

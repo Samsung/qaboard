@@ -54,7 +54,7 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=365 * 24 * 3600,
 )
 # The Host names the server answers to (others get a 400), e.g. against DNS rebinding when it listens on loopback
-# (scripts/dev.py). Comma-separated, a leading dot matches subdomains; not set: any Host. No bracketed IPv6 ([::1]):
+# (tests/scripts/dev.py). Comma-separated, a leading dot matches subdomains; not set: any Host. No bracketed IPv6 ([::1]):
 # werkzeug never matches them.
 _trusted_hosts = [h.strip() for h in os.environ.get('QABOARD_TRUSTED_HOSTS', '').split(',') if h.strip()]
 if _trusted_hosts:
