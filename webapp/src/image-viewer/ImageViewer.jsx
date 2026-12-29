@@ -179,6 +179,7 @@ export const ImageViewer = ({
   onShownLayersChange,
   layerGroupsKept,
   onLayersReset,
+  layersResetText,
   // the labels and the scores users hide, in all the layers
   layerFilters: layer_filters_prop,
   defaultLayerFilters = NO_FILTERS,
@@ -1234,7 +1235,7 @@ export const ImageViewer = ({
         })}
       />}>
         {({ close }) => layers.length > 0 ? <LayersMenu
-          layers={layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset} filters={layer_filters} onFiltersChange={setLayerFilters}
+          layers={layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset} resetText={layersResetText} filters={layer_filters} onFiltersChange={setLayerFilters}
           sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close}
         /> : <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
       </Popover>

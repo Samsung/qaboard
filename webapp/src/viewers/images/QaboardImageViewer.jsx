@@ -29,7 +29,7 @@ import {
 } from './compareWith';
 import { useAnnotationLayers } from './annotationLayers';
 import { regionProviders, regions_on_image } from './regionProviders';
-import { changeLayerChoices, useLayerChoices } from './layerChoices';
+import { OWN_LAYERS, changeLayerChoices, useLayerChoices, useLayersOfLink } from './layerChoices';
 import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_distinct_colors, with_filters } from './runLayers';
 import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
@@ -312,11 +312,12 @@ const SIGN_IN_SEARCH = 'Sign in (in the sidebar) to find where the images differ
 // The layers over the image (runLayers.js), and the searches for regions, picked one at a time. What searches find is shared by the page
 // (regionSearch.js): a search for all the runs fills each viewer.
 // `size`: the image's, once it's known: where the input's regions are on it. `asked`: the run's `view.images.annotations`
-// Returns { layers, sets, shown, onShownChange, groups, filters, onFiltersChange, reset }
+// Returns { layers, sets, shown, onShownChange, groups, filters, onFiltersChange, reset, reset_text }
 const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   const queryClient = useQueryClient();
   const { project, output_new } = context;
   const choices = useLayerChoices(project);
+  const of_link = useLayersOfLink();
   const annotations = useAnnotationLayers(context, asked);
   const providers = regionProviders().filter(provider => !provider.auto);
   const available = provider => !provider.available || provider.available(context);
@@ -369,7 +370,8 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
     },
     filters: filters_of(choices),
     onFiltersChange: filters => changeLayerChoices(project, latest => with_filters(latest, filters)),
-    reset: Object.keys(choices).length ? () => changeLayerChoices(project, () => null) : undefined,
+    reset: of_link || Object.keys(choices).length ? () => changeLayerChoices(project, () => null) : undefined,
+    reset_text: of_link ? OWN_LAYERS : undefined,
   };
 };
 
@@ -545,7 +547,7 @@ const ImageViewerForRuns = ({
     ? { ...shared_context, output_ref: instead.output, path_ref: instead.path }
     : { ...shared_context, output_ref: has_reference ? output_ref : null, path_ref, boxes_ref: reference_image ? boxes_ref : undefined };
   const [image_size, setImageSize] = useState(null);
-  const { layers, sets: region_sets, shown: shown_layers, groups: shown_namespaces, onShownChange: onShownLayersChange, filters: layer_filters, onFiltersChange: onLayerFiltersChange, reset: resetLayers } = useRunLayers(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null, asked.annotations);
+  const { layers, sets: region_sets, shown: shown_layers, groups: shown_namespaces, onShownChange: onShownLayersChange, filters: layer_filters, onFiltersChange: onLayerFiltersChange, reset: resetLayers, reset_text } = useRunLayers(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null, asked.annotations);
   const page = usePageKey();
   const chosen = useRegionSetStore(state => state.by_path[path]);
   const setChosen = useRegionSetStore(state => state.set);
@@ -654,6 +656,7 @@ const ImageViewerForRuns = ({
     onShownLayersChange={(ids, change) => { use('layers'); onShownLayersChange(ids, change); }}
     layerGroupsKept={shown_namespaces}
     onLayersReset={resetLayers}
+    layersResetText={reset_text}
     layerFilters={layer_filters}
     onLayerFiltersChange={filters => { use('layers'); onLayerFiltersChange(filters); }}
     regionSets={region_sets}

@@ -212,6 +212,8 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
   synced with the account). Kept by what the layer is (`used`, `logged:<group>`, `set:<public id>`, `ns:noise/`...), never by run or image, so a
   choice that shows nothing on an image does no harm: the list says 0. A namespace's choice covers the sets it gets later. The Inputs viewer,
   where people annotate, has its own choices (`annotationGroups`): everything shows there by default.
+- **Links**: the page's copied link has the choices (`?layers=set:<id>~truth/objects,-logged-ref,-label:person`). Who opens it sees them, and what they change
+  stays in the address: their own choices come back on any page without it, or with *Back to my own layers* (`viewers/images/layerChoices.js`).
 - **Labels and scores** hidden (`label:person`, `score`) are in the same memory: the legend of the thumbnails and the Layers menu change the same thing, for
   all the runs, also in full screen. They filter every layer: a class hidden in the boxes and not in the ground truth reads as "missed".
 - **Hidden is said, where the boxes would be**: what shows by default and that people turned off, and what the filters hide, over the thumbnails, on each one

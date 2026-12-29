@@ -37,6 +37,7 @@ import { CommitId, CopyCommitItems } from "../components/CommitId";
 import { SideLabel, reference_hint } from "../components/SideLabel";
 import { CommitAvatar } from "../components/avatars";
 import { CopyLinkButton } from "../components/CopyLinkButton";
+import { link_with_layers } from "../viewers/images/layerChoices";
 import { removeReference, usePrefetchNeighbors } from "./AddReference";
 import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, focus_after_menu, openAddReference, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
 import { is_typing } from "../components/HelpSheet";
@@ -1222,7 +1223,7 @@ export const ComparisonHeader = () => {
   // in the command palette
   const can_compare = show_refs && references.length > 0;
   usePageCommands(() => [
-    { key: 'copy-link', title: 'Copy a link to this page', icon: 'link', keywords: 'share url', run: () => copyLink(link, { what: 'the link to this page' }) },
+    { key: 'copy-link', title: 'Copy a link to this page', icon: 'link', keywords: 'share url', run: () => copyLink({ ...link, url: link_with_layers(project) }, { what: 'the link to this page' }) },
     can_compare && several && { key: 'next-reference', title: 'Compare with the next reference', icon: 'comparison', shortcut: 'r', keywords: 'other', run: () => step(1) },
     can_compare && { key: 'swap', title: `Swap ${compared[0].label} and ${compared[1].label}`, icon: 'swap-vertical', keywords: 'new reference switch exchange', run: () => swap(selected.ref_index ?? 0) },
     can_compare && { key: 'add-reference', title: 'Add a reference', icon: 'add', keywords: 'compare with another commit branch milestone', run: openAddReference },
@@ -1301,7 +1302,7 @@ export const ComparisonHeader = () => {
   </Tooltip>;
   // the page's link and refresh: once, at the end of the new results' row
   const page_actions = <span className="qa-row-end has-actions">
-    <CopyLinkButton size="small" {...link}/>
+    <CopyLinkButton size="small" {...link} url={() => link_with_layers(project)}/>
     <Tooltip content={several ? 'Reload the results compared: new and the references' : 'Reload the results compared: new and the reference'} hoverOpenDelay={300}>
       <Button size="small" variant="minimal" icon="refresh" className={Classes.TEXT_MUTED} aria-label="Reload the results compared" disabled={!new_commit?.is_loaded} onClick={refreshAll}/>
     </Tooltip>

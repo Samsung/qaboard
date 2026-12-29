@@ -4,7 +4,7 @@ import { layerRegions } from "../../image-viewer/layers";
 import { input_link } from "../../inputs/runInput";
 import { useAnnotationLayers } from "../images/annotationLayers";
 import { asked_images } from "../images/askedView";
-import { changeLayerChoices, useLayerChoices } from "../images/layerChoices";
+import { OWN_LAYERS, changeLayerChoices, useLayerChoices, useLayersOfLink } from "../images/layerChoices";
 import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_distinct_colors, with_filters } from "../images/runLayers";
 import { run_view } from "../runView";
 import { boxRegions } from "./media";
@@ -14,6 +14,7 @@ import { boxRegions } from "./media";
 // regions_on(output): size => the annotations to draw on an image of the run, in its pixels
 export const useCardLayers = ({ output_new, project, items, items_ref, names, colors, run_views }) => {
   const choices = useLayerChoices(project);
+  const of_link = useLayersOfLink();
   const asked = asked_images(run_views !== false ? run_view(output_new).images : null).annotations;
   const annotations = useAnnotationLayers({ output_new, project }, asked);
   const logged = logged_layers({ boxes: items.flatMap(boxRegions), boxes_ref: items_ref.flatMap(boxRegions), names, colors });
@@ -31,7 +32,8 @@ export const useCardLayers = ({ output_new, project, items, items_ref, names, co
       layers, shown, filters, groupsKept: shown_groups(choices),
       onChange: (on, { layer, group }) => changeLayerChoices(project, latest => with_choice(latest, layers, { shown: on, layers: [layer], group })),
       onFiltersChange: next => changeLayerChoices(project, latest => with_filters(latest, next)),
-      onReset: Object.keys(choices).length ? () => changeLayerChoices(project, () => null) : undefined,
+      resetText: of_link ? OWN_LAYERS : undefined,
+      onReset: of_link || Object.keys(choices).length ? () => changeLayerChoices(project, () => null) : undefined,
     },
     nb_sets: sets.length,
     nb_on: sets.filter(layer => shown.includes(layer.id)).length,

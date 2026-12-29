@@ -409,7 +409,7 @@ Sets of regions that show **together**, each on or off: the ground truth, a dete
   region of a layer when it shows alone.
 - Control them with `shownLayers` and `onShownLayersChange(ids, { shown, layers, group })`: `layers` are those that changed, `group` the group users
   checked, if they did, e.g. to turn on the layers it gets later. `layerGroupsKept` lists the groups to show even with one layer.
-  With `onLayersReset`, the menu has **Back to the default**.
+  With `onLayersReset`, the menu has **Back to the default** (`layersResetText`, to call it something else).
 
 ### Editable regions
 Users can also draw rectangles and change them, e.g. to annotate an image. It's opt-in: give the regions to edit, and
@@ -524,7 +524,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `layers` | `[{ id, label, regions?, color?, line?, owner?, group?, section?, expected?, focus?, loading?, error? }]` | `[]` | [Regions that show together](#layers) |
 | `shownLayers`, `defaultShownLayers`, `onShownLayersChange` | `string[]`, `(ids, { shown, layers, group }) => void` | `[]` | The layers on |
 | `layerFilters`, `defaultLayerFilters`, `onLayerFiltersChange` | `{ hiddenLabels, minScore }` | none | The labels and scores hidden in all the layers |
-| `layerGroupsKept`, `onLayersReset` | `string[]`, `() => void` | | Groups shown even with one layer. The menu's **Back to the default** |
+| `layerGroupsKept`, `onLayersReset`, `layersResetText` | `string[]`, `() => void`, `string` | | Groups shown even with one layer. The menu's **Back to the default** |
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
 | `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly? }]` | | [Regions users edit](#editable-regions) on the first image |
 | `selectedRegion`, `defaultSelectedRegion`, `onRegionSelect` | id or `null` | `null` | The editable region selected |

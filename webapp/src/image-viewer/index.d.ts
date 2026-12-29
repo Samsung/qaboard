@@ -523,6 +523,8 @@ export interface ImageViewerProps {
   layerGroupsKept?: string[];
   /** Users ask for the layers shown by default: with it, the menu offers it */
   onLayersReset?: () => void;
+  /** What the menu calls it. Default: "Back to the default" */
+  layersResetText?: string;
   /** The labels and scores hidden, controlled with onLayerFiltersChange, or not */
   layerFilters?: LayerFilters;
   defaultLayerFilters?: LayerFilters;

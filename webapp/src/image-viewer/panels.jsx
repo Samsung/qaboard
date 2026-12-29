@@ -901,7 +901,7 @@ export const HiddenRegions = ({ hidden, onShow }) => <div className="qiv-hidden-
 </div>;
 
 // The layers, each on or off, alone or with its group; then the searches, one at a time. It stays open while users check layers.
-export const LayersMenu = ({ layers, shown, groupsKept, onChange, onReset, filters = NO_FILTERS, onFiltersChange, sets = [], selected = null, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu qiv-layers-menu" role="group" aria-label="Layers">
+export const LayersMenu = ({ layers, shown, groupsKept, onChange, onReset, resetText = 'Back to the default', filters = NO_FILTERS, onFiltersChange, sets = [], selected = null, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu qiv-layers-menu" role="group" aria-label="Layers">
   {layerSections(layers, groupsKept).map(({ section, items }) => <Fragment key={section}>
     <MenuDivider title={section} />
     {items.map(item => item.layer ? <LayerItem key={item.layer.id} layer={item.layer} shown={shown} filters={filters} onChange={onChange} /> : <div key={`group ${item.group}`} role="group" aria-label={item.group}>
@@ -912,7 +912,7 @@ export const LayersMenu = ({ layers, shown, groupsKept, onChange, onReset, filte
     </div>)}
   </Fragment>)}
   {onFiltersChange && <LayerFilters layers={layers} shown={shown} filters={filters} onChange={onFiltersChange} />}
-  {onReset && <MenuItem text="Back to the default" icon="undo" onClick={onReset} />}
+  {onReset && <MenuItem text={resetText} icon="undo" onClick={onReset} />}
   {selected && <><MenuDivider /><MenuItem text="Close the search" icon="cross" onClick={() => { onSelect(null); close(); }} /></>}
   <RegionSetItems sets={sets} selected={selected} onSelect={onSelect} close={close} title={section => section === REGIONS_SECTION ? 'Find regions' : section} />
   <MenuActions actions={actions} onCopy={onCopy} close={close} />
