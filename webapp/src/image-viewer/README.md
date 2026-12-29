@@ -83,6 +83,9 @@ algorithms... The labels say which is which.
 > **CORS**: the viewer reads the pixels it displays (for the difference, the values and the histograms). Images served
 > from another origin need an `Access-Control-Allow-Origin` header.
 
+An image can also be drawn by your app, tile by tile, e.g. numbers through a colormap: `{ key, tiles: { width, height, load } }`.
+See [images drawn from numbers](#images-drawn-from-numbers).
+
 ### Comparison modes
 Users pick the mode in the toolbar, or with the keys 1 to 4. To control it, e.g. to apply it to all the viewers of a
 page or to save it in the URL:
@@ -113,32 +116,32 @@ Give the other images in `more`: each image then shows in a tile, in the order g
 />
 ```
 
-One image is the **anchor**, by default the first: the others are compared with it, like an image with its reference.
-It has an anchor icon on its name. Users click another image's name to make it the anchor (`anchor`, `onAnchorChange`:
-its place in the list); an image with `canAnchor: false` can't be. QA-Board controls it: the anchor is the new image, or the
+One image is the **baseline**, by default the first: the others are compared with it, like an image with its reference.
+It has an icon on its name. Users click another image's name to make it the baseline (`anchor`, `onAnchorChange`:
+its place in the list); an image with `canAnchor: false` can't be. QA-Board controls it: the baseline is the new image, or the
 reference users click (its tab is then selected too). The modes become:
 
-- **Grid**: every image in its tile, with how far it is from the anchor
-- **Wipe**: each image against the anchor, in the order they show (the earlier one on the left), the dividers move together
+- **Grid**: every image in its tile, with how far it is from the baseline
+- **Wipe**: each image against the baseline, in the order they show (the earlier one on the left), the dividers move together
 - **Single**: one image at a time, in place: <kbd>t</kbd> or a click shows the next, <kbd>Shift</kbd>+<kbd>1</kbd>…<kbd>9</kbd>
   the image of that number (`shown`, `onShownChange`)
-- **Difference**: the anchor, and each image's difference with it, in the order they show (the earlier one − the later one)
+- **Difference**: the baseline, and each image's difference with it, in the order they show (the earlier one − the later one)
 
 The tiles are the same in every mode but single: switching modes moves nothing. Above the images, a panel shows the
-pixel under the pointer in every image with its difference from the anchor's, and **how far apart** the images are:
+pixel under the pointer in every image with its difference from the baseline's, and **how far apart** the images are:
 the mean difference of the colors of their views, for every pair, so that it follows the zoom. Clicking a pair shows
 those two images alone, with everything the viewer does for two images (blind test, the regions, the difference's
 legend...); **All N images** goes back. An image picked in the **vs** menu gets its own tile, after the others: it
-replaces none of them, and the anchor stays. `details` / `onDetailsChange` hides the panel, e.g. to remember that users
+replaces none of them, and the baseline stays. `details` / `onDetailsChange` hides the panel, e.g. to remember that users
 closed it (with two images, it hides the values under the pointer).
 
-What compares two images (the analysis panel, the values' difference in the readout of a pair) compares the anchor
+What compares two images (the analysis panel, the values' difference in the readout of a pair) compares the baseline
 with the first of the other images. `compact` shows the images in one row and hides the toolbar until users click
 **⋯**: QA-Board uses it for its contact sheet, where each run is a row. With `onCompactChange`, the images also have a
 **Regular view** button, which calls it with `false`. Images without a `color` get the viewer's:
 blue, purple, magenta, teal, violet, then gray. Swapping and blind tests are for two images.
 
-Each tile has its own OpenSeadragon viewer, two in the wipe and difference modes (its image and the anchor): with 5
+Each tile has its own OpenSeadragon viewer, two in the wipe and difference modes (its image and the baseline): with 5
 images that is up to 10 viewers. They don't share a WebGL context limit (they draw on 2D canvases), but they do fetch
 and draw tiles: keep it to a handful of images.
 
@@ -189,7 +192,7 @@ both images come from, or a ground truth. The images stay new and reference, and
 reads **vs reference · target input.png**. Picking a target switches to **Difference**, where each image shows as its
 difference with the target (labelled "− input.png"), and the middle shows which is further from it: red where new is
 further, blue where it is closer, the faded target where they're as far. With more than two images, every tile, the
-anchor too, shows its difference with the target. Control it with `comparedAs` (`'image'`, `'beside'` or `'target'`) and
+baseline too, shows its difference with the target. Control it with `comparedAs` (`'image'`, `'beside'` or `'target'`) and
 `onComparedAsChange`.
 
 ### Pixel values: the image's, or the displayed ones
@@ -272,6 +275,20 @@ tile (x, y) starts at pixel (256·scale·x, 256·scale·y). The viewer asks for 
 that leave it, waits for sliders to stay still 250 ms, and shows a new setting's tiles only once all those in view
 arrived: until then, its own rendering. Zoomed in or out, tiles of other scales stand in for those on their way.
 QA-Board's server computes them (`backend/backend/api/value_tiles.py`); the playground fakes them in JavaScript.
+
+### Images drawn from numbers
+The colors of a simulation's field or of elevations only stand for its values: a difference of colors means nothing. Give images your
+app draws (`{ key, tiles }`: `load({ scale, x, y }, { signal })` resolves to a canvas of 256×256 cells, like the tiles above), `getPixels` for
+the values, and `numeric`, that says what the viewer can't know:
+- `getDifferenceTile(first, second, { scale, x, y }, { signal })`: the difference, drawn by your app from the numbers. `differenceKey`:
+  what it depends on besides the images, e.g. its scale.
+- `refused`: a sentence that says why there's no difference (e.g. other grids), instead of it.
+- `renderHeader({ controller, tiles, images, sizes, names, order, comparing, mode })`: shows above the images, instead of the values under the
+  pointer, e.g. a color bar.
+
+What's about colors goes: the adjustments, the measures of the difference, the analysis panel. The modes, the zoom, the sync, the
+regions and the keys are the same as for other images. It's for an image and its reference: not yet for `more` images. QA-Board's viewer of
+fields (`src/viewers/fields/`) uses it.
 
 ### Raw images: analysis by channel of the sensor
 With `getPixels`, the analysis panel (<kbd>a</kbd>) measures the image's own values too: **Image values**, next to
@@ -403,7 +420,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `image` | URL or `{ url \| iiif, label?, color?, textColor?, href?, ... }` | required | The image. `color`: of its label (blue by default, purple for `reference`), `textColor`: of the label's text (white). With both `iiif` and `url`, `url` is shown when the IIIF service can't serve the image |
 | `reference` | same, or `null` | `null` | What it's compared with. `detail`: what it is, in the **vs** menu |
 | `more` | images, or `{ label, loading }` / `{ label, missing }` | `[]` | [More images](#more-than-two-images) to compare, each in its tile |
-| `anchor`, `defaultAnchor`, `onAnchorChange` | index | `0` | With `more`: the image the others are compared with |
+| `anchor`, `defaultAnchor`, `onAnchorChange` | index | `0` | With `more`: the baseline, the image the others are compared with |
 | `shown`, `defaultShown`, `onShownChange` | index | `0` | With `more`: the image shown in single mode |
 | `details`, `defaultDetails`, `onDetailsChange` | boolean | `true` | The values under the pointer; with `more`, of every image, and how far apart they are |
 | `compact`, `onCompactChange` | boolean | `false` | With `more`: one row of images, the toolbar on demand, and with the callback a button to leave it |
@@ -420,6 +437,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `getPixels` | `(image, { x, y, w, h }, { signal }) => Promise<{ data, width, height, channels?, mode? } \| { values, mode? }>` | | The image's own values, by tiles of 64×64 |
 | `getLevelsTile`, `getDiffTile` | `(image, { scale, x, y, tone }, { signal }) => Promise<CanvasImageSource>`, `(image, other, { scale, x, y, aggregation }, { signal }) => Promise<{ width, height, codes }>` | | [Tiles computed from the images' own values](#tiles-from-the-images-own-values): the adjustments' tone, the difference |
 | `getImageAnalysis`, `getImageHighlight` | `(image, request, { signal }) => Promise<ImageAnalysis \| null>`, `Promise<ImageHighlight>` | | The [analysis of the image values](#raw-images-analysis-by-channel-of-the-sensor) of the view, and the pixels in a range, computed by the app, e.g. on its server: the viewer doesn't read the view with `getPixels`. `null` when the app can't for that image: the viewer reads it with `getPixels` |
+| `numeric` | `{ getDifferenceTile, differenceKey, refused?, renderHeader? }` | | For [images drawn from numbers](#images-drawn-from-numbers) |
 | `imageValuesUnavailable` | `string` | | Without `getPixels`, why the image's own values aren't available, e.g. "Log in to read the images' own values" |
 | `onViewChange` | `({ x, y, w, h, width, height }) => void` | | Told the region of the image in view, in its pixels (and the image's size), once users stop zooming and panning. Give a stable function |
 | `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`), flip through more than two images (`'flip'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |

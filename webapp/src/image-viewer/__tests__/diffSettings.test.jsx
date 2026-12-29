@@ -27,6 +27,15 @@ describe('the settings of the difference', () => {
     expect(onChange.mock.lastCall[0].scale).toBeUndefined();
   });
 
+  it('says an amplification it does not offer itself, e.g. from a link', () => {
+    const { rerender, onChange } = settings({ method: 'signed', gain: 3 });
+    const amplification = screen.getByRole('combobox', { name: 'Amplification' });
+    expect(amplification).toHaveDisplayValue('×3');
+    expect([...amplification.options].map(option => option.text)).toEqual(['×1', '×2', '×3', '×4', '×8', '×16', '×32', '×64']);
+    rerender(<DiffSettings diff={{ method: 'signed', gain: 4 }} onChange={onChange} />);
+    expect([...screen.getByRole('combobox', { name: 'Amplification' }).options]).toHaveLength(7);
+  });
+
   it('has no log scale for "Any change"', () => {
     settings({ method: 'exact' });
     expect(screen.queryByRole('button', { name: 'Log' })).toBe(null);

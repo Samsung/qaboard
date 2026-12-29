@@ -4,17 +4,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { AnchorButton, Button, Classes, Dialog, DialogBody, DialogFooter, HTMLTable } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig } from "../hooks/server";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
 import { useFeedback } from "../feedback/Feedback";
+import { is_typing } from "../utils/keyboard";
+
+export { is_typing };
 
 const HelpSheetContext = createContext({ open: () => {}, isOpen: false });
 export const useHelpSheet = () => useContext(HelpSheetContext);
-
-// Typing "?" in a text box, a select or an editor must type it.
-// Monaco types in a <div class="native-edit-context"> where browsers have the EditContext API (Chrome, Edge), in a textarea elsewhere.
-export const is_typing = target => target instanceof Element
-  && !!target.closest('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]), textarea, select, [contenteditable=""], [contenteditable="true"], .monaco-editor');
 
 export const HelpSheetProvider = ({ children }) => {
   const [isOpen, setOpen] = useState(false);
@@ -84,7 +82,7 @@ const Doc = ({ page, children }) => {
 const is_mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
 const shortcuts = [
   { title: "Everywhere", keys: [
-    [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>K</Kbd> or <Kbd>/</Kbd></>, "Search: go to a project, branch, commit, batch or page (outside text boxes)"],
+    [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>K</Kbd> or <Kbd>/</Kbd></>, "Search: go to a project, branch, commit, batch or page, or do what this page can do (outside text boxes)"],
     [<Kbd key="?">?</Kbd>, "Open or close this cheat sheet"],
     [<Kbd key="esc">Esc</Kbd>, "Close dialogs and menus"],
     [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>{'\\'}</Kbd></>, "Collapse or expand the sidebar"],
@@ -92,9 +90,18 @@ const shortcuts = [
   ]},
   { title: "Commit page", keys: [
     [<Kbd key="o">o</Kbd>, "Show or hide the view options: visualizations, files to show, viewers, sorting"],
+    [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, "Next or previous run: its card, or its outputs next to the metrics tables"],
+    [<><Kbd>Shift</Kbd> <Kbd>j</Kbd> <Kbd>k</Kbd></>, "Next or previous section of the run cards (Enter unfolds it)"],
+    [<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "Metrics tables: open the previous or next run's outputs, once one is open (click a row)"],
+    [<><Kbd>Enter</Kbd> <Kbd>Esc</Kbd></>, "Metrics tables: open the outputs of the run with the focus, close them"],
+    [<Kbd key="space">Space</Kbd>, "Tiles: hold it to see the reference's image, on the tile under the pointer or with the focus"],
     [<><Kbd>r</Kbd> <Kbd>Shift</Kbd> <Kbd>r</Kbd></>, "Compare with the next or previous reference, when you stacked several"],
-    [<><Kbd>Shift</Kbd> <Kbd>Enter</Kbd></>, "In a row's commits or batches: put it in the other row (new's: the reference)"],
-    [<><Kbd>{is_mac ? '⌥' : 'Alt'}</Kbd> <Kbd>Enter</Kbd></>, "In new's commits or batches: show it as new, keep the current one as the reference"],
+    [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>Enter</Kbd></>, "In a row's results or batches: add them to the references. The list stays open, to add several"],
+    [<><Kbd>Shift</Kbd> <Kbd>Enter</Kbd></>, "In a row's results: put them in the other row (new's: the reference)"],
+    [<><Kbd>{is_mac ? '⌥' : 'Alt'}</Kbd> <Kbd>Enter</Kbd></>, "In new's results: show them as new, keep the current ones as the reference"],
+    [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>Z</Kbd></>, "Undo the last change to what's compared, while its message shows"],
+    [<><Kbd>F2</Kbd> <Kbd>Del</Kbd></>, "On a reference's row: rename it on this page, or remove it when there are several"],
+    [<><Kbd>{is_mac ? '⌥' : 'Alt'}</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "On a reference's row: move it up or down"],
   ]},
   { title: "Image and text viewers", keys: [
     [<Kbd key="t">t</Kbd>, "Swap new and reference in place, in all the viewers"],
@@ -160,13 +167,13 @@ const HelpSheet = ({ isOpen, onClose }) => {
             <dt>New, reference</dt><dd>Each run is compared with the reference's run of the same test. <Doc page="user-guide/comparing-results">References</Doc></dd>
             <dt>Milestone</dt><dd>A commit's batch kept as a reference: a release, a benchmark.</dd>
             <dt>Target</dt><dd>A metric's goal, declared by your code or metrics file: tables and the Summary color runs that meet it. <Doc page="computing-quantitative-metrics">Metrics</Doc></dd>
-            <dt>Artifacts</dt><dd>The build your CI saved for a commit, so you can run it again from the web app. <Doc page="storage/artifacts">Artifacts</Doc></dd>
+            <dt>Artifacts</dt><dd>The files QA-Board needs to run a commit again: build, models, scripts. Your CI saves them. <Doc page="storage/artifacts">Artifacts</Doc></dd>
           </dl>
           <p style={{ marginTop: 8 }}><Doc page="get-started/concepts">How they fit together, in one picture</Doc></p>
           <h3>Filtering runs</h3>
           <p>
             <code>night indoor</code> both words, <code>-night</code> excludes, <code>2X5|GW1</code> regular expression,{" "}
-            <code>threshold:0.5</code> tuning parameter, <code>fail</code>, <code>running</code>, <code>id:1234</code>.{" "}
+            <code>threshold=0.5</code> or <code>threshold&gt;0.5</code> tuning parameter, <code>fail</code>, <code>running</code>, <code>id:1234</code>.{" "}
             <Doc page="user-guide/finding-results#filter-syntax">Filter syntax</Doc>
           </p>
           <h3>Searching commits</h3>

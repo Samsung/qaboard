@@ -8,6 +8,7 @@ import { batchSubmissions, isStarting, is_final, lastErrorLine, parseExitMarker,
 import { waitingHint } from '../BatchSubmissions';
 import { SubmissionCallout, failureSummary } from '../SubmissionCallout';
 import { parseLsfReport } from '../lsf';
+import { renderWithProviders } from '../../../test-utils';
 
 
 const lsf_submission = {
@@ -188,14 +189,19 @@ describe('SubmissionCallout', () => {
     expect(screen.getByText("qa batch didn't start any run")).toBeInTheDocument()
   })
 
-  it("says that a batch waits for the project's agents", () => {
+  it("says that a batch waits for the project's agents, and until when", async () => {
+    // set by the project's owners, 0: forever
+    let wait_minutes = 720
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ enabled: true, agents: [], wait_minutes }), { headers: { 'Content-Type': 'application/json' } })))
     const waiting = { id: 'a', created_at: new Date().toISOString(), runner: 'agent', status: 'submitting', agent_status: 'waiting' }
-    const { unmount } = render(<SubmissionCallout batch={{ data: { submissions: { a: waiting } } }} has_runs={false} />)
+    const { unmount } = renderWithProviders(<SubmissionCallout project="acme/app" batch={{ data: { submissions: { a: waiting } } }} has_runs={false} />)
     expect(screen.getByText('Your batch is waiting for an agent')).toBeInTheDocument()
-    expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('If no agent asks for work for 15 minutes, it expires.')
+    await waitFor(() => expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('If no agent asks for work for 12 hours, it expires.'))
     unmount()
-    render(<SubmissionCallout batch={{ data: { submissions: { a: { ...waiting, dispatched: 'qaboard-agent.yml of acme/app' } } } }} has_runs={false} />)
+    wait_minutes = 0
+    renderWithProviders(<SubmissionCallout project="acme/other" batch={{ data: { submissions: { a: { ...waiting, dispatched: 'qaboard-agent.yml of acme/app' } } } }} has_runs={false} />)
     expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('QA-Board started qaboard-agent.yml of acme/app')
+    await waitFor(() => expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('It waits until an agent comes.'))
   })
 
   it('renders nothing for batches not started from QA-Board', () => {

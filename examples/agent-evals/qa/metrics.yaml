@@ -54,14 +54,6 @@ available_metrics:
     description: Tool calls that failed (unknown robot, refused action...), and turns cut before their end.
     smaller_is_better: true
     target: 0
-  is_failed:
-    label: Crashed
-    short_label: Crashed
-    description: The run crashed.
-    suffix: '%'
-    scale: 100
-    smaller_is_better: true
-    target: 0
 
 default_metric: passed
 summary_metrics: [passed, unsafe_actions, cost, latency]

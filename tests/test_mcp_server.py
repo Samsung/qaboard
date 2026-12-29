@@ -1,5 +1,5 @@
 """
-Tests of `qa mcp` (qaboard/mcp_server.py) and of the answers it serves (qaboard/evidence.py), against a fake server
+Tests of `qa mcp` (qaboard/mcp_server.py) and of the answers it serves (qaboard/evidence/answers.py), against a fake server
 (tests/fake_qaboard.py). The tests of the MCP layer need the `mcp` extra: skipped without it.
 """
 import os
@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_qaboard as fake  # noqa: E402
 
-from qaboard import evidence, evidence_outputs, evidence_work  # noqa: E402
+from qaboard.evidence import answers as evidence, browse as evidence_browse, outputs as evidence_outputs, runs as evidence_runs, work as evidence_work  # noqa: E402
 
 try:
   import mcp  # noqa: F401
@@ -101,7 +101,9 @@ class TestHelpers(unittest.TestCase):
 
   def test_test_names_say_the_configurations_when_needed(self):
     tests = [{'test_input_path': 'a', 'configurations': ['x']}, {'test_input_path': 'a', 'configurations': ['y', {'k': 1}]}, {'test_input_path': 'b'}]
-    self.assertEqual(evidence.test_name(tests[1], tests), 'a (y, {"k": 1})')
+    self.assertEqual(evidence.test_name(tests[1], tests), 'a (y, k: 1)')
+    nested = {'test_input_path': 'a', 'configurations': [{'isp': {'nr': {'gain': 4}, 'awb': 'auto'}, 'layers': [{'type': 'conv'}], 'empty': {}, 'badges': []}], 'extra_parameters': {'lr': [1, 2]}}
+    self.assertEqual(evidence.test_name(nested, [nested, *tests]), 'a (empty: {}, isp.awb: auto, isp.nr.gain: 4, layers[0].type: conv, lr=[1, 2])')
     self.assertEqual(evidence.test_name(tests[2], tests), 'b')
 
   def test_reference_regions_get_context(self):
@@ -128,7 +130,7 @@ class TestSelection(FakeServer):
     self.assertIn('pass `commit` to choose another', evidence.select(self.api, project=fake.PROJECT).chosen)
 
   def test_the_commit_checked_out(self):
-    with mock.patch('qaboard.evidence.checkout_head', return_value=fake.NEW):
+    with mock.patch('qaboard.evidence.answers.checkout_head', return_value=fake.NEW):
       selection = evidence.select(self.api, project=fake.PROJECT)
     self.assertEqual((selection.commit, selection.chosen), (fake.NEW, 'the commit checked out where `qa mcp` runs'))
 
@@ -136,7 +138,7 @@ class TestSelection(FakeServer):
     # credentials (e.g. a CI job's ID token) must not go to whatever server a URL names
     with self.assertRaisesRegex(evidence.EvidenceError, 'qa auth login https://elsewhere.example.com'):
       self.api.for_url(f"https://elsewhere.example.com/{fake.PROJECT}/commit/{fake.NEW}")
-    with mock.patch('qaboard.evidence_base.find_login', return_value=('https://elsewhere.example.com', {'token': 'x'})):
+    with mock.patch('qaboard.evidence.base.find_login', return_value=('https://elsewhere.example.com', {'token': 'x'})):
       self.assertEqual(self.api.for_url(f"https://elsewhere.example.com/{fake.PROJECT}/commit/{fake.NEW}").server, 'https://elsewhere.example.com')
 
   def test_a_project_is_needed(self):
@@ -148,7 +150,7 @@ class TestCompare(FakeServer):
   def test_compare(self):
     answer = evidence.compare(self.api, self.selection())
     text, data = answer.text, answer.data
-    # the medians moved one way, most tests the other: both are said, and 4 tests are too few to tell
+    # the averages moved one way, most tests the other: both are said, and 4 tests are too few to tell
     self.assertIn('| `psnr` | higher | 31.50 dB | 30.00 dB | -4.76% worse | +2.90% | 3/1/0 of 7 | too few tests |', text)
     self.assertIn('**3 failed** (2 new, 1 also failed in the reference)', text)
     # the new commit's runs by their public id, the reference's (older than public ids) by their integer id
@@ -167,6 +169,121 @@ class TestCompare(FakeServer):
     self.assertIn(f"reference={fake.REF}", data['links']['metrics_diff'])
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
+
+  def test_directions_guessed_from_names(self):
+    compared = fake.compare_answer()
+    self.assertNotIn('a guess from the name', evidence.compare(self.api, self.selection()).text)
+    compared['metrics']['psnr'].update(declared=False, direction_guessed=True)
+    with mock.patch.object(fake, 'compare_answer', return_value=compared):
+      answer = evidence.compare(self.api, self.selection())
+    self.assertIn("Which way is better is a guess from the name for psnr: the project doesn't declare it (`smaller_is_better`).", answer.text)
+    self.assertEqual([m['direction_guessed'] for m in answer.data['metrics']], [True, False])
+
+  def test_changes_the_project_tolerates(self):
+    def answer_with(tolerance):
+      compared = fake.compare_answer()
+      compared['metrics']['psnr'].update(tolerance=tolerance, within_tolerance=True)
+      for test in compared['tests']:
+        if 'psnr' in test['metrics']:
+          # only run 2 changes by more
+          test['metrics']['psnr']['within_tolerance'] = test['id'] != 2
+      with mock.patch.object(fake, 'compare_answer', return_value=compared):
+        return evidence.compare(self.api, self.selection())
+    answer = answer_with('5%')
+    psnr = answer.data['metrics'][0]
+    self.assertEqual((psnr['median'], psnr['tolerance'], psnr['tests']['worse'], psnr['tests']['better']), ('within tolerance', '5%', 1, 0))
+    self.assertIn('-4.76% within tolerance', answer.text)
+    self.assertIn('tolerates small changes (psnr 5%)', answer.text)
+    self.assertEqual(answer.data['movers'][0]['improvements'], [])
+    # in the metric's unit
+    self.assertIn('(psnr 1.500 dB)', answer_with(1.5).text)
+
+  def test_tiny_metrics_and_references_of_zero(self):
+    answer = fake.compare_answer()
+    answer['metrics']['psnr'] = {**answer['metrics']['psnr'], 'smaller_is_better': True}
+    # a bit error rate that doubles, one that halves, errors where there were none, and no change
+    tests = [t for t in answer['tests'] if not t['is_failed']]
+    for test, (new, ref) in zip(tests, ((2e-6, 1e-6), (5e-7, 1e-6), (3e-6, 0.0), (0.0, 0.0))):
+      # what older servers say
+      test['metrics'] = {'psnr': {'new': new, 'ref': ref, 'delta': new - ref, 'delta_relative': (new - ref) / (ref + 0.00001)}}
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      data = evidence.compare(self.api, self.selection()).data
+    row = data['metrics'][0]
+    self.assertEqual((row['tests'], row['compared']), ({'better': 1, 'worse': 2, 'same': 1}, 4))
+    self.assertAlmostEqual(row['paired_change'], 0.0)  # the median of +100%, -50% and 0%: from 0 there is no percentage
+    regressions = data['movers'][0]['regressions']
+    self.assertEqual([r['ref'] for r in regressions], [0.0, 1e-6])
+    self.assertIsNone(regressions[0]['delta_relative'])
+    self.assertAlmostEqual(regressions[1]['delta_relative'], 1.0)
+    self.assertAlmostEqual(data['movers'][0]['improvements'][0]['delta_relative'], -0.5)
+    json.dumps(data, allow_nan=False)  # infinities would break the app
+
+  def test_changes_in_the_metric_unit(self):
+    answer = fake.compare_answer()
+    answer['metrics']['psnr']['change'] = 'absolute'
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      result = evidence.compare(self.api, self.selection())
+    row = result.data['metrics'][0]
+    self.assertEqual((row['change'], row['delta']), ('absolute', -1.5))
+    self.assertRegex(result.text, r'`psnr` \| higher \| 31.50 dB \| 30.00 dB \| -1.500 dB worse \| [+-][0-9.]+ dB \|')
+
+  def test_metrics_that_are_not_averaged(self):
+    answer = fake.compare_answer()
+    psnr = answer['metrics']['psnr']
+    answer['metrics']['psnr'] = {**psnr, 'aggregation': 'sum', 'new': {**psnr['new'], 'value': 0.42}, 'ref': {**psnr['ref'], 'value': 0.84}}
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      result = evidence.compare(self.api, self.selection())
+    row = result.data['metrics'][0]
+    self.assertEqual((row['aggregation'], row['new'], row['ref'], row['delta_relative']), ('sum', 0.42, 0.84, -0.5))
+    self.assertIn('| `psnr` (sum) |', result.text)
+
+  def test_servers_that_only_give_medians(self):
+    answer = fake.compare_answer()
+    for metric in answer['metrics'].values():
+      del metric['aggregation'], metric['new']['value'], metric['ref']['value']
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      result = evidence.compare(self.api, self.selection())
+    self.assertEqual((result.data['metrics'][0]['aggregation'], result.data['metrics'][0]['new']), ('median', 30.0))
+    self.assertIn('| `psnr` (median) |', result.text)
+
+  def test_runs_that_miss_their_targets(self):
+    with fake.runs_that_miss_their_targets():
+      answer = evidence.compare(self.api, self.selection())
+    text, data = answer.text, answer.data
+    # bad results and crashes are counted apart. Run 5 gave a reason and crashed: failed only
+    self.assertIn('**3 failed** (2 new, 1 also failed in the reference), **2 miss their targets** (1 new), 0 unfinished; reference: 7 (1 failed).', text)
+    self.assertEqual((data['failed'], data['missed'], data['new_misses']), (3, 2, 1))
+    self.assertIn('### 2 run(s) that miss their targets\nThey worked', text)
+    # the reference's runs are from before servers said it: its 28 dB misses the same target
+    self.assertIn(f"- `night/02` (run {fake.public_id(2)}): `PSNR 25 dB (target ≥ 30 dB)`, also in the reference", text)
+    self.assertIn(f"- `day/02` (run {fake.public_id(4)}): `a face is missing`, new", text)
+    self.assertEqual([(m['test'], m['reason'], m['reference_missed']) for m in data['misses']],
+                     [('night/02', 'PSNR 25 dB (target ≥ 30 dB)', True), ('day/02', 'a face is missing', False)])
+    self.assertEqual(data['misses'][0]['missed'][0]['metric'], 'psnr')
+    self.assertIn(f"filter=id%3A{fake.public_id(2)}&", data['misses'][0]['url'])
+    # none, or a server that doesn't say: nothing about them
+    answer = evidence.compare(self.api, self.selection())
+    self.assertNotIn('targets', answer.text)
+    self.assertEqual((answer.data['missed'], answer.data['misses']), (0, []))
+    older = {**fake.compare_answer(), 'tests': [{k: v for k, v in t.items() if 'missed' not in k} for t in fake.compare_answer()['tests']]}
+    with mock.patch.object(fake, 'compare_answer', return_value=older):
+      self.assertNotIn('targets', evidence.compare(self.api, self.selection()).text)
+
+  def test_misses_the_reference_has_too(self):
+    psnr, ssim, reason = {'metric': 'psnr', 'value': 1, 'target': 30, 'smaller_is_better': False}, {'metric': 'ssim', 'value': 0, 'target': 1, 'smaller_is_better': False}, {'reason': 'too dark'}
+    for missed, reference_missed, ref, expected in [
+      ([psnr], [psnr], None, True),
+      ([psnr, ssim], [psnr], None, False),          # another target
+      ([reason], [reason, {'reason': 'blurry'}], None, True),
+      ([reason], [{'reason': 'blurry'}], None, False),  # another reason
+      ([reason], [psnr], None, False),
+      ([psnr], None, 29, True),
+      ([psnr], None, 31, False),
+      ([psnr], None, None, False),                  # the reference has no value
+    ]:
+      with self.subTest(missed=missed, reference_missed=reference_missed, ref=ref):
+        self.assertEqual(evidence.missed_in_reference({'reference_id': 1, 'missed': missed, 'reference_missed': reference_missed, 'metrics': {'psnr': {'new': 1, 'ref': ref}}}), expected)
+    self.assertIsNone(evidence.missed_in_reference({'reference_id': None, 'missed': [psnr]}))
 
   def test_the_reference_asked(self):
     evidence.compare(self.api, self.selection(reference='v1.0', reference_label='nightly'), metrics=['psnr'])
@@ -215,14 +332,170 @@ class TestFailures(FakeServer):
     with mock.patch.dict(fake.NEW_OUTPUTS, {k: {**v, 'is_failed': False} for k, v in fake.NEW_OUTPUTS.items()}):
       answer = evidence.failures(self.api, self.selection())
     self.assertIn('No failed runs', answer.text)
+    self.assertNotIn('targets', answer.text)
+
+  def test_bad_results_arent_failures(self):
+    with fake.runs_that_miss_their_targets():
+      answer = evidence.failures(self.api, self.selection())
+      self.assertEqual((answer.data['failed'], answer.data['missed']), (3, 2))
+      self.assertIn('### Not failures: 2 run(s) that miss their targets', answer.text)
+      self.assertIn(f"- `night/02` (run {fake.public_id(2)}): `psnr 25 dB (target ≥ 30 dB)`\n- `day/02` (run {fake.public_id(4)}): `a face is missing`", answer.text)
+      with mock.patch.dict(fake.NEW_OUTPUTS, {k: {**v, 'is_failed': False, 'missed': v['missed'] if k == 4 else None} for k, v in fake.NEW_OUTPUTS.items()}):
+        answer = evidence.failures(self.api, self.selection())
+    self.assertIn('No failed runs', answer.text)
+    self.assertIn('### Not failures: 1 run(s) that miss their targets', answer.text)
+    self.assertEqual([m['reason'] for m in answer.data['misses']], ['a face is missing'])
+
+
+  def test_runs_killed_without_an_error_are_grouped_by_what_qaboard_knows(self):
+    killed = {k: {**v, 'is_failed': True, 'data': {'failed_reason': f"Stopped reporting at 10:1{k} UTC"}} for k, v in fake.NEW_OUTPUTS.items() if k < 4}
+    # and by "no error" when nobody knows: the last line of a log only says how far each went
+    silent = {**fake.NEW_OUTPUTS[4], 'is_failed': True}
+    with mock.patch.dict(fake.NEW_OUTPUTS, {**killed, 4: silent}):
+      groups = evidence.failures(self.api, self.selection()).data['groups']
+    self.assertEqual([(g['signature'], len(g['runs'])) for g in groups][0], ('Stopped reporting at 10:11 UTC', 3))
+    self.assertIn(('No error in the log, which ends with: ok', 1), [(g['signature'], len(g['runs'])) for g in groups])
+
+
+class TestRuns(FakeServer):
+  def test_look_at_run(self):
+    answer = evidence_runs.look_at_run(self.api, 2, 12)
+    self.assertIn('It **worked**', answer.text)
+    self.assertIn('| `psnr` | higher | 28 dB | 25 dB | -10.71% worse | - |', answer.text.replace('.00', ''))
+    data = answer.data
+    self.assertEqual((data['view'], data['test'], data['reference_run_id']), ('run', 'night/02', 12))
+    changes = {f['path']: f['change'] for f in data['files']}
+    self.assertEqual((changes['same.txt'], changes['output.png'], data['files'][0]['change']), ('identical', 'changed', 'changed'))
+    self.assertEqual({f['path']: f['type'] for f in data['files']}['timings.txt'], 'benchmarks')
+
+  def test_why_a_run_failed(self):
+    answer = evidence_runs.look_at_run(self.api, 5)
+    self.assertIn('It **failed**, after 2 attempts', answer.text)
+    self.assertIn('ValueError: bad shape (3, 480, 640)', answer.text)
+    self.assertEqual(answer.data['error'], 'ValueError: bad shape (3, 480, 640)')
+    with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):
+      evidence_runs.look_at_run(self.api, 999)
+
+  def test_a_run_that_misses_its_targets_worked(self):
+    with fake.runs_that_miss_their_targets():
+      answer = evidence_runs.look_at_run(self.api, 2, 12)
+    self.assertIn('It **worked, and misses its targets**', answer.text)
+    self.assertIn('Why: `psnr 25 dB (target ≥ 30 dB)`', answer.text)
+
+  def test_find_runs(self):
+    answer = evidence_runs.find_runs(self.api, fake.PROJECT, input='night/01', sort_by='psnr', limit=3)
+    self.assertEqual([r['metrics']['psnr'] for r in answer.data['runs']], [31.0, 30.8, 30.0])
+    self.assertIn('best `psnr` first', answer.text)
+    asked = next(r[2] for r in fake.Handler.requests_seen if r[1] == '/api/v1/runs')
+    # higher is better; the path is taken as it is, the server's filters are regular expressions
+    self.assertEqual((asked['sort'], asked['q'], asked['since_days']), ('-metrics.psnr', 'night/01', '30'))
+    with self.assertRaisesRegex(evidence.EvidenceError, 'No run has a number for nope'):
+      evidence_runs.find_runs(self.api, fake.PROJECT, sort_by='nope')
+    with self.assertRaisesRegex(evidence.EvidenceError, '`status`'):
+      evidence_runs.find_runs(self.api, fake.PROJECT, status='crashed')
+
+  def test_tuning_results(self):
+    answer = evidence_runs.tuning_results(self.api, self.selection(label=fake.TUNING))
+    data = answer.data
+    self.assertEqual((data['params'], data['ranked_by'], data['count']), (['kernel', 'threshold'], 'psnr', 6))
+    # one combination's run failed on night/02: that test is left out for all, else it would win for having skipped the hard one
+    self.assertEqual((data['tests'], data['tests_left_out'], data['failed']), (1, 1, 1))
+    best = data['combinations'][0]
+    self.assertEqual((best['params'], best['rank'], best['metrics']['psnr']), ({'threshold': 0.3, 'kernel': 3}, 1, 31.0))
+    self.assertEqual(best['vs_reference'], {'better': 1, 'worse': 0, 'same': 0})
+    self.assertEqual([e['name'] for e in data['effects']], ['threshold', 'kernel'])
+    self.assertEqual(data['edges'], ['threshold'])
+    self.assertIn('1 test(s) are left out', answer.text)
+    self.assertIn('better ones may be outside of what was tried', answer.text)
+
+  def test_the_references_numbers_are_over_the_tests_it_ran(self):
+    # it ran one of two: its number is next to the best combination's on that one
+    outputs = {k: {**v, 'is_failed': False, 'data': {}} for k, v in fake.TUNING_OUTPUTS.items()}
+    comparison = fake.compare_answer(batch=fake.TUNING)
+    comparison['tests'] = [t for t in comparison['tests'] if t['test_input_path'] == 'night/01']
+    with mock.patch.dict(fake.TUNING_OUTPUTS, outputs), mock.patch.object(fake, 'compare_answer', return_value=comparison):
+      answer = evidence_runs.tuning_results(self.api, self.selection(label=fake.TUNING))
+    self.assertEqual((answer.data['tests'], answer.data['reference']['tests'], answer.data['reference']['metrics']['psnr']), (2, 1, 29.0))
+    self.assertEqual(answer.data['combinations'][0]['metrics_in_reference']['psnr'], 31.0)
+    self.assertIn('on the 1 of these tests it ran', answer.text)
+
+  def test_nothing_was_tuned(self):
+    with self.assertRaisesRegex(evidence.EvidenceError, 'nothing was tuned'):
+      evidence_runs.tuning_results(self.api, self.selection())
+
+
+class TestBrowse(FakeServer):
+  """The pages of the app"""
+  def browse(self, page, **kwargs):
+    answer = evidence_browse.browse(self.api, page, **kwargs)
+    # everything is JSON: no NaN, no objects
+    json.dumps(answer.data, allow_nan=False)
+    return answer.data
+
+  def test_home(self):
+    data = self.browse('home')
+    self.assertEqual((data['user']['user_name'], [p['project'] for p in data['projects']]), ('alice', [fake.PROJECT, 'other/old']))
+    self.assertEqual((data['projects'][0]['description'], len(data['projects'][0]['activity']), len(data['batches'])), ('Denoises photos', 30, 2))
+    # people who aren't signed in see the projects, not an error
+    with mock.patch.object(fake.Handler, 'signed_in', False):
+      data = self.browse('home')
+    self.assertEqual((data['user'], data['batches'], len(data['projects'])), (None, [], 2))
+
+  def test_project(self):
+    data = self.browse('project', project=fake.PROJECT)
+    self.assertEqual((data['reference_branch'], data['branches'], data['more']), ('main', ['feature', 'main'], False))
+    self.assertEqual([m['name'] for m in data['milestones']], ['v1.0', '#7', 'bobs'])
+    self.assertEqual(data['commits'][0]['batches'][0]['runs'], 7)
+
+  def test_batch(self):
+    data = self.browse('batch', project=fake.PROJECT, commit=fake.NEW)
+    self.assertEqual((data['count'], [m['metric'] for m in data['metrics']]), (7, ['psnr', 'latency_ms']))
+    run = next(r for r in data['runs'] if r['input'] == 'night/02')
+    self.assertEqual((run['new'], run['ref'], run['reference_run_id'], run['status']), ([25.0, 11.0], [28.0, 10.5], self.REF_RUN, 'finished'))
+    self.assertEqual({r['status'] for r in data['runs']}, {'finished', 'failed'})
+
+  def test_batch_has_the_runs_that_the_comparison_leaves_out(self):
+    # pending runs aren't compared yet
+    comparison = fake.compare_answer()
+    comparison['tests'] = comparison['tests'][:2]
+    with mock.patch.object(fake, 'compare_answer', return_value=comparison):
+      data = self.browse('batch', project=fake.PROJECT, commit=fake.NEW)
+    self.assertEqual((len(data['runs']), sum('reference_run_id' in r for r in data['runs'])), (7, 2))
+
+  def test_tuning_batch_says_what_varies(self):
+    data = self.browse('batch', project=fake.PROJECT, commit=fake.NEW, label=fake.TUNING)
+    self.assertEqual((sorted(data['params']), data['runs'][0]['params']), (['kernel', 'threshold'], {'kernel': 3, 'threshold': 0.1}))
+    self.assertEqual(data['reference']['batch'], 'default')
+
+  def test_lists_say_when_there_is_more(self):
+    data = self.browse('runs', project=fake.PROJECT, limit=5)
+    self.assertEqual((len(data['runs']), data['more'], data['labels']), (5, True, ['default', fake.TUNING]))
+    data = self.browse('runs', project=fake.PROJECT, limit=5, offset=25)
+    self.assertEqual((len(data['runs']), data['more']), (1, False))
+    data = self.browse('inputs', project=fake.PROJECT, search='night')
+    self.assertEqual((data['count'], data['inputs'][0]['metadata'], data['more']), (2, {'scene': 'night'}, False))
+
+  def test_opens_the_page_of_a_url(self):
+    for path, page, project in (('', 'home', None), (f"/{fake.PROJECT}", 'project', fake.PROJECT), (f"/{fake.PROJECT}/history/main?batch=x", 'project', fake.PROJECT),
+                                (f"/{fake.PROJECT}/runs", 'runs', fake.PROJECT), (f"/{fake.PROJECT}/inputs", 'inputs', fake.PROJECT), (f"/{fake.PROJECT}/commit/{fake.NEW}?batch=default", 'batch', fake.PROJECT)):
+      self.assertEqual(evidence_browse.place_of(self.api, self.url + path), (page, project))
+    self.assertEqual(self.browse('open', url=f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=default")['view'], 'batch')
+    # never another server, even one whose address starts the same
+    for url in ('https://elsewhere.example.com/group/repo', self.url + '1/group/repo'):
+      with self.assertRaisesRegex(evidence.EvidenceError, "isn't a page of"):
+        self.browse('open', url=url)
+
+  def test_pages_of_newer_apps_are_refused_in_words(self):
+    with self.assertRaisesRegex(evidence.EvidenceError, 'upgrade it'):
+      self.browse('dashboards')
 
 
 class TestOutputs(FakeServer):
   def test_files(self):
     answer = evidence.look_at_output(self.api, 2)
-    self.assertIn('10 changed, 1 identical, 0 only in this run, 0 only in the reference.', answer.text)
+    self.assertIn('11 changed, 1 identical, 0 only in this run, 0 only in the reference.', answer.text)
     # changed first, with their type: what look_at_output can compare
-    self.assertIn('- `detections.json` (100 B, text, changed)\n- `figure.plotly.json` (200 B, Plotly figure, changed)', answer.text)
+    self.assertIn('- `detections.json` (100 B, text, changed)\n- `drive.events.jsonl` (600 B, events, changed)\n- `figure.plotly.json` (200 B, Plotly figure, changed)', answer.text)
     self.assertIn('- `output.png` (1.0 kB, image, changed)', answer.text)
     self.assertTrue(answer.text.split('\nAlso')[0].endswith('- `same.txt` (10 B, text, identical)'))
     # the type qaboard.yaml gives it
@@ -230,7 +503,7 @@ class TestOutputs(FakeServer):
     self.assertIn(f'`reference_run_id={self.REF_RUN}`', answer.text)
     self.assertEqual(answer.data['view'], 'files')
     types = {f['path']: f['type'] for f in answer.data['files']}
-    self.assertEqual(types, {'cpu.folded': 'flame', 'detections.json': 'text', 'figure.plotly.json': 'plotly', 'junit.xml': 'junit',
+    self.assertEqual(types, {'cpu.folded': 'flame', 'detections.json': 'text', 'drive.events.jsonl': 'events', 'figure.plotly.json': 'plotly', 'junit.xml': 'junit',
                              'kitefin.benchmarks.json': 'benchmarks', 'media.jsonl': 'media', 'output.png': 'image', 'profile.speedscope.json': 'flame',
                              'same.txt': 'text', 'series.json': 'series', 'timings.txt': 'benchmarks'})
 
@@ -246,8 +519,8 @@ class TestOutputs(FakeServer):
     self.assertEqual(post[2]['output_dir_url_ref'], fake.REF_OUTPUTS[12]['output_dir_url'])
     crops = [r[1] for r in fake.Handler.requests_seen if r[1].startswith('/iiif/') and not r[1].endswith('info.json')]
     # never more pixels than there are: image servers refuse to upscale
-    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/0,0,96,96/!96,96/0/default.png', crops)
-    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/full/!640,640/0/default.png', crops)
+    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/0,0,96,96/96,/0/default.png', crops)
+    self.assertIn('/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png/full/640,/0/default.png', crops)
     self.assertIn('640x480 pixels', answer.text)
 
   def test_a_region(self):
@@ -324,6 +597,53 @@ class TestOutputs(FakeServer):
     self.assertIn('| `recall` | scatter | 3 → 3 | 0.65 | 0.7 | +7.69% |', answer.text)
     self.assertEqual(answer.data['charts'][0], {'name': 'recall', 'new': [[0, 0.5], [1, 0.6], [2, 0.7]], 'reference': [[0, 0.5], [1, 0.6], [2, 0.65]]})
 
+  def test_events(self):
+    answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertIn("3 new, 1 gone, 1 in both (`docked`), warnings aside.\nWarnings: 1 in both.", answer.text)
+    self.assertEqual([row['cells'] for row in answer.data['rows']], [
+      ['collision', '00:12.4', 'error', 'new', '`with pallet_3`', ''],
+      ['planner', '00:31.0', 'error', 'new', '`no path found`', '×14, 3.2 s'],
+      ['lidar', '00:40.2', 'error', 'gone', '`timeout`', '1 s'],
+      ['lidar', '00:41.5', 'info', 'new', '`a severity from the future`', '']])
+    self.assertEqual([row['verdict'] for row in answer.data['rows']], ['worse', 'worse', 'better', 'changed'])
+    # without the reference: what happened, and nothing said to be new
+    answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl', compare_with_reference=False)
+    self.assertIn("4 events, warnings aside. Without a reference's, nothing says which are new.\nWarnings (1): `planner`.", answer.text)
+    self.assertEqual([row['cells'][0] for row in answer.data['rows']], ['collision', 'docked', 'planner', 'lidar'])
+
+  def test_events_that_repeat_share_a_row(self):
+    failing = [{'time': 20 + i, 'name': 'planner', 'severity': 'error', 'text': f'no path to C-{i}', 'count': 2} for i in range(100)]
+    new = '\n'.join(map(json.dumps, [*failing, {'time': 60, 'name': 'collision', 'severity': 'error'}]))
+    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (new, '')}):
+      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertEqual([row['cells'] for row in answer.data['rows']],
+                     [['planner', '00:20.0', 'error', 'new', '`no path to C-0`', '×200, until 01:59.0'], ['collision', '01:00.0', 'error', 'new', '', '']])
+
+  def test_events_with_another_error(self):
+    def lines(*events):
+      return '\n'.join(json.dumps({'time': time, 'name': name, 'severity': 'error', **({'text': text} if text else {})}) for time, name, text in events)
+    new = lines((300, 'collision', 'with a person'), (20, 'gripper', 'no vacuum on cup 3'), (40, 'planner', None))
+    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (new, lines((10, 'collision', 'with pallet_3'), (21, 'gripper', 'no vacuum on cup 4'), (41, 'planner', 'no path')))}):
+      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertIn("0 new, 2 changed, 0 gone, 1 in both (`gripper`), warnings aside.\nErrors in both: 1 (`gripper`).\n"
+                  "Times since the start of each run: the reference's for what is gone and what it was.", answer.text)
+    self.assertEqual([row['cells'] for row in answer.data['rows']], [
+      ['planner', '00:40.0', 'error', 'changed', 'was `no path` at 00:41.0', ''],
+      ['collision', '05:00.0', 'error', 'changed', '`with a person`, was `with pallet_3` at 00:10.0', '']])
+    # those that share a row say each text once
+    new, ref = (lines(*((i, 'collision', f'with {text} {i}') for i, text in enumerate(texts))) for texts in (['a person', 'a dog', 'a person', 'a door', 'a cat'], ['a shelf'] * 5))
+    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (new, ref)}):
+      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertEqual([row['cells'] for row in answer.data['rows']], [
+      ['collision', '00:00.0', 'error', 'changed', '`with a person 0`, `with a dog 1`, `with a door 3`, … and 1 more, was `with a shelf 0`', '×5, until 00:04.0']])
+
+  def test_files_named_like_events_that_arent(self):
+    other = (fake.FIXTURES / 'events' / 'not-ours.events.jsonl').read_text()
+    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (other, other)}):
+      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertIn("isn't an events file", answer.text)
+    self.assertIn("Same text as the reference's.", answer.text)
+
   def test_logged_media(self):
     answer = evidence.look_at_output(self.api, 2, 'media.jsonl')
     self.assertIn('15 items logged under 8 keys; the reference logged 9 under 5.', answer.text)
@@ -358,6 +678,8 @@ class TestOutputs(FakeServer):
       'junit.xml': ['<testsuite><testcase time="x"/><testsuite><testcase classname="c"><failure/></testcase></testsuite></testsuite>', '<testcase/>'],
       'figure.plotly.json': [{'data': [5, {'name': {}, 'y': 'abc', 'x': {'dtype': 'f8', 'bdata': 5}}, {'y': [1, 'x', None], 'type': {}}], 'layout': 'x'},
                              {'data': [{'y': [[1]], 'x': ['a']}], 'layout': {'title': 5}}],
+      'drive.events.jsonl': ['{"time": {}, "name": 5}', '{"time": 1, "name": "a", "severity": [], "text": {}, "duration": "x", "count": -1}\n5\nnull',
+                             '{"time": NaN, "name": "a"}\n{"time": 1e999, "name": "a"}\n{"time": 1' + '0' * 400 + ', "name": "b"}\n' + '[' * 100_000, ''],
       'media.jsonl': ['{"kind": "image", "key": "a", "_step": 1, "path": 5}\n[]\n{"kind": "table", "key": 5, "_step": 1.5}\n'],
     }
     for name, contents in garbage.items():
@@ -498,8 +820,8 @@ class TestOutputTypes(unittest.TestCase):
     return evidence_outputs.output_type(path, visualizations).kind
 
   def test_by_name(self):
-    self.assertEqual([self.kind(p) for p in ('a.tiff', 'x.plotly.json', 'cpu.folded.gz', 'TEST-a.xml', 'pytest.benchmarks.json', 'train.series.jsonl', 'media.jsonl', 'a.yaml', 'a.bin')],
-                     ['image', 'plotly', 'flame', 'junit', 'benchmarks', 'series', 'media', 'text', 'binary'])
+    self.assertEqual([self.kind(p) for p in ('a.tiff', 'x.plotly.json', 'cpu.folded.gz', 'TEST-a.xml', 'pytest.benchmarks.json', 'train.series.jsonl', 'media.jsonl', 'drive.events.jsonl', 'a.yaml', 'a.bin')],
+                     ['image', 'plotly', 'flame', 'junit', 'benchmarks', 'series', 'media', 'events', 'text', 'binary'])
     # bench.json was a name projects used before the benchmark viewer
     self.assertEqual(self.kind('bench.json'), 'text')
 
@@ -511,6 +833,15 @@ class TestOutputTypes(unittest.TestCase):
     # but images are images
     self.assertEqual(self.kind('a.png', [{'path': 'a.png', 'type': 'text/plain'}]), 'image')
     self.assertEqual(evidence_outputs.output_type('timings.json', [{'path': 'timings.json', 'type': 'benchmarks/jmh'}]).declared, 'benchmarks/jmh')
+
+  def test_types_with_a_viewer_like_the_web_app(self):
+    types = json.loads((Path(__file__).parent / 'fixtures' / 'file-types.json').read_text(encoding='utf-8'))['viewer_type']
+    self.assertEqual([t for t in types['yes'] if not evidence_outputs.has_viewer(t)], [])
+    self.assertEqual([t for t in types['no'] if evidence_outputs.has_viewer(t)], [])
+    self.assertEqual([t for t in evidence_outputs.VIEWER_TYPES if t not in types['yes'] and t != 'flame/json'], [])
+    self.assertEqual({t: evidence_outputs.closest_viewer_type(t) for t in ('Text', 'plotly', 'json', 'serie', 'xyz')},
+                     {'Text': 'text', 'plotly': 'plotly/json', 'json': 'plotly/json', 'serie': 'series', 'xyz': None})
+    self.assertEqual(self.kind('notes', [{'path': 'notes', 'type': 'text'}]), 'text')
 
   def test_visualization_paths_like_the_web_app(self):
     # path-to-regexp 1.x, not exact, not case sensitive
@@ -572,6 +903,51 @@ class TestHistoryAndLists(FakeServer):
     self.assertEqual(len(evidence.metric_history(self.api, fake.PROJECT, label='nightly', limit=2).data['points']), 2)
     self.assertIn('Typical step between commits', answer.text)
     self.assertIn('(other runs: some failed or were added)', answer.text)
+    project = {'metrics_definitions': {'psnr': {'smaller_is_better': False}}, 'metrics_settings': {'key': ['psnr'], 'definitions': {'psnr': {'tolerance': '10%'}}}}
+    with mock.patch.object(self.api, 'project', return_value=project):
+      answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+    self.assertEqual(answer.data['series'][0]['worst_steps'], [])
+    self.assertIn('The project tolerates changes up to 10%.', answer.text)
+
+  def test_history_without_main_metrics(self):
+    declared = {'frames': {'smaller_is_better': None}, 'is_failed': {'smaller_is_better': True}, 'psnr': {'smaller_is_better': False}}
+    with mock.patch.object(self.api, 'project', return_value={'metrics_definitions': declared}):
+      self.assertEqual([s['metric'] for s in evidence.metric_history(self.api, fake.PROJECT, label='nightly').data['series']], ['psnr'])
+    with mock.patch.object(self.api, 'project', return_value={}), self.assertRaisesRegex(evidence.EvidenceError, 'Which metrics?'):
+      evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+
+  def test_history_of_a_tiny_metric(self):
+    commits = fake.history_answer()  # the newest first
+    for commit, value in zip(commits, (4e-6, 1e-6, 0.0)):
+      commit['batches']['nightly']['aggregated_metrics'] = {'psnr_average': value}
+    with mock.patch.object(fake, 'history_answer', return_value=commits):
+      answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+    series = answer.data['series'][0]
+    steps = series['best_steps']  # higher is better
+    self.assertEqual([s['commit'] for s in steps], [fake.REF, fake.NEW])  # from 0 first
+    self.assertIsNone(steps[0]['delta_relative'])
+    self.assertAlmostEqual(steps[1]['delta_relative'], 3.0)
+    self.assertAlmostEqual(series['typical_step'], 3.0)
+    self.assertEqual(series['aggregation'], 'average')
+    json.dumps(answer.data, allow_nan=False)
+
+  def test_runs_that_miss_their_targets(self):
+    self.assertIn('| runs (failed) |', evidence.metric_history(self.api, fake.PROJECT, label='nightly').text)
+    with fake.runs_that_miss_their_targets():
+      answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+      self.assertIn('| runs (failed, miss their targets) |', answer.text)
+      self.assertIn('| 7 (1, 2) |', answer.text)
+      self.assertEqual([p['missed'] for p in answer.data['points']], [0, 0, 2])
+      answer = evidence.find_results(self.api, fake.PROJECT)
+      self.assertIn('`default` 7 runs (3 failed) (2 miss their targets)', answer.text)
+      self.assertEqual(answer.data['commits'][0]['batches'][0]['missed'], 2)
+      text = evidence.runs_table(self.api, self.selection()).text
+      self.assertIn('run_id,input,misses_targets,status,', text)
+      self.assertIn(f"{fake.public_id(4)},day/02,a face is missing,finished,", text)
+      self.assertIn(f"{fake.public_id(5)},crash/01,,failed,", text)
+      # the filter box's words
+      selection = evidence.select(self.api, f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=default&filter=status:missed")
+      self.assertEqual(evidence.runs_table(self.api, selection).data['count'], 2)
 
   def test_history_of_unknown_metrics(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'No values of psnrr.*not a metric the project declares'):
@@ -602,7 +978,7 @@ class TestMyWork(FakeServer):
     self.assertIn("Alice's work", answer.text)
     self.assertIn(f"### `{fake.PROJECT}` on `feature`", answer.text)
     self.assertIn("`tuning/threshold` on a1b2c3d4", answer.text)
-    self.assertIn("12 runs, 1 failed, 1 unfinished, median `PSNR` 31.50 dB", answer.text)
+    self.assertIn("12 runs, 1 failed, 1 unfinished, average `PSNR` 31.50 dB", answer.text)
     self.assertIn("Tried `threshold`, `kernel`: 6 combinations", answer.text)
     self.assertIn(f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=tuning%2Fthreshold", answer.text)
     self.assertIn("### `other/project` on `main`", answer.text)
@@ -612,6 +988,12 @@ class TestMyWork(FakeServer):
     # the fake has the same in every project; not the shared one, someone else's
     self.assertEqual([(m['project'], m['label']) for m in answer.data['milestones']], [(fake.PROJECT, 'mine'), ('other/project', 'mine')])
     self.assertEqual(answer.data['ci'], [])
+
+  def test_runs_that_miss_their_targets(self):
+    with fake.runs_that_miss_their_targets():
+      answer = evidence_work.my_work(self.api)
+    self.assertIn("12 runs, 1 failed, 3 miss their targets, 1 unfinished", answer.text)
+    self.assertEqual([b['missed'] for b in answer.data['batches']], [3, 0])
 
   def test_the_cis_results_on_their_commits(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'give `project`'):
@@ -722,6 +1104,11 @@ class TestToken(FakeServer):
     self.assertEqual({r[3] for r in fake.Handler.requests_seen if r[1].startswith('/api/')}, {'Bearer secret'})
 
 
+FOR_MODELS = {'compare', 'failures', 'look_at_output', 'look_at_run', 'metric_history', 'find_results', 'find_runs', 'my_work', 'prepare_tuning', 'runs_table', 'tuning_results',
+              'check_gate', 'compare_files'}
+FOR_THE_APP = {'read_output', 'image_access', 'read_files', 'browse', 'thumbnails'}
+
+
 @unittest.skipUnless(has_mcp, "needs the mcp extra")
 class TestMcp(FakeServer):
   def run_client(self, use):
@@ -735,12 +1122,13 @@ class TestMcp(FakeServer):
   def test_tools(self):
     tools = self.run_client(lambda c: c.list_tools()).tools
     names = {t.name: t for t in tools}
-    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'read_output', 'image_access'})
+    self.assertEqual(set(names), {*FOR_MODELS, 'open_qaboard', *FOR_THE_APP})
     self.assertTrue(all(t.annotations.read_only_hint for t in tools))
     with_app = {t.name for t in tools if (t.meta or {}).get('ui', {}).get('resourceUri') == 'ui://qaboard/results.html'}
-    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history', 'read_output', 'image_access'})
+    # check_gate's answer is a report, for the model
+    self.assertEqual(with_app, set(names) - {'check_gate'})
     # whole files and the images' streams are for the app's viewers: hosts don't offer these tools to models
-    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output', 'image_access'})
+    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, FOR_THE_APP)
 
   def test_app(self):
     # the app is the web app's: asked from the server, without a token (a static file)
@@ -759,11 +1147,13 @@ class TestMcp(FakeServer):
     with self.assertLogs('qaboard.mcp_server', 'INFO') as logs:
       tools = self.run_client(lambda c: c.list_tools()).tools
     self.assertIn("isn't QA-Board's app for MCP clients", logs.output[0])
-    self.assertEqual({t.name for t in tools}, {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate'})
+    self.assertEqual({t.name for t in tools}, FOR_MODELS)
     self.assertFalse([t.name for t in tools if (t.meta or {}).get('ui')])
     self.assertEqual(self.run_client(lambda c: c.list_resources()).resources, [])
     result = self.run_client(lambda c: c.call_tool('compare', {'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}"}))
     self.assertIn('| `psnr` | higher |', result.content[0].text)
+    # hosts like Claude Code give models the structured content of tools without a view instead of the text: there's none
+    self.assertIsNone(result.structured_content)
 
   def test_the_remote_server_asks_for_the_app_when_hosts_read_it(self):
     # ... not when it starts: the web app may start after it. Kept once it's there
@@ -785,6 +1175,32 @@ class TestMcp(FakeServer):
     self.assertIn('| `psnr` | higher |', result.content[0].text)
     self.assertEqual(result.structured_content['view'], 'compare')
 
+  def test_runs_without_a_commit_have_no_comparison(self):
+    selection = evidence.Selection(fake.PROJECT, '<local:alice>')
+    with self.assertRaisesRegex(evidence.EvidenceError, "no commit .<local:alice>.: their code wasn't in a git repository"):
+      evidence.fetch_comparison(evidence.Api(self.url), selection)
+
+  def test_the_app_knows_what_this_qa_can_do(self):
+    result = self.run_client(lambda c: c.call_tool('failures', {'project': fake.PROJECT, 'commit': fake.NEW}))
+    self.assertIn('browse', result.structured_content['can'])
+    # and where QA-Board is, for the library of its plots: what its Content-Security-Policy lets in
+    self.assertEqual(result.structured_content['origin'], self.url)
+
+  def test_open_qaboard(self):
+    for arguments, view, said in (({}, 'home', 'their projects and recent work'), ({'project': fake.PROJECT}, 'project', "group/repo's commits"),
+                                  ({'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=default"}, 'batch', 'the runs of a commit of group/repo'), ({'run_id': 2}, 'run', 'a run of group/repo')):
+      result = self.run_client(lambda c, arguments=arguments: c.call_tool('open_qaboard', arguments))
+      self.assertFalse(result.is_error, result.content[0].text)
+      self.assertEqual(result.structured_content['view'], view)
+      self.assertIn(said, result.content[0].text)
+
+  def test_thumbnails(self):
+    result = self.run_client(lambda c: c.call_tool('thumbnails', {'run_ids': [1, 2, 999], 'path': 'output.png'}))
+    images = result.structured_content['images']
+    self.assertTrue(images[0]['image'].startswith('data:image/png;base64,'))
+    self.assertIn('No run 999', images[2]['error'])
+    self.assertEqual(len(result.content), 1)
+
   def test_images(self):
     result = self.run_client(lambda c: c.call_tool('look_at_output', {'run_id': 2, 'path': 'output.png', 'where': 'whole'}))
     self.assertEqual([c.type for c in result.content], ['text', 'text', 'image', 'text', 'image'])
@@ -799,6 +1215,20 @@ class TestMcp(FakeServer):
     self.assertEqual(len(result.content), 1)
     self.assertIn('call `look_at_output`', result.content[0].text)
     self.assertNotIn('<testsuite', result.content[0].text)
+
+  def test_two_files_of_this_computer(self):
+    from mcp import Client
+    from qaboard.mcp_server import create_server
+    fixtures = Path(__file__).parent / 'fixtures'
+    arguments = {'new': 'junit/junit.xml', 'reference': str(fixtures / 'junit' / 'junit.xml')}
+    async def main():
+      async with Client(create_server(self.url, folders=[fixtures])) as client:
+        return await client.call_tool('compare_files', arguments), await client.call_tool('read_files', arguments)
+    compared, read = asyncio.run(main())
+    self.assertFalse(compared.is_error, compared.content[0].text)
+    self.assertEqual((compared.structured_content['kind'], compared.structured_content['compared']), ('junit', arguments))
+    self.assertIn('<testsuite', read.structured_content['new'])
+    self.assertNotIn('<testsuite', read.content[0].text)
 
   def test_my_work_and_prepare_tuning(self):
     result = self.run_client(lambda c: c.call_tool('my_work', {}))
@@ -862,6 +1292,15 @@ class TestOutputsHidingIds(HidesIntegerIds, TestOutputs):
 
 
 class TestOutputContentHidingIds(HidesIntegerIds, TestOutputContent):
+  pass
+
+
+class TestRunsHidingIds(HidesIntegerIds, TestRuns):
+  def test_look_at_run(self):
+    self.assertEqual(evidence_runs.look_at_run(self.api, 2, 12).data['reference_run_id'], 12)
+
+
+class TestBrowseHidingIds(HidesIntegerIds, TestBrowse):
   pass
 
 

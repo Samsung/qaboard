@@ -1,6 +1,6 @@
 // /storage: how much storage runs use, by project, batch, commit, branch and folder, and deleting their files.
 // Everything the page shows is in its URL (?scope=&project=&folder=...), so it can be shared and bookmarked.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Button, Card, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, InputGroup, Intent,
@@ -10,16 +10,17 @@ import { useLocation } from "react-router";
 import styled from "styled-components";
 
 import { Breadcrumbs } from "../components/Breadcrumbs";
-import { history, Link, useRouter } from "../router";
+import { history, Link, useRouter } from "../routing/router";
 import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
+import { TabPanels } from "../components/TabPanels";
 import { WhoseRuns } from "../components/WhoseRuns";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { overviewQuery, itemsQuery, foldersQuery, items_page_size, projectIds, projectsLabel, singleProject } from "./api";
-import { path_segment } from "../selection";
-import { formatBytes, formatNumber, plural, SizeBar, Path, Ellipsis } from "./format";
+import { path_segment } from "../routing/selection";
+import { formatBytes, formatNumber, SizeBar, Path, Ellipsis } from "./format";
 import { pressable } from "../utils/pressable";
-import { useSharedPaths } from "../hooks";
+import { useSharedPaths } from "../hooks/server";
 import { DeleteDialog } from "./DeleteDialog";
 import { Deletions } from "./Deletions";
 import { QuotaHelp } from "./QuotaHelp";
@@ -30,6 +31,8 @@ import { UsersView } from "./Users";
 import { MyQuotas, QuotaBanner } from "../quotas/MyQuotas";
 import { Callout } from "../components/headings";
 import { SortHeader, sortRows, useSort } from "../components/sortable";
+import { plural_number } from "../utils/plural";
+import { useDebouncedText } from "../utils/useDebounced";
 
 
 export const views = [
@@ -125,22 +128,6 @@ const SelectionBar = styled.div`
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
 `;
 
-// Text filters apply a moment after users stop typing
-const useDebounced = (value, onChange, delay = 400) => {
-  const [text, setText] = useState(value);
-  const [previous, setPrevious] = useState(value);
-  if (value !== previous) {
-    setPrevious(value);
-    setText(value);
-  }
-  useEffect(() => {
-    if (text === value) return;
-    const timer = setTimeout(() => onChange(text), delay);
-    return () => clearTimeout(timer);
-  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
-  return [text, setText];
-};
-
 const commitUrl = item => `/${item.project_id}/commit/${item.hexsha}${item.batch_label ? `?batch=${encodeURIComponent(item.batch_label)}` : ''}`;
 const branchUrl = item => `/${path_segment(item.project_id)}/commits${item.branch ? `/${path_segment(item.branch)}` : ''}`;
 
@@ -171,7 +158,7 @@ const project_sort_value = (p, key) => p[key];
 // all those that match, then look at their batches or delete their runs at once.
 const ProjectsView = ({ overview, filters, go, setFilters, onDelete }) => {
   const projects = overview?.projects ?? [];
-  const [find, setFind] = useDebounced(filters.projects, projects => setFilters({ projects, page: '' }));
+  const [find, setFind] = useDebouncedText(filters.projects, projects => setFilters({ projects, page: '' }));
   const [selected, setSelected] = useState(() => new Set());
   const [sort, onSort] = useSort();
   // a new list: what was selected may not be in it
@@ -241,7 +228,7 @@ const ProjectsView = ({ overview, filters, go, setFilters, onDelete }) => {
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 8 }}>Open a project to see its biggest batches, or select several to see their batches together, and delete what you don't need.</p>
     {chosen.length > 0 && <SelectionBar as="section" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} aria-label="Selected projects">
       <Icon icon="tick-circle" intent={Intent.PRIMARY}/>
-      <span><strong>{whole_match ? `All ${plural(chosen.length, 'project')} matching ${filters.projects}` : plural(chosen.length, 'project')}</strong> selected · <strong>{formatBytes(chosen_bytes)}</strong></span>
+      <span><strong>{whole_match ? `All ${plural_number(chosen.length, 'project')} matching ${filters.projects}` : plural_number(chosen.length, 'project')}</strong> selected · <strong>{formatBytes(chosen_bytes)}</strong></span>
       <Button variant="minimal" text="Clear" onClick={() => setSelected(new Set())}/>
       <span style={{ marginLeft: 'auto' }}/>
       <Button icon="layers" text="Show their batches" onClick={() => go('batches', { ...chosen_filters, page: '' })}/>
@@ -358,7 +345,7 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
                 <CommitLine item={item} link/>
                 <div className={`meta ${Classes.TEXT_MUTED}`}>
                   <ProjectFilter item={item} filters={filters} setFilters={setFilters}/>
-                  <span>{plural(item.commits, 'commit')}, {plural(item.batches, 'batch', 'batches')}</span>
+                  <span>{plural_number(item.commits, 'commit')}, {plural_number(item.batches, 'batch', 'batches')}</span>
                   <span title="The commit with the latest runs">latest: <CommitAuthor commit={item.commit}/></span>
                 </div>
               </>}
@@ -467,7 +454,7 @@ const FoldersView = ({ filters, setFilters, go, overview, onDelete }) => {
         </>}
       </div>
       {data.partial.runs > 0 && <Callout icon="info-sign" style={{ marginBottom: 8 }}>
-        {plural(data.partial.batches, 'batch', 'batches')} ({formatBytes(data.partial.bytes)}) have runs here and elsewhere: only their runs in this folder would be deleted.
+        {plural_number(data.partial.batches, 'batch', 'batches')} ({formatBytes(data.partial.bytes)}) have runs here and elsewhere: only their runs in this folder would be deleted.
       </Callout>}
       {data.children.length === 0 && !data.here.runs
         ? <NonIdealState icon="folder-close" title="QA-Board knows no runs here" description={<>If IT says this folder is big, the files aren't QA-Board runs: see <em>Why does IT's quota say something else?</em></>}/>
@@ -528,8 +515,8 @@ export const StorageUsage = ({ me, view, filters }) => {
     if (!('page' in changes && Object.keys(changes).length === 1)) setSelection({ all: false, keys: new Map() });
     history.replace(storageUrl(view, { ...filters, ...changes }));
   };
-  const [search, setSearch] = useDebounced(filters.search, search => setFilters({ search, page: '' }));
-  const [branch, setBranch] = useDebounced(filters.branch, branch => setFilters({ branch, page: '' }));
+  const [search, setSearch] = useDebouncedText(filters.search, search => setFilters({ search, page: '' }));
+  const [branch, setBranch] = useDebouncedText(filters.branch, branch => setFilters({ branch, page: '' }));
 
   const { data: overview, isPending, error, refetch } = useQuery(overviewQuery(filters));
   const scope = filters.scope || 'me';
@@ -538,6 +525,7 @@ export const StorageUsage = ({ me, view, filters }) => {
   const selected_bytes = selection.all ? selection.totals?.bytes ?? 0 : selected_items.reduce((sum, item) => sum + item.bytes, 0);
   const selected_count = selection.all ? selection.total : selected_items.length;
   const group = selected_view.group;
+  const shown_views = views.filter(v => (v.id !== 'users' || can_see_others !== 'none' || view === 'users') && (v.id !== 'folders' || shared_paths || view === 'folders'));
   const single_project = singleProject(filters);
   const projects_label = projectsLabel(filters);
   const group_words = { batch: ['batch', 'batches'], commit: ['commit', 'commits'], branch: ['branch', 'branches'] }[group] ?? ['item', 'items'];
@@ -583,7 +571,7 @@ export const StorageUsage = ({ me, view, filters }) => {
         <Ellipsis className={Classes.TEXT_MUTED}>{scope === 'me' ? 'used by your runs' : scope === 'user' ? `used by ${filters.user}'s runs` : "used by everyone's runs"}</Ellipsis>
         {projects_label && <Ellipsis className={Classes.TEXT_MUTED} title={projects_label} style={{ direction: 'rtl', textAlign: 'left' }}>&lrm;in {projects_label}&lrm;</Ellipsis>}
       </Card>
-      <Card compact><div className="value">{formatNumber(overview.totals.runs)}</div><div className={Classes.TEXT_MUTED}>runs, in {plural(overview.totals.batches, 'batch', 'batches')}</div></Card>
+      <Card compact><div className="value">{formatNumber(overview.totals.runs)}</div><div className={Classes.TEXT_MUTED}>runs, in {plural_number(overview.totals.batches, 'batch', 'batches')}</div></Card>
       <Card compact data-testid="projects-total">
         <div className="value">{formatNumber(overview.totals.projects)}</div>
         <div className={Classes.TEXT_MUTED}>{overview.totals.projects === 1 ? 'project' : 'projects'}{overview.projects[0] && overview.totals.projects > 1 ? ', the biggest:' : ''}</div>
@@ -597,7 +585,7 @@ export const StorageUsage = ({ me, view, filters }) => {
       {overview.totals.deleted?.runs > 0 && <Tooltip
         content={<span style={{ display: 'block', maxWidth: 340 }}>
           Deleting runs deletes the files their manifest lists, and keeps the manifest. Files written after the run ended stay too.
-          Admins remove what's left with a schedule: see below.{overview.totals.deleted.unmeasured > 0 ? ` ${plural(overview.totals.deleted.unmeasured, 'deleted run')} weren't measured yet.` : ''}
+          Admins remove what's left with a schedule: see below.{overview.totals.deleted.unmeasured > 0 ? ` ${plural_number(overview.totals.deleted.unmeasured, 'deleted run')} weren't measured yet.` : ''}
         </span>}
         hoverOpenDelay={200}
         targetTagName="div"
@@ -605,12 +593,12 @@ export const StorageUsage = ({ me, view, filters }) => {
       >
         <Card compact data-testid="deleted-leftovers">
           <div className="value">{formatBytes(overview.totals.deleted.bytes)}</div>
-          <div className={Classes.TEXT_MUTED}>left by {plural(overview.totals.deleted.runs, 'deleted run')}{overview.totals.deleted.unmeasured > 0 ? ' (some not measured yet)' : ''}</div>
+          <div className={Classes.TEXT_MUTED}>left by {plural_number(overview.totals.deleted.runs, 'deleted run')}{overview.totals.deleted.unmeasured > 0 ? ' (some not measured yet)' : ''}</div>
         </Card>
       </Tooltip>}
       {overview.exports?.count > 0 && <Card compact interactive {...pressable(() => go('exports'))} data-testid="exports-total">
         <div className="value">{formatBytes(overview.exports.bytes)}</div>
-        <div className={Classes.TEXT_MUTED}>in {plural(overview.exports.count, 'export')}{overview.exports.linked_bytes > 0 ? `, ${formatBytes(overview.exports.linked_bytes)} linked to runs` : ''}</div>
+        <div className={Classes.TEXT_MUTED}>in {plural_number(overview.exports.count, 'export')}{overview.exports.linked_bytes > 0 ? `, ${formatBytes(overview.exports.linked_bytes)} linked to runs` : ''}</div>
       </Card>}
       {overview.users?.length > 0 && scope !== 'me' && view !== 'users' && <Card compact data-testid="top-users">
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
@@ -630,38 +618,40 @@ export const StorageUsage = ({ me, view, filters }) => {
 
     <ScrollingTabs>
       <Tabs id="storage-views" selectedTabId={selected_view.id} onChange={id => go(id, { page: '' })} size="large">
-        {views.filter(v => (v.id !== 'users' || can_see_others !== 'none' || view === 'users') && (v.id !== 'folders' || shared_paths || view === 'folders')).map(v => <Tab key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
+        {shown_views.map(v => <Tab disabled={false} key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
       </Tabs>
     </ScrollingTabs>
-    <div style={{ marginTop: 16 }}>
-      {group && <Toolbar>
-        <InputGroup leftIcon="search" placeholder="Search projects, branches, batches, commits…" aria-label="Search" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 280 }}/>
-        <InputGroup leftIcon="git-branch" placeholder="Branch" aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)} style={{ width: 160 }}/>
-        <HTMLSelect aria-label="Age" options={older_options} value={filters.older} onChange={e => setFilters({ older: e.target.value, page: '' })}/>
-        <HTMLSelect aria-label="Sort" options={sort_options} value={filters.sort || 'size'} onChange={e => setFilters({ sort: e.target.value, page: '' })}/>
-        {projects_label && <Button variant="minimal" icon="trash" intent={Intent.DANGER} text={`Delete all ${scope === 'me' ? 'your ' : ''}runs that match…`}
-          onClick={() => setDeleting({ group: group ?? 'batch', keys: null, filters, label: `Everything that matches the filters in ${projects_label}` })}/>}
-      </Toolbar>}
-      <ActiveFilters filters={filters} setFilters={setFilters} view={selected_view.id}/>
-      {selected_view.id === 'projects' && overview && <ProjectsView overview={overview} filters={filters} go={go} setFilters={setFilters} onDelete={setDeleting}/>}
-      {selected_view.id === 'users' && <UsersView me={me} filters={filters} storageUrl={storageUrl} openUser={user => go('batches', { scope: 'user', user: user.user_name, page: '' })}/>}
-      {group && <ItemsView group={group} filters={filters} setFilters={setFilters} selection={selection} setSelection={setSelection}/>}
-      {selected_view.id === 'folders' && <FoldersView filters={filters} setFilters={setFilters} go={go} overview={overview} onDelete={setDeleting}/>}
-      {selected_view.id === 'exports' && <ExportsView filters={filters} me={me}/>}
-      {selected_view.id === 'untracked' && <UntrackedView me={me} filters={filters}/>}
-      {selected_view.id === 'quotas' && <MyQuotas project={single_project} storageUrl={storageUrl}/>}
-    </div>
+    <TabPanels parentId="storage-views" tabs={shown_views} selected={selected_view.id}>
+      <div style={{ marginTop: 16 }}>
+        {group && <Toolbar>
+          <InputGroup leftIcon="search" placeholder="Search projects, branches, batches, commits…" aria-label="Search" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 280 }}/>
+          <InputGroup leftIcon="git-branch" placeholder="Branch" aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)} style={{ width: 160 }}/>
+          <HTMLSelect aria-label="Age" options={older_options} value={filters.older} onChange={e => setFilters({ older: e.target.value, page: '' })}/>
+          <HTMLSelect aria-label="Sort" options={sort_options} value={filters.sort || 'size'} onChange={e => setFilters({ sort: e.target.value, page: '' })}/>
+          {projects_label && <Button variant="minimal" icon="trash" intent={Intent.DANGER} text={`Delete all ${scope === 'me' ? 'your ' : ''}runs that match…`}
+            onClick={() => setDeleting({ group: group ?? 'batch', keys: null, filters, label: `Everything that matches the filters in ${projects_label}` })}/>}
+        </Toolbar>}
+        <ActiveFilters filters={filters} setFilters={setFilters} view={selected_view.id}/>
+        {selected_view.id === 'projects' && overview && <ProjectsView overview={overview} filters={filters} go={go} setFilters={setFilters} onDelete={setDeleting}/>}
+        {selected_view.id === 'users' && <UsersView me={me} filters={filters} storageUrl={storageUrl} openUser={user => go('batches', { scope: 'user', user: user.user_name, page: '' })}/>}
+        {group && <ItemsView group={group} filters={filters} setFilters={setFilters} selection={selection} setSelection={setSelection}/>}
+        {selected_view.id === 'folders' && <FoldersView filters={filters} setFilters={setFilters} go={go} overview={overview} onDelete={setDeleting}/>}
+        {selected_view.id === 'exports' && <ExportsView filters={filters} me={me}/>}
+        {selected_view.id === 'untracked' && <UntrackedView me={me} filters={filters}/>}
+        {selected_view.id === 'quotas' && <MyQuotas project={single_project} storageUrl={storageUrl}/>}
+      </div>
+    </TabPanels>
 
     {group && (selection.all || selection.keys.size > 0) && <SelectionBar as="section" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} aria-label="Selection">
       <Icon icon="tick-circle" intent={Intent.PRIMARY}/>
-      <span><strong>{plural(selected_count, ...group_words)}</strong> selected · <strong>{formatBytes(selected_bytes)}</strong></span>
+      <span><strong>{plural_number(selected_count, ...group_words)}</strong> selected · <strong>{formatBytes(selected_bytes)}</strong></span>
       <Button variant="minimal" text="Clear" onClick={() => setSelection({ all: false, keys: new Map() })}/>
       <span style={{ marginLeft: 'auto' }}/>
       <Button intent={Intent.DANGER} icon="trash" text="Delete the files…" onClick={() => setDeleting({
         group,
         keys: selection.all ? null : selected_items.map(item => item.key),
         filters,
-        label: selection.all ? `All the ${group_words[1]} that match the filters` : `${plural(selected_count, ...group_words)} you selected`,
+        label: selection.all ? `All the ${group_words[1]} that match the filters` : `${plural_number(selected_count, ...group_words)} you selected`,
       })}/>
     </SelectionBar>}
 

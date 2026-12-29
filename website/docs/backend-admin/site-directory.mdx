@@ -75,7 +75,7 @@ services:
 ```
 
 - The backend image installs your site package, for the server's [annotations](/docs/backend-admin/annotations),
-  [thumbnails](/docs/backend-admin/thumbnails) and the defaults it shares with `qa`. Images never contain the rest.
+  [thumbnails](/docs/backend-admin/thumbnails), [files' hashes](/docs/bit-accuracy#site-manifests) and the defaults it shares with `qa`. Images never contain the rest.
 - The web app's docs add the pages of `site-docs/` when your env file sets `QABOARD_SITE=mysite`. `_site.json` names
   your site and its navbar item. Preview them with `QABOARD_SITE=mysite QABOARD_SITE_DIR=../qaboard-site yarn start`
   in `website/`.

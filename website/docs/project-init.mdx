@@ -20,11 +20,10 @@ host.
 
    ```text
    your-repository/
-   ├── qaboard.yaml       # your project: its name, where the inputs are, what to show, where results go
+   ├── qaboard.yaml       # your project: its name, where the inputs are, what to show
    └── qa/
-       ├── main.py        # runs your code: its run() function is what you edit
-       ├── batches.yaml   # batches: lists of inputs and configurations to run together
-       └── metrics.yaml   # optional: how to show your metrics
+       ├── main.py        # runs your code, returns its metrics: its run() function is what you edit
+       └── batches.yaml   # batches: lists of inputs and configurations to run together
    ```
 
    In a git repository, `qa init` fills in the project's name and URL from your git remote, and the reference branch
@@ -46,15 +45,12 @@ host.
      .input_path:  /etc/hostname
    [...]
    /etc/hostname => <your-repository>/output/linux/etc-hostname
-   {'is_failed': False, 'compute_time': 0.017203330993652344}
+   {"compute_time": 0.017203330993652344, "is_failed": false, "output_size": 0.0}
    ```
 
-   `<your-repository>` is where you ran `qa init`. The last line is what the run returned: its metrics.
-
-   If `qa` warns that *The storage path does not exist*, it couldn't create the folder for shared results: `storage`
-   in *qaboard.yaml*, `/mnt/qaboard` by default. Runs with `--offline` like this one don't need it. To share results,
-   set it to your server's results folder. For the [quickstart](/docs/get-started/quickstart)'s server, run
-   `export QA_STORAGE=/tmp/qaboard`.
+   `<your-repository>` is where you ran `qa init`. The last line is what the run returned: its
+   metrics. *qa/main.py* declares `output_size` with its unit and which way is better: replace it with
+   [your metrics](/docs/computing-quantitative-metrics).
 3. Commit *qaboard.yaml* and `qa/` with your code: every commit runs with its own.
 
 Next, make `run()` run your code: see [Running your code](/docs/running-your-code).
@@ -93,7 +89,7 @@ Admins choose with `projects.create` and `namespaces.create` ([Project access](/
 `qa init` writes a *qaboard.yaml* full of comments. Here are the settings of the camera ISP example, a complete
 project in the repository:
 
-<RepoFile path="examples/image-quality/qaboard.yaml" title="qaboard.yaml" section="project,inputs,storage" />
+<RepoFile path="examples/image-quality/qaboard.yaml" title="qaboard.yaml" section="project,inputs" />
 
 | Setting | What it is | Read more |
 |---|---|---|
@@ -103,8 +99,8 @@ project in the repository:
 | `project.entrypoint` | The Python file with your `run()` function. | [Running your code](/docs/running-your-code) |
 | `project.reference_branch` | The branch whose latest results every commit is compared with. QA-Board also reads the project's settings from [that branch's *qaboard.yaml*](#reference-branch-settings). | [References](/docs/references-and-milestones) |
 | `inputs` | Where your inputs are, how to recognize them, and the files that list your batches. | [Inputs](/docs/inputs), [Batches](/docs/batches-running-on-multiple-inputs) |
-| `outputs` | Your metrics file, and which output files the web app shows, and how. | [Metrics](/docs/computing-quantitative-metrics), [Visualizations](/docs/visualizations) |
-| `storage` | Where shared results are saved: a folder that the QA-Board server mounts too. `$QA_STORAGE` wins over it. Without it, or with `storage: upload`, they are [sent to the server](/docs/storage/uploads). | [Where is the data?](/docs/storage/where-is-the-data) |
+| `outputs` | Which output files the web app shows, and how. Optional: a file with the metrics to show by default. | [Metrics](/docs/computing-quantitative-metrics), [Visualizations](/docs/visualizations) |
+| `storage` | Optional: a folder that the QA-Board server mounts too, for big outputs. Without it, results are [sent to the server](/docs/storage/uploads). | [Where is the data?](/docs/storage/where-is-the-data) |
 | `runners` | Where `qa batch` runs: on this machine, or on a cluster. | [Runners](/docs/runners) |
 
 <Anchor id="reference-branch-settings" />
@@ -165,7 +161,7 @@ options for viewers. So treat what the schemas flag as warnings. The web app's
 ## Connect your git host {/* #optional-connect-your-git-host */}
 QA-Board shows the commits that `qa` sends results for, with the message and author it reads from git. When it also
 knows your git host, you can:
-- see your commits with their author's avatar, and find them by branch or tag,
+- see your commits with their author's avatar,
 - get links to your code,
 - start and follow CI jobs from the web app: [GitHub Actions workflows and GitLab CI manual jobs](/docs/triggering-third-party-tools),
 - wait for the reference commit's CI to end before comparing with it, e.g. in [bit-accuracy checks](/docs/bit-accuracy),
@@ -197,6 +193,8 @@ hosted, even before the first push event.
    - **Secret token:** the server's webhook secret, if it has one (recommended)
    - **Trigger:** push events and tag push events
 2. Click **Test > Push events**: GitLab shows that the hook answered `200 OK`.
+
+A self-hosted GitLab refuses the URL of a server on a private address (*Invalid url given*) until its administrators allow it: **Admin → Settings → Network → Outbound requests**.
 
 ### Gitea, Forgejo and Bitbucket {/* #gitea-forgejo-and-bitbucket */}
 Like GitHub, with the payload URL `https://<your-qaboard>/webhook/gitea` (or `/webhook/forgejo`) and the push event.

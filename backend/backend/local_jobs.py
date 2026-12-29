@@ -62,13 +62,13 @@ def qa_environment(submission_id: str, celery: bool = False, environ: Optional[D
   HOME, LANG, QABOARD_HOST/QABOARD_PROTOCOL, proxies, CA bundles, QA_RUNNERS_LSF_BRIDGE... and with `celery`, the broker.
   `token`: the batch's own (tokens.mint_for_batch), for runs that send their results over HTTP.
   """
-  environ = os.environ if environ is None else environ
+  server = os.environ if environ is None else environ
   env = {
-    k: v for k, v in environ.items()
+    k: v for k, v in server.items()
     if not is_secret(k, v) and not k.startswith(SERVER_ONLY_PREFIXES) and k not in CELERY_VARIABLES
   }
   if celery:
-    env.update({k: environ[k] for k in CELERY_VARIABLES if k in environ})
+    env.update({k: server[k] for k in CELERY_VARIABLES if k in server})
   env[SUBMISSION_ENV] = submission_id
   if token:
     env['QABOARD_TOKEN'] = token

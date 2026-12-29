@@ -71,3 +71,11 @@ describe('touch screens', () => {
     expect(zoomed).toEqual({ message: 'Use two fingers to move the image', preventDefaultAction: false });
   });
 });
+
+describe('tiles', () => {
+  it("always go on whole pixels: no lines where an image's PNG tiles meet", async () => {
+    const { default: OpenSeadragon } = await vi.importActual('openseadragon');
+    new Comparison().attach('a', document.createElement('div'));
+    expect(viewers[0].options.subPixelRoundingForTransparency).toBe(OpenSeadragon.SUBPIXEL_ROUNDING_OCCURRENCES.ALWAYS);
+  });
+});

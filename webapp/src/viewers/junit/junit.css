@@ -232,6 +232,8 @@ button.qa-junit-tile:focus-visible { outline: 2px solid var(--qa-intent-primary)
   border-radius: 3px;
   white-space: pre;
 }
+.qa-junit-trace:focus { outline: none; }
+.qa-junit-trace:focus-visible { outline: 2px solid var(--qa-intent-primary); outline-offset: -1px; }
 .qa-junit-output summary { cursor: pointer; font-size: 12px; }
 .qa-junit-note { font-size: 12px; }
 .qa-junit-actions { align-self: flex-start; }

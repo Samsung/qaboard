@@ -1,10 +1,8 @@
-import { useState } from "react";
+import { createContext, use, useState } from "react";
 import {
   Alert,
   AnchorButton,
   Classes,
-  Icon,
-  Spinner,
   Tag,
   Menu,
   MenuItem,
@@ -15,28 +13,29 @@ import {
   Button,
 } from "@blueprintjs/core";
 
-import { run_status } from "../runStatus";
 import { http, errorMessage, isAbort, isArtifactsError } from "../api/http";
-import { useRefreshCommit, useSharedPaths, useSiteConfig, useUser } from "../hooks";
+import { useRefreshCommit } from "../hooks/commits";
+import { useSharedPaths, useSiteConfig, useUser } from "../hooks/server";
 import { LoginMenuItem } from "./authentication/login";
-import { useBatchSituation } from "../batchSituation";
-import { BatchesUnavailableMenuItem } from "./BatchesUnavailable";
-import { linux_to_windows, run_ref } from '../utils'
-import { folder_url, hasPathMappings } from '../utils/paths'
+import { useBatchSituation } from "../batches/batchSituation";
+import { BatchesUnavailableMenuItem } from "../batches/BatchesUnavailable";
+import { run_ref } from "../utils/runFilters";
+import { folder_url, hasPathMappings, run_file_url } from '../utils/paths'
 import { toaster } from "../toaster"
-import { track } from "../analytics"
-import { CopyFolderMenuItems, CopyFolderButton } from "./logs/DirectoryActions"
+import { track } from "../telemetry/analytics"
+import { CopyFolderMenuItems, CopyFolderButton, directoryPath } from "./logs/DirectoryActions"
 import { hidden_keys } from "../configurations/tokens"
 import { ConfigurationsTags, ConfigurationDiff } from "../configurations/ConfigurationsTags"
 import { RunInfoMenuItems } from "./RunInfoMenu"
 import { AttemptTag } from "./AttemptTag"
+import { FilesMissingTag } from "./FilesMissing"
 import { LocalChangesTag } from "./LocalChanges/LocalChangesTag"
 import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
-import { runName } from "../utils/runName"
+import { runName, without_steps } from "../utils/runName"
 import { open_simulation } from "../simulation/request"
-import { started_from_code } from "../viewers/runView"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
+import { started_from_code } from "../viewers/runView"
 
 
 const style_skeleton = {
@@ -48,20 +47,6 @@ const style_skeleton = {
   animation: '1000ms linear infinite alternate skeleton-glow',
 }
 
-
-// A run's status, quiet when it went fine. The same width for all statuses: the names next to it line up.
-const status_style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 26 };
-const status_icons = {
-  failed: <Tag minimal intent={Intent.DANGER} icon="cross" aria-label="Failed"/>,
-  running: <Spinner size={12} aria-label="Running"/>,
-  pending: <Icon icon="time" size={12} className={Classes.TEXT_MUTED} title="Pending"/>,
-  succeeded: <Icon icon="tick-circle" size={12} intent={Intent.SUCCESS} title="Succeeded"/>,
-};
-const status_titles = { failed: "Failed", running: "Running", pending: "Pending", succeeded: "Succeeded" };
-const StatusTag = ({output, style}) => {
-  const status = run_status(output);
-  return <span title={status_titles[status]} style={{ ...status_style, ...style }}>{status_icons[status]}</span>;
-}
 
 const PlatformTag = ({ platform, inverted }) => {
   if (platform === undefined || platform === null || platform === 'linux') return <span />
@@ -91,16 +76,19 @@ const ConfigMismatchTag = ({ configurations, tuning, mismatch }) => <div>
 
 // `configurations` and `tuning` are the run's: the mismatch has its reference's
 // `input`: whether to say the input differs (run cards say it with ReferenceMatchTag, and why)
-const MismatchTags = ({mismatch, configurations, tuning, input = true}) => {
+// `config`: whether to say that the settings differ. Not for runs started from code: trying others is their point, and the
+// tags next to it show each change
+const MismatchTags = ({mismatch, configurations, tuning, input = true, config = true}) => {
   if (mismatch===null || mismatch===undefined)
     return <span/>
   const { platform } = mismatch;
   const test_input_path = input && mismatch.test_input_path;
-  if (!test_input_path && !platform && !mismatch.configurations && !mismatch.extra_parameters)
+  const other_config = config && (mismatch.configurations || mismatch.extra_parameters);
+  if (!test_input_path && !platform && !other_config)
     return <span/>
   return <div>
     {test_input_path  && <MismatchTag text="Input" what="input" explanation={test_input_path} />}
-    {(mismatch.configurations || mismatch.extra_parameters) && <ConfigMismatchTag configurations={configurations} tuning={tuning} mismatch={mismatch} />}
+    {other_config && <ConfigMismatchTag configurations={configurations} tuning={tuning} mismatch={mismatch} />}
     {platform         && <MismatchTag text="Platform" what="platform" explanation={<PlatformTag inverted platform={platform} />} />}
   </div>
 }
@@ -113,6 +101,9 @@ const RunBadges = ({output}) => {
       </span>
   })
 }
+// What a metric that isn't a number says: a string, a rich metric's text, else its JSON
+const badge_text = badge => badge?.text ?? (typeof badge === "string" ? badge : JSON.stringify(badge));
+
 const RunBadge = ({badge}) => {
   const tag = <Tag
     icon={badge.icon}
@@ -121,7 +112,7 @@ const RunBadge = ({badge}) => {
     rightIcon={badge.href && "share"}
     style={badge.style}
     intent={badge.intent}>
-      {badge.text ?? (typeof badge==="string" ? badge : JSON.stringify(badge))}
+      {badge_text(badge)}
   </Tag>
   return <>{!!badge.href ? <a rel="noopener noreferrer" target="_blank" href={badge.href}>
     {tag}
@@ -133,8 +124,15 @@ const RunBadge = ({badge}) => {
 
 // What users can do with a run: redo it, mark it as failed, delete it...
 // `children`: menu items shown before the actions, e.g. what we know about the run (see RunInfoMenu)
+// A page that lists runs its own way says how to delete one: `onDelete(output, { soft })` opens its confirmation
+export const RunDeletionContext = createContext(null)
+
 const RunActionsMenu = ({ output, project, commit, children }) => {
-  const is_logged = useUser().is_logged
+  const { is_logged, user_name } = useUser()
+  const onDelete = use(RunDeletionContext)
+  // developers can delete anyone's runs: the confirmation says whose it is
+  const ran_by = output.data?.user
+  const others = !!ran_by && !!user_name && ran_by !== user_name
   const [waiting, setWaiting] = useState(false)
   // deletes need confirming: 'delete' or 'delete-files', and redoing a run that ran local changes: 'redo'
   const [confirming, setConfirming] = useState(null)
@@ -207,8 +205,8 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
         intent={Intent.DANGER}
         minimal
         disabled={waiting || !is_logged}
-        shouldDismissPopover={false}
-        onClick={() => setConfirming('delete')}
+        shouldDismissPopover={!!onDelete}
+        onClick={() => onDelete ? onDelete(output, { soft: false }) : setConfirming('delete')}
       />}
       {id && !deleted && <MenuItem
         icon="trash"
@@ -217,8 +215,8 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
         intent={Intent.DANGER}
         minimal
         disabled={waiting || !is_logged}
-        shouldDismissPopover={false}
-        onClick={() => setConfirming('delete-files')}
+        shouldDismissPopover={!!onDelete}
+        onClick={() => onDelete ? onDelete(output, { soft: true }) : setConfirming('delete-files')}
       />}
       {/* rendered in a portal; while it's open, the menu's popover stays open */}
       <Alert
@@ -249,6 +247,7 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
           : confirming === 'delete-files'
           ? <><p><strong>Delete the files of {name}?</strong></p><p>Its metrics are kept.</p></>
           : <><p><strong>Delete {name}?</strong></p><p>Its output files and metrics will be deleted. This can't be undone.</p></>}
+        {confirming !== 'redo' && others && <p>It was run by <strong>{ran_by}</strong>.</p>}
       </Alert>
     </Menu>
   )
@@ -258,12 +257,12 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
 // Asks WebCDE, running on the user's machine, to open the output.
 // WebCDE is a desktop app that replays runs whose outputs have a cde.sh, its service listens on localhost:2020.
 const open_in_webcde = async ({ output, commit, cde_sh }) => {
-  const { platform, output_dir_url } = output
+  const { platform } = output
   const cde_dir = cde_sh.replace(/\/?cde.sh$/, '')
-  const { data: text } = await http.get(`${output_dir_url}/${cde_sh}`, { responseType: 'text' })
+  const { data: text } = await http.get(run_file_url(output, cde_sh), { responseType: 'text' })
   const command = text.replace(/"/g, '').trim();
   const name = output.test_input_path.split(".")[0]
-  const wd = `${decodeURIComponent(linux_to_windows(`${output_dir_url}/${cde_dir}`))}\\`
+  const wd = `${directoryPath(run_file_url(output, cde_dir) ?? output.output_dir_url, { windows: true })}\\`
   try {
     await http.post(`http://localhost:2020/CDE/Launch?WebCDE`, {
       os: platform,
@@ -278,18 +277,25 @@ const open_in_webcde = async ({ output, commit, cde_sh }) => {
   }
 }
 
+// A menu's button, with its tooltip in the menu's target. Not around the menu: React would see the pointer enter the tooltip's
+// target when it's over the menu, and never leave it once the menu closes. The tooltip stayed, over the run pane's buttons.
+// Nor when the menu gives the focus back to its button.
+const MenuButton = ({ tooltip, ...props }) => tooltip
+  ? <Tooltip content={tooltip} hoverOpenDelay={300} placement="top" openOnTargetFocus={false}><Button {...props}/></Tooltip>
+  : <Button {...props}/>;
+
 // The run's menu: what we know about it (what hovering its name shows, see RunName), then what users can do with it.
 // The same in the run cards, the logs and the tables. Lists have 100s of runs: the menu is only created when opened.
 // `pick_reference`: on run cards, users can pick the reference run it compares with
-// `title`: null when a tooltip says it instead
-const RunMenuButton = ({ output, project, commit, type, style, pick_reference = false, title = "Run info, history and actions" }) => <LazyPopover placement="bottom-end" content={
+// `tooltip`: instead of the browser's
+const RunMenuButton = ({ output, project, commit, type, style, pick_reference = false, tooltip }) => <LazyPopover placement="bottom-end" content={
   <RunActionsMenu output={output} project={project} commit={commit}>
     {/* it changes what the run is compared with: first */}
     {pick_reference && <PickReferenceMenuItem output={output}/>}
     <RunInfoMenuItems project={project} commit={commit} output={output} type={type} />
   </RunActionsMenu>
 }>
-  <Button size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} style={style} aria-label="Run actions" title={title ?? undefined}/>
+  <MenuButton tooltip={tooltip} title={tooltip ? undefined : "Run info, history and actions"} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} style={style} aria-label="Run actions"/>
 </LazyPopover>
 
 // The run's tags, after its name in a run card: its platform and configuration, attempt, local changes...
@@ -298,10 +304,12 @@ const OutputTags = ({ output, mismatch, output_ref, style }) => {
   return <span style={style}>
     {deleted && <Tag icon="trash">deleted</Tag>}
     <PlatformTag platform={platform} />
-    <ConfigurationsTags configurations={configurations} tuning={output.extra_parameters} mismatch={mismatch} />
+    {/* a pipeline's steps are shown as steps (PipelineSteps) */}
+    <ConfigurationsTags configurations={without_steps(output, configurations)} tuning={output.extra_parameters} mismatch={mismatch} />
     <AttemptTag data={output.data} style={{ marginLeft: "5px" }}/>
+    <FilesMissingTag output={output} style={{ marginLeft: "5px" }}/>
     <LocalChangesTag output={output} output_ref={output_ref}/>
-    <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false}/>
+    <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false} config={!started_from_code(output)}/>
   </span>
 }
 
@@ -402,16 +410,15 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
         </>}
       </Menu>}
     >
-      <Tooltip content={copy_folder} hoverOpenDelay={300} placement="top">
+      <Tooltip content={copy_folder} hoverOpenDelay={300} placement="top" openOnTargetFocus={false}>
         <Button size="small" variant="minimal" icon={shared_paths ? 'duplicate' : 'link'} className={Classes.TEXT_MUTED} aria-label={shared_paths ? 'Copy the output directory' : 'Copy the link to the output directory'}/>
       </Tooltip>
     </PopoverNext> : <CopyFolderButton url={output_dir_url} what="the output directory" size="small" variant="minimal" className={Classes.TEXT_MUTED} placement="top"/>}
 
-    {output_type !== "batch" && <Tooltip content="Run info and actions: who sent it, when, its input, its Trends, redo, delete…" hoverOpenDelay={300} placement="top">
-      <RunMenuButton output={output} project={project} commit={commit} type={type} pick_reference title={null}/>
-    </Tooltip>}
+    {output_type !== "batch" && <RunMenuButton output={output} project={project} commit={commit} type={type} pick_reference
+      tooltip="Run info and actions: who sent it, when, its input, its Trends, redo, delete…"/>}
   </span>
 }
 
 
-export { hidden_keys, RunActionsMenu, RunMenuButton, StatusTag, PlatformTag, ConfigurationsTags, MismatchTags, OutputActions, OutputTags, RunBadge, RunBadges, runName, style_skeleton };
+export { hidden_keys, RunActionsMenu, RunMenuButton, PlatformTag, ConfigurationsTags, MismatchTags, OutputActions, OutputTags, RunBadge, badge_text, RunBadges, runName, style_skeleton };

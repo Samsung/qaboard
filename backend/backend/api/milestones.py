@@ -15,21 +15,17 @@ import logging
 from flask import request, jsonify
 from sqlalchemy import or_
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput
 from backend.milestones import summarize_runs, normalize_group, clean_fields, from_legacy, same_results, can_edit, serialize
 from backend.audit import audit, capped, diff
+from backend.commit_ids import id_filter
 from backend.milestone_numbers import find, next_number, link_ref
-from .auth import get_current_user, require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
+from .auth import require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
+from .inputs import current_user_info
 
 logger = logging.getLogger(__name__)
-
-
-def current_user_info():
-  """The user's info, and their id if they are logged in"""
-  user_info = get_current_user(to_jsonify=False)
-  user_id = user_info.get('user_id') if user_info.get('is_authenticated') else None
-  return user_info, user_id
 
 
 def answer(milestone, user_info, favorites=None):
@@ -82,10 +78,10 @@ def compute_runs(milestone):
   if not is_authorized_user(None, milestone.results_project_id):
     return
   hexsha = milestone.commit_hexsha
-  commit_filter = CiCommit.hexsha == hexsha if len(hexsha) >= 40 else CiCommit.hexsha.startswith(hexsha)
+  commit_filter = id_filter(CiCommit.hexsha, hexsha)
   rows = (db_session
           .query(Output.id, Output.output_type, Output.platform, Output.configurations, Output.extra_parameters, Output.data,
-                 Output.is_failed, Output.is_pending, Output.is_running, TestInput.path, TestInput.database, TestInput.data)
+                 Output.is_failed, Output.is_pending, Output.is_running, Output.missed, TestInput.path, TestInput.database, TestInput.data)
           .join(Batch, Output.batch_id == Batch.id)
           .join(CiCommit, Batch.ci_commit_id == CiCommit.id)
           .outerjoin(TestInput, Output.test_input_id == TestInput.id)
@@ -95,10 +91,10 @@ def compute_runs(milestone):
   runs = [{
     'id': id, 'output_type': output_type, 'platform': platform, 'configurations': configurations,
     # the web app shows the parameters a run reported over its tuning parameters: filters see them too
-    'extra_parameters': {**(extra_parameters or {}), **((data or {}).get('params') if isinstance((data or {}).get('params'), dict) else {})},
-    'batch': (data or {}).get('batch'), 'is_failed': is_failed, 'is_pending': is_pending, 'is_running': is_running,
+    'extra_parameters': {**(extra_parameters or {}), **(params if isinstance(params := (data or {}).get('params'), dict) else {})},
+    'batch': (data or {}).get('batch'), 'is_failed': is_failed, 'is_pending': is_pending, 'is_running': is_running, 'missed': missed,
     'path': path, 'database': database, 'metadata': (input_data or {}).get('metadata') or {},
-  } for id, output_type, platform, configurations, extra_parameters, data, is_failed, is_pending, is_running, path, database, input_data in rows]
+  } for id, output_type, platform, configurations, extra_parameters, data, is_failed, is_pending, is_running, missed, path, database, input_data in rows]
   milestone.data = {**(milestone.data or {}), 'runs': summarize_runs(runs, milestone.filter)}
 
 

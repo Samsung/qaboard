@@ -128,8 +128,9 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   "$QABOARD_URL/api/v1/commit/7622c337?project=kitefin/detector&batch=default"
 ```
 
-The commit can be a sha or its first characters, a branch (its latest commit with results), or a tag. Without
-`batch`, you get all the commit's batches. The answer, shortened:
+The commit can be a sha or its first characters (at least 4), or a branch (its latest commit with results). A tag works
+when your CI [ran `qa` in the tag's pipeline](/docs/ci-integration#branches), or when the server
+[clones your repositories](/docs/backend-admin/git-hosts). Without `batch`, you get all the commit's batches. The answer, shortened:
 
 ```json
 {
@@ -172,7 +173,7 @@ Get a run's metrics with `.batches.default.outputs[] | {test_input_path, metrics
 
 :::tip[Big commits]
 A batch can have thousands of runs. `with_outputs=false` leaves them out: you get the batches' counts, and with
-`metrics={"mAP": 0.5}`, each batch's median, average and sum of these metrics (`aggregated_metrics.mAP_median`).
+`metrics={"mAP": 0.5}`, each batch's median, average, sum and geometric mean of these metrics (`aggregated_metrics.mAP_median`).
 :::
 
 ### 2. List a run's files {/* #run-files */}
@@ -205,7 +206,8 @@ On the machines that mount the storage, the same file is at the path after `/s`:
 `/mnt/qaboard/kitefin/detector/...`. Read it there instead of downloading large files.
 
 ### 4. Compare with the reference {/* #compare */}
-The numbers of the **Summary** and **Metrics diff** views: each metric's median against the reference's, and each run
+The numbers of the **Summary** and **Metrics diff** views: each metric's average (or its
+[`aggregation`](/docs/computing-quantitative-metrics#fields), here the median) against the reference's, input by input, and each run
 against the reference run of the same test. [`qa gate`](/docs/quality-gate) decides from them.
 
 ```bash
@@ -217,14 +219,16 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 {
   "status": "complete",
   "messages": [],
-  "commit": {"id": "7622c337...", "batch": "default", "runs": {"total": 8, "valid": 7, "failed": 1, "pending": 0, "running": 0}},
-  "reference": {"requested": "main", "type": "branch", "id": "51f0e2a9...", "batch": "default", "runs": {"total": 8, "valid": 8, "failed": 0, "pending": 0, "running": 0}},
+  "commit": {"id": "7622c337...", "batch": "default", "runs": {"total": 8, "valid": 7, "failed": 1, "missed": 1, "pending": 0, "running": 0}},
+  "reference": {"requested": "main", "type": "branch", "id": "51f0e2a9...", "batch": "default", "runs": {"total": 8, "valid": 8, "failed": 0, "missed": 2, "pending": 0, "running": 0}},
   "metrics": {
     "mAP": {
       "smaller_is_better": false,
+      "reference_smaller_is_better": false,
       "target": 0.55,
-      "new": {"median": 0.612, "count": 7, "pass_rate": 0.86},
-      "ref": {"median": 0.598, "count": 8, "pass_rate": 0.75},
+      "aggregation": "median",
+      "new": {"value": 0.612, "median": 0.612, "count": 7, "pass_rate": 0.86},
+      "ref": {"value": 0.598, "median": 0.598, "count": 8, "pass_rate": 0.75},
       "delta": 0.014,
       "delta_relative": 0.023
     }
@@ -236,6 +240,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
       "reference_mismatch": null,
       "test_input_path": "slices/indoor",
       "is_failed": false,
+      "missed": null,
       "metrics": {"mAP": {"new": 0.612, "ref": 0.601, "delta": 0.011, "delta_relative": 0.018}}
     }
   ]
@@ -244,11 +249,19 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 
 - **Check `status` first.** The numbers are final only when it's `complete`. `running` means some runs aren't done;
   `missing` means runs or the reference are missing, and `messages` says what.
+- `value` and `pass_rate` are the [Summary's](/docs/user-guide/metrics#summary), over the reference runs matched with the commit's.
+  `median`, `count` and the metric's `delta` are over all the reference's runs on the same inputs: they're kept for `qa` from before
+  August 2027. The [gate](/docs/quality-gate) computes its numbers from `tests`, over the runs paired with a reference run, and so should you.
+  Failed runs aren't in these numbers, unless `count_failed_runs` is `true` in the answer. They are in `tests`, with `is_failed`.
 - `reference` is a branch (its latest commit with runs with the label), a commit sha, or a shared
   [milestone](/docs/references-and-milestones)'s name. Without it, the commit's `gate.reference` in *qaboard.yaml*,
   else the project's `reference_branch`.
 - Whether a change is better depends on `smaller_is_better`. When it's `null`, QA-Board doesn't know which way is
   better: don't call the change an improvement or a regression.
+- `within_tolerance` says that a change is too small to matter to the project: neither better nor worse. It's in each
+  metric, and in the tests' for metrics with a [`tolerance`](/docs/computing-quantitative-metrics#tolerance) (servers from June 2027).
+- **Look for what's gone**, that averages hide (servers from August 2027): `reference_only` lists the reference's tests that didn't
+  run, and `lost_metrics`, in `tests`, the values a reference run has and the commit's run doesn't, or returned as NaN or infinity.
 - `reference_mismatch` isn't `null` when the reference run isn't the same test (another input, configuration or
   platform): it says what differs.
 
@@ -263,10 +276,23 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 | `reference_batch` | `batch` | The reference's label, to compare runs with two different labels. |
 | `metrics` | all | Metrics to compare, separated by commas. |
 | `bit_accuracy` | `false` | `true` compares the runs' output files. |
+| `count_failed_runs` | what the [project's owners chose](/docs/user-guide/project-gate#count-failed-runs), else `false` | Whether failed runs count in `metrics`, with what they returned before they failed (servers from August 2027: before, they always count). |
 
 Besides `status`, `messages`, `metrics` and `tests`, the answer has:
 - in `tests`, each run's `batch`, the name after `qa batch` that started it (servers from November 2026), and
   `attempts` when the run was [done again](/docs/storage/where-is-the-data#reruns);
+- in `tests`, `missed`, why the run [misses its targets](/docs/computing-quantitative-metrics#missed-targets), and `reference_missed`, why its reference run does
+  (`null` when they don't), and `reference_is_failed`, whether its reference run failed. `commit.runs.missed` counts them among the `valid` runs (servers from December 2026);
+- in `tests`, `not_finite` and `reference_not_finite`, the metrics whose logged series ended NaN or infinite, with the step since when:
+  `metrics` has their last finite value, that isn't the run's result (servers from August 2027);
+- `reference_only`, the reference's tests that didn't run, each with its `id`, `test_input_path`, `label`, `platform`,
+  `configurations`, `extra_parameters`, `batch` and `metrics`. Other seeds or reruns of a test that ran aren't there;
+- `commit.metrics` and `reference.metrics`, the names of all the metrics their runs return, whatever `metrics` asks for;
+- in `reference`, `reference_branch`, that its *qaboard.yaml* sets, `default_branch`, your repository's, and `project_reference_branch`,
+  the one QA-Board uses for the project whatever the commit is compared with (`null` when it doesn't know);
+- with `bit_accuracy=true`, `bit_accuracy`, how many runs were `checked`, `mismatched` or `unavailable`, and how many have
+  `missing_files` or `added_files`. In `tests`: `bit_accurate` (`null` when it can't tell) and the files, at most 20 of each, in
+  `bit_accuracy_mismatch`, `bit_accuracy_missing`, `bit_accuracy_added` and `bit_accuracy_unknown`;
 - `commit.reruns`, the counts of runs that were done again;
 - `reference.gate`, the `gate:` section of the reference's *qaboard.yaml*, and `project_gate`, the
   [rules the project's owners set](/docs/user-guide/project-gate) in the web app.
@@ -306,7 +332,7 @@ if comparison["status"] != "complete":
 
 metric = "mAP"
 info = comparison["metrics"][metric]
-print(f"{metric}: {info['new']['median']} vs {info['ref']['median']} (smaller is better: {info['smaller_is_better']})")
+print(f"{metric}: {info['new']['value']} vs {info['ref']['value']} (smaller is better: {info['smaller_is_better']})")
 for test in comparison["tests"]:
     cell = test["metrics"].get(metric) or {}
     print(f"{test['test_input_path']:<30} {cell.get('new')} vs {cell.get('ref')}")
@@ -328,6 +354,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `platform` | Where it ran, e.g. `linux`. |
 | `metrics` | Its metrics: those it returned, and those [added by scripts](#add-metrics). |
 | `is_pending`, `is_running`, `is_failed` | Waiting or running; running; failed. |
+| `missed` | Why it [misses its targets](/docs/computing-quantitative-metrics#missed-targets): a list of `{reason}` or `{metric, value, target, smaller_is_better}`, or `null`. |
 | `deleted` | Its files were deleted. |
 | `output_type` | `optim_iteration` for the evaluations of an [automated tuning](/docs/auto-optimization). |
 | `output_dir_url` | Its folder, as a path on the server: see [Download a file](#download). |
@@ -345,7 +372,8 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `commit_id` | Its commit's sha. |
 | `origin`, `user_name` | Where it was started (`ci`, `webapp` or `local`), and by whom. |
 | `valid_outputs`, `pending_outputs`, `running_outputs`, `failed_outputs`, `deleted_outputs` | How many runs succeeded, wait or run, run, failed, had their files deleted. |
-| `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average`, `<name>_sum` over its successful runs. |
+| `missed_outputs` | Among those that succeeded, how many miss their targets. |
+| `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average`, `<name>_sum`, and `<name>_geomean` if its values are all above 0, over its successful runs. At most 20 metrics: `metrics_not_aggregated` names the others. |
 | `outputs` | Its runs, by id, when you ask for them. |
 | `batch_dir_url` | Where its runs are saved, as a path on the server. |
 | `created_date`, `latest_output_datetime` | When it was created, and got its latest run. |
@@ -383,16 +411,21 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
   - `q` searches the whole history, with the syntax of the web app's
     [search box](/docs/user-guide/finding-results#searching-commits), e.g. `q=branch:release -wip`.
   - `only_ci_batches=true` or `batch=<label>` keep one batch per commit; `with_outputs=true` adds their runs.
+  - `config=once` makes answers several times smaller: commits with the same *qaboard.yaml* and metrics as one before
+    them have its id in `same_config_as`, without `data.qatools_config` and `data.qatools_metrics`.
 - `GET /commit?project=<project>&branch=<branch>`: the branch's latest commit with successful runs, with its runs.
 - `GET /project/branches?project=<project>`: the branches with results (`q=quant` for those whose name contains it).
 - `GET /projects?summary=true`: the projects you can read, by id. `GET /project?project=<project>` for one's
   *qaboard.yaml* and metrics definitions.
 - `GET /batches?project=<project>`: the latest batches, each with its commit; `scope=mine` for yours in every
-  project.
+  project, `status=failed`, `missed` or `pending` for those with such runs.
 - `GET /runs?project=<project>&experiment=<experiment>`: the runs of an experiment and of those under it, whatever
-  their commit, the running first, each with its batch and commit; `since_days=`, `scope=mine`, `status=running,failed`,
-  `origin=webapp,local` and `q=` (the web app's filter) narrow them. `GET /experiments?project=<project>`: the
-  experiments, with their counts of runs: what the [Runs page](/docs/user-guide/runs) shows.
+  their commit, the running first, each with its batch and commit; `since_days=`, or `from=2026-12-01&to=2026-12-05` (both included), `scope=mine`, `status=running,failed`
+  (or `missed`, `pending`, `finished`),
+  `origin=webapp,local` and `q=` (the web app's filter) narrow them, and `sort=-metrics.val/mAP` gives the best first.
+  `GET /experiments?project=<project>`: the experiments, with their counts of runs: what the
+  [Runs page](/docs/user-guide/runs) shows. `POST /runs/delete` deletes several runs, or says what it would delete
+  (`dry_run`).
 
 ```bash
 curl -i "$QABOARD_URL/api/v1/commits?project=kitefin/detector&q=committer:arjun&limit=50&offset=50"
@@ -452,7 +485,7 @@ Sending a file again replaces it. `?offset=<the file's size>` adds the body at i
 when you send it (`422`), and refuses files larger than its limit (`413`). Files always need a token that can send
 results to the project. `qa`, [`qa upload`](/docs/upload-results) and
 [`qaboard.start_run()`](/docs/log-from-code) do all this: see
-[Send results without a shared storage](/docs/storage/uploads).
+[Send results to the server](/docs/storage/uploads).
 
 ### Send a commit's artifacts {/* #upload-artifacts */}
 `qa save-artifacts` sends the files runs started from the web app need, on servers that accept uploads, for a commit
@@ -545,7 +578,8 @@ project's admin pages is a few endpoints (`qa api --describe <path>` for their f
 | Tab | Endpoints |
 |---|---|
 | **Access** | `GET project/access`, `POST project/access/visibility`, `POST project/access/grants`, `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` (approve or deny) |
-| **Quality gate** | `GET project/settings`, `POST project/settings/gate` (`null` removes it) |
+| **Quality** | `GET project/metrics` (its metrics and their latest values), `GET project/settings`, `POST project/settings/metrics` (key metrics, which way is better, tolerances), `POST project/settings/gate` (`null` removes it) |
+| **Retention** | `GET project/settings`, `POST project/settings/retention` (`null` to inherit), `POST project/settings/retention/preview` (what it would delete); admins: `POST project/settings/retention/override` |
 | **Storage** | `GET project/storage?scope=<project>`, `POST project/storage` (connect a bucket, `dry_run` first), `GET storage/quotas/project`, `POST storage/quotas/requests` |
 | **Audit log** | `GET project/audit` |
 | Milestones (saved references) | `GET milestones`, `POST milestones`, `POST milestones/<id>`, `DELETE milestones/<id>` |

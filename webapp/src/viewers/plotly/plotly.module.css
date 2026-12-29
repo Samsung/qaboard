@@ -1,0 +1,96 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 4px 0;
+}
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-width: 0;
+}
+.side {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.side:hover:not(:disabled) {
+  background: var(--qa-surface-alt);
+}
+.side:disabled {
+  cursor: default;
+}
+.side[aria-pressed="false"] {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.sample {
+  flex: none;
+}
+.title {
+  overflow: hidden;
+  max-width: 260px;
+  color: var(--qa-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.why {
+  display: block;
+  max-width: 300px;
+}
+.save {
+  max-width: 400px;
+  padding: 12px;
+}
+.save pre {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+}
+.figure {
+  margin: 0;
+}
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+}
+.notes {
+  margin: 2px 0 4px;
+  color: var(--qa-text-muted);
+  font-size: 12px;
+}

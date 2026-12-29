@@ -2,12 +2,12 @@
 // that size only (e.g. small defects, not a whole sky that changed). Remembered by project.
 import { useState } from 'react';
 
-import { useSelected } from '../../hooks';
+import { usePage } from '../../comparison/useComparison';
 import { usePrefsStore } from '../../stores/prefs';
 
 // { min, max } of the project, or null
 export const useDiffSize = () => {
-  const { project } = useSelected();
+  const project = usePage()?.project;
   const size = usePrefsStore(state => state.imageDiffSize?.[project]) ?? null;
   const setSize = usePrefsStore(state => state.setImageDiffSize);
   return [size && (size.min || size.max) ? size : null, next => setSize(project, next && (next.min || next.max) ? next : null)];

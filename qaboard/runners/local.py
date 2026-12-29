@@ -4,6 +4,7 @@ import time
 import shlex
 import shutil
 import signal
+import threading
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,9 @@ from collections.abc import Iterable
 
 from .base import BaseRunner
 from .job import Job
+from .. import stopped
 from ..run import RunContext
+from ..signals import interrupted_by_sigterm
 from ..checks import Check
 
 
@@ -39,6 +42,33 @@ def runs_environment(environ=os.environ) -> dict[str, str] | None:
   return {**(environ if env is None else env), PLAIN_OUTPUT: '1'}
 
 
+# Schedulers kill what remains some time after SIGTERM: 30 s by default with Slurm
+STOP_GRACE = 20.0
+
+
+def ask_to_stop(processes: list[subprocess.Popen]) -> None:
+  """
+  `qa batch` got SIGTERM: its runs get it too, and have some time to save why they stop. Schedulers often signal every
+  process, `qa run` then ignores the second signal. Not what the runs started: they stop it.
+  """
+  import psutil
+  asked = []
+  for process in processes:
+    try:
+      command = psutil.Process(process.pid)
+      # the shell that waits for `qa run` doesn't forward signals. Some replace themselves by it
+      in_shell = command.children() if command.name() in ('sh', 'dash', 'bash', 'zsh') else []
+      asked += [*in_shell, command]
+    except psutil.Error:
+      continue
+  for process in asked:
+    try:
+      process.terminate()
+    except psutil.Error:
+      pass
+  psutil.wait_procs(asked, timeout=STOP_GRACE)
+
+
 class LocalRunner(BaseRunner):
   type = "local"
   # Batches with their own run one after the other (BaseRunner.start_groups)
@@ -48,7 +78,7 @@ class LocalRunner(BaseRunner):
     self.run_context = run_context
 
 
-  def start(self, blocking=True, cwd=None, timeout=None):
+  def start(self, blocking=True, cwd=None, timeout=None, on_start=None):
     # With a timeout, the run gets its own process group, so that we can kill the shell and what it started
     own_group = bool(timeout) and os.name != 'nt'
     process = subprocess.Popen(  # ty: ignore[no-matching-overload]: jobs have a command
@@ -61,6 +91,8 @@ class LocalRunner(BaseRunner):
       start_new_session=own_group,
       env=runs_environment(),
     )
+    if on_start:
+      on_start(process)
     try:
       return process.wait(timeout=timeout or None)
     except subprocess.TimeoutExpired:
@@ -88,11 +120,25 @@ class LocalRunner(BaseRunner):
       # also linger after the batch, and blocked the exit of `qa` when it was itself a subprocess.
       # Each run has its own timeout (0/None: none): joblib's would fail the batch and leave the run pending
       timeout = job_options.get('timeout') or None
-      Parallel(
-        prefer="threads",
-        n_jobs=job_options.get('concurrency'),
-        verbose=int(os.environ.get('QA_BATCH_VERBOSE', 0)),
-      )(delayed(lambda j: j.start(cwd=cwd, timeout=timeout))(j) for j in jobs)
+      processes: list[subprocess.Popen] = []
+      stopping = threading.Event()
+      def run(job):
+        if stopping.is_set():
+          return
+        job.returncode = job.start(cwd=cwd, timeout=timeout, on_start=processes.append)
+      with interrupted_by_sigterm():
+        try:
+          Parallel(
+            prefer="threads",
+            n_jobs=job_options.get('concurrency'),
+            verbose=int(os.environ.get('QA_BATCH_VERBOSE', 0)),
+          )(delayed(run)(j) for j in jobs)
+        except KeyboardInterrupt:
+          # JobGroup.start then says that the runs which didn't start failed
+          stopping.set()
+          if stopped.was():
+            ask_to_stop([process for process in processes if process.poll() is None])
+          raise
       os.chdir(cwd)
 
 

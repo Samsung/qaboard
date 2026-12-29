@@ -3,6 +3,7 @@
  * Run with: cd webapp && npm test -- CommandPalette
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { MemoryRouter, useLocation } from 'react-router';
 
 import { CommandPaletteProvider, PaletteButton, current_project } from '../CommandPalette';
@@ -11,6 +12,7 @@ import { HelpSheetProvider } from '../../components/HelpSheet';
 import { LAST_SEEN_KEY } from '../../releaseNotes/logic';
 import { renderWithProviders } from '../../test-utils';
 import { usePrefsStore } from '../../stores/prefs';
+import { page_commands, usePageCommands } from '../pageCommands';
 
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', is_admin: false };
@@ -44,7 +46,7 @@ const Location = () => {
   return <output data-testid="location">{pathname}{search}</output>;
 };
 
-const renderApp = (url = '/', { user = alice } = {}) => renderWithProviders(
+const renderApp = (url = '/', { user = alice, commands = null } = {}) => renderWithProviders(
   <MemoryRouter initialEntries={[url]}>
     <ReleaseNotesProvider load={() => Promise.resolve([])} popupDelay={0}>
       <HelpSheetProvider>
@@ -54,12 +56,16 @@ const renderApp = (url = '/', { user = alice } = {}) => renderWithProviders(
           <div className="monaco-editor"><div className="native-edit-context" role="textbox" aria-multiline="true" tabIndex={0} aria-label="Some editor"/></div>
           <PaletteButton/>
           <Location/>
+          {commands && <Page commands={commands}/>}
         </CommandPaletteProvider>
       </HelpSheetProvider>
     </ReleaseNotesProvider>
   </MemoryRouter>,
   { siteConfig: { docs_root: '/qa/' }, user },
 );
+
+// a page that adds its commands
+const Page = ({ commands }) => { usePageCommands(() => commands); return null };
 
 const press = (key, extra = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { key, ...extra });
 // Blueprint's lists pick items on Enter's keyup
@@ -105,6 +111,86 @@ describe('the command palette', () => {
     enter(input);
     expect(location()).toBe('/kitefin/k3');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('opens the best match of what people typed, also when they press Enter before the list follows', async () => {
+    renderApp();
+    press('k', { ctrlKey: true });
+    const input = await screen.findByRole('combobox');
+    await screen.findByRole('group', { name: 'Projects' });
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('kitefin/k5');
+    act(() => {
+      // the text is drawn at once, the list later (useDeferredValue): a slow machine has the time to get Enter in between
+      flushSync(() => { fireEvent.change(input, { target: { value: 'tonemap' } }); });
+      expect(input).toHaveValue('tonemap');
+      expect(screen.getAllByRole('option')[0]).toHaveTextContent('kitefin/k5');
+      enter(input);
+    });
+    expect(location()).toBe('/hdr/tonemap');
+  });
+
+  it('makes the best match active as results arrive, unless people picked another', async () => {
+    let answer;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve(json({ 'group/repo': { data: {} } })); }));
+    renderApp('/', { user: { ...alice, is_logged: false } });
+    press('k', { ctrlKey: true });
+    const input = await screen.findByRole('combobox');
+    fireEvent.change(input, { target: { value: 'repo' } });
+    // "report a bug"
+    await waitFor(() => expect(screen.getAllByRole('option')[0]).toHaveTextContent('Send feedback'));
+    await act(async () => answer());
+    const best = await screen.findByRole('option', { name: /group\/repo/ });
+    expect(screen.getAllByRole('option')[0]).toBe(best);
+    expect(best).toHaveAttribute('aria-selected', 'true');
+    fireEvent.mouseMove(screen.getByRole('option', { name: /Send feedback/ }));
+    expect(screen.getByRole('option', { name: /Send feedback/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(best).toHaveAttribute('aria-selected', 'true');
+    enter(input);
+    expect(location()).toBe('/group/repo');
+  });
+
+  it('offers what the page can do, first', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const tiles = vi.fn(), logs = vi.fn();
+    renderApp('/', { commands: [
+      { key: 'tiles', title: 'Show the runs as tiles', icon: 'layout-grid', suggested: true, run: tiles },
+      { key: 'logs', title: 'Logs', icon: 'console', shortcut: 'l', url: '/x?selected_views=logs', run: logs },
+      false,
+    ] });
+    press('k', { ctrlKey: true });
+    const group = await screen.findByRole('group', { name: 'On this page' });
+    expect(screen.getAllByRole('group')[0]).toBe(group);
+    // the others show once people type
+    expect(within(group).getAllByRole('option')).toHaveLength(1);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'til' } });
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1));
+    enter(input);
+    expect(tiles).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // those that are links too open in a new tab
+    press('k', { ctrlKey: true });
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'logs' } });
+    const option = await screen.findByRole('option', { name: /Logs/ });
+    expect(option).toHaveAttribute('href', '/x?selected_views=logs');
+    expect(option).toHaveTextContent('l');
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter', ctrlKey: true });
+    fireEvent.keyUp(screen.getByRole('combobox'), { key: 'Enter', ctrlKey: true });
+    expect(open).toHaveBeenCalledWith('/x?selected_views=logs', '_blank', 'noopener');
+    expect(logs).not.toHaveBeenCalled();
+    enter(screen.getByRole('combobox'));
+    expect(logs).toHaveBeenCalledTimes(1);
+    expect(location()).toBe('/');
+    open.mockRestore();
+  });
+
+  it('forgets the commands of a page people left', async () => {
+    const { rerender } = renderWithProviders(<Page commands={[{ key: 'a', title: 'A', icon: 'add', run: () => {} }]}/>, {});
+    expect(page_commands().map(({ key }) => key)).toEqual(['page-command:a']);
+    rerender(<div/>);
+    expect(page_commands()).toEqual([]);
   });
 
   it('opens with "/" and a button, but not while typing', async () => {

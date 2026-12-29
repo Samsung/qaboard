@@ -5,7 +5,9 @@
 // The checks mirror qaboard/optimization.py, with the same messages: the server checks again before starting, and its
 // messages for the same problems are then the same, so the form shows them once.
 import { parseDocument, isSeq } from "yaml";
-import { with_undeclared_metrics } from "../../utils";
+import { with_undeclared_metrics } from "../../metrics/metricDefinitions";
+import { key_metrics } from "../../metrics/keyMetrics";
+import { is_number, is_object } from "../../utils/types";
 
 export const KINDS = ['Real', 'Integer', 'Categorical'];
 export const KIND_LABELS = { Real: 'Number', Integer: 'Whole number', Categorical: 'Choice' };
@@ -35,8 +37,6 @@ const LEGACY_SOLVER_KEYS = {
 };
 
 const is_int = x => typeof x === 'number' && Number.isInteger(x);
-const is_num = x => typeof x === 'number' && Number.isFinite(x);
-const is_map = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 // how Python prints values in messages
 const py = x => x === null || x === undefined ? 'None' : typeof x === 'boolean' ? (x ? 'True' : 'False') : typeof x === 'object' ? JSON.stringify(x) : String(x);
 
@@ -44,8 +44,7 @@ const py = x => x === null || x === undefined ? 'None' : typeof x === 'boolean' 
 // The template of a new automated tuning: short, the guided form explains the rest. It starts with the project's
 // main metric when its code or metrics file says which way is better.
 export const template = (metrics, docs_root) => {
-  const declared = Object.keys(metrics?.available_metrics ?? {});
-  const metric = [metrics?.default_metric, ...declared].find(m => m && ['higher', 'lower'].includes(metric_direction(m, metrics)));
+  const metric = [...key_metrics(metrics), ...Object.keys(metrics?.available_metrics ?? {})].find(m => ['higher', 'lower'].includes(metric_direction(m, metrics)));
   const objective = metric ? `\n  ${metric}: ${metric_direction(metric, metrics) === 'higher' ? 'max' : 'min'}` : ' {}';
   return `# Automated tuning: QA-Board runs the batch with parameters from search_space,
 # and searches for the ones that give the best objective.
@@ -88,8 +87,8 @@ export const set = (text, path, value) => edit(text, doc => {
 
 // The search space's parameters as rows: {kind, name, low, high, log, categories}
 export const parameters = config => (Array.isArray(config?.search_space) ? config.search_space : []).map(item => {
-  const kind = is_map(item) ? Object.keys(item)[0] : undefined;
-  const options = is_map(item) && is_map(item[kind]) ? item[kind] : {};
+  const kind = is_object(item) ? Object.keys(item)[0] : undefined;
+  const options = is_object(item) && is_object(item[kind]) ? item[kind] : {};
   return {
     kind: KINDS.includes(kind) ? kind : kind ?? 'Real',
     name: options.name ?? '',
@@ -124,11 +123,11 @@ export const changeKind = (parameter, kind) => {
   if (kind === 'Categorical')
     return { kind, name: parameter.name, categories: parameter.categories?.length ? parameter.categories : [] };
   const integer = kind === 'Integer';
-  const bound = (v, fallback) => is_num(v) ? (integer ? Math.round(v) : v) : fallback;
+  const bound = (v, fallback) => is_number(v) ? (integer ? Math.round(v) : v) : fallback;
   return { kind, name: parameter.name, low: bound(parameter.low, 0), high: bound(parameter.high, integer ? 10 : 1), log: parameter.log };
 };
 
-export const objectiveMetrics = config => Object.keys(is_map(config?.objective) ? config.objective : {}).filter(m => m !== 'target');
+export const objectiveMetrics = config => Object.keys(is_object(config?.objective) ? config.objective : {}).filter(m => m !== 'target');
 
 // Each metric of the objective says which way is better: `psnr: max`, or `psnr: {goal: max, weight: 2}`
 export const GOALS = { max: 'max', maximize: 'max', min: 'min', minimize: 'min' };
@@ -136,9 +135,9 @@ const as_goal = goal => GOALS[String(goal).toLowerCase()] ?? null;
 
 // A metric's settings as a mapping, whether the YAML has `psnr: max`, `psnr:` or `psnr: {goal: max}`
 export const objective_options = (config, metric) => {
-  const options = is_map(config?.objective) ? config.objective[metric] : undefined;
+  const options = is_object(config?.objective) ? config.objective[metric] : undefined;
   if (typeof options === 'string') return { goal: options };
-  return is_map(options) ? options : {};
+  return is_object(options) ? options : {};
 };
 
 // The shortest YAML for these settings: `max` when the goal is all there is
@@ -186,13 +185,14 @@ export const recommended_evaluations = parameters => {
 };
 
 // A range over orders of magnitude is better searched on a log scale
-export const suggest_log = p => p.kind !== 'Categorical' && !p.log && is_num(p.low) && is_num(p.high) && p.low > 0 && p.high / p.low >= 100;
+export const suggest_log = p => p.kind !== 'Categorical' && !p.log && is_number(p.low) && is_number(p.high) && p.low > 0 && p.high / p.low >= 100;
 
 // Which way is better for a metric, from its definition (the code that computes it, or the metrics file): like
-// qaboard/gate.py's smaller_is_better
+// qaboard/gate/command.py's smaller_is_better
 export const metric_direction = (metric, metrics) => {
   const definition = metrics?.available_metrics?.[metric];
-  if (definition === undefined) return 'undeclared';
+  // a guess from its name isn't enough to spend hours on: `qa optimize` asks too
+  if (definition === undefined || definition?.direction_guessed) return 'undeclared';
   if (!('smaller_is_better' in (definition ?? {}))) return 'lower';
   if (definition.smaller_is_better === null) return 'none';
   return definition.smaller_is_better === false || String(definition.smaller_is_better).toLowerCase() === 'false' ? 'higher' : 'lower';
@@ -206,7 +206,7 @@ const check_options = (config, metrics) => {
   const error = (path, message) => errors.push({ path, message });
   const objective = config.objective;
   const names = objectiveMetrics(config);
-  if (!objective || !is_map(objective)) error(['objective'], "The configuration must say what to optimize in `objective`, from your project's metrics.");
+  if (!objective || !is_object(objective)) error(['objective'], "The configuration must say what to optimize in `objective`, from your project's metrics.");
   else if (names.length === 0) error(['objective'], "The `objective` must list at least one metric.");
   if (!('evaluations' in config)) error(['evaluations'], "The configuration must set how many parameters to try, with `evaluations`.");
   else if (!is_int(config.evaluations) || config.evaluations <= 0) error(['evaluations'], `\`evaluations\` must be a positive whole number, not \`${py(config.evaluations)}\`.`);
@@ -214,7 +214,7 @@ const check_options = (config, metrics) => {
   if (!is_int(parallel) || parallel < 1) error(['parallel_sampling'], `\`parallel_sampling\` must be a positive whole number, not \`${py(parallel)}\`.`);
   const early = config.early_stopping;
   let patience = early;
-  if (is_map(early)) {
+  if (is_object(early)) {
     const unknown = Object.keys(early).filter(k => k !== 'patience').sort();
     if (unknown.length) error(['early_stopping'], `Unknown \`early_stopping\` settings: ${unknown.join(', ')}. Expected: \`patience\`.`);
     patience = early.patience;
@@ -230,7 +230,7 @@ const check_options = (config, metrics) => {
   for (const metric of names) {
     // qaboard/optimization.py's parse_objective_metric
     const raw = objective[metric];
-    if (raw !== null && raw !== undefined && typeof raw !== 'string' && !is_map(raw)) {
+    if (raw !== null && raw !== undefined && typeof raw !== 'string' && !is_object(raw)) {
       error(['objective', metric], `\`objective.${metric}\` must be \`max\`, \`min\`, or a mapping (e.g. \`goal: max\` and \`weight: 2\`), not \`${py(raw)}\`.`);
       continue;
     }
@@ -240,13 +240,13 @@ const check_options = (config, metrics) => {
       continue;
     }
     const weight = options.weight ?? 1;
-    if (!is_num(weight) || weight <= 0) error(['objective', metric, 'weight'], `\`objective.${metric}.weight\` must be a positive number, not \`${py(weight)}\`.`);
+    if (!is_number(weight) || weight <= 0) error(['objective', metric, 'weight'], `\`objective.${metric}.weight\` must be a positive number, not \`${py(weight)}\`.`);
     const loss = options.loss ?? 'identity';
     if (!/^(square_)?(relu_)?(identity|shift|relative)$/.test(String(loss))) error(['objective', metric, 'loss'], `\`objective.${metric}.loss\` is \`${py(loss)}\`, expected identity, shift or relative, optionally as relu_X, square_X or square_relu_X.`);
     const reduce = options.reduce ?? 'sum';
-    if (!/^(sum|relu|l\d)$/.test(String(reduce))) error(['objective', metric, 'reduce'], `\`objective.${metric}.reduce\` is \`${py(reduce)}\`, expected sum, relu, l1 or l2.`);
-    if ('margin' in options && !is_num(options.margin)) error(['objective', metric, 'margin'], `\`objective.${metric}.margin\` must be a number, not \`${py(options.margin)}\`.`);
-    if (options.target !== undefined && options.target !== null && !is_num(options.target)) error(['objective', metric, 'target'], `\`objective.${metric}.target\` must be a number, not \`${py(options.target)}\`.`);
+    if (!/^(sum|max|relu|l\d)$/.test(String(reduce))) error(['objective', metric, 'reduce'], `\`objective.${metric}.reduce\` is \`${py(reduce)}\`, expected sum, max, relu, l1 or l2.`);
+    if ('margin' in options && !is_number(options.margin)) error(['objective', metric, 'margin'], `\`objective.${metric}.margin\` must be a number, not \`${py(options.margin)}\`.`);
+    if (options.target !== undefined && options.target !== null && !is_number(options.target)) error(['objective', metric, 'target'], `\`objective.${metric}.target\` must be a number, not \`${py(options.target)}\`.`);
     // Without a goal, which way is better must be declared: by the code that computes the metric, or the metrics file
     if (metrics && !objective_goal(config, metric, metrics).goal)
       error(['objective', metric], `Say whether higher or lower values of ${metric} are better: \`${metric}: max\` or \`${metric}: min\`.`);
@@ -268,12 +268,12 @@ const check_search_space = search_space => {
   const names = new Set();
   search_space.forEach((dimension, index) => {
     let at = `search_space[${index}]`;
-    if (!is_map(dimension) || Object.keys(dimension).length !== 1)
+    if (!is_object(dimension) || Object.keys(dimension).length !== 1)
       return error(index, `${at} must be one of: \`Integer:\`, \`Real:\`, \`Categorical:\`.`);
     const [kind] = Object.keys(dimension);
     const options = dimension[kind];
     if (!['Integer', 'Real', 'Categorical'].includes(kind)) return error(index, `${at} has an unknown type \`${kind}\`. Expected one of: Integer, Real, Categorical.`);
-    if (!is_map(options)) return error(index, `${at} (\`${kind}\`) needs at least a \`name\`.`);
+    if (!is_object(options)) return error(index, `${at} (\`${kind}\`) needs at least a \`name\`.`);
     const name = options.name;
     if (!name || typeof name !== 'string') return error(index, `${at} (\`${kind}\`) needs a \`name\`.`);
     if (names.has(name)) return error(index, `\`${name}\` is in the search space twice.`);
@@ -288,7 +288,7 @@ const check_search_space = search_space => {
     }
     if (!('low' in options) || !('high' in options)) return error(index, `${at} needs both \`low\` and \`high\` bounds.`);
     const { low, high } = options;
-    if (!is_num(low) || !is_num(high)) return error(index, `${at} needs numbers for \`low\` and \`high\`.`);
+    if (!is_number(low) || !is_number(high)) return error(index, `${at} needs numbers for \`low\` and \`high\`.`);
     if (low >= high) return error(index, `${at}'s \`low\` (${py(low)}) must be smaller than its \`high\` (${py(high)}).`);
     if (kind === 'Integer' && (!Number.isInteger(low) || !Number.isInteger(high))) return error(index, `${at} is an Integer: its bounds must be whole numbers, not ${py(low)} and ${py(high)}.`);
     const prior = options.prior ?? 'uniform';
@@ -302,7 +302,7 @@ const check_solver = (solver, docs_root) => {
   const errors = [];
   const error = message => errors.push({ path: ['solver'], message });
   if (solver === undefined || solver === null) return errors;
-  if (!is_map(solver)) {
+  if (!is_object(solver)) {
     error(`\`solver\` must be a mapping, e.g. \`sampler: tpe\`, not \`${py(solver)}\`.`);
     return errors;
   }
@@ -326,10 +326,10 @@ const check_solver = (solver, docs_root) => {
 // metrics: the metrics' definitions (the code's and the metrics file's), to check that the objective says which way is
 // better for each metric. Without it, it isn't checked.
 export const check = (config, metrics, docs_root) => {
-  if (!is_map(config))
+  if (!is_object(config))
     return [{ path: [], message: "The configuration must be a YAML mapping, with at least `evaluations`, `objective` and `search_space`." }];
   const errors = [...check_options(config, metrics), ...check_search_space(config.search_space), ...check_solver(config.solver, docs_root)];
-  if (errors.length === 0 && is_map(config.preset_params)) {
+  if (errors.length === 0 && is_object(config.preset_params)) {
     const tuned = parameters(config).map(p => p.name);
     const both = tuned.filter(name => name in config.preset_params);
     if (both.length) errors.push({ path: ['preset_params'], message: `${both.map(n => `\`${n}\``).join(', ')} is both in \`preset_params\` and in the \`search_space\`: keep it in one of them.` });
@@ -341,13 +341,13 @@ export const check = (config, metrics, docs_root) => {
 // To continue an automated tuning, or start from it: its configuration, from the batch's data
 export const from_batch = (batch, { evaluations } = {}) => {
   const config = batch?.data?.optimization_config?.config;
-  if (!is_map(config)) return null;
+  if (!is_object(config)) return null;
   // without `resume: false`: it would start over instead of continuing
   const { solver, preset_params, resume: _resume, ...rest } = config;
   const cleaned = {
     ...rest,
-    ...(is_map(solver) && Object.keys(solver).length ? { solver } : {}),
-    ...(is_map(preset_params) && Object.keys(preset_params).length ? { preset_params } : {}),
+    ...(is_object(solver) && Object.keys(solver).length ? { solver } : {}),
+    ...(is_object(preset_params) && Object.keys(preset_params).length ? { preset_params } : {}),
     ...(evaluations ? { evaluations } : {}),
   };
   const doc = parseDocument('');
@@ -373,14 +373,14 @@ export const from_space = (rows, objective = {}, preset_params = {}) => {
 // The lists of values of a grid as a search space: numbers become a range, the rest choices, and parameters with one
 // value are fixed. {rows, preset_params}, or null when it isn't one grid of values (a list of sets, a function's result...)
 export const grid_to_space = grid => {
-  if (!is_map(grid) || Object.keys(grid).length === 0) return null;
+  if (!is_object(grid) || Object.keys(grid).length === 0) return null;
   const rows = [], preset_params = {};
   for (const [name, list] of Object.entries(grid)) {
     const values = Array.isArray(list) ? list : [list];
     const distinct = [...new Map(values.map(v => [JSON.stringify(v), v])).values()];
     if (distinct.length < 2) {
       if (distinct.length === 1) preset_params[name] = distinct[0];
-    } else if (distinct.every(is_num)) {
+    } else if (distinct.every(is_number)) {
       const low = Math.min(...distinct), high = Math.max(...distinct);
       const integer = distinct.every(Number.isInteger);
       // 0 and 1 are a switch, not a range
@@ -429,11 +429,11 @@ export const suggested_parameters = commit => {
   for (const [name, by_key] of [...seen.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const values = [...by_key.values()];
     // lists and objects aren't one value to search
-    if (!values.every(v => is_num(v) || typeof v === 'string' || typeof v === 'boolean')) continue;
+    if (!values.every(v => is_number(v) || typeof v === 'string' || typeof v === 'boolean')) continue;
     if (values.length > 1) {
       const row = grid_to_space({ [name]: values })?.rows[0];
       if (row) rows.push({ ...row, tried: values.length });
-    } else if (is_num(values[0])) {
+    } else if (is_number(values[0])) {
       const v = values[0];
       const integer = Number.isInteger(v);
       const [low, high] = v === 0 ? [0, integer ? 10 : 1] : [v / 2, v * 2].sort((a, b) => a - b);

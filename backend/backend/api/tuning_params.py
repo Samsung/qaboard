@@ -23,7 +23,8 @@ from qaboard import params_contract
 from qaboard.conventions import Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 
-from backend import app, clock
+from .. import clock
+from backend.flask_app import app
 from .. import agents, params_agents, params_answers
 from ..artifacts import manifests
 from ..local_jobs import qa_environment

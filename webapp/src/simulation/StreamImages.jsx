@@ -2,7 +2,7 @@
 // each is shown with the original run's.
 import { useMemo, useState, useSyncExternalStore } from "react";
 
-import { ComparisonContext, SidesContext, TogetherContext, useComparison } from "../hooks";
+import { ProvideComparison, useComparison } from "../comparison/useComparison";
 import { OutputCard } from "../viewers/OutputCard";
 import { image_colors } from "./Palette";
 
@@ -50,8 +50,8 @@ export const StreamImages = ({ project, commit, config, output, original, label,
   const has_files = [...inputs, ...outputs].some(stream => stream.file);
   // the page's references aren't what this screen compares: viewers only get the runs above
   const page = useComparison();
-  const comparison = useMemo(() => ({ ...page, sides: undefined, together: alone, labels }), [page, labels]);
-  return <ComparisonContext value={comparison}><TogetherContext value={alone}><SidesContext value={null}>
+  const comparison = useMemo(() => ({ ...page, sides: null, together: alone, labels }), [page, labels]);
+  return <ProvideComparison value={comparison}>
     {has_files ? <>
       <StreamImage key={`in ${block.id}`} title="Input" name={block.name} streams={inputs} max_height={max_height} card_props={card_props}/>
       <StreamImage key={`out ${block.id}`} title="Output" name={block.name} streams={outputs} max_height={max_height} card_props={card_props}/>
@@ -59,5 +59,5 @@ export const StreamImages = ({ project, commit, config, output, original, label,
       {block && <p className="qa-sim-note">The project doesn't say where runs save this block's streams: these are the run's visualizations.</p>}
       <OutputCard {...card_props} config={config}/>
     </>}
-  </SidesContext></TogetherContext></ComparisonContext>;
+  </ProvideComparison>;
 };

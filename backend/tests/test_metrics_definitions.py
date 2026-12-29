@@ -2,10 +2,10 @@
 Tests for backend/metrics_definitions.py: the metrics runs declare in code, saved in their commit and project.
 """
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import backend.metrics_definitions as md
-from backend.metrics_definitions import clean_definitions, merged_definitions, available_metrics, save_metrics_definitions
+from backend.metrics_definitions import clean_definitions, completed_definitions, merged_definitions, available_metrics, save_metrics_definitions
 
 
 def test_clean_definitions():
@@ -66,7 +66,7 @@ def test_available_metrics():
 
 
 def make_commit(commit_data=None, project_data=None):
-  project = SimpleNamespace(data=project_data)
+  project = SimpleNamespace(id="isp/denoiser", data=project_data)
   return SimpleNamespace(data=commit_data, project=project)
 
 
@@ -90,6 +90,29 @@ def test_saves_in_the_commit_and_the_reference_branch():
 
   save_metrics_definitions(session, commit, run_data({"psnr": {"smaller_is_better": False}}, branch="main"))
   assert commit.project.data == {"metrics_definitions": {"old": {}, "psnr": {"smaller_is_better": False}}}
+
+
+def test_only_those_who_speak_for_the_reference_branch_change_the_project():
+  # a developer can send any branch, and any reference_branch
+  commit = make_commit({}, {"metrics_definitions": {"loss": {"smaller_is_better": True}}})
+  with patch("backend.sender_trust.speaks_for_branch", return_value=False) as speaks:
+    save_metrics_definitions(MagicMock(), commit, run_data({"loss": {"smaller_is_better": False}}, branch="main"))
+  speaks.assert_called_once_with("isp/denoiser", "main")
+  assert commit.data["metrics_definitions"] == {"loss": {"smaller_is_better": False}}
+  assert commit.project.data["metrics_definitions"] == {"loss": {"smaller_is_better": True}}
+
+
+def test_scripts_can_send_partial_definitions():
+  commit = make_commit({"metrics_definitions": {"psnr": {"label": "PSNR", "smaller_is_better": False}}},
+                       {"qatools_metrics": {"available_metrics": {"loss": {"label": "Loss"}}}})
+  assert completed_definitions({"frames": {"suffix": " f"}, "psnr": {"suffix": " dB"}, "loss": {"suffix": "%"}, "bad": 1}, commit) == {
+    # leaving it out would mean "smaller is better"
+    "frames": {"suffix": " f", "smaller_is_better": None},
+    # what the code said stays
+    "psnr": {"label": "PSNR", "smaller_is_better": False, "suffix": " dB"},
+    # the metrics file says it: smaller is better
+    "loss": {"suffix": "%"},
+  }
 
 
 def test_projects_without_definitions_get_them():

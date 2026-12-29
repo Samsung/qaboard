@@ -2,12 +2,13 @@
 // notifications), grouped, searched by label, value or group.
 // - `field.typed`: a regular expression of the other values that can be typed, e.g. patterns like auth.*, or emails
 // - `field.search === 'users'`: users are searched as people type (Admin → Users' search), picked by user name
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Menu, MenuDivider, MenuItem } from "@blueprintjs/core";
 import { MultiSelect } from "@blueprintjs/select";
 
 import { usersQuery } from "../api";
+import { useDebounced } from "../../utils/useDebounced";
 
 
 export const optionLabel = (field, value) => field.options?.find(option => option.value === value)?.label ?? value;
@@ -24,19 +25,10 @@ export const canType = (field, query) => !!field.typed && !!query.trim() && new 
 
 const userOption = user => ({ value: user.user_name, label: user.full_name ? `${user.full_name} (${user.user_name})` : user.user_name, group: 'Users' });
 
-// What people type, once they pause
-const useDebounced = (value, delay = 250) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-};
 
 // Users found by name as people type
 const useUserOptions = (enabled, query) => {
-  const search = useDebounced(query.trim());
+  const search = useDebounced(query.trim(), 250);
   const { data } = useQuery({ ...usersQuery({ search, status: 'active' }), enabled: enabled && search.length > 0 });
   return enabled && search ? (data?.users ?? []).map(userOption) : [];
 };

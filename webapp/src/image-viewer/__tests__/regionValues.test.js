@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { readPlan, readAll, REQUEST_PIXELS } from '../regionValues';
 import { normalizeSensorSetting } from '../imageAnalysis';
-import { watchStillRegion } from '../sensorPanel';
+import { watchStillRegion } from '../useImageAnalysis';
 
 describe('reading the values of the view', () => {
   it('reads small views whole, by squares the server accepts', () => {

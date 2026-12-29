@@ -16,7 +16,11 @@ import time
 import logging
 import datetime
 from backend import clock
+from backend.clock import iso
 from typing import Dict, Iterable, List, Optional
+
+
+from .search import escape_like
 
 # What a request may carry
 MAX_EVENTS = 100
@@ -79,10 +83,6 @@ DEFAULT_DAYS = 30
 
 def utcnow():
   return clock.utcnow()
-
-
-def iso(date: Optional[datetime.datetime]) -> Optional[str]:
-  return f"{date.isoformat()}Z" if date else None
 
 
 # Cleaning what the clients send
@@ -289,10 +289,6 @@ def parse_date(value: Optional[str], end_of_day=False) -> Optional[datetime.date
   return when
 
 
-def like_escape(value: str) -> str:
-  return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-
-
 def clean_project(value: Optional[str]) -> Optional[str]:
   value = (value or '').strip().strip('/')
   return value or None
@@ -316,7 +312,7 @@ class Filters:
     period = self.period.previous() if previous else self.period
     params = {"since": period.since, "until": period.until}
     if self.project:
-      params.update(project=self.project, project_like=like_escape(self.project) + '/%')
+      params.update(project=self.project, project_like=escape_like(self.project) + '/%')
     return params
 
   def runs_where(self, alias_c='c', alias_o='o') -> str:
@@ -542,8 +538,7 @@ def events_counts(filters: Filters, previous=False) -> dict:
   """What people did: from the usage events"""
   no_jit()
   params = filters.params(previous)
-  row = one_of(COUNTS.format(where=filters.where()), params)
-  row = {k: int(v or 0) for k, v in row.items()}
+  row: dict = {k: int(v or 0) for k, v in one_of(COUNTS.format(where=filters.where()), params).items()}
   by_kind = {kind: row.pop(f'batches_{kind}', 0) for kind in BATCH_KINDS}
   by_kind['cli'] = row.pop('cli_batches', 0)
   row['batches_started'] = row.pop('web_batches', 0) + by_kind['cli']
@@ -1013,7 +1008,7 @@ def projects(filters: Filters) -> List[dict]:
   seen_before = set()
   if current:
     seen_before = {row['project_id'] for row in rows_of(PROJECTS_SEEN_BEFORE, {"since": filters.period.since, "projects": sorted(current)})}
-  result = []
+  result: list[dict] = []
   for project_id in ids:
     row = current.get(project_id, {})
     people = int(row.get('people') or 0)

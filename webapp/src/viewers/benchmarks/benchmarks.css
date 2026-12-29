@@ -1,10 +1,11 @@
 /* The benchmark viewer (BenchmarksViewer.jsx). Colors are Blueprint's, and follow the theme. */
 .qa-bench {
-  --bench-slower: #cd4246;
-  --bench-faster: #238551;
+  /* read as text on the groups' and the selected row's backgrounds: a contrast of 4.5 at least */
+  --bench-slower: #ac2f33;
+  --bench-faster: #1c6e42;
   --bench-noise: #5f6b7c;
-  --bench-added: #2d72d2;
-  --bench-missing: #c87619;
+  --bench-added: #215db0;
+  --bench-missing: #935610;
   --bench-row-selected: rgba(45, 114, 210, 0.16);
   --bench-noise-band: rgba(143, 153, 168, 0.28);
   font-size: 13px;
@@ -170,4 +171,8 @@
 }
 @container (max-width: 560px) {
   .qa-bench-col-bar, .qa-bench-col-spread { display: none; }
+}
+/* phones: the change says more than the reference's value, which the selected benchmark's details have */
+@container (max-width: 420px) {
+  .qa-bench-col-ref { display: none; }
 }

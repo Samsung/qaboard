@@ -1,10 +1,9 @@
 """
-Utilities to communicate with SIRC's LSF cluster.
+Utilities to communicate with an LSF cluster.
 
 If you run into issues with LSF
 - Search for IBM LSF's documentation online
-- Be aware our IT overwrites LSF utilities (eg bsub...) with custom wrappers.
-  Read them as they change environment variables.
+- Some organizations replace LSF's utilities (e.g. bsub) with wrappers that change environment variables: read them.
 
 Note:
 - Windows compatibility is not guaranteed since we rely on shell features (heredocs) and 
@@ -23,7 +22,7 @@ from pathlib import Path
 from dataclasses import dataclass, fields, replace, asdict
 from typing import Any, cast
 
-from .. import ui
+from .. import stopped, ui
 from .base import BaseRunner
 from .job import Job
 from ..run import RunContext
@@ -400,6 +399,7 @@ class LsfRunner(BaseRunner):
       # We will cancel all the jobs we sent
       import signal
       def sigterm_handler(_signo, _stackframe):
+        stopped.note(_signo)
         ui.echo('Aborted.')
         LsfRunner.stop_jobs(jobs, job_options)
         sys.exit(1)

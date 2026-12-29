@@ -6,8 +6,10 @@ import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DateTime } from 'luxon';
 
-import { clean_days, date_shortcuts, default_kind, describe_days, describe_estimated, max_bars, parse_days, recorded_of, timeline } from '../dates';
+import { clean_days, date_shortcuts, default_kind, describe_days, describe_estimated, max_bars, parse_days, recorded_of, slid_days, slider_of, timeline } from '../dates';
 import { Dates } from '../Dates';
+// Dates loads it on demand: on a busy CI host its first import takes longer than waitFor's 5 s
+import '../../components/DateRangeInput';
 import { describe_filters, facetsQuery, filters_key, inputs_filters_from_query, inputs_params } from '../api';
 
 describe('ranges of days', () => {
@@ -52,6 +54,30 @@ describe('the timeline', () => {
     }
     expect(timeline([['2025-03-01', 3], ['2025-03-03', 1]]).bars.map(b => b.count)).toEqual([3, 0, 1]);
     expect(timeline([]).bars).toEqual([]);
+  });
+});
+
+describe('the slider under the timeline', () => {
+  const { unit, bars } = timeline([['2025-01-10', 3], ['2027-03-02', 1]]);
+  const n = bars.length;
+  test('has its handles around the bars of the range', () => {
+    expect([unit, n]).toEqual(['month', 27]);
+    expect(slider_of(bars, null)).toEqual([0, n]);
+    expect(slider_of(bars, { from: '2025-02-01', to: '2025-02-28' })).toEqual([1, 2]);
+    expect(slider_of(bars, { from: '2025-02-10', to: null })).toEqual([1, n]);
+    // a range from the calendar, before or after every input
+    expect(slider_of(bars, { from: '2020-01-01', to: '2020-02-01' })).toEqual([0, 0]);
+    expect(slider_of(bars, { from: '2030-01-01', to: null })).toEqual([n, n]);
+  });
+
+  test('gives whole bars, no limit at the ends, and keeps the day of the handle people left alone', () => {
+    expect(slid_days(bars, [1, 3], null)).toEqual({ from: '2025-02-01', to: '2025-03-31' });
+    expect(slid_days(bars, [0, 3], null)).toEqual({ from: null, to: '2025-03-31' });
+    expect(slid_days(bars, [0, n], { from: '2025-02-01', to: '2025-02-28' })).toEqual({ from: null, to: null });
+    expect(slid_days(bars, [1, 5], { from: '2025-02-10', to: '2025-02-20' })).toEqual({ from: '2025-02-10', to: '2025-05-31' });
+    // never empty: the bar next to both handles
+    expect(slid_days(bars, [2, 2], null)).toEqual({ from: '2025-03-01', to: '2025-03-31' });
+    expect(slid_days(bars, [n, n], null)).toEqual({ from: '2027-03-01', to: null });
   });
 });
 
@@ -103,6 +129,27 @@ describe('the Date section', () => {
     fireEvent.click(within(section).getByRole('button', { name: 'Jun 10, 2025: 5 inputs' }));
     expect(onFilters).toHaveBeenLastCalledWith({ modified: '2025-06-10' });
     expect(within(section).getByText('2 inputs with no modified date: left out')).toBeInTheDocument();
+  });
+
+  test('the slider: a range of days, live while people drag, a filter once they release it', () => {
+    const onFilters = vi.fn();
+    render(<Page onFilters={onFilters}/>);
+    const start = screen.getByRole('slider', { name: 'Start of the days recorded' });
+    fireEvent.keyDown(start, { key: 'ArrowRight' });
+    // 3 days, the first left out
+    expect(screen.getByText('since Mar 2, 2025')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mar 1, 2025: 3 inputs' })).not.toHaveClass('qa-in-range');
+    expect(onFilters).not.toHaveBeenCalled();
+    fireEvent.keyUp(start, { key: 'ArrowRight' });
+    expect(onFilters).toHaveBeenCalledExactlyOnceWith({ recorded: '2025-03-02..' });
+    expect(start).toHaveAttribute('aria-valuetext', 'Mar 2, 2025');
+    // back to the end: no filter
+    fireEvent.keyDown(start, { key: 'ArrowLeft' });
+    fireEvent.keyUp(start, { key: 'ArrowLeft' });
+    expect(onFilters).toHaveBeenLastCalledWith({ recorded: '' });
+    // all the inputs in one bar: nothing to slide
+    fireEvent.click(screen.getByRole('radio', { name: 'Modified' }));
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
   });
 
   test('the calendar: a shortcut, and only one end once it closes', async () => {

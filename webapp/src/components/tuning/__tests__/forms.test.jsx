@@ -60,6 +60,21 @@ describe('TuningForm', () => {
     await waitFor(() => expect(fetch.mock.calls.some(([url, init]) => url.startsWith('/api/v1/commit/abcdef12/batch/check') && JSON.parse(init.body).run_on === 'agent:korea')).toBe(true));
   });
 
+  it("doesn't bring up artifacts, or the reference, when nothing is wrong with them", async () => {
+    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly' });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')
+      ? json({ tests: [{ input_path: 'a.raw' }] })
+      : json({ errors: [], warnings: [] }));
+    const { container } = renderWithProviders(
+      <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+      { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+    );
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.startsWith('/api/v1/commit/abcdef12/batch/check'))).toBe(true));
+    expect(await screen.findByRole('button', { name: 'Start 1 run' })).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/artifact|reference/i);
+    expect(fetch.mock.calls.some(([url]) => url.includes('/artifacts/'))).toBe(false);
+  });
+
   it('remembers the form, counts runs and starts experiments', async () => {
     usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly', parameter_search: '{"a": [1, 2]}', values_mode: 'text' });
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')
@@ -807,14 +822,17 @@ describe('TuningForm', () => {
     expect(screen.getByTestId('optimize-no-metrics')).toHaveTextContent("This commit's runs return no metrics yet");
   });
 
-  it('asks before starting the automated tuning over', async () => {
+  it('starts the automated tuning over, with an Undo', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
     usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', optimize_mode: 'yaml', parameter_search_auto: 'my: edits' });
-    renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
+    const { unmount } = renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
     fireEvent.click(screen.getByText('Start over'));
-    expect(screen.getByTestId('editor-tuning-auto')).toHaveValue('my: edits');
-    await act(async () => fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Start over')));
-    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).not.toBe('my: edits');
+    expect(screen.getByTestId('editor-tuning-auto').value).toContain('search_space: []');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // also once people left the form
+    unmount();
+    vi.mocked(toaster.show).mock.lastCall[0].action.onClick();
+    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toBe('my: edits');
   });
 
   it('builds the automated tuning step by step, and starts it once it is complete', async () => {

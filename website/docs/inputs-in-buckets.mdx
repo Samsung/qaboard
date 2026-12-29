@@ -34,8 +34,8 @@ Inputs in buckets are new: names and limits may change. [What isn't there yet](#
 :::
 
 ## Set it up {/* #setup */}
-1. **Put the inputs in a bucket**, under a folder: `s3://team-datasets/camera/`. Amazon S3, Cloudflare R2, MinIO
-   and other storages that speak S3's API work.
+1. **Put the inputs in a bucket**, under a folder: `s3://team-datasets/camera/`. Amazon S3, Cloudflare R2
+   and other storages that speak S3's API work ([your own server](/docs/storage/s3-servers)).
 2. **Connect the bucket**: in the project, open **Admin → Storage → Connect a bucket** and tick **Inputs**. This unticks
    the rest, because a bucket of inputs is only read: runs' files never go there. Name the bucket and the folder, and
    give credentials that only read. The form shows the policy to give them (read the folder's files, list them). It
@@ -166,8 +166,9 @@ for one project and a MinIO bucket for another.
 - **S3's API only**: no Google Cloud Storage or Azure Blob URLs (their S3-compatible endpoints work).
 - `qa batch` lists at most 100,000 files per database at once: name a folder in the batch's inputs for more.
 - A batch with `only` or `exclude` and a custom `metadata()` downloads every input it lists, where `qa batch` runs,
-  since `metadata()` may read them: put the cache on a disk the runs share. Your own `iter_inputs` sees inputs that
+  a few at a time, since `metadata()` may read them: put the cache on a disk the runs share. Your own `iter_inputs` sees inputs that
   aren't downloaded yet ([not stable](/docs/metadata-integration-external-databases#integrating-with-external-input-databases)).
+  `qa inputs add` also downloads them for `metadata()`, unless you use `--no-metadata`.
   With a [mount](#mounts) both work as before.
 - The server makes thumbnails and pixel readouts from a copy of the file, up to 1 GB a file: bigger inputs have no
   thumbnail. The viewers stream them from the bucket.

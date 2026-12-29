@@ -1,43 +1,21 @@
-# QA-Board's Website and Docs
-This website is built using [Docusaurus](https://docusaurus.io/), a modern static website generator.
+# QA-Board's website and docs
+The [website](https://samsung.github.io/qaboard), the docs and the release notes, built with
+[Docusaurus](https://docusaurus.io/). The rules to follow when you write are in [CLAUDE.md](CLAUDE.md) and
+[STYLE.md](STYLE.md).
 
-### Usage with docker
-To open a shell in the docker environment (add your site's overlay if you have one, e.g. `-f ../qaboard-site/mysite/mysite.yml`): 
+### Start it
 ```bash
-# to just build:
-# docker compose -f docker-compose.yml -f development.yml build website
-docker compose -f docker-compose.yml -f development.yml run -p6051:3000 --entrypoint /bin/sh website
+yarn install
+yarn start     # http://localhost:3000/qaboard/: most changes show without a restart
+yarn build     # what CI runs: it finds broken links
 ```
+The docs are also built into the web app, at */docs*: `QABOARD_DOCS_FOR_WEBAPP=1 yarn start` serves them there.
 
-Now you can do all the commands of the regular setup:
-
-```
-/website $ npm run docusaurus start -- --host 0.0.0.0 --no-open --poll
-```
-
-### Installation
-To install:
-
+With Docker (add your site's overlay if you have one, e.g. `-f ../qaboard-site/mysite/mysite.yml`), on
+http://localhost:6051/docs:
 ```bash
-yarn
+docker compose -f docker-compose.yml -f development.yml up website
 ```
-
-This command starts a local development server and opens up a browser window. Most changes are reflected live without having to restart the server:
-
-```bash
-$ yarn start
-#=> without docker, listens to http://localhost:3000/qaboard/docs
-#=> with dockeer    listens to http://localhost:6051/docs
-QABOARD_DOCS_FOR_WEBAPP
-
-# To host the docs at /docs not /qaboard/docs:
-export QABOARD_DOCS_FOR_WEBAPP=1
-
-# if you do not use docker, where it's preconfigured,
-# when doing dev you often will want to use
-NODE_TLS_REJECT_UNAUTHORIZED=0 CHOKIDAR_USEPOLLING=true DANGEROUSLY_DISABLE_HOST_CHECK=true HOST=0.0.0.0 PORT=3001 yarn start --host 0.0.0.0
-```
-
 
 ### Site docs
 A site's folder in its site directory (website/docs/backend-admin/site-directory.mdx) can have `site-docs/`: pages for
@@ -74,16 +52,7 @@ The build fails on unknown shot ids.
 - The website's docker image is built from the repository's root, and only gets the files listed in
   `Dockerfile.dockerignore`: add a file there before showing it.
 
-### Command commands
-#### Build
-
-```
-$ yarn build
-```
-
-This command generates static content into the `build` directory and can be served using any static contents hosting service.
-
-#### Deployment
+### Deployment
 
 The Website workflow (`.github/workflows/website.yml`) deploys `master` to GitHub Pages (repository Settings > Pages >
 Source: GitHub Actions). The Algolia crawler updates the search index every day; to update it right after a deploy,
@@ -110,7 +79,7 @@ recordExtractor: ({ $, helpers }) => {
       // ...the rest as in DocSearch's Docusaurus template
 ```
 
-#### Search engines and AI assistants
+### Search engines and AI assistants
 Google says its AI Overviews and AI Mode need nothing more than pages it can index
 ([AI features and your website](https://developers.google.com/search/docs/appearance/ai-features)). The public site's
 build gives search engines and AI assistants what they read (the docs built into the web app get none of it, and are

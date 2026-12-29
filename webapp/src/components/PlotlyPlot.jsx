@@ -1,8 +1,8 @@
 // The prebuilt bundle is already minified, it keeps our builds fast
 import Plotly from "plotly.js/dist/plotly.min.js";
 import createPlotlyComponent from "react-plotly.js/factory";
-import { useIsDark } from "../theme";
-import { useIsPhone } from "../siderState";
+import { useIsDark } from "../design/theme";
+import { useIsPhone } from "../sider/siderState";
 
 // Plotly draws synchronously. When many plots change at once (e.g. switching the reference on the commit page),
 // react-plotly.js would draw them all in one long task, and the page would freeze until they're done. We draw them
@@ -19,12 +19,16 @@ const drawNext = () => {
   queue.shift()();
   schedule();
 };
+// Plotly's logo is a link, a stop for the Tab key, that only has a picture: screen readers read its address
+const name_logo = gd => gd.querySelector?.('a.plotlyjsicon')?.setAttribute('aria-label', 'Produced with Plotly.js');
 const react = (gd, figure) => new Promise((resolve, reject) => {
   queue.push(() => {
     // unmounted while waiting
     if (!gd.isConnected) return resolve(gd);
     try {
-      resolve(Plotly.react(gd, figure));
+      const drawn = Plotly.react(gd, figure);
+      name_logo(gd);
+      resolve(drawn);
     } catch (error) {
       reject(error);
     }
@@ -93,6 +97,10 @@ export const dark_template = {
     hoverlabel: { bgcolor: "#2f343c", bordercolor: "#5f6b7c", font: { color: "#f6f7f9" } },
     modebar: { bgcolor: "rgba(0,0,0,0)", color: "#abb3bf", activecolor: "#f6f7f9" },
   },
+  data: {
+    // white by default, under the light text
+    table: [{ header: { fill: { color: "#2f343c" }, line: { color: "#5f6b7c" } }, cells: { fill: { color: "rgba(0,0,0,0)" }, line: { color: "#5f6b7c" } } }],
+  },
 };
 
 // In-place too: we only set or remove our own template
@@ -105,20 +113,28 @@ export const applyTemplate = (layout, dark) => {
 };
 
 // Shows the hover label as if the pointer were at {xval} (in data coordinates: milliseconds on date axes),
-// or for these points: [{curveNumber, pointNumber}]. E.g. from the keyboard
-export const hover = (gd, where) => Plotly.Fx.hover(gd, where);
-export const unhover = gd => Plotly.Fx.unhover(gd);
+// or for these points: [{curveNumber, pointNumber}]. E.g. from the keyboard. subplot: 'x2y2', else the first
+export const hover = (gd, where, subplot) => gd.isConnected ? Plotly.Fx.hover(gd, where, subplot) : undefined;
+export const unhover = gd => gd.isConnected ? Plotly.Fx.unhover(gd) : undefined;
 export const restyle = (gd, update) => gd.isConnected ? Plotly.restyle(gd, update) : undefined;
 // Plotly keeps the edits users make (zoom, pan...) across redraws with the same uirevision: this one is kept like theirs.
 // Plotly's own mouse handlers do the same (plot_api.js' guiEdit), with a private function it doesn't export.
-export const relayoutLikeUsers = (gd, update) => {
+const like_users = edit => (gd, ...args) => {
   if (!gd.isConnected || !gd._fullLayout) return undefined;
   gd._fullLayout._guiEditing = true;
   try {
-    return Plotly.relayout(gd, update);
+    return edit(gd, ...args);
   } finally {
     gd._fullLayout._guiEditing = false;
   }
+};
+export const relayoutLikeUsers = like_users((gd, update) => Plotly.relayout(gd, update));
+export const restyleLikeUsers = like_users((gd, update, traces) => Plotly.restyle(gd, update, traces));
+
+// Saves a figure ({ data, layout }) that may not be on the page as a PNG, twice its size: sharp in slides
+export const download = (figure, { filename, width, height }) => {
+  upgradeFigure(figure.data, figure.layout);
+  return Plotly.downloadImage(figure, { format: "png", scale: 2, filename, width, height });
 };
 
 // Since plotly.js@4 the mode bar has an "Upload to Cloud" button by default: it would send the data to Plotly's servers.

@@ -5,12 +5,16 @@ reports, benchmark files, profiles, coverage, logs.
     pytest --junitxml=junit.xml --benchmark-json=pytest.benchmarks.json
     qa upload junit.xml pytest.benchmarks.json
     qa upload allure-results/          # Allure's folder: its results also go in one file, allure-results.json
+    qa upload --each-row results.csv --input-from scene    # a table: a run per row (qaboard/result_tables.py)
+    qa upload results.json             # what `promptfoo eval -o results.json` writes: a run per test (qaboard/promptfoo.py)
 
 It is `qaboard.start_run()` from the shell (qaboard/active_run.py): the run has the same identity as any run (project,
 commit, batch, input, configurations), so the web app compares it with the reference's. The files are saved in the
 storage shared with the server, or sent to it without one (qaboard/upload.py). Test reports and benchmark files
-give the run its metrics (qaboard/junit.py, qaboard/benchmarks.py), read like the web app's viewers read them.
+give the run its metrics (qaboard/junit.py, qaboard/benchmarks.py), read like the web app's viewers read them. Robots' recordings
+(.mcap, .bag, .db3) give the events in their logs, plots and metrics (qaboard/recordings.py).
 """
+import functools
 import glob
 from importlib import import_module
 import json
@@ -21,17 +25,29 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NamedTuple, NoReturn
 
 import click
 
 from .conventions import ci_project
+from .metrics import Metric
+
+
+class RunToSend(NamedTuple):
+  name: str
+  files: dict[str, Path]
+  metrics: dict[str, Any]
+  # a run per test of a file: what tells them apart, what describes the test, why it couldn't run
+  configurations: list[Any] = []
+  metadata: dict[str, Any] = {}
+  error: str | None = None
 
 
 def trends_url(run: Any, metrics: dict[str, Any] | None) -> str | None:
   """The branch's Trends page in the web app, when the run was sent and its metrics say how they group (tests, benchmarks)"""
   from urllib.parse import quote
-  grouped = any(getattr(metric, 'definition', {}).get('group') for metric in (metrics or {}).values())
+  from .metrics import normalize
+  grouped = any(definition.get('group') for definition in normalize(metrics or {})[1].values())
   branch = run._setup.commit_data.get('commit_branch') if hasattr(run, '_setup') else None
   server = getattr(run, 'server', None)
   # (runs outside git have no branch: their placeholder, "<local:alice>", isn't one)
@@ -138,7 +154,7 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
   """The metrics of the test reports and benchmark files among `files`, recognized by their names like the web app does"""
   from .junit import junit_metrics, merge_reports
   from .test_reports import is_test_report, read_test_report
-  from .benchmarks import is_benchmarks, benchmark_metrics
+  from .benchmarks import is_benchmarks, benchmark_metrics, read_benchmarks
   metrics: dict[str, Any] = {}
   reports: list[list[dict[str, Any]]] = []
   has_reports = False
@@ -151,10 +167,12 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
         reports.append(read_test_report(file))
         has_reports = True
       elif name in benchmark_files:
-        # several benchmark files: their file's name tells apart benchmarks with the same name, and their charts
+        benchmarks = read_benchmarks(file)
+        # several benchmark files: their file's name tells apart benchmarks with the same name, and their charts. Not
+        # BenchmarkDotNet's, a file per class: the class is in the benchmarks' names
         stem = Path(name).name.split('.')[0]
-        several = len(benchmark_files) > 1
-        metrics.update(benchmark_metrics(file, prefix=f"{stem}_" if several else '', group=f"Benchmarks/{stem}" if several else 'Benchmarks'))
+        several = len(benchmark_files) > 1 and benchmarks.source != 'benchmarkdotnet'
+        metrics.update(benchmark_metrics(benchmarks, prefix=f"{stem}_" if several else '', group=f"Benchmarks/{stem}" if several else 'Benchmarks'))
     except Exception as e:
       from .ui import warning
       warning(f"No metrics read from {file}: {e}")
@@ -189,26 +207,80 @@ def unnamed_report(name: str, file: Path) -> str | None:
     return None
 
 
-def given_metrics(pairs: tuple[str, ...], metrics_file: str | None) -> dict[str, Any]:
-  """The metrics of --metrics FILE (a JSON object), then of -m key=value: numbers, true/false, else texts"""
-  metrics: dict[str, Any] = {}
+def given_metrics(pairs: tuple[str, ...], metrics_file: str | None) -> tuple[dict[str, Any], bool]:
+  """
+  The metrics of --metrics FILE, then of -m key=value: numbers, true/false, else texts. And whether the file says that
+  the run failed. FILE is like the metrics.json that `qa run` reads and writes (qaboard/metrics.py). They're checked
+  here, before anything is sent, and given back as such a file says them: a value, or {"value": 31.2, "suffix": " dB"}.
+  """
+  from .active_run import checked_metrics
+  from .metrics import normalize, read_metrics_file
+  from .targets import split_reasons
+  values: dict[str, Any] = {}
+  definitions: dict[str, dict[str, Any]] = {}
+  is_failed = False
   if metrics_file:
     try:
-      content = json.loads(Path(metrics_file).read_text())
+      values, definitions = read_metrics_file(Path(metrics_file), lambda message: click.secho(f"WARNING: {message}", fg='yellow', err=True))
     except (OSError, ValueError) as e:
       raise click.UsageError(f"--metrics {metrics_file}: {e}")
-    if not isinstance(content, dict):
-      raise click.UsageError(f"--metrics {metrics_file}: expected a JSON object, like {{\"accuracy\": 0.93}}")
-    metrics.update(content)
+    # the file of a `qa run`: whether it failed, and how long it took. Uploading takes another time
+    is_failed = values.pop('is_failed', None) is True
+    values.pop('compute_time', None)
+  pair_values = named_values(pairs, '-m', 'metrics as name=value, like -m accuracy=0.93')
+  if 'is_failed' in pair_values:
+    raise click.UsageError("-m is_failed: use --failed to say that the run failed")
+  from_pairs = normalize(pair_values, lambda message: click.secho(f"WARNING: {message}", fg='yellow', err=True))
+  values.update(from_pairs[0])
+  definitions.update(from_pairs[1])
+  try:
+    checked_metrics({key: value for key, value in split_reasons(values)[0].items() if not (key == 'params' and isinstance(value, dict))})
+  except (TypeError, ValueError) as e:
+    raise click.UsageError(f"{f'--metrics {metrics_file}: ' if metrics_file else ''}{str(e).removeprefix('run.log_metrics(): ')}")
+  return {key: {'value': value, **definitions[key]} if key in definitions else value for key, value in values.items()}, is_failed
+
+
+def named_values(pairs: tuple[str, ...], option: str, expected: str) -> dict[str, Any]:
+  """NAME=VALUE options as a mapping: values are JSON (numbers, true/false, lists), else texts"""
+  values: dict[str, Any] = {}
   for pair in pairs:
     key, separator, value = pair.partition('=')
     if not separator or not key.strip():
-      raise click.UsageError(f"-m {pair}: give metrics as name=value, like -m accuracy=0.93")
+      raise click.UsageError(f"{option} {pair}: give {expected}")
     try:
-      metrics[key.strip()] = json.loads(value)
+      values[key.strip()] = json.loads(value)
     except ValueError:
-      metrics[key.strip()] = value
-  return metrics
+      values[key.strip()] = value
+  return values
+
+
+SAME_UNITS = {'sec': 's', 'secs': 's', 'second': 's', 'seconds': 's', 'msec': 'ms', 'msecs': 'ms', 'milliseconds': 'ms', 'us': 'µs', 'μs': 'µs'}
+
+
+@functools.cache
+def warn_about_unit(key: str, unit: str, declared: str) -> None:
+  """Once per metric, however many runs have it"""
+  click.secho(f"WARNING: {key} is in {unit} in the files, and in {declared} in the project's metrics file: its values will read as {declared}, without being converted.", fg='yellow', err=True)
+
+
+def as_the_project_says(metrics: dict[str, Any], available_metrics: dict[str, Any] | None) -> dict[str, Any]:
+  """
+  The metrics read from files, with only the fields of their definitions that the project's metrics file doesn't have.
+  What we send wins over the metrics file, for all the runs of the commit: a file's `latency` in seconds isn't the
+  project's, in ms.
+  """
+  shown: dict[str, Any] = {}
+  for key, value in metrics.items():
+    declared = (available_metrics or {}).get(key)
+    if isinstance(value, Metric) and isinstance(declared, dict):
+      unit, declared_unit = (str(definition.get('suffix') or '').strip() for definition in (value.definition, declared))
+      unit, declared_unit = SAME_UNITS.get(unit, unit), SAME_UNITS.get(declared_unit, declared_unit)
+      # with a scale, the project says how to convert them
+      if unit and declared_unit and unit != declared_unit and 'scale' not in declared:
+        warn_about_unit(key, unit, declared_unit)
+      value = Metric(float(value), **{field: v for field, v in value.definition.items() if field not in declared})
+    shown[key] = value
+  return shown
 
 
 def default_input(paths: list[Path]) -> str:
@@ -233,16 +305,22 @@ def default_input(paths: list[Path]) -> str:
 @click.argument('paths', nargs=-1, required=True)
 @click.option('-i', '--input', 'input_name', help="The run's name: what it tested. Default: the path's name without its extension; in a CI job, the job's name first (unit-tests/junit), or alone with several paths.")
 @click.option('--each', is_flag=True, help="One run per path, named after it, instead of one run with everything.")
+@click.option('--each-row', is_flag=True, help="One run per row of the table given, a CSV or TSV file with a header: its number columns are the run's metrics.")
+@click.option('--input-from', multiple=True, metavar='COLUMNS', help="With --each-row: the columns that name each run's input, like scene or Subset,Type (joined with /).")
+@click.option('--config-from', multiple=True, metavar='COLUMNS', help="With --each-row: the columns that are each run's configuration, like lr,seed.")
+@click.option('--metadata-from', multiple=True, metavar='COLUMNS', help="With --each-row: number columns that describe the input rather than measure it, like age. Text columns do by default.")
+@click.option('--where', multiple=True, metavar='COLUMN=VALUE', help="With --each-row: keep the rows with this value. Repeat it for more columns, or for other values of a column.")
 @click.option('--as', 'rename', metavar='NAME', help="Save the only file (or folder) given under this name in the run, e.g. --as junit.xml so that the test viewer opens it.")
 @click.option('--batch', 'batch_name', help="A group name shown on the run's card, e.g. unit-tests, like `qa batch <batch>`. Not the web app's batch: that is `qa --label <label> upload`.")
 @click.option('-m', '--metric', 'metric_pairs', multiple=True, metavar='NAME=VALUE', help="A metric of the run. Repeat it for more.")
-@click.option('--metrics', 'metrics_file', type=click.Path(exists=True, dir_okay=False), help="A JSON file with metrics of the run, like {\"accuracy\": 0.93}.")
-@click.option('--no-read', is_flag=True, help="Don't read metrics from the test reports and benchmark files.")
+@click.option('--metrics', 'metrics_file', type=click.Path(exists=True, dir_okay=False), help="A JSON file with metrics of the run, like {\"accuracy\": 0.93}, or the metrics.json of a `qa run`.")
+@click.option('--metadata', 'metadata_pairs', multiple=True, metavar='NAME=VALUE', help="What describes the input, e.g. --metadata device=watch-6, to group runs in the web app. Repeat it for more. It doesn't identify the run: all the runs of the input show it.")
+@click.option('--no-read', is_flag=True, help="Save the files as they are: don't read metrics from test reports and benchmark files, nor events from recordings.")
 @click.option('--failed', is_flag=True, help="The run failed: what made these files couldn't finish.")
 @click.option('--project', help="The project, like group/repo. Default: the qaboard.yaml's, or in CI the repository's.")
 @click.option('--commit', help="The commit the files are about. Default: the git HEAD, or the CI's commit.")
 @click.pass_context
-def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metrics_file, no_read, failed, project, commit):
+def upload(ctx, paths, input_name, each, each_row, input_from, config_from, metadata_from, where, rename, batch_name, metric_pairs, metrics_file, metadata_pairs, no_read, failed, project, commit):
   """
   Save files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file.
 
@@ -251,11 +329,14 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
       qa --label nightly upload --input unit-tests junit.xml pytest.benchmarks.json coverage/
       qa upload --each 'build/test-results/*.xml'
       qa -c O3 upload --input codec cpu.folded -m throughput_mbps=812.5
+      qa upload --each-row results.csv --input-from scene
 
   A file keeps its name in the run, a folder its name and content. The web app opens files with the viewer their
   name picks, next to the reference run's: junit.xml, *.trx, go-test.json, ctrf-report.json and *.tap are test reports, *.benchmarks.json benchmark
   files, *.folded flame graphs... Test reports and benchmark files also give the run its metrics. Allure's
   allure-results/ folder is saved with its results in one file too, allure-results.json, that the test viewer opens.
+  Robots' recordings (.mcap, .bag, .db3) give the errors and warnings in their logs.
+  promptfoo's results (`promptfoo eval -o results.json`) become a run per test, with its conversation.
 
   The run is identified like those of `qa run`: the project, the commit, the batch (`qa --label`), its input (--input)
   and configurations (`qa --configuration`). Uploading the same again replaces it.
@@ -265,9 +346,12 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
   with it (`storage` in qaboard.yaml). Outside a project, `qa upload` writes nothing in the current folder.
   `qa --dryrun upload` says what it would send, without a server.
   """
+  from . import storage_quota
   from .active_run import plan_run, start_run, uploads_cache, RunArgumentError, RunRefused
   from .ui import fail
-  from .credentials import default_server
+  from .credentials import default_server, which_server
+  from .promptfoo import is_promptfoo, read_runs
+  from .recordings import read_recordings
   # (not `from . import config`: the package has the project's configuration under that name)
   config = import_module('qaboard.config')
   # the options of the `qa` group (qa.py): --label, --configuration and --platform mean what they mean for `qa run`
@@ -276,17 +360,23 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
     raise click.UsageError("`qa upload` sends the run to QA-Board: it can't be --offline. `qa --dryrun upload` says what it would send.")
   if each and (input_name or rename):
     raise click.UsageError("--each names each run after its path: it can't be used with --input or --as.")
+  table_options = {'--input-from': input_from, '--config-from': config_from, '--metadata-from': metadata_from, '--where': where}
+  if each_row and (each or rename or no_read or (input_name and input_from)):
+    raise click.UsageError("--each-row makes a run of each row of a table: it can't be used with --each, --as or --no-read, nor --input with --input-from.")
+  if not each_row and any(table_options.values()):
+    raise click.UsageError(f"{next(name for name, value in table_options.items() if value)} is about the columns of a table: give --each-row too.")
   dryrun = bool(group.get('dryrun'))
   server, server_source = default_server()
   if server_source is None and not dryrun:
-    fail("Which QA-Board server? Sign in to it first.",
-         hint=["qa auth login --server https://qaboard.example.com", "In CI: set QABOARD_URL and QABOARD_TOKEN."])
+    message, hints = which_server(ci=config.is_ci)
+    fail(message, hint=hints)
   if config.project is None and not project and not ci_project():
     raise click.UsageError("Which project? Give --project group/repo, or run `qa upload` in a project (a folder with a qaboard.yaml).")
   found = expand(paths)
   # shared runs are copied in the project's output/ folder before they are sent (or in the storage): not to upload again
   local_runs = ((config.project_dir or Path.cwd()) / 'output').resolve()
-  metrics = given_metrics(metric_pairs, metrics_file)
+  metrics, file_says_failed = given_metrics(metric_pairs, metrics_file)
+  metadata = named_values(metadata_pairs, '--metadata', 'metadata as name=value, like --metadata device=watch-6')
   # a JSON configuration is a mapping of parameters, like `qa -c '{"lr": 0.1}'`
   configurations = []
   for configuration in group.get('configurations') or ():
@@ -296,44 +386,61 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
       parsed = configuration
     configurations.append(parsed if isinstance(parsed, dict) else configuration)
 
-  # everything is checked before anything is sent
-  runs = []
-  # Allure's results in one file, until the runs are sent
-  combined = Path(ctx.with_resource(tempfile.TemporaryDirectory(prefix='qa-upload-')))
-  for index, run_paths in enumerate([[path] for path in found] if each else [found]):
-    files = with_allure_results(files_of(run_paths, rename, skipped=local_runs), combined / str(index))
-    runs.append((input_name or default_input(run_paths), files, {**({} if no_read else read_metrics(files)), **metrics}))
-  if len({name for name, _, _ in runs}) != len(runs):
-    raise click.UsageError("--each names each run after its path, without its extension: some of these paths would be the same run. Upload them one by one, with --input.")
   # what identifies the runs and where they go: the same for --dryrun's plan_run() and start_run()
   arguments: dict[str, Any] = dict(
-    configs=configurations, label=group.get('label'), batch=batch_name, project=project, commit=commit,
+    label=group.get('label'), batch=batch_name, project=project, commit=commit,
     platform=group.get('platform'), share=True,
     # a project that keeps its storage: from where it isn't mounted (a GitHub runner...), over HTTP
     _from_upload=True,
   )
+  if each_row:
+    name = input_name if input_name or input_from else default_input(found)
+    return upload_rows(found, name, {**arguments, 'configs': configurations}, metrics, metadata, failed=failed, dryrun=dryrun, input_from=input_from, config_from=config_from, metadata_from=metadata_from, where=where)
+
+  # everything is checked before anything is sent
+  runs: list[RunToSend] = []
+  # what we said of each run's recordings, for its log
+  said: dict[str, list[str]] = {}
+  # Allure's results in one file, and what we read from recordings, until the runs are sent
+  combined = Path(ctx.with_resource(tempfile.TemporaryDirectory(prefix='qa-upload-')))
+  for index, run_paths in enumerate([[path] for path in found] if each else [found]):
+    # promptfoo's results: a run per test, unless they are to be saved as a file
+    if len(run_paths) == 1 and not rename and not no_read and is_promptfoo(run_paths[0]):
+      evals = read_runs(run_paths[0])
+      click.secho(f"qaboard: {run_paths[0]} has promptfoo's results: {len(evals)} runs, one per test. --no-read saves it as a file of one run instead.", dim=True, err=True)
+      for i, test in enumerate(evals):
+        transcript = combined / str(index) / str(i) / 'transcript.json'
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text(json.dumps(test.transcript, ensure_ascii=False), encoding='utf-8')
+        name = f"{input_name}/{test.name}" if input_name else test.name
+        runs.append(RunToSend(name, {'transcript.json': transcript}, {**as_the_project_says(test.metrics, config.available_metrics), **metrics}, [test.configuration] if test.configuration else [], test.metadata, test.error))
+      continue
+    files = with_allure_results(files_of(run_paths, rename, skipped=local_runs), combined / str(index))
+    name, read = input_name or default_input(run_paths), {}
+    if not no_read:
+      files, read, said[name] = read_recordings(files, combined / str(index), ((config.config or {}).get('outputs') or {}).get('recordings'))
+      read = as_the_project_says({**read_metrics(files), **read}, config.available_metrics)
+    runs.append(RunToSend(name, files, {**read, **metrics}))
+  if len({(run.name, json.dumps(run.configurations)) for run in runs}) != len(runs):
+    raise click.UsageError("--each names each run after its path, without its extension: some of these paths would be the same run. Upload them one by one, with --input.")
   if dryrun:
+    from .metrics import normalize
     # what start_run() would do: the project, the commit, the batch, where the files go
     try:
-      plans = [plan_run(name, **arguments) for name, _, _ in runs]
+      plans = [plan_run(run.name, configs=[*configurations, *run.configurations], **arguments) for run in runs]
     except RunArgumentError as e:
       raise click.UsageError(e.cli)
     plan = plans[0]
-    for note in plan.notes:
-      click.echo(f"qaboard: {note}", err=True)
-    label = plan.raw_batch
-    if plan.batch != plan.raw_batch:
-      label = f"{plan.raw_batch} (your own, \"{plan.batch}\": outside the CI)"
-    if plan.batch_name:
-      label += f", {plan.batch_name} on the runs' cards"
-    is_commit = len(plan.commit) == 40 and all(c in '0123456789abcdef' for c in plan.commit)
-    click.echo(f"project: {plan.project}")
-    click.echo(f"commit: {plan.commit if is_commit else 'none (not in a git repository): give --commit <sha>'}")
-    click.echo(f"batch: {label}")
+    echo_destination(plan)
+    if metadata:
+      click.echo(f"input's metadata: {json.dumps(metadata)}")
     if not plan.uploads_files:
       click.echo("files: saved in the storage shared with the server")
     elif plan.server_source is None:
-      click.echo("files: sent to the QA-Board server (set QABOARD_URL to say which)")
+      message, hints = which_server(ci=config.is_ci)
+      click.echo(f"files: sent to a QA-Board server. {message}")
+      for hint in hints:
+        click.echo(f"  {hint}")
     else:
       from .credentials import resolve_token
       try:
@@ -342,16 +449,17 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
         token_source = None
       click.echo(f"files: sent to {plan.server}")
       click.echo(f"token: {f'from {token_source}' if token_source else 'none: run `qa auth login`, or set QABOARD_TOKEN'}")
-    for (name, files, run_metrics), run_plan in zip(runs, plans):
-      click.echo(f"{name}: {len(files)} files, {sum(file.stat().st_size for file in files.values())} bytes, metrics: {json.dumps({k: float(v) if isinstance(v, float) else v for k, v in run_metrics.items()})}")
+    for (name, files, run_metrics, own, _, _), run_plan in zip(runs, plans):
+      click.echo(f"{name}{''.join(f' {json.dumps(c, ensure_ascii=False)}' for c in own)}: {len(files)} files, {sum(file.stat().st_size for file in files.values())} bytes, metrics: {json.dumps(normalize(run_metrics)[0])}")
       click.echo(f"  folder: {run_plan.output_dir}{' (its latest attempt: a new one goes next to it)' if run_plan.new_attempt else ''}")
       for file_name in files:
         click.echo(f"  {file_name}")
     return
 
-  for name, files, run_metrics in runs:
+  shown_trends = nearly_full = None
+  for name, files, run_metrics, own, own_metadata, error in runs:
     try:
-      run = start_run(name, **arguments, capture_output=False)
+      run = start_run(name, configs=[*configurations, *own], **arguments, metadata={**own_metadata, **metadata}, capture_output=False)
     except RunArgumentError as e:
       # in the words of qa upload's options rather than start_run()'s arguments
       raise click.UsageError(e.cli)
@@ -365,26 +473,151 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
         run.log_artifact(file_name, file)
       if 'log.txt' not in files:
         # what the web app's Logs view shows: how the run was made
-        log = [f"qa {' '.join(shlex.quote(arg) for arg in sys.argv[1:])}", *(f"{file_name}  ({file.stat().st_size} bytes)" for file_name, file in files.items())]
+        log = [f"qa {' '.join(shlex.quote(arg) for arg in sys.argv[1:])}", *(f"{file_name}  ({file.stat().st_size} bytes)" for file_name, file in files.items()), *said.get(name, [])]
         run.log_artifact('log.txt', ('\n'.join(log) + '\n').encode())
       if run_metrics:
         run.log_metrics(run_metrics)
     except Exception as e:
       run.fail(e)
       fail(str(e))
-    if failed:
-      run.fail("qa upload --failed: what made these files failed.")
+    if failed or file_says_failed:
+      run.fail("qa upload --failed: what made these files failed." if failed else f"{metrics_file} says is_failed: what made these files failed.")
+    elif error:
+      run.fail(error)
     else:
       run.finish()
       trends = trends_url(run, run_metrics)
-      if trends:
+      if trends and trends != shown_trends:
+        shown_trends = trends
         # where the test reports and benchmarks of the branch's commits show, one after the other
         click.echo(f"qaboard: trends of the branch: {trends}", err=True)
+    nearly_full = run.quota_to_say() or nearly_full
     if not run.sent:
       # the same would happen to the next runs
+      storage_quota.warn(nearly_full)
       missing = "all the files of the run" if run.id is not None else "the run"
       fail(f"QA-Board doesn't have {missing} {name}: see above.")
     remove_copy(run.output_dir, uploads_cache())
+  # once, as the last run left it
+  storage_quota.warn(nearly_full)
+
+
+def echo_destination(plan: Any) -> None:
+  """--dryrun: which project, commit and batch the runs go to"""
+  for note in plan.notes:
+    click.echo(f"qaboard: {note}", err=True)
+  label = plan.raw_batch
+  if plan.batch != plan.raw_batch:
+    label = f"{plan.raw_batch} (your own, \"{plan.batch}\": outside the CI)"
+  if plan.batch_name:
+    label += f", {plan.batch_name} on the runs' cards"
+  is_commit = len(plan.commit) == 40 and all(c in '0123456789abcdef' for c in plan.commit)
+  click.echo(f"project: {plan.project}")
+  click.echo(f"commit: {plan.commit if is_commit else 'none (not in a git repository): give --commit <sha>'}")
+  click.echo(f"batch: {label}")
+
+
+def names_of(columns: list[str], shown: int = 8) -> str:
+  return ', '.join(columns[:shown]) + (f" and {len(columns) - shown} more" if len(columns) > shown else '')
+
+
+# How many rows are sent at the same time, like `qa batch` tells the server about its runs (api.NOTIFY_THREADS)
+ROW_THREADS = 4
+# --dryrun shows this many rows
+SHOWN_ROWS = 5
+
+
+def upload_rows(files: list[Path], name: str | None, arguments: dict[str, Any], metrics: dict[str, Any], metadata: dict[str, Any], *,
+                failed: bool, dryrun: bool, input_from: tuple[str, ...], config_from: tuple[str, ...], metadata_from: tuple[str, ...], where: tuple[str, ...]) -> None:
+  """
+  `qa upload --each-row`: the rows of the tables as runs (qaboard/result_tables.py), each told to the server in one
+  request, without files: tables have thousands of rows. Everything is checked before the first. `name`: the input,
+  when no column gives it.
+  """
+  from concurrent.futures import ThreadPoolExecutor
+  from .active_run import plan_run, save_ended_run, RunArgumentError, RunRefused
+  from .result_tables import OWN_METRICS, TableError, check_different, column_names, keep_rows, read_table, rows_as_runs
+  from .ui import fail
+  rows, tables = [], []
+  try:
+    for file in files:
+      if file.is_dir():
+        raise TableError(f"{file} is a folder: --each-row reads CSV or TSV files")
+      table = keep_rows(read_table(file), where)
+      found, columns = rows_as_runs(table, input_from=column_names(input_from, table, '--input-from'), config_from=column_names(config_from, table, '--config-from'),
+                                    metadata_from=column_names(metadata_from, table, '--metadata-from'))
+      tables.append(table)
+      rows.extend(found)
+      if not columns.metrics:
+        raise TableError(f"{file}: no column of numbers is left for the runs' metrics")
+      click.echo(f"qaboard: {file}: {len(found)} rows. Metrics: {names_of(columns.metrics)}."
+                 f"{f' The input is described by {names_of(columns.metadata)}.' if columns.metadata else ''}{f' Parameters: {names_of(columns.params)}.' if columns.params else ''}", err=True)
+      for note in columns.notes:
+        click.secho(f"NOTE: {note}", fg='yellow', err=True)
+    check_different(rows, tables)
+  except TableError as e:
+    raise click.UsageError(str(e))
+
+  # the plans of the same project and commit: read once
+  setup, plans = None, []
+  try:
+    for row in rows:
+      of_row: dict[str, Any] = {**arguments, 'configs': [*arguments['configs'], *([row.config] if row.config else [])]}
+      plan = plan_run(row.input or name, **of_row, _setup=setup)
+      setup = plan.setup
+      plans.append(plan)
+  except RunArgumentError as e:
+    raise click.UsageError(e.cli)
+  except (ValueError, TypeError) as e:
+    fail(str(e))
+  if dryrun:
+    echo_destination(plans[0])
+    for row, plan in list(zip(rows, plans))[:SHOWN_ROWS]:
+      click.echo(f"{' '.join([plan.input, *(json.dumps(c) if isinstance(c, dict) else c for c in plan.configurations)])}: "
+                 f"{json.dumps({k: float(v) if isinstance(v, float) else v for k, v in {**row.metrics, **metrics}.items()})}")
+    if len(rows) > SHOWN_ROWS:
+      click.echo(f"... and {len(rows) - SHOWN_ROWS} more runs")
+    return
+
+  def send(index: int) -> Any:
+    row = rows[index]
+    values = {**row.metrics, **metrics}
+    # the run's own, when the table says them
+    own = {key: values.pop(key) for key in OWN_METRICS if key in values}
+    compute_time = own.get('compute_time')
+    return save_ended_run(plans[index], values, params=row.params, metadata={**row.metadata, **metadata}, failed=failed or bool(own.get('is_failed')),
+                          compute_time=float(compute_time) if compute_time is not None else None)
+  try:
+    # alone: what the server refuses (no token, no access...) is said once, and it creates the commit and the batch
+    first = send(0)
+    if first.refusal is not None:
+      refused_run(RunRefused(first.refusal, first.server or '', first.output_dir))
+    if not first.sent:
+      fail("QA-Board didn't take the first row: see above. No row was saved.", hint="Run this qa upload again once the server answers.")
+    sent, stop = 1, False
+    lost: list[int] = []
+
+    def send_unless_stopped(index: int) -> bool:
+      return not stop and bool(send(index).sent)
+    executor = ThreadPoolExecutor(max_workers=ROW_THREADS, thread_name_prefix='qa-upload-row')
+    try:
+      with click.progressbar(executor.map(send_unless_stopped, range(1, len(rows))), length=len(rows) - 1, label='Saving the rows', file=sys.stderr, hidden=len(rows) < 50) as answers:
+        for index, answer in enumerate(answers, start=1):
+          if answer:
+            sent += 1
+          else:
+            stop = True
+            lost.append(index)
+    finally:
+      executor.shutdown(wait=True, cancel_futures=True)
+  except (ValueError, TypeError) as e:
+    fail(str(e))
+  if lost:
+    fail(f"QA-Board has {sent} of the {len(rows)} rows, not {rows[lost[0]].where}{' nor others' if len(lost) > 1 else ''}: see above.",
+         hint="Run this qa upload again once that is fixed: rows it already has are replaced.")
+  from urllib.parse import quote, urlencode
+  plan = plans[0]
+  click.echo(f"qaboard: {sent} runs saved: {first.server}/{quote(plan.project)}/commit/{quote(plan.commit, safe='')}?{urlencode({'batch': plan.batch})}", err=True)
 
 
 def remove_copy(run_dir: Path, cache: Path) -> None:

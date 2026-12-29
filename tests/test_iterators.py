@@ -288,7 +288,7 @@ class TestIterators(unittest.TestCase):
     """metadata(context) gets the RunContext, and the old metadata(absolute_input_path, database, input_path) still works"""
     import tempfile
     from qaboard.iterators import iter_inputs
-    from qaboard.utils import input_metadata
+    from qaboard.entrypoint import input_metadata
     from qaboard.run import RunContext
     with tempfile.TemporaryDirectory() as tmp:
       database = Path(tmp)
@@ -407,7 +407,7 @@ class TestIterators(unittest.TestCase):
         self.assertEqual([run.rel_input_path.as_posix() for run in runs], ['a.txt'])
 
   def test_metadata_signatures(self):
-    from qaboard.utils import _metadata_takes_context
+    from qaboard.entrypoint import _metadata_takes_context
     self.assertTrue(_metadata_takes_context(lambda context: None))
     self.assertTrue(_metadata_takes_context(lambda context, verbose=False: None))
     self.assertFalse(_metadata_takes_context(lambda absolute_input_path, database, input_path: None))

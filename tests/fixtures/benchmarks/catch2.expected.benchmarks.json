@@ -1,0 +1,62 @@
+{
+  "$schema": "https://samsung.github.io/qaboard/benchmarks.schema.json",
+  "qaboard_benchmarks": 1,
+  "source": "catch2",
+  "context": {
+    "harness": "Catch2 3.16.1"
+  },
+  "benchmarks": [
+    {
+      "name": "Fibonacci/fib 10",
+      "group": "Fibonacci",
+      "value": 1.0097200000000001e-09,
+      "unit": "s",
+      "statistic": "mean",
+      "stats": {
+        "mean": 1.0097200000000001e-09,
+        "stddev": 1.9392100000000002e-10,
+        "rounds": 30,
+        "iterations": 37079
+      }
+    },
+    {
+      "name": "Fibonacci/fib 15",
+      "group": "Fibonacci",
+      "value": 1.06818e-09,
+      "unit": "s",
+      "statistic": "mean",
+      "stats": {
+        "mean": 1.06818e-09,
+        "stddev": 2.0925200000000002e-10,
+        "rounds": 30,
+        "iterations": 44478
+      }
+    },
+    {
+      "name": "Checksum/sum/sum 64",
+      "group": "Checksum",
+      "value": 1.16318e-08,
+      "unit": "s",
+      "statistic": "mean",
+      "stats": {
+        "mean": 1.16318e-08,
+        "stddev": 2.89841e-09,
+        "rounds": 30,
+        "iterations": 5044
+      }
+    },
+    {
+      "name": "Checksum/sum/sum 4096",
+      "group": "Checksum",
+      "value": 2.89175e-07,
+      "unit": "s",
+      "statistic": "mean",
+      "stats": {
+        "mean": 2.89175e-07,
+        "stddev": 1.59071e-08,
+        "rounds": 30,
+        "iterations": 167
+      }
+    }
+  ]
+}

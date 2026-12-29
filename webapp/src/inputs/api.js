@@ -5,10 +5,11 @@
 import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 
 import { http } from "../api/http";
-import { path_segment, stringify_query } from "../selection";
+import { path_segment, stringify_query } from "../routing/selection";
 import { ref, is_ref } from '../publicIds';
 import { is_audio } from "../viewers/fileTypes";
 import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
+import { is_number } from "../utils/types";
 
 
 // -- Inputs
@@ -29,6 +30,7 @@ export const inputs_sorts = [
   { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
   { value: 'recorded', label: 'Recorded last', title: 'The inputs recorded most recently first: by the date of their file or first run when they don’t say' },
   { value: 'modified', label: 'Modified last', title: 'The inputs whose file was modified most recently first, those without the date last' },
+  { value: 'owner', label: 'File owner', title: 'By the name of who owns the file, the most recently used first for each, those without a known owner last' },
   { value: 'runs', label: 'Most runs', title: 'The inputs with the most runs first' },
   { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
   { value: 'path_desc', label: 'Path, Z to A', title: 'In reverse alphabetical order of their full path' },
@@ -49,15 +51,16 @@ export const sort_label = sort => {
 const is_sort = sort => inputs_sorts.some(s => s.value === sort) || !!parse_meta_sort(sort);
 
 const text = value => typeof value === 'string' ? value : '';
-const finite = value => typeof value === 'number' && Number.isFinite(value);
 // a metadata filter that leaves values out: {not: [values]}
 export const is_excluded = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && 'not' in filter;
+// a metadata filter on the words of the values: {text: 'tunnel -rain'} (text_terms in backend/backend/inputs/collections.py)
+export const is_text = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && 'text' in filter;
 // a metadata filter that is a range, {min, max}, not a list of values
-export const is_range = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && !is_excluded(filter);
+export const is_range = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && !is_excluded(filter) && !is_text(filter);
 // {min: 200} => {min: 200, max: null}; null without any bound
 const clean_range = range => {
-  const min = finite(range.min) ? range.min : null;
-  const max = finite(range.max) ? range.max : null;
+  const min = is_number(range.min) ? range.min : null;
+  const max = is_number(range.max) ? range.max : null;
   return min === null && max === null ? null : { min, max };
 };
 // '{"weather":["rain"]}' => {weather: ["rain"]}: values as text, like the server compares them; ranges as they are
@@ -75,9 +78,18 @@ const clean_excluded = filter => {
   const values = clean_values(filter.not);
   return values.length > 0 ? { not: values } : null;
 };
+// the server's limit
+export const max_meta_text = 200;
+const clean_text = filter => {
+  const words = text(filter.text).slice(0, max_meta_text).trim();
+  // a "-" or quotes alone: people are typing, it's no filter for the server either
+  return words.replace(/(^|\s)-?"{0,2}(?=\s|$)/g, '') ? { text: words } : null;
+};
+const clean_filter = filter => is_excluded(filter) ? clean_excluded(filter) : is_text(filter) ? clean_text(filter)
+  : is_range(filter) ? clean_range(filter) : clean_values(filter);
 const clean_meta = meta => !meta || typeof meta !== 'object' || Array.isArray(meta) ? {} : Object.fromEntries(Object.entries(meta)
-  .map(([key, filter]) => [key, is_excluded(filter) ? clean_excluded(filter) : is_range(filter) ? clean_range(filter) : clean_values(filter)])
-  .filter(([key, filter]) => key && filter && (is_range(filter) || is_excluded(filter) || filter.length > 0)));
+  .map(([key, filter]) => [key, clean_filter(filter)])
+  .filter(([key, filter]) => key && filter && (!Array.isArray(filter) || filter.length > 0)));
 // ...and back, for the URL and the API: '' without filters
 export const stringify_meta = meta => Object.keys(clean_meta(meta)).length ? JSON.stringify(clean_meta(meta)) : '';
 // a value to keep, added or removed (it replaces a range or left-out values on the key)
@@ -98,16 +110,19 @@ export const invert_meta = (meta, key) => {
   if (is_excluded(filter)) return clean_meta({ ...meta, [key]: filter.not });
   return Array.isArray(filter) ? clean_meta({ ...meta, [key]: { not: filter } }) : clean_meta(meta);
 };
+// the words the key's values have (they replace its other filters), '' to remove its filter
+export const set_meta_text = (meta, key, words) => clean_meta({ ...meta, [key]: { text: words } });
 // the key's range, {min, max} (null: no bound), or null to remove its filter
 export const set_meta_range = (meta, key, range) => clean_meta({ ...meta, [key]: range ? { min: range.min ?? null, max: range.max ?? null } : [] });
 
 // 2545.123 => "2,545.12", 0.000123 => "0.000123": numbers short enough for the sidebar
-export const format_number = n => !finite(n) ? '' : Math.abs(n) >= 1 || n === 0
+export const format_number = n => !is_number(n) ? '' : Math.abs(n) >= 1 || n === 0
   ? n.toLocaleString('en-US', { maximumFractionDigits: 2 })
   : Number(n.toPrecision(3)).toString();
-// a key's filter in words: "weather rain or snow", "weather not rain or snow", "iso 200 to 800", "iso ≥ 200"
+// a key's filter in words: "weather rain or snow", "weather not rain or snow", 'scene contains "tunnel"', "iso 200 to 800", "iso ≥ 200"
 export const describe_meta = (key, filter) => {
   if (is_excluded(filter)) return `${key} not ${filter.not.join(' or ')}`;
+  if (is_text(filter)) return `${key} contains "${filter.text}"`;
   if (!is_range(filter)) return `${key} ${filter.join(' or ')}`;
   const { min, max } = filter;
   if (min !== null && max !== null) return min === max ? `${key} ${format_number(min)}` : `${key} ${format_number(min)} to ${format_number(max)}`;
@@ -265,8 +280,8 @@ export const folder_children = (folder, data) => {
 // Whether `folder` is `ancestor` or in it
 export const in_folder = (folder, ancestor) => !!folder && (folder === ancestor || folder.startsWith(`${ancestor}/`));
 
-// A metadata key's values that contain `search`, counted with the page's filters but the key's own:
-// {key, count, distinct, type, values: [{value, count}]}, for a facet with more values than the 20 it lists
+// A metadata key's values that have the words of `search`, those the filter {text: search} keeps, counted with the page's filters but the key's own:
+// {key, count, distinct, type, values: [{value, count}]}, for a facet: the server lists only 20 of its values
 export const metadataValuesQuery = (project, filters, key, search) => {
   const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, key, search };
   return queryOptions({

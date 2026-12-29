@@ -30,7 +30,7 @@ class TestDecide(unittest.TestCase):
   def test_docs_only_runs_nothing(self):
     self.assertEqual(runs(["docs/ci.md", "README.md", "drafts/x.txt", "webapp/src/image-viewer/README.md"]), ("docs-only", set()))
     # also on master, like ci.yaml's former `paths:`
-    self.assertEqual(runs(["docs/warts.md"], full="push to master"), ("docs-only", set()))
+    self.assertEqual(runs(["docs/todo/backend.md"], full="push to master"), ("docs-only", set()))
 
   def test_docs_pages_run_the_python_tests(self):
     # the tests check the docs pages qa links to, release_notes.py check their links
@@ -46,9 +46,11 @@ class TestDecide(unittest.TestCase):
 
   def test_shared_fixtures(self):
     self.assertEqual(runs(["tests/fixtures/series/a.json"])[1], {"python", "webapp", "docker"})
+    # generated: a Python test checks it is up to date
+    self.assertEqual(runs(["webapp/src/api/schema.d.ts"])[1] & {"python", "webapp"}, {"python", "webapp"})
     self.assertEqual(runs(["qaboard/schemas/batches.schema.json"])[1], {"python", "webapp", "docker", "site-directory"})
     # the app of `qa mcp` is checked with its tools, in the web app's job
-    for path in ("qaboard/evidence.py", "qaboard/mcp_server.py", "tests/fake_qaboard.py", "tests/mcp_app/check.js"):
+    for path in ("qaboard/evidence/answers.py", "qaboard/mcp_server.py", "tests/fake_qaboard.py", "tests/mcp_app/check.js"):
       self.assertIn("webapp", runs([path])[1], path)
 
   def test_qaboard_package(self):
@@ -73,6 +75,7 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["deployments/example/values.yaml"])[1], {"python", "docker", "site-directory", "helm"})
 
   def test_chart(self):
+    self.assertEqual(runs([".github/scripts/validate_chart.py"])[1], {"python", "helm"})
     self.assertEqual(runs(["charts/qaboard/templates/backend.yaml"])[1], {"helm", "helm-e2e"})
     # the Python tests check the chart's nginx config and values
     self.assertEqual(runs(["charts/qaboard/values.yaml"])[1], {"python", "helm", "helm-e2e"})
@@ -88,6 +91,12 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs([".github/scripts/helm_e2e.py"])[1], {"helm-e2e"})
     self.assertEqual(runs([".github/scripts/shuffled_tests.py"])[1], {"python"})  # the python job runs it
     self.assertEqual(runs([".github/workflows/website.yml"])[1], set())
+
+  def test_tools_of_developers_are_not_in_the_images(self):
+    self.assertEqual(runs(["tests/scripts/dev.py", "tests/realworld/s3/run.py"])[1], {"python"})
+    self.assertEqual(runs(["tests/test_config.py"])[1], {"python", "docker"})
+    # the web app's tests read these
+    self.assertEqual(runs(["tests/scripts/point_of_view/cases/tuning.json"])[1], {"python", "webapp"})
 
   def test_unknown_files_run_the_python_tests(self):
     self.assertEqual(runs(["some-new-folder/thing.toml"])[1], {"python"})

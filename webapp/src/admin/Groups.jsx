@@ -8,9 +8,8 @@ import {
   Intent, Tag, TagInput, TextArea, Tooltip,
 } from "@blueprintjs/core";
 
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { errorMessage } from "../api/http";
-import { toaster } from "../toaster";
 import { Time } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { SubjectPicker } from "../access/SubjectPicker";
@@ -24,10 +23,9 @@ import { jobUrl } from "./jobs";
 import { ref } from '../publicIds';
 import { SortHeader, sortRows, useSort } from "../components/sortable";
 import { Callout, Heading } from "../components/headings";
+import { showSuccess, showError } from "../utils/toasts";
 
 
-const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
-const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
 
 // Servers may name the counts differently, or give the lists
 const count = (group, name) => group[`${name}_count`] ?? group[`${name}s_count`] ?? group[`nb_${name}s`] ?? group[`${name}s`]?.length ?? 0;

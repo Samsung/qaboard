@@ -214,7 +214,7 @@ class TestWatch(unittest.TestCase):
   def test_the_batch_log(self):
     """The batch's own log (batch_logs.py) is on the batch's storage: its errors are no longer silent"""
     from qaboard import disk_full
-    from qaboard.utils import tee_std_streams
+    from qaboard.streams import tee_std_streams
     sent = []
     with mock.patch('qaboard.disk_full.should_report', return_value=True), \
          mock.patch('qaboard.disk_full.report_to_qaboard', return_value=lambda command_id, failure: sent.append((command_id, failure))):

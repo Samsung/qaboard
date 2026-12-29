@@ -1,5 +1,5 @@
 """
-Tests for /api/v1/config in backend/api/api.py
+Tests for /api/v1/config in backend/api/site_config.py
 """
 import sys
 import json
@@ -31,8 +31,8 @@ def reload_config(monkeypatch, tmp_path):
   def reload(site_defaults, signed_in=True):
     monkeypatch.setattr(qaboard.site_config, '_site_defaults', site_defaults)
     sys.modules.pop('qaboard.compat', None)
-    sys.modules.pop('backend.api.api', None)
-    api = importlib.import_module('backend.api.api')
+    sys.modules.pop('backend.api.site_config', None)
+    api = importlib.import_module('backend.api.site_config')
     # most tests read what signed-in users get (test_what_anonymous_callers_get: the others)
     if signed_in:
       monkeypatch.setattr(api, '_signed_in', lambda: True)
@@ -41,7 +41,7 @@ def reload_config(monkeypatch, tmp_path):
   yield reload
   # Don't leak the patched configuration to other tests
   sys.modules.pop('qaboard.compat', None)
-  sys.modules.pop('backend.api.api', None)
+  sys.modules.pop('backend.api.site_config', None)
 
 
 def test_path_mappings_from_site_package(dummy_app, reload_config):
@@ -293,7 +293,7 @@ def test_image_servers_only_for_who_reads_projects(dummy_app, reload_config, mon
   ("dask", None, {"start": "unknown_runner", "redo": "unknown_runner"}),
 ])
 def test_why_the_server_starts_no_batches(dummy_app, reload_config, monkeypatch, runner, bridge, expected):
-  """The web app says why before people click (webapp/src/batchSituation.js): codes only, not the runner or where it runs"""
+  """The web app says why before people click (webapp/src/batches/batchSituation.js): codes only, not the runner or where it runs"""
   for name, value in (("QABOARD_TUNING_RUNNER", runner), ("QA_RUNNERS_LSF_BRIDGE", bridge)):
     if value is None:
       monkeypatch.delenv(name, raising=False)

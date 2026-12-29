@@ -1,6 +1,6 @@
 // Admin → Usage: the charts' hover labels, with the mouse and the keyboard, against a mocked API.
 // SCREENSHOTS_DIR=/some/folder saves how it looks, in light and dark, and on a phone.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const admin = { is_authenticated: true, user_id: 1, user_name: 'root', full_name: 'Root', email: 'root@example.com', login_type: 'local', is_admin: true };
 
@@ -109,10 +109,9 @@ test('read the usage charts on hover and with the keyboard', async ({ page }) =>
 });
 
 test.describe('on a phone', () => {
-  test.use({ hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 390, height: 900 }, hasTouch: true, isMobile: true });
 
   test('weekly buckets over 12 months, with a tap', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 900 });
     await page.goto('/admin/usage?period=12m');
     const work = page.getByRole('img', { name: /Batches started and qa commands, per week/ });
     await expect(work.locator('.main-svg').first()).toBeVisible();

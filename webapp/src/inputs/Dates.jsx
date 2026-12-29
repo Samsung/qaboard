@@ -1,12 +1,12 @@
 // The Inputs page's dates, above the metadata: when inputs were recorded, or when their file was modified. A timeline of
-// how many there are (a click on a bar keeps its days), and a calendar to pick a range, with shortcuts. Logic: dates.js.
+// how many there are (a click on a bar keeps its days) above a slider for a range of them, and a calendar to pick a range, with shortcuts. Logic: dates.js.
 import { Suspense, lazy, useState } from "react";
 import styled from "styled-components";
-import { Button, Classes, Colors, ControlGroup, InputGroup, SegmentedControl } from "@blueprintjs/core";
+import { Button, Classes, Colors, ControlGroup, InputGroup, RangeSlider, SegmentedControl } from "@blueprintjs/core";
 
-import { format_local_date, parse_local_date } from "../selection";
+import { format_local_date, parse_local_date } from "../utils/dateRange";
 import { narrow_window_query } from "../narrowWindow";
-import { date_kinds, date_shortcuts, default_kind, describe_days, describe_estimated, from_day, parse_days, stringify_days, timeline, to_day, today } from "./dates";
+import { date_kinds, date_shortcuts, default_kind, describe_days, describe_estimated, from_day, parse_days, slid_days, slider_of, stringify_days, timeline, to_day, today } from "./dates";
 
 // ~130 kB, loaded with the first dates
 const DateRangeInput = lazy(() => import("../components/DateRangeInput"));
@@ -26,6 +26,10 @@ const Section = styled.section`
     min-height: 20px;
     padding: 0 6px;
     font-size: 12px;
+  }
+  /* room for the slider's handles, outside of the range: the sidebar cuts what overflows */
+  .qa-timeline-box {
+    padding: 0 8px;
   }
   .qa-timeline {
     display: flex;
@@ -61,6 +65,12 @@ const Section = styled.section`
   .qa-timeline button:not(:disabled):hover, .qa-timeline button:focus-visible {
     background: rgba(143, 153, 168, 0.2);
   }
+  /* its track is the timeline's axis: the handles are on the bars' edges */
+  .${Classes.SLIDER} {
+    min-width: 0;
+    height: 20px;
+    margin-top: 2px;
+  }
   .qa-timeline-ends {
     display: flex;
     justify-content: space-between;
@@ -88,12 +98,21 @@ const Section = styled.section`
 
 const inputs_count = n => `${n.toLocaleString('en')} input${n === 1 ? '' : 's'}`;
 
-const Timeline = ({ days, range, words, onPick }) => {
+const Timeline = ({ days, range: filtered, words, onPick }) => {
   const { unit, bars } = timeline(days);
+  // while people drag the slider: its handles. The filter follows once they release it
+  const [drag, setDrag] = useState(null);
   if (!bars.length) return null;
+  const range = drag ? slid_days(bars, drag, filtered) : filtered;
+  const slider = drag ?? slider_of(bars, filtered);
   const peak = Math.max(...bars.map(b => b.count));
+  const release = handles => {
+    setDrag(null);
+    // a handle that went back where it was changes nothing
+    if (String(handles) !== String(slider_of(bars, filtered))) onPick(stringify_days(slid_days(bars, handles, filtered)));
+  };
   const inside = bar => !range || ((!range.to || bar.from <= range.to) && (!range.from || bar.to >= range.from));
-  return <>
+  return <div className="qa-timeline-box">
     <div className="qa-timeline" role="group" aria-label={`Inputs ${words} each ${unit}`}>
       {bars.map(bar => {
         const value = stringify_days(bar);
@@ -108,11 +127,25 @@ const Timeline = ({ days, range, words, onPick }) => {
         </button>;
       })}
     </div>
+    {bars.length > 1 && <RangeSlider
+      min={0} max={bars.length} stepSize={1} labelRenderer={false}
+      value={slider}
+      onChange={setDrag}
+      onRelease={release}
+      handleHtmlProps={{
+        start: { 'aria-label': `Start of the days ${words}`, 'aria-valuetext': range?.from ? describe_days(range.from) : 'no limit' },
+        end: { 'aria-label': `End of the days ${words}`, 'aria-valuetext': range?.to ? describe_days(range.to) : 'no limit' },
+      }}
+    />}
     <div className={`qa-timeline-ends ${Classes.TEXT_MUTED}`} aria-hidden>
-      <span>{describe_days(days[0][0])}</span>
-      {days.length > 1 && <span>{describe_days(days[days.length - 1][0])}</span>}
+      {drag
+        ? <span>{describe_days(stringify_days(range)) || 'All days'}</span>
+        : <>
+          <span>{describe_days(days[0][0])}</span>
+          {days.length > 1 && <span>{describe_days(days[days.length - 1][0])}</span>}
+        </>}
     </div>
-  </>;
+  </div>;
 };
 
 const RangePicker = ({ range, days, words, onPick }) => {

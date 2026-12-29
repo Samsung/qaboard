@@ -4,7 +4,8 @@ inputs it skipped tried again.
 """
 from flask import request, jsonify
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import embeddings
 from ..audit import audit
 from ..models import Job, JobSchedule

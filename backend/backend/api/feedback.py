@@ -3,7 +3,8 @@ POST /api/v1/feedback: what people tell the admins from the web app's Feedback b
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .auth import login_required
 from .. import feedback
 

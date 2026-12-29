@@ -10,10 +10,9 @@ import { Classes, Menu } from "@blueprintjs/core";
 import { useRunNameOrigin } from "../stores/prefs";
 import { LazyHoverPopover } from "./LazyPopover";
 import { RunInfoMenuItems } from "./RunInfoMenu";
-import { runName } from "../utils/runName";
+import { runName, is_pipeline } from "../utils/runName";
 
 
-const is_pipeline = output => output.output_type === "pipeline" || output.test_input_path === "PIPELINE";
 // batches' own outputs and pipelines are named after their batch already
 const has_origin = output => !!output && output.output_type !== "batch" && output.output_type !== "optim_iteration" && !is_pipeline(output);
 
@@ -102,15 +101,20 @@ export const runLabel = (output, { parts, input = true }) => [...parts.map(part 
  * A run's name, after its batch and database when they help tell runs apart. Hover it for what we know about the run,
  * and its Trends when `commit` has a branch. With hundreds of runs, the menus are only created on hover.
  * `className`: on the hover target, e.g. to truncate the name with CSS.
+ * `keep_end`: without enough room, the name loses its start (its folders), not its end, which tells runs apart.
  */
-export const RunName = ({ output, project, commit, type, className, style, hover = true }) => {
+export const RunName = ({ output, project, commit, type, className, style, hover = true, keep_end = false }) => {
   const { parts, input } = useRunNameShown(output);
   // without the input, the batch or database is the name: not muted. Hovering it shows the input.
-  const name = <span className={['run-name', className].filter(Boolean).join(' ')} style={style}>
+  const text = <>
     {parts.map((part, idx) => <span key={part.kind} className={`run-origin run-origin-${part.kind}${input ? ` ${Classes.TEXT_MUTED}` : ''}`} title={input ? part.title : undefined}>
       {part.text}{(input || idx < parts.length - 1) && <span aria-hidden="true"> › </span>}
     </span>)}
     {input && runName(output)}
+  </>;
+  // browsers put the "…" at the start of right-to-left lines: the line is, not the name
+  const name = <span className={['run-name', keep_end && 'run-name-keep-end', className].filter(Boolean).join(' ')} style={style}>
+    {keep_end ? <bdi dir="ltr">{text}</bdi> : text}
   </span>;
   if (!hover) return name;
   return <LazyHoverPopover

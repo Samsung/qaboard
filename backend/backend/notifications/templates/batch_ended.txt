@@ -1,7 +1,8 @@
 {{ headline }}
-{{ verdict }}{% if duration != '–' and not failure %} in {{ duration }}{% endif %}.
+{{ verdict }}{% if duration != '–' and not failure %} in {{ duration }}{% endif %}.{% if missed_verdict %} {{ missed_verdict }}.{% endif %}
+
 {% if failure %}
-Its logs may stop there, and its runs may fail too. Free some space (or ask for a bigger quota), then start the batch again.
+{{ advice }}
 {% endif %}
 
 View results: {{ links.results }}
@@ -10,13 +11,13 @@ Logs of the failed runs: {{ links.failed }}
 {% endif %}
 
 {% if not failure or summary.total %}
-Runs: {{ '{:,}'.format(summary.total) }}   Succeeded: {{ '{:,}'.format(summary.succeeded) }}   Failed: {{ '{:,}'.format(summary.failed) }}   Duration: {{ duration }}
+Runs: {{ '{:,}'.format(summary.total) }}   Succeeded: {{ '{:,}'.format(summary.succeeded) }}   Failed: {{ '{:,}'.format(summary.failed) }}   {% if summary.missed %}Miss their targets: {{ '{:,}'.format(summary.missed) }}   {% endif %}Duration: {{ duration }}
 {% endif %}
 {% if summary.metrics %}
 
-MAIN METRICS (median of the successful runs)
+MAIN METRICS (average of the successful runs)
 {% for metric in summary.metrics %}
-- {{ metric.label }}: {{ metric.value }}{% if metric.meets_target is true %} (meets target {{ metric.target }}){% elif metric.meets_target is false %} (misses target {{ metric.target }}){% endif %}
+- {{ metric.label }}{% if metric.aggregation %} ({{ metric.aggregation }}){% endif %}: {{ metric.value }}{% if metric.meets_target is true %} (meets target {{ metric.target }}){% elif metric.meets_target is false %} (misses target {{ metric.target }}){% endif %}
 
 {% endfor %}
 {% endif %}
@@ -24,7 +25,7 @@ MAIN METRICS (median of the successful runs)
 
 BEST PARAMETERS ({{ summary.ranking.metric }}, {{ summary.ranking.direction }})
 {% for row in summary.ranking.rows %}
-{{ row.rank }}. {{ row.value }}  {{ row.params }}{% if row.failed %} ({{ row.failed }} failed){% endif %}
+{{ row.rank }}. {{ row.value }}  {{ row.params }}{% if row.failed or row.missed %} ({% if row.failed %}{{ row.failed }} failed{% if row.missed %}, {% endif %}{% endif %}{{ row.missed or '' }}){% endif %}
 
 {% endfor %}
 Compare all the parameters: {{ links.tuning }}
@@ -41,6 +42,17 @@ FAILED RUNS
 And {{ summary.more_failed }} more.
 {% endif %}
 {% endif %}
+{% if summary.missed_runs %}
+
+RUNS THAT MISS THEIR TARGETS
+{% for run in summary.missed_runs %}
+- {{ run.input }}{% if run.details %} ({{ run.details }}){% endif %}: {{ run.missed }}
+  {{ run.url }}
+{% endfor %}
+{% if summary.more_missed %}
+And {{ summary.more_missed }} more: {{ links.missed }}
+{% endif %}
+{% endif %}
 
 DETAILS
 {% for label, value, url in details %}
@@ -48,6 +60,6 @@ DETAILS
 {% endfor %}
 
 --
-{{ reason }} {{ app_name }} sends one email per batch, when its last run ends or when it runs out of disk space, and never for CI runs.
+{{ reason }} {{ app_name }} sends one email per batch, when its last run ends, when it runs out of disk space or when no agent starts it, and never for CI runs.
 {% if docs_url %}About these emails: {{ docs_url }}
 {% endif %}

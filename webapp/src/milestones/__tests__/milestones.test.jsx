@@ -7,16 +7,16 @@ import { screen, fireEvent, waitFor, within, renderHook, act } from '@testing-li
 import { QueryClientProvider } from '@tanstack/react-query';
 
 import {
-  index_milestones, milestones_of, milestone_name, milestone_path, milestone_id_from_path, milestone_location,
+  index_milestones, milestones_of, milestone_name, milestone_path, milestone_id_from_path, milestone_location, runs_count_text,
 } from '../api';
 import { MilestonesPanel } from '../MilestonesPanel';
 import { ManageMilestones } from '../ManageMilestones';
 import MilestonePage from '../MilestonePage';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
-import { RouteMatch, history } from '../../router';
+import { RouteMatch, history } from '../../routing/router';
 import { comparison_path, milestone_search_text, runs_matches, summarize_loaded_runs, dataset_label, milestone_selection_changes, stack_milestone_changes } from '../api';
-import { selection_from_url } from '../../selection';
-import { ComparisonContext } from '../../hooks';
+import { selection_from_url } from '../../routing/selection';
+import { ProvideComparison } from '../../comparison/useComparison';
 
 // What useComparison() says about a commit page: new results f..., the reference shown SHA, and SHA's sweep-3 batch stacked
 const commit_page_comparison = () => {
@@ -173,7 +173,10 @@ describe('MilestonesPanel', () => {
   });
 
   test('favorite groups list their milestones first, even future ones', async () => {
-    const calls = stubApi({ 'POST /api/v1/milestones/groups/favorite': { section: 'mine', group: 'tuning', is_favorite: true } });
+    const calls = stubApi({
+      'POST /api/v1/milestones/groups/favorite': { section: 'mine', group: 'tuning', is_favorite: true },
+      'GET /api/v1/milestones?': { milestones, favorite_groups: [{ section: 'mine', group: 'tuning' }] },
+    });
     renderPanel();
     fireEvent.click(screen.getByLabelText('Add the group tuning to favorites'));
     await waitFor(() => expect(screen.getAllByText('Best denoiser')).toHaveLength(3));
@@ -233,11 +236,10 @@ describe('MilestonesPanel', () => {
     expect(screen.getAllByText('12 runs, 1 failed')).toHaveLength(2);
   });
 
-  test('with stacked references: says which milestones are one, and stacks the others', () => {
-    const onStack = vi.fn();
-    renderWithProviders(<ComparisonContext.Provider value={commit_page_comparison()}>
-      <MilestonesPanel project="p" onSelect={() => {}} onStack={onStack} selected={{ project: 'p', commit: SHA, batch: 'default', filter: '' }}/>
-    </ComparisonContext.Provider>, { user: alice, milestones: { p: milestones } });
+  test('with several references: says which milestones are on the page', () => {
+    renderWithProviders(<ProvideComparison value={commit_page_comparison()}>
+      <MilestonesPanel project="p" onSelect={() => {}} selected={{ project: 'p', commit: SHA, batch: 'default', filter: '' }}/>
+    </ProvideComparison>, { user: alice, milestones: { p: milestones } });
     const item = name => screen.getAllByText(name)[0].closest('.bp6-menu-item');
     // first, in the order of the page
     expect(headers()[0]).toBe('On this page');
@@ -248,19 +250,43 @@ describe('MilestonesPanel', () => {
     expect(within(item('Quick check')).getByText('compared').closest('.qa-side-tag').getAttribute('title')).toMatch(/^The reference compared, /);
     expect(within(item('Quick check')).getByText('compared').closest('.qa-side-tag').style.getPropertyValue('--side-color')).toBe('purple');
     expect(within(item('Best denoiser')).getByText('reference')).toBeInTheDocument();
-    expect(within(item('Best denoiser')).queryByLabelText('Stack as a reference')).toBeNull();
-    // references can't be stacked again, the new results can
-    expect(within(item('Quick check')).queryByLabelText('Stack as a reference')).toBeNull();
-    fireEvent.click(within(item('Bob baseline')).getByLabelText('Stack as a reference'));
-    expect(onStack).toHaveBeenCalledWith(expect.objectContaining({ id: 4 }));
   });
 
   test('favorites', async () => {
-    const calls = stubApi({ 'PUT /api/v1/milestones/3/favorite': { id: 3, is_favorite: true } });
+    const calls = stubApi({
+      'PUT /api/v1/milestones/3/favorite': { id: 3, is_favorite: true },
+      'GET /api/v1/milestones?': () => [200, { milestones: milestones.map(m => m.id === 3 ? { ...m, is_favorite: true } : m) }],
+    });
     renderPanel();
     fireEvent.click(within(screen.getByText('Quick check').closest('a')).getByLabelText('Add to favorites'));
     await waitFor(() => expect(screen.getAllByText('Quick check')).toHaveLength(2));
     expect(calls.some(c => c.method === 'PUT' && c.url === '/api/v1/milestones/3/favorite')).toBe(true);
+  });
+
+  test("favorites the server doesn't save go back, and only those", async () => {
+    vi.mocked(toaster.show).mockClear();
+    let refuse;
+    const group = { section: 'mine', group: 'tuning' };
+    const calls = stubApi({
+      'PUT /api/v1/milestones/3/favorite': { },
+      'POST /api/v1/milestones/groups/favorite': { ...group, is_favorite: true },
+      'GET /api/v1/milestones?': { milestones, favorite_groups: [group] },
+    });
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation((url, init) => url.includes('/3/favorite')
+      ? new Promise(resolve => { refuse = () => resolve(new Response('{"error": "No"}', { status: 500 })); })
+      : answer(url, init));
+    renderPanel();
+    fireEvent.click(within(screen.getByText('Quick check').closest('a')).getByLabelText('Add to favorites'));
+    fireEvent.click(screen.getByLabelText('Add the group tuning to favorites'));
+    // both show before the first is answered
+    await waitFor(() => expect(screen.getAllByText('Quick check')).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText('Best denoiser')).toHaveLength(3));
+    expect(calls.some(c => c.method === 'GET')).toBe(false);
+    await act(async () => refuse());
+    await waitFor(() => expect(screen.getAllByText('Quick check')).toHaveLength(1));
+    expect(screen.getAllByText('Best denoiser')).toHaveLength(3);
+    expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Could not add the milestone to your favorites: No' }));
   });
 
   test('logged out users are told to log in to keep the milestones of their browser', () => {
@@ -280,8 +306,8 @@ describe('MilestonesPanel', () => {
 
 describe('saving milestones', () => {
   const commit = { id: SHA, branch: 'feature/denoise', message: 'Faster denoising\n\nDetails', committer_name: 'carol', authored_datetime: '2026-10-01T10:00:00Z' };
-  const renderButton = ({ list = [], user = alice, batch = { label: 'sweep-3' }, filter = 'gain:4', name_shown } = {}) => renderWithProviders(<>
-    <CommitMilestoneButton project="p" project_shown="p" commit={commit} batch={batch} filter={filter} runs={12} name_shown={name_shown}/>
+  const renderButton = ({ list = [], user = alice, batch = { label: 'sweep-3' }, filter = 'gain:4' } = {}) => renderWithProviders(<>
+    <CommitMilestoneButton project="p" project_shown="p" commit={commit} batch={batch} filter={filter} runs={12}/>
     <MilestoneDialogHost/>
   </>, { user, milestones: { p: list } });
 
@@ -313,6 +339,53 @@ describe('saving milestones', () => {
     await waitFor(() => expect(screen.getByLabelText('Milestone: Best denoiser')).toBeInTheDocument());
   });
 
+  test('not before the commit loaded: its runs, branch and message are saved too', () => {
+    const button = is_loaded => <CommitMilestoneButton project="p" commit={{ id: SHA, batches: {}, is_loaded }} filter=""/>;
+    const { unmount } = renderWithProviders(button(false), { user: alice, milestones: { p: [] } });
+    expect(screen.getByLabelText('Save as a milestone')).toBeDisabled();
+    unmount();
+    // milestones can be opened at once
+    renderWithProviders(button(false), { user: alice, milestones: { p: [milestones[2]] } });
+    expect(screen.getByLabelText('Milestone: Quick check')).toBeEnabled();
+  });
+
+  test('the group: one used already, or another', async () => {
+    renderButton({ list: milestones, filter: '' });
+    fireEvent.click(screen.getByLabelText('Save as a milestone'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const group = dialog.getByLabelText(/^Group/);
+    const options = () => screen.queryAllByRole('option').map(o => o.textContent);
+    const press = key => { fireEvent.keyDown(group, { key }); fireEvent.keyUp(group, { key }); };
+    act(() => group.focus());
+    await waitFor(() => expect(options()).toEqual(['releases1', 'tuning/denoiser1']));
+    fireEvent.change(group, { target: { value: 'tun' } });
+    await waitFor(() => expect(options()).toEqual(['New group tun', 'tuning/denoiser1']));
+    // Enter keeps what was typed, and doesn't save yet
+    press('Enter');
+    expect(group).toHaveValue('tun');
+    // all the groups again, to pick another. Escape only closes the list
+    act(() => group.focus());
+    await waitFor(() => expect(options()).toEqual(['New group tun', 'releases1', 'tuning/denoiser1']));
+    press('Escape');
+    await waitFor(() => expect(options()).toEqual([]));
+    expect(dialog.getByText('Save milestone')).toBeInTheDocument();
+    act(() => group.focus());
+    fireEvent.click(within(await screen.findByRole('option', { name: /releases/ })).getByText('releases'));
+    expect(group).toHaveValue('releases');
+  });
+
+  test('Ctrl+Enter in the notes saves', async () => {
+    const calls = stubApi({ 'POST /api/v1/milestones': (url, init) => [201, make({ ...JSON.parse(init.body), id: 9 })] });
+    renderButton();
+    fireEvent.click(screen.getByLabelText('Save as a milestone'));
+    const notes = within(await screen.findByRole('dialog')).getByLabelText(/^Notes/);
+    fireEvent.change(notes, { target: { value: 'psnr +0.5' } });
+    fireEvent.keyDown(notes, { key: 'Enter' });
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
+    fireEvent.keyDown(notes, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body.notes).toBe('psnr +0.5'));
+  });
+
   test('saving needs a login', async () => {
     renderButton({ user: { is_logged: false } });
     fireEvent.click(screen.getByLabelText('Save as a milestone'));
@@ -325,7 +398,6 @@ describe('saving milestones', () => {
       'GET /api/v1/milestones?': () => [200, { milestones }],
     });
     renderButton({ list: milestones });
-    expect(screen.getByText('Best denoiser')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Milestone: Best denoiser'));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText('Edit the milestone')).toBeInTheDocument();
@@ -334,14 +406,10 @@ describe('saving milestones', () => {
     await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body).toEqual({ label: 'Best denoiser', group: 'tuning/denoiser', notes: 'psnr +0.5', shared: false }));
   });
 
-  test("the milestone's name isn't repeated next to the star when the bar shows it already", () => {
-    const { unmount } = renderButton({ list: milestones, name_shown: 'Best denoiser' });
+  test("the milestone's name isn't repeated next to the star, that says it", () => {
+    renderButton({ list: milestones });
     expect(screen.getByLabelText('Milestone: Best denoiser')).toBeInTheDocument();
     expect(screen.queryByText('Best denoiser')).not.toBeInTheDocument();
-    unmount();
-    // users called it something else on the page
-    renderButton({ list: milestones, name_shown: 'tuned' });
-    expect(screen.getByText('Best denoiser')).toBeInTheDocument();
   });
 
   test("others' milestones are read-only, users can save their own", async () => {
@@ -436,6 +504,32 @@ describe('managing milestones', () => {
     expect(calls[0]).toMatchObject({ url: '/api/v1/milestones/3', body: { group: 'checks/quick' } });
   });
 
+  test('the table shows the new group before the server answers, and the old one for those it refused', async () => {
+    vi.mocked(toaster.show).mockClear();
+    const list = [make({ id: 3, label: 'Quick check' }), make({ id: 5, label: 'Slow check', group: 'old' })];
+    const answers = {};
+    vi.stubGlobal('fetch', vi.fn((url, init) => new Promise(resolve => {
+      answers[init?.method === 'POST' ? url.split('/').pop() : 'list'] = (status, body) => resolve(new Response(JSON.stringify(body), { status }));
+    })));
+    renderManage(list);
+    fireEvent.click(screen.getByLabelText('Select all'));
+    fireEvent.change(screen.getByLabelText('Move to the group'), { target: { value: 'checks' } });
+    fireEvent.click(screen.getByText('Move'));
+    const row = name => screen.getByText(name).closest('tr');
+    await waitFor(() => expect(row('Quick check')).toHaveTextContent('checks'));
+    expect(row('Slow check')).toHaveTextContent('checks');
+    expect(screen.queryByText('2 selected')).toBeNull();
+    await act(async () => {
+      answers[3](200, { ...list[0], group: 'checks', notes: 'saved by the server' });
+      answers[5](403, { error: 'Not yours' });
+    });
+    await waitFor(() => expect(row('Slow check')).toHaveTextContent('old'));
+    expect(row('Quick check')).toHaveTextContent('checks');
+    expect(row('Quick check')).toHaveTextContent('saved by the server');
+    expect(toaster.show).toHaveBeenCalledTimes(1);
+    expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Moved to checks: 1 done, 1 failed: Not yours' }));
+  });
+
   test('compares two milestones', () => {
     renderManage();
     fireEvent.click(screen.getByLabelText('Select Quick check'));
@@ -467,7 +561,7 @@ describe('managing milestones', () => {
     comparison.references = comparison.references.slice(0, 1);
     renderWithProviders(
       <HistoryRouter history={history}><RouteMatch match={{ path: '/:project_id+/commit/:name+', params: { project_id: 'p', name: 'f'.repeat(40) } }}>
-        <ComparisonContext.Provider value={comparison}><ManageMilestones isOpen project="p" onClose={() => {}}/></ComparisonContext.Provider>
+        <ProvideComparison value={comparison}><ManageMilestones isOpen project="p" onClose={() => {}}/></ProvideComparison>
       </RouteMatch></HistoryRouter>,
       { user: alice, milestones: { p: milestones } },
     );
@@ -475,8 +569,10 @@ describe('managing milestones', () => {
     expect(within(row('Bob baseline')).getByText('new')).toBeInTheDocument();
     expect(within(row('Quick check')).getByText('reference')).toBeInTheDocument();
     fireEvent.click(within(row('Best denoiser')).getByText('Stack'));
-    // shown, the other reference stays
-    expect(window.location.search).toBe(`?reference=${SHA}&compare=${SHA}&batch_ref=sweep-3&filter_ref=gain%3A4&label_ref=ref%202&ref_index=1`);
+    // shown next to the other reference, that stays the anchor
+    const selected = selection_from_url({ path: '/:project_id+/commit/:name+', params: { project_id: 'p', name: 'f'.repeat(40) } }, window.location.search);
+    expect(selected.references.map(r => [r.commit_id, r.batch, r.filter, r.together])).toEqual([[SHA, 'default', '', true], [SHA, 'sweep-3', 'gain:4', true]]);
+    expect(selected.ref_index).toBe(0);
   });
 });
 
@@ -578,7 +674,11 @@ describe('datasets', () => {
       2: { test_input_database: '/data/night', data: { batch: 'nightly' }, platform: 'linux', is_failed: true },
       3: { output_type: 'optim_iteration' },
     };
-    expect(summarize_loaded_runs(outputs, ['2'])).toEqual({ count: 1, failed: 1, databases: [{ name: '/data/night', runs: 1 }], batches: [{ name: 'nightly', runs: 1 }], platforms: [{ name: 'linux', runs: 1 }] });
+    expect(summarize_loaded_runs(outputs, ['2'])).toEqual({ count: 1, failed: 1, missed: 0, databases: [{ name: '/data/night', runs: 1 }], batches: [{ name: 'nightly', runs: 1 }], platforms: [{ name: 'linux', runs: 1 }] });
+    const missing = { ...outputs, 4: { missed: [{ reason: 'too dark' }] } };
+    expect(runs_count_text(summarize_loaded_runs(missing, ['1', '2', '4']))).toBe('3 runs, 1 failed, 1 misses its targets');
+    // milestones saved before it was counted
+    expect(runs_count_text({ count: 3, failed: 0 })).toBe('3 runs');
     renderWithProviders(<>
       <CommitMilestoneButton project="p" commit={{ id: SHA, branch: 'main' }} batch={{ label: 'default', outputs, filtered: { outputs: ['1', '2'] } }} filter="indoor|night" runs={2}/>
       <MilestoneDialogHost/>

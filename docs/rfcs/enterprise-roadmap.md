@@ -32,7 +32,7 @@ Five working days with agents doing most of the typing. Ordered so that each ite
 week. D is a stretch goal. E is decisions for you.
 
 ### A. Site config from outside the repo (1-1.5 days)
-Smallest item, and it unblocks hiding SIRC/DSK specifics. The plan is already in `docs/known-issues.md`.
+Smallest item, and it unblocks hiding SIRC/DSK specifics. The plan is already in `docs/todo/deployments.md`.
 - `deploy.py`: `--site-dir` / `QABOARD_SITE_DIR`. It's exported so overlays can use `${QABOARD_SITE_DIR}/...`.
   `.deploy-state.*.json` and `.env` are resolved next to the env file, not the repo root.
 - `backend/Dockerfile`: a named build context `deployments` (`additional_contexts`), defaulting to `./deployments`
@@ -133,7 +133,7 @@ The order within each theme is the order I'd build. Each line is roughly one PR.
 3. Quotas (C), then retention in the web app, then per-token rate limits (http-upload §6.3).
 4. Observability (D). Then Redis/RabbitMQ HA in the chart, and the PostgreSQL 16 / RabbitMQ 4 upgrades. Those
    are the warts a new site sees in its first review.
-5. Files served from their own host name (Security warts). It's the one security item an outside pen test will
+5. Files served from their own host name (`docs/todo/security.md`). It's the one security item an outside pen test will
    find.
 6. Object storage as a first-class backend: presigned PUT/GET, BYOB. It's the biggest of these. Do it only once a
    second site confirms it has no shared filesystem. Ask before designing.

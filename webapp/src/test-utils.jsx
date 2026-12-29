@@ -7,8 +7,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { siteConfigQuery, default_site_config, userQuery } from './api/queries';
 import { milestonesQuery, index_milestones } from './milestones/api';
-import { ComparisonContext } from './hooks';
-import { side_color } from './sideColors';
+import { ProvideComparison } from './comparison/useComparison';
+import { side_color } from './design/sideColors';
 
 export const makeQueryClient = () => new QueryClient({
   defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
@@ -26,7 +26,7 @@ export function renderWithProviders(ui, { queryClient = makeQueryClient(), siteC
   if (siteConfig) queryClient.setQueryData(siteConfigQuery.queryKey, { ...default_site_config, ...siteConfig });
   if (user) queryClient.setQueryData(userQuery.queryKey, user);
   const Wrapper = ({ children }) => <QueryClientProvider client={queryClient}>
-    <ComparisonContext.Provider value={page_comparison}>{children}</ComparisonContext.Provider>
+    <ProvideComparison value={page_comparison}>{children}</ProvideComparison>
   </QueryClientProvider>;
   return { queryClient, ...render(ui, { wrapper: Wrapper, ...options }) };
 }

@@ -12,8 +12,8 @@ import styled from "styled-components";
 
 import { userQuery, siteConfigQuery, logged_out_user, default_site_config } from "../api/queries";
 import { http, errorMessage } from "../api/http";
-import { track } from "../analytics";
-import { history } from "../router";
+import { track } from "../telemetry/analytics";
+import { history } from "../routing/router";
 import { toaster } from "../toaster";
 import { usePrefsStore } from "../stores/prefs";
 import { requestLogin } from "../components/authentication/login";

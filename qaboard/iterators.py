@@ -15,16 +15,17 @@ from dataclasses import dataclass, replace
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, cast
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 
 import yaml
 import click
 
 from . import bucket_inputs
 from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_spec
-from .utils import input_metadata, entrypoint_module
+from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext
+from . import pipelines
 
 
 # Keys of batch files that are settings for their batches, not batches
@@ -47,6 +48,25 @@ def _record_missing_input(path, database, globs=None):
   missing = _missing_inputs.get()
   if missing is not None:
     missing.append({"input": str(path) if path else "*", "database": str(database), **({"globs": [str(g) for g in globs]} if globs else {})})
+
+
+# What was said of inputs not found, [(message, hint)], while we try a name that isn't a batch as the path of an input:
+# iter_inputs() says first that it's not a batch. None: said at once.
+_no_inputs_messages: ContextVar[list[tuple[str, str | None]] | None] = ContextVar('no_inputs_messages', default=None)
+
+def _no_inputs_found(message: str, hint: str | None = None):
+  """
+  Warns that no inputs were found, or exits with QA_BATCH_FAIL_IF_EMPTY.
+  The server reads `No inputs found matching "..." under ...` in the logs: missing_inputs_from_logs in backend/api/tuning.py.
+  """
+  messages = _no_inputs_messages.get()
+  if messages is not None:
+    messages.append((message, hint))
+    return
+  from .ui import fail, warning
+  if 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
+    fail(message, hint=hint)
+  warning(message, hint=hint)
 
 
 # How batches resolve their `collections: [name@2]`: (ref, project) -> qaboard.collections.Collection.
@@ -256,19 +276,25 @@ def match(value, value_filter) -> bool:
     return value == value_filter
 
 
-def filter_metadata(context: RunContext, qatools_config) -> dict:
+def filter_metadata(contexts: list[RunContext], qatools_config) -> Iterator[dict]:
   """
-  The entrypoint's metadata() of an input, for the batch's only/exclude filters. An input of a bucket this machine
-  downloads (bucket_inputs.is_downloaded) is downloaded first, since metadata() may read it: the batch then downloads
-  every input it lists, on this machine (a cache on a shared disk saves its runs the download).
+  The entrypoint's metadata() of each input, for the batch's only/exclude filters. Inputs of a bucket this machine
+  downloads (bucket_inputs.is_downloaded) are downloaded first, since metadata() may read them: the batch then downloads
+  every input it lists, on this machine (a cache on a shared disk saves its runs the download). A few are downloaded at
+  a time, but metadata() is called for one input after the other, in order: it's the project's code.
   """
-  if bucket_inputs.is_downloaded(context.database) and hasattr(entrypoint_module(qatools_config), 'metadata'):
-    try:
-      bucket_inputs.fetch(context.database, context.input_path, echo=lambda message: click.echo(message, err=True))
-    except bucket_inputs.BucketInputsError as e:
-      from .ui import warning
-      warning(f"{context.input_path} wasn't downloaded for metadata(): {e}")
-  return input_metadata(context, qatools_config)
+  if any(bucket_inputs.is_downloaded(database) for database in {c.database for c in contexts}) and hasattr(entrypoint_module(qatools_config), 'metadata'):
+    fetched = bucket_inputs.fetch_each((c.database, c.input_path) for c in contexts)
+    for context, (said, error) in zip(contexts, fetched, strict=True):
+      for message in said:
+        click.echo(message, err=True)
+      if error is not None:
+        from .ui import warning
+        warning(f"{context.input_path} wasn't downloaded for metadata(): {error}")
+      yield input_metadata(context, qatools_config)
+  else:
+    for context in contexts:
+      yield input_metadata(context, qatools_config)
 
 
 def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config, only=None, exclude=None, run_context=None):
@@ -295,22 +321,17 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
     input_paths = [*sorted(glob_database("*")), database]
   if not input_paths:
     _record_missing_input(path, database)
-    if 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
-      from .ui import fail
-      fail(f'No inputs found for the batch "{path}" under {database}')
-    else:
-      from .ui import warning
-      in_artifacts = 'QABOARD_TUNING' in os.environ and not database.is_absolute()
-      warning(f'No inputs found for the batch "{path}" under {database}',
-              hint="Your inputs are in the project: declare them as artifacts, and run `qa save-artifacts`." if in_artifacts else None)
-      return
+    in_artifacts = 'QABOARD_TUNING' in os.environ and not database.is_absolute()
+    _no_inputs_found(f'No inputs found matching "{path or "*"}" under {database}',
+                     hint="Your inputs are in the project: declare them as artifacts, and run `qa save-artifacts`." if in_artifacts else None)
+    return
 
   if not globs:
     yield from ((i, database) for i in input_paths)
     return
 
   maybe_parent = lambda path: path.parent if use_parent_folder else path
-  seen_inputs = set()
+  seen_inputs: dict[Path, None] = {} # once each, in order
   for glob in globs:
     for input_path in input_paths:
       input_path = cased_path(input_path)
@@ -328,37 +349,30 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
         regex = regex.lstrip("^") # not sure it is always what we want but helps with the legacy workflow
         inputs = [i for i in inputs if re.search(regex, i.as_posix())]
 
-      for i in inputs:
-        if i in seen_inputs:
-          continue
-        metadata = {}
-        # ideally the increment would be after filtering,
-        # but some projects rely on metadata() to limit the amount of tests they run based on the git diff
-        # for those, we don't want to QA_BATCH_FAIL_IF_EMPTY check to fail
-        seen_inputs.add(i)
-        # QA_BATCH_ALWAYS_GET_METADATA: call metadata() for every input, even without only/exclude filters,
-        # for projects whose metadata() has useful side effects (semi-undocumented).
-        if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
-          metadata = filter_metadata(replace(run_context, input_path=i, database=database), qatools_config)
-          if only and not match(metadata, only): continue
-          if exclude and match(metadata, exclude): continue
-        # delete metadata that start with _
-        if metadata:
-          metadata_keys = list(metadata.keys())
-          for k in metadata_keys:
-            if k.startswith('_') or k == "input_path" or k == "rel_input_path":
-              del metadata[k]
-        yield i, database
+      # ideally only those the filters keep would count as seen,
+      # but some projects rely on metadata() to limit the amount of tests they run based on the git diff
+      # for those, we don't want to QA_BATCH_FAIL_IF_EMPTY check to fail
+      seen_inputs.update(dict.fromkeys(inputs))
+
+  # QA_BATCH_ALWAYS_GET_METADATA: call metadata() for every input, even without only/exclude filters,
+  # for projects whose metadata() has useful side effects (semi-undocumented).
+  if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
+    metadatas = filter_metadata([replace(run_context, input_path=i, database=database) for i in seen_inputs], qatools_config)
+    for i, metadata in zip(seen_inputs, metadatas, strict=True):
+      if only and not match(metadata, only): continue
+      if exclude and match(metadata, exclude): continue
+      # delete metadata that start with _
+      metadata_keys = list(metadata.keys())
+      for k in metadata_keys:
+        if k.startswith('_') or k == "input_path" or k == "rel_input_path":
+          del metadata[k]
+      yield i, database
+  else:
+    yield from ((i, database) for i in seen_inputs)
 
   if not seen_inputs:
     _record_missing_input(path, database, globs)
-    if 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
-      from .ui import error
-      error(f'No inputs found matching "{path}" {globs} under "{database}".')
-      raise ValueError(f'No inputs found matching "{path}" [{globs}] under "{database}".')
-    else:
-      from .ui import warning
-      warning(f'No inputs found matching "{path}" {globs} under "{database}".', hint="Check the inputs' globs (inputs.globs in qaboard.yaml).")
+    _no_inputs_found(f'No inputs found matching "{path}" {globs} under "{database}".', hint="Check the inputs' globs (inputs.globs in qaboard.yaml).")
 
 
 def _collection_project(qatools_config) -> str | None:
@@ -401,7 +415,7 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
   if debug:
     owner = f"{collection.project}:" if collection.project and collection.project != _collection_project(qatools_config) else ""
     click.secho(f"{entry} => {owner}{collection.name}@{collection.version} ({len(collection.inputs)} input{'s' if len(collection.inputs) != 1 else ''})", bold=True, fg='cyan', err=True)
-  found = 0
+  contexts = []
   for input_ in collection.inputs:
     database = bucket_inputs.location(input_.database) or Path(input_.database)
     if database.is_absolute(): # like _iter_inputs
@@ -415,16 +429,17 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
         sys.exit(1)
       click.secho(f'WARNING: The input "{input_.path}" of the collection "{entry.ref}" (version {collection.version}) was not found under {database}', fg='yellow', err=True)
       continue
-    found += 1
-    context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
-    if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
-      metadata = filter_metadata(context, qatools_config)
+    contexts.append(replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id))
+  if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
+    for context, metadata in zip(contexts, filter_metadata(contexts, qatools_config), strict=True):
       if only and not match(metadata, only): continue
       if exclude and match(metadata, exclude): continue
-    yield context
+      yield context
+  else:
+    yield from contexts
   if not collection.inputs:
     click.secho(f'WARNING: The collection "{entry.ref}" (version {collection.version}) has no inputs.', fg='yellow', err=True)
-  elif not found and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
+  elif not contexts and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
 
 
@@ -481,9 +496,12 @@ def iter_inputs(
   default_inputs_settings=None,
   cli_runner_overrides=None,
   debug=os.environ.get('QA_DEBUG_ITER_INPUTS', False),
+  fail_if_unknown=False,
 ):
   """
   Returns an iterator over the (input_path, configurations, runner-configuration) from the selected batches
+  fail_if_unknown: exit, before any run, if a name is neither a batch nor the path of inputs (`qa batch`, `qa check-bit-accuracy`). Else we warn:
+  the server lists batches with this function, and explains itself what is missing.
   # TODO: allow changing the entrypoint per-batch
   """
   available_batches: dict = {}
@@ -507,7 +525,10 @@ def iter_inputs(
     except Exception as e:
       from .ui import fail, yaml_problem, verbose
       if isinstance(e, yaml.YAMLError) and not verbose():
-        fail(f"{batches_file} is not valid YAML: {yaml_problem(e)}", hint="Fix the YAML syntax at that line. `qa doctor` checks the batches files.")
+        # often a command with ": " or " #" in it
+        fail(f"{batches_file} is not valid YAML: {yaml_problem(e)}",
+             hint='Fix the YAML syntax at that line. In a command, ": " and " #" are YAML syntax: put the command on the next line, after ">-",'
+                  ' or quote it (https://samsung.github.io/qaboard/docs/pipelines#faq-yaml-colon). `qa doctor` checks the batches files.')
       if isinstance(e, OSError) and not verbose():
         fail(f"Can't read the batches file {batches_file}: {e.strerror or e}", hint="Check inputs.batches in qaboard.yaml, or --batches-file.")
       raise e
@@ -520,7 +541,7 @@ def iter_inputs(
       if new_batch.startswith('.') or new_batch in BATCH_FILE_SETTINGS:
         continue
       is_batch = isinstance(new_batches[new_batch], dict) # vs e.g. aliases
-      is_pipeline = is_batch and new_batches[new_batch].get("type") == "pipeline"
+      is_pipeline = is_batch and (new_batches[new_batch].get("type") == "pipeline" or "steps" in new_batches[new_batch])
       if is_batch and not is_pipeline:
         # Allow setting defaults for database/platform at the YAML level
         # But pipelines need their own special database, everything is hardcoded for them...
@@ -600,7 +621,36 @@ def iter_inputs(
       from .ui import warning
       warning(f"The batch '{batch}' is empty ('{batch}:' in {batches_sources.get(batch) or 'the batches file'}).", hint=f"To run on all inputs, use '{batch}: inputs:'.")
 
-  for batch in batches:
+  matching = lambda name: [b for b in available_batches if b != 'aliases' and fnmatch.fnmatch(b, name)]
+  # Names that aren't batches can be paths to inputs (step 3 below). We look for them first: a typo stops everything
+  known_batches = [str(b) for b in [*available_batches, *batch_aliases] if b != 'aliases' and b not in BATCH_FILE_SETTINGS and not str(b).startswith('.')]
+  inputs_at: dict[int, Iterator] = {}
+  unknown: list[str] = []
+  for index, name in enumerate(batches):
+    if name in available_batches or matching(name) or name in unknown:
+      continue
+    messages: list[tuple[str, str | None]] = []
+    inputs_iter = _iter_inputs(name, run_context.database, inputs_settings, qatools_config)
+    token = _no_inputs_messages.set(messages)
+    try:
+      first = next(inputs_iter, None)
+    finally:
+      _no_inputs_messages.reset(token)
+    if first is not None:
+      inputs_at[index] = chain([first], inputs_iter)
+      for message, hint in messages: # the project's iter_inputs() looked in several places
+        _no_inputs_found(message, hint)
+      continue
+    unknown.append(name)
+    message, hint = explain_not_a_batch(name, known_batches, batches_files)
+    tried, tried_hint = messages[0] if messages else (f'No inputs found matching "{name}" by your entrypoint\'s `iter_inputs` under {run_context.database}', None)
+    from .ui import error, warning
+    say = error if fail_if_unknown or 'QA_BATCH_FAIL_IF_EMPTY' in os.environ else warning
+    say(f"{message}\nTried as the path of an input instead: {tried[0].lower()}{tried[1:]}", hint=[hint, tried_hint])
+  if unknown and (fail_if_unknown or 'QA_BATCH_FAIL_IF_EMPTY' in os.environ):
+    sys.exit(1)
+
+  for index, batch in enumerate(batches):
     if debug: click.secho(f'batch: {batch}', dim=True, err=True)
 
     # 1. Batches can directly match specifications from YAML files
@@ -612,7 +662,7 @@ def iter_inputs(
       continue
     
     # 2. Batches can be specified using wildcards
-    matching_batches = [b for b in available_batches if b != 'aliases' and fnmatch.fnmatch(b, batch)]
+    matching_batches = matching(batch)
     if matching_batches:
       for b in matching_batches:
         batch_run_context = deepcopy(run_context)
@@ -623,28 +673,27 @@ def iter_inputs(
 
     # 3. Batch can be directly paths to inputs (semi-deprecated...) 
     if debug: click.secho(str(batch), bold=True, fg='cyan', err=True)
-    inputs_iter = _iter_inputs(batch, run_context.database, inputs_settings, qatools_config)
-    found = False
-    for i, d in inputs_iter:
-      found = True
+    for i, d in inputs_at.get(index, ()):
       yield replace(run_context, input_path=i, database=d)
-    if not found:
-      hint_known_batches(batch, [b for b in [*available_batches, *batch_aliases] if b != 'aliases' and b not in BATCH_FILE_SETTINGS and not str(b).startswith('.')], batches_files)
 
 
-def hint_known_batches(name: str, known: list[str], batches_files: list[os.PathLike]):
-  """`qa batch <name>`, without a batch or an input named so: the batches it may have meant."""
-  from .ui import show_hint
-  if any(c in str(name) for c in '*?[/\\'):
-    return  # a path or a glob
-  where = ', '.join(str(f) for f in batches_files) or 'no batches file (inputs.batches in qaboard.yaml)'
+def explain_not_a_batch(name: str, known: list[str], batches_files: Sequence[str | os.PathLike]) -> tuple[str, str | None]:
+  """`qa batch <name>`, without a batch named so: says where we looked, and as a hint the batches it may have meant."""
+  is_glob = any(c in name for c in '*?[')
+  if not batches_files:
+    return f'"{name}" is not a batch: the project has no batches file (inputs.batches in qaboard.yaml).', None
+  where = ', '.join(str(f) for f in batches_files)
   if not known:
-    show_hint(f'"{name}" is not a batch: {where} has none.')
-    return
+    return f'"{name}" is not a batch: no batches are defined in {where}.', None
+  message = f'"{name}" matches no batch defined in {where}.' if is_glob else f'"{name}" is not a batch defined in {where}.'
+  if ' ' in name:
+    return message, 'Is it an argument for your code? Put those after `--`: `qa batch my-batch -- ...`'
+  if is_glob or '/' in name or '\\' in name:
+    return message, None  # likely meant as the path of inputs
   import difflib
-  close = difflib.get_close_matches(str(name), [str(k) for k in known], n=3)
-  listed = ', '.join(sorted(str(k) for k in known)[:10]) + (f' (and {len(known) - 10} more)' if len(known) > 10 else '')
-  show_hint(f'"{name}" is not a batch of {where}' + (f": did you mean {' or '.join(close)}?" if close else '.') + f' Batches: {listed}')
+  close = difflib.get_close_matches(name, known, n=3)
+  listed = ', '.join(sorted(known)[:10]) + (f' (and {len(known) - 10} more)' if len(known) > 10 else '')
+  return message, (f"Did you mean {' or '.join(close)}? " if close else '') + f'Batches: {listed}'
 
 
 class SubscriptableDict:
@@ -713,6 +762,18 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
     run_context = deepcopy(default_run_context)
     run_context.configurations = batch.get('configs', batch.get('configurations', batch.get('configuration', run_context.configurations)))
     run_context.configurations = list(flatten(run_context.configurations))
+    if 'steps' in batch:
+      # Pipelines (qaboard/pipelines.py): their steps are carried by the runs' configurations
+      if batch.get('type', pipelines.PIPELINE_TYPE) != pipelines.PIPELINE_TYPE:
+        raise BatchError(f'The batch "{run_context.batch}" has steps, it must have type: pipeline (or no type), not "{batch["type"]}"', run_context.batch)
+      if pipelines.engine(qatools_config) != 'builtin':
+        # `steps:` is QA-Board's syntax: the pipelines projects run in their own run() list them in configurations
+        raise BatchError(f'The batch "{run_context.batch}" has steps: to run pipelines with QA-Board, {pipelines.OPT_IN}', run_context.batch)
+      try:
+        run_context.configurations = [*run_context.configurations, *pipelines.steps_of(batch, run_context.batch)]
+      except pipelines.PipelineError as e:
+        raise BatchError(str(e), run_context.batch)
+      batch = {**{k: v for k, v in batch.items() if k != 'steps'}, "type": pipelines.PIPELINE_TYPE}
     if 'platform' in batch:
       run_context.platform = batch['platform']
     runner = run_context.job_options.get('type', 'local')
@@ -805,7 +866,9 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
             if matrix_run_context.configurations and not run_context_uses_default_config:
               matrix_run_context.configurations.append(matrix_config)
             else:
-              matrix_run_context.configurations = matrix_config
+              # a pipeline's steps are not default configurations: they stay
+              steps = [c for c in matrix_run_context.configurations if pipelines.is_step(c)]
+              matrix_run_context.configurations = [matrix_config, *steps] if steps else matrix_config
           for param, value in matrix.items():
             if param in ['configuration', 'configurations', 'configs', 'platform']:
               continue
@@ -822,6 +885,16 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
       yield from iter_collection(entry, collection_run_context, qatools_config, only=_only_filter(batch), exclude=batch.get('exclude'), cache=collections_cache, debug=debug)
 
     locations = batch.get('inputs', batch.get('tests'))
+    if pipelines.is_builtin(run_context.type, qatools_config):
+      try: # mistakes are said now, not when the pipeline's run starts
+        if not pipelines.validate(run_context.configurations):
+          raise pipelines.PipelineError('it has no steps. Add them under "steps:", each starting with "-", like "- batch: my-batch" or "- run: python my_script.py"')
+      except pipelines.PipelineError as e:
+        raise BatchError(f'Pipeline "{run_context.batch}": {e}', run_context.batch)
+    if run_context.type == pipelines.PIPELINE_TYPE and not locations and not pipelines.has_own_inputs(qatools_config):
+      # no input: the pipeline works on what its steps say
+      yield replace(run_context, input_path=run_context.database / pipelines.PIPELINE_INPUT)
+      return
     if not locations and collections:
       return # only collections: not every input of the database
     if not locations:

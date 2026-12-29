@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from "react";
 
 import { http, errorMessage } from "../api/http";
-import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from '../utils'
-import { useSharedPaths } from '../hooks'
+import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from "../utils/paths";
+import { useSharedPaths, useSiteConfig } from "../hooks/server";
 
 import {
   Classes,
@@ -18,11 +18,10 @@ import {
 } from "@blueprintjs/core";
 
 import { toaster } from "../toaster"
-import { track } from "../analytics"
-import { Link } from "../router"
+import { track } from "../telemetry/analytics"
+import { Link } from "../routing/router"
 import { copyWithToast } from "../utils/clipboard"
-import { useSiteConfig } from "../hooks";
-import { reportUrl } from "../errors";
+import { reportUrl } from "../feedback/errors";
 import { Callout } from "../components/headings";
 
 
@@ -62,8 +61,7 @@ const LegacyExport = props => {
     body: `What do you miss in the new Export?\n\n\n--\nPage: ${window.location.href}`,
   });
   const path = edited_path ?? default_path(config, props.path);
-  const batch_dir = (batch_dir_url ?? '').slice(2);
-  const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir));
+  const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir_url ?? ''));
   const export_dir_is_same_fs = !!export_dir && are_on_same_filesystem(linux_to_windows(export_dir), batch_output_fs);
   // links only work on the same filesystem
   const effective_export_type = (edit_export_dir && !export_dir_is_same_fs) ? "copy" : export_type;

@@ -1,6 +1,6 @@
 # RFC: the gate per label and per batch, and one comment that several jobs share
 
-Status: implemented, November 2026 (`qaboard/gate.py`, `tests[].batch` in `backend/backend/compare.py`, the Quality
+Status: implemented, November 2026 (`qaboard/gate/command.py`, `tests[].batch` in `backend/backend/compare.py`, the Quality
 gate page). Extends `website/docs/quality-gate.mdx` (experimental) and `docs/rfcs/project-admin.md` (project rules).
 What the gate compares doesn't change: a commit's results against the reference's, as today. Decided while building
 it: a rule's `label` isn't shown in the tables (the section is the label's); `expect_batches` is one check per label
@@ -42,6 +42,8 @@ gate:
   both is an error. `qa gate --label` is added next to `--batch`/`-b`, which stay.
 - A rule's `batch` and `label` take a name, a list, or shell patterns (`fnmatch`). Without them a rule applies to
   every run of every label checked, as today.
+- Added later: `input`, for some inputs only, by their path or their label, whatever the case. It scopes a rule like
+  `batch` does: no matching run makes it `unknown`. The server already gave each run's input.
 - `expect_batches`: for each label checked, the batches that must have at least one run. It can also be a mapping
   per label: `expect_batches: {default: [ci, perf], nightly: [all]}`.
 - Project rules (set in the web app) take the same `batch` and `label`, and the project's settings can have

@@ -38,14 +38,6 @@ available_metrics:
     suffix: ' ms'
     smaller_is_better: true
     target: 66
-  is_failed:
-    label: Crashed
-    short_label: Crashed
-    description: The run crashed.
-    suffix: '%'
-    scale: 100
-    smaller_is_better: true
-    target: 0
 
 default_metric: ate_rmse
 summary_metrics: [ate_rmse, rpe_trans, time_per_frame]

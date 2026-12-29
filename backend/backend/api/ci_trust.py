@@ -5,7 +5,8 @@ exchange their OIDC ID token for a short-lived token of the account.
 import logging
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import ci_trust
 from .. import service_accounts as accounts
 from .auth import session_required

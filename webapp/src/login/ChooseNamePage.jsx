@@ -2,18 +2,20 @@
 // names their projects (<user>/<project>). The server keeps who signed in for a few minutes
 // (backend/sign_in/pending_signup.py), suggests a name (never their email), checks names as they're typed, and creates
 // the account with the one they choose. Then on to the page they were signing in to, e.g. `qa auth login`'s.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { history, Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
-import { useAppName } from "../hooks";
+import { useAppName } from "../hooks/server";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
-import { pendingSignUpQuery, userNameCheckQuery, createPendingSignUp, goTo, loginUrl } from "./api";
+import { pendingSignUpQuery, userNameCheckQuery, createPendingSignUp, loginUrl } from "./api";
 import { Callout, Heading } from "../components/headings";
+import { useDebounced } from "../utils/useDebounced";
+import { continueTo } from "./continueTo";
 
 
 const Column = styled.div`
@@ -36,21 +38,6 @@ export const userNameHint = name => {
   return null;
 };
 
-// waits for people to stop typing
-const useDebounced = (value, ms = 300) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return debounced;
-};
-
-const continueTo = next => {
-  if (next && /^\/(api|s|pgadmin4|flower)\//.test(next)) goTo(next);
-  else history.replace(next ?? '/');
-};
-
 
 const ChooseNameForm = ({ pending }) => {
   const queryClient = useQueryClient();
@@ -59,7 +46,7 @@ const ChooseNameForm = ({ pending }) => {
   const [busy, setBusy] = useState(false);
   const trimmed = name.trim();
   const hint = trimmed ? userNameHint(trimmed) : null;
-  const checked = useDebounced(hint ? '' : trimmed);
+  const checked = useDebounced(hint ? '' : trimmed, 300);
   const { data: check } = useQuery(userNameCheckQuery(checked));
   const known = check?.user_name === trimmed ? check : null;
   const field_error = error?.field ? error.message : hint ?? (known && !known.available ? known.error : null);

@@ -22,7 +22,7 @@ commit list to the pixel that changed. The [overview](/docs/user-guide/overview)
 - Check you're in the right **project**: in a monorepo, each sub-project is a separate project.
 
 ### Was my commit better or worse?
-Open the commit page: the **Summary** compares the median of each metric with the reference's, in green when it got
+Open the commit page: the **Summary** compares the average of each metric with the reference's, in green when it got
 better and in red when it got worse. Then the **Metrics diff** shows each test's change. See
 [Reading metrics](/docs/user-guide/metrics).
 
@@ -54,7 +54,7 @@ view. A run that only passed on a later attempt may be flaky. See [run cards](/d
 
 ### What does the quality gate's comment on my pull request say? {/* #gate-comment */}
 Your project's CI checks each commit's metrics against the reference with `qa gate`, and posts the result on the
-pull request: which rules pass or fail, with a link to the **Metrics diff**. *Undecidable* means the results to
+pull request: which rules pass, fail or only warn, which tests didn't run, with a link to the **Metrics diff**. *Undecidable* means the results to
 compare aren't all there yet. See [The gate on pull requests](/docs/quality-gate-pull-requests#what-the-comment-says),
 and the [rules your project's owners set](/docs/user-guide/project-gate).
 
@@ -92,7 +92,7 @@ Runs started from your workspace appear in QA-Board, unless started with `--offl
 they may not match the committed code.
 
 ### How do I compare with the last release?
-On the commit page, open the **Change ▾** menu of the reference's row and pick the release's milestone. See
+On the commit page, click the commit in the reference's row, and pick the release's milestone. See
 [Milestones](/docs/user-guide/milestones).
 
 ### How do I show a colleague what I see?
@@ -101,10 +101,9 @@ commit and the runs' status. It holds the commits, batches, filters, the view an
 zoom. See [Sharing](/docs/user-guide/sharing).
 
 ### Where are the files?
-On a shared storage. To get to a run's files, open its folder with the folder icon of its card, or copy its path from the
+On the server, or on a storage it shares with your computer. To get to a run's files, open its folder with the folder icon of its card, or copy its path from the
 ☰ menus. If the run cards show a link icon instead of a copy icon, you can't open the server's storage from your computer
-(e.g. it's a server in the cloud), and the menus copy links. Runs that were
-[sent to the server](/docs/storage/uploads) are in a folder of the server's: browse and download their files from the web
+(e.g. it's a server in the cloud), and the menus copy links: browse and download the files from the web
 app. See [Where is the data saved?](/docs/storage/where-is-the-data)
 
 ### What's new in QA-Board? {/* #whats-new */}
@@ -127,8 +126,10 @@ shortcuts, QA-Board's words and the filter syntax. The most useful shortcuts:
 | Key | Where | What it does |
 |---|---|---|
 | <kbd>?</kbd> | Everywhere | Open or close the cheat sheet. |
-| <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd>, or <kbd>/</kbd> | Everywhere | [Search](/docs/user-guide/finding-results#command-palette) for a project, a branch, a commit, a batch or a page, and go there. |
+| <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd>, or <kbd>/</kbd> | Everywhere | [Search](/docs/user-guide/finding-results#command-palette) for a project, a branch, a commit, a batch or a page, and go there, or do what the page can do. |
 | <kbd>o</kbd> | Commit page | Show or hide the [view options](/docs/user-guide/commit-page#view-options). |
+| <kbd>j</kbd> <kbd>k</kbd> | Commit page | Go to the [next or previous run](/docs/user-guide/commit-page#next-run). With <kbd>Shift</kbd>, to the next or previous section. |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Metrics diff and table, with a run open | Open the previous or next run's [outputs](/docs/user-guide/metrics#run-pane). |
 | <kbd>1</kbd>-<kbd>4</kbd> | Image and video viewers | Side by side, wipe, single image, difference. |
 | <kbd>t</kbd> | Image, video and text viewers | Swap new and reference in place, to flip between them. |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd> | Image and video viewers | Zoom in, zoom out, fit. |
@@ -145,8 +146,7 @@ ignored while you type in a text box.
 Every viewer and tool has more:
 - **Images**: pixel values, blind tests, regions of interest... Click the keyboard button of an image viewer to list
   its shortcuts.
-- **Videos**: speed, first and last frame, where the videos differ most... See
-  [the video viewer's shortcuts](/docs/user-guide/video-viewer#keyboard-shortcuts).
+- **Videos**: speed, first and last frame, where the videos differ most... Click the keyboard button of a video viewer.
 - **The file browser**: filter, go to a path, copy paths... See
   [its shortcuts](/docs/user-guide/files#keyboard-shortcuts), or press <kbd>?</kbd> in it.
 
@@ -155,7 +155,7 @@ Every viewer and tool has more:
 
 | Key | Where | What it does |
 |---|---|---|
-| <kbd>Ctrl</kbd> / <kbd>Shift</kbd> + click | Output files, Artifacts & configs | Select several files to diff. |
+| <kbd>Ctrl</kbd> / <kbd>Shift</kbd> + click | Output files, Artifacts | Select several files to diff. |
 | <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>F</kbd> | Logs | Search the log. <kbd>Enter</kbd> and <kbd>Shift</kbd> + <kbd>Enter</kbd> go to the next or previous match, <kbd>Esc</kbd> clears the search. |
 | <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd> | Test lists | Save the batches file. |
 | ↑ ↓ <kbd>Enter</kbd> | Batch selector, search suggestions | Pick an item without the mouse. |
@@ -174,12 +174,14 @@ Every viewer and tool has more:
 - **Hover almost anything**: metric names show their description, values their exact number, `≠` tags explain
   reference mismatches, run names show metadata and paths to copy.
 - **Full screen**: image viewers have a [full screen](/docs/user-guide/image-viewer#full-screen) button (or
-  <kbd>f</kbd>) to compare images on the whole screen, and each card has one at its top right.
-- **Compare two batches of the same commit**: in the new results' **Change** menu, **Compare with these results**, then
+  <kbd>f</kbd>). So do videos, logged images and robotics recordings. For a plot or a report, use your browser's
+  (<kbd>F11</kbd>).
+- **Compare two batches of the same commit**: in the new results' **⋯** menu, **Compare with these results**, then
   pick another batch in the reference's row.
-- **Compare across projects**: type another project in the **Change project** box of the same menu, e.g. to compare
+- **Compare across projects**: pick **Show the commit in another project…** in the same menu, e.g. to compare
   two sub-projects of a monorepo.
-- **Sort by a metric** in the view options to see the worst regressions first.
+- **See the worst regressions first**: it's the [default order](/docs/user-guide/commit-page#order). Sort by one metric, or group by
+  scene, next to the view's title.
 - **Filter with exclusions and patterns**: `-gradient`, `facade|foliage`, `denoise_strength:1.6`, `fail`,
   `status:success` (only the runs that succeeded). See the
   [filter syntax](/docs/user-guide/finding-results#filter-syntax).

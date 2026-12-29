@@ -8,7 +8,8 @@ import json
 
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import CiCommit, Project
 from ..models.Project import update_project, protected_ref_commits_cache
 from ..git_hosts import git_hosts, committers, HOST_TYPES, UntrustedHost

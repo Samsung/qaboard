@@ -1,8 +1,8 @@
 // The metrics of the run shown, under the panels: a field each, like the parameters, and how it changed from the original.
-import { delta_intent, format_delta, format_metric } from "../components/metrics";
-import { metric_info } from "../utils";
-
-const is_number = value => typeof value === 'number' && !Number.isNaN(value);
+import { change_intent, delta_text, format_delta, format_metric } from "../metrics/metricFormat";
+import { metric_info } from "../metrics/metricDefinitions";
+import { diff_cell, reads_as_percent } from "../utils/compare";
+import { is_number } from "../utils/types";
 
 /** [{key, label, title, value, delta, intent}], the metrics the run has. `original`: {} for the original run itself */
 export const metric_fields = (keys, available_metrics, metrics, original) => keys
@@ -10,15 +10,14 @@ export const metric_fields = (keys, available_metrics, metrics, original) => key
   .map(key => {
     const info = metric_info(available_metrics, key);
     const [value, before] = [metrics[key], original[key]];
-    // (from 0, a relative change means nothing)
-    const change = is_number(value) && is_number(before) && before !== 0 ? (value - before) / Math.abs(before) : null;
+    const change = is_number(value) && is_number(before) ? diff_cell(value, before, info) : null;
     return {
       key,
       label: info.short_label ?? info.label ?? key,
       title: [info.label ?? key, info.description, before !== undefined && `Original: ${is_number(before) ? format_metric(before, info) : before}`].filter(Boolean).join('\n'),
       value: is_number(value) ? format_metric(value, info) : String(value),
-      delta: change === null ? null : format_delta(change),
-      intent: change === null ? 'none' : delta_intent(change, info.smaller_is_better),
+      delta: change === null ? null : reads_as_percent(change.delta_relative, info) ? format_delta(change.delta_relative) : delta_text(change.delta, info),
+      intent: change === null ? 'none' : change_intent(change, info) ?? 'none',
     };
   });
 

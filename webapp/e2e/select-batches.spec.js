@@ -1,6 +1,6 @@
 // The batch selector keeps its scroll position while the store updates (mocked API, like smoke.spec.js).
 // npm run build && npm run e2e
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const labels = ['default', ...Array.from({length: 40}, (_, i) => `batch-${String(i).padStart(2, '0')}`)];
@@ -43,8 +43,13 @@ test('the batch menu keeps its scroll position when the store updates', async ({
   const box = await list.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 600);
-  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(300);
-  const scrolled = await list.evaluate(el => el.scrollTop);
+  // browsers may take a moment to scroll that far
+  let scrolled;
+  await expect.poll(async () => {
+    const before = scrolled;
+    scrolled = await list.evaluate(el => el.scrollTop);
+    return scrolled > 300 && scrolled === before;
+  }).toBe(true);
 
   const projects_loaded = page.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/v1/projects'));
   release();

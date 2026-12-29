@@ -1,6 +1,6 @@
 # Runs your test set on every push, and saves the results to QA-Board.
-# qa saves results where the server reads them (e.g. /mnt/qaboard, an NFS share), at the same
-# path: use a self-hosted runner that mounts it. GitHub-hosted runners can't reach it yet.
+# qa sends them to the server: the runner must reach it. If it answers on the internet, GitHub-hosted
+# runners work too (runs-on: ubuntu-latest).
 name: QA-Board
 on: push
 permissions:
@@ -14,7 +14,7 @@ jobs:
       QABOARD_URL: http://<your-qaboard>
       # qa batch sets a commit status that links to the results
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # results sent with a token show who sent them (Settings > Access tokens: read and ingest scopes)
+      # the server takes runs' files with a token (a service account's: read and ingest scopes)
       QABOARD_TOKEN: ${{ secrets.QABOARD_TOKEN }}
     steps:
       - uses: actions/checkout@v4

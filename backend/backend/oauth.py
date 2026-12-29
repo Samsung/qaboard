@@ -30,10 +30,13 @@ import hashlib
 import secrets
 import datetime
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 from urllib.parse import urlsplit, urlencode, unquote_plus
 
 from . import tokens as tokens_lib
+
+if TYPE_CHECKING:
+  from .models import OAuthClient
 
 
 CLIENT_ID_PREFIX = 'qab_app_'
@@ -180,7 +183,7 @@ def redirect_uri_allowed(uri: str, registered: List[str]) -> bool:
 
 def register_client(name: str, redirect_uris: List[str], created_by):
   """Registers an app, added to the database session (the caller commits) and audited. Returns (client, secret)."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import OAuthClient
   from .audit import audit
   secret = tokens_lib.generate(CLIENT_SECRET_PREFIX)
@@ -241,7 +244,7 @@ def client_credentials(authorization: Optional[str], form) -> tuple:
   (client_id, secret, whether with HTTP Basic) from client_secret_basic or client_secret_post (RFC 6749 §2.3.1), or
   the client_id alone of a public client ("none")
   """
-  if not (authorization or '').lower().startswith('basic '):
+  if not authorization or not authorization.lower().startswith('basic '):
     return form.get('client_id'), form.get('client_secret'), False
   try:
     client_id, separator, secret = base64.b64decode(authorization[6:].strip(), validate=True).decode().partition(':')
@@ -283,7 +286,7 @@ def authenticate_client(authorization: Optional[str], form):
 
 @dataclass
 class AuthorizationRequest:
-  client: object
+  client: "OAuthClient"
   redirect_uri: str
   scopes: List[str]
   code_challenge: str
@@ -400,7 +403,7 @@ def serialize_request(req: AuthorizationRequest) -> dict:
 
 def answer(req: AuthorizationRequest, user, approve: bool, issuer: str) -> str:
   """Where the browser goes with the user's answer: back to the app with a code, or with access_denied. Audited."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import OAuthAuthorizationCode
   from .audit import audit
   from . import oauth_client_metadata
@@ -462,7 +465,7 @@ def token(client, form) -> dict:
 
 
 def exchange_code(client, form) -> dict:
-  from backend import db_session
+  from backend.database import db_session
   from .models import OAuthAuthorizationCode, OAuthGrant
   secret = form.get('code')
   if not secret:
@@ -497,7 +500,7 @@ def exchange_code(client, form) -> dict:
 
 
 def refresh(client, form) -> dict:
-  from backend import db_session
+  from backend.database import db_session
   from .models import OAuthRefreshToken
   secret = form.get('refresh_token')
   if not secret:
@@ -534,7 +537,7 @@ def issue_tokens(grant, grant_type: str) -> dict:
   access tokens work until they expire, then are deleted here. Added to the database session, the caller commits.
   Audited as the user's, who allowed the app, for the grant's first tokens only: apps refresh every hour, routinely.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import OAuthRefreshToken
   from .actor import Actor
   client, user = grant.client, grant.user

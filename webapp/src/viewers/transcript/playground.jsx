@@ -10,7 +10,7 @@ import "@blueprintjs/core/lib/css/blueprint.css";
 import "../../App.css";
 
 import { TranscriptReport } from './TranscriptReport';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 
 const params = new URLSearchParams(window.location.search);
 const turns = parseInt(params.get('turns') || '6', 10);

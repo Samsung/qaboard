@@ -2,7 +2,7 @@
 // or the file alone. Like the web app's text viewer, without its editor.
 import { Fragment, useMemo, useRef, useState } from "react";
 
-import { changedPart, diffLines, folded, paired } from "./diff";
+import { changedPart, diffLines, folded, paired } from "../utils/lineDiff";
 import { useLooking } from "./host";
 
 // Rows shown at once of a file without changes, or of a fold that's opened: pages stay light with files of 100k lines
@@ -54,7 +54,7 @@ export function TextDiff({ text, ref_text, labels, truncated, height }) {
   const sign = { same: " ", removed: "−", added: "+" };
   // hunk: the first row of a change, where "Next change" goes
   const unified = (o, key, hunk) => <tr key={key} className={`qa-text-${o.op}`} data-hunk={hunk || undefined}>
-    <td className="qa-text-n">{o.ref !== null ? o.ref + 1 : ""}</td><td className="qa-text-n">{o.new !== null ? o.new + 1 : ""}</td>
+    {has_reference && <td className="qa-text-n">{o.ref !== null ? o.ref + 1 : ""}</td>}<td className="qa-text-n">{o.new !== null ? o.new + 1 : ""}</td>
     <td className="qa-text-sign">{sign[o.op]}</td>
     <td className="qa-text-line"><Line text={content(o)} part={parts.get(o)} side={o.op}/></td>
   </tr>;

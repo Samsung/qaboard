@@ -1,10 +1,11 @@
 // Explore: every project, as a tree of their paths. Groups collapse, quiet projects fade (see ./tree.js).
 // <ExploreList/> is the list alone, for other pages; <ExplorePage/> adds the navbar and the footer.
+// A group's own page, /group: ./GroupPage.jsx.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import styled from "styled-components";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 
 import { DateTime } from 'luxon';
 
@@ -34,20 +35,23 @@ import { WhatsNewLink } from '../releaseNotes/ReleaseNotes'
 import { ThemeButton } from '../components/ThemeButton'
 import { PaletteButton } from '../palette/CommandPalette'
 import Footer, { repository_url } from '../components/Footer'
-import { usePrefetchProject, useProjects, useSiteConfig, useUser } from '../hooks'
+import { usePrefetchProject } from "../hooks/commits";
+import { useProjects } from "../hooks/projects";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { usePrefsStore } from '../stores/prefs'
-import { project_web_url } from "../utils"
+import { project_web_url } from "../git";
 import { build_tree, filter_projects, flat_node, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { Welcome, useFeaturedProjects } from "./Welcome"
 import { FeaturedShowcases } from "./ThingsToTry"
-import { useAppPageTitle } from "../pageTitle";
+import { useAppPageTitle } from "../routing/pageTitle";
 import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 import { ViewError, NonIdealState } from "../components/states";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Brand } from "../components/Brand";
 import { toRelative, formatDateTime } from '../utils/dates';
+import { plural } from "../utils/plural";
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -69,7 +73,6 @@ export const QuietTag = () => <Tooltip content={quiet_tooltip} placement="top">
   <Tag minimal round icon="moon" style={{ cursor: 'help' }} tabIndex={0} aria-label={`Quiet: ${quiet_tooltip}`}>quiet</Tag>
 </Tooltip>;
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // As tall as their skeletons. They wrap at phone width.
 const card_style = { margin: '0 0 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 12px', minHeight: 84, padding: '12px 16px' };
@@ -112,7 +115,7 @@ const PinButton = ({ project_id }) => {
 
 // A project, or a group of projects (`node.project` is null). `flat`: in filtered lists, with its full path.
 // `children`: below, the whole width of the card (Featured's things to try)
-const NodeCard = ({ node, expanded, onToggle, flat = false, children }) => {
+export const NodeCard = ({ node, expanded, onToggle, flat = false, children }) => {
   const project = node.project;
   const data = project?.data || {};
   // from qaboard.yaml, else from GitHub/GitLab
@@ -162,7 +165,7 @@ const NodeCard = ({ node, expanded, onToggle, flat = false, children }) => {
 // We render projects progressively: sites have hundreds
 const page_size = 50;
 
-const PagedNodes = ({ nodes, render }) => {
+export const PagedNodes = ({ nodes, render }) => {
   const [nb_shown, setNbShown] = useState(page_size);
   return <>
     {nodes.slice(0, nb_shown).map(render)}
@@ -175,7 +178,7 @@ const PagedNodes = ({ nodes, render }) => {
 };
 
 // Groups are open, projects show their subprojects on demand. Users' choices are remembered.
-const TreeNode = ({ node }) => {
+export const TreeNode = ({ node }) => {
   const stored = usePrefsStore(state => state.exploreGroups[node.id]);
   const setExploreGroup = usePrefsStore(state => state.setExploreGroup);
   const default_expanded = !node.project;
@@ -256,7 +259,7 @@ const EmptyProjects = ({ docs_root, support_url }) => <div style={{margin: '8vh 
   />
 </div>;
 
-const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh'}}>
+export const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh'}}>
   <NonIdealState
     icon="search"
     title="No matching projects"
@@ -264,6 +267,16 @@ const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh
     action={<Button icon="cross" text="Clear the filter" onClick={onClear}/>}
   />
 </div>;
+
+export const FilterInput = ({ query, setQuery }) => <InputGroup
+  intent={query ? Intent.PRIMARY : undefined}
+  value={query}
+  leftIcon="search"
+  placeholder="Filter projects..."
+  aria-label="Filter projects"
+  rightElement={query ? <Button variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => setQuery('')}/> : undefined}
+  onChange={e => setQuery(e.target.value)}
+/>;
 
 // Placeholder cards while the projects load, the page doesn't jump when they arrive
 const ProjectCardSkeleton = () => <Card style={card_style}>
@@ -323,15 +336,7 @@ export const ExploreList = ({ level = 1 }) => {
     <Heading level={level} look={2} style={{margin: '30px 0 12px'}}>Explore</Heading>
     <div style={{display: "flex", flexWrap: 'wrap', gap: '8px 10px', justifyContent: "space-between", alignItems: "center", marginBottom: '12px'}}>
       <div style={{flex: '0 1 300px', minWidth: 0}}>
-        <InputGroup
-          intent={query ? Intent.PRIMARY : undefined}
-          value={query}
-          leftIcon="search"
-          placeholder="Filter projects..."
-          aria-label="Filter projects"
-          rightElement={query ? <Button variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => setQuery('')}/> : undefined}
-          onChange={e => setQuery(e.target.value)}
-        />
+        <FilterInput query={query} setQuery={setQuery}/>
       </div>
       <div style={{display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto'}}>
         {!isPending && !failed && <Tag intent={query ? Intent.PRIMARY : undefined} minimal>{nb_shown} {query ? 'filtered ' : ''}project{nb_shown === 1 ? '' : 's'}</Tag>}

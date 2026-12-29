@@ -5,7 +5,8 @@ from pathlib import Path
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import CiCommit, Batch
 from .. import deleted_batches
 from ..storage import check_storage_path, UnsafePathError, shared_folders
@@ -38,7 +39,7 @@ def refresh_soon(batch_ids):
 
 
 # Keys of batch.data that only the server writes: clients (POST /api/v1/batch, unauthenticated) can't send them in `data`
-SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'best_iter')
+SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'stopped_commands', 'best_iter')
 
 
 def find_batch(batch_id):
@@ -409,7 +410,7 @@ def redo_batch():
     refs = [parse_ref(id) for id in data['output_ids']] if data.get('output_ids') is not None else None
     if refs is not None and None in refs:
       raise ValueError
-    output_ids = {value for _, value in refs} if refs is not None else None
+    output_ids = {ref[1] for ref in refs if ref is not None} if refs is not None else None
   except (TypeError, ValueError):
     return jsonify({"error": "output_ids must be a list of run ids"}), 400
   outputs = [
@@ -510,16 +511,20 @@ def delete_batch(batch_id):
     return jsonify(stop_status), 500
   filter = request.args.get('filter')
   ci_commit = batch.ci_commit
-  audit('batch.delete', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
+  event = audit('batch.delete', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
     "commit": ci_commit.hexsha, "soft": soft, "only_failed": only_failed, **({"filter": filter} if filter else {}),
   })
   batch_id = batch.id
   # lists still say people ran there (models/DeletedBatch.py)
   deleted = None if soft else deleted_batches.snapshot(db_session, batch)
-  batch.delete(session=db_session, soft=soft, only_failed=only_failed, filter=filter)
+  files_kept = batch.delete(session=db_session, soft=soft, only_failed=only_failed, filter=filter)
+  if files_kept:
+    event.meta = {**event.meta, "files_kept": files_kept}
   deleted_batches.record(db_session, deleted, deleted_by=g.user.get('user_name'))
   db_session.commit()
   refresh_soon([batch_id])
+  if files_kept:
+    return {"status": "OK", "warning": f"The files of {files_kept} run{'s' if files_kept > 1 else ''} were kept: other runs' files are in the same folder."}
   return {"status": "OK"}
 
 

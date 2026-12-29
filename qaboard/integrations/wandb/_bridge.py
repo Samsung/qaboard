@@ -9,13 +9,13 @@ code sets `wandb.config` right after `wandb.init()`, and the configuration ident
 import atexit
 import glob as globbing
 import os
-import sys
 import threading
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Mapping
 
+from ... import process_exit
 from .._common import QUIET_VALUES, Unsupported, say
 
 UNSUPPORTED = Unsupported('W&B')
@@ -189,8 +189,6 @@ def input_name(name: str | None) -> str | None:
 # --- process-wide: unfinished runs end with the process, failed if it dies from an exception -------------------------
 _bridges: list['Bridge'] = []
 _bridges_lock = threading.Lock()
-# process-wide: reset for tests by qaboard/_testing.py reset_process_state()
-_uncaught: BaseException | None = None
 _hooks = False
 
 
@@ -202,24 +200,11 @@ def _install_hooks() -> None:
   # start_run()'s own hooks, now: a run that starts at exit (it never logged) can't register them then. Ours, registered
   # after, run before them: our runs log their last step before they are finished
   try:
-    from ... import active_run
-    with active_run._active_lock:
-      if not active_run._hooks_installed:
-        active_run._hooks_installed = True
-        atexit.register(active_run._finish_at_exit)
-        active_run._watch_uncaught_exceptions()
-        active_run._watch_sigterm()
+    from ...active_run import install_exit_hooks
+    install_exit_hooks()
   except Exception:
     pass
-  previous = sys.excepthook
-
-  def hook(exc_type: Any, exc: Any, tb: Any) -> None:
-    global _uncaught
-    if not issubclass(exc_type, SystemExit):
-      _uncaught = exc
-    previous(exc_type, exc, tb)
-
-  sys.excepthook = hook
+  process_exit.watch()
   atexit.register(finish_all)
 
 
@@ -227,7 +212,7 @@ def finish_all(error: BaseException | None = None, exit_code: int | None = None)
   """Ends the runs nobody finished, failed if the process dies from an exception or exits with an error: what wandb does at exit"""
   with _bridges_lock:
     bridges = list(_bridges)
-  failure = error if error is not None else _uncaught
+  failure = error if error is not None else process_exit.error()
   for bridge in reversed(bridges):
     bridge.finish(exit_code=exit_code or (1 if failure is not None else None), error=failure)
 
@@ -307,8 +292,7 @@ class Bridge:
         if params:
           self.run.log_params(params)
         if self.args.resume:
-          series = getattr(self.run, '_series', None)
-          self.step = max(self.step, getattr(series, 'last_step', -1) + 1)
+          self.step = max(self.step, self.run.last_step + 1)
       except Exception as e:
         self.error('start', e)
       return self.run
@@ -397,14 +381,14 @@ class Bridge:
     with self._lock:
       if self.finished or self.ensure_started() is None:
         return
-      from ...active_run import _metric_value
+      from ...active_run import metric_value
       from ...series import flatten
       metrics: dict[str, Any] = {}
       for key, value in flatten(dict(values)).items():
         if not _usable_name(key):
           continue
         try:
-          metrics[key] = _metric_value(key, value)
+          metrics[key] = metric_value(key, value)
         except TypeError:
           UNSUPPORTED.warn(f"summary values of type {type(value).__name__}", "not kept: metrics are numbers, booleans and short texts")
       if metrics:
@@ -446,7 +430,7 @@ class Bridge:
       self._summaries[str(name)] = kept[0]
       if self.run is not None:
         # the run started: its summaries are read when its metrics are computed
-        self.run._summaries[str(name)] = kept[0]
+        self.run.set_summary(str(name), kept[0])
 
   def _direct(self, metrics: Mapping[str, Any]) -> None:
     """define_metric(goal=...): which way is better, for the metrics whose name it gives, or matches ("val/*")"""

@@ -9,13 +9,13 @@ import styled from "styled-components";
 
 import { PageShell } from "../components/PageShell";
 import { SideLabel } from "../components/SideLabel";
-import { MetricTag } from "../components/metrics";
+import { MetricTag } from "../metrics/MetricTag";
 import { LinkButton } from "../components/states";
 import { SubprojectsCard } from "../explore/SubprojectsCard";
 import { path_segments } from "../explore/tree";
-import { useProjects } from "../hooks";
-import { project_url } from "../selection";
-import { side_color } from "../sideColors";
+import { useProjects } from "../hooks/projects";
+import { project_url } from "../routing/selection";
+import { side_color } from "../design/sideColors";
 
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));

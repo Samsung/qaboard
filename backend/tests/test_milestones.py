@@ -139,9 +139,9 @@ def api(monkeypatch):
   import backend.models as models
   monkeypatch.setattr(auth, 'is_authorized_user', MagicMock(return_value=True))
   monkeypatch.setattr(auth, 'get_current_user', MagicMock(return_value={'is_authenticated': True, 'user_id': 2, 'user_name': 'bob'}))
-  from backend.api import milestones
+  from backend.api import inputs, milestones
   monkeypatch.setattr(milestones, 'is_authorized_user', auth.is_authorized_user)
-  monkeypatch.setattr(milestones, 'get_current_user', auth.get_current_user)
+  monkeypatch.setattr(inputs, 'get_current_user', auth.get_current_user)  # current_user_info's
   monkeypatch.setattr(milestones, 'favorite_ids', lambda user_id, ids=None: set())
   # numbers need the database's counter: integration_tests/test_milestone_numbers.py
   monkeypatch.setattr(milestones, 'next_number', lambda session, project_id: 1)
@@ -211,7 +211,8 @@ def test_links_need_access_to_the_project(api, dummy_app):
 
 
 def test_saving_needs_a_login(api, dummy_app):
-  api.get_current_user.return_value = {'is_authenticated': False}
+  from backend.api import inputs
+  inputs.get_current_user.return_value = {'is_authenticated': False}
   response = call(dummy_app, api.create_milestone, method='POST', json={'project': 'p', 'commit': SHA})
   assert response.status_code == 401
   assert 'Sign in' in response.get_json()['error']
@@ -288,6 +289,8 @@ def test_run_filter_is_the_web_apps():
   assert run_matcher('-street')(RUNS[0]) and not run_matcher('-street')(RUNS[2])
   assert run_matcher('light:low')(RUNS[0])
   assert run_matcher('fail')(RUNS[1]) and not run_matcher('fail')(RUNS[0])
+  missed = {**RUNS[0], 'missed': [{'reason': 'too dark'}]}
+  assert run_matcher('status:missed')(missed) and run_matcher('status:success')(missed) and not run_matcher('status:missed')(RUNS[0])
   # not a valid regular expression: like in the web app, its non-word characters match anything
   assert run_matcher('gain[')(RUNS[0]) and run_matcher('gain[')(RUNS[1]) and not run_matcher('street[')(RUNS[0])
 
@@ -298,6 +301,8 @@ def test_summarize_runs():
   assert summary['databases'] == [{'name': '/data/indoor', 'runs': 2}, {'name': '/data/night', 'runs': 1}]
   assert summary['batches'] == [{'name': 'nightly', 'runs': 2}, {'name': 'night-set', 'runs': 1}]
   assert summary['platforms'] == [{'name': 'linux', 'runs': 2}, {'name': 'arm', 'runs': 1}]
+  # they worked and miss their targets: not those that failed, whatever they miss
+  assert (summary['missed'], summarize_runs([{**run, 'missed': [{'reason': 'too dark'}]} for run in RUNS])['missed']) == (0, 2)
   # with the milestone's filter
   filtered = summarize_runs(RUNS, 'gain:3')
   assert filtered['count'] == 2

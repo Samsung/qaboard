@@ -5,8 +5,8 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history, RouteMatch } from '../../router';
-import { matchAppRoute } from '../../routes';
+import { history, RouteMatch } from '../../routing/router';
+import { matchAppRoute } from '../../routing/routes';
 import { ActivityPage, readFilters, activityUrl, commitUrl } from '../ActivityPage';
 import { overviewQuery, keepIfSameWhose, refresh_interval } from '../api';
 import { formatDuration } from '../format';
@@ -304,6 +304,16 @@ describe('Runs activity', () => {
     } }));
     renderAt('/activity?group=runs');
     expect(await screen.findByTestId('run')).toHaveTextContent('Created');
+  });
+
+  it("says when a run that is done misses its targets", async () => {
+    mockApi(routes({ routes: {
+      'GET /api/v1/activity/runs': { runs: [run({ status: 'done', missed: [{ reason: 'too dark' }] })], total: 1 },
+    } }));
+    renderAt('/activity?group=runs');
+    const row = await screen.findByTestId('run');
+    expect(within(row).getByTitle('Done, and it misses its targets: too dark')).toHaveTextContent('Missed');
+    expect(within(row).queryByText('Done')).toBeNull();
   });
 
   it('estimates when older runs ended from how long they computed', async () => {

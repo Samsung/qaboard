@@ -6,7 +6,7 @@ import { Icon } from "@blueprintjs/core";
 import "@fontsource/vt323/latin.css";
 
 import { usePrefsStore } from "../stores/prefs";
-import { useIsDark } from "../theme";
+import { useIsDark } from "../design/theme";
 
 export const palettes = [['blue', 'Blue'], ['pink', 'Pink']];
 

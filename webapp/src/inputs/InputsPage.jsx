@@ -20,12 +20,13 @@ import {
   PopoverNext, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { useSelected, updateSelected } from "../selection";
-import { useUrlText, useSiteConfig, useSharedPaths } from "../hooks";
+import { Link } from "../routing/router";
+import { useSelected, updateSelected } from "../routing/selection";
+import { useUrlText } from "../hooks/useUrlText";
+import { useSiteConfig, useSharedPaths } from "../hooks/server";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
@@ -50,6 +51,7 @@ import { toaster } from "../toaster";
 import { ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref, is_named } from '../publicIds';
 import { Callout } from "../components/headings";
+import { plural_number } from "../utils/plural";
 
 
 // Saving collections needs the collections.write permission: developers and owners of the project
@@ -393,7 +395,6 @@ const Guide = styled.section`
 
 // "2024/night/cam0/scene_040" => "2024/nig…cam0/scene_040": the end of a path tells inputs apart
 const middle = (text, max) => text.length <= max ? text : `${text.slice(0, Math.floor(max / 3))}…${text.slice(text.length - Math.ceil(max * 2 / 3) + 1)}`;
-const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // The input a smart search looks like, by its name
 const SimilarName = ({ project, id }) => {
@@ -789,7 +790,7 @@ const InputsPage = () => {
               icon="search"
               title="No inputs match"
               // the filters are the tags above, and what's hidden the buttons below: no sentence that lists them again
-              description={smart && counted?.smart ? <>None of the {plural(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
+              description={smart && counted?.smart ? <>None of the {plural_number(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
               action={<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {filtered && <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>}
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
@@ -809,8 +810,8 @@ const InputsPage = () => {
                 ? <><span>All <strong>{count.toLocaleString('en')}</strong> matching inputs are selected.</span>
                     <Button variant="minimal" size="small" intent={Intent.PRIMARY} text="Clear selection" onClick={() => setSelection(empty_selection)}/></>
                 : too_many
-                  ? <span>All {plural(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected. These filters match {count.toLocaleString('en')}, more than a collection holds ({max_collection_inputs.toLocaleString('en')}): narrow them to select every match.</span>
-                  : <><span>All {plural(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected.</span>
+                  ? <span>All {plural_number(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected. These filters match {count.toLocaleString('en')}, more than a collection holds ({max_collection_inputs.toLocaleString('en')}): narrow them to select every match.</span>
+                  : <><span>All {plural_number(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected.</span>
                       <Button variant="minimal" size="small" intent={Intent.PRIMARY} loading={selecting_all} text={`Select all ${count.toLocaleString('en')} matching`} onClick={selectAllMatching}/></>}
             </MatchingBanner>}
             <InputGrid
@@ -831,7 +832,7 @@ const InputsPage = () => {
           </>}
 
         {selected_count > 0 && <SelectionBar role="region" aria-label="Selection" className={Classes.DARK}>
-          <strong>{plural(selected_count, 'input')} selected</strong>
+          <strong>{plural_number(selected_count, 'input')} selected</strong>
           <Button variant="minimal" text="Clear" onClick={() => setSelection(empty_selection)}/>
           <span style={{ flex: 1 }}/>
           {paths_known

@@ -1,49 +1,75 @@
 # Contributing to QA-Board
-👍🎉 First off, thanks for taking the time to contribute! 🎉👍
+Thanks for helping! Bug reports, questions, docs fixes and code are all welcome.
 
-The following is a set of guidelines for contributing to QA-Board. These are mostly guidelines, not rules. Use your best judgment, and feel free to propose changes to this document in a pull request.
+- **Found a bug, or missing something?** [Open an issue](https://github.com/Samsung/qaboard/issues). For questions,
+  an issue is fine too, or write to [arthur@fl.am](mailto:arthur@fl.am).
+- **Found a security problem?** Don't open an issue: follow the [security policy](SECURITY.md).
+- **Planning a big change?** Open an issue first, so that we agree on the approach before you spend time on it.
 
-## Code of Conduct
-This project and everyone participating in it is governed by the QA-Board [Code of Conduct](https://github.com/Samsung/qaboard/blob/master/CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code. Please report unacceptable behavior to arthur.flam@samsung.com.
+Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Questions?
-If you've got questions about anything (setup, contributing...) or just want to chat with the developers, please feel free to [open an issue](https://github.com/Samsung/qaboard/issues)! You can also contact us [by mail](arthur.flam@samsung.com).
+## Find something to work on
+The [to-do lists](docs/todo/README.md) have what we know is left to do, by area. Anyone can take what's under **To fix**,
+no need to ask; what's under **To decide** needs a decision from the maintainers first. Not sure where to start? Open an
+issue that says what you know and what you'd like to learn: we'll find something that fits.
 
-## Code organization
-Each section has its own README:
-- [qaboard](qaboard/): python package (`qaboard`) for the `qa` CLI wrapper than runs your code
-- [backend](backend/) exposes an HTTP API to manage runs. Built with python's `flask` and `postgreSQL` as database.
-- [webapp](webapp/) is the web frontend that displays results, based on `reactjs`.
-- [services](services/): the web application composes a reverse proxy (`nginx`), an image server ([`cantaloupe`](https://medusa-project.github.io/cantaloupe/)), etc. This folder stores all the relevant `Dockerfile`s and settings
-- [website](website/) is the [QA-Board website](https://samsung.github.io/qaboard) and [docs](https://samsung.github.io/qaboard/docs) 
+## Find your way around
 
-## Where to start
-If you want to contribute to the project but do not know where to start, or what to work on, don't hesitate to chat with the maintainers. QA-Board has many parts and much can be improved. We'll do our best to find something that matches your experience and has a meaningful impact on the project. Before you work on a big feature, don't hesitate to open an issue and discuss it.
+| Directory | What |
+|---|---|
+| [`qaboard/`](qaboard/README.md) | The Python package: the `qa` CLI and the SDK, that run your code and send its results |
+| [`backend/`](backend/README.md) | The server's HTTP API and jobs worker: Flask, PostgreSQL |
+| [`webapp/`](webapp/README.md) | The web app: React |
+| [`website/`](website/README.md) | The [website](https://samsung.github.io/qaboard), the [docs](https://samsung.github.io/qaboard/docs/introduction) and the release notes |
+| [`services/`](services/), [`deployments/`](deployments/), [`charts/`](charts/) | What a server is made of besides (nginx, the database, the image server...), and how to deploy it with Docker Compose or Helm |
+| [`tests/`](tests/) | The Python package's tests (the backend's and the web app's are in their folders). [`tests/scripts/`](tests/scripts/) has the development server, [`tests/realworld/`](tests/realworld/) runs QA-Board against real S3 servers, job schedulers, browsers and GitLab |
+| [`examples/`](examples/README.md), [`docs-media/`](docs-media/README.md) | The demo projects, and how we capture the docs' screenshots from them |
+| [`docs/`](docs/) | Design docs, RFCs, to-do lists: how things work inside, and why |
+| [`skills/`](skills/README.md) | Skills that help coding agents use QA-Board in *your* projects |
 
-**To start a dev server:**
+[CLAUDE.md](CLAUDE.md) goes further: the conventions, and which pieces must change together. It's written for coding
+agents and just as useful to people. Using an agent is fine: review what it wrote before you ask us to.
+
+## Start a development server
+You need [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org) 22.12 or later, and PostgreSQL (its binaries, or Docker to run it). The
+backend's dependencies also need a few C headers: [how to install them](backend/tests/TESTING.md).
 
 ```bash
-# check requirements in webapp/README.md
-(cd webapp && npm install)
-
-# see more into in docker-compose.yml and backend/README.md
-docker compose -f docker-compose.yml -f development.yml up -d
-
-# With your site's overlay, from its site directory cloned next to this checkout (website/docs/backend-admin/site-directory.mdx):
-# its .envrc may set proxies and dev settings, e.g. QABOARD_SITE_DIR
-export QABOARD_SITE_DIR=../qaboard-site
-docker compose -f docker-compose.yml -f development.yml -f "$QABOARD_SITE_DIR"/mysite/mysite.yml up -d
+git clone https://github.com/Samsung/qaboard.git && cd qaboard
+uv sync --extra dev
+uv run tests/scripts/dev.py up      # database, backend and web app, from your checkout
+uv run tests/scripts/dev.py seed    # small projects with results to look at
 ```
+Then open http://localhost:3000. The web app and the backend reload when you edit them. The backend has a copy of `qaboard/`: after
+you change or pull it, `(cd backend && uv sync --reinstall-package qaboard)`. `dev.py down` stops everything, `dev.py --help` says the rest.
+
+For the full stack, with nginx and the image server, use Docker Compose: see the [backend's README](backend/README.md).
 
 ## Before you open a pull request
-Run the checks CI runs:
+Run the tests your change touches while you work, then the checks of the parts you changed:
+
 ```bash
-uv sync --extra dev && uv run ruff check backend qaboard && uv run ty check && uv run green tests  # green, not pytest
+# qaboard/, backend/
+uv run ruff check backend qaboard
+uv run ty check
+uv run green tests                 # a part: uv run green tests.test_config
+
+# backend/
+(cd backend && uv sync && uv run python -m pytest -q -p no:cacheprovider tests)
+uv run ty check --project backend
+
+# webapp/
 (cd webapp && npm ci && npm run lint && npm run typecheck && npm test -- --run)
+
+# website/
+(cd website && yarn install && yarn build)    # finds broken links
 ```
-A user-visible change also needs a bullet in this month's release note, `website/release-notes/` (see `_template.md`).
+[docs/ci.md](docs/ci.md) says what CI runs, and how to run its end-to-end tests yourself.
 
-## Openness
-Currently, we use internally at Samsung a private fork of QA-Board. The differences are very small, mainly having to do with hardcoded configuration and CI. Our goal to move to a process where we first contribute to the public repository, then merge back the changes.
+A pull request to `master` that's easy to merge:
+- does one thing, and says why;
+- comes with tests, and with the docs when it changes how people use QA-Board (`website/docs/`);
+- has a bullet in the release notes if users can see the change: in the newest file of `website/release-notes/` that says
+  `draft: true` ([format](website/release-notes/_template.md)). We're happy to write it for you.
 
-We want to develop QA-Board in the open, and started asking our users to submit issues on GitHub.com. We plan on using the public issue tracker to discuss the roadmap.
+Contributions are under the project's license, [Apache 2.0](LICENSE).

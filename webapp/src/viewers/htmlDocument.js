@@ -1,10 +1,10 @@
+import { file_url, folder_url } from "../utils/paths";
 // HTML outputs are shown in an iframe (html.jsx): their relative links must resolve from the output's own folder.
 
 // The folder of `path` in the run's output directory, as an absolute URL ending with a slash
 export const html_base_url = (output_dir_url, path, location = window.location.href) => {
-  const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
-  const dir = output_dir_url.endsWith('/') ? output_dir_url : `${output_dir_url}/`;
-  return new URL(`${dir}${folder}`, location).href;
+  const dir = output_dir_url.replace(/\/$/, '');
+  return new URL(folder_url(path.includes('/') ? file_url(dir, path.slice(0, path.lastIndexOf('/'))) : dir), location).href;
 };
 
 const escape_attribute = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');

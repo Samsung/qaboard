@@ -101,7 +101,7 @@ them through their API, and a bill also depends on storage classes, discounts, r
 | Setting | Environment variable | Default | |
 |---|---|---|---|
 | `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `report` | `report`: show who is over, refuse nothing. `enforce`: refuse files over a limit |
-| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, and emailed about |
+| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, also by `qa` after it sends files, and emailed about |
 | `storage.quota_emails` | `QABOARD_STORAGE_QUOTA_EMAILS` | `true` | [Emails](#emails) when a quota is nearly full, then full |
 | `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | For cost estimates |
 | `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | Shown next to cost estimates |
@@ -109,9 +109,10 @@ them through their API, and a bill also depends on storage classes, discounts, r
 <details>
 <summary>How exact are quotas?</summary>
 
-Exact enough to stop a batch that fills the storage, not a reservation system. Each server process keeps what it
-knows of usage for a minute and shares what it admitted every two seconds: several runs sending at the same moment
-can pass a limit by what they send meanwhile. Sizes are known before files are sent, and a run's files for a bucket
+Exact enough to stop a batch that fills the storage, not a reservation system. Server processes tell each other what
+they admitted every two seconds, and look more often as a limit fills: several runs sending at the same moment can
+pass a limit by what they send meanwhile. We measured 110 to 120 MB stored for a limit of 100 MB, with 80 runs sending
+5 MB each to a server of 4 processes. The limits of groups of projects are looser: each process looks once a minute. Sizes are known before files are sent, and a run's files for a bucket
 are accepted or refused together, up to 1000 at a time.
 
 </details>

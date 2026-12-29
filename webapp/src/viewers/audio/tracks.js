@@ -36,8 +36,17 @@ export function toTrack({ sample_rate, channels, resampled }) {
   };
 }
 
+// A `data:` URL is the file: its bytes, without a request. Pages that may play it often may not fetch it (the app of
+// `qa mcp`, whose hosts allow data: in media-src, not in connect-src)
+const bytes_of = src => {
+  const [, base64] = /^data:[^,]*;base64,(.*)$/s.exec(src) ?? [];
+  return base64 === undefined ? null : Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer;
+};
+
 // fresh: ask the server again, not the browser's cache (a file that can still change)
 export async function loadTrack(src, { signal, decode = decodeAudio, fresh = false } = {}) {
+  const bytes = bytes_of(src);
+  if (bytes) return toTrack(await decode(bytes));
   const response = await fetch(src, fresh ? { signal, cache: 'no-cache' } : { signal });
   if (!response.ok) throw new Error(`${response.status} ${response.statusText || 'error'}`.trim());
   const decoded = await decode(await response.arrayBuffer());

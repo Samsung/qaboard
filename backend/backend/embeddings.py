@@ -17,9 +17,11 @@ look like another input. Design and what's left: docs/design/smart-search.md.
   when the service is set), from the inputs' thumbnails (backend/thumbnails.py: made and kept on the way when missing),
   stored in input_embeddings per (input, model). A new model: new rows, the job makes them, the old ones are unused.
 - **Search** ranks the inputs the Inputs tab's filters keep by cosine similarity (api/inputs.py, `ask`, `similar`),
-  with the vectors in memory in each process (Index: float16, 1 KB per input with 512 dimensions, read again
-  incrementally as the job adds rows). No pgvector: no extension to install, a brute-force product is ~10 ms for 100k
-  inputs. Past a few million inputs, this is where an approximate index would go.
+  in this process. Up to DIRECT_MAX of them (most projects), their vectors are read from the database for each search
+  (`rank`: ~15 ms for 1,000, ~40 ms for 5,000). Past it, with every input's vectors in memory (Index, read again
+  incrementally as the job adds rows), loaded in the background: loading them made the first search of each process wait
+  (~4 s for 200k inputs, and uwsgi replaces its processes every hour), whatever the project's size. No pgvector: no
+  extension to install. Past a few million inputs, this is where an approximate index would go.
 """
 import base64
 import datetime
@@ -28,10 +30,11 @@ import os
 import re
 import threading
 import time
-from functools import lru_cache
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+from .hybrid_cache import hybrid_cache
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +194,8 @@ def embed_images(jpegs: Sequence[bytes]) -> Tuple[str, np.ndarray]:
   return described['model'], vectors
 
 
-@lru_cache(maxsize=512)
+# shared by the processes: the next pages of a search, or the same search tomorrow, don't ask the service again
+@hybrid_cache(ttl=24 * 3600, maxsize=512)
 def _embed_text(model: str, dim: int, query: str) -> np.ndarray:
   # `model` is in the key: a new model doesn't answer with the old one's vectors
   answer = _call('POST', '/embed/texts', {"texts": [query]})
@@ -256,6 +260,8 @@ class Index:
     self._reset(0)
     self.since: Optional[datetime.datetime] = None
     self.checked_at = 0.0
+    # whether refresh() read every row once
+    self.loaded = False
     self.lock = threading.Lock()
 
   def _reset(self, dim: int):
@@ -278,6 +284,7 @@ class Index:
         return
       self.checked_at = time.monotonic()
       self.add(self.read_since(self.since))
+      self.loaded = True
 
   def read_since(self, since: Optional[datetime.datetime]) -> List[tuple]:
     from sqlalchemy import text
@@ -362,6 +369,76 @@ def index_of(model: str) -> Index:
     index = _indexes[model]
   index.refresh()
   return index
+
+
+# candidates whose vectors are read from the database for each search, without ever loading the index
+DIRECT_MAX = 5_000
+# ...and until the index is loaded: ~0.5 s for 50k. More: the search waits for the index
+DIRECT_MAX_WITHOUT_INDEX = 50_000
+
+
+def read_index(model: str, input_ids: Sequence[int]) -> Index:
+  """An index of these inputs only, read from the database: the same codes, so the same scores, as the whole one's"""
+  from sqlalchemy import text
+  from .database import db_session
+  patterns = project_patterns()
+  projects, params = projects_filter('e.test_input_id', patterns)
+  rows = db_session.execute(text(f"""
+    SELECT e.test_input_id, e.embedding, e.computed_at FROM input_embeddings e
+    WHERE e.model = :model AND e.embedding IS NOT NULL AND e.test_input_id = ANY(:ids) {projects}
+    ORDER BY e.computed_at
+  """), {"model": model, "ids": [int(i) for i in input_ids], **params}).fetchall()
+  index = Index(model, patterns)
+  index.add([tuple(row) for row in rows])
+  return index
+
+
+def loaded_index(model: str) -> Optional[Index]:
+  """The index of every input if this process has it, up to date; else None, and it's loaded in the background"""
+  with _indexes_lock:
+    index = _indexes.get(model)
+  if index is not None and index.loaded and index.patterns == project_patterns():
+    index.refresh()
+    return index
+  from . import background
+  background.submit(('embeddings-index', model), lambda: index_of(model))
+  return None
+
+
+def index_for(model: str, candidates: Sequence[int]) -> Tuple[Index, str]:
+  """(an index that has the candidates' vectors, where they were read)"""
+  if len(candidates) <= DIRECT_MAX:
+    return read_index(model, candidates), 'database'
+  index = loaded_index(model)
+  if index is not None:
+    return index, 'memory'
+  if len(candidates) <= DIRECT_MAX_WITHOUT_INDEX:
+    return read_index(model, candidates), 'database, loading the index'
+  return index_of(model), 'loaded the index'
+
+
+def rank(model: str, candidates: Sequence[int], query: np.ndarray) -> Tuple[np.ndarray, np.ndarray, str]:
+  """(ids, scores) of the candidates that have an embedding, the most similar first, and where the vectors were read"""
+  index, where = index_for(model, candidates)
+  return (*index.rank(candidates, query), where)
+
+
+def count(model: str, candidates: Sequence[int]) -> int:
+  """How many of the candidates `rank` ranks: those with an embedding. Their vectors aren't read"""
+  if not len(candidates):
+    return 0
+  from sqlalchemy import text
+  from .database import db_session
+  projects, params = projects_filter('e.test_input_id')
+  return db_session.execute(text(f"""
+    SELECT count(*) FROM input_embeddings e
+    WHERE e.model = :model AND e.embedding IS NOT NULL AND e.test_input_id = ANY(:ids) {projects}
+  """), {"model": model, "ids": [int(i) for i in candidates], **params}).scalar() or 0
+
+
+def vector_of(model: str, input_id: int) -> Optional[np.ndarray]:
+  """The input's vector, None when it has none"""
+  return read_index(model, [input_id]).vector(input_id)
 
 
 def forget():

@@ -27,7 +27,7 @@ def start(user, provider_id: Optional[str] = None):
   if getattr(user, 'kind', 'human') == 'service':
     # the sign-in methods don't find them: this is the last line of defense
     raise PermissionError(f"Service accounts only use tokens, they can't sign in: {user.user_name}")
-  from backend import db_session
+  from backend.database import db_session
   from ..models import UserSession
   from ..audit import client_ip
   # a new id at each sign-in: a session id someone planted before can't be reused (session fixation)
@@ -66,12 +66,13 @@ def status(row, now=None) -> str:
 
 def current():
   """The session row of the request's cookie, if it's still valid. Else None, and the cookie forgets it."""
-  from backend import db_session
+  from backend.database import db_session
+  from sqlalchemy.orm import joinedload
   from ..models import UserSession
   secret = session.get('sid')
   if not secret:
     return None
-  row = UserSession.query.filter(UserSession.id_hash == hash_token(secret)).one_or_none()
+  row = UserSession.query.options(joinedload(UserSession.user)).filter(UserSession.id_hash == hash_token(secret)).one_or_none()
   if row is None or status(row) != 'active':
     session.pop('sid', None)
     if row is not None and status(row) in ('expired', 'idle'):
@@ -127,7 +128,7 @@ def upgrades_old_cookie(user) -> bool:
   ended by them or an admin, disabled), it could be a copy, nor after `sessions.max_days` since the upgrade.
   """
   from sqlalchemy import or_, and_, func
-  from backend import db_session
+  from backend.database import db_session
   from ..models import UserSession, AuditEvent
   if UserSession.query.filter(UserSession.user_id == user.id, UserSession.revoked_at.isnot(None)).first() is not None:
     return False

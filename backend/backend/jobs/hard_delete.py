@@ -23,13 +23,14 @@ from sqlalchemy import func
 from sqlalchemy.orm import contains_eager
 
 from ..locations import local_path
-from ..database import db_session
+from ..database import db_session, end_transaction
 from ..models import Project, CiCommit, Batch, Output
 from .. import deleted_batches
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from ..attempts import forget_attempts
-from ..clean import recorded_size
+from ..run_folders import SharedFolderError, other_runs_in
+from ..clean import GarbageEvent, finishing, recorded_size
 from . import params as p
 from .common import matching_projects, quiet, Folders, StorageUnavailable, Protection
 from .report import Reporter, utcnow
@@ -63,9 +64,9 @@ def describe(params: dict) -> str:
     'missing_files': 'the runs whose files are gone',
     'both': 'the deleted runs, and those whose files are gone,',
   }[params.get('runs') or 'deleted']
-  what = f"Hard-delete {which} of {', '.join(params['projects'])}"
+  what = f"Hard-delete {which} of {p.in_words(params['projects'])}"
   if params.get('exclude_projects'):
-    what += f" except {', '.join(params['exclude_projects'])}"
+    what += f" except {p.in_words(params['exclude_projects'])}"
   if params.get('created_before'):
     what += f", created before {params['created_before']}"
   if params.get('created_after'):
@@ -133,6 +134,8 @@ class HardDelete:
     now = utcnow()
     self.before = p.to_datetime(params['created_before'], now)
     self.after = p.to_datetime(params['created_after'], now)
+    # what the current project's audit log says (storage.hard_delete)
+    self.event: GarbageEvent | None = None
 
   def run(self):
     report = self.report
@@ -159,6 +162,14 @@ class HardDelete:
 
   def project(self, project_id: str) -> bool:
     """Returns whether we went through all the project, else we were asked to stop"""
+    self.event = GarbageEvent(project_id, {
+      "which": self.runs, "created_before": self.params['created_before'], "created_after": self.params['created_after'],
+      **({"job_id": self.report.job_id} if self.report.job_id else {}),
+    }, action='storage.hard_delete', label='hard delete', counts=("runs", "batches", "runs_with_files", "bytes"))
+    with finishing([self.event]):
+      return self._project(project_id)
+
+  def _project(self, project_id: str) -> bool:
     report = self.report
     project = db_session.query(Project).filter(Project.id == project_id).one_or_none()
     if project is None:
@@ -204,6 +215,7 @@ class HardDelete:
           self.batch(batch, counts[batch.id], protection, folders)
       report.add(batches_checked=len(batches))
       report.set(resume={"project": project_id, "commit_id": last_id})
+      end_transaction(db_session)
       db_session.expunge_all()  # memory stays flat
     nb_deleted = report.progress.get('runs_deleted', 0) - nb_deleted_before
     if nb_deleted:
@@ -218,6 +230,7 @@ class HardDelete:
 
   def batch(self, batch: Batch, nb_runs: int, protection: Protection, folders: Folders):
     report = self.report
+    end_transaction(db_session)  # the previous batches'
     commit = batch.ci_commit
     context = {"project_id": protection.project_id, "batch_id": batch.id}
     if protection.protects(commit.hexsha, batch.label):
@@ -232,6 +245,7 @@ class HardDelete:
 
     runs = candidate_runs(db_session.query(Output).filter(Output.batch_id == batch.id), self.runs, self.before, self.after)
     to_delete = []
+    files_before = {key: report.progress.get(key, 0) for key in ('runs_with_files', 'bytes_deleted')}
     # Fast path: the runs saved in the batch's folder, when it's missing
     in_batch_dir = runs.filter(Output.output_dir_override.is_(None))
     try:
@@ -253,13 +267,14 @@ class HardDelete:
           continue
         self.delete_run(output.id, bool(output.deleted), output_dir, folders, to_delete, context, size_left=recorded_size(output.data, 'storage_left'))
     # Runs saved elsewhere: each has its folder, often in a few missing parent folders
-    for output_id, deleted, output_dir, storage_url, data in runs.filter(Output.output_dir_override.isnot(None)).with_entities(Output.id, Output.deleted, Output.output_dir_override, Output.storage_url, Output.data):
+    for output_id, deleted, output_dir, storage_url, data in runs.filter(Output.output_dir_override.isnot(None)).with_entities(Output.id, Output.deleted, Output.output_dir_override, Output.storage_url, Output.data).all():
       # a path, or a URL in a storage location (backend/locations.py)
       self.delete_run(output_id, bool(deleted), local_path(output_dir), folders, to_delete, context, storage_url=storage_url, size_left=recorded_size(data, 'storage_left'))
 
     if self.dry_run or not to_delete:
       report.add(runs_deleted=len(to_delete))
       return
+    assert self.event is not None  # set by project()
     try:
       for ids in chunks(to_delete, ROWS_PER_DELETE):
         db_session.query(Output).filter(Output.id.in_(ids)).delete(synchronize_session=False)
@@ -269,7 +284,13 @@ class HardDelete:
         batch_deleted = True
         # lists still say people ran there (models/DeletedBatch.py): all its runs were in to_delete
         deleted_batches.record(db_session, deleted_batches.snapshot(db_session, batch, runs=len(to_delete)))
-      db_session.commit()
+      with self.event.undone_on_error():
+        self.event.add(
+          runs=len(to_delete), batches=1 if batch_deleted else 0,
+          runs_with_files=report.progress.get('runs_with_files', 0) - files_before['runs_with_files'],
+          bytes=report.progress.get('bytes_deleted', 0) - files_before['bytes_deleted'],
+        )
+        db_session.commit()
     except Exception as e:
       db_session.rollback()
       report.error('database', f"Could not delete the runs of batch {batch.label} of commit {commit.hexsha[:8]}: {e}", **context)
@@ -312,10 +333,18 @@ class HardDelete:
       return  # it has files: users still have it
     if self.runs == 'missing_files':
       return  # we don't delete files in this mode
+    others = other_runs_in(output_dir, but=[output_id])
+    if others:
+      # its row goes, or the next jobs would find it again: the files are the other runs'
+      self.report.log(f"Run {output_id}: {SharedFolderError(output_dir, others)}", level='warning')
+      to_delete.append(output_id)
+      self.report.add(folders_kept=1)
+      return
     if self.dry_run:
       to_delete.append(output_id)
       self.report.add(runs_with_files=1, bytes_deleted=size_left or 0)
       return
+    end_transaction(db_session)  # deleting the files can take minutes
     try:
       if storage_url:
         # soft deletes keep the log and what isn't an output, in the bucket too: they go now

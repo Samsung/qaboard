@@ -19,6 +19,19 @@ const QABOARD_FILES = [
 ];
 export const is_qaboard_file = path => QABOARD_FILES.some(r => r.test(path));
 
+// The list of a run's files can't list its own hash (api/queries.js:manifestQuery adds it without one). Two runs' lists
+// are the same file when they list the same files, with the same hashes: we say so with a hash that is only good for
+// comparing these two. manifests: { new, reference }
+export const LISTING = 'manifest.outputs.json';
+const has_no_hash = manifest => !!manifest?.[LISTING] && !manifest[LISTING].md5;
+const listed_files = manifest => JSON.stringify(Object.entries(manifest).filter(([path]) => path !== LISTING).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+export const withListingHash = manifests => {
+  if (!has_no_hash(manifests?.new) || !has_no_hash(manifests?.reference)) return manifests;
+  const same = manifests.new === manifests.reference || listed_files(manifests.new) === listed_files(manifests.reference);
+  const with_hash = (manifest, md5) => ({ ...manifest, [LISTING]: { ...manifest[LISTING], md5 } });
+  return { ...manifests, new: with_hash(manifests.new, 'same'), reference: with_hash(manifests.reference, same ? 'same' : 'different') };
+};
+
 // The manifest without QA-Board's own files
 export const withoutQaboardFiles = manifest => manifest && Object.fromEntries(Object.entries(manifest).filter(([path]) => !is_qaboard_file(path)));
 
@@ -82,6 +95,8 @@ export const notCheckedReason = bit_accuracy => {
   const ignored = asList(bit_accuracy?.ignore).map(i => fnmatchRegExp(`${i}*`));
   const always_ignored = IGNORED_FILES.map(i => fnmatchRegExp(`${i}*`));
   return path => {
+    if (path === LISTING) return "it's what is compared: it lists the run's files, with their hashes";
+    if (path === 'manifest.inputs.json') return "it lists the input's files, with their hashes, and qa check-bit-accuracy compares it on its own";
     if (is_qaboard_file(path) || always_ignored.some(r => r.test(path))) return 'it changes at every run (QA-Board writes it), so it is never checked';
     if (ignored.some(r => r.test(path))) return 'qaboard.yaml ignores it (bit_accuracy.ignore)';
     if (!included.some(r => r.test(path))) return "qaboard.yaml's bit_accuracy.patterns don't list it";

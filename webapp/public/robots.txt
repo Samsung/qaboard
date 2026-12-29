@@ -1,0 +1,5 @@
+# Everything can be crawled. The pages that search engines shouldn't list (settings, administration) say so themselves,
+# with "X-Robots-Tag: noindex" (services/nginx/conf.d/qaboard-robots.conf): with a Disallow here, search engines
+# wouldn't read it, and could still list their URLs.
+User-agent: *
+Disallow:

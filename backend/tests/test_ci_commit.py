@@ -23,11 +23,11 @@ def ci_commit_model(monkeypatch):
   """Loads the real backend/models/CiCommit.py, with SQLAlchemy and the other models mocked"""
   # conftest.py replaces sqlalchemy with an empty module
   sa = sys.modules['sqlalchemy']
-  for name in ('Column', 'Boolean', 'Integer', 'String', 'DateTime', 'JSON', 'ForeignKey', 'or_', 'UniqueConstraint', 'Index'):
+  for name in ('Boolean', 'Integer', 'String', 'DateTime', 'JSON', 'ForeignKey', 'or_', 'UniqueConstraint', 'Index'):
     monkeypatch.setattr(sa, name, MagicMock(), raising=False)
   sa_orm = sys.modules['sqlalchemy.orm']
   monkeypatch.setattr(sa, 'orm', sa_orm, raising=False)
-  for name in ('relationship', 'joinedload', 'selectinload'):
+  for name in ('Mapped', 'mapped_column', 'relationship', 'joinedload', 'selectinload'):
     monkeypatch.setattr(sa_orm, name, MagicMock(), raising=False)
   monkeypatch.setattr(sa_orm, 'reconstructor', lambda f: f, raising=False)
   postgresql = types.ModuleType('sqlalchemy.dialects.postgresql')
@@ -39,8 +39,10 @@ def ci_commit_model(monkeypatch):
   monkeypatch.setitem(sys.modules, 'sqlalchemy.exc', sa_exc)
 
   models = sys.modules['backend.models']
-  monkeypatch.setattr(models, 'Base', object, raising=False)
+  monkeypatch.setattr(sys.modules['backend.database'], 'Base', object, raising=False)
   monkeypatch.setattr(models, 'Project', MagicMock())
+  for name in ('Batch', 'Output'):
+    monkeypatch.setitem(sys.modules, f'backend.models.{name}', models)
   monkeypatch.setattr(models, 'no_stats', {}, raising=False)
 
   path = Path(__file__).parent.parent / "backend" / "models" / "CiCommit.py"
@@ -49,6 +51,8 @@ def ci_commit_model(monkeypatch):
   spec.loader.exec_module(module)
   # avatars are looked up on the git hosts
   monkeypatch.setattr(module, "committer_avatar_url", lambda name, git=None, project_url=None: "")
+  monkeypatch.setattr(module, "git_refs", MagicMock()) # tested on a database, integration_tests/test_git_refs.py
+  monkeypatch.setattr(module, "project_config", MagicMock()) # same, integration_tests/test_project_config.py
   return module
 
 
@@ -120,7 +124,7 @@ def test_only_reference_branch_updates_project_config(ci_commit_model, branch, c
   ({"qatools_config": NEW_CONFIG}, NEW_CONFIG),
 ])
 def test_existing_commit_gets_its_config_once(ci_commit_model, stored, kept):
-  existing = SimpleNamespace(hexsha=HEXSHA, data=dict(stored))
+  existing = SimpleNamespace(hexsha=HEXSHA, branch="feature", data=dict(stored), update_branch=lambda data: None)
   session = MagicMock()
   session.query.return_value.filter.return_value.one.return_value = existing
   ci_commit = ci_commit_model.CiCommit.get_or_create(session=session, hexsha=HEXSHA, project_id="group/project", data=cli_data())
@@ -133,7 +137,7 @@ def test_existing_commit_gets_its_config_once(ci_commit_model, stored, kept):
   ({"qatools_config": CONFIG, "qatools_metrics": {"old": True}}, {"old": True}),
 ])
 def test_existing_commit_gets_its_metrics_file_once(ci_commit_model, stored, kept):
-  existing = SimpleNamespace(hexsha=HEXSHA, data=dict(stored))
+  existing = SimpleNamespace(hexsha=HEXSHA, branch="feature", data=dict(stored), update_branch=lambda data: None)
   session = MagicMock()
   session.query.return_value.filter.return_value.one.return_value = existing
   ci_commit = ci_commit_model.CiCommit.get_or_create(session=session, hexsha=HEXSHA, project_id="group/project", data=cli_data())
@@ -210,13 +214,13 @@ def test_to_dict_branch(ci_commit_model, branch, expected):
 
 @pytest.fixture
 def api(monkeypatch):
-  """Loads the real backend/api/api.py"""
+  """Loads the real backend/api/commit_lists.py"""
   for name in ('func', 'and_', 'asc', 'or_', 'text'):
     monkeypatch.setattr(sys.modules['sqlalchemy'], name, MagicMock(), raising=False)
   sa_sql = types.ModuleType('sqlalchemy.sql')
   sa_sql.label = MagicMock()
   monkeypatch.setitem(sys.modules, 'sqlalchemy.sql', sa_sql)
-  path = Path(__file__).parent.parent / "backend" / "api" / "api.py"
+  path = Path(__file__).parent.parent / "backend" / "api" / "commit_lists.py"
   spec = importlib.util.spec_from_file_location("backend.api._api_branches_under_test", path)
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
@@ -225,9 +229,11 @@ def api(monkeypatch):
   return module
 
 
-def test_branches_skip_commits_without_branch(api, dummy_app):
-  query = api.db_session.query.return_value.filter.return_value.distinct.return_value.order_by.return_value
-  query.yield_per.return_value = [("develop",), ("feature",), (None,)]
+def test_branches(api, dummy_app, monkeypatch):
+  """Commits without a branch are skipped by the query: integration_tests/test_git_refs.py"""
+  query = MagicMock()
+  query.order_by.return_value.yield_per.return_value = [("develop", None), ("feature", None)]
+  monkeypatch.setattr(api, "branches_query", lambda session, project_id: (query, MagicMock(), MagicMock()))
   with dummy_app.test_request_context("/api/v1/project/branches?project=group/project"):
     assert api.get_branches().get_json() == ["develop", "feature"]
 

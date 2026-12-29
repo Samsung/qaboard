@@ -8,6 +8,7 @@ import { model_from_text, model_to_text, set_combinations, filled_rows, row as m
 import { parse_value, format_value, split_values, range_values, is_number_text } from "./values";
 import { model_from_registers } from "./registers";
 import { no_catalog, matching_params, check_row, describe_type, describe_current, describe_partial, describe_source, suggest_values } from "./params";
+import { plural } from "../../utils/plural";
 
 
 const Table = styled.div`
@@ -44,7 +45,6 @@ const Table = styled.div`
   @media (max-width: 700px) { .qa-params-left { flex-basis: 100%; } }
 `;
 
-const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const unique = values => values.filter((value, index) => values.findIndex(other => same(other, value)) === index);
 

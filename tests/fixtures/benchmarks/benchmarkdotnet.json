@@ -1,0 +1,560 @@
+{
+ "Title": "Kitefin.Telemetry.CodecBenchmarks-20261224-133642",
+ "HostEnvironmentInfo": {
+  "BenchmarkDotNetCaption": "BenchmarkDotNet",
+  "BenchmarkDotNetVersion": "0.15.8",
+  "OsVersion": "Linux Ubuntu 24.04.5 LTS (Noble Numbat)",
+  "ProcessorName": "Intel Core Processor (Haswell, no TSX)",
+  "PhysicalProcessorCount": 4,
+  "PhysicalCoreCount": 4,
+  "LogicalCoreCount": 4,
+  "RuntimeVersion": ".NET 10.0.16 (10.0.16, 10.0.1626.57010)",
+  "Architecture": "X64",
+  "HasAttachedDebugger": false,
+  "HasRyuJit": true,
+  "Configuration": "RELEASE",
+  "DotNetCliVersion": "10.0.405",
+  "ChronometerFrequency": {
+   "Hertz": 1000000000
+  },
+  "HardwareTimerKind": "Unknown"
+ },
+ "Benchmarks": [
+  {
+   "DisplayInfo": "CodecBenchmarks.Checksum: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [Size=64]",
+   "Namespace": "Kitefin.Telemetry",
+   "Type": "CodecBenchmarks",
+   "Method": "Checksum",
+   "MethodTitle": "Checksum",
+   "Parameters": "Size=64",
+   "FullName": "Kitefin.Telemetry.CodecBenchmarks.Checksum(Size: 64)",
+   "HardwareIntrinsics": "AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256",
+   "Statistics": {
+    "OriginalValues": [
+     212.2793927192688,
+     392.79686164855957,
+     391.9911382198334
+    ],
+    "N": 3,
+    "Min": 212.2793927192688,
+    "LowerFence": 166.747163772583,
+    "Q1": 302.1352654695511,
+    "Median": 391.9911382198334,
+    "Mean": 332.3557975292206,
+    "Q3": 392.3939999341965,
+    "UpperFence": 527.7821016311646,
+    "Max": 392.79686164855957,
+    "InterquartileRange": 90.25873446464539,
+    "LowerOutliers": [],
+    "UpperOutliers": [],
+    "AllOutliers": [],
+    "StandardError": 60.03865294298182,
+    "Variance": 10813.919541623458,
+    "StandardDeviation": 103.98999731523921,
+    "Skewness": -0.38487418464238105,
+    "Kurtosis": 0.6666666666666666,
+    "ConfidenceInterval": {
+     "N": 3,
+     "Mean": 332.3557975292206,
+     "StandardError": 60.03865294298182,
+     "Level": 12,
+     "Margin": 1897.1646633641826,
+     "Lower": -1564.808865834962,
+     "Upper": 2229.520460893403
+    },
+    "Percentiles": {
+     "P0": 212.2793927192688,
+     "P25": 302.1352654695511,
+     "P50": 391.9911382198334,
+     "P67": 392.26508418560024,
+     "P80": 392.4745722770691,
+     "P85": 392.55514461994176,
+     "P90": 392.6357169628143,
+     "P95": 392.7162893056869,
+     "P100": 392.79686164855957
+    }
+   },
+   "Memory": {
+    "Gen0Collections": 0,
+    "Gen1Collections": 0,
+    "Gen2Collections": 0,
+    "TotalOperations": 4194304,
+    "BytesAllocatedPerOperation": 0
+   },
+   "Measurements": [
+    {
+     "IterationMode": "Workload",
+     "IterationStage": "Result",
+     "LaunchIndex": 1,
+     "IterationIndex": 2,
+     "Operations": 4194304,
+     "Nanoseconds": 1647509448
+    },
+    {
+     "IterationMode": "Workload",
+     "IterationStage": "Result",
+     "LaunchIndex": 1,
+     "IterationIndex": 3,
+     "Operations": 4194304,
+     "Nanoseconds": 1644129999
+    }
+   ],
+   "Metrics": [
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen0Collects",
+      "DisplayName": "Gen0",
+      "Legend": "GC Generation 0 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 0
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen1Collects",
+      "DisplayName": "Gen1",
+      "Legend": "GC Generation 1 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 1
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen2Collects",
+      "DisplayName": "Gen2",
+      "Legend": "GC Generation 2 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 2
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Allocated Memory",
+      "DisplayName": "Allocated",
+      "Legend": "Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)",
+      "NumberFormat": "0.##",
+      "UnitType": 2,
+      "Unit": "B",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 3
+     }
+    }
+   ]
+  },
+  {
+   "DisplayInfo": "CodecBenchmarks.Encode: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [Size=64]",
+   "Namespace": "Kitefin.Telemetry",
+   "Type": "CodecBenchmarks",
+   "Method": "Encode",
+   "MethodTitle": "Encode",
+   "Parameters": "Size=64",
+   "FullName": "Kitefin.Telemetry.CodecBenchmarks.Encode(Size: 64)",
+   "HardwareIntrinsics": "AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256",
+   "Statistics": {
+    "OriginalValues": [
+     395.466637134552,
+     545.5647025108337,
+     682.1109528541565
+    ],
+    "N": 3,
+    "Min": 395.466637134552,
+    "LowerFence": 255.5324330329895,
+    "Q1": 470.51566982269287,
+    "Median": 545.5647025108337,
+    "Mean": 541.0474308331808,
+    "Q3": 613.8378276824951,
+    "UpperFence": 828.8210644721985,
+    "Max": 682.1109528541565,
+    "InterquartileRange": 143.32215785980225,
+    "LowerOutliers": [],
+    "UpperOutliers": [],
+    "AllOutliers": [],
+    "StandardError": 82.77790615284445,
+    "Variance": 20556.54524114737,
+    "StandardDeviation": 143.37553920089496,
+    "Skewness": -0.031475296062467704,
+    "Kurtosis": 0.6666666666666667,
+    "ConfidenceInterval": {
+     "N": 3,
+     "Mean": 541.0474308331808,
+     "StandardError": 82.77790615284445,
+     "Level": 12,
+     "Margin": 2615.703563662491,
+     "Lower": -2074.65613282931,
+     "Upper": 3156.750994495672
+    },
+    "Percentiles": {
+     "P0": 395.466637134552,
+     "P25": 470.51566982269287,
+     "P50": 545.5647025108337,
+     "P67": 591.9904276275635,
+     "P80": 627.4924527168274,
+     "P85": 641.1470777511597,
+     "P90": 654.8017027854919,
+     "P95": 668.4563278198242,
+     "P100": 682.1109528541565
+    }
+   },
+   "Memory": {
+    "Gen0Collections": 11,
+    "Gen1Collections": 0,
+    "Gen2Collections": 0,
+    "TotalOperations": 1048576,
+    "BytesAllocatedPerOperation": 88
+   },
+   "Measurements": [
+    {
+     "IterationMode": "Workload",
+     "IterationStage": "Result",
+     "LaunchIndex": 1,
+     "IterationIndex": 2,
+     "Operations": 1048576,
+     "Nanoseconds": 572066053.5
+    },
+    {
+     "IterationMode": "Workload",
+     "IterationStage": "Result",
+     "LaunchIndex": 1,
+     "IterationIndex": 3,
+     "Operations": 1048576,
+     "Nanoseconds": 715245174.5
+    }
+   ],
+   "Metrics": [
+    {
+     "Value": 0.01049041748046875,
+     "Descriptor": {
+      "Id": "Gen0Collects",
+      "DisplayName": "Gen0",
+      "Legend": "GC Generation 0 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 0
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen1Collects",
+      "DisplayName": "Gen1",
+      "Legend": "GC Generation 1 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 1
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen2Collects",
+      "DisplayName": "Gen2",
+      "Legend": "GC Generation 2 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 2
+     }
+    },
+    {
+     "Value": 88,
+     "Descriptor": {
+      "Id": "Allocated Memory",
+      "DisplayName": "Allocated",
+      "Legend": "Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)",
+      "NumberFormat": "0.##",
+      "UnitType": 2,
+      "Unit": "B",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 3
+     }
+    }
+   ]
+  },
+  {
+   "DisplayInfo": "CodecBenchmarks.Checksum: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [Size=4096]",
+   "Namespace": "Kitefin.Telemetry",
+   "Type": "CodecBenchmarks",
+   "Method": "Checksum",
+   "MethodTitle": "Checksum",
+   "Parameters": "Size=4096",
+   "FullName": "Kitefin.Telemetry.CodecBenchmarks.Checksum(Size: 4096)",
+   "HardwareIntrinsics": "AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256",
+   "Statistics": {
+    "OriginalValues": [
+     7043.4338722229,
+     8318.637775421143,
+     7813.775157928467
+    ],
+    "N": 3,
+    "Min": 7043.4338722229,
+    "LowerFence": 6472.201587677002,
+    "Q1": 7428.604515075684,
+    "Median": 7813.775157928467,
+    "Mean": 7725.28226852417,
+    "Q3": 8066.206466674805,
+    "UpperFence": 9022.609394073486,
+    "Max": 8318.637775421143,
+    "InterquartileRange": 637.6019515991211,
+    "LowerOutliers": [],
+    "UpperOutliers": [],
+    "AllOutliers": [],
+    "StandardError": 370.76924193238614,
+    "Variance": 412409.4922893488,
+    "StandardDeviation": 642.1911649106898,
+    "Skewness": -0.13518179137934663,
+    "Kurtosis": 0.6666666666666665,
+    "ConfidenceInterval": {
+     "N": 3,
+     "Mean": 7725.28226852417,
+     "StandardError": 370.76924193238614,
+     "Level": 12,
+     "Margin": 11715.957463677127,
+     "Lower": -3990.675195152957,
+     "Upper": 19441.2397322013
+    },
+    "Percentiles": {
+     "P0": 7043.4338722229,
+     "P25": 7428.604515075684,
+     "P50": 7813.775157928467,
+     "P67": 7985.428447875976,
+     "P80": 8116.692728424072,
+     "P85": 8167.178990173339,
+     "P90": 8217.665251922608,
+     "P95": 8268.151513671875,
+     "P100": 8318.637775421143
+    }
+   },
+   "Memory": {
+    "Gen0Collections": 0,
+    "Gen1Collections": 0,
+    "Gen2Collections": 0,
+    "TotalOperations": 131072,
+    "BytesAllocatedPerOperation": 0
+   },
+   "Measurements": [
+    {
+     "IterationMode": "Workload",
+     "IterationStage": "Result",
+     "LaunchIndex": 1,
+     "IterationIndex": 2,
+     "Operations": 131072,
+     "Nanoseconds": 1090340490.5
+    },
+    {
+     "IterationMode": "Workload",
+     "IterationStage": "Result",
+     "LaunchIndex": 1,
+     "IterationIndex": 3,
+     "Operations": 131072,
+     "Nanoseconds": 1024167137.5
+    }
+   ],
+   "Metrics": [
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen0Collects",
+      "DisplayName": "Gen0",
+      "Legend": "GC Generation 0 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 0
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen1Collects",
+      "DisplayName": "Gen1",
+      "Legend": "GC Generation 1 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 1
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen2Collects",
+      "DisplayName": "Gen2",
+      "Legend": "GC Generation 2 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 2
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Allocated Memory",
+      "DisplayName": "Allocated",
+      "Legend": "Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)",
+      "NumberFormat": "0.##",
+      "UnitType": 2,
+      "Unit": "B",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 3
+     }
+    }
+   ]
+  },
+  {
+   "DisplayInfo": "CodecBenchmarks.Encode: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [Size=4096]",
+   "Namespace": "Kitefin.Telemetry",
+   "Type": "CodecBenchmarks",
+   "Method": "Encode",
+   "MethodTitle": "Encode",
+   "Parameters": "Size=4096",
+   "FullName": "Kitefin.Telemetry.CodecBenchmarks.Encode(Size: 4096)",
+   "HardwareIntrinsics": "AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256",
+   "Statistics": {
+    "OriginalValues": [
+     32330.89210510254,
+     24958.83512878418,
+     17732.18406677246
+    ],
+    "N": 3,
+    "Min": 17732.18406677246,
+    "LowerFence": 10396.478569030762,
+    "Q1": 21345.50959777832,
+    "Median": 24958.83512878418,
+    "Mean": 25007.303766886394,
+    "Q3": 28644.86361694336,
+    "UpperFence": 39593.89464569092,
+    "Max": 32330.89210510254,
+    "InterquartileRange": 7299.354019165039,
+    "LowerOutliers": [],
+    "UpperOutliers": [],
+    "AllOutliers": [],
+    "StandardError": 4214.353687251875,
+    "Variance": 53282331.00376043,
+    "StandardDeviation": 7299.474707385486,
+    "Skewness": 0.006639724510476396,
+    "Kurtosis": 0.6666666666666665,
+    "ConfidenceInterval": {
+     "N": 3,
+     "Mean": 25007.303766886394,
+     "StandardError": 4214.353687251875,
+     "Level": 12,
+     "Margin": 133169.59162901095,
+     "Lower": -108162.28786212455,
+     "Upper": 158176.89539589733
+    },
+    "Percentiles": {
+     "P0": 17732.18406677246,
+     "P25": 21345.50959777832,
+     "P50": 24958.83512878418,
+     "P67": 27465.33450073242,
+     "P80": 29382.069314575197,
+     "P85": 30119.275012207036,
+     "P90": 30856.480709838863,
+     "P95": 31593.6864074707,
+     "P100": 32330.89210510254
+    }
+   },
+   "Memory": {
+    "Gen0Collections": 16,
+    "Gen1Collections": 0,
+    "Gen2Collections": 0,
+    "TotalOperations": 32768,
+    "BytesAllocatedPerOperation": 4120
+   },
+   "Measurements": [
+    {
+     "IterationMode": "Workload",
+     "IterationStage": "Result",
+     "LaunchIndex": 1,
+     "IterationIndex": 2,
+     "Operations": 32768,
+     "Nanoseconds": 817851109.5
+    },
+    {
+     "IterationMode": "Workload",
+     "IterationStage": "Result",
+     "LaunchIndex": 1,
+     "IterationIndex": 3,
+     "Operations": 32768,
+     "Nanoseconds": 581048207.5
+    }
+   ],
+   "Metrics": [
+    {
+     "Value": 0.48828125,
+     "Descriptor": {
+      "Id": "Gen0Collects",
+      "DisplayName": "Gen0",
+      "Legend": "GC Generation 0 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 0
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen1Collects",
+      "DisplayName": "Gen1",
+      "Legend": "GC Generation 1 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 1
+     }
+    },
+    {
+     "Value": 0,
+     "Descriptor": {
+      "Id": "Gen2Collects",
+      "DisplayName": "Gen2",
+      "Legend": "GC Generation 2 collects per 1000 operations",
+      "NumberFormat": "#0.0000",
+      "UnitType": 0,
+      "Unit": "Count",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 2
+     }
+    },
+    {
+     "Value": 4120,
+     "Descriptor": {
+      "Id": "Allocated Memory",
+      "DisplayName": "Allocated",
+      "Legend": "Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)",
+      "NumberFormat": "0.##",
+      "UnitType": 2,
+      "Unit": "B",
+      "TheGreaterTheBetter": false,
+      "PriorityInCategory": 3
+     }
+    }
+   ]
+  }
+ ]
+}

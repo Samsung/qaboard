@@ -188,18 +188,22 @@ function TreeList({ rows, selected_index, words, has_reference, visible, height,
   </div>;
 }
 
+// Long texts scroll: with the keyboard too, once focused
+// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- see above
+const Trace = ({ label, text }) => <pre className="qa-junit-trace" tabIndex={0} role="group" aria-label={label}>{text}</pre>;
+
 // Why a test failed: the message, then the trace
 const Failure = ({ test, title }) => <div className="qa-junit-failure">
   {title && <div className="qa-junit-label">{title}</div>}
   {test.message && <Callout compact intent={test.status === 'flaky' ? Intent.WARNING : Intent.DANGER} icon={null} className="qa-junit-callout">
     {test.failure_type && !test.message.startsWith(test.failure_type) && <strong>{test.failure_type}: </strong>}{test.message}
   </Callout>}
-  {test.text && test.text !== test.message && <pre className="qa-junit-trace">{test.text}</pre>}
+  {test.text && test.text !== test.message && <Trace label={title ? `Trace: ${title}` : 'Trace'} text={test.text}/>}
 </div>;
 
 const Output = ({ title, text }) => text ? <details className="qa-junit-output">
   <summary>{title} <span className="qa-junit-muted">({plural(text.split('\n').length, 'line')})</span></summary>
-  <pre className="qa-junit-trace">{text}</pre>
+  <Trace label={title} text={text}/>
 </details> : null;
 
 const SideTag = ({ color, children }) => <span className="qa-junit-side"><span className="qa-junit-dot" style={{ background: color.css }}/>{children}</span>;

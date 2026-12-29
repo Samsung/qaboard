@@ -1,5 +1,5 @@
 """
-The SQL of inputs and collections (backend/input_catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
+The SQL of inputs and collections (backend/inputs/catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
 (postgresql://user:password@host/db). It works in temporary tables, in a transaction that is rolled back: nothing is
 written. The tables are those of the migration b8d0f2a4c6e1, and the columns of the others that the SQL reads.
 """
@@ -11,16 +11,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import input_catalog as catalog
-from backend import metadata_store
-from backend.input_catalog import InputFilters
-from backend.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
+from backend.inputs import catalog
+from backend.inputs import metadata_store
+from backend.inputs.catalog import InputFilters
+from backend.inputs.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
 
 
 NOW = datetime.datetime(2026, 11, 20, 12, 0, 0)
 
 
-# the metadata facets, counted in memory (backend/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
+# the metadata facets, counted in memory (backend/inputs/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
 # same answers
 @pytest.fixture(params=['memory', 'sql'])
 def db(request, monkeypatch):
@@ -44,13 +44,13 @@ def db(request, monkeypatch):
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
-        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp
+        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp, file_owner text
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
         id serial PRIMARY KEY, public_id varchar(32) UNIQUE, batch_id integer, test_input_id integer, created_date timestamp, deleted boolean,
-        is_failed boolean, is_pending boolean, is_running boolean, platform text, configurations jsonb NOT NULL DEFAULT '[]',
+        is_failed boolean, is_pending boolean, is_running boolean, missed jsonb, platform text, configurations jsonb NOT NULL DEFAULT '[]',
         output_dir_override text, data json NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
       CREATE INDEX ON outputs (test_input_id);
@@ -99,7 +99,7 @@ def db(request, monkeypatch):
         value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
       ) ON COMMIT DROP;
     """)
-    # the triggers that fill input_metadata (backend/metadata_sync.py), on the temporary test_inputs
+    # the triggers that fill input_metadata (backend/inputs/metadata_sync.py), on the temporary test_inputs
     cursor.execute(sync_sql('pg_temp.'))
 
     class Result:
@@ -117,7 +117,7 @@ def db(request, monkeypatch):
     # the live filter, refreshed for every query: tests add runs with SQL, which live_changed() doesn't see. In the
     # test's transaction, rolled back after it
     monkeypatch.setattr(catalog, "ensure_hidden", lambda projects: [catalog.refresh_hidden(p) for p in projects])
-    # the metadata facets' stores (backend/metadata_store.py): this test's, built from its tables. Not shared through
+    # the metadata facets' stores (backend/inputs/metadata_store.py): this test's, built from its tables. Not shared through
     # Redis: tests' versions (counts, ids) repeat
     monkeypatch.setattr(metadata_store, "_stores", {})
     monkeypatch.setattr(metadata_store, "SHARED", False)
@@ -232,14 +232,14 @@ def test_add_inputs_before_any_run(db, inputs):
   new = one(db.cursor, "SELECT * FROM input_projects WHERE test_input_id = %s AND project_id = 'a'", added[0]['id'])
   assert (new['runs'], new['first_run_at'], new['last_run_at']) == (1, later, later)
   assert catalog.add_inputs('a', []) == []
-  # merged: the keys sent replace those of before, from any project (docs/warts.md)
+  # merged: the keys sent replace those of before, from any project (docs/todo/inputs.md)
   catalog.add_inputs('ab', [{"database": "/data", "path": "new/1.raw", "metadata": {"sensor": "other", "lux": 3}}], now=NOW)
   assert one(db.cursor, "SELECT data FROM test_inputs WHERE id = %s", added[0]['id'])['data'] == {"metadata": {"sensor": "other", "scene": "night", "lux": 3}}
 
 
 def test_added_inputs_are_those_of_their_scope(db, inputs, monkeypatch):
-  """inputs.shared_by: namespace (backend/input_scopes.py): the same path is an input per namespace, with its metadata"""
-  from backend import input_scopes
+  """inputs.shared_by: namespace (backend/inputs/scopes.py): the same path is an input per namespace, with its metadata"""
+  from backend.inputs import scopes as input_scopes
   monkeypatch.setattr(input_scopes, "scope_of", lambda project_id, database: f"repo/{project_id}" if input_scopes.is_relative(database) else f"ns/{project_id[0]}")
   monkeypatch.setattr(input_scopes, "ensure_scoped_uniqueness", lambda session: None)
   sent = [{"database": "/data", "path": "night/street.png", "metadata": {"by": "a"}}, {"database": "tests/data", "path": "x.png", "metadata": None}]
@@ -537,6 +537,14 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   assert total({'exposure': {'min': 0, 'max': 100}}) == 6
   assert total({'lux': {'min': 1.25, 'max': 1.25}}) == 1
   assert total({'iso': {'min': 200, 'max': 800}, 'people': ['0', '1']}) == 3
+  # words, in any case and order; leaving some out keeps the inputs without the key (x.png and y.png have no "city")
+  assert total({'city': {'text': 'CITY-1'}}) == 1
+  assert total({'city': {'text': '3 city'}}) == 1
+  assert total({'city': {'text': 'city -3'}}) == 6
+  assert total({'city': {'text': '-3 -"city-4"'}}) == 7
+  assert total({'city': {'text': 'c*y-5'}}) == 1
+  assert total({'city': {'text': '%'}}) == total({'city': {'text': 'c_ty'}}) == total({'nothing': {'text': 'a'}}) == 0
+  assert total({'people': {'text': '1'}, 'city': {'text': 'city'}}) == 2
   # leaving values out keeps the inputs without the key (x.png and y.png have no "people")
   assert total({'people': {'not': ['0']}}) == 6
   assert total({'people': {'not': ['0', '1', '2']}}) == 2
@@ -556,6 +564,8 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   values = catalog.metadata_values(['range'], InputFilters(metadata={'people': ['0'], 'city': ['city-0']}), 'city', 'city')
   assert [v['value'] for v in values['values']] == ['city-0', 'city-3', 'city-6']
   assert catalog.metadata_values(['range'], InputFilters(), 'city', '%')['values'] == []
+  # the values of the inputs that the filter {text: search} keeps
+  assert [v['value'] for v in catalog.metadata_values(['range'], InputFilters(metadata={'city': {'text': '1'}}), 'city', 'y -"y-1" -2 -3')['values']] == ['city-0', 'city-4', 'city-5', 'city-6']
   assert catalog.metadata_values(['range'], InputFilters(), 'nothing', '')['count'] == 0
 
 
@@ -613,6 +623,10 @@ def test_sorts(db, inputs):
   # a key nobody has, or that looks like SQL: a parameter, every input by path
   assert names("meta:x' OR 1=1 --") == names('path')
   assert catalog.list_input_ids(['sorted'], InputFilters(), sort='meta_desc:iso')['total'] == 5
+  # by owner, each one's latest used first, then those whose owner isn't known: nobody could tell, or not read yet
+  for path, owner in (('b/2.png', 'bob'), ('a/9.png', 'alice'), ('c/1.png', 'bob'), ('e/3.png', '')):
+    c.execute("UPDATE test_inputs SET file_owner = %s WHERE path = %s", (owner, path))
+  assert names('owner') == ['a/9.png', 'c/1.png', 'b/2.png', 'e/3.png', 'd/5.png']
 
 
 def test_only_the_metadata(db, inputs):
@@ -642,7 +656,7 @@ def test_pages_with_the_live_filter_keep_their_order(db, inputs):
 
 
 def test_inputs_whose_file_is_missing(db, inputs, people, monkeypatch):
-  from backend import input_files
+  from backend.inputs import files as input_files
   monkeypatch.setattr(input_files, "execute", catalog.execute)
   assert input_files.save({inputs.rain1: input_files.MISSING, inputs.rain2: input_files.UNKNOWN, inputs.street: input_files.FOUND}, now=NOW) == {"marked": 1, "cleared": 0}
   # marked once: the date it was first found missing stays
@@ -954,7 +968,7 @@ def test_favorites_and_pins(db, inputs, people):
   assert catalog.group_exists(6) and not catalog.group_exists(7)
 
 
-# The metadata as rows (backend/metadata_sync.py), and the facets counted in memory (backend/metadata_store.py)
+# The metadata as rows (backend/inputs/metadata_sync.py), and the facets counted in memory (backend/inputs/metadata_store.py)
 
 def metadata_rows(cursor, input_id):
   cursor.execute("""
@@ -1048,7 +1062,7 @@ def test_metadata_facets_in_memory_are_those_of_sql(db, monkeypatch):
   filters = [
     {}, {'folder': '/data/f1'}, {'tokens': ['1']},
     {'metadata': {'camera': ['A', 'B']}}, {'metadata': {'iso': {'min': 200, 'max': 1600}, 'camera': ['C']}},
-    {'metadata': {'gain': {'not': ['n/a']}, 'day': ['true']}}, {'metadata': {'nothing': ['x']}},
+    {'metadata': {'gain': {'not': ['n/a']}, 'day': ['true']}}, {'metadata': {'note': {'text': 'note -3'}, 'camera': ['A', 'B']}}, {'metadata': {'nothing': ['x']}},
     {'metadata': {'lux': {'min': None, 'max': 100}, 'note': {'not': ['note']}, 'rating': ['1', '2']}},
   ]
   for f in filters:

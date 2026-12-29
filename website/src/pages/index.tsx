@@ -425,9 +425,9 @@ function StartSmall() {
           <Link to="/docs/agents">Set up QA-Board with a coding agent →</Link>
         </div>
         <p className={styles.rampNeeds}>
-          What it needs: Docker or Kubernetes for the server. Runs save their files in a folder the server reads: a
-          local folder on one computer, a shared one (NFS, SMB...) for a team. Where it isn&apos;t mounted, like on CI
-          runners hosted by GitHub, runs send their files to the server over HTTP instead (experimental).
+          What it needs: Docker or Kubernetes for the server, and a disk for the results. Runs send it their files
+          over HTTP (experimental), from any machine that reaches it. For big outputs, they can also save them in a
+          folder shared with the server (NFS, SMB...), with no copy.
         </p>
       </div>
     </section>
@@ -614,7 +614,7 @@ const DETAILS: Detail[] = [
   },
   {
     title: 'Trainings next to the commits',
-    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward. Experimental.',
+    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward.',
     media: <Shot id="runs/hover-curves" caption="" />,
   },
   {
@@ -652,7 +652,8 @@ function Details() {
     <section className={styles.section}>
       <div className="container">
         <SectionHeader eyebrow="The details" title="Polish you'd never build in-house">
-          Years of daily use on dozens of projects, in the web app you get on day one.
+          Years of daily use on dozens of projects, in the web app you get on day one. Your coding agent can write{' '}
+          <Link to="/docs/alternatives#build-your-own">what only your team knows</Link>, on top of it.
         </SectionHeader>
         <ul className={styles.polishGrid}>
           {DETAILS.map(({title, text, media, fit}) => (
@@ -746,7 +747,7 @@ const STACK = [
   {title: 'Runners', items: ['Local processes', 'LSF', 'Dask', 'Celery', 'Kubernetes'], to: '/docs/runners'},
   {title: 'Servers', items: ['Docker Compose', 'Kubernetes (Helm)', 'Air-gapped installs'], to: '/docs/deploy'},
   {title: 'Sign-in', items: ['Single sign-on (OpenID Connect)', 'LDAP, SAML', 'Local accounts'], to: '/docs/backend-admin/sign-in'},
-  {title: 'Storage', items: ['A shared folder (NFS, SMB...)', 'Or files sent over HTTP (experimental)'], to: '/docs/storage/where-is-the-data'},
+  {title: 'Storage', items: ['Files sent over HTTP (experimental)', 'Or a shared folder (NFS, SMB...)'], to: '/docs/storage/where-is-the-data'},
 ];
 
 function FitsYourStack() {

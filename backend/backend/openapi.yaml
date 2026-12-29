@@ -103,7 +103,7 @@ paths:
       summary: List the projects you can read
       description: >-
         The projects with results, and those created before their first results, sorted by name, as an object keyed
-        by project id. Archived projects only with `archived=true`.
+        by project id. Archived projects only with `archived=true`. `total_commits` and the activity can be a minute old.
       parameters:
         - name: archived
           in: query
@@ -222,7 +222,7 @@ paths:
                       exists: {type: boolean}
                       new_namespace: {type: boolean, description: Creating it claims its namespace.}
                       namespace_kind: {type: string, enum: [user, org]}
-                      personal_namespace: {type: [string, "null"], description: Your own namespace, your user name.}
+                      personal_namespace: {type: [string, "null"], description: "Your own namespace, your user name."}
                       policy:
                         type: object
                         properties:
@@ -485,6 +485,19 @@ paths:
         - name: branch
           in: query
           schema: {type: string}
+        - name: experiment
+          in: query
+          description: >-
+            Only this experiment's batches, whoever ran it: `loss/focal` has the batches labeled `loss/focal` and
+            `@ada| loss/focal`, not the experiments under it.
+          schema: {type: string}
+          example: loss/focal
+        - name: same_inputs_as
+          in: query
+          description: >-
+            A batch's id, with its `project` and without other filters: the earlier batches that ran the same inputs, those that
+            ran the most of them first, among the project's latest 300. Each says how many in `same_inputs`.
+          schema: {type: string}
         - name: person
           in: query
           description: >-
@@ -494,8 +507,8 @@ paths:
           example: lovelace
         - name: status
           in: query
-          description: "`pending`: with runs that wait or run; `failed`: with failed runs."
-          schema: {type: string, enum: [pending, failed]}
+          description: "`pending`: with runs that wait or run; `failed`: with failed runs; `missed`: with runs that worked and miss their targets."
+          schema: {type: string, enum: [pending, failed, missed]}
         - name: since_days
           in: query
           description: Only batches with runs in the last days.
@@ -538,10 +551,13 @@ paths:
       parameters:
         - {$ref: "#/components/parameters/project"}
         - {$ref: "#/components/parameters/RunsSinceDays"}
+        - {$ref: "#/components/parameters/RunsFrom"}
+        - {$ref: "#/components/parameters/RunsTo"}
         - {$ref: "#/components/parameters/RunsScope"}
         - {$ref: "#/components/parameters/RunsOrigin"}
         - {$ref: "#/components/parameters/RunsUser"}
         - {$ref: "#/components/parameters/RunsFromCode"}
+        - {$ref: "#/components/parameters/RunsStatus"}
       responses:
         "200":
           description: Experiments. The `X-Has-More` header says if there were more than the 2000 listed.
@@ -560,7 +576,8 @@ paths:
                     running: {type: integer}
                     pending: {type: integer, description: Waiting to start.}
                     failed: {type: integer}
-                    latest: {type: string, format: date-time, nullable: true}
+                    missed: {type: integer, description: "Among those that finished without failing, the runs that miss their targets."}
+                    latest: {type: [string, "null"], format: date-time}
                     from_code: {type: boolean, description: "Has runs started with `qaboard.start_run()`."}
                     users: {type: array, items: {type: string}}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -583,23 +600,35 @@ paths:
           schema: {type: string}
           example: backbone/lr-sweep
         - {$ref: "#/components/parameters/RunsSinceDays"}
+        - {$ref: "#/components/parameters/RunsFrom"}
+        - {$ref: "#/components/parameters/RunsTo"}
         - {$ref: "#/components/parameters/RunsScope"}
         - {$ref: "#/components/parameters/RunsOrigin"}
         - {$ref: "#/components/parameters/RunsUser"}
         - {$ref: "#/components/parameters/RunsFromCode"}
-        - name: status
-          in: query
-          description: "Comma-separated, among `running`, `pending`, `failed` and `finished`."
-          schema: {type: string}
-          example: running,failed
+        - {$ref: "#/components/parameters/RunsStatus"}
         - name: q
           in: query
           description: >-
             The web app's filter on runs (inputs, configurations, parameters, `id:`...), that also matches the
-            experiment, who ran it and the commit. It reads at most the 5000 latest runs: the `X-Scanned` header
+            experiment, who ran it and the commit (`user:alice`, `branch:main`). Numbers are compared as numbers:
+            `lr=1e-3`, `lr<=0.01`. It reads at most the 5000 latest runs (or first, with `sort`): the `X-Scanned` header
             says when it stopped there. Words are RE2 regular expressions: others (lookarounds, backreferences) get a 400.
           schema: {type: string}
           example: lr=0.001
+        - name: sort
+          in: query
+          description: >-
+            `metrics.<name>`, `started` or `duration`, with a `-` before for the largest first, over all the runs of the
+            selection. Runs without the metric come last, and those whose last value was NaN or infinite
+            (`data.not_finite`). By default, the running first, then the latest.
+          schema: {type: string}
+          example: -metrics.val/mAP
+        - name: ids
+          in: query
+          description: >-
+            Comma-separated, at most 200: only these runs of the project, whatever the rest of the selection says.
+          schema: {type: string}
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 500, default: 100}
@@ -613,6 +642,10 @@ paths:
             X-Has-More: {$ref: "#/components/headers/X-Has-More"}
             X-Scanned:
               description: With `q`, when the filter only looked at this many runs, the latest of the selection.
+              schema: {type: string}
+            X-Older:
+              description: >-
+                On the first page, without the CI's runs: how many runs are older than `since_days` or `from` (1001: more than 1000).
               schema: {type: string}
           content:
             application/json:
@@ -630,16 +663,83 @@ paths:
                             public_id: {type: [string, "null"]}
                             label: {type: string, example: "@alice| backbone/lr-sweep"}
                             experiment: {type: string, example: backbone/lr-sweep}
-                            origin: {type: string, enum: [webapp, local, ci], nullable: true}
-                            user_name: {type: string, nullable: true}
+                            origin: {type: [string, "null"], enum: [webapp, local, ci, null]}
+                            user_name: {type: [string, "null"]}
                         commit:
                           type: object
                           properties:
                             id: {type: string}
                             branch: {type: string}
-                            message: {type: string, nullable: true}
-                            committer_name: {type: string, nullable: true}
-                            authored_datetime: {type: string, format: date-time, nullable: true}
+                            message: {type: [string, "null"]}
+                            committer_name: {type: [string, "null"]}
+                            authored_datetime: {type: [string, "null"], format: date-time}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /runs/delete:
+    post:
+      tags: [Runs]
+      operationId: deleteRuns
+      summary: Delete several runs
+      description: >-
+        Deletes runs of a project and their files, whoever ran them. Needs the developer role. There is no undo.
+        Runs that didn't end are kept, and those of milestones (but the failed ones). Each deletion is in the audit log
+        (`run.delete`).
+
+
+        First ask what would go, with `dry_run: true`, for a list of `ids` or for a selection, with the keys of
+        `GET /runs` (`experiment`, `since_days`, `origin`, `scope`, `user`, `status`, `q`). Then send the `ids` it
+        answered, at most 100 per request: a run that started since isn't deleted by surprise.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project]
+              properties:
+                project: {type: string}
+                ids: {type: array, maxItems: 5000, items: {type: [string, integer]}, description: "At most 100, or 5000 with `dry_run`."}
+                soft: {type: boolean, default: false, description: "Delete only their files: their metrics stay."}
+                dry_run: {type: boolean, default: false, description: "Delete nothing, say what would go."}
+                experiment: {type: string, description: "With `dry_run`: this experiment and those under it."}
+                since_days: {type: integer, default: 30, description: "With `dry_run`: use 3650 for all the runs."}
+                from: {type: string, description: "With `dry_run`."}
+                to: {type: string, description: "With `dry_run`."}
+                origin: {type: string, description: "With `dry_run`: `webapp,local` leaves out the CI's runs."}
+                scope: {type: string, enum: [all, mine, others], description: "With `dry_run`."}
+                user: {type: string, description: "With `dry_run`."}
+                status: {type: string, description: "With `dry_run`."}
+                q: {type: string, description: "With `dry_run`."}
+            example: {project: kitefin/detector, experiment: backbone/lr-sweep, since_days: 3650, origin: "webapp,local", dry_run: true}
+      responses:
+        "200":
+          description: What was deleted, or with `dry_run`, what would be.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    title: Deleted
+                    properties:
+                      deleted: {type: array, items: {type: [string, integer]}}
+                      kept: {type: array, description: "Those that weren't deleted, and why.", items: {type: object, properties: {id: {type: [string, integer]}, label: {type: string}, error: {type: string}}}}
+                      files_kept: {type: integer, description: "Runs whose files were kept, because other runs' files are in the same folder."}
+                  - type: object
+                    title: Dry run
+                    properties:
+                      total: {type: integer, description: Runs that match.}
+                      ids: {type: array, description: Those that would be deleted., items: {type: [string, integer]}}
+                      others: {type: object, description: "How many of them other people ran.", properties: {count: {type: integer}, users: {type: object, additionalProperties: {type: integer}}}}
+                      ci: {type: integer, description: How many of them the CI ran.}
+                      running: {type: integer, description: "Kept: they didn't end."}
+                      milestones: {type: object, description: "Kept: they are in milestones.", properties: {count: {type: integer}, names: {type: array, items: {type: string}}}}
+                      files_already_deleted: {type: integer, description: "With `soft`: nothing to delete."}
+                      bytes: {type: integer, description: The size of their files.}
+                      oldest: {type: [string, "null"], format: date-time}
+                      newest: {type: [string, "null"], format: date-time}
+                      more: {type: boolean, description: The selection has more than 5000 runs.}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -688,7 +788,12 @@ paths:
                 is_pending: {type: boolean}
                 is_running: {type: boolean}
                 is_failed: {type: boolean}
-                metrics: {type: object, additionalProperties: true}
+                metrics:
+                  type: object
+                  description: >-
+                    A run that worked and misses its targets says why in `missed`: a text, or a list of texts. The server
+                    also checks the metrics that have a pass/fail target, and answers with all of it in the run's `missed`.
+                  additionalProperties: true
                 public_id:
                   type: string
                   pattern: "^[a-z2-7]{16}$"
@@ -705,7 +810,14 @@ paths:
           description: The run, as saved.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Run"}
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Run"
+                  - type: object
+                    properties:
+                      storage_quota:
+                        description: When a run that sent its files ends and a storage quota is nearly full. Else it's missing.
+                        $ref: "#/components/schemas/QuotaLeft"
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -724,6 +836,10 @@ paths:
       description: The run, and where it is (its project, commit and batch), e.g. to find its reference's run with the compare API.
       parameters:
         - $ref: "#/components/parameters/outputId"
+        - name: storage_quota
+          in: query
+          description: "`1`: also answer `storage_quota`, for whoever just sent the files of the run's batch."
+          schema: {type: string}
       responses:
         "200":
           description: The run.
@@ -738,6 +854,10 @@ paths:
                       commit_id: {type: string, description: The commit of the run's batch.}
                       batch_id: {type: integer}
                       batch_label: {type: string, description: "The batch's label (`qa --label`), `default` for the CI's."}
+                      batch_stopped_at: {type: [string, "null"], format: date-time, description: "When someone stopped the `qa batch` that started the run, in the web app or with `POST /api/v1/batch/stop/`."}
+                      storage_quota:
+                        description: "With `?storage_quota=1`, when a storage quota is nearly full. Else it's missing."
+                        $ref: "#/components/schemas/QuotaLeft"
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -856,7 +976,8 @@ paths:
         has a URL to `PUT` each of those to, signed for that file, its size and its SHA-256, valid for `expires_in`
         seconds: send the file as the body, with the `headers` given, and nothing of QA-Board's (no token).
         The files that the answer doesn't list go to the server, with `PUT /output/{output_id}/files/{path}`.
-        `{"direct": false}`: the project has no bucket, everything goes to the server.
+        `{"direct": false}`: the project has no bucket, everything goes to the server. Files over its limit
+        (`max_file_size`) are in `refused`, with what to do.
 
         With `"parts": true`, files of 100 MiB or more are sent in parts (S3's multipart uploads) instead: their
         answer is `{upload_id, size, part_size, parts_count, token, parts}`, with the URLs of the first parts. `PUT`
@@ -897,6 +1018,7 @@ paths:
                 type: object
                 properties:
                   direct: {type: boolean, description: "Whether the project has a bucket."}
+                  max_file_size: {type: integer, description: "The largest file, in bytes: the bucket's limit, else the server's."}
                   min_size: {type: integer, description: "Smaller files stay on the server: no need to ask about them."}
                   expires_in: {type: integer}
                   files:
@@ -1182,6 +1304,59 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 
+  /commit/{commit}/artifacts/groups:
+    get:
+      tags: [Commits]
+      operationId: getCommitArtifactGroups
+      summary: Show what was saved as a commit's artifacts
+      description: |
+        The files `qa save-artifacts` saved for a commit, wherever they are (a storage shared with the server too), with
+        the groups of `artifacts` in *qaboard.yaml* they belong to. As the lists saved with them say: the files
+        themselves aren't read. Groups that start with `__` are those `qa` always saves (*qaboard.yaml*, batch files...).
+        A commit without artifacts, or whose artifacts were deleted (`deleted`), has no files.
+      parameters:
+        - name: commit
+          in: path
+          required: true
+          description: The commit's full sha.
+          schema: {type: string}
+        - $ref: "#/components/parameters/project"
+      responses:
+        "200":
+          description: The files, by their path in the repository.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  files:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        st_size: {type: integer}
+                        md5: {type: string, description: "For artifacts in a shared storage."}
+                        sha256: {type: string, description: "For artifacts sent to the server."}
+                        in_git: {type: boolean, description: "Whether the file is the commit's own, unchanged. Missing when an older `qa` saved it."}
+                        groups: {type: array, items: {type: string}}
+                  groups: {type: array, items: {type: string}}
+                  hash: {type: [string, "null"], description: "Changes when any file does. Runs that ran from saved artifacts have theirs in `data.artifacts`."}
+                  saved_at: {type: [string, "null"], format: date-time}
+                  sent_by:
+                    type: object
+                    description: Who sent them, for artifacts sent to the server.
+                    properties:
+                      user_name: {type: [string, "null"]}
+                      trusted: {type: boolean, description: "Whether they came from the project's CI or an owner."}
+                  problems: {type: array, items: {type: string}, description: "Why some of them can't be listed."}
+                  deleted: {type: boolean}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The server doesn't know the commit."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
   /commit/{commit}/artifacts/upload-plan:
     post:
       tags: [Commits]
@@ -1405,8 +1580,15 @@ paths:
       operationId: compareCommit
       summary: Compare a commit's runs with a reference
       description: |
-        The numbers of the commit page's **Summary** and **Metrics diff**: each metric's median against the
-        reference's, and each run against its reference run. `qa gate` uses it.
+        The numbers of the commit page's **Summary** and **Metrics diff**: each metric's average (or its `aggregation`) against the
+        reference's, and each run against its reference run: on the same input, in the same database if the reference has it there, with
+        the closest settings. `qa gate` uses it, but doesn't compare the runs that are new tests.
+
+        The reference's `value` and `pass_rate` are over its runs matched with the commit's, its `median` and `count` (for `qa` from
+        before August 2027) over all its runs on the same inputs. Failed runs aren't in these numbers, unless `count_failed_runs`: they are in `tests`.
+
+        Numbers can hide what's gone: `reference_only` lists the reference's tests that didn't run, and `lost_metrics`, in
+        `tests`, the values the reference run has and the commit's run doesn't.
 
         Check `status` first: the numbers are final only when it is `complete`.
       parameters:
@@ -1435,13 +1617,21 @@ paths:
           schema: {type: string}
         - name: metrics
           in: query
-          description: "Comma-separated metrics to compare. Default: all those with numbers in the commit's runs."
+          description: >-
+            Comma-separated metrics to compare. Default: all those with numbers in the commit's runs, and in the reference's for
+            `lost_metrics` and `reference_only`.
           schema: {type: string}
           example: mAP,latency_ms
         - name: bit_accuracy
           in: query
           description: "`true` also compares the runs' files, like `qa check-bit-accuracy`."
           schema: {type: boolean, default: false}
+        - name: count_failed_runs
+          in: query
+          description: >-
+            Whether failed runs count in `metrics`, with what they returned before they failed. Default: `count_failed_runs` in the
+            project's metrics settings, else `false`.
+          schema: {type: boolean}
       responses:
         "200":
           description: The comparison.
@@ -1515,7 +1705,7 @@ paths:
                       status: {type: string, enum: [submitting, submitted, done, failed]}
                       command: {type: string}
                       runner: {type: string}
-                      batch: {type: string, description: The batches it runs, separated by spaces.}
+                      batch: {type: string, description: "The batches it runs, separated by spaces."}
                       batches_snapshot:
                         type: object
                         description: >-
@@ -1526,7 +1716,7 @@ paths:
                           batches: {type: array, items: {type: string}}
                           aliases: {type: array, items: {type: string}}
                           files: {type: array, items: {type: string}, description: The files they come from.}
-                          inputs: {type: array, items: {type: string}, description: Names that are not batches, read as input paths.}
+                          inputs: {type: array, items: {type: string}, description: "Names that are not batches, read as input paths."}
                   warning: {type: [string, "null"], description: "E.g. only the source code of the artifacts could be restored."}
         "400": {$ref: "#/components/responses/BatchRefused"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -1627,7 +1817,7 @@ paths:
                 type: object
                 required: [version, available, configurations, warnings]
                 properties:
-                  version: {type: integer, description: The answer's format, as `params_contract` versions it.}
+                  version: {type: integer, description: "The answer's format, as `params_contract` versions it."}
                   available:
                     type: boolean
                     description: >-
@@ -1682,7 +1872,7 @@ paths:
                   warnings: {type: array, items: {type: string}}
                   agents: {type: boolean, description: "`true` when an agent would run the batch, and none that describes parameters is online."}
                   cached: {type: boolean, description: "Whether the server kept this answer from an earlier request."}
-                  computed_at: {type: string, description: When the project described it, not when it was read.}
+                  computed_at: {type: string, description: "When the project described it, not when it was read."}
         "202":
           description: Someone computes the answer. Ask again in a few seconds.
           content:
@@ -1696,7 +1886,7 @@ paths:
                     properties:
                       by: {type: string, enum: [server, agent]}
                       status: {type: string, enum: [waiting, running], description: "`waiting`: no agent took it yet."}
-                      agent: {type: string, nullable: true, description: The agent that runs it.}
+                      agent: {type: [string, "null"], description: The agent that runs it.}
               example: {pending: {by: agent, status: running, agent: runner}}
         "400":
           description: An ambiguous commit id, an invalid `changes`, or invalid sent batch files. `error` says why.
@@ -1948,7 +2138,7 @@ paths:
         - $ref: "#/components/parameters/project"
         - {name: q, in: query, description: "Words the input's full path contains, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "Only the inputs under this folder of their full path, e.g. `/data/night/street`. Relative (`night/street`): of their path in their database.", schema: {type: string}}
-        - {name: meta, in: query, description: "Metadata filters, JSON, for every key either `[values]`: inputs whose `data.metadata[key]` is one of the values (compared as text: `3`, `true`, `rain`), `{not: [values]}`: inputs whose `data.metadata[key]` is none of the values (those without the key too), or `{min, max}`: inputs whose `data.metadata[key]` is a number, or text that reads as one, in the range (inclusive; a bound left out or null is none; other values never match). E.g. `{\"weather\": [\"rain\", \"snow\"], \"iso\": {\"min\": 200, \"max\": 800}}`. At most 10 keys.", schema: {type: string}}
+        - {name: meta, in: query, description: "Metadata filters, JSON, for every key either `[values]`: inputs whose `data.metadata[key]` is one of the values (compared as text: `3`, `true`, `rain`), `{not: [values]}`: inputs whose `data.metadata[key]` is none of the values (those without the key too), `{text: words}`: inputs whose `data.metadata[key]` contains all the words, case-insensitively (`-word`: doesn't contain it, `\"two words\"`: together, `*`: any text), or `{min, max}`: inputs whose `data.metadata[key]` is a number, or text that reads as one, in the range (inclusive; a bound left out or null is none; other values never match). E.g. `{\"weather\": [\"rain\", \"snow\"], \"iso\": {\"min\": 200, \"max\": 800}}`. At most 10 keys.", schema: {type: string}}
         - {name: only, in: query, description: "Filters on the inputs' metadata, JSON, written and matched like a batch file's `only`: for every key a comparison (`\">=800\"`, `\"<3\"`, `\"==1\"`) of numbers, and of text that reads as one (`\"800\"`), a wildcard pattern in any case (`\"*night*\"`), a list (any of them), a value (`true`, `800`), or a mapping for nested metadata. Inputs must match all the keys. `input_path` is the full path, `rel_input_path` the path in the database.", schema: {type: string}, example: '{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}'}
         - {name: exclude, in: query, description: "Like `only`: the inputs that match all of its keys are left out.", schema: {type: string}, example: '{"location": "outdoor"}'}
         - {name: database, in: query, description: Only the inputs of this database., schema: {type: string}}
@@ -1958,7 +2148,7 @@ paths:
         - {name: recorded, in: query, description: "Only the inputs recorded on these days, both included: `2025-03-01..2025-03-31`, `2025-03-01..` (since), `..2025-03-31` (until) or `2025-03-01`. The recording date (`recorded_at`) comes from the metadata, or what the camera wrote in the image (EXIF). For inputs without one: when their file was created (`file_created_at`), else their first run in the project (`first_run_at`), in the time zone `tz`.", schema: {type: string}, example: "2025-03-01..2025-03-31"}
         - {name: modified, in: query, description: "Like `recorded`, for when the file was last modified (`file_modified_at`), in the time zone `tz`; inputs without the date are left out.", schema: {type: string}}
         - {name: tz, in: query, description: "The time zone of the days of `modified`, of `recorded` when it's a file's or a run's date, and of `dates`: an IANA name. Default: UTC.", schema: {type: string}, example: Asia/Jerusalem}
-        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `recorded`, `modified`: the latest recorded (or what stands for it, see `recorded`) or modified first, the inputs without the date last. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
+        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `recorded`, `modified`: the latest recorded (or what stands for it, see `recorded`) or modified first, the inputs without the date last. `owner`: by the name of who owns the file, each owner's latest used first, the inputs without a known owner last. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
         - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: ask, in: query, description: "Smart search, on servers with an embeddings service (`smart_search` in `/config`): the inputs that match the other filters, ranked by how well they show this text (`a cyclist in the rain`), the most similar first, those indexed only (see `smart`). `sort` is ignored. 409 `smart_search_off` without a service, 503 `smart_search_unavailable` when it doesn't answer.", schema: {type: string, maxLength: 300}}
         - {name: similar, in: query, description: "Smart search, like `ask`: ranked by how much they look like this input (its id). 409 `not_indexed` while it has no embedding.", schema: {type: string}}
@@ -2070,19 +2260,48 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {description: "More than 10,000 inputs, or metadata that is too big."}
 
+  /inputs/{input_id}/thumbnail:
+    get:
+      tags: [Inputs]
+      operationId: getInputThumbnail
+      summary: A small image of an input
+      description: >-
+        Of a folder input (a sequence, several cameras, a slice of a test set): the picture that shows it best, or
+        several side by side for cameras and sets of images. The `X-QABoard-Folder` header then says what the folder is,
+        as JSON: `kind` (`sequence`, `cameras`, `views`, `folders`, `images`, `videos`, `files`, `empty`, `unreadable`),
+        `count` (of frames, cameras...; `truncated` when there are more), and `frames`, the names of the pictures that
+        `frame` gives. Answers without an image have it as `folder`.
+      parameters:
+        - {name: input_id, in: path, required: true, schema: {type: string}, description: "The input's `public_id`, or its id."}
+        - {name: project, in: query, required: true, schema: {type: string}, description: A project that has the input.}
+        - {name: size, in: query, schema: {type: integer, default: 256}, description: "Its width and height at most: 64, 128, 256, 512 or 1024, the first that is enough (several pictures side by side: twice as much, 1024 at most)."}
+        - {name: frame, in: query, schema: {type: integer, minimum: 0}, description: "Of a folder input: a picture of its `frames`, by its place in the list."}
+      responses:
+        "200":
+          description: The image.
+          headers:
+            X-QABoard-Folder: {description: "What a folder input is, as JSON.", schema: {type: string}}
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+        "304": {description: The browser has it already.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "No such input or frame, no file, or no decoder reads it (`reason`: `input_not_found`, `missing_file`, `no_thumbnail`...)."}
+        "422": {description: "A decoder failed on the file (`thumbnail_failed`)."}
+        "503": {description: "Too many thumbnails are being made: try again (`Retry-After`)."}
   /inputs/metadata-values:
     get:
       tags: [Inputs]
       operationId: listMetadataValues
       summary: Search the values of a metadata key
       description: >-
-        The values of the metadata key `key` that contain `search` (case-insensitively), the 20 most common, counted on
-        the inputs that `GET /inputs`'s filters keep but the key's own: for a facet with more values than it lists.
+        The values of the metadata key `key` that contain the words of `search`, those the filter `{key: {text: search}}`
+        of `GET /inputs` keeps, the 20 most common, counted on the inputs that `GET /inputs`'s filters keep but the key's own: for a facet with more values than it lists.
         `distinct` is how many values match.
       parameters:
         - $ref: "#/components/parameters/project"
         - {name: key, in: query, required: true, description: The metadata key., schema: {type: string, maxLength: 200}}
-        - {name: search, in: query, description: "Text the values contain. Empty: the most common values.", schema: {type: string, maxLength: 200}}
+        - {name: search, in: query, description: "Words the values contain, all of them, case-insensitively. `-word`: values without it, `\"two words\"`: together, `*`: any text. Empty: the most common values.", schema: {type: string, maxLength: 200}}
         - {name: q, in: query, description: "As in `GET /inputs`.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: meta, in: query, description: "As in `GET /inputs` (the filter on `key` is ignored).", schema: {type: string}}
@@ -2236,6 +2455,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "503": {description: "Too many thumbnails are being made (`busy`): try again after `Retry-After` seconds."}
 
   /inputs/{input_id}/file:
     get:
@@ -2294,7 +2514,7 @@ paths:
                     items: {type: object, properties: {id: {type: integer}, name: {type: string}}}
                   can_pin_everyone: {type: boolean, description: "You own the project: you can pin its collections for everyone."}
                   archived_count: {type: integer, description: "How many archived collections you see there (listed with `archived=1`)."}
-                  can_create: {type: boolean, description: You can create collections in the project (personal ones, if not `can_share`).}
+                  can_create: {type: boolean, description: "You can create collections in the project (personal ones, if not `can_share`)."}
                   can_share: {type: boolean, description: You can create collections shared with the project.}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -2318,7 +2538,7 @@ paths:
                 project: {type: string}
                 name: {type: string, maxLength: 200, description: "Letters, digits, spaces, `.`, `-`, `_`, with `/` for groups, e.g. `night/hard-cases`."}
                 description: {type: string, maxLength: 20000}
-                inputs: {type: array, maxItems: 50000, items: {type: integer}, description: Input ids, in order. Duplicates are dropped.}
+                inputs: {type: array, maxItems: 50000, items: {type: integer}, description: "Input ids, in order. Duplicates are dropped."}
                 notes: {type: string, maxLength: 20000, description: About version 1.}
                 shared: {type: boolean, default: true, description: "With the project: needs the developer role. `false`: personal, only you see it, anyone who reads the project makes them."}
       responses:
@@ -2872,7 +3092,7 @@ paths:
               required: [grant_type, subject_token]
               properties:
                 grant_type: {type: string, const: "urn:ietf:params:oauth:grant-type:token-exchange"}
-                subject_token: {type: string, description: The CI job's ID token, for the audience the service account expects (the server's URL by default).}
+                subject_token: {type: string, description: "The CI job's ID token, for the audience the service account expects (the server's URL by default)."}
                 subject_token_type:
                   type: string
                   enum: ["urn:ietf:params:oauth:token-type:id_token", "urn:ietf:params:oauth:token-type:jwt"]
@@ -4715,7 +4935,7 @@ paths:
                 type: object
                 properties:
                   key_id: {type: string}
-                  rotated: {type: array, items: {type: string}, description: The secrets re-encrypted, for people.}
+                  rotated: {type: array, items: {type: string}, description: "The secrets re-encrypted, for people."}
                   unreadable: {type: array, items: {type: string}, description: The secrets no key decrypts.}
                   already: {type: integer, description: How many secrets the current key already encrypted.}
                   status: {$ref: "#/components/schemas/EncryptionStatus"}
@@ -4953,7 +5173,7 @@ paths:
               required: [url, path]
               properties:
                 url: {type: string, description: "What runs store, normalized to end with `/`.", example: "s3://qaboard-runs/"}
-                path: {type: string, description: Where the server reaches it, e.g. where the bucket is mounted., example: /mnt/qaboard-runs}
+                path: {type: string, description: "Where the server reaches it, e.g. where the bucket is mounted.", example: /mnt/qaboard-runs}
                 projects:
                   type: array
                   items: {type: string}
@@ -5120,7 +5340,7 @@ paths:
               hard_delete:
                 value: {kind: hard_delete, params: {projects: ["team-a/*"], runs: deleted, created_before: 3months, dry_run: true}}
               garbage_collect:
-                value: {kind: garbage_collect, params: {default_older_than: 2months, dry_run: true}}
+                value: {kind: garbage_collect, params: {dry_run: true}}
       responses:
         "201":
           description: The job, queued.
@@ -5136,10 +5356,10 @@ paths:
     post:
       tags: [Administration]
       operationId: estimateJob
-      summary: Count what a hard delete would look at
+      summary: Count what a hard delete or a cleanup would delete
       description: >-
-        Only for `hard_delete`: how many runs it would look at, by project. On big databases counting can time out:
-        `timeout: true`, start a dry run instead. Changes nothing.
+        For `hard_delete`, how many runs it would look at, by project. For `clean_history`, the scans and jobs it would
+        delete. On big databases counting can time out: `timeout: true`, start a dry run instead. Changes nothing.
       requestBody:
         required: true
         content:
@@ -5148,8 +5368,11 @@ paths:
               type: object
               required: [kind]
               properties:
-                kind: {type: string, const: hard_delete}
-                params: {$ref: "#/components/schemas/HardDeleteParams"}
+                kind: {type: string, enum: [hard_delete, clean_history]}
+                params:
+                  anyOf:
+                    - {$ref: "#/components/schemas/HardDeleteParams"}
+                    - {$ref: "#/components/schemas/CleanHistoryParams"}
       responses:
         "200":
           description: The count.
@@ -5160,6 +5383,11 @@ paths:
                 properties:
                   total: {type: [integer, "null"]}
                   projects: {type: object, additionalProperties: {type: integer}, description: Runs by project.}
+                  scans: {type: integer, description: "`clean_history`: the scans it would delete."}
+                  scan_rows: {type: integer, description: Roughly how many rows they have in the database.}
+                  scan_bytes: {type: integer, description: Roughly what they take in the database.}
+                  jobs: {type: integer, description: "`clean_history`: the jobs it would delete, with their logs."}
+                  job_errors: {type: integer, description: The errors of those jobs.}
                   timeout: {type: boolean}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -5206,6 +5434,28 @@ paths:
                   - type: object
                     properties:
                       workers: {$ref: "#/components/schemas/JobWorkers"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      tags: [Administration]
+      operationId: deleteJob
+      summary: Delete a finished job, with its log and errors
+      description: >-
+        What the job did isn't undone. Refused (400) while it's active: cancel it first. For many, start a
+        `clean_history` job. Recorded in the audit log (`job.delete`).
+      parameters:
+        - {name: job_id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: integer, description: The job's id.}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -5363,7 +5613,7 @@ paths:
               allOf:
                 - {$ref: "#/components/schemas/JobScheduleFields"}
                 - {type: object, required: [name, kind, cron]}
-            example: {name: Nightly cleanup, kind: garbage_collect, params: {default_older_than: 2months}, cron: "0 3 * * *", timezone: Europe/Paris}
+            example: {name: Nightly cleanup, kind: garbage_collect, params: {}, cron: "0 3 * * *", timezone: Europe/Paris}
       responses:
         "201":
           description: The schedule.
@@ -5464,6 +5714,69 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {description: "A job of the same kind is queued or running: `job` is it.", content: {application/json: {schema: {$ref: "#/components/schemas/JobBusy"}}}}
 
+  /admin/projects:
+    get:
+      tags: [Administration]
+      operationId: getProjectsOverview
+      summary: Every project's runs, deleted runs, storage and inputs
+      description: >-
+        To find what to clean and which projects are alive. The runs are a few minutes late. Deleted runs are those
+        still in the database: hard deletes remove them. In the web app, **Admin → Projects**.
+      parameters:
+        - {name: format, in: query, description: A CSV file instead., schema: {type: string, enum: [csv]}}
+      responses:
+        "200":
+          description: The projects, those with the most runs first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects: {type: array, items: {$ref: "#/components/schemas/ProjectOverview"}}
+                  totals:
+                    type: object
+                    additionalProperties: {type: [number, "null"]}
+                    description: The sums of the projects. `inputs` counts once those that several projects use.
+                  updated_at: {type: [string, "null"], format: date-time, description: When the runs were last counted.}
+            text/csv:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /admin/database:
+    get:
+      tags: [Administration]
+      operationId: getDatabaseSize
+      summary: What takes space in QA-Board's database
+      description: >-
+        Its tables, the biggest first, and what each area takes. The `clean_history` job deletes old scans and jobs. In
+        the web app, **Admin → Storage → Database**.
+      responses:
+        "200":
+          description: The database.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bytes: {type: integer, description: The whole database.}
+                  areas: {type: object, additionalProperties: {type: integer}, description: "Bytes by area: `scans`, `jobs`, `runs`, `inputs`, `search`, `usage`, `other`."}
+                  tables:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        area: {type: string}
+                        bytes: {type: integer, description: With its indexes.}
+                        index_bytes: {type: integer}
+                        rows: {type: integer, description: PostgreSQL's estimate.}
+                        dead_rows: {type: integer, description: Deleted rows whose space wasn't made reusable yet.}
+                  schedule: {oneOf: [{$ref: "#/components/schemas/JobSchedule"}, {type: "null"}], description: The schedule that deletes old scans and jobs.}
+                  last_job: {oneOf: [{$ref: "#/components/schemas/Job"}, {type: "null"}]}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /admin/scans:
     get:
       tags: [Administration]
@@ -5481,6 +5794,7 @@ paths:
                 type: object
                 properties:
                   scans: {type: array, items: {$ref: "#/components/schemas/Scan"}}
+                  total: {type: integer, description: How many scans there are.}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -5820,7 +6134,7 @@ paths:
                       url: {type: string, example: "s3://kitefin-qa/qaboard/"}
                       endpoint: {type: string, description: "Where clients send files, e.g. `https://s3.eu-west-1.amazonaws.com`."}
                       min_size: {type: integer, description: "Files smaller than this (bytes) stay on the server (`inline_max`)."}
-                      max_file_size: {type: integer, description: The largest file the bucket takes, in bytes.}
+                      max_file_size: {type: integer, description: "The largest file the bucket takes, in bytes."}
                   artifacts:
                     type: [object, "null"]
                     properties:
@@ -5965,12 +6279,13 @@ paths:
     get:
       tags: [Project settings]
       operationId: getProjectSettings
-      summary: Get a project's gate settings
+      summary: Get a project's settings
       description: >-
         The quality gate rules the project's owners set (`gate`, `null` if none), who changed them last, and the `gate:`
         of the qaboard.yaml its reference branch last sent (`reference`), as `qa gate` reads them. `qa gate` checks the
         project's rules on top of each commit's own: a commit can't change them. In the web app, the project's
-        **Admin → Quality gate**. Anyone who can read the project.
+        **Admin → Quality**, with `metrics`: the metrics its owners show first, and the directions they set. `agents`: how long its batches wait for an agent (**Admin → Access**, Agents).
+        Anyone who can read the project.
       parameters:
         - $ref: "#/components/parameters/project"
       responses:
@@ -6012,6 +6327,8 @@ paths:
                   - {metric: mAP, max_regression: 1%, aggregate: median}
                   - {metric: latency_ms, max: 30, batch: "perf-*"}
                 max_failed_runs: 0
+                max_missed_runs: 3
+                max_missing_tests: 0
                 require_bit_accuracy: false
                 on_looser_rules: fail
                 expect_batches: [ci, perf]
@@ -6022,6 +6339,274 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ProjectSettings"}
         "400": {description: "`gate` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/metrics:
+    post:
+      tags: [Project settings]
+      operationId: setProjectMetrics
+      summary: Set or remove a project's metrics settings
+      description: >-
+        Replaces which metrics come first on every page, in emails and in `qa mcp`, and which way is better for those
+        the owners decide, or removes both with `metrics: null`. They win over what commits declare: `qa gate` judges with these
+        directions, and the metrics marked `key=True` in code or listed in the metrics file only show first when `key`
+        is empty. Owners (the `project.access` permission) and admins. Recorded in the audit log
+        (`project_settings.update`, when something changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, metrics]
+              properties:
+                project: {type: string}
+                metrics:
+                  oneOf:
+                    - {$ref: "#/components/schemas/MetricsSettings"}
+                    - {type: "null"}
+            example:
+              project: kitefin/detector
+              metrics:
+                key: [mAP, latency_ms]
+                definitions:
+                  mAP: {smaller_is_better: false}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`metrics` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/metrics:
+    get:
+      tags: [Project settings]
+      operationId: getProjectMetrics
+      summary: Get what a project measures
+      description: >-
+        The metrics of the latest finished `default` batch of the reference branch, over its runs that worked (the first 1000), as
+        its code defines them. Without one, those of the project's latest batch with results (`batch.is_reference: false`).
+        Computed on each call. Anyone who can read the project.
+      parameters:
+        - $ref: "#/components/parameters/project"
+      responses:
+        "200":
+          description: The metrics, those shown first at the top.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectMetrics"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/agents:
+    post:
+      tags: [Project settings]
+      operationId: setProjectAgents
+      summary: Set how long a project's batches wait for an agent
+      description: >-
+        A batch that waits while none of the project's agents (`qa agent run`) is there to take it expires after this
+        long, and who started it gets an email. It replaces the server's `agents.wait_minutes` for this project, with a
+        shorter or a longer wait, and applies to the batches that wait already. Owners (the `project.access`
+        permission) and admins. Recorded in the audit log (`project_settings.update`, when something changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, wait_minutes]
+              properties:
+                project: {type: string}
+                wait_minutes:
+                  type: [integer, "null"]
+                  minimum: 0
+                  maximum: 525600
+                  description: "Minutes. 0: batches wait until an agent comes. `null`: the server's setting."
+            example: {project: kitefin/detector, wait_minutes: 720}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`wait_minutes` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/artifacts:
+    get:
+      tags: [Commits]
+      operationId: getProjectArtifacts
+      summary: Find the artifacts of a branch, a milestone or a commit
+      description: |
+        What `qaboard.artifacts()` and `qa fetch-artifacts` ask: the files `qa save-artifacts` saved, as `getCommitArtifactGroups`
+        lists them, and which commit they are of. Download each from `<server><url>/<path>`. Those in the project's bucket
+        aren't there: `GET /commit/{commit}/artifacts` gives their URLs.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - name: commit
+          in: query
+          description: "A commit's sha (or its start, from 7 characters), a branch (its latest commit with artifacts) or a shared milestone (its label, or `#12`). Default: the project's reference branch."
+          schema: {type: string}
+          example: main
+      responses:
+        "200":
+          description: The commit found and its artifacts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: {type: string, description: "The commit's project: a milestone's can be another."}
+                  commit: {type: string, description: "The commit's full sha."}
+                  branch: {type: [string, "null"]}
+                  subproject: {type: string, description: "Where the project is in the repository, empty at its root."}
+                  url: {type: string}
+                  hash: {type: [string, "null"]}
+                  saved_at: {type: [string, "null"], format: date-time}
+                  groups: {type: array, items: {type: string}}
+                  files:
+                    type: object
+                    description: "By their path in the repository."
+                    additionalProperties: {type: object}
+        "400":
+          description: "Several commits start with this sha."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The server doesn't know the commit (`unknown_commit`), or has no artifacts for it (`not_uploaded`, `deleted`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /project/settings/retention:
+    post:
+      tags: [Project settings]
+      operationId: setProjectRetention
+      summary: Set how long a project keeps its results
+      description: >-
+        Replaces how long the project keeps its results and its commits' artifacts, or with `retention: null`, inherits it
+        from its closest parent project that sets it, else from the server's `retention.default`. The cleanups admins
+        schedule follow it. At most the server's `retention.max`. Owners (the `project.access` permission) and admins.
+        Recorded in the audit log (`project_settings.update`, when something changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, retention]
+              properties:
+                project: {type: string}
+                retention:
+                  oneOf:
+                    - {$ref: "#/components/schemas/RetentionSettings"}
+                    - {type: "null"}
+            example: {project: kitefin/detector, retention: {results: 6months, artifacts: results, keep_artifacts: [coverage_report]}}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`retention` is missing or invalid, or longer than the server's maximum: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/retention/override:
+    post:
+      tags: [Project settings]
+      operationId: overrideProjectRetention
+      summary: Override how long a project keeps its results
+      description: >-
+        Imposes how long the project and its subprojects keep their results, their artifacts or both, over what their
+        owners set and over the server's `retention.max`. `override: null` removes it. Everyone who reads the project
+        sees it, with its reason. Admins only. Recorded in the audit log (`project_settings.update`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, override]
+              properties:
+                project: {type: string}
+                override:
+                  type: [object, "null"]
+                  properties:
+                    results: {type: [string, "null"], description: "A duration like `1year`, or `forever`."}
+                    artifacts: {type: [string, "null"], description: "A duration, `forever`, or `results`: deleted with the results."}
+                    reason: {type: string, maxLength: 500}
+            example: {project: kitefin/detector, override: {results: forever, reason: Audit until June}}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`override` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/retention/preview:
+    post:
+      tags: [Project settings]
+      operationId: previewProjectRetention
+      summary: What a cleanup would delete in a project
+      description: >-
+        Counts what the next cleanup would delete in the project, with its settings or with those of `retention` (`null`:
+        inherited). Nothing is saved nor deleted. The size of artifacts isn't known. Anyone signed in who can read the project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project]
+              properties:
+                project: {type: string}
+                retention:
+                  oneOf:
+                    - {$ref: "#/components/schemas/RetentionSettings"}
+                    - {type: "null"}
+            example: {project: kitefin/detector, retention: {results: 3months}}
+      responses:
+        "200":
+          description: What would be deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: {type: string}
+                  applies: {$ref: "#/components/schemas/AppliedRetention"}
+                  cleanup:
+                    type: [object, "null"]
+                    description: "The next scheduled cleanup, `null` if none is: nothing is deleted then."
+                    properties:
+                      when: {type: string}
+                      next_run_at: {type: [string, "null"], format: date-time}
+                      schedule: {type: string}
+                  deletes:
+                    type: [object, "null"]
+                    description: "`null` when it can't be known: `error` says why, and the cleanups skip the project."
+                    properties:
+                      changes: {type: integer, description: How many changes this is the median of.}
+                      runs: {type: integer}
+                      bytes: {type: integer, description: The recorded sizes of the runs.}
+                      runs_unmeasured: {type: integer, description: The runs of unknown size.}
+                      artifacts: {type: integer, description: The commits whose artifacts would be deleted.}
+                      milestone_batches_kept: {type: integer}
+                      newest: {type: [string, "null"], format: date-time, description: The last run of the most recent of these commits.}
+                  error: {type: [string, "null"]}
+        "400": {description: "`retention` is invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -6768,7 +7353,7 @@ paths:
                             bytes: {type: integer}
                             runs: {type: integer}
                             batches: {type: integer}
-                            commits: {type: integer}
+                            changes: {type: integer, description: How many changes this is the median of.}
                             last_run_at: {type: [string, "null"], format: date-time}
                             deleted: {type: object, properties: {runs: {type: integer}, bytes: {type: integer}}}
                       top_folders:
@@ -8159,6 +8744,26 @@ components:
       in: query
       description: Only runs from the last days. At most 90 with the CI's runs (no `origin`, or one with `ci`).
       schema: {type: integer, minimum: 1, maximum: 3650, default: 30}
+    RunsFrom:
+      name: from
+      in: query
+      description: >-
+        Instead of `since_days`: only runs that started since then. A day, or a date and time (in UTC unless it says).
+        At most 90 days ago with the CI's runs.
+      schema: {type: string}
+      example: "2026-12-01"
+    RunsTo:
+      name: to
+      in: query
+      description: Only runs that started before then. A day is included.
+      schema: {type: string}
+      example: "2026-12-05"
+    RunsStatus:
+      name: status
+      in: query
+      description: "Comma-separated, among `running`, `pending`, `failed`, `finished` (without failing) and `missed` (finished, and it misses its targets)."
+      schema: {type: string}
+      example: running,failed
     RunsScope:
       name: scope
       in: query
@@ -8301,7 +8906,7 @@ components:
       in: query
       description: >-
         Metrics to aggregate over each batch's valid runs, as JSON `{"<metric>": <target>}`: each batch's
-        `aggregated_metrics` gets `<metric>_median`, `<metric>_average` and `<metric>_sum`. At most 20.
+        `aggregated_metrics` gets `<metric>_median`, `<metric>_average`, `<metric>_sum`, and `<metric>_geomean` (the geometric mean) if its values are all above 0. At most 20: `metrics_not_aggregated` names the others.
       schema: {type: string}
       example: '{"mAP": 0.5}'
     scope:
@@ -8336,7 +8941,7 @@ components:
             type: object
             required: [request]
             properties:
-              request: {type: string, description: The request's JSON, as text.}
+              request: {type: string, description: "The request's JSON, as text."}
     StartBatch:
       required: true
       description: What the web app's **Run Tests / Tuning** form sends. Only `batch_label` and `selected_group` are required.
@@ -8615,7 +9220,7 @@ components:
         destination_label: {type: string, description: "The destination, for people: A folder, A zip to download, The project's bucket, A team machine."}
         where: {type: [string, "null"], description: "Where it is, for people: its folder, its zip's name, its s3:// folder, <root>/<folder> on <agent>."}
         state: {type: string, enum: [queued, running, done, failed]}
-        message: {type: [string, "null"], description: Why it failed, or what went wrong with some files.}
+        message: {type: [string, "null"], description: "Why it failed, or what went wrong with some files."}
         progress:
           type: object
           properties:
@@ -8686,10 +9291,10 @@ components:
       type: object
       properties:
         errors: {type: array, items: {type: string}, description: Why the batch can't start. Empty when it can.}
-        warnings: {type: array, items: {type: string}, description: What may go wrong, e.g. missing inputs.}
-        error: {type: string, description: The errors, in one sentence.}
+        warnings: {type: array, items: {type: string}, description: "What may go wrong, e.g. missing inputs."}
+        error: {type: string, description: "The errors, in one sentence."}
         runner_problems: {type: array, items: {type: string}, description: "Those of the `errors` that say nothing runs batches from here: the server starts none itself (`QABOARD_TUNING_RUNNER`), or no agent of the project can run it."}
-        batches: {type: array, items: {type: string}, description: The batches that would run, aliases resolved.}
+        batches: {type: array, items: {type: string}, description: "The batches that would run, aliases resolved."}
         definitions:
           type: array
           description: Where each batch is defined, in the order `qa batch` reads the files (the last one wins).
@@ -8715,7 +9320,7 @@ components:
     Error:
       type: object
       properties:
-        error: {type: string, description: What went wrong, for people.}
+        error: {type: string, description: "What went wrong, for people."}
         reason: {type: string, description: "A stable code for scripts, when there is one, e.g. `token_expired`."}
       required: [error]
 
@@ -8750,7 +9355,8 @@ components:
         suffix: {type: string, description: "A unit, e.g. ` ms`."}
         scale: {type: number, description: Values are multiplied by it before they're shown.}
         group: {type: string, description: "Metrics shown together, levels separated by `/`, e.g. `Tests` or `Benchmarks/codec`."}
-        aggregation: {type: string, enum: [sum, average, median], description: "How a commit's value comes from its runs'. Default: median."}
+        change: {type: string, enum: [relative, absolute], description: "How changes are shown: in percent, or in the metric's unit. Default: relative."}
+        aggregation: {type: string, enum: [sum, average, median, geomean], description: "How a commit's value comes from its runs'. Default: average."}
         part_of: {type: string, description: "The key of the metric this one is a part of, e.g. `passed` of `tests`."}
         intent: {type: string, enum: [success, warning, danger, none], description: The color of a part in stacked charts.}
       additionalProperties: true
@@ -8789,10 +9395,10 @@ components:
       properties:
         error: {type: [string, "null"]}
         reason: {type: [string, "null"], description: "project_create_denied, sign_in_required, token_project, invalid_project, exists"}
-        hint: {type: [string, "null"], description: What to do, for people.}
+        hint: {type: [string, "null"], description: "What to do, for people."}
         project: {type: string}
         namespace: {type: [string, "null"]}
-        suggestion: {type: [string, "null"], description: A project id you could create instead, e.g. in your own namespace.}
+        suggestion: {type: [string, "null"], description: "A project id you could create instead, e.g. in your own namespace."}
         ask:
           type: array
           description: Whom to ask (the namespace's owners, or admins).
@@ -8829,7 +9435,7 @@ components:
     ProjectData:
       type: object
       properties:
-        qatools_config: {type: object, description: The project's latest *qaboard.yaml*, as JSON., additionalProperties: true}
+        qatools_config: {type: object, description: "The project's latest *qaboard.yaml*, as JSON.", additionalProperties: true}
         qatools_metrics:
           type: object
           description: The project's metrics definitions.
@@ -8846,14 +9452,16 @@ components:
 
     Commit:
       type: object
+      required: [id, branch, message, committer_name, committer_avatar_url, authored_datetime, authored_date,
+        latest_output_datetime, artifacts_deleted, data, outputs_url, artifacts_url, repo_artifacts_url, batches]
       properties:
         id: {type: string, description: The full commit sha.}
         branch: {type: string, description: "The branch, without `origin/`. Empty when the client didn't know it."}
-        message: {type: string}
-        committer_name: {type: string}
+        message: {type: [string, "null"]}
+        committer_name: {type: [string, "null"]}
         committer_avatar_url: {type: [string, "null"]}
-        authored_datetime: {type: string, format: date-time}
-        authored_date: {type: string, format: date}
+        authored_datetime: {type: [string, "null"], format: date-time}
+        authored_date: {type: [string, "null"], format: date}
         latest_output_datetime: {type: [string, "null"], format: date-time}
         artifacts_deleted: {type: [boolean, "null"], description: "Whether the commit's artifacts were deleted. Its runs have their own `deleted`."}
         deleted: {type: [boolean, "null"], deprecated: true, description: The former name of `artifacts_deleted`.}
@@ -8863,13 +9471,14 @@ components:
             What QA-Board and clients saved with the commit: its *qaboard.yaml* (`qatools_config`), metrics definitions
             (`qatools_metrics`), who sent it (`submitted_by`), and any metadata clients add.
           additionalProperties: true
-        outputs_url: {type: string, description: Where the commit's runs are saved, as a path on the server (`/s/...`).}
-        artifacts_url: {type: string, description: Where the commit's artifacts (builds, configurations) are saved.}
-        repo_artifacts_url: {type: string, description: The artifacts of the git repository, for sub-projects.}
+        outputs_url: {type: string, description: "Where the commit's runs are saved, as a path on the server (`/s/...`)."}
+        artifacts_url: {type: string, description: "Where the commit's artifacts (builds, configurations) are saved."}
+        repo_artifacts_url: {type: string, description: "The artifacts of the git repository, for sub-projects."}
         batches:
           type: object
           description: The commit's batches, by label. The CI batch's label is `default`.
           additionalProperties: {$ref: "#/components/schemas/Batch"}
+        same_config_as: {type: string, description: "In lists: the id of a commit of the list with the same *qaboard.yaml* and metrics definitions, that `data` leaves out."}
 
     CommitWithRuns:
       allOf:
@@ -8913,6 +9522,7 @@ components:
                 pending_outputs: 0
                 running_outputs: 0
                 failed_outputs: 0
+                missed_outputs: 0
                 deleted_outputs: 0
                 aggregated_metrics: {}
                 outputs:
@@ -8924,6 +9534,7 @@ components:
                     extra_parameters: {}
                     metrics: {mAP: 0.612, latency_ms: 18.4, is_failed: false}
                     is_failed: false
+                    missed: null
                     is_pending: false
                     is_running: false
                     data: {}
@@ -8942,6 +9553,9 @@ components:
       type: object
       description: >-
         A batch: runs started together with the same label, e.g. by the CI (`default`) or from the web app.
+      required: [id, public_id, commit_id, label, created_date, origin, user_name, latest_output_datetime, data, batch_dir_url,
+        valid_outputs, pending_outputs, running_outputs, failed_outputs, missed_outputs, deleted_outputs,
+        aggregated_metrics, metrics_not_aggregated]
       properties:
         id: {type: integer}
         public_id:
@@ -8961,11 +9575,16 @@ components:
         pending_outputs: {type: integer, description: Runs that wait or run.}
         running_outputs: {type: integer}
         failed_outputs: {type: integer}
+        missed_outputs: {type: integer, description: "Among `valid_outputs`, the runs that miss their targets."}
         deleted_outputs: {type: integer, description: Runs whose files were deleted.}
         aggregated_metrics:
           type: object
-          description: "With the `metrics` parameter: `<metric>_median`, `<metric>_average` and `<metric>_sum`."
+          description: "With the `metrics` parameter: `<metric>_median`, `<metric>_average`, `<metric>_sum` and `<metric>_geomean`."
           additionalProperties: {type: number}
+        metrics_not_aggregated:
+          type: array
+          items: {type: string}
+          description: "Those of the `metrics` parameter that aren't in `aggregated_metrics`, because there are more than 20."
         outputs:
           type: object
           description: The runs, by id. Only when runs are asked for.
@@ -8982,10 +9601,16 @@ components:
               properties:
                 id: {type: string}
                 branch: {type: string}
-                message: {type: string}
-                committer_name: {type: string}
+                message: {type: [string, "null"]}
+                committer_name: {type: [string, "null"]}
                 authored_datetime: {type: [string, "null"], format: date-time}
-            default_metric: {type: [string, "null"], description: "With `metrics=default`: the project's default metric."}
+            same_inputs:
+              description: "With `same_inputs_as`: it ran `shared` of the `total` inputs of that batch."
+              type: object
+              properties:
+                shared: {type: integer, example: 8}
+                total: {type: integer, example: 8}
+            default_metric: {type: [string, "null"], description: "With `metrics=default`: the project's `default_metric`, else its first main or summary metric, else the first that QA-Board picks: with a target, then a direction."}
             default_metric_info:
               description: "With `metrics=default`: how to show it."
               oneOf:
@@ -9007,6 +9632,9 @@ components:
     Run:
       type: object
       description: A run of the code on an input with configurations (an *output* in the API).
+      required: [id, public_id, output_type, test_input_id, test_input_database, test_input_path, test_input_metadata,
+        platform, configurations, extra_parameters, metrics, is_pending, is_running, is_failed, missed, deleted, data,
+        created_date, queued_at, started_at, finished_at, output_dir_url]
       properties:
         id: {type: integer}
         public_id:
@@ -9016,11 +9644,12 @@ components:
             creates (`POST /output/`). Null for runs from before public ids, until an admin gives them one (the
             `public_ids` job). Endpoints take either.
         output_type:
-          type: string
+          type: [string, "null"]
           description: "`optim_iteration` for the evaluations of automated tunings, else usually empty."
+        test_input_id: {type: integer, description: "The input's id: `/inputs/{input_id}`, its thumbnail."}
         test_input_database: {type: string, description: "The input's database, e.g. a dataset's folder."}
-        test_input_path: {type: string, description: The input's path, relative to its database.}
-        test_input_metadata: {type: object, description: The input's metadata, from the batch definition., additionalProperties: true}
+        test_input_path: {type: string, description: "The input's path, relative to its database."}
+        test_input_metadata: {type: object, description: "The input's metadata, from the batch definition.", additionalProperties: true}
         platform: {type: string}
         configurations:
           type: array
@@ -9034,6 +9663,7 @@ components:
         is_pending: {type: boolean, description: The run waits or runs.}
         is_running: {type: boolean}
         is_failed: {type: boolean}
+        missed: {$ref: "#/components/schemas/Missed"}
         deleted: {type: [boolean, "null"], description: The run's files were deleted.}
         data:
           type: object
@@ -9043,7 +9673,9 @@ components:
             `attempt` is the number of the attempt these results are from, and `previous_attempts` says how the
             earlier ones ended (`attempt`, `status`: success, failed or unfinished, `started_at`, `finished_at`, `user`,
             their `metrics`, and `in_place` when the run was done again in the same folder). `attempt_logs` lists the
-            earlier attempts whose logs are in the run's folder, as `log.attempt<N>.txt`.
+            earlier attempts whose logs are in the run's folder, as `log.attempt<N>.txt`. Failed runs can say why:
+            `stopped` when the run was killed politely (`stopped by SIGTERM after 3 min 5 s (Slurm job 1234)`),
+            `failed_reason` when the server ended it.
           additionalProperties: true
         created_date: {type: string, format: date-time}
         queued_at: {type: [string, "null"], format: date-time}
@@ -9052,6 +9684,22 @@ components:
         output_dir_url:
           type: string
           description: "The run's folder, as a path on the server: download files from `<server><output_dir_url>/<file>`."
+
+    Missed:
+      type: [array, "null"]
+      description: >-
+        Why the run misses its targets, null when it doesn't: the reasons it gave (`reason`), and the metrics with
+        a pass/fail target it doesn't reach (`metric`, `value`, `target`, `smaller_is_better`). It worked: a run that
+        failed (`is_failed`) is only failed, whatever this says. Set when its results arrive: changing a target later
+        doesn't change it. Null too for runs from before QA-Board saved it.
+      items:
+        type: object
+        properties:
+          reason: {type: string}
+          metric: {type: string}
+          value: {type: number}
+          target: {type: number}
+          smaller_is_better: {type: boolean}
 
     AddedMetric:
       type: object
@@ -9081,8 +9729,15 @@ components:
             total: {type: integer}
             valid: {type: integer}
             failed: {type: integer}
+            missed: {type: integer, description: "Among `valid`, the runs that miss their targets."}
             pending: {type: integer}
             running: {type: integer}
+        metrics:
+          type: array
+          items: {type: string}
+          description: >-
+            The names of the metrics its runs have numbers for, whatever `metrics` asks for. Finished runs, and not those that
+            failed unless they count (`count_failed_runs`), nor those whose metric ended NaN (`not_finite`).
 
     Comparison:
       type: object
@@ -9094,7 +9749,7 @@ components:
           description: >-
             `complete`: the numbers are final. `running`: some runs aren't finished. `missing`: runs or the reference
             are missing, `messages` says what.
-        messages: {type: array, items: {type: string}, description: Why the comparison is incomplete, and warnings.}
+        messages: {type: array, items: {type: string}, description: "Why the comparison is incomplete, and warnings."}
         commit:
           allOf:
             - $ref: "#/components/schemas/ComparedCommit"
@@ -9112,7 +9767,7 @@ components:
             - $ref: "#/components/schemas/ComparedCommit"
             - type: object
               properties:
-                requested: {type: string, description: The reference you asked for, or the default.}
+                requested: {type: string, description: "The reference you asked for, or the default."}
                 type: {type: string, enum: [milestone, commit, branch]}
                 milestone: {type: [string, "null"], description: The milestone's label.}
                 gate:
@@ -9121,6 +9776,17 @@ components:
                     The `gate:` section of the *qaboard.yaml* the reference's results were sent with, `{}` if it had
                     none, `null` if QA-Board doesn't have it. `qa gate` says when a commit loosens the rules.
                   additionalProperties: true
+                reference_branch:
+                  type: [string, "null"]
+                  description: >-
+                    `project.reference_branch` in that *qaboard.yaml*. `null` if it sets none, if QA-Board doesn't have it (`gate` is
+                    then `null` too), or if the reference is another project's commit.
+                default_branch: {type: [string, "null"], description: "The repository's default branch, `null` if QA-Board doesn't know it. It applies without `reference_branch`."}
+                project_reference_branch:
+                  type: [string, "null"]
+                  description: >-
+                    The reference branch QA-Board uses for the project, whatever the commit is compared with: a commit that changes
+                    `project.reference_branch` can be compared with a branch that says the same. `null` if QA-Board wasn't told.
         metrics:
           type: object
           description: The **Summary**'s numbers, by metric.
@@ -9130,14 +9796,53 @@ components:
               label: {type: string}
               short_label: {type: string}
               suffix: {type: string}
+              reference_smaller_is_better:
+                type: [boolean, "null"]
+                description: >-
+                  Which way is better as the reference declares it, `null` if it doesn't. `qa gate` checks the project's
+                  rules this way, whatever the commit declares.
+              reference_unit:
+                type: [object, "null"]
+                description: >-
+                  The `suffix` and `scale` the reference declares, `null` if it doesn't declare the metric. The project's limits like
+                  `1 dB` are in this unit.
+                properties:
+                  suffix: {type: string}
+                  scale: {type: number}
               scale: {type: number}
               smaller_is_better: {type: [boolean, "null"], description: "null: QA-Board doesn't know which way is better."}
+              direction_guessed: {type: boolean, description: "Nobody said which way is better: `smaller_is_better` is a guess from the metric's name, e.g. `rmse`."}
               target: {type: [number, "null"]}
+              tolerance: {type: [number, string, "null"], description: "How much the metric may change before it matters: `2%` of the reference's value, `0.1 dB` in the unit QA-Board shows, or a number, a value like those runs return."}
+              within_tolerance: {type: boolean, description: "The change of the medians is within `tolerance`: neither better nor worse. The gate's limits don't use it."}
+              change: {type: [string, "null"], enum: [relative, absolute, null], description: "absolute: its changes make sense in its unit, not in percent."}
               declared: {type: boolean, description: Whether the metric has a definition.}
+              compared: {type: integer, description: "How many new runs have a value, and a reference run with one."}
               new: {$ref: "#/components/schemas/MetricStats"}
               ref: {$ref: "#/components/schemas/MetricStats"}
+              aggregation:
+                type: string
+                enum: [sum, average, median, geomean]
+                description: >-
+                  How the **Summary** makes one number (`value`) of the runs' values: as the metric's definition says, by
+                  default the average.
               delta: {type: [number, "null"], description: New median minus reference median.}
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
+        target_changes:
+          type: array
+          description: The pass/fail targets of the reference that the commit changes, among the metrics its runs return.
+          items:
+            type: object
+            properties:
+              metric: {type: string}
+              label: {type: string}
+              suffix: {type: string}
+              scale: {type: number}
+              reference: {type: object, properties: {target: {type: number}, smaller_is_better: {type: boolean}}}
+              commit:
+                type: [object, "null"]
+                description: "`null` when its runs can't miss a target for this metric anymore."
+                properties: {target: {type: number}, smaller_is_better: {type: boolean}}
         tests:
           type: array
           description: The **Metrics diff**'s rows, one per run of the commit.
@@ -9159,6 +9864,30 @@ components:
               configurations: {type: array, items: {}}
               extra_parameters: {type: object, additionalProperties: true}
               is_failed: {type: boolean}
+              reference_is_failed: {type: [boolean, "null"], description: "`null` without a reference run."}
+              missed:
+                type: [array, "null"]
+                items: {type: object, additionalProperties: true}
+                description: "Why the run misses its targets, `null` when it doesn't: see `missed` in the schema `Run`."
+              reference_missed:
+                type: [array, "null"]
+                items: {type: object, additionalProperties: true}
+                description: The same for its reference run.
+              missed_by_reference:
+                type: [array, "null"]
+                items: {type: object, additionalProperties: true}
+                description: >-
+                  The pass/fail targets the reference declares that the run misses, whatever the commit's own are. `qa gate`
+                  counts them for the project's limit on missed targets.
+              targets_not_returned:
+                type: array
+                items: {type: string}
+                description: >-
+                  The metrics with a pass/fail target that the reference run returns and this run doesn't: it can't miss them. Only
+                  there when there are some.
+              reference_batch:
+                type: [string, "null"]
+                description: The `batch` of the reference run. Only there when it isn't the run's.
               batch:
                 type: [string, "null"]
                 description: >-
@@ -9180,33 +9909,80 @@ components:
                     ref: {type: [number, "null"]}
                     delta: {type: [number, "null"]}
                     delta_relative: {type: [number, "null"]}
-              bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared."}
+                    within_tolerance: {type: boolean, description: Only for metrics with a `tolerance`.}
+              lost_metrics:
+                type: object
+                additionalProperties: {type: number}
+                description: >-
+                  Only when there are some: the metrics the reference run has a number for and this run doesn't, with the
+                  reference's value. The run didn't return them, or returned `null`, NaN, infinity or a text, or their series ended
+                  NaN or infinite (`not_finite`). In failed runs too.
+              not_finite:
+                type: object
+                additionalProperties: {type: integer}
+                description: >-
+                  Only when there are some: the metrics whose series ended NaN or infinite, e.g. a training that diverged, and since
+                  which step. In `metrics`, they have their last finite value, that isn't the run's result.
+              reference_not_finite:
+                type: object
+                additionalProperties: {type: integer}
+                description: The same for its reference run.
+              bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared. Files that only one run has don't count, unless none of the reference's is left."}
+              bit_accuracy_missing: {type: array, items: {type: string}, description: "Only when there are some: the checked files that the reference run has and this run doesn't, at most 20."}
+              bit_accuracy_added: {type: array, items: {type: string}, description: "Only when there are some: the checked files that only this run has, at most 20."}
               bit_accuracy_mismatch: {type: array, items: {type: string}, description: The files that differ.}
               bit_accuracy_unknown:
                 type: array
                 items: {type: string}
                 description: >-
-                  The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed.
+                  The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed,
+                  or the reference's manifest lists no file.
+        reference_only:
+          type: array
+          description: >-
+            The tests of the reference that didn't run: its finished runs that worked, that no run of the commit is compared with, and
+            that aren't the same test (input, configurations, tuning parameters, platform) as one that is or as a run of the commit,
+            even failed or pending. Its other seeds or reruns of a test aren't there. Sorted by `id`. Older servers don't have it.
+          items:
+            type: object
+            properties:
+              id: {type: integer, description: The reference run's id.}
+              public_id: {type: [string, "null"]}
+              test_input_path: {type: string}
+              test_input_database: {type: string}
+              label: {type: [string, "null"]}
+              platform: {type: string}
+              configurations: {type: array, items: {}}
+              extra_parameters: {type: object, additionalProperties: true}
+              batch: {type: [string, "null"], description: "The batch of *qaboard.yaml* it comes from."}
+              metrics:
+                type: object
+                additionalProperties: {type: number}
+                description: "Its metrics that are numbers, among those asked with `metrics`."
         bit_accuracy:
           type: [object, "null"]
           description: >-
             With `bit_accuracy=true`: how many runs were checked, mismatched, or couldn't be checked (`unavailable`: a
-            run has no manifest, or it lists files without their hash).
+            run has no manifest, or it lists files without their hash, or the reference's lists no file).
           properties:
             checked: {type: integer}
             mismatched: {type: integer}
             unavailable: {type: integer}
+            missing_files: {type: integer, description: How many runs don't have some files of their reference run.}
+            added_files: {type: integer, description: How many runs have files that their reference run doesn't.}
+        count_failed_runs: {type: boolean, description: Whether failed runs are in the numbers of `metrics`.}
         project_gate:
           type: [object, "null"]
           description: >-
-            The gate settings the project's owners set in the web app (**Admin → Quality gate**), `null` if they set
-            none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `require_bit_accuracy`, and `on_looser_rules`
-            (`warn` or `fail`). `qa gate` checks them on top of the commit's own rules.
+            The gate settings the project's owners set in the web app (**Admin → Quality**), `null` if they set
+            none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `max_missed_runs` and `max_missing_tests` (only when
+            set), `require_bit_accuracy`, and `on_looser_rules` (`warn` or `fail`). `qa gate` checks them on top of the commit's own rules.
           additionalProperties: true
 
     MetricStats:
       type: object
       properties:
+        value: {type: [number, "null"], description: "What the **Summary** shows: the metric's `aggregation`, input by input: over the new runs that have a value on both sides, each against its reference run (all the new runs when none has; totals: all the runs, each once). null for the geometric mean of values that aren't all above 0."}
         median: {type: [number, "null"]}
         count: {type: integer, description: Runs with a number for this metric.}
         pass_rate: {type: [number, "null"], description: Share of runs that meet the target (0 to 1).}
@@ -9232,13 +10008,13 @@ components:
         notes: {type: string}
         shared: {type: boolean}
         commit: {type: string, description: The commit's sha.}
-        commit_project: {type: [string, "null"], description: The commit's project, when it's another project's.}
+        commit_project: {type: [string, "null"], description: "The commit's project, when it's another project's."}
         batch: {type: string}
         filter: {type: string, description: "The runs' filter, as in the web app's filter box."}
         branch: {type: [string, "null"]}
         committer_name: {type: [string, "null"]}
         message: {type: [string, "null"]}
-        runs: {type: [object, "null"], description: What its runs used (datasets, batches, platforms)., additionalProperties: true}
+        runs: {type: [object, "null"], description: "What its runs used (datasets, batches, platforms).", additionalProperties: true}
         owner:
           type: [object, "null"]
           properties:
@@ -9311,6 +10087,7 @@ components:
         recorded_at: {type: [string, "null"], description: "When it was recorded, from its metadata or the image's EXIF: the time the clock showed there, without a time zone, e.g. `2025-03-12T14:03:00`. `null`: unknown, or not read yet (a background job reads the dates)."}
         file_created_at: {type: [string, "null"], format: date-time, description: "When its file was created, or modified if that's earlier (a copy starts a new creation date). Stands for `recorded_at` when it's `null`."}
         file_modified_at: {type: [string, "null"], format: date-time, description: "When its file was last modified. `null`: the server doesn't read the file, or hasn't yet."}
+        file_owner: {type: [string, "null"], description: "The account that owns its file, or its folder: `alice`. `null`: the server doesn't know the account's name (it tries again daily), the server doesn't read the file, or hasn't yet, or it's in a bucket."}
         file_missing_since: {type: [string, "null"], format: date-time, description: "When the server found its file missing (its folder reachable). `null`: found, or not checked."}
         url: {type: [string, "null"], description: "The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path."}
 
@@ -9318,7 +10095,7 @@ components:
       type: object
       properties:
         id: {type: integer}
-        project: {type: string, description: The run's project, the project asked or a subproject.}
+        project: {type: string, description: "The run's project, the project asked or a subproject."}
         batch: {type: string}
         commit: {type: string}
         branch: {type: [string, "null"]}
@@ -9329,6 +10106,7 @@ components:
         created_date: {type: [string, "null"], format: date-time}
         deleted: {type: boolean}
         is_failed: {type: boolean}
+        missed: {$ref: "#/components/schemas/Missed"}
         is_pending: {type: boolean}
         is_running: {type: boolean}
         output_dir_url: {type: [string, "null"]}
@@ -9369,7 +10147,7 @@ components:
           description: The groups it's pinned for. `id` null is everyone on the project.
           items: {$ref: "#/components/schemas/PinnedFor"}
         pinned: {type: boolean, description: Pinned for everyone or for one of your groups.}
-        can_edit: {type: boolean, description: You can save versions, rename and archive it.}
+        can_edit: {type: boolean, description: "You can save versions, rename and archive it."}
         shared: {type: boolean, description: "Seen by everyone on the project. `false`: personal, only its creator sees it."}
         mine: {type: boolean, description: You created it.}
         can_pin_everyone: {type: boolean, description: "You own its project: you can pin it for everyone. With `can_edit`, you can pin it for your groups."}
@@ -9432,7 +10210,7 @@ components:
           properties:
             id: {type: integer}
             name: {type: string}
-            prefix: {type: string, description: The token's first characters, to recognize it.}
+            prefix: {type: string, description: "The token's first characters, to recognize it."}
             kind: {type: string, description: "`personal`, `cli` (`qa auth login`), `service`, `ci`, `batch`, `oauth` (an app the user allowed, e.g. an MCP client), `legacy`."}
             scopes: {type: array, items: {type: string, enum: [read, ingest, act, admin]}}
             projects: {type: array, items: {type: string}, description: "The projects it's restricted to, empty: all."}
@@ -9790,7 +10568,7 @@ components:
         is_set: {type: boolean, description: "The value isn't null, empty, or an empty list."}
         default: {description: The default value.}
         default_text: {type: [string, "null"], description: "Explains a default that depends on something else."}
-        secret: {type: boolean, description: Encrypted in the database, never shown again.}
+        secret: {type: boolean, description: "Encrypted in the database, never shown again."}
         source: {type: string, enum: [env, database, default], description: "Where `value` comes from: the environment wins over the database."}
         env: {type: [string, "null"], description: "Its environment variable.", example: QABOARD_LOGIN_REQUIRED}
         description: {type: string}
@@ -9845,7 +10623,7 @@ components:
               properties:
                 value: {}
                 text: {type: [string, "null"]}
-        shadowed: {type: boolean, description: Saved here, but the environment wins.}
+        shadowed: {type: boolean, description: "Saved here, but the environment wins."}
         env_matches_database: {type: boolean}
         can_import_env: {type: boolean, description: "`POST /admin/settings/{key}/import-env` would save the environment's value here."}
         error: {type: [string, "null"]}
@@ -9941,10 +10719,10 @@ components:
         An OpenID Connect provider's fields. With a `preset`, `issuer` comes from it (Google, Microsoft with `tenant`,
         GitLab with `base_url`; GitHub has none), and its scopes and claims are defaults.
       properties:
-        name: {type: string, maxLength: 100, description: On the sign-in button. Defaults to the preset's name, or the id.}
+        name: {type: string, maxLength: 100, description: "On the sign-in button. Defaults to the preset's name, or the id."}
         enabled: {type: boolean}
         position: {type: integer}
-        recommended: {type: boolean, description: Shown first, as the recommended way to sign in.}
+        recommended: {type: boolean, description: "Shown first, as the recommended way to sign in."}
         issuer: {type: string, format: uri, description: Without a preset. Required., example: "https://keycloak.example.com/realms/company"}
         client_id: {type: string, description: Required.}
         client_secret: {type: string, writeOnly: true, description: Encrypted. Needs an encryption key.}
@@ -9999,15 +10777,15 @@ components:
     JobKind:
       type: string
       enum: [hard_delete, garbage_collect, delete_artifacts, storage_usage, delete_runs, sync_groups, measure_deleted,
-             scan_storage, delete_paths, delete_exports, import_runs, fail_stuck_runs]
+             scan_storage, delete_paths, delete_exports, import_runs, fail_stuck_runs, clean_history]
     Job:
       type: object
       properties:
         id: {type: integer}
         kind: {$ref: "#/components/schemas/JobKind"}
         kind_label: {type: string, example: Hard-delete runs}
-        description: {type: string, description: What it does, for people.}
-        params: {type: object, additionalProperties: true, description: Its parameters, validated, with their defaults.}
+        description: {type: string, description: "What it does, for people."}
+        params: {type: object, additionalProperties: true, description: "Its parameters, validated, with their defaults."}
         dry_run: {type: boolean}
         status: {type: string, enum: [queued, running, done, done_with_errors, failed, cancelled]}
         cancel_requested: {type: boolean}
@@ -10084,6 +10862,7 @@ components:
         - $ref: "#/components/schemas/MeasureDeletedParams"
         - $ref: "#/components/schemas/ScanStorageParams"
         - $ref: "#/components/schemas/FailStuckRunsParams"
+        - $ref: "#/components/schemas/CleanHistoryParams"
         - $ref: "#/components/schemas/DeletePathsParams"
         - $ref: "#/components/schemas/DeleteExportsParams"
         - $ref: "#/components/schemas/ImportRunsParams"
@@ -10108,13 +10887,13 @@ components:
     GarbageCollectParams:
       type: object
       title: garbage_collect
-      description: Deletes old results, as projects' `storage.garbage.after` (qaboard.yaml) ask.
+      description: Deletes old results, after how long each project keeps them (its Retention page, else the setting `retention.default`).
       additionalProperties: false
       properties:
         projects: {type: array, items: {type: string}, default: ["*"]}
         exclude_projects: {type: array, items: {type: string}, default: []}
-        older_than: {type: string, description: "Overrides qaboard.yaml. Refused with `projects: ['*']`."}
-        default_older_than: {type: string, default: 1month, description: For projects whose qaboard.yaml doesn't say.}
+        older_than: {type: string, description: "Instead of how long the projects keep their results, but never less than an admin's override of a project. Refused with `projects: ['*']`."}
+        default_older_than: {type: string, deprecated: true, description: "The former default of schedules: used if it's longer than `retention.default`."}
         can_delete_reference_branch: {type: boolean, default: false}
         delete_outputs: {type: boolean, default: true}
         delete_artifacts: {type: boolean, default: false}
@@ -10175,6 +10954,25 @@ components:
         older_than: {type: string, default: 1week}
         only_running: {type: boolean, default: false}
         dry_run: {type: boolean, default: false}
+    CleanHistoryParams:
+      type: object
+      title: clean_history
+      description: >-
+        Deletes old scans of the storage and old jobs, with their logs and errors, from the database. Never files, runs
+        or results. Keeps what's in use, and the latest job of each kind and status.
+      additionalProperties: false
+      properties:
+        delete_scans: {type: boolean, default: true}
+        keep_scans: {type: integer, minimum: 1, maximum: 1000, default: 1, description: How many of the latest finished scans to keep.}
+        delete_jobs: {type: boolean, default: true}
+        jobs_older_than: {type: string, default: 3months, description: Since the job ended.}
+        compact:
+          type: boolean
+          default: false
+          description: >-
+            Gives the space back to the disk (`VACUUM FULL`). Scans and jobs can't be read meanwhile, and the disk needs
+            free space for the rows that stay. Without it, new rows reuse the space.
+        dry_run: {type: boolean, default: false}
     DeletePathsParams:
       type: object
       title: delete_paths
@@ -10231,6 +11029,24 @@ components:
         last_message: {type: [string, "null"], description: "Why the last run was skipped, e.g. a job of the kind was running."}
         updated_at: {type: [string, "null"], format: date-time}
 
+    ProjectOverview:
+      type: object
+      properties:
+        project_id: {type: string}
+        runs: {type: integer, description: Without the deleted ones.}
+        deleted_runs: {type: integer}
+        deleted_percent: {type: [number, "null"], description: "`null` without runs."}
+        bytes: {type: integer, description: What its runs take.}
+        deleted_bytes: {type: integer, description: What deleted runs left on disk.}
+        deleted_unmeasured: {type: integer, description: Deleted runs whose leftovers weren't measured (job `measure_deleted`).}
+        batches: {type: integer}
+        commits: {type: integer}
+        inputs: {type: integer}
+        inputs_all_deleted: {type: integer, description: Inputs whose runs were all deleted.}
+        people: {type: integer, description: People who have runs.}
+        last_run_at: {type: [string, "null"], format: date-time}
+        created_at: {type: [string, "null"], format: date-time}
+        archived_at: {type: [string, "null"], format: date-time}
     Scan:
       type: object
       properties:
@@ -10247,6 +11063,12 @@ components:
         errors: {type: integer}
         by_kind: {type: object, additionalProperties: {type: integer}, description: Bytes by kind of entry.}
         untracked_bytes: {type: integer, description: What QA-Board doesn't track.}
+        database:
+          type: [object, "null"]
+          description: Roughly what the scan takes in the database, in the list of scans. `null` until PostgreSQL has statistics.
+          properties:
+            rows: {type: integer}
+            bytes: {type: integer}
     ScanEntry:
       type: object
       properties:
@@ -10264,7 +11086,7 @@ components:
         newest_mtime: {type: [string, "null"], format: date-time}
         owners: {type: object, additionalProperties: true, description: Bytes by owner.}
         owner: {type: [string, "null"]}
-        kinds: {type: object, additionalProperties: {type: integer}, description: Bytes by kind, inside it.}
+        kinds: {type: object, additionalProperties: {type: integer}, description: "Bytes by kind, inside it."}
         ref: {type: object, additionalProperties: true, description: "What QA-Board knows of it, e.g. its run's id."}
         small: {type: object, additionalProperties: true, description: Smaller entries summed here.}
         action: {type: [string, "null"], description: What a job is doing or did to it.}
@@ -10439,14 +11261,25 @@ components:
       description: "A limit on a metric, as in qaboard.yaml's `gate.rules`. Give one of the limits."
       required: [metric]
       properties:
-        metric: {type: string}
-        max_regression: {description: "e.g. `1%`, or a number.", oneOf: [{type: string}, {type: number}]}
-        per_test_max_regression: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
+        metric: {description: "A metric, a list of metrics, or shell patterns like `latency_*`: a rule per metric.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        max_regression: {description: "e.g. `1%`, `1 dB` in the metric's unit, or a number.", oneOf: [{type: string}, {type: number}]}
+        per_test_max_regression: {description: "The same, test by test.", oneOf: [{type: string}, {type: number}]}
+        max_change: {description: "e.g. `0.1%` or `0.5 dB`, or a number: how much it may move, up or down.", oneOf: [{type: string}, {type: number}]}
+        per_test_max_change: {description: "The same, test by test.", oneOf: [{type: string}, {type: number}]}
         min: {type: number}
         max: {type: number}
-        aggregate: {type: string, enum: [median, mean, min, max], description: "How runs are aggregated (not with `per_test_max_regression`). Default: median."}
+        per_test_min: {type: number, description: "The same, for each run."}
+        per_test_max: {type: number, description: "The same, for each run."}
+        allowed_tests: {description: "With per-test limits, how many tests may be over: a count, or a percentage of the tests compared, e.g. `5%`.", oneOf: [{type: integer, minimum: 0}, {type: string}]}
+        missing_values: {type: string, enum: [fail, ignore], default: fail, description: "When a run doesn't return the metric, or returns NaN or infinity, and its reference run has it. Limits on values only fail for runs whose series ended NaN or infinite."}
+        reference: {type: string, description: "What this rule compares with rather than the gate's reference: a branch, a shared milestone or a commit. Only for limits on changes."}
+        on_fail: {type: string, enum: [fail, warn], default: fail, description: "`warn`: a broken rule is said, and doesn't fail the gate."}
+        aggregate: {type: string, description: "How runs are aggregated: `median` (the default), `mean`, `geomean`, `sum`, `min`, `max`, or a percentile like `p99`. Not with per-test limits."}
         batch: {description: "Only the runs of these batches (`qa batch <name>`): names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
         label: {description: "Only the runs with these labels (`qa --label`): names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        input: {description: "Only the runs on these inputs: paths, labels or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        configuration: {description: "Only the runs with these configurations: names or patterns, `key=value` for those that are objects.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        platform: {description: "Only the runs on these platforms: names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
 
     GateSettings:
       type: object
@@ -10455,21 +11288,141 @@ components:
       properties:
         rules: {type: array, maxItems: 200, items: {$ref: "#/components/schemas/GateRule"}}
         max_failed_runs: {type: [integer, "null"], description: "`null`: the commit's own limit applies."}
-        require_bit_accuracy: {type: boolean, default: false}
+        max_missed_runs: {type: [integer, "null"], minimum: 0, description: "How many runs may miss their targets. Absent or `null`: the commit's own limit applies, if it has one."}
+        max_missing_tests: {type: [integer, "null"], minimum: 0, description: "How many tests of the reference may not run (`reference_only` of the comparison). Absent or `null`: the commit's own limit applies, if it has one."}
+        require_bit_accuracy: {enum: [false, true, strict], default: false, description: "`true`: the files both runs have must be identical. `strict`: and none of the reference's may be missing."}
         on_looser_rules:
           type: string
           enum: [warn, fail]
           default: warn
           description: "When a commit's own rules are looser than the reference's: say so, or fail the gate."
+        accept:
+          type: [string, "null"]
+          enum: [write, others, never, null]
+          description: "Who may accept a regression with `/qa accept` on the pull request: people who can write to the repository (GitLab: merge into the target branch), those of them who didn't open the pull request, nobody. Absent or `null`: nobody can accept what breaks the project's rules, and commits decide for their own."
         expect_batches:
           description: "The batches that must have runs: a list, or a list per label (`*` for all)."
           oneOf:
             - {type: array, items: {type: string}}
             - {type: object, additionalProperties: {type: array, items: {type: string}}}
 
+    MetricsSettings:
+      type: object
+      properties:
+        key:
+          type: array
+          maxItems: 20
+          items: {type: string}
+          description: "The metrics shown first, the most important first. Empty: those the code marks, else the metrics file's."
+        definitions:
+          type: object
+          description: What the owners decide about metrics, by name.
+          additionalProperties:
+            type: object
+            properties:
+              smaller_is_better: {type: [boolean, "null"], description: "`null`: neither way is better."}
+              tolerance: {type: [number, string], description: "How much it may change before it matters: `2%` of the reference's value, `0.1 dB` in the unit QA-Board shows, or a number, a value like those runs return. The gate only uses its own limits."}
+        count_failed_runs: {type: boolean, description: "Failed runs count in comparisons and in the gate's rules on all the runs, with what they returned before they failed. Left out when `false`."}
+    ProjectMetrics:
+      type: object
+      properties:
+        project: {type: string}
+        branch: {type: [string, "null"], description: The project's reference branch.}
+        batch:
+          type: [object, "null"]
+          description: Whose runs these are, `null` when the project has no results.
+          properties:
+            label: {type: string}
+            commit: {type: string}
+            message: {type: string}
+            branch: {type: [string, "null"]}
+            authored_datetime: {type: [string, "null"], format: date-time}
+            is_reference: {type: boolean}
+            runs: {type: integer, description: The runs read.}
+            more_runs: {type: boolean, description: The batch has more runs than those.}
+        metrics:
+          type: array
+          description: At most 500.
+          items:
+            type: object
+            properties:
+              metric: {type: string}
+              definition: {type: [object, "null"], description: "What the code and the metrics file say about it, without what the owners set. `null`: nothing."}
+              kind: {type: string, enum: [number, check, label]}
+              runs: {type: integer, description: How many runs have it.}
+              aggregation: {type: string, enum: [median, average, sum, geomean]}
+              value: {type: [number, "null"], description: "Numbers: over the runs, by `aggregation`. Checks: the share of the runs that pass."}
+              usual_change:
+                type: [object, "null"]
+                description: "Numbers, for the first 20: how much it usually moves between two commits of the reference branch, over at most 20 commits. `null`: too few commits."
+                properties:
+                  relative: {type: [number, "null"], description: "0.01 is 1%. `null`: from 0."}
+                  absolute: {type: number}
+                  changes: {type: integer, description: How many changes this is the median of.}
+              distinct: {type: integer, description: "Labels: how many different values."}
+              values: {type: [array, "null"], items: {type: object}, description: "Labels: `{value, runs}`, the most common first. `null` over 20 values."}
+        total: {type: integer, description: How many metrics the runs have.}
+        default_key:
+          type: object
+          description: The metrics shown first when the owners don't choose them.
+          properties:
+            source: {type: string, enum: [code, file, automatic]}
+            metrics: {type: array, items: {type: string}}
+    RetentionSettings:
+      type: object
+      properties:
+        results: {type: [string, "null"], description: "How long after a commit's last run the files of its runs are kept: `2weeks`, `1month`, `1year`... or `forever`. `null`: the server's default."}
+        artifacts: {type: string, default: forever, description: "The same for the commit's artifacts, or `results`: deleted with the results."}
+        keep_artifacts: {type: array, items: {type: string}, description: "Artifacts never deleted: groups, paths or patterns."}
+        reference_branch: {type: boolean, default: false, description: "Also delete old results on the reference branch. Its latest commit is always kept."}
+    AppliedRetention:
+      type: object
+      description: What applies to a project.
+      properties:
+        results: {type: string}
+        artifacts: {type: string}
+        keep_artifacts: {type: array, items: {type: string}}
+        reference_branch: {type: boolean}
+        source: {type: string, enum: [project, parent, server, qaboard.yaml], description: "Who says so, overrides aside. `qaboard.yaml`: its older `storage.garbage`, until a cleanup or an owner saves the settings."}
+        source_project: {type: [string, "null"]}
+        capped: {type: boolean, description: "The server's `retention.max` shortened it."}
+        error: {type: [string, "null"], description: "Why it can't be known: nothing is deleted."}
     ProjectSettings:
       type: object
       properties:
+        retention:
+          type: object
+          description: How long the project's results and artifacts are kept.
+          properties:
+            own:
+              description: "What its owners set, `null` if it inherits."
+              oneOf:
+                - {$ref: "#/components/schemas/RetentionSettings"}
+                - {type: "null"}
+            own_updated:
+              type: [object, "null"]
+              properties:
+                at: {type: [string, "null"], format: date-time}
+                by: {type: [string, "null"], description: A user name.}
+            applies: {$ref: "#/components/schemas/AppliedRetention"}
+            inherited:
+              description: What would apply if its owners set nothing, overrides aside.
+              allOf: [{$ref: "#/components/schemas/AppliedRetention"}]
+            override:
+              type: [object, "null"]
+              description: What the server's admins impose, on this project or one of its parents.
+              properties:
+                results: {type: [string, "null"]}
+                artifacts: {type: [string, "null"]}
+                reason: {type: string}
+                project: {type: string}
+                at: {type: [string, "null"], format: date-time}
+                by: {type: [string, "null"]}
+            server:
+              type: object
+              properties:
+                default: {type: string}
+                max: {type: string, description: "`forever`: no maximum."}
         project: {type: string}
         can_manage: {type: boolean}
         gate:
@@ -10478,6 +11431,26 @@ components:
             - {$ref: "#/components/schemas/GateSettings"}
             - {type: "null"}
         gate_updated:
+          type: [object, "null"]
+          properties:
+            at: {type: string, format: date-time}
+            by: {type: [string, "null"], description: A user name.}
+        metrics:
+          description: "What the owners set about the project's metrics, `null` if nothing."
+          oneOf:
+            - {$ref: "#/components/schemas/MetricsSettings"}
+            - {type: "null"}
+        metrics_updated:
+          type: [object, "null"]
+          properties:
+            at: {type: string, format: date-time}
+            by: {type: [string, "null"], description: A user name.}
+        agents:
+          type: object
+          properties:
+            wait_minutes: {type: [integer, "null"], description: "How long the project's batches wait when no agent can take them, `null` for the server's. 0: until one comes."}
+            server_wait_minutes: {type: integer, description: The server's `agents.wait_minutes`.}
+        agents_updated:
           type: [object, "null"]
           properties:
             at: {type: string, format: date-time}
@@ -10493,14 +11466,25 @@ components:
               items:
                 type: object
                 properties:
-                  metric: {type: string}
-                  kind: {type: string, enum: [max_regression, per_test_max_regression, min, max]}
+                  metric: {type: string, description: "A metric, or a pattern."}
+                  kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max, per_test_min, per_test_max]}
                   limit: {type: number}
+                  unit: {type: string, description: "Of limits on changes: `%` (`limit` is then a fraction), or the metric's unit, e.g. `dB`. Without it, a value like those runs return."}
                   aggregate: {type: [string, "null"]}
                   batch: {type: [array, "null"], items: {type: string}}
                   label: {type: [array, "null"], items: {type: string}}
+                  input: {type: [array, "null"], items: {type: string}}
+                  configuration: {type: [array, "null"], items: {type: string}}
+                  platform: {type: [array, "null"], items: {type: string}}
+                  allowed_tests: {type: [integer, string, "null"], description: "How many tests may be over a per-test limit: a count, or e.g. `5%`."}
+                  missing_values: {type: string, enum: [fail, ignore]}
+                  reference: {type: [string, "null"], description: "`null`: the gate's."}
+                  on_fail: {type: string, enum: [fail, warn]}
             max_failed_runs: {type: [integer, "null"]}
-            require_bit_accuracy: {type: boolean}
+            max_missed_runs: {type: [integer, "null"], description: "How many runs may miss their targets, `null`: not checked."}
+            max_missing_tests: {type: [integer, "null"], description: "How many tests of its reference a commit may not run, `null`: not checked."}
+            require_bit_accuracy: {enum: [false, true, strict]}
+            accept: {type: [string, "null"], enum: [write, others, never, null], description: "Who may accept a regression from the pull request, `null`: not set, people who can write to the repository."}
             reference: {type: [string, "null"]}
             labels: {type: array, items: {type: string}}
             batches: {type: array, items: {type: string}, description: "`labels`, by its older name."}
@@ -10609,6 +11593,22 @@ components:
             note: {type: string}
             updated_by: {type: [string, "null"]}
             updated_at: {type: [string, "null"]}
+
+    QuotaLeft:
+      type: object
+      description: >-
+        The storage quota with the least room left after files were sent, among those that apply to them and are at
+        least `storage.quota_warn_at` full.
+      properties:
+        scope: {type: string, enum: [member, user, project, group]}
+        id: {type: string, description: "Whose limit it is."}
+        place: {type: string, enum: [server, bucket]}
+        limit: {type: integer, description: Bytes.}
+        used: {type: integer, description: Bytes.}
+        left: {type: integer, description: "Bytes, 0 when it's full."}
+        state: {type: string, enum: [warning, over]}
+        mode: {type: string, enum: [report, enforce], description: "`report`: nothing is refused."}
+        message: {type: string, description: "All of it for people, with what to do."}
 
     QuotaRequest:
       type: object
@@ -10734,7 +11734,7 @@ components:
         filters:
           type: object
           properties:
-            project: {description: Projects, a list or separated by commas., oneOf: [{type: string}, {type: array, items: {type: string}}]}
+            project: {description: "Projects, a list or separated by commas.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
             folder: {type: string}
             branch: {type: string}
             older_than_days: {type: integer, minimum: 0}

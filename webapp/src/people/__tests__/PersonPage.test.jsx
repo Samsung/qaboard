@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router';
 
 import PersonPage from '../PersonPage';
 import { person_project_url, person_url } from '../api';
-import { RouteMatch } from '../../router';
+import { RouteMatch } from '../../routing/router';
 import { renderWithProviders } from '../../test-utils';
 
 

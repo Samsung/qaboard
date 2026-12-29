@@ -6,14 +6,14 @@ import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { RunHeader } from '../RunHeader';
 import { SimulationView } from '../SimulationView';
 import { metric_fields } from '../RunMetrics';
 import { simulation_label, simulation_request, simulations_of } from '../request';
-import { ComparisonContext } from '../../hooks';
+import { ComparisonContext } from '../../comparison/useComparison';
 import { renderWithProviders } from '../../test-utils';
-import { run_ref } from '../../utils';
+import { run_ref } from '../../utils/runFilters';
 import { usePrefsStore } from '../../stores/prefs';
 
 vi.mock('../../viewers/OutputCard', () => ({
@@ -53,7 +53,7 @@ describe('simulations of a run', () => {
 it('metrics say how they changed from the original, better or worse', () => {
   const metrics = { noise: { label: 'Noise', smaller_is_better: true, scale: 1, suffix: '' }, sharp: { label: 'Sharpness', short_label: 'Sharp.', smaller_is_better: false, scale: 1, suffix: '' } };
   const fields = metric_fields(['noise', 'sharp', 'zero', 'mode', 'gone', 'is_failed'], metrics, { noise: 0.5, sharp: 3, zero: 1, mode: 'fast', is_failed: false }, { noise: 1, sharp: 4, zero: 0, mode: 'slow' });
-  expect(fields.map(f => [f.label, f.delta, f.intent])).toEqual([['Noise', '-50%', 'success'], ['Sharp.', '-25%', 'danger'], ['zero', null, 'none'], ['mode', null, 'none']]);
+  expect(fields.map(f => [f.label, f.delta, f.intent])).toEqual([['Noise', '-50%', 'success'], ['Sharp.', '-25%', 'danger'], ['zero', '+1', 'none'], ['mode', null, 'none']]);
   expect(fields[3].value).toBe('fast');
   // the original run itself
   expect(metric_fields(['noise'], metrics, { noise: 1 }, {})[0].delta).toBeNull();
@@ -95,6 +95,13 @@ describe('SimulationView', () => {
     fireEvent.click(screen.getByTestId('simulation-run'));
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0].tuning_search.parameter_search).toEqual({ 'denoise.radius': [3], 'denoise.strength': [0.5], 'run.hw': [false] });
+  });
+
+  it("shows the run's metrics under the panels, declared or not", async () => {
+    show(commit_with(simulated(21, { 'denoise.radius': 5 }, { metrics: { noise: 0.5 } })));
+    fireEvent.click(await screen.findByTestId('simulation-history'));
+    fireEvent.click(within(await screen.findByRole('menu')).getByText('Run 1'));
+    expect(await screen.findByLabelText("The run's metrics")).toHaveTextContent('noise0.5');
   });
 
   it('marks where streams come from and go', async () => {

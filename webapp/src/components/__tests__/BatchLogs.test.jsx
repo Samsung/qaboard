@@ -201,6 +201,22 @@ describe('BatchLogs', () => {
     expect(screen.queryByText('Run 1')).toBeNull()
   })
 
+  it('finds the runs that miss their targets, among those that worked', () => {
+    const run = (id, status = {}) => ({ id, output_type: 'slam', platform: 'linux', configurations: [], extra_parameters: {}, data: {}, output_dir_url: `/s/out/${id}`, test_input_path: `${id}.mp4`, test_input_metadata: { label: `Run ${id}` }, ...status })
+    const missed = [{ reason: 'too dark' }]
+    const outputs = { 1: run(1), 2: run(2, { missed }), 3: run(3, { is_failed: true, missed }) }
+    renderLogs({ ...makeBatch(), outputs, filtered: { outputs: [1, 2, 3] } })
+    expect(screen.getByRole('radio', { name: 'Successful · 2' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Missed · 1' }))
+    expect(screen.getByText('Run 2')).toBeInTheDocument()
+    ;[1, 3].forEach(id => expect(screen.queryByText(`Run ${id}`)).toBeNull())
+  })
+
+  it('has no filter for missed targets when no run misses them', () => {
+    renderLogs({ ...makeBatch(), outputs: { 1: { id: 1, test_input_path: '1.mp4', configurations: [], extra_parameters: {} } }, filtered: { outputs: [1] } })
+    expect(screen.queryByRole('radio', { name: /Missed/ })).toBeNull()
+  })
+
   it('can only show successful runs when there are some', () => {
     renderLogs({ ...makeBatch(), outputs: { 1: { id: 1, is_failed: true, test_input_path: '1.mp4', configurations: [], extra_parameters: {} } }, filtered: { outputs: [1] } })
     expect(screen.getByRole('radio', { name: 'Successful · 0' })).toBeDisabled()

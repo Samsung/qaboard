@@ -3,7 +3,7 @@ Serves a test MCP Apps host (host.html: the official AppBridge of @modelcontextp
 (webapp/build/mcp-app.html: cd webapp && npm run build:mcp-app), and /call: the tools of `qa mcp`, in-process, against the fake QA-Board (tests/fake_qaboard.py).
 check.js drives it with Playwright. See README.md.
 """
-import sys, json, asyncio, threading
+import os, sys, json, asyncio, tempfile, threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,18 +13,29 @@ from mcp import Client
 from qaboard.mcp_server import create_server
 
 HERE = Path(__file__).parent
-_, FAKE = fake.start()
+# A real QA-Board, to look at the app on its data: MCP_APP_SERVER=http://localhost:3000, with its token in $QABOARD_TOKEN
+FAKE = os.environ.get('MCP_APP_SERVER') or fake.start()[1]
+TOKEN = os.environ.get('QABOARD_TOKEN') if 'MCP_APP_SERVER' in os.environ else None
+BUILD = ROOT / 'webapp' / 'build'
+fake.Handler.plotly = BUILD / 'mcp-app-plotly.js'
+# The person's files, for compare_files: a folder of this computer, or yours to see them in the app
+FILES = Path(os.environ.get('MCP_APP_FILES') or tempfile.mkdtemp(prefix='qa-mcp-files-'))
+if 'MCP_APP_FILES' not in os.environ:
+  for name, changed in (('before.png', False), ('after.png', True)):
+    (FILES / name).write_bytes(fake.pattern(0, 0, *fake.IMAGE_SIZE, *fake.IMAGE_SIZE, changed=changed))
+  (FILES / 'before.json').write_text(fake.fixture('benchmarks/kitefin.benchmarks.json'))
+  (FILES / 'after.json').write_text(fake.benchmarks_of_new())
 loop = asyncio.new_event_loop()
 threading.Thread(target=loop.run_forever, daemon=True).start()
 
 async def call(name, args):
-  async with Client(create_server(FAKE)) as c:
+  async with Client(create_server(FAKE, TOKEN, folders=[FILES])) as c:
     r = await c.call_tool(name, args)
     return r.model_dump(by_alias=True, exclude_none=True, mode='json')
 
 async def csp():
   """What the app's resource asks hosts to let it reach (_meta.ui.csp)"""
-  async with Client(create_server(FAKE)) as c:
+  async with Client(create_server(FAKE, TOKEN)) as c:
     [resource] = (await c.list_resources()).resources
     return ((resource.meta or {}).get('ui') or {}).get('csp') or {}
 
@@ -35,7 +46,7 @@ class H(BaseHTTPRequestHandler):
   def do_GET(self):
     path = self.path.split('?')[0]
     if path == '/app.html':
-      return self.send((ROOT / 'webapp' / 'build' / 'mcp-app.html').read_bytes(), 'text/html')
+      return self.send((BUILD / 'mcp-app.html').read_bytes(), 'text/html')
     if path == '/fake':
       return self.send(FAKE.encode(), 'text/plain')
     if path == '/csp':

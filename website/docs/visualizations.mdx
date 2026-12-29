@@ -52,28 +52,35 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 
 | Files | `type` | Viewer | In the user guide |
 |---|---|---|---|
-| *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf* | `image/*` | **Image**: side by side, wipe, difference, pixel values | [The image viewer](/docs/user-guide/image-viewer) |
+| *.png*, *.jpg*, *.jpeg*, *.bmp*, *.avif*, *.tif*, *.tiff*, *.pdf* | `image/*` | **Image**: side by side, wipe, difference, pixel values | [The image viewer](/docs/user-guide/image-viewer) |
 | *.raw*, *.dng*, *.hex* | `image/*` | **Image**, if the image server reads these raw formats (not included) | [The image viewer](/docs/user-guide/image-viewer) |
 | *.mp4*, *.webm*, *.mov*, *.mkv*..., animated *.webp* and *.gif* | `video/*` | **Video**: in sync, frame by frame | [The video viewer](/docs/user-guide/video-viewer) |
-| *.plotly.json*, *.plotly.html* | `plotly/json`, `plotly/html` | **Plot**, side by side or on the same axes | [Plots](/docs/user-guide/other-viewers#plots) |
-| *.folded*, *.collapsed*, *.stacks.txt*, *.speedscope.json*, *.cpuprofile*, *.flame.json* ([from your profiler](/docs/flame-graphs)) | any `flame/...` | **Flame graph**, differential, with the top functions | [Flame graphs](/docs/user-guide/other-viewers#flame-graphs) |
-| *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*... ([from your harness](/docs/benchmarks)) | `benchmarks` | **Benchmarks**, each against the reference's, beyond noise or within it | [Benchmarks](/docs/user-guide/other-viewers#benchmarks) |
+| *.plotly.json*, *.plotly.html* | `plotly/json`, `plotly/html` | **Plot**, on the same axes or side by side | [Plots](/docs/user-guide/other-viewers#plots) |
+| *.csv*, *.tsv*, *.xvg* | `csv` | **Curves or table**: signals on the reference's axes, or rows matched with its rows | [CSV files and tables](/docs/user-guide/other-viewers#csv) |
+| *.s1p*, *.s2p*..., and SPICE's *.raw* | none: by their names | **Curves**: S-parameters in dB, or a simulation's signals, on the reference's axes | [S-parameters and circuit simulations](/docs/user-guide/other-viewers#signals) |
+| *.folded*, *.collapsed*, *.stacks.txt*, *.speedscope.json*, *.pb.gz*, *.pprof*, *.cpuprofile*, *.flame.json* ([from your profiler](/docs/flame-graphs)) | any `flame/...` | **Flame graph**, differential, with the top functions | [Flame graphs](/docs/user-guide/other-viewers#flame-graphs) |
+| *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*, *locust_stats.csv*... ([from your harness, or your load test](/docs/benchmarks)) | `benchmarks` | **Benchmarks**, each against the reference's, beyond noise or within it | [Benchmarks](/docs/user-guide/other-viewers#benchmarks) |
 | *series.json*, *series.jsonl*, *\*.series.json* ([logged from your code](/docs/log-from-code)) | `series` | **Logged series**: one plot per series, the reference's on the same axes | [Logged series](/docs/user-guide/other-viewers#logged-series) |
+| *events.jsonl*, *\*.events.jsonl* | `events` | **Events**: what went wrong and when, new and gone against the reference | [Events](/docs/user-guide/other-viewers#events) |
 | *transcript.json*, *\*.transcript.json*, *.jsonl* | `transcript` | **Transcript**: a conversation with an LLM, its tool calls and scores, aligned with the reference's | [Conversations with LLMs](/docs/user-guide/other-viewers#transcripts) |
 | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, *allure-results.json* | `junit/xml` | **Test report**: new failures, fixed, flaky tests | [Test reports](/docs/user-guide/other-viewers#test-reports) |
 | *.html* | `text/html` | **HTML**, in a frame, without scripts | [HTML reports](/docs/user-guide/other-viewers#html-reports) |
 | *.pcd*, *.ply*, *.las* | `pointcloud/pcd` | **Point cloud** in 3D, with the reference's and a ground truth | [Point clouds](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
-| *.nii*, *.nii.gz* | `volume/nifti` | **Volume**: slices of a 3D scan, with the reference's, label maps and a ground truth | [Volumes](/docs/user-guide/other-viewers#volumes) |
-| any, e.g. *.tsv* | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
+| *.npy*, *.npz*, *.nc*, *.fits*, *.tif* with floats or elevations | `field` | **Field of numbers**: the values as colors, the same as the reference's, and their difference in their own unit | [Fields](/docs/user-guide/other-viewers#fields) |
+| *.nii*, *.mrc*, *.map*, gzipped too | `volume` | **Volume**: slices of a 3D scan or map, with the reference's, label maps and a ground truth | [Volumes](/docs/user-guide/other-viewers#volumes) |
+| *.tum*, others with the `type` | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | any | `pointcloud/txt` | A time-of-flight camera's frames: point clouds and depth maps (legacy layout) | |
-| anything else: *.txt*, *.json*, *.log*... | `text/plain` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
+| anything else: *.txt*, *.json*, *.log*... | `text` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
 
 <Anchor id="video-viewer" /><Anchor id="point-clouds-and-trajectories" />
 What each viewer reads (video codecs, point cloud formats, volumes' data types, the trajectories' columns...) and its options are in
 [Viewers and file formats](/docs/viewers).
 
+With a `type` that no viewer knows, cards say so instead of showing the file: `qa doctor` lists those, with the closest name.
+
 ## Show several files, hide the debug ones {/* #hidden-by-default */}
-Cards show the visualizations in the order of the list. Those with `default_hidden: true` start hidden: people turn
+Cards show the visualizations in the order of the list, unless people choose
+[their own](/docs/user-guide/commit-page#view-options). Those with `default_hidden: true` start hidden: people turn
 them on in the **View options**, or from a card that shows nothing else, which says they're hidden. Hide the debug
 plots and the large files.
 
@@ -97,10 +104,29 @@ outputs:
 Give each visualization a `name`: the View options list it by its name (or by its `label`, if you give one), and the
 web app shows and hides visualizations by name. Visualizations without a name are shown and hidden together.
 
+## Choose the image that stands for a run {/* #cover */}
+[Tiles and rows](/docs/user-guide/commit-page#layouts) show one small image per run. QA-Board
+[picks it](/docs/user-guide/commit-page#covers) from the names of your visualizations: a result rather than an input, a mask or a plot.
+When it picks the wrong one, say which with `cover: true`:
+
+```yaml title="qaboard.yaml" {7}
+outputs:
+  visualizations:
+    - name: Photo
+      path: photo.jpg
+    - name: Contours
+      path: contours.png
+      cover: true
+```
+
+It can be an image, a video or a [pattern](#dynamic-visualizations). To make an image for the tiles only, e.g. a crop of what
+matters, give it `default_hidden: true` too: it stays out of the cards.
+
 ## Show each test what matters for it {/* #per-test-views */}
 A batch often mixes tests that each have their own thing to look at: a histogram for one, a debug image for another,
 the profile across an edge for a third. A run can say what its card opens on, with a `view` mapping. It goes in the
-batch's configurations, or in the [input's metadata](/docs/metadata-integration-external-databases):
+batch's configurations, in the [input's metadata](/docs/metadata-integration-external-databases), or in the `params` your
+`run()` returns, for what only your code knows:
 
 ```yaml title="qa/batches.yaml"
 histograms:
@@ -153,6 +179,7 @@ defaults, like before.
 | `images.diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference) until people change them: `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). Given whole: the last `diff` replaces the others. |
 | `images.analysis` | Opens the analysis panel under the run's images, on `histogram`, `profiles` (rows and columns) or `stats`. |
 | `images.roi` | [Regions of interest](#regions-of-interest). A `roi` key next to `view` does the same. |
+| `videos.first_frame`, `videos.frame_step` | How the frames of the run's videos are [numbered](/docs/viewers#frame-numbers), e.g. from 1200 for a clip cut from a recording. |
 
 - **Image options are for all the run's images**, not for one visualization: they also apply to an image opened from
   the **Output files**.
@@ -160,10 +187,11 @@ defaults, like before.
   [data folder](/docs/backend-admin/storage#data-folders), like in the viewer's
   [**vs** menu](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run). When a run doesn't have the file
   asked for, its viewer says so and compares with the reference. Values the viewer doesn't know are ignored.
-- **When several apply**, the input's metadata comes first, then the configurations in order: the last one wins, key
-  by key, and lists of regions add up.
+- **When several apply**, the input's metadata comes first, then the configurations in order, then what `run()` returned: the
+  last one wins, key by key, and lists of regions add up.
 - **People keep the last word.** What they turn on or off in the **View options** applies to all runs, and
-  **Each test's own view**, there, turns off what runs ask for: every run then shows the project's defaults.
+  **Each test's own view**, there, turns off what runs ask for: every run then shows the project's defaults. The numbers of the
+  videos' frames stay: they are facts, not a way to show them.
 - **In a configuration, `view` is part of the run's configuration**, like any mapping: your code gets it as
   `context.params['view']`, and a batch with another `view` makes new runs. The web app doesn't show it in the
   runs' configuration tags, and ignores it when it matches runs with the reference's. A `view` that isn't a mapping,
@@ -173,7 +201,8 @@ defaults, like before.
 A visualization only chooses what shows on the cards: QA-Board keeps every file your run writes in
 `context.output_dir`.
 - The **Output files** view lists all of a run's files, and which differ from the reference's: see
-  [the commit page](/docs/user-guide/commit-page#output-files). `qa` writes their sizes and hashes in
+  [the commit page](/docs/user-guide/commit-page#output-files). A file opens there with the `type` and options of the first
+  visualization whose `path` matches it, also when it's `default_hidden`. `qa` writes their sizes and hashes in
   *manifest.outputs.json* at the end of each run, next to the run's log (*log.txt*) and metrics (*metrics.json*).
 - The [file browser](/docs/user-guide/files) opens any run's folder.
 - `qa run` empties the output directory before it runs your code. To keep what's there, e.g. your own cache, use
@@ -202,7 +231,8 @@ select. The value applies to all the runs' cards, unless people choose it **Per 
 />
 
 - **Name the parts of your paths** for your users: each option is labeled after its part, `:stage` as *Stage*,
-  `:noise_level` as *Noise level*. Visualizations that use the same name share the option.
+  `:noise_level` as *Noise level*. Visualizations that use the same name share the option. It shows only when one of
+  them does, and keeps its value meanwhile.
 - **Runs don't need the same values.** The View options offer the values of all runs, and sort numbers as numbers
   (`2` before `10`). Until people pick a value, each run shows its own default: its last value when the values are
   numbers (e.g. its last frame), else its first. When a run doesn't have the selected value, its card shows the
@@ -316,6 +346,9 @@ roi:
 - {x: 400, y: 160, w: 640, h: 800, label: Window frame (halos), color: orange}
 ```
 
+Regions of sounds have a `start` and an `end`, in seconds, instead of `x`, `y`, `w` and `h`: see
+[moments to listen to](/docs/viewers#audio-regions).
+
 ### Write presets from the web app {/* #copy-a-region */}
 Zoom on what you want to keep, then pick **Copy the view as a region** in the regions menu. You get the size of the
 image and the region's line:
@@ -369,7 +402,7 @@ only know those.
 ## Viewer options {/* #viewer-options */}
 <Anchor id="viewer-configuration" />
 
-Other keys of a visualization go to its viewer: `side_by_side: false` draws a plot over the reference's, `fps` sets a
+Other keys of a visualization go to its viewer: `side_by_side: true` first shows plots next to the reference's, `fps` sets a
 video's frame rate, `point_size` a point cloud's. Each viewer's options are in
 [Viewers and file formats](/docs/viewers).
 
@@ -383,6 +416,7 @@ video's frame rate, `point_size` a point cloud's. Each viewer's options are in
 | `path` | The file, relative to the run's output directory, or a [pattern](#dynamic-visualizations). |
 | `type` | The viewer, when the extension doesn't say it: see [the table](#available-file-viewers). |
 | `default_hidden` | `true` to start hidden. |
+| `cover` | `true` for the image that [stands for the run](#cover) in tiles and rows. |
 | `display` | With a pattern: `single` (default) shows the file picked in the View options, `all` every matching file, `viewer` gives the pattern to the viewer. |
 | `style` | CSS for the viewer, e.g. `width`. |
 | Other keys | Options of the viewer: see [Viewers and file formats](/docs/viewers). |

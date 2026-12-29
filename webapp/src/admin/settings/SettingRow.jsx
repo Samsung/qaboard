@@ -14,7 +14,7 @@ const flash = keyframes`
 
 import { errorMessage } from "../../api/http";
 import { toaster } from "../../toaster";
-import { useSiteConfig } from "../../hooks";
+import { useSiteConfig } from "../../hooks/server";
 import { WithCode } from "../../settings/format";
 import { saveSetting, importSettingFromEnv } from "../api";
 import { settingType, isEmpty, hasSecrets } from "./model";

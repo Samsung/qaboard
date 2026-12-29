@@ -213,17 +213,30 @@ class TestHttpServer(unittest.TestCase):
   def test_urls_of_other_servers_are_refused(self):
     async def work(client):
       return await client.call_tool('compare', {'url': f"https://other.example.com/{fake.PROJECT}/commit/{fake.NEW}"})
-    with mock.patch('qaboard.evidence_base.find_login', return_value=(None, {'token': 'saved-login'})):
+    with mock.patch('qaboard.evidence.base.find_login', return_value=(None, {'token': 'saved-login'})):
       result = self.session('alice-token', work)
     self.assertTrue(result.is_error)
     self.assertIn('only reads the QA-Board it belongs to', result.content[0].text)
     self.assertEqual(fake.Handler.requests_seen, [])
 
+  def test_files_are_read_as_the_caller_never_from_where_it_runs(self):
+    async def work(client):
+      return [await client.call_tool('compare_files', {'new': new, 'reference': '/mnt/shared/v1/notes.txt'})
+              for new in ('/mnt/shared/v2/notes.txt', __file__, 'http://127.0.0.1:9/a.txt', 'http://169.254.169.254/latest/meta-data/')]
+    compared, ours, private, metadata = self.session('alice-token', work)
+    self.assertFalse(compared.is_error, compared.content[0].text)
+    self.assertIn('-threshold: 0.1\n+threshold: 0.2', compared.content[0].text)
+    self.assertEqual(compared.structured_content['links']['file'], f"{PUBLIC_URL}/s/mnt/shared/v2/notes.txt")
+    for result, why in ((ours, "QA-Board's server doesn't give"), (private, "isn't on the internet"), (metadata, 'link-local')):
+      self.assertTrue(result.is_error)
+      self.assertIn(why, result.content[0].text)
+    self.assertEqual({authorization for *_, authorization in fake.Handler.requests_seen}, {'Bearer alice-token'})
+
   def test_without_a_commit_not_the_one_checked_out_where_it_runs(self):
     async def work(client):
       tools = await client.list_tools()
       return tools, await client.call_tool('compare', {'project': fake.PROJECT})
-    with mock.patch('qaboard.evidence.checkout_head', return_value=fake.NEW) as head:
+    with mock.patch('qaboard.evidence.answers.checkout_head', return_value=fake.NEW) as head:
       tools, compared = self.session('alice-token', work)
     head.assert_not_called()
     self.assertFalse(compared.is_error, compared.content[0].text)

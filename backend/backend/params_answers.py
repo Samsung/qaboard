@@ -124,7 +124,8 @@ def computing(key: Optional[str]):
     if key is not None:
       lock = in_redis(lambda client: client.lock(LOCK.format(key), timeout=COMPUTE_SECONDS + 30, thread_local=False))
       # (None: Redis is down, everyone computes)
-      if lock is not None and in_redis(lambda _: lock.acquire(blocking=False), default=None) is False:
+      acquire = lock.acquire if lock is not None else None
+      if acquire is not None and in_redis(lambda _: acquire(blocking=False), default=None) is False:
         lock = None
         yield False
         return

@@ -12,11 +12,12 @@ could do.
 ## Compare runs on different inputs by name {/* #pair-by-name */}
 Say you captured the same scenes with a register at two values, and the names say which: `street_reg0x1A=05_g4.raw`
 and `street_reg0x1A=03_g4.raw`. Put one batch in the **new** row and the other in the reference's row: no run has a
-reference on its input. Above the runs, next to the settings they share, the **Reference runs** row says *7 runs
-have no reference run*. It suggests the change of name that pairs the most of them: `reg0x1A=05 → 03 pairs 5 runs`.
+reference on its input. A line above the runs says that the reference *ran none of these 7 inputs*. It suggests the change of
+name that pairs the most of them: `reg0x1A=05 → 03 pairs 5 runs`.
 
 1. Click **Pair**. Each run is compared with the reference run whose name has `reg0x1A=03` instead of `reg0x1A=05`.
-2. The row now lists the pair under **Paired by name**: remove it with its **✕**.
+2. Above the runs, next to the settings they share, the **Reference runs** row lists the pair under **Paired by name**: remove it with
+   its **✕**. When only some runs have no reference, this row says how many, and suggests changes of name too.
 
 When there are other likely changes, **1 other change** lists them: those that pair a single run are often another scene, check them. Changes of names show like changes of settings:
 `reg0x1A=[05 → 03]`, cut at the same separators.
@@ -50,6 +51,9 @@ When several reference runs could do, the run says so, next to its name:
 | `no reference · 1 similar` | No reference run on this input or with its id, but one has a name that differs by one part. |
 | **no reference**, in orange | Nothing on this input, with its id or a similar name. Click it to pick any reference run. |
 | **★ unit = 2**, **picked by you** | Someone chose it, see below. |
+
+When the reference ran none of the inputs, [one line above the runs](/docs/user-guide/comparing-results#same-inputs) says it
+instead of the tags. Runs [started from code](/docs/log-from-code) only show the tags of what someone chose.
 
 Click the tag, or pick **Change reference run…** in the run's **⋯** menu, which works even when the run shows no tag.
 First choose what your pick applies to, then click a reference run:

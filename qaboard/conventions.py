@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import bucket_inputs
 from .git import git_show
+from . import pipelines
 
 
 # Text of an input's metadata that filters read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them:
@@ -17,7 +18,7 @@ from .git import git_show
 # A regular expression for Python (re.ASCII) and PostgreSQL. Exponents of 1-3 digits: PostgreSQL's numeric can't hold
 # "1e999999". Not NaN, Infinity, "1,000" or hex. Its spaces are ASCII's, written out: PostgreSQL's \s also matches
 # Unicode's in most locales, and its numeric then refuses the text. The database's triggers have a copy: changing it
-# needs a migration (backend/backend/metadata_sync.py).
+# needs a migration (backend/backend/inputs/metadata_sync.py).
 NUMERIC_TEXT = r"^[ \t\n\r\f\v]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?[ \t\n\r\f\v]*$"
 
 
@@ -211,11 +212,14 @@ UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, 
 # ...or runs that say where they saved them, to a server without a storage shared with runs (storage.shared_folders).
 # qa run, qa batch, start_run() and qa upload say it with what to do (storage_fix); in CI, `qa` fails
 STORAGE_REFUSALS = (*UPLOAD_REFUSALS, Reason.NO_SHARED_STORAGE)
+# For who runs the proxy in front of the server, when it refuses files for their size
+PROXY_LIMIT_DOCS = "https://samsung.github.io/qaboard/docs/backend-admin/uploads#limits"
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)
 RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED, Reason.QUOTA_EXCEEDED)
 # Why the server has no artifacts of a commit to give (qaboard/commit_artifacts.py): none to fetch, not an error
 NO_ARTIFACTS = (Reason.NOT_UPLOADED, Reason.DELETED, Reason.UNKNOWN_COMMIT)
-UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, or ask its administrators to accept files (QABOARD_UPLOAD_ROOT). "
+UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, at the same path as this machine: its administrators know which. "
+              "Or ask them to accept files (QABOARD_UPLOAD_ROOT: https://samsung.github.io/qaboard/docs/backend-admin/uploads#enable). "
               "If your organization has a site package (qaboard-site-...), install it: it says where results are saved.")
 
 
@@ -226,6 +230,9 @@ NO_SHARED_STORAGE_WHY = "This QA-Board server has no storage shared with runs: t
 
 def storage_refusal(reason: str | None, error: str | None) -> str | None:
   """The server's `error` of a refusal in STORAGE_REFUSALS, without a fix: storage_fix says it after"""
+  if reason == Reason.UPLOADS_DISABLED and error:
+    # backend/uploads.py disabled_message: "<why>. Save results in a storage shared with it, or ask..."
+    return error.partition(' Save results in a storage')[0]
   return NO_SHARED_STORAGE_WHY if reason == Reason.NO_SHARED_STORAGE else error
 
 
@@ -258,13 +265,19 @@ def namespace_for(project_config: dict, environ=None) -> str | None:
   return namespace or None
 
 
+def names_no_storage(storage) -> bool:
+  """Whether `storage` in qaboard.yaml only says how long results are kept (`garbage`), not where: they're then where they'd be without it"""
+  return isinstance(storage, dict) and set(storage) == {'garbage'}
+
+
 def storage_setting(config: dict | None, qa_storage: str | None = None):
   """
   The storage setting that applies to a project, for `qa` and the server alike: $QA_STORAGE, else `storage` in
   qaboard.yaml (or the site's), where `ci_root`, its former name, wins (like config.storage_roots). None if none.
   """
   config = config or {}
-  return qa_storage or config.get('ci_root') or config.get('storage') or None
+  storage = config.get('storage')
+  return qa_storage or config.get('ci_root') or (None if names_no_storage(storage) else storage) or None
 
 
 def sends_files(config: dict | None, qa_storage: str | None = None) -> bool:
@@ -276,11 +289,17 @@ def sends_files(config: dict | None, qa_storage: str | None = None) -> bool:
 def get_settings(inputs_type, config):
   config_inputs = config.get('inputs', {})  
   config_inputs_types = config_inputs.get('types', {})
+  if inputs_type == pipelines.PIPELINE_TYPE and inputs_type not in config_inputs_types and pipelines.engine(config) == 'builtin':
+    # QA-Board's pipelines work without any setup: their input is a name, PIPELINE (qaboard/pipelines.py)
+    return pipelines.default_settings(config_inputs)
   if inputs_type != 'default' and inputs_type not in config_inputs_types:
     error = f'Unknown input type {inputs_type}: it is not defined in your qaboard.yaml'
     from .ui import error as show_error
     known = ', '.join(sorted(config_inputs_types)) or 'none'
-    show_error(error, hint=f"Define it in inputs.types, or use one of: {known}")
+    hint = f"Define it in inputs.types, or use one of: {known}"
+    if inputs_type == pipelines.PIPELINE_TYPE: # projects that run pipelines in their own run() define it
+      hint = f"To run pipelines with QA-Board, {pipelines.OPT_IN}. Or define it in inputs.types"
+    show_error(error, hint=hint)
     raise ValueError(error)
   settings = {
     **config_inputs,
@@ -396,7 +415,7 @@ def deserialize_config(configuration: str) -> list:
   return configurations
 
 
-def serialize_config(configurations: list) -> str:
+def serialize_config(configurations: list | str) -> str:
   if not configurations:
     return '-'
   if isinstance(configurations, str):
@@ -441,7 +460,7 @@ def get_commit_dirs(commit, repo_root: Path | None=None) -> Path:
       commit_id = commit
     else:
       try:
-        commit_id = git_show(format='%H', reference=commit)
+        commit_id = git_show(format='%H', reference=f"{commit}^{{commit}}") # a tag's commit, not the tag
       except Exception:
         if repo_root is None:
           raise ValueError("Not enough information about the commit to know where to store its data.")
@@ -459,12 +478,12 @@ def commit_dir_name(commit_id: str) -> Path:
   return Path(f'{commit_id[:2]}/{commit_id[2:16]}')
 
 
-# backward compatibility for the CI of HW_ALG (tools/ci_scripts/find_valid_build.py) and has to exist for tof/swip_tof's runs
+# backward compatibility: projects' CI scripts and runs import it
 def get_commit_ci_dir(ci_dir, commit):
   return ci_dir / get_commit_dirs(commit)
 
 
-def batch_folder_name(label:str) -> Path:
+def batch_folder_name(label: str | None) -> Path:
   return Path('output') if label == 'default' else Path('output') / slugify_hash(label)
 
 

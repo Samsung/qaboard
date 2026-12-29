@@ -14,7 +14,7 @@ from pathlib import Path
 import click
 
 from .config import is_ci
-from .utils import tee_std_streams
+from .streams import tee_std_streams
 
 
 # ctx.meta[BATCH_LOG] is {"command_id", "path"}, with the path relative to the batch directory

@@ -26,7 +26,6 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
 """
 import base64
 import datetime
-import ipaddress
 import logging
 import mimetypes
 import os
@@ -39,12 +38,15 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import quote, unquote, urlsplit
 
+from qaboard.public_hosts import is_public_address
+
 from . import clock, encryption
 
 logger = logging.getLogger(__name__)
 
-# Rows are edited rarely and read for every file: each process reads them again after this
-TTL = 30.0  # seconds
+# Rows are edited rarely and read for every file: each process reads them again after this. Short, because people try
+# their bucket right after they connected it, and another process than the one that saved it answers them
+TTL = 2.0  # seconds
 # How long the URLs we sign work. Uploads: a client asks for them just before it sends the files
 UPLOAD_URL_LIFETIME = 3600
 DOWNLOAD_URL_LIFETIME = 900
@@ -77,12 +79,42 @@ def human_size(size: int) -> str:
   return f"{size} bytes"
 
 
-def too_large_message(path: str, size: int, limit: int) -> str:
-  """Why a file isn't kept, for whoever ran the run: most files this big are there by mistake"""
-  raise_it = (f" If it belongs with the results, a project owner can raise the limit in Admin → Storage (up to {human_size(MAX_OBJECT_SIZE)})."
-              if limit < MAX_OBJECT_SIZE else "")
-  return (f"{path} is {human_size(size)}: the project's bucket takes files up to {human_size(limit)}, so it wasn't kept. "
-          f"Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.{raise_it}")
+def docs_url() -> str:
+  """The docs on buckets, as this server gives them"""
+  from .quotas import public_url
+  try:
+    from .settings import setting
+    root = (setting('web.docs_root') or '/').rstrip('/')
+  except Exception:
+    root = ''
+  return f"{root if '://' in root else public_url() + root}/docs/storage/buckets"
+
+
+def by_mistake(artifact: bool = False) -> str:
+  """What to do about a file that is too large: most are there by mistake. `artifact`: one of a commit's artifacts"""
+  return ("If it's there by mistake, leave it out of `artifacts` in qaboard.yaml." if artifact else
+          "Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.")
+
+
+def too_large_message(path: str, size: int, limit: int, bucket: 'Bucket', artifact: bool = False) -> str:
+  """Why a file isn't kept in a bucket, for whoever sent it, and who can change that on this server"""
+  from .quotas import is_own_bucket
+  own, owners_connect = is_own_bucket(bucket), policy() == 'owners'
+  whose = "the project's bucket" if own else "the bucket this server gives the project"
+  up_to = f"(up to {human_size(MAX_OBJECT_SIZE)})"
+  if limit >= MAX_OBJECT_SIZE:
+    ways = []
+  elif own and owners_connect:
+    ways = [f"a project owner can raise the limit in Admin → Storage {up_to}"]
+  else:
+    # the buckets of groups and of all projects are the admins', like all of them with QABOARD_PROJECT_BUCKETS=admins
+    ways = [f"QA-Board's administrators can raise the bucket's limit {up_to}"]
+    if owners_connect:
+      ways.append(f"a project owner can connect the project's own bucket ({docs_url()})")
+  keep = f" If it belongs with the results, {', or '.join(ways)}." if ways else ""
+  return f"{path} is {human_size(size)}: {whose} takes files up to {human_size(limit)}, so it wasn't kept. {by_mistake(artifact)}{keep}"
+
+
 # How many files one request plans
 MAX_PLANNED_FILES = 1000
 # Files the server keeps while runs go on, at the root of a run's folder: what it reads to show runs, compare them and
@@ -159,31 +191,10 @@ def normalize_endpoint(endpoint: str) -> str:
 def is_public_host(host: str) -> bool:
   """Whether a host only resolves to public addresses: not the server's own network, its metadata service..."""
   try:
-    addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    addresses = {str(info[4][0]) for info in socket.getaddrinfo(host, None)}
   except (OSError, KeyError):
     return False
   return bool(addresses) and all(is_public_address(a) for a in addresses)
-
-
-# NAT64 prefixes: they reach IPv4 addresses, those of the server's own network too
-NAT64 = (ipaddress.ip_network('64:ff9b::/96'), ipaddress.ip_network('64:ff9b:1::/48'))
-
-
-def is_public_address(address: str) -> bool:
-  """A global address, also when it is IPv6 that carries an IPv4 one (mapped, 6to4, Teredo): then that one must be too"""
-  try:
-    ip = ipaddress.ip_address(address.split('%')[0])
-  except ValueError:
-    return False
-  if not ip.is_global:
-    return False
-  if isinstance(ip, ipaddress.IPv6Address):
-    if any(ip in network for network in NAT64):
-      return False
-    embedded = [ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())]
-    if any(v4 is not None and not v4.is_global for v4 in embedded):
-      return False
-  return True
 
 
 def check_endpoint(endpoint: str) -> str:
@@ -362,7 +373,7 @@ def max_file_size_of(options: dict) -> int:
   return min(MAX_OBJECT_SIZE, int(own)) if isinstance(own, int) and not isinstance(own, bool) and own > 0 else DEFAULT_MAX_FILE_SIZE
 
 
-_cache = {"expires": 0.0, "buckets": ()}
+_cache: dict = {"expires": 0.0, "buckets": ()}
 _clients: Dict[tuple, tuple] = {}
 _clients_lock = threading.Lock()
 
@@ -398,9 +409,10 @@ def clean_purposes(value, existing=None) -> List[str]:
   return [p for p in PURPOSES if p in value]
 
 
-def buckets() -> Tuple[Bucket, ...]:
+def buckets(fresh: bool = False) -> Tuple[Bucket, ...]:
+  """All buckets, as this process read them less than TTL ago, or with `fresh` as they are now"""
   now = time.monotonic()
-  if now >= _cache["expires"]:
+  if fresh or now >= _cache["expires"]:
     try:
       from .models import Bucket as Row
       loaded = tuple(of_row(row) for row in Row.query.all())
@@ -434,14 +446,18 @@ def for_project(project_id: str, purpose: str = 'runs') -> Optional[Bucket]:
   return max(scored, key=lambda s: s[:2])[2] if scored else None
 
 
-def of_url(storage_url: Optional[str], project_id: str) -> Optional[Bucket]:
+def of_url(storage_url: Optional[str], project_id: Optional[str]) -> Optional[Bucket]:
   """
   The bucket that reaches a run's storage_url. Only among those for the run's project: a bucket someone connects for
   another project never serves this one's files, whatever URL it claims.
   """
-  if not storage_url:
+  if not storage_url or project_id is None:
     return None
-  found = [b for b in buckets() if storage_url.startswith(b.url) and covers(b.scope, project_id)]
+  # not found: another process connected it since we read them? Refusing a run's files loses them
+  for fresh in (False, True):
+    found = [b for b in buckets(fresh) if storage_url.startswith(b.url) and covers(b.scope, project_id)]
+    if found:
+      break
   return max(found, key=lambda b: (len(b.url), b.enabled, covers(b.scope, project_id), b.id or 0), default=None)
 
 
@@ -454,8 +470,11 @@ def for_inputs(url: str, project_id: Optional[str] = None) -> Optional[Bucket]:
   if policy() == 'off' or not url:
     return None
   url = url if url.endswith('/') else url + '/'
-  found = [b for b in buckets() if b.enabled and 'inputs' in b.purposes and url.startswith(b.url)
-           and (project_id is None or covers(b.scope, project_id))]
+  for fresh in (False, True):  # as in of_url
+    found = [b for b in buckets(fresh) if b.enabled and 'inputs' in b.purposes and url.startswith(b.url)
+             and (project_id is None or covers(b.scope, project_id))]
+    if found:
+      break
   return max(found, key=lambda b: (len(b.url), covers(b.scope, project_id) if project_id else 0, b.id or 0), default=None)
 
 
@@ -498,6 +517,10 @@ def secret_of(bucket: Bucket) -> Optional[str]:
     raise BucketError(f"The server can't read the bucket's secret key anymore ({e}). Enter it again in the project's Admin → Storage.", 'secret_unreadable', 500)
 
 
+# A storage that doesn't answer holds a request of ours that long, and one more time
+CONNECTIONS = {"connect_timeout": 5, "read_timeout": 20, "retries": {'max_attempts': 2, 'mode': 'standard'}}
+
+
 def _config(options: dict, **more):
   from botocore.config import Config
   return Config(
@@ -505,8 +528,7 @@ def _config(options: dict, **more):
     s3={'addressing_style': options.get('addressing') or ('virtual' if options.get('provider') == 'aws' else 'path')},
     # only checksums we ask for: other storages than AWS refuse the ones recent SDKs add
     request_checksum_calculation='when_required', response_checksum_validation='when_required',
-    connect_timeout=5, read_timeout=20, retries={'max_attempts': 2, 'mode': 'standard'},
-    **more,
+    **CONNECTIONS, **more,
   )
 
 
@@ -517,7 +539,9 @@ def _session_credentials(options: dict, secret: Optional[str]) -> Tuple[dict, Op
     return {"aws_access_key_id": options.get('access_key_id'), "aws_secret_access_key": secret}, None
   if kind == 'role':
     import boto3
-    sts = boto3.client('sts', region_name=options.get('region') or 'us-east-1', config=_config({}), verify=ca_bundle())
+    from botocore.config import Config
+    # not `_config`: s3v4 is S3's signature, that leaves the body unsigned, and STS refuses it (SignatureDoesNotMatch)
+    sts = boto3.client('sts', region_name=options.get('region') or 'us-east-1', config=Config(**CONNECTIONS), verify=ca_bundle())
     try:
       assumed = sts.assume_role(RoleArn=options['role_arn'], ExternalId=options['external_id'], RoleSessionName='qaboard', DurationSeconds=3600)['Credentials']
     except Exception as e:
@@ -593,16 +617,27 @@ def content_disposition(disposition: str, name: str) -> str:
   return f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
+def upload_request(options: dict, key: str, size: int, sha256: Optional[str] = None) -> Tuple[dict, dict]:
+  """
+  (put_object's parameters, the headers to send) to write exactly `size` bytes, with `sha256` (hexadecimal) checked by
+  the storage, unless the bucket has `checksums: false`
+  """
+  params = {"Bucket": options['bucket'], "Key": key, "ContentLength": size, "ContentType": 'application/octet-stream'}
+  headers = {"Content-Type": 'application/octet-stream'}
+  if sha256 and options.get('checksums', True) is not False:
+    # with the algorithm's name: Ceph takes the checksum alone without checking it (v20.2: any bytes are accepted; fixed in v21).
+    # tests/realworld/s3 tries it on real storages, moto doesn't care
+    params.update(ChecksumAlgorithm='SHA256', ChecksumSHA256=base64.b64encode(bytes.fromhex(sha256)).decode())
+    headers.update({"x-amz-sdk-checksum-algorithm": 'SHA256', "x-amz-checksum-sha256": params["ChecksumSHA256"]})
+  return params, headers
+
+
 def sign_upload(bucket: Bucket, key: str, size: int, sha256: Optional[str] = None) -> dict:
   """
   {"url", "headers"} to PUT one object: exactly `size` bytes (signed: the storage refuses another size), and with
   `sha256` (hexadecimal) the storage checks what it received. Nothing else can be written with it.
   """
-  params = {"Bucket": bucket.name, "Key": key, "ContentLength": size, "ContentType": 'application/octet-stream'}
-  headers = {"Content-Type": 'application/octet-stream'}
-  if sha256 and bucket.options.get('checksums', True) is not False:
-    params["ChecksumSHA256"] = base64.b64encode(bytes.fromhex(sha256)).decode()
-    headers["x-amz-checksum-sha256"] = params["ChecksumSHA256"]
+  params, headers = upload_request(bucket.options, key, size, sha256)
   url = client(bucket).generate_presigned_url('put_object', Params=params, ExpiresIn=UPLOAD_URL_LIFETIME)
   return {"url": url, "headers": headers}
 
@@ -705,13 +740,22 @@ def abort_parts(bucket: Bucket, key: str, upload_id: str) -> None:
 def abort_uploads(bucket: Bucket, prefix: str) -> int:
   """Drops the unfinished uploads in parts under a prefix (a run's folder): how many. Their parts are billed but never listed"""
   s3 = client(bucket)
-  aborted = 0
-  for page in s3.get_paginator('list_multipart_uploads').paginate(Bucket=bucket.name, Prefix=prefix):
-    for upload in page.get('Uploads') or []:
-      # the prefix again: not every storage filters by it
-      if upload['Key'].startswith(prefix):
-        abort_parts(bucket, upload['Key'], upload['UploadId'])
-        aborted += 1
+
+  def abort(uploads_prefix: str) -> int:
+    aborted = 0
+    for page in s3.get_paginator('list_multipart_uploads').paginate(Bucket=bucket.name, **({"Prefix": uploads_prefix} if uploads_prefix else {})):
+      for upload in page.get('Uploads') or []:
+        # the prefix again: not every storage filters by it
+        if upload['Key'].startswith(prefix):
+          abort_parts(bucket, upload['Key'], upload['UploadId'])
+          aborted += 1
+    return aborted
+
+  aborted = abort(prefix)
+  if not aborted and bucket.options.get('provider') == 's3':
+    # MinIO and its forks take the prefix for a whole key, and find nothing under a folder: they list all of the
+    # bucket's when no prefix is asked for (those started since the server did; the others expire, after 24 h by default)
+    aborted = abort('')
   return aborted
 
 
@@ -728,7 +772,7 @@ def parts_token(run_id: int, key: str, upload_id: str, size: int, part_size: int
   """
   import hashlib
   import hmac
-  from backend import app
+  from backend.flask_app import app
   secret = str(app.config.get('SECRET_KEY') or '').encode()
   return hmac.new(secret, f'bucket-parts\0{run_id}\0{key}\0{upload_id}\0{size}\0{part_size}'.encode(), hashlib.sha256).hexdigest()
 
@@ -842,6 +886,26 @@ def delete_prefix(bucket: Bucket, prefix: str, keep: Optional[Callable[[str], bo
   return deleted
 
 
+def storage_hint(options: dict, error: Exception, allow: str) -> str:
+  """
+  What to fix when a step of the connection test failed. `allow`: what to do when the credentials may not do it.
+  The error's code decides before its status: a wrong secret is a 403 too
+  """
+  text = str(error)
+  if any(code in text for code in ('NoSuchBucket', 'PermanentRedirect', '301', 'AuthorizationHeaderMalformed', 'AuthorizationQueryParametersError', 'IllegalLocationConstraint')):
+    return "Check the bucket's name and region."
+  if 'InvalidAccessKeyId' in text or 'No such key' in text:  # Garage says the second
+    return "Check the access key: the storage doesn't know it."
+  behind_proxy = ("If the storage is behind a proxy, the proxy must pass on the Host clients asked for, with its port "
+                  "(nginx: `proxy_set_header Host $http_host;`): the signature covers it.")
+  if 'SignatureDoesNotMatch' in text or 'Invalid signature' in text:
+    return f"Check the secret access key. {behind_proxy}" if options.get('provider') == 's3' else "Check the secret access key."
+  if 'AccessDenied' in text or '403' in text:
+    # Ceph says no more when the key, its secret or the signature is wrong
+    return f"{allow} And check the access key and its secret. {behind_proxy}" if options.get('provider') == 's3' else allow
+  return "Check that the server reaches the storage (its endpoint, the server's network and proxy)."
+
+
 # ==========================================
 # The connection test: what Admin → Storage runs before it saves, step by step, each with what to fix
 def check(options: dict, secret: Optional[str], purposes=None) -> dict:
@@ -875,13 +939,8 @@ def check(options: dict, secret: Optional[str], purposes=None) -> dict:
     state['s3'] = client_for(options, secret)
 
   def write():
-    probe_client = state['s3']
-    params = {"Bucket": probe.name, "Key": key, "ContentLength": len(body), "ContentType": 'application/octet-stream'}
-    headers = {"Content-Type": 'application/octet-stream'}
-    if options.get('checksums', True) is not False:
-      params["ChecksumSHA256"] = base64.b64encode(bytes.fromhex(sha256)).decode()
-      headers["x-amz-checksum-sha256"] = params["ChecksumSHA256"]
-    url = probe_client.generate_presigned_url('put_object', Params=params, ExpiresIn=300)
+    params, headers = upload_request(options, key, len(body), sha256)
+    url = state['s3'].generate_presigned_url('put_object', Params=params, ExpiresIn=300)
     with http_session(address_checks(options)) as http:
       answer = http.put(url, data=body, headers=headers, timeout=(5, 20), allow_redirects=False, verify=ca_bundle())
     if answer.status_code >= 300:
@@ -917,12 +976,7 @@ def check(options: dict, secret: Optional[str], purposes=None) -> dict:
     state['written'] = False
 
   where = f"arn:aws:s3:::{probe.name}/{probe.prefix}*"
-  denied = lambda action: lambda e: (  # noqa: E731
-    f"Allow {action} on {where} for these credentials: copy the policy below." if 'AccessDenied' in str(e) or '403' in str(e)
-    else "Check the bucket's name and region." if any(code in str(e) for code in ('NoSuchBucket', 'PermanentRedirect', '301', 'AuthorizationHeaderMalformed', 'IllegalLocationConstraint'))
-    else "Check the access key and its secret." if any(code in str(e) for code in ('InvalidAccessKeyId', 'SignatureDoesNotMatch'))
-    else "Check that the server reaches the storage (its endpoint, the server's network and proxy)."
-  )
+  denied = lambda action: lambda e: storage_hint(options, e, f"Allow {action} on {where} for these credentials: copy the policy below.")  # noqa: E731
 
   def parts_hint(e: Exception) -> str:
     # buckets connected before files were sent in parts lack the last two actions
@@ -970,11 +1024,8 @@ def check_read_only(options: dict, secret: Optional[str]) -> dict:
   where = f"arn:aws:s3:::{probe.name}/{probe.prefix}*"
 
   def hint(action: str) -> Callable[[Exception], str]:
-    return lambda e: (
-      f"Allow {action} on {where if action == 's3:GetObject' else f'arn:aws:s3:::{probe.name}'} for these credentials: copy the policy below." if 'AccessDenied' in str(e) or '403' in str(e)
-      else "Check the bucket's name and region." if any(code in str(e) for code in ('NoSuchBucket', 'PermanentRedirect', '301', 'AuthorizationHeaderMalformed', 'IllegalLocationConstraint'))
-      else "Check the access key and its secret." if any(code in str(e) for code in ('InvalidAccessKeyId', 'SignatureDoesNotMatch'))
-      else "Check that the server reaches the storage (its endpoint, the server's network and proxy).")
+    resource = where if action == 's3:GetObject' else f'arn:aws:s3:::{probe.name}'
+    return lambda e: storage_hint(options, e, f"Allow {action} on {resource} for these credentials: copy the policy below.")
 
   def step(id_: str, label: str, run: Callable[[], None], hint_: Callable[[Exception], str]) -> bool:
     try:
@@ -1063,7 +1114,7 @@ def trust_policy(options: dict, principal: Optional[str]) -> dict:
   }]}
 
 
-_identity = {"expires": 0.0, "arn": None}
+_identity: dict = {"expires": 0.0, "arn": None}
 
 
 def server_identity() -> Optional[str]:
@@ -1212,7 +1263,7 @@ def external_id_for(scope: str, url: str) -> str:
   """
   import hashlib
   import hmac
-  from backend import app
+  from backend.flask_app import app
   key = str(app.config.get('SECRET_KEY') or '').encode()
   # (not one f-string: Python 3.11 takes no backslash inside an f-string's expression)
   message = f"bucket-external-id\0{scope}\0{url}".encode()
@@ -1275,7 +1326,7 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
   Connects a bucket for `scope` (or changes `row`), after testing it: (row, the test's result). Not saved when the test
   fails. The scope's other buckets stop taking new runs.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .models import Bucket as Row
   from .audit import audit
   scope = check_scope(scope)
@@ -1314,7 +1365,7 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
     db_session.flush()
     action, changes = 'bucket.create', None
   else:
-    changes = {key: {"from": existing.get(key), "to": options.get(key)} for key in OPTION_KEYS if (existing or {}).get(key) != options.get(key)}
+    changes = {key: {"from": (existing or {}).get(key), "to": options.get(key)} for key in OPTION_KEYS if (existing or {}).get(key) != options.get(key)}
     if encrypted and secret != (encryption.decrypt(row.secret_encrypted) if row.secret_encrypted else None):
       changes["secret_access_key"] = {"from": "(hidden)", "to": "(changed)"}
     if not row.enabled:
@@ -1355,7 +1406,7 @@ def remove(row, force: bool = False, record: Optional[Callable] = None) -> int:
   Forgets a bucket, not its files. Refused while runs, commits' artifacts or exports are in it, unless `force`: the web
   app couldn't show their files, batches couldn't fetch the artifacts, exports couldn't be deleted
   """
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit
   runs = runs_in(row)
   commits = commits_in(row)

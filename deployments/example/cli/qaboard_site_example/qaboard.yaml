@@ -1,5 +1,7 @@
 # Defaults for every project of the site: projects' qaboard.yaml are merged on top of it (QABOARD_SITE_CONFIG).
 # Check them with the JSON schema: tests/test_schemas.py
+# Optional: a storage that the server and the machines running qa mount at the same path. Without it, runs send their
+# files to the server: https://samsung.github.io/qaboard/docs/storage/where-is-the-data
 storage: /mnt/qaboard
 runners:
   default: local

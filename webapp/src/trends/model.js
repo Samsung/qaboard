@@ -1,6 +1,6 @@
 // Metrics over a branch's commits, from what their definitions say (qaboard/metrics.py):
 // - `group`, a path like "Benchmarks/codec": metrics of a group are shown together, filtered and summarized at each level,
-// - `aggregation`: how a commit's value comes from its runs (sum, average, median),
+// - `aggregation`: how a commit's value comes from its runs (average by default, median, sum, geomean),
 // - `part_of` and `intent`: the parts of a total (passed, failed... of tests), stacked, and their color.
 // Nothing here knows about tests or benchmarks: `qa upload` describes their metrics that way, projects can do the same.
 //
@@ -12,6 +12,8 @@ const is_number = value => typeof value === 'number' && Number.isFinite(value);
 export const AGGREGATIONS = {
   sum: values => values.reduce((a, b) => a + b, 0),
   average: values => values.reduce((a, b) => a + b, 0) / values.length,
+  // null with zeros or negative values: it has no meaning
+  geomean: values => values.every(value => value > 0) ? Math.exp(values.reduce((a, b) => a + Math.log(b), 0) / values.length) : null,
   median: values => {
     const sorted = [...values].sort((a, b) => a - b);
     const middle = sorted.length >> 1;
@@ -20,7 +22,7 @@ export const AGGREGATIONS = {
 };
 // the keys of what the server aggregated: tests_sum, tests_median...
 const AGGREGATED = new RegExp(`_(${Object.keys(AGGREGATIONS).join('|')})$`);
-const aggregationOf = definition => AGGREGATIONS[definition?.aggregation] ? definition.aggregation : 'median';
+const aggregationOf = definition => AGGREGATIONS[definition?.aggregation] ? definition.aggregation : 'average';
 
 // "Benchmarks / codec" => ["Benchmarks", "codec"]
 const groupPath = group => typeof group === 'string' ? group.split('/').map(s => s.trim()).filter(Boolean) : [];
@@ -235,8 +237,11 @@ export function scopeOf(series_list, count) {
 }
 
 const median = values => AGGREGATIONS.median(values);
-// how far b is from a: a log ratio for positive values (2x and 0.5x are as far), else a difference
-const distance = (a, b) => a > 0 && b > 0 ? Math.log(b / a) : b - a;
+// a ratio only means something between positive values, and not for metrics in dB, temperatures...: their definition says
+// `change: absolute`. Their changes are differences.
+const has_ratio = (a, b, definition) => a > 0 && b > 0 && definition.change !== 'absolute';
+// how far b is from a: a log ratio (2x and 0.5x are as far), else a difference
+const distance = (a, b, definition) => has_ratio(a, b, definition) ? Math.log(b / a) : b - a;
 
 // How a series changed over the commits: {first, last, ratio, direction, step, usual, beyond}
 // - baseline: 'first' compares the last value with the first, 'previous' with the one before,
@@ -256,23 +261,25 @@ export function changeOf(series, { baseline = 'first', from = 0, to = series.val
   const last_index = present[present.length - 1];
   const first_index = baseline === 'previous' ? present[present.length - 2] : present[0];
   const first = series.values[first_index], last = series.values[last_index];
-  // a ratio only means something between positive values: otherwise the change is shown as a difference
-  const ratio_of = (a, b) => a > 0 && b > 0 ? b / a : (a === b ? 1 : null);
+  const { definition } = series;
+  const ratio_of = (a, b) => has_ratio(a, b, definition) ? b / a : (a === b ? 1 : null);
   const ratio = ratio_of(first, last);
   const moves = [];
   let step = null;
   for (let k = 1; k < present.length; k++) {
     const a = series.values[present[k - 1]], b = series.values[present[k]];
-    const move = Math.abs(distance(a, b));
+    const move = Math.abs(distance(a, b, definition));
     moves.push(move);
     if (!step || move > step.move)
       step = { move, index: present[k], previous_index: present[k - 1], from: a, to: b, ratio: ratio_of(a, b), delta: b - a };
   }
   const usual = median(moves);
-  const total = Math.abs(distance(first, last));
+  const total = Math.abs(distance(first, last, definition));
   const relative = first !== 0 ? Math.abs((last - first) / first) : (last === 0 ? 0 : Infinity);
   let direction = 'same';
-  if (relative >= MIN_CHANGE) {
+  // the project says how much its metrics may change (a function of its definition, from the app)
+  const { tolerates } = series.definition;
+  if (last !== first && (tolerates ? !tolerates(last, first) : relative >= MIN_CHANGE)) {
     const smaller_is_better = series.definition.smaller_is_better;
     if (smaller_is_better === true) direction = last < first ? 'better' : 'worse';
     else if (smaller_is_better === false) direction = last > first ? 'better' : 'worse';
@@ -312,12 +319,15 @@ export function countDirections(rows) {
 }
 
 // A group's summary over the commits: the geometric mean of each series against its first value (1 = no change),
-// oriented so that above 1 is always more of the metric. Only series with positive values, all present at each point
-// they are averaged at: with `same_scope`, only those in every measured commit, so the mean always covers the same
-// metrics. Returns {values, counts}: `counts[i]` series behind `values[i]`.
+// oriented so that above 1 is always more of the metric. Only series with ratios to average (has_ratios), all present at
+// each point they are averaged at: with `same_scope`, only those in every measured commit, so the mean always covers the
+// same metrics. Returns {values, counts, members, left_out}: `counts[i]` series behind `values[i]`, `left_out` how many
+// have no ratios.
+const has_ratios = s => s.definition.change !== 'absolute' && !/^\s*dB/.test(s.definition.suffix ?? '') && s.values.every(v => v === null || v > 0);
 export function groupIndex(series_list, count, { same_scope = true } = {}) {
   const scope = scopeOf(series_list, count);
-  const members = (same_scope ? scope.common : series_list).filter(s => s.values.every(v => v === null || v > 0));
+  const in_scope = same_scope ? scope.common : series_list;
+  const members = in_scope.filter(has_ratios);
   const values = Array.from({ length: count }, () => null);
   const counts = Array.from({ length: count }, () => 0);
   const firsts = members.map(s => s.values.find(v => v !== null));
@@ -333,7 +343,7 @@ export function groupIndex(series_list, count, { same_scope = true } = {}) {
       counts[i] = n;
     }
   }
-  return { values, counts, scope, members };
+  return { values, counts, scope, members, left_out: in_scope.length - members.length };
 }
 
 // Whether a group's metrics all go the same way: its summary is then better or worse, not only different
@@ -349,7 +359,9 @@ export function formatNumber(value, precision) {
   const abs = Math.abs(value);
   if (Number.isInteger(value) && abs < 1e6) return value.toLocaleString('en');
   if (abs >= 1e5) return compact.format(value);
-  if (precision !== undefined) return value.toLocaleString('en', { maximumFractionDigits: precision });
+  // significant digits, as on commit pages. 0: whole numbers
+  if (precision === 0 && abs >= 0.5) return value.toLocaleString('en', { maximumFractionDigits: 0 });
+  if (precision > 0) return value.toLocaleString('en', { maximumSignificantDigits: precision });
   return value.toLocaleString('en', { maximumSignificantDigits: 3 });
 }
 // as the metric's definition says: its scale, precision and unit (0.0042 with scale 1000 and " ms" => "4.2 ms")
@@ -367,6 +379,11 @@ export function formatRatio(ratio) {
   // a real minus sign, as wide as the plus
   return `${percent > 0 ? '+' : '−'}${text.replace('-', '')}%`;
 }
+// a change in the metric's unit: "+4.7 dB". Percentages change by points.
+export const formatChange = (delta, definition = {}) => {
+  const percentage = definition.suffix?.trim() === '%';
+  return `${delta > 0 ? '+' : '−'}${formatValue(Math.abs(delta), percentage ? { ...definition, suffix: ' pts' } : definition)}`;
+};
 export const formatDelta = delta => `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${formatNumber(Math.abs(delta))}`;
 export const plural = (n, word, words = `${word}s`) => `${n.toLocaleString('en')} ${n === 1 ? word : words}`;
 

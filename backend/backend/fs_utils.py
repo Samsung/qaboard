@@ -14,7 +14,7 @@ import tempfile
 import traceback
 import subprocess
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -375,7 +375,7 @@ def as_user(user, f, *args, **kwargs):
         except Exception as e:
           # the parent raises it again: without this, logs and Sentry only see where the parent raised it
           e.add_note(f"Raised in a child process, as {user}:\n{traceback.format_exc().rstrip()}")
-          e.raised_as = user # we did act as them
+          setattr(e, 'raised_as', user) # we did act as them
           result = e
         with open(result_path, 'wb') as file:
           pickle.dump(result, file, pickle.HIGHEST_PROTOCOL)
@@ -470,14 +470,14 @@ def freed_by_deleting(path) -> int:
   return max(0, measured["bytes"] - measured["linked_bytes"])
 
 
-def measure(path: Path, seen_inodes: set = None) -> dict:
+def measure(path: Path, seen_inodes: Optional[set] = None) -> dict:
   """
   What's in a folder (or a file): {bytes, files, linked_bytes, owners: {uid: bytes}, newest_mtime}, without following
   symlinks. Files with several hard links count once per `seen_inodes` (pass the same set to measure several folders);
   `linked_bytes` is their share: deleting this folder doesn't free them while their other links exist.
   Unreadable folders are skipped: `errors` counts them.
   """
-  totals = {"bytes": 0, "files": 0, "linked_bytes": 0, "owners": {}, "newest_mtime": 0, "errors": 0}
+  totals: dict = {"bytes": 0, "files": 0, "linked_bytes": 0, "owners": {}, "newest_mtime": 0, "errors": 0}
   seen = seen_inodes if seen_inodes is not None else set()
   def add(stat):
     if stat.st_nlink > 1:

@@ -30,7 +30,9 @@ from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_in
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
+from ..commit_ids import id_filter
 from ..models import CiCommit, Project, Batch
 from ..config import qaboard_data_shared_dir
 from ..shell_utils import safe_user_name, lsf_bridge_command
@@ -326,8 +328,8 @@ def batches_warnings(name, files, defined, aliases, tests, missing_inputs, artif
 
 
 def missing_inputs_from_logs(logs):
-  """The inputs `qa batch` warned it didn't find, like recording_missing_inputs()."""
-  pattern = r'No inputs found (?:for the batch|matching) "(.*?)".*? under "?(.*?)"?\.?$'
+  """The inputs `qa batch` warned it didn't find, like recording_missing_inputs() (messages: qaboard/iterators.py, "for the batch" before 2027-05)."""
+  pattern = r'[Nn]o inputs found (?:for the batch|matching) "(.*?)".*? under "?(.*?)"?\.?$'
   return [{"input": m.group(1), "database": m.group(2)} for m in re.finditer(pattern, logs, re.MULTILINE)]
 
 
@@ -375,7 +377,7 @@ def resolve_collections(files_batches, project_id) -> Optional[dict]:
   if not refs:
     return None
   from qaboard.input_collections import CollectionError
-  from ..input_collections import parse_ref, is_visible_from
+  from ..inputs.collections import parse_ref, is_visible_from
   from .collections import in_process_resolver
   resolve = in_process_resolver(project_id)
   resolved = {}
@@ -495,7 +497,7 @@ def get_group():
 
     # the files shared with the project, and the user's
     try:
-        files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group), "exists": True} for group in groups]
+        files: list[dict] = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group), "exists": True} for group in groups]
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     # e.g. the snapshot of the batches of an earlier batch, to run them again: read last, like when starting
@@ -512,7 +514,7 @@ def get_group():
       try:
           ci_commit = CiCommit.query.filter(
               CiCommit.project_id == project_id,
-              CiCommit.hexsha.startswith(commit_id),
+              id_filter(CiCommit.hexsha, commit_id),
           ).one()
       except NoResultFound:
           return jsonify("Sorry, the commit id was not found"), 404
@@ -576,7 +578,7 @@ def get_group():
             f"The batch still runs them: `qa batch` lists them where it runs. To check them, run `qa batch {' '.join(names)} --list`. See {docs_link(DOCS)}"
         )
         return response([], [], unlisted=True)
-    if has_custom_iter_inputs:
+    if ci_commit and has_custom_iter_inputs:
         cwd = ci_commit.artifacts_dir
         # We run code from this folder, which comes from unauthenticated API calls
         try:
@@ -611,6 +613,10 @@ def get_group():
                 Path(collections_file).unlink(missing_ok=True)
         if process.stderr:
             logger.debug("Listing the tests of %s %s %s: stderr: %s", project_id, commit_id, name, process.stderr)
+        if process.returncode and re.search(r'^error: ".*" (?:is not a batch|matches no batch)', process.stderr, re.MULTILINE):
+            # `qa batch` refuses names that are neither batches nor inputs (iter_inputs in qaboard/iterators.py):
+            # we explain them like when we list the tests ourselves
+            return response([], missing_inputs_from_logs(process.stderr))
         try:
             process.check_returncode()
             runs = json.loads(process.stdout)
@@ -744,7 +750,7 @@ def list_batches():
         # agents run the batches of the commit's own files, which we don't have: people type their names
         return jsonify({"batches": [], "files": [], "warnings": [], "agents": True, **({"definition": None} if request.args.get("definition") else {})})
     try:
-        files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group, create=False), "exists": True} for group in list(data.get("groups") or [])]
+        files: list[dict] = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group, create=False), "exists": True} for group in list(data.get("groups") or [])]
     except (ValueError, TypeError) as e:
         return jsonify({"error": f"Invalid groups: {e}"}), 400
     for f in files:
@@ -759,7 +765,7 @@ def list_batches():
     artifacts_dir = None
     if commit_id:
         try:
-            ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(commit_id)).one()
+            ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, commit_id)).one()
         except NoResultFound:
             return jsonify({"error": "The commit was not found"}), 404
         artifacts_dir = ci_commit.repo_artifacts_dir
@@ -973,7 +979,7 @@ def _dispatch_kubernetes(qa_batch_path, log_dir, user_info, ci_commit, do_optimi
 
 def find_commit(project_id, hexsha):
     return (CiCommit.query
-            .filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(hexsha))
+            .filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, hexsha))
             .order_by(CiCommit.id)
             .first())
 
@@ -987,7 +993,7 @@ def lookup_commit(project_id, hexsha):
     if exact is not None:
         return exact, None
     matches = (CiCommit.query
-               .filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(hexsha))
+               .filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, hexsha))
                .order_by(CiCommit.id)
                .limit(3)
                .all())
@@ -1011,7 +1017,7 @@ MAX_RESOLVED_BATCHES = 10_000
 def resolved_batches(names, aliases) -> List[str]:
     """resolve_aliases(), with a limit: sent batch files are untrusted. Raises ValueError."""
     try:
-        resolved = list(itertools.islice(resolve_aliases(names, aliases), MAX_RESOLVED_BATCHES + 1))
+        resolved: list = list(itertools.islice(resolve_aliases(names, aliases), MAX_RESOLVED_BATCHES + 1))
     except RecursionError: # older qaboard packages, whose resolve_aliases didn't stop
         raise ValueError("The aliases refer to each other.")
     if len(resolved) > MAX_RESOLVED_BATCHES:
@@ -1114,8 +1120,11 @@ def pipeline_batches(batches, merged_batches):
         if not isinstance(batch_context, dict) or batch_context.get('type', " ") != 'pipeline':
             continue
         for key in batch_context.keys():
-            if key.lower() in ['configuration', 'configurations', 'configs']:
-                for step in batch_context.get(key, []) or []:
+            if key.lower() in ['steps', 'configuration', 'configurations', 'configs']:
+                steps = batch_context.get(key, []) or []
+                # YAML anchors can give lists of steps: - *common-steps
+                steps = [s for item in (steps if isinstance(steps, list) else [steps]) for s in (item if isinstance(item, list) else [item])]
+                for step in steps:
                     if isinstance(step, dict) and 'batch' in step.keys():
                         step_config = step.get('batch')
                         if isinstance(step_config, str): batches.append(step_config)
@@ -1305,7 +1314,7 @@ def check_tuning_request(ci_commit, data, user_name=None):
         "batches": batches,
         "definitions": definitions,
         "batches_files": batches_files,
-        # those of the errors that say that nothing runs batches from here (webapp/src/batchSituation.js says it first)
+        # those of the errors that say that nothing runs batches from here (webapp/src/batches/batchSituation.js says it first)
         "runner_problems": runner_problems,
     }
 

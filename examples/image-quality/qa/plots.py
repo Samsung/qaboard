@@ -6,7 +6,8 @@ import json
 
 import numpy as np
 
-COLORS = {'R': '#cd4246', 'G': '#238551', 'B': '#2d72d2', 'Y': '#404854', 'accent': '#c87619'}
+COLORS = {'R': '#cd4246', 'G': '#238551', 'B': '#2d72d2', 'Y': '#404854', 'accent': '#c87619',
+          'curve': '#2d72d2'}   # readable in the web app's light and dark themes
 
 
 def save(path, data, layout):
@@ -24,7 +25,7 @@ def edge_profile(path, edge):
     peak = int(np.argmax(esf))
     save(path, [
         {'type': 'scatter', 'mode': 'lines', 'name': 'Edge profile', 'x': rounded(x, 2), 'y': rounded(esf, 2),
-         'line': {'color': COLORS['Y'], 'width': 2}},
+         'line': {'color': COLORS['curve'], 'width': 2}},
         {'type': 'scatter', 'mode': 'lines', 'name': 'Bright level', 'x': [float(x[0]), float(x[-1])],
          'y': [round(edge['bright'], 2)] * 2, 'line': {'color': COLORS['accent'], 'width': 1, 'dash': 'dot'}},
     ], {
@@ -40,7 +41,7 @@ def mtf(path, edge):
     keep = edge['frequency'] <= 1.0
     save(path, [
         {'type': 'scatter', 'mode': 'lines', 'name': 'MTF', 'x': rounded(edge['frequency'][keep], 3),
-         'y': rounded(edge['mtf'][keep], 3), 'line': {'color': COLORS['Y'], 'width': 2}},
+         'y': rounded(edge['mtf'][keep], 3), 'line': {'color': COLORS['curve'], 'width': 2}},
         {'type': 'scatter', 'mode': 'markers', 'name': 'MTF50', 'x': [round(edge['mtf50'], 4)], 'y': [0.5],
          'marker': {'color': COLORS['accent'], 'size': 9}},
     ], {

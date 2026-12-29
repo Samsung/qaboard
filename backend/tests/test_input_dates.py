@@ -1,11 +1,11 @@
-"""The inputs' dates (backend/input_dates.py): what's read from metadata, EXIF and files, and the filters' days"""
+"""The inputs' dates (backend/inputs/dates.py): what's read from metadata, EXIF and files, and the filters' days"""
 import datetime
 import os
 
 import pytest
 
-from backend import input_dates as dates
-from backend.input_collections import CollectionError
+from backend.inputs import dates
+from backend.inputs.collections import CollectionError
 
 
 @pytest.mark.parametrize('value, expected', [
@@ -134,6 +134,8 @@ def test_the_days_of_modification_times_are_the_time_zones():
   assert dates.bounds('modified', [None, '2025-03-30'], 'UTC') == (None, '2025-03-31 00:00:00')
   assert dates.clean_timezone(None) == 'UTC'
   assert dates.clean_timezone('America/Argentina/Buenos_Aires') == 'America/Argentina/Buenos_Aires'
+  # what browsers say in India: an old name, which Debian's time zones don't have
+  assert dates.clean_timezone('Asia/Calcutta') == 'Asia/Calcutta'
   for wrong in ('Mars/Olympus', '../etc/passwd', 'localtime', "UTC'"):
     with pytest.raises(CollectionError):
       dates.clean_timezone(wrong)

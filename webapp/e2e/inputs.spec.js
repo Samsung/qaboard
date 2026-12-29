@@ -1,5 +1,5 @@
 // The Inputs page, the Collections page and a collection's page, against a mocked API: they load, select, open the viewer, without errors.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const commit = {
@@ -82,6 +82,17 @@ test('inputs: filter by date, in the timeline and the calendar', async ({ page }
   await page.getByRole('button', { name: 'March 2025: 20 inputs' }).click();
   await expect(page).toHaveURL(/recorded=2025-03-01\.\.2025-03-31/);
   await expect(page.getByText('recorded March 2025', { exact: true })).toBeVisible();
+  // the slider under it: dragged from March's start to its end, it starts in April
+  await page.getByRole('button', { name: 'Clear the days recorded' }).click();
+  const start = page.getByRole('slider', { name: 'Start of the days recorded' });
+  await expect(start).toHaveAttribute('aria-valuetext', 'no limit');
+  const [handle, bar] = [await start.boundingBox(), await page.getByRole('button', { name: 'March 2025: 20 inputs' }).boundingBox()];
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + bar.width, handle.y, { steps: 5 });
+  await expect(page.getByText('since Apr 1, 2025', { exact: true })).toBeVisible();
+  await page.mouse.up();
+  await expect(page).toHaveURL(/recorded=2025-04-01\.\.(&|$)/);
   // only a first day, once the calendar closes, is "since"
   await page.getByRole('button', { name: 'Clear the days recorded' }).click();
   await page.getByLabel('First day recorded').click();
@@ -100,7 +111,7 @@ test('a collection', async ({ page }) => {
   await expect(page.getByLabel('qa/batches.yaml')).toContainText(/collections:\s+- night\/hard-cases@1/);
   await expect(page.getByLabel('qa/batches.yaml')).not.toContainText('- collection:');
   await page.getByRole('tab', { name: /Python/ }).click();
-  await expect(page.getByLabel('Python', { exact: true })).toContainText('for item in collection:');
+  await expect(page.getByRole('tabpanel', { name: 'Python' })).toContainText('for item in collection:');
   // back to the Collections: their own page, apart from the Inputs
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: /Collections/ }).click();
   await expect(page).toHaveURL(new RegExp(`/${project}/collections$`));

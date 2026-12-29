@@ -482,8 +482,15 @@
   pointer-events: none;
 }
 .qiv-diff-pane {
+  container-type: inline-size;
   pointer-events: none;
   background: transparent;
+}
+/* three images on a phone: no room for the legend, the settings above say the same */
+@container (max-width: 160px) {
+  .qiv-diff-pane .qiv-legend {
+    display: none;
+  }
 }
 /* between the images, it moves them like they do */
 .qiv-diff-pane.qiv-diff-between {
@@ -534,6 +541,18 @@
 }
 .qiv-label-right {
   right: 6px;
+}
+/* above the images, side by side */
+.qiv-names {
+  position: relative;
+  max-width: 100%;
+  height: 25px;
+  margin: 0 auto;
+}
+.qiv-names .qiv-label {
+  top: auto;
+  bottom: 3px;
+  box-shadow: none;
 }
 .qiv-label-detail {
   margin-left: 6px;
@@ -633,7 +652,8 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  max-width: calc(100% - 150px);
+  /* what's at the right keeps its place, unless the pane is narrow: the legend needs 200px to say anything */
+  max-width: max(100% - 150px, min(100% - 12px, 200px));
 }
 .qiv-legend,
 .qiv-values-badge {
@@ -661,20 +681,29 @@
 /* on the legend's dark background, whatever the theme */
 .qiv-legend .qiv-legend-warning {
   gap: 3px;
+  flex-shrink: 1000;
+  /* its icon */
+  min-width: 12px;
   max-width: none;
+  overflow: hidden;
   color: #ffb45e;
   font-size: inherit;
   cursor: help;
 }
 .qiv-legend-bar {
   display: inline-block;
-  flex: 0 1 90px;
-  min-width: 48px;
+  flex: 0 100 90px;
+  min-width: 24px;
   height: 8px;
   border-radius: 2px;
 }
-/* in a narrow pane, the colors' explanation gives way first: the tooltip has it */
-.qiv-legend > .qiv-muted:last-child {
+/* in a narrow pane, the colors' explanation gives way first, then the scale, then the method's name: the tooltip
+   has them. The ends of the scale stay in the box */
+.qiv-legend > .qiv-legend-note {
+  flex-shrink: 10000;
+}
+.qiv-legend > .qiv-legend-note,
+.qiv-legend > .qiv-legend-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -752,6 +781,10 @@
   height: 40px;
   object-fit: contain;
   background: var(--qiv-pane);
+}
+/* A thumbnail's place, until the image's size is known */
+.qiv-region-pending {
+  height: 40px;
 }
 .qiv-region span {
   max-width: 110px;

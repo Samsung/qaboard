@@ -34,7 +34,7 @@ def test_return_page(next_url, page):
 def test_link(monkeypatch):
   from itsdangerous import URLSafeTimedSerializer
   from backend.sign_in import email_verification
-  # not backend.app's key: the tests' app is a mock, that would refuse it to the next tests once deleted
+  # not the app's key: the tests' app is a mock, that would refuse it to the next tests once deleted
   monkeypatch.setattr(email_verification, '_serializer', lambda: URLSafeTimedSerializer('a secret', salt=email_verification.SALT))
   monkeypatch.setenv('QABOARD_URL', 'https://qaboard.example.com/')
   user = SimpleNamespace(id=1, email='alice@example.com')
@@ -42,6 +42,8 @@ def test_link(monkeypatch):
   assert url._replace(query='').geturl() == 'https://qaboard.example.com/verify-email'
   query = parse_qs(url.query)
   assert query["next"] == ['/device?code=WDJB-MJHT&x=1']
-  assert query["token"] == [email_verification.make_token(user)]
+  # tokens have the time, in seconds: two of them can differ
+  token, = query["token"]
+  assert email_verification._serializer().loads(token) == email_verification._serializer().loads(email_verification.make_token(user))
   assert 'next' not in parse_qs(urlparse(email_verification.link(user)).query)
   assert 'next' not in parse_qs(urlparse(email_verification.link(user, 'https://evil.example/')).query)

@@ -8,7 +8,8 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 import { TuningForm } from '../forms';
 import { usePrefillLink } from '../LinkPrefill';
 import { prefill_link } from '../prefill_link';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
+import { useSelected } from '../../../routing/selection';
 import { renderWithProviders } from '../../../test-utils';
 import { usePrefsStore } from '../../../stores/prefs';
 
@@ -22,7 +23,7 @@ const metrics = { default_metric: 'loss', main_metrics: ['loss'], available_metr
 const commit = { id: 'abcdef12', branch: 'master' };
 
 const Page = () => {
-  usePrefillLink('proj');
+  usePrefillLink('proj', useSelected().query.prefill);
   return <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>;
 };
 const show = () => renderWithProviders(<HistoryRouter history={history}><Page/></HistoryRouter>, { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} });

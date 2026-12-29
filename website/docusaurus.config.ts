@@ -340,7 +340,7 @@ let config: Config = {
         copyright: "Made with ❤️ at Samsung. Apache 2.0 License. Built with Docusaurus.",
       },
       prism: {
-        additionalLanguages: ['nginx', 'bash', 'python'],
+        additionalLanguages: ['nginx', 'bash', 'python', 'matlab'],
         theme: prismThemes.github,
         darkTheme: prismThemes.dracula,
       },

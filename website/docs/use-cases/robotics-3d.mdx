@@ -18,6 +18,8 @@ against the ground truth and the reference's, the map it built, and what the sen
 - **The map, in 3D.** Orbit the point cloud the robot built, against where the points really are.
 - **The recording, replayed.** What the robot saw and where it thought it was, from an MCAP file, in the Rerun
   viewer next to the reference's, at the same time.
+- **The errors in the robot's log, counted.** `qa upload drive.mcap` says what went wrong and when, and makes metrics of
+  the topics you name ([robots' recordings](/docs/robot-recordings)).
 - **The sensors, in sync with the result.** Sensor videos play next to the reference's, frame by frame, so
   you see the moment the estimate leaves the truth.
 - **Regressions caught per sequence.** Trends follows a trajectory metric commit after commit; `qa gate`
@@ -54,7 +56,8 @@ error of one sequence across commits, so the step where the fast figure-8 starte
 
 ## How it's set up {/* #the-configuration */}
 Each sequence is a folder with a `sequence.yaml`: the path and the warehouse's seed. The 6DoF viewer reads tab-separated
-poses, with the ground truth in `GT_final.txt`; the point cloud viewer reads PCD files, with an optional ground truth. The recording is an MCAP file written with the
+poses, with the ground truth in `GT_final.txt`, and the *.tum* files most SLAM tools write
+([formats](/docs/viewers#trajectories)); the point cloud viewer reads PCD files, with an optional ground truth. The recording is an MCAP file written with the
 Foxglove SDK (`qa/recording.py`).
 
 <RepoFile path="examples/robotics-3d/qaboard.yaml" title="qaboard.yaml" section="inputs,outputs,gate" />
@@ -95,7 +98,7 @@ qa batch ci                     # the 6 sequences
 
 `qa batch ci` shows the results in the web app. With the
 [quickstart](/docs/get-started/quickstart#save-results-from-your-computer)'s server, first
-`export QABOARD_URL=http://localhost:5151 QA_STORAGE=/tmp/qaboard`. See the example's
+[connect `qa` to it](/docs/get-started/quickstart#save-results-from-your-computer). See the example's
 [README](https://github.com/Samsung/qaboard/tree/master/examples/robotics-3d#readme) for the flags and the tuning
 sweep.
 

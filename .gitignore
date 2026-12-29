@@ -280,6 +280,8 @@ dlldata.c
 project.lock.json
 project.fragment.lock.json
 artifacts/
+# the web app's Artifacts page is code
+!webapp/src/artifacts/
 **/Properties/launchSettings.json
 
 *_i.c
@@ -541,7 +543,7 @@ users_restrict.yml
 # git worktrees of Claude Code agents
 .claude/worktrees/
 
-# scripts/dev.py: the local development server (database, results, logs)
+# tests/scripts/dev.py: the local development server (database, results, logs)
 /.dev/
 
 # Redis snapshots written by a local redis-server

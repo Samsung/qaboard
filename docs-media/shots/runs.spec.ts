@@ -71,10 +71,10 @@ shot('runs/experiments', {
   project: DE,
   url: d => runsUrl(d, 'detector'),
   alt: 'The detector\'s Runs page at "detector": the experiments as a tree on the left (lr-sweep, backbone, warmup, '
-    + 'small-objects/mosaic, then quant/qat-int8), with their run counts. On the right, the curves of its 16 runs, one '
-    + 'color per run, above the table of runs.',
-  caption: 'A project\'s trainings, whatever their commit: the experiments as a tree, the runs\' curves together, '
-    + 'and the table that picks the best.',
+    + 'small-objects/mosaic, then quant/qat-int8), with their run counts. On the right, the table of its 16 runs, '
+    + 'above their curves, one color per run.',
+  caption: 'A project\'s trainings, whatever their commit: the experiments as a tree, the table that '
+    + 'picks the best, and the runs\' curves together.',
   viewport: { width: 1440, height: 1000 },
   actions: async ui => {
     // the level's experiments, under it in the tree
@@ -91,7 +91,7 @@ shot('runs/mean-and-range', {
   url: d => runsUrl(d, 'detector/lr-sweep', { group_by: 'lr', lines: 'mean' }),
   alt: 'The learning rate sweep grouped by lr as Mean and range: a line per learning rate, the mean of 3 seeds in a '
     + 'band. 0.001 ends highest; 0.003 climbs faster, ends lower, and its loss spikes where a seed diverged. The table '
-    + 'below splits the 9 runs in 3 groups.',
+    + 'above splits the 9 runs in 3 groups, each with its mean and spread.',
   caption: 'Group by a parameter, then draw each group as its mean and range: what a learning rate gives over several '
     + 'seeds, not what one seed gave.',
   viewport: { width: 1440, height: 1500 },
@@ -132,7 +132,7 @@ shot('runs/checkpoints', {
   target: page => [panel(page).getByRole('tablist'), panel(page).getByText('closes the run')],
 });
 
-// The validation curves of the sweep, the best run hovered in the table below: its curves come forward, the others
+// The validation curves of the sweep, the best run hovered in the table above: its curves come forward, the others
 // fade. 16:10, like the landing's tiles (readable at about 370 px wide), which show it too
 shot('runs/hover-curves', {
   project: DE,

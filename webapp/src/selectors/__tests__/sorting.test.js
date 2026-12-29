@@ -20,6 +20,14 @@ describe('sorted_ids', () => {
     expect(sort(runs, 'test_input_path', -1)).toEqual([1, 2, 3]);
   });
 
+  test('pipelines come first, whatever the order', () => {
+    const runs = [run(1, 'a.png', { metrics: { psnr: 30 } }), run(2, 'PIPELINE', { batch: 'calibration', metrics: { psnr: 10 } }), run(3, 'b.png', { metrics: { psnr: 40 } }), run(4, 'x', { output_type: 'pipeline' })];
+    expect(sort(runs, 'test_input_path')).toEqual([2, 4, 1, 3]);
+    expect(sort(runs, 'test_input_path', -1)).toEqual([4, 2, 3, 1]);
+    expect(sort(runs, 'psnr', -1)).toEqual([2, 4, 3, 1]);
+    expect(sort(runs, 'psnr', 1)).toEqual([2, 4, 1, 3]);
+  });
+
   test('sorts by batch, then by name', () => {
     const runs = [run(1, 'b.png', { batch: 'night' }), run(2, 'a.png', { batch: 'night' }), run(3, 'b.png', { batch: 'day' }), run(4, 'a.png', { batch: 'day' })];
     expect(sort(runs, 'data.batch')).toEqual([4, 3, 2, 1]);
@@ -56,12 +64,35 @@ describe('sorted_ids', () => {
 });
 
 
+describe('a metric with the name of an order', () => {
+  const metrics = { available_metrics: { attention: { label: 'Attention' } }, default_metric: 'attention' };
+  test('sorts the runs, also those that do not have it', () => {
+    const runs = [run(1, 'a.png'), run(2, 'b.png', { metrics: { attention: 3 } }), run(3, 'c.png', { metrics: { attention: 5 } }), run(4, 'd.png', { is_failed: true })];
+    expect(sort(runs, 'attention', -1)).toEqual([3, 2, 1, 4]);
+    // the page's default order with a failed run, "What changed": then by the project's default metric
+    const new_commit = normalize_commit({ id: 'n', batches: { default: { label: 'default', data: {}, outputs: by_id(runs) } } });
+    const { new_batch, sorting } = compute_batches({ new_commit, ref_commit: undefined, selected: { selected_batch_new: 'default', selected_batch_ref: 'default' }, metrics });
+    expect(sorting.by).toBe('attention');
+    expect(new_batch.filtered.outputs).toHaveLength(4);
+  });
+});
+
 describe('defaults', () => {
   test('the default metric, else the batches when runs come from several, else the names', () => {
     const runs = [run(1, 'a', { batch: 'night' }), run(2, 'b', { batch: 'day' })];
     expect(default_sort_by(runs, 'psnr')).toBe('psnr');
     expect(default_sort_by(runs)).toBe('data.batch');
     expect(default_sort_by([runs[0]])).toBe('test_input_path');
+    // with something to say about what changed
+    expect(default_sort_by(runs, 'psnr', true)).toBe('attention');
+  });
+
+  test('metrics that say which way is better start worst first', () => {
+    const metrics = { psnr: { smaller_is_better: false }, time: { smaller_is_better: true }, size: { smaller_is_better: null } };
+    expect(['psnr', 'time', 'size'].map(key => effective_sort_order(key, undefined, metrics))).toEqual([1, -1, -1]);
+    expect(order_labels('psnr', metrics)).toEqual(['Lowest (worst) first', 'Highest (best) first']);
+    expect(order_labels('time', metrics)).toEqual(['Lowest (best) first', 'Highest (worst) first']);
+    expect(order_labels('size', metrics)).toEqual(['Lowest first', 'Highest first']);
   });
 
   test('text A to Z and failed first, numbers largest first, unless users chose', () => {
@@ -74,10 +105,10 @@ describe('defaults', () => {
     expect(order_labels('status')).toEqual(['Failed first', 'Succeeded first']);
   });
 
-  test('the commit page sorts by name without a default metric', () => {
+  test('the commit page sorts by name without a reference nor a default metric', () => {
     const commit = normalize_commit({ id: 'c', batches: { default: { id: 1, label: 'default', data: {}, outputs: by_id([run(1, 'b.png'), run(2, 'c.png'), run(3, 'a.png')]) } } });
     const selected = { selected_batch_new: 'default', selected_batch_ref: 'default', filter_batch_new: '', filter_batch_ref: '' };
-    const { new_batch, sorting } = compute_batches({ new_commit: commit, ref_commit: commit, selected, metrics: {} });
+    const { new_batch, sorting } = compute_batches({ new_commit: commit, ref_commit: undefined, selected, metrics: {} });
     expect(new_batch.filtered.outputs.map(Number)).toEqual([3, 1, 2]);
     expect(sorting).toEqual({ by: 'test_input_path', order: 1, default_by: 'test_input_path' });
   });

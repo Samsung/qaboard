@@ -1,22 +1,20 @@
-# QA-Board Backend
-QA-Board's backend built as a [flask](https://flask.pocoo.org) application, with packages managed by `uv`. It exposes an HTTP API used to read/write all the metadata on QA-Board's runs.
+# QA-Board's backend
+The server's HTTP API: a [Flask](https://flask.palletsprojects.com) application, with PostgreSQL, and a worker for
+background jobs. Packages are managed with [`uv`](https://docs.astral.sh/uv/). The rules to follow when you change it are in
+[CLAUDE.md](CLAUDE.md).
 
-## How to start a development backend
-1. First get the code:
+## Start a development backend
+### Without Docker Compose
+The quickest: the database, the backend and the web app from your checkout, with sample data. From the top level of the
+repository ([what it needs](../CONTRIBUTING.md#start-a-development-server)):
 ```bash
-git clone https://github.com/Samsung/qaboard.git
-cd qaboard
+uv run tests/scripts/dev.py up && uv run tests/scripts/dev.py seed
 ```
 
-2. If you want to run a frontend, [go to the README](../webapp/README.md) and without docker run `cd webapp; npm install`.
-
-3. The development backend runs as your user (`$USER`) if the container knows it, else as root. To run as you, add your
-   user to a _passwd_ file in your site's folder and mount it at `/etc/passwd` from your site overlay, with a line
-   like `jdoe:*:1000:1000:Jane Doe:/home/jdoe:/bin/bash`: get yours with `getent passwd $USER`.
-
-4. Start the server:
-
+### With Docker Compose
+The full stack, with nginx and the image server:
 ```bash
+(cd webapp && npm install)   # for the web app, on port 3000: see webapp/README.md
 docker compose -f docker-compose.yml -f development.yml up -d
 
 # With your site's overlay, from its site directory (website/docs/backend-admin/site-directory.mdx)
@@ -27,60 +25,58 @@ docker compose -f docker-compose.yml -f development.yml -f "$QABOARD_SITE_DIR"/m
 export BUILDKIT_PROGRESS=plain
 ```
 
-> **Tip:** If you called `npm install` in the *webapp/*, (see the [README](../webapp)), a frontend connected to the dev backend will also be up on port 3000.
+The development backend runs as your user (`$USER`) if the container knows it, else as root. To run as you, add your
+user to a _passwd_ file in your site's folder and mount it at `/etc/passwd` from your site overlay, with a line
+like `jdoe:*:1000:1000:Jane Doe:/home/jdoe:/bin/bash`: get yours with `getent passwd $USER`.
 
 Get logs and a shell with:
-```
+```bash
 docker compose -f docker-compose.yml -f development.yml logs -f backend
 docker compose -f docker-compose.yml -f development.yml exec backend bash
 ```
 
-Edit _development.yml_ as suits your needs to e.g. change connect to another database using `QABOARD_DB_HOST`.
+To connect to another database, set `QABOARD_DEV_DB_HOST`.
 
-Consult also:
-- [Starting QA-Board Guide](https://samsung.github.io/qaboard/docs/deploy).
-- [Troubleshooting Guide](https://samsung.github.io/qaboard/docs/backend-admin/troubleshooting).
-- To learn how to restore from a backup, read [Backups](https://samsung.github.io/qaboard/docs/backend-admin/deployment#backups).
+See also, for admins: [Start a server](https://samsung.github.io/qaboard/docs/deploy),
+[Troubleshooting](https://samsung.github.io/qaboard/docs/backend-admin/troubleshooting) and
+[Backups](https://samsung.github.io/qaboard/docs/backend-admin/deployment#backups).
 
 On hosts with many concurrent connections, raise the listen backlog:
 ```bash
 sudo sysctl -w net.core.somaxconn=65536
 ```
 
-## Running Tests
-
-### Smoke Tests
-
-Smoke Tests must run inside the Docker backend container.  
-**Important:** You must set this env var: `BACKEND_TEST_MODE=no-mock` in order to run smoke tests without mocks that are used in unit tests.
-```bash
-docker compose exec backend bash -c "cd /qaboard/backend && python -m pytest backend/smoke_tests/ -v -p no:cacheprovider "
-```
-
-### Unit Tests
-
-See `backend/tests/TESTING.md` for details and how-to.
+## Tests
+- **Unit tests** (`tests/`): `uv run python -m pytest -q -p no:cacheprovider tests`. The C headers they need, and how they
+  mock things: [TESTING.md](tests/TESTING.md).
+- **Integration tests** (`integration_tests/`): the real API on a real PostgreSQL, e.g. the development server's
+  ([how](CLAUDE.md)).
+- **Smoke tests** (`smoke_tests/`), in the backend's container, without the unit tests' mocks:
+  ```bash
+  docker compose exec -e BACKEND_TEST_MODE=no-mock backend python -m pytest smoke_tests/ -v -p no:cacheprovider
+  ```
 
 ## Overview
-[sqlalchemy](http://docs.sqlalchemy.org/en/latest/orm/tutorial.html) maps our classes (defined in [/models](models/)) to database tables:
+[SQLAlchemy](https://docs.sqlalchemy.org) maps our classes, in [`backend/models/`](backend/models/), to database tables:
   * **Projects**
   * Versions of the code, called **CiCommits**
   * Each commit has **Batches** of related **Outputs**
   * Each output was run on a specific **TestInputs**
 
-Flask helps us create an HTTP server. It exposes API endpoints defined in the [api/](api/) folder.
-- `api.py`: read/list data about projects/commits/outputs
-- `webhooks.py`: listens for (i) push notification from gitlab (ii) new results sent by `qa`.
-- `tuning.py`: ask for new tuning runs, 
-
-`database.py` manages how we access our database, and connects to the git repository via `gitpython`.
+The API's endpoints are in [`backend/api/`](backend/api/), a file per area, e.g. `projects.py`, `commit.py`, `outputs.py`,
+`tuning.py`, or `webhooks.py` for the push notifications of GitLab and GitHub. They're described in
+[`openapi.yaml`](backend/openapi.yaml). `database.py` connects to the database, `jobs/` has the background jobs, and
+`git_utils.py` reads the projects' repositories.
 
 ## Changing the database schemas
 - when you add/rename/delete tables or fields to the database, you should define a migration
-  * we use [`alembic`](http://alembic.zzzcomputing.com/en/latest/tutorial.html) to manage migrations
-  * you'll find [many examples here](alembic/versions)
+  * we use [`alembic`](https://alembic.sqlalchemy.org/en/latest/tutorial.html) to manage migrations
+  * you'll find [many examples here](backend/alembic/versions)
   * never change a migration once it's merged: databases that ran it won't run it again. Write a new one
     (CI checks it, see `.github/scripts/check_migrations.py`)
+  * each migration runs in its own transaction, while the previous version serves requests. They give up on locks after 2s,
+    log which sessions hold them, and `migrate.sh` tries again (`backend/migration_locks.py`). How to write one that
+    doesn't block the server: "Migrations" in `CLAUDE.md`, and CI checks it
   * `migrate.sh` fails when a migration fails, and the deploy stops: fix the migration (or the database), and deploy again
 
 It's useful to connect to `pgadmin`: at `localhost:5050` on the server's host, with `PGADMIN_DEFAULT_EMAIL` and
@@ -141,16 +137,16 @@ postgresqltuner.pl --host=localhost --database=qaboard --user=qaboard --password
 ```
 
 
-## Monitoring & Application performance (WIP)
-To get information about how much time is spend where in the python code:
+## Profiling and errors
+To see where the Python code spends its time:
 ```python
-from ..utils import profiled
+from backend.utils import profiled
 with profiled():
   ... # code to be profiled
 ```
 
-### SENTRY (Application Monitoring and Error Tracking Software)
-To integrate with SENTRY server, add an environment variable __SENTRY_DSN__ to _\<local\>.yml_, for example:
+### Sentry
+To send errors to a Sentry server, set `SENTRY_DSN` on the backend, e.g. in your overlay:
 ```yml
   backend:
     environment:

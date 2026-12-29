@@ -17,13 +17,24 @@ export interface ImageDescriptor {
    * `{ Authorization: 'Bearer …' }`: sent with info.json and every tile. A function is called for each request
    */
   headers?: Record<string, string> | (() => Record<string, string>);
+  /**
+   * An image the app draws, e.g. numbers through a colormap: `load` resolves to a canvas of at most 256×256 cells, each of
+   * scale×scale pixels (a power of 2), the tile (x, y) starting at pixel (256·scale·x, 256·scale·y)
+   */
+  tiles?: {
+    width: number;
+    height: number;
+    load: (tile: { scale: number; x: number; y: number }, options: { signal: AbortSignal }) => Promise<HTMLCanvasElement>;
+  };
+  /** With `tiles`: what identifies what they show. Another key loads the image again */
+  key?: string;
   /** Shown on the image, e.g. "new" or "reference" */
   label?: string;
   /** Which file it is, e.g. "out.png": shown after its label when users also look at another file (compareWith) */
   name?: string;
   /** A link to the original file, offered in the copy menu */
   href?: string;
-  /** With more than two images: false when users can't make it the anchor by clicking its name */
+  /** With more than two images: false when users can't make it the baseline by clicking its name */
   canAnchor?: boolean;
   /**
    * false when what the viewer shows isn't the image's values (e.g. a raw image an image server renders into RGB):
@@ -335,7 +346,7 @@ export interface ImageViewerProps {
   /** What it's compared with. Without it, the viewer shows the image alone. Its `detail` says what it is in the "vs" menu. */
   reference?: ImageSource | null;
   /**
-   * More images to compare, after the reference: with them, each image shows in a tile, compared with the anchor.
+   * More images to compare, after the reference: with them, each image shows in a tile, compared with the baseline (`anchor`).
    * Their `color` and `textColor` color their names. A placeholder keeps its tile while its image loads, or is missing.
    */
   more?: Array<ImageSource | ImagePlaceholder>;
@@ -477,6 +488,15 @@ export interface ImageViewerProps {
    * their root mean square, or their mean.
    */
   getDiffTile?: (image: ImageDescriptor, other: ImageDescriptor, tile: { scale: number; x: number; y: number; aggregation: DiffAggregation }, options: { signal: AbortSignal }) => Promise<{ width: number; height: number; codes: Uint8Array }>;
+  /** For images drawn from numbers (`tiles`): their difference is your app's, or `refused` says why there's none. See README.md */
+  numeric?: {
+    getDifferenceTile: (first: ImageDescriptor, second: ImageDescriptor, tile: { scale: number; x: number; y: number }, options: { signal: AbortSignal }) => Promise<HTMLCanvasElement>;
+    /** What the difference depends on besides the images, e.g. its scale */
+    differenceKey: string;
+    refused?: string | null;
+    /** Above the images, instead of the values under the pointer */
+    renderHeader?: (props: Record<string, unknown>) => ReactNode;
+  } | null;
   /** Without getPixels: why the images' own values aren't available, e.g. "Sign in to read the images' own values" */
   imageValuesUnavailable?: string;
   /** Told when users use a feature: 'pixel_pin', 'flip' (through more than two images), 'histogram' or 'analysis' (the panel opens). Apps count usage with it */

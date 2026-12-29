@@ -1,0 +1,35 @@
+/* The marks are between the slider and its labels */
+.marked {
+  position: relative;
+}
+.marked :global(.bp6-slider) {
+  height: 48px;
+}
+.marked :global(.bp6-slider-label) {
+  transform: translate(-50%, 28px);
+}
+.marks {
+  position: absolute;
+  top: 18px;
+  right: 8px;
+  left: 8px;
+  height: 8px;
+  pointer-events: none;
+}
+.same,
+.different {
+  position: absolute;
+  box-sizing: border-box;
+  top: 0;
+  height: 8px;
+  min-width: 8px;
+  border-radius: 4px;
+  transform: translateX(-4px);
+  pointer-events: auto;
+}
+.same {
+  border: 1px solid var(--qa-text-muted);
+}
+.different {
+  background: var(--qa-kind-missed);
+}

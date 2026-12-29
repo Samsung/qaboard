@@ -1,15 +1,17 @@
 // The previous Run tests / tuning form, kept for a while: people can go back to it from the new one (FormVersion.jsx).
 // Don't add features here. Remove it once people stopped choosing it.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 
 import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
-import { useUser, useRefreshCommit, updateSelected, useSiteConfig } from "../../hooks";
+import { useUser, useSiteConfig } from "../../hooks/server";
+import { useRefreshCommit } from "../../hooks/commits";
+import { updateSelected } from "../../routing/selection";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
-import { useBatchSituation } from "../../batchSituation";
-import { BatchesUnavailable } from "../BatchesUnavailable";
+import { useBatchSituation } from "../../batches/batchSituation";
+import { BatchesUnavailable } from "../../batches/BatchesUnavailable";
 
 import MonacoEditor from "../MonacoEditor";
 
@@ -33,7 +35,7 @@ import {
 } from "@blueprintjs/core";
 import styled from "styled-components";
 import { toaster } from "../../toaster"
-import { track } from "../../analytics"
+import { track } from "../../telemetry/analytics"
 
 
 import templates from './templates'
@@ -46,6 +48,7 @@ import { template as optimize_template, parse as parse_optimize, check as check_
 import Learn from './learn'
 import { Callout } from "../headings";
 import { toRelative } from '../../utils/dates';
+import { useDebounced } from "../../utils/useDebounced";
 
 
 const MAX_RUNS = 5000;
@@ -193,15 +196,6 @@ const useGroupInfo = ({ project, selected_group, commit_id, available_tests_file
 };
 
 
-// Waits for users to stop typing
-const useDebounced = (value, delay) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timeout = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timeout);
-  }, [value, delay]);
-  return debounced;
-};
 
 // Asks the server what would go wrong if we started now (unknown batch, missing artifacts...)
 const no_check = { errors: [], warnings: [] };

@@ -2,10 +2,10 @@
 import { Classes, Icon, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
-import { batch_own_name, batch_url, OriginTag } from "../BatchList";
-import { commit_branch, commit_message, shortId } from "../utils";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
+import { batch_own_name, batch_url, OriginTag } from "../commitLists/BatchList";
+import { commit_branch, commit_message, shortId } from "../utils/commits";
 import { Time } from "../settings/format";
 import { QueryError } from "../components/states";
 import { person_url } from "../people/api";
@@ -78,6 +78,7 @@ export const Row = styled.li`
   /* the branch is cut first, the project only past 45% */
   .qa-home-sub > .qa-home-project { flex-shrink: 0; max-width: 45%; }
   .qa-home-side { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
+  .qa-batch-recap { display: inline-flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
   @media (max-width: 560px) {
     grid-template-columns: 20px minmax(0, 1fr);
     .qa-home-side { grid-column: 2; justify-content: flex-start; }
@@ -105,7 +106,8 @@ export const ProjectLink = ({ project }) => <Link to={`/${path_segment(project)}
 
 // A batch: its commit's message, the batch's name when it isn't the CI's `default`, then the project, branch and when
 // it last ran. `icon` says how it went, `children` go on the right.
-export const BatchRow = ({ batch, icon, show_user = false, link = batch_url(batch.project, batch), children }) => {
+export const BatchRow = ({ batch, icon, show_user = false, link: link_, children }) => {
+  const link = link_ === undefined ? batch_url(batch.project, batch) : link_;
   const { commit } = batch;
   const message = commit_message(commit).split('\n')[0];
   const branch = commit_branch(commit);

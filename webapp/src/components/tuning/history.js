@@ -2,8 +2,8 @@
 // `request`, see backend/backend/submissions.py), described in a few words, and turned into what fills the form.
 import { model_from_parameters, model_from_text, model_keys, count_combinations, count_runs } from './model';
 import { prefill_form } from './prefill';
+import { plural } from '../../utils/plural';
 
-const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
 /** The batches a request ran, as names. Requests have them as a list, or older ones as text ("ci, night") */
 export const request_batches = request => {

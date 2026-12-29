@@ -3,7 +3,7 @@
 Status (2026-11-19): implemented and experimental; this page is the map for the next features (§3). §1 says what
 exists and where, §2 the decisions that constrain what comes next, §3 what is left, in order. `docs/design/http-upload.md`
 is the full protocol this implements a small part of (parts, content store); `docs/rfcs/python-sdk-runs.md` the SDK.
-Known limits: `docs/warts.md` ("Results sent over HTTP"). User docs: `website/docs/upload-results.mdx`,
+Known limits: `docs/todo/storage.md`. User docs: `website/docs/upload-results.mdx`,
 `storage/uploads.mdx`, `storage/artifacts.mdx`; admins: `backend-admin/uploads.mdx`, `backend-admin/runners.mdx`.
 
 ## 1. What is built
@@ -120,7 +120,7 @@ what became of each part). In order, for a cloud-hosted server that takes upload
 6. **A run started again while its previous attempt still sends** [S-M]: the old attempt's files land in the new
    attempt's folder. Send the attempt (`finished_at`/a counter from the start's answer) with each `PUT`, refused when
    it's not the current one.
-7. **The web app shows runs that miss files** [S]: `data.files_missing` is stored, nothing shows it.
+7. ~~The web app shows runs that miss files~~ (done): `data.files_missing`, on their cards and above the batch's views.
 8. **Huge outputs** [L]: parts (resumable uploads of files over `QABOARD_UPLOAD_MAX_FILE_MB`), "which hashes do you
    have" before sending, and the content store (`http-upload.md`), which also deduplicates bit-accurate reruns and
    artifacts across commits and subprojects (or hardlinks by hash first [M]). The uploader's request layer
@@ -132,8 +132,9 @@ what became of each part). In order, for a cloud-hosted server that takes upload
    the run's folder when it is mounted here, else downloaded once into `<cache>/files/<attempt>/`, kept under
    `$QABOARD_CACHE_MAX_GB` (least recently used first). Decided: a method of the `Run` objects of `qaboard.runs()`
    rather than a `qaboard://` URL (one way to name runs). Processes that ask for the same file at once fetch it once (a lock file).
-   Left [S each]: commits' artifacts, resuming a cut download (Range).
-11. **Limits** [M], deferred (the plan and the admission hook: `bring-your-own-bucket.md` §6): quotas per project, a limit on files per run (inodes), a free-space check atomic with
+   Commits' artifacts too: `qaboard.artifacts(project, commit).local_path(name)` (`commit_artifacts.Artifacts`), cached by
+   content. Left [S]: resuming a cut download (Range).
+11. **Limits** [M], deferred (the plan and the admission hook: `bring-your-own-bucket.md` §6): ~~quotas per project~~ (done: `storage-quotas.md`), a limit on files per run (inodes), a free-space check atomic with
    concurrent uploads.
 12. **Storage locations** [M each]: credentials (encrypted, `backend/encryption.py`); the scans, storage usage
    (`storage_usage.py`, the Storage page) and the file browser on locations and on runs stored as URLs; clients that

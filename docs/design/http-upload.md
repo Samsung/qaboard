@@ -12,7 +12,7 @@ Line references are to this branch's tree.
 | § | Proposed | Status |
 |---|---|---|
 | 1.3.1 | Authenticated ingest | **Built**: `ingest.auth` `off`/`warn`/`token` (`api/auth.py` `ingest_access`), `token` by default. Files always need a token. Anonymous results can't replace a run that sent its files (`outputs.py`), but can replace shared-storage runs |
-| 1.3.2 | No stored XSS | **Built**: the HTML viewer is a sandboxed iframe; `/s/` sandboxes HTML, SVG and XML (`QABOARD_SANDBOX_HTML`, on by default), and sends `nosniff`. Files are still in the app's origin (`docs/warts.md`) |
+| 1.3.2 | No stored XSS | **Built**: the HTML viewer is a sandboxed iframe; `/s/` sandboxes HTML, SVG and XML (`QABOARD_SANDBOX_HTML`, on by default), and sends `nosniff`. Files are still in the app's origin (`docs/todo/storage.md`) |
 | 1.3.3 | `/iiif/` checks access | **Built**: `snippets/qaboard-iiif-auth.conf`, the answer cached a minute per image and credentials |
 | 1.3.4 | Image APIs read storage only | **Built** (`readable_file`) |
 | 1.3.5 | Tokens | **Built**: hashed, named, scopes (`read`, `ingest`, `act`, `admin`), projects, expiry (90 days by default, no maximum unless `tokens.max_lifetime_days`), a page, `?token=` read-only, `qab_bat_` batch tokens. The `ingest:` YAML became the project's developer role. CI OIDC (phase 4) is built: `ci_trust.py` |
@@ -73,8 +73,8 @@ Line references are to this branch's tree.
   - cleans the folder (`:216`) and tees stdout/stderr to `<output_dir>/log.txt` (`:233`);
   - posts `is_running` (`:241`), runs the user code, then writes `metrics.json` and `manifest.outputs.json`
     (`:351`) and posts the final status (`:371`).
-- **Manifests** map each file to `{st_size, md5}`, plus `md5_data`, width and height with internal image tools
-  (`qaboard/utils.py:339-440`). `log.txt` is excluded (`:450`). On Windows, the md5 of a text file is computed
+- **Manifests** map each file to `{st_size, md5}`, plus `md5_data`, width and height from site packages
+  (`qaboard/manifests.py`). `log.txt` is excluded (`:450`). On Windows, the md5 of a text file is computed
   after normalizing line endings (`:345`), so it's a comparison hash, not the hash of the stored bytes.
 - **Ingest calls.** `notify_qa_database` POSTs JSON to `/api/v1/output/`, `/batch/` or `/commit/`
   (`qaboard/api.py:136-200`), with `Authorization: Bearer $QA_TOKEN` when a token exists (`:48-53`).
@@ -104,7 +104,7 @@ Line references are to this branch's tree.
 | Tuning | Writes scripts in the batch folder and runs `qa batch` from `ci_commit.artifacts_dir` with `QA_OUTPUTS_COMMIT` (`backend/backend/api/tuning.py:254-279,381-560`). Restores missing artifacts with `qa save-artifacts` from a git worktree (`backend/backend/models/CiCommit.py:160-183`; binaries are not restored) |
 | `qa check-bit-accuracy` | New results are local (`qaboard/bit_accuracy.py:472`). References are read from storage at `outputs_project_root/<ref commit dirs>` (`:527`). Compares manifests when both exist and no custom compare is set (`:259`), else compares files (`:266-273`) |
 | Live logs | `useLogTail` polls `<output_dir_url>/log.txt` every 2 s with HTTP Range (`webapp/src/components/logs/useLogTail.js:20`, `fetchRange.js:30-50`, `RunLogs.jsx:211`). nginx turns gzip off for Range requests (`snippets/qaboard-files.conf:27-32`) |
-| Retention | `backend/backend/clean.py` (`storage.garbage.after` in qaboard.yaml) |
+| Retention | `backend/backend/clean.py` (how long: `backend/backend/retention.py`, the projects' settings) |
 
 ### 1.3 Gaps that matter once ingest is reachable from the internet
 Fine behind a firewall today. They become real once GitHub-hosted runners can reach the server.
@@ -228,7 +228,7 @@ Results: https://qaboard.example.com/group/repo/commit/ab12cd34ef
 | `qaboard/run.py` | `RunContext.storage_path` (relative) next to `output_dir` (local). Payloads send the relative path |
 | `qaboard/qa.py` | `run` (start, log streamer, commit), `postprocess_`, path matching (`:740`), `save_artifacts` (`:906-1005`), new `qa upload` |
 | `qaboard/runners/job.py` | Match runs by relative path (`:99-110`). A pending run whose upload never committed is failed, not "done" (`:116-127`) |
-| `qaboard/utils.py` | `file_info` computes md5 and sha256 in one pass (`:371-401`) |
+| `qaboard/manifests.py` | `file_info` computes md5 and sha256 in one pass (`:371-401`) |
 | `qaboard/bit_accuracy.py` | References through the API (§7). `cmpmanifests` takes dicts (`:146`) |
 | `qaboard/upload.py` (new) | Session, packs, parts, retries, log streamer, local state |
 
@@ -513,7 +513,7 @@ GC reconciles them with a scan of the content store.
   upload root must not be in `QABOARD_FILES_UNIX_PERMISSIONS`: the server owns every file there.
 
 ### 6.5 Retention and garbage collection
-- **Nothing new for runs.** `clean.py` (`storage.garbage.after`) and the delete APIs remove run folders, which only unlinks.
+- **Nothing new for runs.** `clean.py` (the projects' retention) and the delete APIs remove run folders, which only unlinks.
 - **New** `backend/backend/scripts/gc_uploads.py`, run daily by the same scheduler (cron or a Kubernetes CronJob):
   1. **Expired sessions:** free `incoming/`. If their Output is still pending, mark it failed with
      `data.error = "upload expired"`.

@@ -8,7 +8,9 @@ import { CHANNELS } from './histogram';
 import { highlightFromApp, highlightMask } from './imageAnalysis';
 import { CHANNEL_COLORS, CHANNEL_TITLES, ChannelButtons, Histogram, LineLegend, readHistograms } from './panels';
 import { ProfilePlot } from './profilePlot';
-import { GroupingPicker, ImageChannelButtons, ImageValuesView, SensorCard, useImageAnalysis } from './sensorPanel';
+import { GroupingPicker, ImageChannelButtons, ImageValuesView } from './imageValues';
+import { SensorCard } from './sensorPanel';
+import { useImageAnalysis } from './useImageAnalysis';
 import { Button, Segmented, Select } from './ui';
 
 // What the viewers display, read again after they draw (at most every 250ms), and when `key` changes

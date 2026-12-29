@@ -5,6 +5,29 @@ Images are 8-bit sRGB arrays (H, W, 3).
 import numpy as np
 from scipy import ndimage
 
+from qaboard import define_metric
+
+# How QA-Board shows the metrics that runs return: unit, target, which way is better. Once here, as main.py, video.py
+# and deep_zoom.py all return some. Runs only return those their input can measure.
+define_metric('psnr', label='PSNR', suffix=' dB', smaller_is_better=False, target=30,
+              description='Peak signal-to-noise ratio of the output against the ideal output (the scene, without blur or noise, through the same tone curve).')
+define_metric('ssim', label='SSIM', smaller_is_better=False, target=0.9,
+              description="Structural similarity of the output's luma with the ideal output's.")
+define_metric('noise_flat', label='Noise in flat patches', short_label='Noise', suffix=' DN', smaller_is_better=True, target=2.0,
+              description='Standard deviation of the luma (8-bit) in the flat gray chart and in the gray patches of the color chart.')
+define_metric('mtf50', label='MTF50', suffix=' cy/px', smaller_is_better=False, target=0.25,
+              description='Spatial frequency where the contrast drops to 50%, measured on the slanted edge (ISO 12233-style).')
+# target_passfail: a requirement of the releases, not a goal like the others. A run above it misses its targets
+define_metric('overshoot', label='Edge overshoot (halos)', short_label='Overshoot', suffix='%', scale=100,
+              smaller_is_better=True, target=0.05, target_passfail=True,
+              description="How far the slanted edge's profile goes past the dark and bright levels, as a share of the step.")
+define_metric('delta_e', label='Color error ΔE2000', short_label='ΔE2000', smaller_is_better=True, target=5,
+              description="Mean CIEDE2000 difference between the color chart's patches and their ideal colors.")
+define_metric('fxp_psnr', label='Fixed-point vs float', short_label='FxP PSNR', suffix=' dB', smaller_is_better=False, target=45,
+              description="hw-model only. PSNR of the fixed-point output against the float pipeline's output on the same raw.")
+define_metric('runtime', label='Runtime', suffix=' s', smaller_is_better=True,
+              description='Time to simulate the camera, run the ISP and measure.')
+
 
 def luma(image):
     image = np.asarray(image, dtype=np.float64)

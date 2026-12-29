@@ -4,7 +4,6 @@ QA-Board knows where they are, otherwise we follow the storage conventions, wher
 The CLI is tested in test_cli.py
 """
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -104,6 +103,25 @@ class TestMatchingRun(unittest.TestCase):
   def test_prefers_the_same_database(self):
     runs = [qaboard_run('/in-db1', database='/db1'), qaboard_run('/in-db2', database='/db2')]
     self.assertEqual(matching_run(run_context(database='/db2'), runs)['output_dir_url'], dir_to_url(Path('/in-db2')))
+    # it's another input than the other database's: a run that isn't there has no identical reference run
+    other_settings = [runs[0], qaboard_run('/in-db2', database='/db2', configurations=['other'])]
+    self.assertIsNone(matching_run(run_context(database='/db2'), other_settings))
+    # a database that moved
+    self.assertEqual(matching_run(run_context(database='/db2'), runs[:1])['output_dir_url'], dir_to_url(Path('/in-db1')))
+
+  def test_closest_like_the_web_app(self):
+    cases = json.loads((Path(__file__).parent / 'fixtures' / 'matching.json').read_text())['cases']
+    self.assertGreater(len(cases), 5)
+    for case in cases:
+      if 'metadata' in case['run']:
+        continue
+      with self.subTest(case['name']):
+        settings = lambda run: {'database': '/a', 'configurations': ['base'], **{k: v for k, v in run.items() if k in ('database', 'platform', 'configurations')}}
+        # `qa` only compares with runs that ended
+        references = [qaboard_run(f"/{r['id']}", input=r.get('path', 'night/street.png'), **settings(r)) for r in case['references'] if not r.get('is_pending')]
+        for order in (1, -1):
+          found = matching_run(run_context(input='night/street.png', **settings(case['run'])), references[::order], 'closest')
+          self.assertEqual(found['output_dir_url'], dir_to_url(Path(f"/{case['reference_id']}")))
 
   def test_closest(self):
     runs = [
@@ -129,7 +147,7 @@ class TestCommitRuns(unittest.TestCase):
     self.tmp = Path(tmp.name)
     self.run = run_context()
     self.run_dir = run_dir_in_commit('default', 'linux', ['base'], {}, self.run.rel_input_path, self.run.database, {})
-    patcher = mock.patch.object(sys.modules['qaboard.config'], 'config', {})
+    patcher = mock.patch('qaboard.config.config', {})
     patcher.start()
     self.addCleanup(patcher.stop)
     # runs that aren't here would have their manifests fetched from the server (and retried for 5s when none answers)
@@ -219,7 +237,7 @@ class TestIsBitAccurate(unittest.TestCase):
     self.addCleanup(tmp.cleanup)
     self.new, self.ref = Path(tmp.name) / 'new', Path(tmp.name) / 'ref'
     self.config = {'bit_accuracy': {'ignore': ['debug/']}}
-    patcher = mock.patch.object(sys.modules['qaboard.config'], 'config', self.config)
+    patcher = mock.patch('qaboard.config.config', self.config)
     patcher.start()
     self.addCleanup(patcher.stop)
 
@@ -242,6 +260,37 @@ class TestIsBitAccurate(unittest.TestCase):
     write_manifests(self.ref, {'out.txt': 'a'})
     self.assertTrue(self.check())
     self.assertFalse(self.check(strict=True))
+
+  def test_reference_whose_manifest_lists_nothing(self):
+    """Nothing tells that the run's files are the same: it isn't a pass"""
+    write_manifests(self.new, {'out.txt': 'a'})
+    write_manifests(self.ref, {})
+    with mock.patch('qaboard.bit_accuracy.ui.error') as error:
+      self.assertFalse(self.check())
+    self.assertIn("the reference's manifest.outputs.json lists no file", error.call_args.args[0])
+    self.assertIn("Run the reference again", error.call_args.args[0])
+    # `qa check-bit-accuracy-manifest`: no run to do again, the manifest was saved next to the input
+    with mock.patch('qaboard.bit_accuracy.ui.error') as error:
+      self.assertFalse(self.check(reference_fix="Save it again"))
+    self.assertIn("Save it again", error.call_args.args[0])
+    self.assertNotIn("Run the reference", error.call_args.args[0])
+    # runs that make no files to check are the same
+    write_manifests(self.new, {'debug/x': '1', 'log.txt': 'a'})
+    self.assertTrue(self.check())
+    write_manifests(self.new, {})
+    self.assertTrue(self.check())
+    # the reference lists files, none of them the run's: compared only with --strict, as before
+    write_manifests(self.new, {'out.txt': 'a'})
+    write_manifests(self.ref, {'run.json': 'a'})
+    self.assertTrue(self.check())
+    self.assertFalse(self.check(strict=True))
+
+  def test_no_inputs_listed(self):
+    """Runs may list no input: only an empty list of outputs is a failure"""
+    write_manifests(self.new, {'out.txt': 'a'})
+    write_manifests(self.ref, {'out.txt': 'a'})
+    (self.ref / 'manifest.inputs.json').write_text('{}')
+    self.assertTrue(self.check(manifest_name='manifest.inputs.json'))
 
   def test_missing_runs(self):
     write_manifests(self.new, {'out.txt': 'a'})

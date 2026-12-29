@@ -8,33 +8,35 @@ the project's lists would forget that people ran there:
 Written where users or the cleanup delete batches that had runs (backend/deleted_batches.py), not where runs move to another batch or
 `qa optimize` replaces its iterations. A batch created again with the same name on the commit hides its record.
 """
+import datetime
+
 from backend import clock
 
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Index
-from sqlalchemy.orm import relationship
+from sqlalchemy import Integer, String, DateTime, ForeignKey, Index
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.models import Base
+from backend.database import Base
 
 
 class DeletedBatch(Base):
   __tablename__ = 'deleted_batches'
 
-  id = Column(Integer, primary_key=True)
-  ci_commit_id = Column(Integer, ForeignKey('ci_commits.id', ondelete='CASCADE'), nullable=False)
+  id: Mapped[int] = mapped_column(Integer, primary_key=True)
+  ci_commit_id: Mapped[int] = mapped_column(Integer, ForeignKey('ci_commits.id', ondelete='CASCADE'), nullable=False)
   # deleted with their commit, by the database
   ci_commit = relationship("CiCommit")
-  label = Column(String(), nullable=False)
+  label: Mapped[str] = mapped_column(String(), nullable=False)
   # like the batch's (backend/origins.py): webapp, local or ci
-  origin = Column(String())
-  user_name = Column(String())
-  user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'))
+  origin: Mapped[str | None] = mapped_column(String())
+  user_name: Mapped[str | None] = mapped_column(String())
+  user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey('users.id', ondelete='SET NULL'))
   # how many runs it had when it was deleted
-  runs = Column(Integer, nullable=False, default=0, server_default='0')
+  runs: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default='0')
   # when it last got a run: lists of batches show it where the batch was
-  latest_output_datetime = Column(DateTime())
-  deleted_at = Column(DateTime(), nullable=False, default=clock.utcnow)
+  latest_output_datetime: Mapped[datetime.datetime | None] = mapped_column(DateTime())
+  deleted_at: Mapped[datetime.datetime] = mapped_column(DateTime(), nullable=False, default=clock.utcnow)
   # the user name of who deleted it, or None for the server's cleanup
-  deleted_by = Column(String())
+  deleted_by: Mapped[str | None] = mapped_column(String())
 
   __table_args__ = (
     Index('ix_deleted_batches_ci_commit_id', 'ci_commit_id'),

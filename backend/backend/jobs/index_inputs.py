@@ -2,7 +2,7 @@
 Embeddings of the inputs, for the Inputs tab's smart search (backend/embeddings.py, docs/design/smart-search.md).
 
 The inputs without an embedding of the service's model, newest first: their thumbnail (made and kept when missing,
-backend/thumbnails.py), else the preview a project's runs sent (backend/input_previews.py), is sent to the embeddings
+backend/thumbnails.py), else the preview a project's runs sent (backend/inputs/previews.py), is sent to the embeddings
 service, `batch` at a time, at most `per_minute` a minute, for at most `minutes`: the worker schedules it every 15
 minutes when QABOARD_EMBEDDINGS_URL is set (jobs/worker.py), so a big catalog is indexed over hours without taking the
 server's disks and CPU from people. Inputs without an image get a row with `error` (REASONS): those whose file isn't
@@ -18,10 +18,14 @@ from typing import Dict, List, Optional
 
 from sqlalchemy import text
 
-from ..database import db_session
+from ..database import db_session, rows_changed
 from .. import embeddings
 from . import params as p
 from .report import Reporter, utcnow
+from ..clock import iso
+
+
+from qaboard.words import plural_number
 
 
 PARAMS = ('minutes', 'per_minute', 'batch', 'retry_after_days')
@@ -34,7 +38,7 @@ BUSY_WAIT_S = 30.0
 # Why an input has no embedding (input_embeddings.error): the code, then what admins read
 REASONS = {
   'no_thumbnail': "Not an image",  # no decoder reads the file (text, tables, archives...)
-  'folder': "A folder without images",  # a folder input without an image in it (the Inputs page shows folders by their first)
+  'folder': "A folder without images",  # a folder input without an image in it
   'thumbnail_failed': "Unreadable",  # a decoder reads the format, but failed on the file (stored as thumbnail_failed: <why>)
   'not_on_server': "Not on the server",  # the server can't read the file, and no run sent a preview
   'missing_file': "Missing file",
@@ -98,7 +102,7 @@ def left(model: str, retry_before: datetime.datetime) -> int:
 
 def preview_of(input_id: int) -> Optional[bytes]:
   """A preview the runs of a project sent of the input, the latest project first"""
-  from .. import input_previews
+  from ..inputs import previews as input_previews
   projects = db_session.execute(text("SELECT project_id FROM input_projects WHERE test_input_id = :id ORDER BY last_run_at DESC LIMIT 20"),
                                 {"id": input_id}).scalars().all()
   for project_id in projects:
@@ -113,7 +117,7 @@ def image_of(row: dict):
   (JPEG, source, file's mtime, None) or (None, None, None, why not). Raises thumbnails.Busy. The mtime (UTC) is kept
   with the embedding: files changed since aren't embedded again for now, but they can be found.
   """
-  from ..input_collections import input_file
+  from ..inputs.collections import input_file
   from ..files import is_readable
   from ..thumbnails import thumbnail_of, DecodeFailed
   absolute = input_file(row['database'], row['path'])
@@ -146,9 +150,13 @@ def image_of(row: dict):
     except OSError:
       stat = None
     if stat is not None and stat_lib.S_ISDIR(stat.st_mode):
-      # a folder input (a sequence, a slice of a test set): its first image, like the Inputs page shows it
-      from ..input_files import folder_cover
-      cover = folder_cover(absolute)
+      # a folder input (a sequence, a slice of a test set): one picture that shows it (several side by side, like the
+      # Inputs page has for cameras, look like nothing the model knows)
+      from ..inputs.folders import Disk, cover_of
+      try:
+        cover = cover_of(Disk(absolute))
+      except DecodeFailed as e:
+        return None, None, None, f"thumbnail_failed: {e.decoder}: {e.error}"[:300]
       try:
         stat = os.stat(cover) if cover and is_readable(cover) else None
       except OSError:
@@ -157,7 +165,7 @@ def image_of(row: dict):
         preview = preview_of(row['id'])
         return (preview, 'preview', None, None) if preview else (None, None, None, 'folder')
       absolute = cover
-    if stat is not None:
+    if stat is not None and absolute is not None:
       try:
         data = thumbnail_of(absolute, stat.st_mtime_ns, SIZE)
       except DecodeFailed as e:
@@ -209,21 +217,17 @@ def counts(model: str, retry_before: datetime.datetime) -> Dict[str, int]:
   return {key: int(value or 0) for key, value in row._mapping.items()}
 
 
-def n(value: int, word: str, many: Optional[str] = None) -> str:
-  return f"{value:,} {word if value == 1 else (many or word + 's')}"
-
-
 def summary(progress: dict) -> str:
   """What a run did, in a sentence: from its counters"""
   indexed = progress.get('inputs_indexed', 0)
-  parts = [f"Indexed {n(indexed, 'input')}"]
+  parts = [f"Indexed {plural_number(indexed, 'input')}"]
   sources = [f"{progress[key]:,} {label}" for key, label in (('indexed_from_files', 'from their files'), ('indexed_from_previews', 'from previews runs sent')) if progress.get(key)]
   if indexed and sources:
     parts[0] += f" ({', '.join(sources)})"
   skipped = progress.get('inputs_without_image', 0)
   if skipped:
     reasons = [f"{progress[f'skipped_{code}']:,} {label.lower()}" for code, label in REASONS.items() if progress.get(f'skipped_{code}')]
-    parts.append(f"{n(skipped, 'input')} without an image ({', '.join(reasons)})" if reasons else f"{n(skipped, 'input')} without an image")
+    parts.append(f"{plural_number(skipped, 'input')} without an image ({', '.join(reasons)})" if reasons else f"{plural_number(skipped, 'input')} without an image")
   return ', '.join(parts)
 
 
@@ -244,9 +248,9 @@ def run(params: dict, report: Reporter):
   before = counts(model, retry_before)
   if not before['new'] and not before['retry']:
     report.set(inputs_left=0, inputs_indexed_total=before['indexed'], inputs_skipped_total=before['skipped'])
-    report.log(f"Nothing to do: {n(before['indexed'], 'input')} indexed with {model}, {n(before['skipped'], 'input')} without an image.", level='success')
+    report.log(f"Nothing to do: {plural_number(before['indexed'], 'input')} indexed with {model}, {plural_number(before['skipped'], 'input')} without an image.", level='success')
     return
-  report.log(f"{n(before['new'] + before['retry'], 'input')} to index with {model}: {before['new']:,} new, {before['retry']:,} to try again"
+  report.log(f"{plural_number(before['new'] + before['retry'], 'input')} to index with {model}: {before['new']:,} new, {before['retry']:,} to try again"
              f" ({before['indexed']:,} indexed so far).")
   # this run's counters, for its summary: the reporter may hold those of a previous attempt too
   progress: Dict[str, int] = {}
@@ -257,7 +261,7 @@ def run(params: dict, report: Reporter):
   db_session.commit()
   if stopped:
     report.log(stopped, level=level)
-  report.log(f"{summary(progress)}. {n(left, 'input')} left{'' if left else ': every input was tried'};"
+  report.log(f"{summary(progress)}. {plural_number(left, 'input')} left{'' if left else ': every input was tried'};"
              f" {after['indexed']:,} indexed with {model} in all, {after['skipped']:,} without an image.",
              level='success' if not left else 'info')
 
@@ -276,7 +280,7 @@ def index(model: str, params: dict, retry_before: datetime.datetime, report: Rep
 
   while not report.should_stop():
     if time.monotonic() >= deadline:
-      return f"Stopped after {n(params['minutes'], 'minute')}, as set: the next run goes on.", 'info'
+      return f"Stopped after {plural_number(params['minutes'], 'minute')}, as set: the next run goes on.", 'info'
     todo = to_do(model, retry_before, params['batch'])
     if not todo:
       return None, None
@@ -429,14 +433,12 @@ def schedule_params() -> dict:
 
 def retry_skipped(model: str, reasons: Optional[List[str]] = None) -> int:
   """Forgets why inputs were skipped (those of `reasons`, else all): the next run tries them again. The caller commits."""
-  where, values = "", {"model": model}
+  where = ""
+  values: dict = {"model": model}
   if reasons:
     where, values["reasons"] = f"AND {REASON_SQL} = ANY(:reasons)", list(reasons)
   result = db_session.execute(text(f"""
     DELETE FROM input_embeddings e WHERE e.model = :model AND e.embedding IS NULL {where}
   """), values)
-  return result.rowcount or 0
+  return rows_changed(result) or 0
 
-
-def iso(value) -> Optional[str]:
-  return value.isoformat() + 'Z' if value is not None else None

@@ -59,7 +59,7 @@ class TestSchemas(unittest.TestCase):
     files = {
       'qaboard.schema.json': [*root_dir.glob('examples/*/qaboard.yaml'), *root_dir.glob('qaboard/sample_project/**/qaboard.yaml'), root_dir / 'docs-media/tests/fixture/qaboard.yaml', *site_qaboard_yamls()],
       'batches.schema.json': [*root_dir.glob('examples/*/qa/batches.yaml'), root_dir / 'qaboard/sample_project/qa/batches.yaml', root_dir / 'docs-media/tests/fixture/qa/batches.yaml'],
-      'metrics.schema.json': [*root_dir.glob('examples/*/qa/metrics.yaml'), root_dir / 'qaboard/sample_project/qa/metrics.yaml', root_dir / 'docs-media/tests/fixture/qa/metrics.yaml'],
+      'metrics.schema.json': [*root_dir.glob('examples/*/qa/metrics.yaml'), root_dir / 'docs-media/tests/fixture/qa/metrics.yaml'],
     }
     for schema_name, paths in files.items():
       self.assertTrue(paths)
@@ -70,7 +70,7 @@ class TestSchemas(unittest.TestCase):
   def test_qa_init_files_declare_their_schema(self):
     # `qa init` copies them: editors using the YAML language server then check them
     sample = root_dir / 'qaboard/sample_project'
-    for path, schema_name in [(sample / 'qaboard.yaml', 'qaboard.schema.json'), (sample / 'qa/batches.yaml', 'batches.schema.json'), (sample / 'qa/metrics.yaml', 'metrics.schema.json')]:
+    for path, schema_name in [(sample / 'qaboard.yaml', 'qaboard.schema.json'), (sample / 'qa/batches.yaml', 'batches.schema.json')]:
       with self.subTest(path.name):
         text = path.read_text()
         declared = re.search(r'^# yaml-language-server: \$schema=(\S+)$', text, re.MULTILINE)
@@ -78,7 +78,7 @@ class TestSchemas(unittest.TestCase):
         self.assertEqual(declared.group(1), self.schemas[schema_name]['$id'])
         self.assertEqual(self.errors(schema_name, yaml.safe_load(text)), [])
     # every file in qa/ is covered
-    self.assertEqual({p.name for p in (sample / 'qa').glob('*.yaml')}, {'batches.yaml', 'metrics.yaml'})
+    self.assertEqual({p.name for p in (sample / 'qa').glob('*.yaml')}, {'batches.yaml'})
 
   def test_metrics_definitions(self):
     # what runs write next to their metrics.json (qaboard/metrics.py)
@@ -92,7 +92,7 @@ class TestSchemas(unittest.TestCase):
     from qaboard.metrics import FIELDS
     from qaboard.junit import junit_metrics
     self.assertEqual(set(self.schemas['metrics.schema.json']['$defs']['metric']['properties']), set(FIELDS))
-    # the values too: the web app's trends are tested against the schema's (webapp/src/__tests__/CommitsTrends.test.js)
+    # the values too: the web app's trends are tested against the schema's (webapp/src/commitLists/__tests__/CommitsTrends.test.js)
     from qaboard.metrics import AGGREGATIONS, INTENTS
     properties = self.schemas['metrics.schema.json']['$defs']['metric']['properties']
     self.assertEqual(set(properties['aggregation']['enum']), set(AGGREGATIONS))
@@ -136,6 +136,18 @@ class TestSchemas(unittest.TestCase):
       'b': {'inputs': {'d.jpg': None, 'e.jpg': ['tuned']}, 'type': 'movie', 'globs': '*.mp4'},
       'c': {'inputs': 'folder/*.jpg', 'only': {'iso': '>=800'}},
       'aliases': {'nightly': ['a', 'b'], 'single': 'c'},
+      'pipeline': {
+        'type': 'pipeline',
+        'matrix': {'gain': [1, 2]},
+        'steps': [
+          {'batch': 'a', 'label': 'calibration', 'use-cache': True, 'tuning': {'gain': '${matrix.gain}'}},
+          {'name': 'calibrate', 'run': 'python calibrate.py {steps.a.output_dirs}', 'allow_failure': True},
+          {'run': ['cd /tmp', 'ls']},
+          {'batch': ['b', 'c'], 'configs': ['{output_dir}/calibration.yaml'], 'database': '{output_dir}/images', 'batches-file': '{output_dir}/batches.yaml'},
+        ],
+      },
+      # the first syntax: steps among the configurations, their options in the list
+      'old-pipeline': {'type': 'pipeline', 'configurations': [{'batch': ['a', {'label': 'x'}]}, {'run': 'echo ok'}]},
     }
     self.assertEqual(self.errors('batches.schema.json', valid), [])
     self.assertEqual(self.errors('batches.schema.json', None), [])
@@ -147,6 +159,9 @@ class TestSchemas(unittest.TestCase):
       {'a': {'lsf': {'max_memmory': 1}}},
       {'a': ['a.jpg']},
       {'aliases': {'nightly': {'a': 1}}},
+      {'a': {'steps': {'first': {'batch': 'b'}}}},
+      {'a': {'steps': [{'batch': 'b', 'lable': 'typo'}]}},
+      {'a': {'steps': ['python report.py']}},
     ]
     for value in invalid:
       with self.subTest(value):
@@ -172,6 +187,32 @@ class TestSchemas(unittest.TestCase):
     for value in [{'projet': {}}, {'project': {'entrypont': 'a.py'}}, {'runners': {'default': 'slurm'}}, {'outputs': {'action_on_existing': 'redo'}}]:
       with self.subTest(value):
         self.assertNotEqual(self.errors('qaboard.schema.json', value), [])
+
+  def test_gate_rules(self):
+    """The schema and `qa gate` agree on what a gate can be"""
+    from qaboard.gate.config import GateConfigError, GATE_KEYS, RULE_KINDS, RULE_OPTIONS, RULE_SCOPES, parse_config
+    gate = self.schemas['qaboard.schema.json']['$defs']['gate']['properties']
+    self.assertEqual(set(gate), set(GATE_KEYS))
+    self.assertEqual(set(gate['rules']['items']['properties']), {'metric', *RULE_KINDS, *RULE_OPTIONS, *RULE_SCOPES})
+    each = {'metric': 'a', 'per_test_max_regression': '5%'}
+    valid = [
+      {'metric': ['a', 'latency_*'], 'min': 1}, {'metric': 'a', 'per_test_min': 1, 'per_test_max': 2.5}, {**each, 'allowed_tests': 2}, {**each, 'allowed_tests': '5%'},
+      {**each, 'missing_values': 'ignore'}, {**each, 'on_fail': 'warn'}, {**each, 'reference': 'last-release'},
+      {**each, 'configuration': ['low-light', 'denoise=true'], 'platform': 'jetson-*'},
+    ]
+    invalid = [
+      {'metric': [], 'min': 1}, {'metric': 'a', 'per_test_max': '5%'}, {**each, 'allowed_tests': -1}, {**each, 'allowed_tests': '5'}, {**each, 'allowed_tests': 1.5},
+      {**each, 'missing_values': 'skip'}, {**each, 'on_fail': 'ignore'}, {**each, 'reference': ['a']}, {**each, 'configuration': {'a': 1}}, {**each, 'platform': []},
+    ]
+    gates = [*[({'rules': [rule]}, True) for rule in valid], *[({'rules': [rule]}, False) for rule in invalid],
+             ({'max_missing_tests': 0}, True), ({'max_missing_tests': None}, True), ({'max_missing_tests': -1}, False), ({'max_missing_tests': '1'}, False)]
+    for config, ok in gates:
+      with self.subTest(config):
+        self.assertEqual(self.errors('qaboard.schema.json', {'gate': config}) == [], ok)
+        if ok:
+          parse_config({'gate': config})
+        else:
+          self.assertRaises(GateConfigError, parse_config, {'gate': config})
 
   def test_kubernetes_runner(self):
     for kubernetes in ({'image_pull_secrets': 'creds', 'timeout': 60, 'pod_timeout': 3600, 'api_retry_seconds': 15},

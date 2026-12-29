@@ -71,7 +71,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Any
 from collections.abc import Iterable, Iterator
 
-from .. import ui
+from .. import stopped, ui
 from .base import BaseRunner
 from .job import Job
 from .env import forwarded_env
@@ -1934,6 +1934,7 @@ class KubernetesRunner(BaseRunner):
       # When `qa batch` is stopped, we delete the Jobs we created, then exit: JobGroup marks the stopped runs as failed.
       # Quickly: users wait. Stopped again, we exit at once.
       def abort(_signo=None, _stackframe=None):
+        stopped.note(_signo)
         ui.echo('Aborted. Deleting the Kubernetes Jobs (stop again to quit now)...')
         delete_created()
         sys.exit(1)

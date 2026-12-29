@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Catch2TestRun name="bench" rng-seed="2288343031" xml-format-version="3" catch2-version="3.16.1">
+  <TestCase name="Fibonacci" tags="[fib]" filename="bench.cpp" line="6">
+    <BenchmarkResults name="fib 10" samples="30" resamples="100000" iterations="37079" clockResolution="54.1091" estimatedDuration="1.11237e+06">
+      <!-- All values in nano seconds -->
+      <mean value="1.00972" lowerBound="0.940137" upperBound="1.07829" ci="0.95"/>
+      <standardDeviation value="0.193921" lowerBound="0.17324" upperBound="0.214133" ci="0.95"/>
+      <outliers variance="0.823527" lowMild="0" lowSevere="0" highMild="0" highSevere="0"/>
+    </BenchmarkResults>
+    <BenchmarkResults name="fib 15" samples="30" resamples="100000" iterations="44478" clockResolution="54.1091" estimatedDuration="1.33434e+06">
+      <!-- All values in nano seconds -->
+      <mean value="1.06818" lowerBound="0.996404" upperBound="1.14573" ci="0.95"/>
+      <standardDeviation value="0.209252" lowerBound="0.179568" upperBound="0.278878" ci="0.95"/>
+      <outliers variance="0.823908" lowMild="0" lowSevere="0" highMild="0" highSevere="0"/>
+    </BenchmarkResults>
+    <OverallResult success="true" skips="0"/>
+  </TestCase>
+  <TestCase name="Checksum" tags="[codec]" filename="bench.cpp" line="11">
+    <Section name="sum" filename="bench.cpp" line="14">
+      <BenchmarkResults name="sum 64" samples="30" resamples="100000" iterations="5044" clockResolution="54.1091" estimatedDuration="1.5132e+06">
+        <!-- All values in nano seconds -->
+        <mean value="11.6318" lowerBound="10.9908" upperBound="13.7242" ci="0.95"/>
+        <standardDeviation value="2.89841" lowerBound="0.841155" upperBound="6.02241" ci="0.95"/>
+        <outliers variance="0.893205" lowMild="1" lowSevere="0" highMild="0" highSevere="3"/>
+      </BenchmarkResults>
+      <OverallResults successes="0" failures="0" expectedFailures="0" skipped="false"/>
+    </Section>
+    <Section name="sum" filename="bench.cpp" line="14">
+      <BenchmarkResults name="sum 4096" samples="30" resamples="100000" iterations="167" clockResolution="54.1091" estimatedDuration="1.62324e+06">
+        <!-- All values in nano seconds -->
+        <mean value="289.175" lowerBound="285.657" upperBound="301.348" ci="0.95"/>
+        <standardDeviation value="15.9071" lowerBound="3.29823" upperBound="33.3645" ci="0.95"/>
+        <outliers variance="0.254427" lowMild="0" lowSevere="0" highMild="1" highSevere="2"/>
+      </BenchmarkResults>
+      <OverallResults successes="0" failures="0" expectedFailures="0" skipped="false"/>
+    </Section>
+    <OverallResult success="true" skips="0"/>
+  </TestCase>
+  <OverallResults successes="1" failures="0" expectedFailures="0" skips="0"/>
+  <OverallResultsCases successes="2" failures="0" expectedFailures="0" skips="0"/>
+</Catch2TestRun>

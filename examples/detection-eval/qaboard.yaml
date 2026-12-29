@@ -63,6 +63,3 @@ gate:
 runners:
   local:
     concurrency: 1   # one run at a time: latency is measured
-
-storage:
-  linux: /mnt/qaboard

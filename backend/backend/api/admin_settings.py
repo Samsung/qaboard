@@ -6,9 +6,11 @@ import logging
 
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import settings as settings_lib
-from .. import encryption, input_scopes
+from .. import encryption
+from ..inputs import scopes as input_scopes
 from ..audit import audit
 from .auth import admin_required
 
@@ -155,11 +157,11 @@ def admin_test_notification():
     return jsonify({"error": "Send {\"rule\": {...}}."}), 400
   definition = settings_lib.DEFINITIONS['notifications.rules']
   saved = settings_lib.setting('notifications.rules') or []
-  same = next((r for r in saved if rule.get('id') and r.get('id') == rule.get('id')), None) or next((r for r in saved if r.get('name') == rule.get('name')), None)
+  same = next((r for r in saved if rule.get('id') and r.get('id') == rule.get('id')), None) or next((r for r in saved if r.get('name') == rule.get('name')), None) or {}
   rule = {k: v for k, v in rule.items() if k != 'id'}
   for field in definition.fields:
     if field.secret and rule.get(field.name) is True:
-      if not (same or {}).get(field.name):
+      if not same.get(field.name):
         return jsonify({"error": f"Type the {field.label.lower()} again."}), 400
       rule[field.name] = same[field.name]
   try:

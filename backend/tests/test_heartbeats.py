@@ -81,7 +81,7 @@ def test_runs_say_whether_they_send_heartbeats(outputs_api, dummy_app):
 
 def test_a_heartbeat_changes_nothing_but_revives_a_silent_run(outputs_api, dummy_app):
   run = outputs_api.test_output
-  outputs_api.Output.query.filter.return_value.with_for_update.return_value.one.return_value = run
+  outputs_api.Output.query.filter.return_value.with_for_update.return_value.populate_existing.return_value.one.return_value = run
   run.metrics = {"loss": 0.5}
   run.data = {"heartbeat": True, "silent_since": "2026-11-18T11:30:00Z"}
   run.is_failed = True

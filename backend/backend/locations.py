@@ -60,7 +60,7 @@ class LocationError(ValueError):
     self.reason = reason  # invalid, not_found, exists, outside_storage_roots, not_a_folder, has_runs
 
 
-_cache = {"expires": 0.0, "locations": ()}
+_cache: dict = {"expires": 0.0, "locations": ()}
 
 
 def is_url(location) -> bool:
@@ -104,7 +104,7 @@ def _load() -> Tuple[Location, ...]:
 
 def sort(items) -> Tuple[Location, ...]:
   # most specific first; with the same url (can't happen in the table) the newest
-  return tuple(sorted(items, key=lambda l: (-len(l.url), -(l.id or 0))))
+  return tuple(sorted(items, key=lambda l: (-len(l.url or ''), -(l.id or 0))))
 
 
 def local_path(location) -> Path:
@@ -113,7 +113,7 @@ def local_path(location) -> Path:
   if not is_url(location):
     return Path(location)
   for known in locations():
-    if location.startswith(known.url) or f"{location}/" == known.url:
+    if known.url is not None and (location.startswith(known.url) or f"{location}/" == known.url):
       rest = unquote(location[len(known.url):])
       return _join(known.path, rest)
   parts = urlsplit(location)
@@ -136,7 +136,7 @@ def location_of(path) -> str:
   for known in sorted(locations(), key=lambda l: -len(l.path.parts)):
     if path == known.path or path.is_relative_to(known.path):
       rest = path.relative_to(known.path).as_posix()
-      return known.url + ('' if rest == '.' else quote(rest))
+      return (known.url or '') + ('' if rest == '.' else quote(rest))
   return str(path)
 
 
@@ -182,7 +182,7 @@ def for_project(project_id: str) -> List[Location]:
 
 # ==========================================
 # Changes, from `qaboard-admin storage-locations` and the admin API. Callers commit.
-def check_path(path: str, check: bool = True) -> str:
+def check_path(path: Optional[str], check: bool = True) -> str:
   """A location's folder, normalized, or a LocationError"""
   from .storage import private_dirs
   if not isinstance(path, str) or not os.path.isabs(path):
@@ -227,9 +227,9 @@ def runs_in(url: str) -> int:
   return Output.query.filter(Output.output_dir_override.startswith(url, autoescape=True)).count()
 
 
-def add(url: str, path: str, projects: Iterable[str] = (), check: bool = True, record: Optional[Callable] = None):
+def add(url: Optional[str], path: Optional[str], projects: Iterable[str] = (), check: bool = True, record: Optional[Callable] = None):
   """Adds a location: its runs store <url>/<their folder>, the server reaches them in `path`"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import StorageLocation
   from .audit import audit
   url = _url(url)
@@ -268,7 +268,7 @@ def update(url: str, path: Optional[str] = None, projects: Optional[Iterable[str
 
 def remove(url: str, force: bool = False, record: Optional[Callable] = None) -> int:
   """Removes a location, not its files. Refused while runs are in it, unless `force`. Returns how many runs were"""
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit
   row = find(url)
   if row is None:

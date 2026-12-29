@@ -420,7 +420,7 @@ def _settle(snapshot: Snapshot, bucket: buckets.Bucket, sent: List[Sent], remove
     return 'stuck', done
   # removed from the server while we sent them (a delete): not files the run keeps
   _drop_sent(bucket, [file for file in sent if file not in done], snapshot.folder, everything=False)
-  if finish and len(done) == len(sent):
+  if removed is not None and measured is not None and len(done) == len(sent):
     _remove_empty_folders(snapshot.folder)
     moved = [*removed, *done]
     data = dict(output.data or {})

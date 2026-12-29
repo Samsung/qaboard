@@ -3,7 +3,8 @@ The admin panel's groups (members and the sign-in rules that fill them) and role
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit, diff
 from ..access.grants import AccessError, parse_expiry, set_grant, serialize as serialize_grant, changed
 from ..tokens import iso, utcnow
@@ -11,10 +12,7 @@ from ..sign_in.profiles import avatar_url
 from .auth import admin_required
 from ..public_ids import resolves, find
 from ..models import Group, RoleGrant, User
-
-
-def access_error(e: AccessError):
-  return jsonify({"error": e.message}), e.status
+from .access import access_error
 
 
 def serialize_group(group, members=None, rules=None) -> dict:
@@ -194,7 +192,7 @@ def admin_add_group_rule(group_id):
   if error:
     return error
   body = request.get_json(silent=True) or {}
-  claim = body.get('claim').strip() if isinstance(body.get('claim'), str) else ''
+  claim = value.strip() if isinstance(value := body.get('claim'), str) else ''
   values = body.get('values')
   if isinstance(values, str):
     values = [v.strip() for v in values.split(',')]

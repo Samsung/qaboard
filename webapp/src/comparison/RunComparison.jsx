@@ -1,22 +1,23 @@
 // On a run card, with 3 results or more shown (the new results and 2 references or more): how they compare.
-//   ● new 32.6 +4%   ● develop ⚓ 31.4   ● v2.3 release  no run   ● best AWB 31.7 +1% ≠ config        Details
+//   ● new 32.6 +4%   ● develop (baseline) 31.4   ● v2.3 release  no run   ● best AWB 31.7 +1% ≠ config        Details
 // One line: each result's main metric, and a warning when its run differs from the new run's or is missing.
 // "Details" (or the View options' "Comparison details: Matrices", for all the cards) opens the metrics matrix (values,
-// the best in bold, changes vs the anchor) and the settings matrix (what differs between the runs).
-// Who is shown, their order, colors and the anchor come from useComparison().sides (./sides.js).
+// the best in bold, changes vs the baseline) and the settings matrix (what differs between the runs).
+// Who is shown, their order, colors and the baseline come from useComparison().sides (./sides.js).
 import { memo, useState } from "react";
 import styled from "styled-components";
 import { Button, Classes, Icon, Tag } from "@blueprintjs/core";
 
 import { SideLabel } from "../components/SideLabel";
 import { RunBadge } from "../components/tags";
-import { AnchorDelta, card_metric_keys, format_metric } from "../components/metrics";
-import { is_number } from "../utils/compare";
-import { metric_info } from "../utils";
+import { BaselineDelta } from "../metrics/summary/MetricSummary";
+import { card_metric_keys, format_metric } from "../metrics/metricFormat";
+import { metric_info } from "../metrics/metricDefinitions";
 import { usePrefsStore } from "../stores/prefs";
 import { useReferencePicker } from "../matching/pickerStore";
 import { matrix_rows, metric_cells, settings_matrix, side_runs, side_warning } from "./sides";
 import { useHeadingLevel } from "../components/headings";
+import { is_number } from "../utils/types";
 
 
 const Wrap = styled.div`
@@ -36,12 +37,12 @@ const Wrap = styled.div`
     gap: 5px;
     white-space: nowrap;
   }
-  .qa-anchor-mark {
+  .qa-baseline-mark {
     margin-left: 4px;
     color: var(--side-color);
     vertical-align: middle;
   }
-  .qa-strip-side .qa-anchor-mark {
+  .qa-strip-side .qa-baseline-mark {
     margin-left: 0;
   }
   .qa-delta {
@@ -141,49 +142,49 @@ const Side = ({ side }) => <SideLabel color={side.color.css} label={side.label} 
 
 const direction_text = metric => metric.smaller_is_better === null || metric.smaller_is_better === undefined
   ? null
-  : metric.smaller_is_better ? 'lower is better' : 'higher is better';
-// ⚓ after the anchor's name
-const AnchorMark = ({ side }) => side.is_base
-  ? <span className="qa-anchor-mark" role="img" aria-label="the anchor" title={`${side.label} is the anchor: the other results are compared to it`}><Icon icon="anchor" size={10}/></span>
+  : `${metric.smaller_is_better ? 'lower' : 'higher'} is better${metric.direction_guessed ? ' (a guess)' : ''}`;
+// The baseline's icon, after its name
+const BaselineMark = ({ side }) => side.is_base
+  ? <span className="qa-baseline-mark" role="img" aria-label="the baseline" title={`${side.label} is the baseline: the other results are compared to it`}><Icon icon="alignment-bottom" size={10}/></span>
   : null;
 
-// One line: each result's value of the card's first metric with its change vs the anchor, and what's wrong with its run
+// One line: each result's value of the card's first metric with its change vs the baseline, and what's wrong with its run
 export const SidesStrip = ({ runs, metric }) => {
   const cells = metric ? metric_cells(runs, metric) : [];
-  const anchor = runs.find(run => run.is_base);
+  const baseline = runs.find(run => run.is_base);
   return <>
-    {metric && <Tag minimal round title={`Each result's ${metric.label}, and its change vs ${anchor.label}, the anchor`}>{metric.short_label ?? metric.label}</Tag>}
+    {metric && <Tag minimal round title={`Each result's ${metric.label}, and its change vs ${baseline.label}, the baseline`}>{metric.short_label ?? metric.label}</Tag>}
     {runs.map((run, index) => {
       const warning = side_warning(run);
       return <span key={run.key} className="qa-strip-side" style={side_style(run)} data-side={run.key}>
         <span className="qa-dot" aria-hidden/>
         <span className="qa-strip-name">{run.label}</span>
-        <AnchorMark side={run}/>
+        <BaselineMark side={run}/>
         {metric && run.output && <span className="qa-number">{is_number(cells[index].value) ? format_metric(cells[index].value, metric, { unit: false }) : '–'}</span>}
-        {metric && <AnchorDelta cell={cells[index]} metric={metric} label={run.label} anchor_label={anchor.label} className="qa-delta"/>}
+        {metric && <BaselineDelta cell={cells[index]} metric={metric} label={run.label} baseline_label={baseline.label} className="qa-delta"/>}
         {warning && <Tag minimal intent="warning" className="qa-strip-warning">{warning}</Tag>}
       </span>;
     })}
   </>;
 };
 
-// in_anchor_column: with a row per metric, the cells of the anchor's column are tinted
-const MetricCell = ({ cell, metric, run, anchor, in_anchor_column = false }) => {
+// in_baseline_column: with a row per metric, the cells of the baseline's column are tinted
+const MetricCell = ({ cell, metric, run, baseline, in_baseline_column = false }) => {
   const { value, is_best } = cell;
-  const style = in_anchor_column ? side_style(run) : undefined;
+  const style = in_baseline_column ? side_style(run) : undefined;
   if (value === undefined || value === null)
-    return <td className={`qa-metric ${in_anchor_column ? 'is-base' : ''}`} style={style} aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
-  return <td className={['qa-metric', in_anchor_column && 'is-base', is_best && 'is-best'].filter(Boolean).join(' ')} style={style}>
+    return <td className={`qa-metric ${in_baseline_column ? 'is-base' : ''}`} style={style} aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
+  return <td className={['qa-metric', in_baseline_column && 'is-base', is_best && 'is-best'].filter(Boolean).join(' ')} style={style}>
     <span className="qa-value">{is_number(value) ? format_metric(value, metric) : <RunBadge badge={value}/>}</span>
-    <AnchorDelta cell={cell} metric={metric} label={run.label} anchor_label={anchor.label} className="qa-delta"/>
+    <BaselineDelta cell={cell} metric={metric} label={run.label} baseline_label={baseline.label} className="qa-delta"/>
   </td>;
 };
 
-// Values first, the best in bold; changes are relative to the anchor, under each value
+// Values first, the best in bold; changes are relative to the baseline, under each value
 // layout: 'auto' | 'results' | 'metrics' (see matrix_rows)
 export const MetricsMatrix = ({ runs, metrics, layout = 'auto' }) => {
   const cells = metrics.map(metric => metric_cells(runs, metric));
-  const anchor = runs.find(run => run.is_base);
+  const baseline = runs.find(run => run.is_base);
   const metric_header = metric => <>{metric.short_label ?? metric.label}{direction_text(metric) && <small>{direction_text(metric)}</small>}</>;
   if (matrix_rows(layout, runs.length, metrics.length) === 'results')
     return <table className="qa-metrics-matrix" data-rows="results">
@@ -193,20 +194,20 @@ export const MetricsMatrix = ({ runs, metrics, layout = 'auto' }) => {
       </tr></thead>
       <tbody>
         {runs.map((run, r) => <tr key={run.key} className={run.is_base ? 'is-base' : undefined} style={side_style(run)}>
-          <th scope="row"><Side side={run}/><AnchorMark side={run}/></th>
-          {metrics.map((metric, m) => <MetricCell key={metric.key} cell={cells[m][r]} metric={metric} run={run} anchor={anchor}/>)}
+          <th scope="row"><Side side={run}/><BaselineMark side={run}/></th>
+          {metrics.map((metric, m) => <MetricCell key={metric.key} cell={cells[m][r]} metric={metric} run={run} baseline={baseline}/>)}
         </tr>)}
       </tbody>
     </table>;
   return <table className="qa-metrics-matrix" data-rows="metrics">
     <thead><tr>
       <th scope="col"><span className="qa-sr-only">Metric</span></th>
-      {runs.map(run => <th scope="col" key={run.key} className={run.is_base ? 'is-base' : undefined} style={side_style(run)}><Side side={run}/><AnchorMark side={run}/></th>)}
+      {runs.map(run => <th scope="col" key={run.key} className={run.is_base ? 'is-base' : undefined} style={side_style(run)}><Side side={run}/><BaselineMark side={run}/></th>)}
     </tr></thead>
     <tbody>
       {metrics.map((metric, m) => <tr key={metric.key}>
         <th scope="row" title={metric.description}>{metric.short_label ?? metric.label}{direction_text(metric) && <small className={Classes.TEXT_MUTED}> {direction_text(metric)}</small>}</th>
-        {runs.map((run, r) => <MetricCell key={run.key} cell={cells[m][r]} metric={metric} run={run} anchor={anchor} in_anchor_column={run.is_base}/>)}
+        {runs.map((run, r) => <MetricCell key={run.key} cell={cells[m][r]} metric={metric} run={run} baseline={baseline} in_baseline_column={run.is_base}/>)}
       </tr>)}
     </tbody>
   </table>;
@@ -226,7 +227,7 @@ export const SettingsMatrix = ({ runs, onPick }) => {
     </tr></thead>
     <tbody>
       {rows.map(row => <tr key={row.key} className={row.is_base ? 'is-base' : undefined} style={side_style(row)}>
-        <th scope="row"><Side side={row}/><AnchorMark side={row}/></th>
+        <th scope="row"><Side side={row}/><BaselineMark side={row}/></th>
         {row.cells
           ? row.cells.map((cell, index) => <td key={columns[index].key} className={`qa-setting ${cell.differs ? 'differs' : ''}`} title={cell.text}>{cell.text || <span className={Classes.TEXT_MUTED}>–</span>}</td>)
           : <td className="qa-no-run" colSpan={columns.length}>{row.loading ? 'Loading its runs…' : 'No run for this input'}</td>}
@@ -241,7 +242,7 @@ export const SettingsMatrix = ({ runs, onPick }) => {
 
 
 // sides: useComparison().sides, output_ref: the run of the reference compared
-// metrics: the page's { main_metrics, available_metrics }
+// metrics: the page's (metrics/keyMetrics.js picks those shown)
 export const RunComparison = memo(function RunComparison({ sides, output_new, output_ref, metrics }) {
   const details = usePrefsStore(state => state.comparisonDetails);
   // the matrices' titles, under the run's name (they look the same at any level)
@@ -254,8 +255,8 @@ export const RunComparison = memo(function RunComparison({ sides, output_new, ou
   const expanded = own?.details === details ? own.expanded : details === 'matrices';
 
   const runs = side_runs(sides, output_new, output_ref);
-  const { main_metrics, available_metrics } = metrics ?? {};
-  const keys = card_metric_keys(main_metrics, available_metrics, output_new.metrics ?? {})
+  const { available_metrics } = metrics ?? {};
+  const keys = card_metric_keys(metrics, output_new.metrics ?? {})
     .filter(key => key !== 'is_failed' && runs.some(run => run.output?.metrics?.[key] !== undefined));
   const shown_metrics = keys.map(key => metric_info(available_metrics, key));
   const rows = matrix_rows(layout, runs.length, shown_metrics.length);

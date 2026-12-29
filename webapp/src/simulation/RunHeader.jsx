@@ -4,10 +4,12 @@
 import styled from "styled-components";
 import { Button, Classes, Icon } from "@blueprintjs/core";
 
-import { useComparison, useSelected } from "../hooks";
-import { batch_name, is_placeholder_commit } from "../utils";
-import { useCommitTitleParts, commit_title } from "../pageTitle";
-import { Ledger } from "../components/ComparisonHeader";
+import { useComparison } from "../comparison/useComparison";
+import { useSelected } from "../routing/selection";
+import { batch_name } from "../utils/batchName";
+import { is_placeholder_commit } from "../utils/commits";
+import { useCommitTitleParts, commit_title } from "../routing/pageTitle";
+import { Ledger } from "../commitPage/ComparisonHeader";
 import { CommitId } from "../components/CommitId";
 import { CopyLinkButton } from "../components/CopyLinkButton";
 import { ledger_padding, ledger_row_height } from "../components/layout";

@@ -30,3 +30,8 @@
   white-space: nowrap;
 }
 .local-changes-table-wrapper { overflow-x: auto; max-width: 100%; }
+.local-changes-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.local-changes-versions { list-style: none; margin: 0 0 8px; padding: 0; }
+.local-changes-versions li { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 1px 0; }
+.local-changes-versions li > strong { width: 14px; }
+.local-changes-versions li > strong + span { min-width: 52px; font-variant-numeric: tabular-nums; }

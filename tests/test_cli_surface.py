@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SNAPSHOT = Path(__file__).parent / 'cli_surface.json'
 
-# In a new process: qaboard.qa reads its project when it's imported, here from a folder without one
+# In a new process, from a folder without a project
 DUMP = """
 import os
 import json

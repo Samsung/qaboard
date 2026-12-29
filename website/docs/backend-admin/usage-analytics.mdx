@@ -67,6 +67,8 @@ project ids, e.g. `group/repo`). The page has a tab for each question; the perio
   - **quiet**: no runs and no looks, but some before;
   - **new**: its first event is in the period.
 
+For projects' sizes, inputs and deleted runs, whatever the period, see [**Admin → Projects**](/docs/backend-admin/storage#projects).
+
 Each table has a **CSV** button. The links are the filters: `/admin/usage/people?period=90d&activity=automated_tuning`
 is who started an automated tuning in the last 90 days.
 
@@ -129,6 +131,7 @@ come with the rollups, if a big server ever needs them.
 | `commit_compare` | web app | `same_branch` |
 | `output_open` | web app | `viewer` (images, video, plotly, text, html, pointcloud, flame_graph, junit, bit_accuracy...), when a run's output is opened full screen |
 | `image_viewer_use` | web app | `feature` (compare, pixel_pin, region, histogram, analysis, annotations, colormap, adjustments) |
+| `recording_open` | web app | `outcome` (opened, asked, may_not_fit, too_large, out_of_memory, crashed, failed), `format` (mcap, rrd), `size` (a range: under 100 MB, 100-400 MB...), `reference`, `anyway`: a robotics recording came on screen, and whether it opened. `asked`: it waited for a click. `anyway`: people opened it although it may not fit in memory |
 | `batch_start` | web app | `kind` (tuning, automated_tuning, run_tests, redo), `commit_id`, `n_runs` |
 | `batch_stop` | web app | `commit_id` |
 | `batch_delete` | web app | `files_only`, `only_failed`, `n_batches` |

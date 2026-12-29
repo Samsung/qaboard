@@ -89,3 +89,14 @@ export const runPairs = ({ new_batch, ref_batch }) => (new_batch?.filtered?.outp
   .filter(output => output && output.output_type !== 'optim_iteration' && !output.deleted && !output.is_pending && !output.is_running)
   .map(output => ({ output_new: output, output_ref: ref_batch?.outputs?.[output.reference_id] }))
   .filter(({ output_new, output_ref }) => output_ref && !output_ref.deleted && output_ref.output_dir_url && output_ref.id !== output_new.id);
+
+// How many there are if a run is one of them, else 0. Every viewer of the page asks: they're found once
+const paired_ids = new WeakMap();
+export const nb_pairs_with = (comparison, output_id) => {
+  const { new_batch, ref_batch } = comparison ?? {};
+  if (!new_batch) return 0;
+  let found = paired_ids.get(new_batch);
+  if (found?.ref_batch !== ref_batch)
+    paired_ids.set(new_batch, found = { ref_batch, ids: new Set(runPairs({ new_batch, ref_batch }).map(pair => pair.output_new.id)) });
+  return found.ids.has(output_id) ? found.ids.size : 0;
+};

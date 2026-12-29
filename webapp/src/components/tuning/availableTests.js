@@ -1,7 +1,7 @@
 // Links to "Test lists", the view that edits QA-Board's own batch files: e.g. "this batch is defined in the shared batches"
 import { create } from "zustand";
 
-import { updateSelected } from "../../selection";
+import { updateSelected } from "../../routing/selection";
 
 
 // The batch file everyone in the project can edit, as {name}.yml. Users each have a private one, named after them.

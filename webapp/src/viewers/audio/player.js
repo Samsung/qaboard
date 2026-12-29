@@ -3,6 +3,8 @@
 // heard one is up, and switching crossfades in a few ms, without clicks.
 // The players of a page share one AudioContext, created on the first play (browsers only allow sound after a user
 // gesture, and tests have no Web Audio), and one plays at a time: starting one pauses the others, like in a grid of sounds.
+import { regionIn } from './regions';
+
 let shared = null;
 let active = null;
 const audioContext = () => {
@@ -158,7 +160,7 @@ export function createPlayer(tracks) {
       const t = position();
       const was_playing = playing || !!pending;
       player.pause();
-      loop = region && region.end > region.start ? region : null;
+      loop = regionIn(region, duration);
       offset = t;
       if (was_playing) player.play().catch(() => {});
     },

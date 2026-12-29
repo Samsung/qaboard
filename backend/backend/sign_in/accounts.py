@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 def finish(user, provider_id: str, subject: Optional[str] = None, email: Optional[str] = None, claims: Optional[dict] = None,
            refresh_token: Optional[str] = None, **meta):
   """Bookkeeping of a successful sign-in, and its session. Commits."""
-  from backend import db_session
+  from backend.database import db_session
   from ..audit import audit
   identities.record(user, provider_id, subject or user.user_name, email=email or user.email, claims=claims, refresh_token=refresh_token)
   if user.status == 'pending':
@@ -153,6 +153,7 @@ def oidc_account(provider, claims: dict, linking_user=None):
     raise NameNeeded(provider, claims)
 
   # like local sign-up, public providers' names are compared ignoring case: "ACME" next to "acme" would pass for it
+  assert user_name is not None  # only public providers' can be missing
   taken = User.query.filter(User.user_name == user_name).one_or_none() is not None
   if taken:
     raise SignInError('account_exists', f"There is already a QA-Board account named {user_name}, and {provider.name} isn't set to match accounts by user name")
@@ -180,7 +181,7 @@ def new_account_refusal(provider, email: Optional[str], who: str, public: bool):
 
 def create_account(provider, claims: dict, user_name: str, email: Optional[str]):
   """A new account for an OIDC sign-in, with the status the access policy gives it. Checks the limits. Doesn't commit."""
-  from backend import db_session
+  from backend.database import db_session
   from ..models import User
   from .signup_limits import hold, count_address
   from ..audit import client_ip

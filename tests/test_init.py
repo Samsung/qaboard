@@ -58,6 +58,21 @@ class TestInitFromGitRemote(unittest.TestCase):
     self.assertIn('reference_branch: main #', text)
     self.assertEqual(config['project']['url'], str(remote))
 
+  def test_results_are_sent_to_the_server(self):
+    """Without a site's storage (tests/test_site_config.py), a new project sends its runs' files: no mount to set up"""
+    from qaboard.config import uploads_files_with
+    text, config = self.qa_init()
+    self.assertNotIn('storage', config)
+    self.assertTrue(uploads_files_with(config, environ={}))
+    # The commented settings, once uncommented: a shared storage. How long to keep results isn't there: people choose in
+    # the web app (the project's Retention settings)
+    block = text[text.index('# storage:'):]
+    settings = yaml.safe_load('\n'.join(line.removeprefix('# ') for line in block.splitlines()))
+    self.assertEqual(settings['storage'], {'linux': '/mnt/qaboard', 'windows': '//server/share/qaboard'})
+    self.assertNotIn('garbage:', text)
+    self.assertFalse(uploads_files_with(settings, environ={}))
+    self.assertTrue(uploads_files_with({'storage': {'garbage': {'after': '1month'}}}, environ={}))
+
 
 if __name__ == '__main__':
   unittest.main()

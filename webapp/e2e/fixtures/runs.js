@@ -66,17 +66,45 @@ const metrics_of = series => {
   };
 };
 
+// What Bob changed and didn't commit: the warmup's length, by hand, and notes. The same in all their runs but for the length
+const patch_of = warmup => `diff --git a/notes.md b/notes.md
+new file mode 100644
+index 0000000..77aa001
+--- /dev/null
++++ b/notes.md
+@@ -0,0 +1,2 @@
++# Warmup
++Try longer ones.
+diff --git a/train.py b/train.py
+index ba5e001..${String(warmup).padStart(7, 'a')} 100644
+--- a/train.py
++++ b/train.py
+@@ -12,5 +12,5 @@ def schedule(step):
+ EPOCHS = 12
+ BATCH_SIZE = 64
+-WARMUP_STEPS = 100
++WARMUP_STEPS = ${warmup}
+${' '}
+ def schedule(step):
+`;
+const local_changes_of = warmup => ({
+  level: 'patch', scope: 'run', dirty: true, pushed: true, head: commits.c2.id, branch: commits.c2.branch, sha256: `${String(warmup).padStart(7, 'a')}`.padEnd(64, '0'),
+  files: [{ path: 'notes.md', status: '?', added: 2, deleted: 0 }, { path: 'train.py', status: 'M', added: 1, deleted: 1 }], files_total: 2, added: 3, deleted: 1,
+  patch: { path: '.qaboard/local-changes.patch', bytes: 420 },
+});
+
 export const make_runs = (now = Date.now()) => {
   const iso = ago_hours => new Date(now - ago_hours * HOUR).toISOString();
   const runs = [];
   let id = 1040;
-  const add = ({ experiment, user, commit, configs, input = 'coco/mini-train', started, hours, running = false, failed = false, series, origin = 'local' }) => {
+  const add = ({ experiment, user, commit, configs, input = 'coco/mini-train', started, hours, running = false, failed = false, missed = null, series, origin = 'local' }) => {
     id += 1;
     const label = origin === 'ci' ? experiment : `@${user}| ${experiment}`;
     runs.push({
       id, platform: 'linux', configurations: ['configs/detector.yaml', configs], extra_parameters: {},
       data: {
-        sdk: { script: 'train.py', qaboard_version: '1.9.0' }, user, origin, ...(commit === 'c2' && user === 'bob' ? { dirty: true } : {}),
+        sdk: { script: 'train.py', qaboard_version: '1.9.0' }, user, origin, ...(commit === 'c2' && user === 'bob' ? { dirty: true, local_changes: local_changes_of(configs.warmup ?? 0) } : {}),
+        ...(failed ? { error: 'FloatingPointError: the loss is NaN at step 500', not_finite: { 'train/loss': 510, 'val/loss': 600, 'val/mAP': 600 } } : {}),
         // what run.log_params() and run.log_link() reported
         params: {
           device: 'cuda:0', world_size: 1, weights: 25_557_032, optimizer: { name: 'adamw', betas: [0.9, 0.999], weight_decay: 0.05 },
@@ -87,7 +115,7 @@ export const make_runs = (now = Date.now()) => {
           ],
         },
       },
-      metrics: metrics_of(series), is_failed: failed, is_pending: running, is_running: running, deleted: false,
+      metrics: metrics_of(series), is_failed: failed, missed, is_pending: running, is_running: running, deleted: false,
       created_date: iso(started).replace('Z', ''), queued_at: null, started_at: iso(started), finished_at: running ? null : iso(started - hours),
       output_dir_url: `/s/mnt/qaboard/${project}/runs/${id}`, test_input_database: '/datasets', test_input_path: input, test_input_metadata: {},
       batch: { id: 500 + Object.keys(commits).indexOf(commit), label, experiment, origin, user_name: user },
@@ -108,7 +136,7 @@ export const make_runs = (now = Date.now()) => {
   });
   [0, 500].forEach((warmup, index) => add({
     experiment: 'detector/lr-sweep/warmup', user: 'bob', commit: 'c2', configs: { lr: 1e-3, seed: 0, batch_size: 64, warmup },
-    started: 3 - index * 0.4, hours: 2.2, series: training({ lr: 1e-3, warmup, seed: 5 + index, quality: warmup ? 0.015 : 0 }),
+    started: 3 - index * 0.4, hours: 2.2, missed: warmup ? null : [{ reason: 'mAP under its baseline without warmup' }], series: training({ lr: 1e-3, warmup, seed: 5 + index, quality: warmup ? 0.015 : 0 }),
   }));
   ['resnet50', 'convnext-t', 'efficientnet-b3'].forEach((backbone, index) => add({
     experiment: 'detector/backbone', user: 'alice', commit: 'c0', configs: { backbone, lr: 1e-3, batch_size: 64 },
@@ -151,30 +179,41 @@ const status_of = run => run.is_running ? 'running' : run.is_pending ? 'pending'
 const select = (runs, params) => runs.filter(run =>
   (params.get('scope') !== 'mine' || run.batch.user_name === 'alice')
   && (!params.get('user') || run.batch.user_name === params.get('user'))
-  && (!params.get('status') || params.get('status').split(',').includes(status_of(run)))
+  && (!params.get('status') || params.get('status').split(',').some(status => status === status_of(run) || (status === 'missed' && run.missed)))
   && (!params.get('origin') || params.get('origin').split(',').includes(run.batch.origin))
-  && (!params.get('since_days') || Date.parse(run.started_at) > Date.now() - Number(params.get('since_days')) * 24 * HOUR)
+  && (!params.get('from') || run.started_at >= params.get('from'))
+  && (!params.get('to') || run.started_at < params.get('to'))
+  && (!params.get('since_days') || run.is_running || Date.parse(run.started_at) > Date.now() - Number(params.get('since_days')) * 24 * HOUR)
 );
+
+// Metrics of the runs that diverged come last, like the server's (backend/backend/runs_list.py)
+const sorted_by = (runs, sort) => {
+  if (!sort) return [...runs].sort((a, b) => (b.is_running - a.is_running) || b.started_at.localeCompare(a.started_at));
+  const [desc, key] = [sort.startsWith('-'), sort.replace(/^-/, '')];
+  const value = run => key.startsWith('metrics.') ? (run.data.not_finite?.[key.slice(8)] === undefined ? run.metrics[key.slice(8)] : null) : Date.parse(run.started_at);
+  return [...runs].sort((a, b) => (value(a) == null) - (value(b) == null) || (desc ? -1 : 1) * (value(a) - value(b)));
+};
 
 const experiments_of = runs => {
   const rows = new Map();
   for (const run of runs) {
     const name = run.batch.experiment;
-    if (!rows.has(name)) rows.set(name, { experiment: name, batches: 1, runs: 0, running: 0, pending: 0, failed: 0, latest: null, from_code: true, users: [] });
+    if (!rows.has(name)) rows.set(name, { experiment: name, batches: 1, runs: 0, running: 0, pending: 0, failed: 0, missed: 0, latest: null, from_code: true, users: [] });
     const row = rows.get(name);
     row.runs += 1;
     row.running += run.is_running ? 1 : 0;
     row.failed += run.is_failed ? 1 : 0;
+    row.missed += run.missed ? 1 : 0;
     if (!row.latest || run.started_at > row.latest) row.latest = run.started_at;
     if (!row.users.includes(run.batch.user_name)) row.users.push(run.batch.user_name);
   }
   return [...rows.values()].sort((a, b) => b.latest.localeCompare(a.latest));
 };
 
-export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', home } = {}) => {
+export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', has_ci = false } = {}) => {
   const public_run = ({ _series, ...run }) => run;
   const me = { is_authenticated: true, user_id: 1, user_name: user, full_name: 'Alice Martin', email: 'alice@example.com', login_type: 'local' };
-  const config = home ? { ...qatools_config, project: { ...qatools_config.project, home } } : qatools_config;
+  const config = qatools_config;
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/v1/**', route => {
     const url = new URL(route.request().url());
@@ -184,17 +223,40 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ho
     if (pathname.startsWith('/api/v1/projects')) return json({ [project]: { data: { qatools_config: config }, latest_commit_datetime: new Date().toISOString(), total_commits: 4 } });
     if (pathname === '/api/v1/project' || pathname === '/api/v1/project/') return json({ qatools_config: config, has_runs_from_code: true });
     if (pathname.startsWith('/api/v1/experiments'))
-      return route.fulfill({ json: experiments_of(select(runs, searchParams)), headers: { 'X-Has-More': 'false', 'Access-Control-Expose-Headers': 'X-Has-More' } });
+      return route.fulfill({ json: experiments_of(select(runs, searchParams).filter(run => prefix_of(run.batch.experiment, searchParams.get('experiment')))), headers: { 'X-Has-More': 'false', 'Access-Control-Expose-Headers': 'X-Has-More' } });
+    if (pathname === '/api/v1/runs/delete') {
+      const body = route.request().postDataJSON();
+      const params = new URLSearchParams(Object.entries(body).filter(([, value]) => typeof value !== 'object').map(([key, value]) => [key, String(value)]));
+      const targets = body.ids ? runs.filter(run => body.ids.includes(run.id)) : select(runs, params).filter(run => prefix_of(run.batch.experiment, params.get('experiment')));
+      const going = targets.filter(run => !run.is_pending);
+      if (!body.dry_run) {
+        if (body.soft) going.forEach(run => { run.deleted = true; });
+        else going.forEach(run => runs.splice(runs.indexOf(run), 1));
+        return json({ deleted: going.map(run => run.id), kept: [], files_kept: 0 });
+      }
+      const users = {};
+      for (const run of going) if (run.batch.user_name !== user) users[run.batch.user_name] = (users[run.batch.user_name] ?? 0) + 1;
+      const dates = going.map(run => run.started_at).sort();
+      return json({
+        total: targets.length, ids: going.map(run => run.id), others: { count: Object.values(users).reduce((a, b) => a + b, 0), users }, ci: 0,
+        running: targets.length - going.length, milestones: { count: 0, names: [] }, files_already_deleted: 0, bytes: going.length * 512_000_000,
+        oldest: dates[0] ?? null, newest: dates.at(-1) ?? null, more: false,
+      });
+    }
     if (pathname.startsWith('/api/v1/runs')) {
+      const ids = searchParams.get('ids')?.split(',');
+      if (ids) return json(runs.filter(run => ids.includes(String(run.id))).map(public_run));
       const node = searchParams.get('experiment');
       const q = (searchParams.get('q') ?? '').toLowerCase();
-      const found = select(runs, searchParams)
-        .filter(run => prefix_of(run.batch.experiment, node))
-        .filter(run => !q || q.split(/\s+/).every(word => JSON.stringify(public_run(run)).toLowerCase().replace(/[{}"]/g, '').replace(/:/g, '=').includes(word)))
-        .sort((a, b) => (b.is_running - a.is_running) || b.started_at.localeCompare(a.started_at));
+      const all_time = new URLSearchParams(searchParams);
+      for (const key of ['since_days', 'from', 'to']) all_time.delete(key);
+      const in_node = list => list.filter(run => prefix_of(run.batch.experiment, node));
+      const older = in_node(select(runs, all_time)).length - in_node(select(runs, searchParams)).length;
+      const found = sorted_by(in_node(select(runs, searchParams))
+        .filter(run => !q || q.split(/\s+/).every(word => JSON.stringify(public_run(run)).toLowerCase().replace(/[{}"]/g, '').replace(/:/g, '=').includes(word))), searchParams.get('sort'));
       const offset = Number(searchParams.get('offset') ?? 0), limit = Number(searchParams.get('limit') ?? 100);
       const page_runs = found.slice(offset, offset + limit).map(public_run);
-      return route.fulfill({ json: page_runs, headers: { 'X-Has-More': String(found.length > offset + limit), 'Access-Control-Expose-Headers': 'X-Has-More' } });
+      return route.fulfill({ json: page_runs, headers: { 'X-Has-More': String(found.length > offset + limit), ...(offset === 0 ? { 'X-Older': String(older) } : {}), 'Access-Control-Expose-Headers': 'X-Has-More, X-Older' } });
     }
     const commit = Object.values(commits).find(c => pathname.startsWith(`/api/v1/commit/${c.id}`));
     if (commit) {
@@ -208,6 +270,9 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ho
     }
     const manifest = pathname.match(/^\/api\/v1\/output\/(\d+)\/manifest/);
     if (manifest) return json(files_of(runs.find(run => run.id === Number(manifest[1]))));
+    // has_ci: the CI sent a batch, once
+    if (pathname.startsWith('/api/v1/batches') && has_ci && searchParams.get('origin') === 'ci')
+      return json([{ id: 1, label: 'default', origin: 'ci', user_name: 'ci', project, latest_output_datetime: new Date().toISOString(), created_date: new Date().toISOString(), valid_outputs: 3, failed_outputs: 0, pending_outputs: 0, running_outputs: 0, data: {}, commit: Object.values(commits)[0] }]);
     if (pathname.startsWith('/api/v1/commits') || pathname.startsWith('/api/v1/batches')) return json([]);
     if (pathname.startsWith('/api/v1/project/branches')) return json(['main']);
     if (pathname.startsWith('/api/v1/milestones')) return json([]);
@@ -220,6 +285,7 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ho
     if (pathname.endsWith('/series.json'))
       return route.fulfill({ json: { format: 'qaboard-series', version: 1, started_at: Date.parse(run.started_at) / 1000, series: run._series } });
     if (pathname.endsWith('/manifest.outputs.json')) return route.fulfill({ json: files_of(run) });
+    if (pathname.endsWith('/.qaboard/local-changes.patch') && run.data.local_changes) return route.fulfill({ body: patch_of(run.configurations[1].warmup ?? 0), contentType: 'text/plain' });
     if (pathname.endsWith('/log.txt')) return route.fulfill({ body: `step 0 loss 2.4\n...\nfinished\n` });
     if (pathname.endsWith('/eval/pr_curves.png')) return route.fulfill({ body: png(pr_curves.width, pr_curves.height, pr_curves.pixel), contentType: 'image/png' });
     return route.fulfill({ status: 404 });

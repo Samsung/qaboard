@@ -268,3 +268,60 @@ def test_buckets_with_a_private_ca_are_reached_with_qaboard_bucket_ca_file(tls_s
     list(export_files.stream_download(url, 0, None))
   assert e.value.code == 'HTTP404'
   assert [method for method, _ in tls_storage.requests] == ['HEAD', 'GET']
+
+
+def test_roles_are_assumed_with_a_signature_sts_takes(monkeypatch):
+  """
+  STS checks the hash of the request's body, that S3's own signature (s3v4) leaves out: real STS servers refuse it with
+  SignatureDoesNotMatch (tests/realworld/s3), moto doesn't check
+  """
+  for name in ('http_proxy', 'https_proxy', 'all_proxy'):
+    monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(name.upper(), raising=False)
+  asked = []
+
+  class STS(BaseHTTPRequestHandler):
+    def do_POST(self):
+      body = self.rfile.read(int(self.headers['Content-Length'])).decode()
+      asked.append((dict(self.headers), body))
+      answer = (b'<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult><Credentials><AccessKeyId>ASIAEXAMPLE</AccessKeyId>'
+                b'<SecretAccessKey>secret</SecretAccessKey><SessionToken>token</SessionToken><Expiration>2100-01-01T00:00:00Z</Expiration></Credentials>'
+                b'</AssumeRoleResult></AssumeRoleResponse>')
+      self.send_response(200)
+      self.send_header('Content-Length', str(len(answer)))
+      self.end_headers()
+      self.wfile.write(answer)
+
+    def log_message(self, *args):
+      pass
+
+  server = ThreadingHTTPServer(('127.0.0.1', 0), STS)
+  threading.Thread(target=server.serve_forever, daemon=True).start()
+  monkeypatch.setenv('AWS_ENDPOINT_URL_STS', f'http://127.0.0.1:{server.server_port}')
+  monkeypatch.setenv('AWS_ACCESS_KEY_ID', 'AKIASERVER')
+  monkeypatch.setenv('AWS_SECRET_ACCESS_KEY', 'server-secret')
+  try:
+    credentials, expires = buckets._session_credentials({"credentials": 'role', "region": 'eu-west-1', "role_arn": 'arn:aws:iam::123456789012:role/qaboard',
+                                                         "external_id": 'qaboard-ours'}, None)
+  finally:
+    server.shutdown()
+    server.server_close()
+  assert credentials["aws_access_key_id"] == 'ASIAEXAMPLE' and expires is not None
+  (headers, body), = asked
+  assert 'ExternalId=qaboard-ours' in body
+  assert 'UNSIGNED-PAYLOAD' not in str(headers)
+
+
+def test_the_connection_test_says_what_is_wrong_not_what_a_403_usually_means():
+  """What storages answer to a wrong secret, key or region (seen on each: tests/realworld/s3), all with a 403 or a 400"""
+  hint = lambda text, provider='s3': buckets.storage_hint({"provider": provider}, buckets.BucketError(text), "Allow s3:PutObject.")  # noqa: E731
+  for text in ("HTTP 403: SignatureDoesNotMatch: The request signature we calculated does not match", "HTTP 403: AccessDenied: Forbidden: Invalid signature"):
+    assert 'secret access key' in hint(text) and 'Host $http_host' in hint(text), text
+    assert hint(text, 'aws') == "Check the secret access key."
+  for text in ("HTTP 403: InvalidAccessKeyId: The Access Key Id you provided does not exist", "HTTP 403: AccessDenied: Forbidden: No such key: GK12"):
+    assert hint(text) == "Check the access key: the storage doesn't know it.", text
+  for text in ("HTTP 404: NoSuchBucket: ", "HTTP 400: AuthorizationHeaderMalformed: unexpected scope", "HTTP 400: AuthorizationQueryParametersError: Error parsing the X-Amz-Credential parameter"):
+    assert hint(text) == "Check the bucket's name and region.", text
+  # Ceph's answer to all of those
+  assert all(said in hint("HTTP 403: AccessDenied: ") for said in ("Allow s3:PutObject.", "access key and its secret", "Host $http_host"))
+  assert hint("HTTP 403: AccessDenied: Access Denied", 'aws') == "Allow s3:PutObject."

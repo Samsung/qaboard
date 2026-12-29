@@ -64,3 +64,11 @@ def test_scripts_add_metrics_to_finished_runs(logged_in):
   run = make_run(is_pending=False, is_running=False, metrics={"accuracy": 0.5})
   response = alice.application.test_client().patch(f'/api/v1/output/{run}/metrics', json={"metrics": {"recall": 0.75}}, headers=bearer(token))
   assert response.status_code == 200, response.get_json()
+  # a script that only gives a unit: we don't know which way is better, and leaving it out means "smaller is better"
+  response = alice.application.test_client().patch(f'/api/v1/output/{run}/metrics', headers=bearer(token),
+                                                   json={"metrics": {"frames": 3}, "metrics_definitions": {"frames": {"suffix": " f"}}})
+  assert response.status_code == 200, response.get_json()
+  from backend.database import db_session
+  from backend.models import Output
+  db_session.remove()
+  assert db_session.get(Output, run).batch.ci_commit.data["metrics_definitions"] == {"frames": {"suffix": " f", "smaller_is_better": None}}

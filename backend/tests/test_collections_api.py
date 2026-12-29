@@ -1,5 +1,5 @@
 """
-The API of inputs and collections (api/inputs.py, api/collections.py) with the SQL mocked (backend/input_catalog.py):
+The API of inputs and collections (api/inputs.py, api/collections.py) with the SQL mocked (backend/inputs/catalog.py):
 permissions, validation, the answers. The SQL itself is tested in test_input_catalog.py. See tests/TESTING.md.
 """
 import datetime
@@ -48,7 +48,7 @@ class Permissions:
 
 @pytest.fixture
 def apis(monkeypatch):
-  from backend import input_catalog as catalog
+  from backend.inputs import catalog
   from backend.api import inputs, collections
   permissions = Permissions()
   # bob reads a and its subprojects, develops in a
@@ -228,7 +228,7 @@ def test_an_input_with_its_runs(apis, dummy_app):
   apis.sql.input_runs.return_value = [{
     'id': 9, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
     'configurations': ['base'], 'created_date': DATE, 'deleted': False, 'is_failed': True, 'is_pending': False, 'is_running': False,
-    'output_dir_override': '/storage/run', 'input_git': 'untracked',
+    'missed': [{'reason': 'too dark'}], 'output_dir_override': '/storage/run', 'input_git': 'untracked',
   }]
   apis.sql.input_batches.return_value = [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': DATE, 'commit': 'abc', 'branch': 'main'}]
   apis.sql.input_collections.return_value = [{'id': 4, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
@@ -242,7 +242,7 @@ def test_an_input_with_its_runs(apis, dummy_app):
   assert (data['runs_count'], data['runs_limit']) == (1, 50)
   assert data['id'] == 1 and data['runs'] == [{
     'id': 9, 'public_id': None, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
-    'configurations': ['base'], 'created_date': "2026-11-20T10:30:00Z", 'deleted': False, 'is_failed': True, 'is_pending': False,
+    'configurations': ['base'], 'created_date': "2026-11-20T10:30:00Z", 'deleted': False, 'is_failed': True, 'missed': [{'reason': 'too dark'}], 'is_pending': False,
     'is_running': False, 'output_dir_url': '/s/storage/run',
     # its input is in the repository, and its commit doesn't have it: it can't be reproduced from it
     'input_git': 'untracked',
@@ -629,7 +629,7 @@ def test_stale_versions(apis, dummy_app):
     return call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST', json=body)
   response = save({'inputs': [1], 'base_version': 1})
   assert (response.status_code, response.get_json()['reason'], response.get_json()['latest_version']) == (409, 'stale_version', 2)
-  from backend.input_catalog import StaleVersion
+  from backend.inputs.catalog import StaleVersion
   apis.sql.add_version.side_effect = StaleVersion(3)
   response = save({'inputs': [1], 'base_version': 2})
   assert (response.status_code, response.get_json()['latest_version']) == (409, 3)

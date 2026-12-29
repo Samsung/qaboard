@@ -11,6 +11,7 @@ import { CopyCode } from "./values";
 import { formatDate } from "../../settings/format";
 import { rotateEncryptionKey } from "../api";
 import { Callout } from "../../components/headings";
+import { plural } from "../../utils/plural";
 
 
 const Panel = styled.div`
@@ -41,7 +42,6 @@ const source_labels = {
 
 const Command = ({ command }) => <CopyCode text={command} what="the command"/>;
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 
 export const EncryptionPanel = ({ status }) => {

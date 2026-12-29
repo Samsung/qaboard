@@ -21,7 +21,8 @@ import os
 
 from flask import request, jsonify, g, send_file
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from qaboard.conventions import ExportFailure, Reason
 from .. import export_agents, export_jobs
 from ..models import Export, Output
@@ -41,7 +42,7 @@ def claimed(export_id):
   """(the export, None) when the request's token is the claim's of this export, still running, else (None, the refusal)"""
   from .. import tokens as tokens_lib
   token = g.actor.token if g.get('actor') is not None else None
-  if not tokens_lib.is_export_token(token):
+  if token is None or not tokens_lib.is_export_token(token):
     return None, (jsonify({"error": "Only the token an agent got with the export it claimed does this.", "reason": Reason.EXPORT_TOKEN}), 403)
   export = None if export_id is MISSING else db_session.get(Export, export_id)
   data = (token.data or {})
@@ -184,7 +185,7 @@ def error_of(failure: dict, f: dict):
 
 def add_problem(problems: Problems, failure: dict, f: dict, agent: str, side=None):
   """A file the agent says failed: the step it says (the server's files it downloads are the server's), by the agent"""
-  step = failure.get('step') if failure.get('step') in ExportFailure.STEPS else 'copy'
+  step = str(failure['step']) if failure.get('step') in ExportFailure.STEPS else 'copy'
   problems.add(error_of(failure, f), step=step, actor='server' if step == 'download' else agent, source=f['source'], f=f, side=side)
 
 
@@ -200,7 +201,7 @@ def agent_export_report_files(export_id):
   failed = body.get('failed') or []
   if not isinstance(failed, list) or len(failed) > export_agents.MAX_FAILED or not all(isinstance(f, dict) for f in failed):
     return jsonify({"error": f"`failed`: at most {export_agents.MAX_FAILED} files, [{{to, step, code, error}}]"}), 400
-  crops = body.get('crops') if isinstance(body.get('crops'), dict) else {}
+  crops = value if isinstance(value := body.get('crops'), dict) else {}
   try:
     req, _, plan = export_jobs.plan_again(export, record=False)
   except export_jobs.ExportFailed as e:

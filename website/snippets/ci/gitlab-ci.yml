@@ -1,12 +1,12 @@
 # Runs your test set on every push, and saves the results to QA-Board.
-# qa saves results where the server reads them (e.g. /mnt/qaboard, an NFS share), at the same
-# path: the runner must mount it. With the docker executor, add it to the runner's volumes.
+# qa sends them to the server: the runner must reach it.
 qaboard:
   stage: test
   image: python:3.12
   variables:
     QABOARD_URL: http://<your-qaboard>
-    # QABOARD_TOKEN: a masked CI/CD variable, with a token from Settings > Access tokens (read and ingest scopes)
+    # The server takes runs' files with a token: save it as a masked CI/CD variable, QABOARD_TOKEN
+    # (a service account's token, with the read and ingest scopes)
   script:
     - pip install qaboard -r requirements.txt
     # qa reads the commit and the branch from CI_COMMIT_SHA and CI_COMMIT_REF_NAME

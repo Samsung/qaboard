@@ -40,7 +40,7 @@ def request_access(user, message: str = ''):
   The user's pending request, created if needed. Added to the database session: the caller commits.
   Audited when new, or when the user says why: the admins are told (notifications' access_request.to_admins).
   """
-  from backend import db_session
+  from backend.database import db_session
   from ..audit import audit
   from ..models import AccessRequest
   request_row = pending_request(user)

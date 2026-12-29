@@ -16,7 +16,7 @@ import os
 import datetime
 from backend import clock
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from urllib.parse import urlparse
 
 from flask import request, g, jsonify, session, current_app
@@ -25,6 +25,9 @@ from flask.sessions import SecureCookieSessionInterface
 from .settings import setting
 from . import tokens as tokens_lib
 from .oauth import is_mcp_token
+
+if TYPE_CHECKING:
+  from .models import Token, User
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +81,7 @@ MCP_TOKEN_ENDPOINTS = {
   'get_current_user', 'get_site_config', 'get_projects', 'get_project', 'list_milestones',
   'get_commits', 'api_ci_commit', 'compare_commit', 'get_batches', 'list_batches',
   'get_output', 'get_output_manifest', 'get_rois', 'image_access',
+  'get_runs', 'get_experiments', 'get_branches', 'list_inputs',
   'authorize_files', 'object_location',
 }
 
@@ -105,6 +109,8 @@ BATCH_TOKEN_READS = {
   'get_runs', 'get_experiments',
   # files under /s/, as nginx asks (runs' files and manifests, a commit's artifacts), and the list of a commit's artifacts
   'authorize_files', 'object_location', 'get_commit_artifacts',
+  # qaboard.artifacts()
+  'get_project_artifacts',
   # qaboard.inputs(), input collections
   'list_inputs', 'get_input', 'list_collections', 'read_collection', 'collection_inputs', 'resolve_collection',
   # inputs in the buckets the project connected for them: what is there, and URLs to download a run's input (qaboard/bucket_inputs.py)
@@ -116,8 +122,8 @@ BATCH_TOKEN_READS = {
 
 @dataclass
 class Actor:
-  user: Optional[object] = None
-  token: Optional[object] = None
+  user: Optional["User"] = None
+  token: Optional["Token"] = None
   # who acts without a user, in the audit log, e.g. "qaboard-admin"
   label: Optional[str] = None
 
@@ -174,7 +180,7 @@ class Actor:
     return info
 
 
-def error(status: int, reason: str, message: str, **extra):
+def error(status: int, reason: Optional[str], message: Optional[str], **extra):
   return jsonify({"error": message, "reason": reason, **extra}), status
 
 
@@ -248,10 +254,11 @@ def bearer_token() -> Optional[str]:
 
 def resolve_token(token_str: str):
   """(token, None) or (None, error response)"""
+  from sqlalchemy.orm import joinedload
   from .models import Token
   if not tokens_lib.is_well_formed(token_str):
     return None, error(401, 'token_invalid', "This token is not valid.")
-  token = Token.query.filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
+  token = Token.query.options(joinedload(Token.user)).filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
   if token is None:
     return None, error(401, 'token_invalid', "This token is unknown: it was deleted, or it's mistyped.")
   token_status = tokens_lib.status(token)
@@ -265,7 +272,7 @@ def resolve_token(token_str: str):
 
 def touch(token):
   """Saves when and from where tokens were used, at most every few minutes per token"""
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit, client_ip
   from .maintenance import read_only
   if read_only():
@@ -311,7 +318,7 @@ def session_user():
   if user is None:
     return None
   from flask_login import logout_user
-  from backend import db_session
+  from backend.database import db_session
   # the browser forgets the old cookies either way
   logout_user()
   if not sessions.upgrades_old_cookie(user):
@@ -394,7 +401,7 @@ def resolve_actor():
     if user is not None:
       if user.status == 'disabled':
         from .sign_in import sessions
-        from backend import db_session
+        from backend.database import db_session
         sessions.end()
         db_session.commit()
         g.auth_error = USER_ERRORS[user.status]

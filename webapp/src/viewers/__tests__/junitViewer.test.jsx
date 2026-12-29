@@ -63,6 +63,8 @@ describe('JunitReport', () => {
     expect(selected).toHaveTextContent('test_big');
     const details = document.querySelector('.qa-junit-details');
     expect(details).toHaveTextContent('assert 4294967296 == 0');
+    // long traces scroll with the keyboard
+    expect(screen.getByRole('group', { name: 'Trace' })).toHaveAttribute('tabindex', '0');
     // failed in the new run, passed in the reference
     expect(details).toHaveTextContent(/Status\s*new:\s*Failed\s*reference:\s*Passed\s*new failure/);
   });

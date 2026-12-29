@@ -1,0 +1,175 @@
+{
+  "_comment": "What Python and the web app must spell the same. Each entry: its value, and `where` it's written. Tested by tests/test_same_names.py, backend/tests/test_same_names.py and webapp/src/__tests__/sameNames.test.js: when one fails, change the value here, then every place of `where`.",
+  "metric_aggregations": {
+    "value": [
+      "sum",
+      "average",
+      "median",
+      "geomean"
+    ],
+    "where": [
+      "qaboard/metrics.py: Aggregation, aggregate()",
+      "qaboard/schemas/metrics.schema.json",
+      "qaboard/point_of_view/rules.py: its words for people",
+      "backend/backend/models/Batch.py: _aggregate (SQL)",
+      "backend/backend/openapi.yaml: the enums, and <metric>_<aggregation>",
+      "backend/backend/notifications/batch_email.py: its words",
+      "webapp/src/utils/compare.js: aggregations, AGGREGATIONS, aggregation_name",
+      "webapp/src/trends/model.js: AGGREGATIONS",
+      "webapp/src/metrics/metricGroups.js: headline_prefixes",
+      "webapp/src/pointOfView/rules.js: aggregation_name",
+      "webapp/src/commitLists/CommitsEvolution.jsx: the chart's function, and its menu",
+      "tests/fixtures/metrics-compare.json: a case",
+      "website/docs/computing-quantitative-metrics.mdx",
+      "website/docs/http-api.mdx",
+      "website/docs/user-guide/metrics.mdx",
+      "website/docs/user-guide/trends.mdx"
+    ]
+  },
+  "runs_statuses": {
+    "value": [
+      "running",
+      "pending",
+      "failed",
+      "finished",
+      "missed"
+    ],
+    "where": [
+      "qaboard/results.py: STATUSES",
+      "backend/backend/runs_list.py: STATUSES, and their SQL",
+      "webapp/src/runs/state.js: STATUSES"
+    ]
+  },
+  "runs_max_days": {
+    "value": 3650,
+    "where": [
+      "qaboard/results.py: MAX_DAYS",
+      "backend/backend/api/runs.py: MAX_DAYS",
+      "webapp/src/runs/state.js: MAX_DAYS"
+    ]
+  },
+  "runs_max_days_with_ci": {
+    "value": 90,
+    "where": [
+      "qaboard/results.py: MAX_DAYS_WITH_CI",
+      "backend/backend/api/runs.py: MAX_DAYS_WITH_CI",
+      "webapp/src/runs/state.js: MAX_DAYS_WITH_CI"
+    ]
+  },
+  "folder_kinds": {
+    "value": [
+      "sequence",
+      "cameras",
+      "views",
+      "folders",
+      "images",
+      "videos",
+      "files",
+      "empty",
+      "unreadable"
+    ],
+    "where": [
+      "qaboard/input_folders.py: the constants",
+      "webapp/src/inputs/folders.js: folder_words, folder_details"
+    ]
+  },
+  "folder_header": {
+    "value": "X-QABoard-Folder",
+    "where": [
+      "qaboard/input_previews.py",
+      "backend/backend/api/inputs.py: FOLDER_HEADER",
+      "backend/backend/openapi.yaml",
+      "webapp/src/inputs/folders.js: folder_header"
+    ]
+  },
+  "bucket_inputs_root": {
+    "value": "/qaboard-bucket-inputs",
+    "where": [
+      "backend/backend/bucket_inputs.py: VIRTUAL_ROOT",
+      "webapp/src/utils/paths.js: BUCKET_INPUTS_ROOT",
+      "docs-media/demo/local-stack/fileserver.py"
+    ]
+  },
+  "people_prefix": {
+    "value": "~",
+    "where": [
+      "webapp/src/routing/route_paths.js: person",
+      "backend/backend/access/policy.py: is_valid_project_id (no new project's id starts with it)"
+    ]
+  },
+  "export_destinations": {
+    "value": [
+      "folder",
+      "zip",
+      "bucket",
+      "agent"
+    ],
+    "where": [
+      "backend/backend/export_destinations/__init__.py: CHOICES",
+      "webapp/src/export/destinations.jsx: WHERE's `offer`"
+    ]
+  },
+  "tuning_prefill": {
+    "value": [
+      "label",
+      "batches",
+      "parameter_search",
+      "search_type",
+      "n_iter"
+    ],
+    "where": [
+      "qaboard/evidence/work.py: prepare_tuning",
+      "webapp/src/components/tuning/prefill_link.js: checks, form_from_link, describe_link"
+    ]
+  },
+  "value_tiles": {
+    "value": {
+      "tile": 256,
+      "max_scale": 4096,
+      "steps_per_octave": 14,
+      "difference_codes": {
+        "1": 0.0019455252918287938,
+        "15": 0.0038910505836575876,
+        "128": 1.0466680914211055,
+        "255": 563.0942441099373
+      },
+      "aggregations": [
+        "max",
+        "rms",
+        "mean"
+      ]
+    },
+    "where": [
+      "backend/backend/api/value_tiles.py: TILE, MAX_SCALE, DIFF_MIN, STEPS_PER_OCTAVE, AGGREGATIONS",
+      "webapp/src/image-viewer/serverTiles.js, metrics.js: the same"
+    ]
+  },
+  "mcp_app_views": {
+    "value": [
+      "batch",
+      "commits",
+      "compare",
+      "failures",
+      "files",
+      "history",
+      "home",
+      "identical",
+      "image_files",
+      "images",
+      "inputs",
+      "link",
+      "my_work",
+      "project",
+      "projects",
+      "run",
+      "runs",
+      "table",
+      "text",
+      "tuning"
+    ],
+    "where": [
+      "qaboard/evidence/*.py: data.view",
+      "webapp/src/mcp-app/: what has its own display, and the page an answer opens (routeOf in webapp/src/mcp-app/nav.js). The app shows other views as text"
+    ]
+  }
+}

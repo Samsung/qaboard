@@ -33,7 +33,7 @@ Open the project, then **Admin → Storage → Connect a bucket**. The form guid
    ([what goes where](#what-goes-where)). **Inputs** is apart: a bucket QA-Board only reads, where your datasets
    are ([inputs in a bucket](/docs/inputs-in-buckets)); a project connects as many as it needs.
 2. **Choose where the bucket is**: Amazon S3, Cloudflare R2, or another storage that speaks S3's API (MinIO, Ceph,
-   Garage, SeaweedFS...). For those, QA-Board only connects to the addresses its administrators
+   Garage, SeaweedFS... [the ones we tried](/docs/storage/s3-servers)). For those, QA-Board only connects to the addresses its administrators
    [listed](/docs/backend-admin/uploads#buckets).
 3. **Name the bucket**, and a folder in it for QA-Board's files, like `qaboard`. Use a folder: the credentials
    then only reach that folder.
@@ -98,13 +98,16 @@ QA-Board asks AWS for credentials that last an hour, when it needs them.
 </details>
 
 <details>
-<summary>MinIO, Ceph, Garage and other S3-compatible storages</summary>
+<summary>Your own S3 server: Silo, MinIO, Garage, SeaweedFS, Ceph, RustFS, VersityGW</summary>
 
-Choose **S3-compatible**, the storage's address, and enter an access key that can read, write, list and delete in
-the folder. If the test fails at *Write a file* with a checksum error, turn off **Check uploads with SHA-256**
-under *Advanced*: some storages don't support it.
+Choose **S3-compatible**, the server's address, and enter an access key that can read, write, list and delete in
+the folder. [S3 servers that work](/docs/storage/s3-servers) gives, for each, the commands that make the bucket and the
+key, and what to know about it.
 
-The machines that run `qa` and the QA-Board server must both reach the storage's address.
+If the test fails at *Write a file* with a checksum error, turn off **Check uploads with SHA-256** under *Advanced*:
+some servers don't support it (all those above do).
+
+The machines that run `qa` and the QA-Board server must both reach the server's address.
 </details>
 
 ## What goes where {/* #what-goes-where */}
@@ -151,9 +154,13 @@ Files of 100 MB or more are sent in parts, several at once: a part that fails is
 need a recent `qaboard`: older versions are told to upgrade.
 
 ```
-core.12345: core.12345 is 7.2 GB: the project's bucket takes files up to 5 GB, so it wasn't kept. Files this big
-are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.
+core.12345 is 7.2 GB: the project's bucket takes files up to 5 GB, so it wasn't kept. Files this big are often there by
+mistake (a core dump, a cache): remove it or write it outside the run's folder. If it belongs with the results, a project
+owner can raise the limit in Admin → Storage (up to 5 TB).
 ```
+
+When the bucket is one the server's administrators gave to a group of projects, or to all, they are the ones who raise
+its limit: the message says so, and that owners can connect the project's own bucket if the server allows it.
 
 In CI, a run whose files weren't all kept fails its job, like any file that couldn't be sent.
 
@@ -244,7 +251,7 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 | Step that fails | Usually |
 |---|---|
 | *Get credentials* | The role's trust policy doesn't name the server's identity or the external id shown in the form |
-| *Write a file* | The bucket's name or region is wrong; the key is wrong; the policy lacks `s3:PutObject` on the folder; or the storage refuses SHA-256 checksums (turn them off under *Advanced*) |
+| *Write a file* | The bucket's name or region is wrong; the key is wrong; the policy lacks `s3:PutObject` on the folder; or the storage refuses SHA-256 checksums (turn them off under *Advanced*). With the right key and secret, a proxy in front of the storage may [change the address](/docs/storage/s3-servers#proxy) |
 | *Read part of it* | The policy lacks `s3:GetObject` |
 | *List the files* | The policy lacks `s3:ListBucket`, or its condition names another folder |
 | *Start and cancel an upload in parts* | The policy lacks `s3:ListBucketMultipartUploads` or `s3:AbortMultipartUpload`: a policy copied from an earlier version of the form doesn't have them. Copy the policy again. A storage that doesn't support uploads in parts can't take files of 100 MB or more |
@@ -256,6 +263,8 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   firewall or the proxy (`HTTPS_PROXY`, `NO_PROXY`). `qa doctor` tests it.
 - ***The project's bucket refused the file: ... AccessDenied***: the key or the policy changed since the bucket was
   connected, or misses what big files need. An owner runs **Test** on the Storage page, which says what's missing.
+- ***HTTP 413: a proxy in front of the bucket doesn't take files this big***: raise its limit
+  ([how](/docs/storage/s3-servers#proxy)).
 - ***RequestTimeTooSkewed***: the clock of the machine that runs `qa`, or of the server, is wrong by more than a
   few minutes.
 - ***The bucket this run's files go to isn't connected anymore***: someone disconnected it while the run was going.
@@ -263,7 +272,7 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 - **A file shows as missing in the web app**: it was never sent (the run's log says so), the bucket's rules
   deleted it, or the key no longer reads it. Run **Test**.
 - **TIFF or very large images don't open in the image viewer** (PNG and JPEG do): the server's image server can't
-  read the bucket. Ask your QA-Board admin to [set its secret](/docs/backend-admin/uploads#buckets-images); it also
+  read the bucket. Ask your QA-Board admin to [set its secret](/docs/backend-admin/uploads-reference#buckets-images); it also
   needs to reach the bucket's address, as `qa` does. Images your site sends to another image server (e.g. raw
   formats) are [not read from buckets yet](#limits).
 - ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
@@ -280,7 +289,7 @@ server, with a link signed for each file (copies are written as you).
 - ***QA-Board couldn't reach the project's bucket***: the server can't connect to it, or the bucket was too busy. Try
   again; if it lasts, run **Test**, or ask your QA-Board admins about the server's network.
 - ***This export would download 5 GB***: an export downloads at most 2 GB, unless your QA-Board admins
-  [changed it](/docs/backend-admin/uploads#buckets). Export fewer runs or files.
+  [changed it](/docs/backend-admin/uploads-reference#buckets). Export fewer runs or files.
 - ***...which couldn't be listed***, ***...which isn't connected to their project anymore***: the export has what the
   server keeps (logs, metrics), not the bucket's files. Run **Test**, or connect the bucket again.
 

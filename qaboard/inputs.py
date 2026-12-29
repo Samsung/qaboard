@@ -5,7 +5,7 @@ and save collections of them, before runs use them.
     import qaboard
     qaboard.inputs.add(["night/0001.raw", "night/0002.raw"], database="/mnt/data", metadata={"sensor": "imx766"})
 
-    qa inputs add night-captures     # the inputs `qa batch night-captures` would run on
+    qa inputs add night-captures     # the inputs `qa batch night-captures` would run on, with their metadata()
     qa inputs add 'night/*.raw'      # or paths, with globs, like `qa batch` takes them
 
     # the project's inputs, filtered like batches filter theirs (`only`, `exclude`), with their metadata
@@ -15,16 +15,24 @@ and save collections of them, before runs use them.
 Paths are relative to their database, like runs send theirs: the inputs a run uses later are the same inputs, not
 copies. Requests go to the server `qa` sends results to, with the token it uses (qaboard/credentials.py).
 """
+import json
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 import click
 
 from .input_collections import CollectionError, CollectionInput, current_project
 
-# inputs per request: the server takes at most 10,000 (backend/input_collections.py MAX_ADDED_INPUTS)
+if TYPE_CHECKING:
+  from .run import RunContext
+
+# inputs per request: the server takes at most 10,000 (backend/inputs/collections.py MAX_ADDED_INPUTS)
 CHUNK = 5000
+# and characters of JSON per request: nginx takes at most 10 MB (services/nginx/conf.d/qaboard.conf)
+CHUNK_SIZE = 5_000_000
+# characters of JSON per input: the server refuses the whole request past it (backend/inputs/collections.py MAX_INPUT_METADATA)
+MAX_METADATA = 20_000
 
 InputLike = Union[str, Path, Tuple[Any, Any], Dict[str, Any]]
 
@@ -80,6 +88,21 @@ def as_input(item: InputLike, database: Optional[Union[str, Path]] = None, metad
   return {"database": database.as_posix(), "path": PurePosixPath(path.as_posix()).as_posix(), "metadata": merged or None}
 
 
+def _chunks(items: List[Dict[str, Any]]) -> Iterator[List[Dict[str, Any]]]:
+  """The items of each request: at most CHUNK, and about CHUNK_SIZE characters of JSON"""
+  chunk: List[Dict[str, Any]] = []
+  size = 0
+  for item in items:
+    item_size = len(json.dumps(item, default=str))
+    if chunk and (len(chunk) >= CHUNK or size + item_size > CHUNK_SIZE):
+      yield chunk
+      chunk, size = [], 0
+    chunk.append(item)
+    size += item_size
+  if chunk:
+    yield chunk
+
+
 def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = None, project: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None, server: Optional[str] = None, token: Optional[str] = None) -> AddedInputs:
   """
@@ -100,9 +123,9 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   from .credentials import default_server
   from .results import _request, ResultsError
   server = (server or default_server()[0]).rstrip('/')
-  for start in range(0, len(items), CHUNK):
+  for chunk in _chunks(items):
     try:
-      answer = _request(server, 'inputs', None, token, method='POST', json={"project": project, "inputs": items[start:start + CHUNK]})
+      answer = _request(server, 'inputs', None, token, method='POST', json={"project": project, "inputs": chunk})
     except ResultsError as e:
       if e.status is None:
         from .credentials import describe_network_error
@@ -116,7 +139,7 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   return result
 
 
-# inputs per page of find(): the server gives at most 5,000 (backend/input_collections.py MAX_LIMIT)
+# inputs per page of find(): the server gives at most 5,000 (backend/inputs/collections.py MAX_LIMIT)
 PAGE = 2000
 
 
@@ -142,7 +165,6 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
   A generator: the server is asked page by page, as you iterate. Save the result with qaboard.collections.create().
   """
   from .input_collections import _call, _input_from
-  import json
   project = project or current_project()
   if not project:
     raise CollectionError("Which project's inputs? qaboard.inputs.find(project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
@@ -173,6 +195,30 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
       return
 
 
+def entrypoint_metadata(contexts: List['RunContext'], config: Dict[str, Any]) -> List[Dict[str, Any]]:
+  """
+  What the entrypoint's metadata() says of each input, as runs send it ({} without a metadata(), or when it fails:
+  that's said on stderr). Inputs of a bucket are downloaded first (iterators.filter_metadata).
+  """
+  from .iterators import filter_metadata
+  from .entrypoint import entrypoint_module
+  # asked first: entrypoint_module() reports an error without an entrypoint, and projects that only use the SDK have none
+  if not (config.get('project') or {}).get('entrypoint') or not hasattr(entrypoint_module(config), 'metadata'):
+    return [{} for _ in contexts]
+  from .active_run import jsonable
+  from .payloads import sent_input_metadata
+  from .ui import echo, warning
+  echo(f"Getting the metadata of {len(contexts)} input{'s' if len(contexts) != 1 else ''}...", dim=True)
+  metadatas = []
+  for context, metadata in zip(contexts, filter_metadata(contexts, config), strict=True):
+    metadata = sent_input_metadata(jsonable(metadata))
+    if len(json.dumps(metadata)) > MAX_METADATA:
+      warning(f"{context.input} is added without its metadata: it's over {MAX_METADATA:,} characters of JSON.")
+      metadata = {}
+    metadatas.append(metadata)
+  return metadatas
+
+
 @click.group(name='inputs')
 def inputs():
   """Inputs in QA-Board, before any run uses them."""
@@ -183,13 +229,15 @@ def inputs():
 @click.option('--batch', '-b', 'batches', multiple=True, help="A batch whose inputs to add, like `qa batch --batch`.")
 @click.option('--batches-file', 'batches_files', type=click.Path(), multiple=True, help="YAML files listing batches. Default: qaboard.yaml's inputs.batches.")
 @click.option('--project', default=None, help="Default: the project of the current qaboard.yaml.")
+@click.option('--no-metadata', is_flag=True, help="Don't call your entrypoint's metadata(): faster when it's slow, and inputs in a bucket aren't downloaded for it.")
 @click.argument('batch_names', nargs=-1)
 @click.pass_context
-def add_command(ctx, batches, batches_files, project, batch_names):
+def add_command(ctx, batches, batches_files, project, no_metadata, batch_names):
   """
   Add to QA-Board the inputs `qa batch` would run on, without running: batch names, or paths (with globs) relative
   to the database, e.g. `qa inputs add night-captures` or `qa inputs add 'night/*.raw'`. The project's Inputs page
-  lists them, and collections can have them. With `qa --dryrun`, only prints them.
+  lists them, and collections can have them. They get the metadata your entrypoint's metadata() returns, like when
+  they run: add them again to update it. With `qa --dryrun`, only prints them.
   """
   from .iterators import iter_inputs
   from .config import default_batches_files, config
@@ -197,13 +245,11 @@ def add_command(ctx, batches, batches_files, project, batch_names):
   names = [*batches, *batch_names]
   if not names:
     raise click.UsageError("Which inputs? Give batch names or paths, e.g. `qa inputs add night-captures`.")
-  seen, found = set(), []
+  found: Dict[Tuple[str, str], 'RunContext'] = {}  # once each, in order
   for run_context in iter_inputs(names, list(batches_files) or default_batches_files, obj['database'], obj.get('configurations') or [],
                                  obj['platform'], {}, config, obj.get('inputs_settings')):
     key = (Path(run_context.database).as_posix(), run_context.input)
-    if key not in seen:
-      seen.add(key)
-      found.append(key)
+    found.setdefault(key, run_context)
   if not found:
     raise click.ClickException(f"No inputs found for {' '.join(names)}.")
   if obj.get('dryrun'):
@@ -211,5 +257,7 @@ def add_command(ctx, batches, batches_files, project, batch_names):
       click.echo(f"{database}\t{path}")
     click.secho(f"{len(found)} input{'s' if len(found) != 1 else ''} would be added.", fg='cyan', err=True)
     return
-  result = add(found, project=project)
+  metadatas = [{} for _ in found] if no_metadata else entrypoint_metadata(list(found.values()), config)
+  result = add([{"database": database, "path": path, "metadata": metadata}
+                for (database, path), metadata in zip(found, metadatas, strict=True)], project=project)
   click.secho(f"{result.project}: {result.added} input{'s' if result.added != 1 else ''} added, {result.known} it already had.", fg='green', err=True)

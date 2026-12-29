@@ -114,6 +114,19 @@ def started(output_dir: Path) -> bool:
   return any((output_dir / marker).exists() for marker in STARTED_MARKERS)
 
 
+def run_inside(output_dir: Path) -> Path | None:
+  """
+  A run saved in a subfolder of a folder that isn't a run's own, if any: a run told to save there (`qa run --output`)
+  would delete it when it cleans its folder. In a run's own folder, they are the runs its code started.
+  """
+  if started(output_dir):
+    return None
+  for folder, _, files in os.walk(output_dir):
+    if any(marker in files for marker in STARTED_MARKERS):
+      return Path(folder)
+  return None
+
+
 def _next_attempt(first_dir: Path) -> tuple[int, bool]:
   """The attempt a new run would use, and whether latest_attempt.txt must say so"""
   if not first_dir.is_dir(): # the usual case, a run's first attempt: one stat
@@ -181,7 +194,7 @@ def keep_previous_logs(previous: Path, output_dir: Path, previous_attempt: int) 
   all that says why a run was done again. The logs of the last MAX_KEPT_LOGS attempts are kept.
   A runner's log our own output goes to stays: a job its scheduler started again writes there (see remove_previous).
   """
-  from .utils import own_log_files
+  from .streams import own_log_files
   logs: dict[int, list[tuple[Path, str]]] = {}
   for attempt, name in _kept(previous):
     if attempt < previous_attempt:
@@ -213,7 +226,7 @@ def remove_previous(output_dir: Path) -> None:
   removes its files. Best effort, like the rerun in place that emptied the directory.
   The first attempt's directory stays, for latest_attempt.txt.
   """
-  from .utils import clean_output_dir
+  from .streams import clean_output_dir
   first_dir, attempt = split(output_dir)
   if attempt < 2:
     return

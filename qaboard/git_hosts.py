@@ -1,7 +1,7 @@
 """
 Talks to the project's git host (GitLab, GitHub...) from the CI:
 - `qa batch` sets a commit status with a link to the results,
-- `qa check-bit-accuracy` can wait for the CI of the reference commit (see `lastest_successful_ci_commit`).
+- `qa check-bit-accuracy` asks it for the merge base in shallow clones (see `merge_base_of_host`), and can wait for the CI of the reference commit (see `lastest_successful_ci_commit`).
 
 We find the host from the CI's environment (GitHub Actions, GitLab CI), else from qaboard.yaml's project.url,
 using QABOARD_GIT_HOSTS like the server does: a JSON list of {type, url, token or token_env, api_url, hostnames},
@@ -15,13 +15,13 @@ import os
 import re
 import json
 import time
+from collections.abc import Mapping
 from functools import lru_cache
 from urllib.parse import quote, urlparse
 
 from . import ui
 from .http_client import credentials_stay_on_host
 from .site_config import site_config
-from .config import config, root_qatools_config, subproject, commit_branch, commit_id
 
 
 class GitHostClient:
@@ -54,6 +54,29 @@ class GitHostClient:
     """The CI jobs of a commit, as [{name, status, allow_failure}] with GitLab's statuses: success, failed, canceled, running..."""
     raise NotImplementedError
 
+  def merge_base(self, commit_id: str, reference: str) -> str | None:
+    """The latest commit that both commits have in their history"""
+    raise NotImplementedError
+
+
+def gitlab_pipeline(commit_id: str, env: Mapping[str, str] | None = None) -> tuple[str, dict[str, str]]:
+  """
+  Where to post a commit's status to have it in the pipeline of this CI job, next to its jobs: (commit, parameters).
+  Without the pipeline's id, GitLab takes the commit's newest pipeline, or makes one. It answers 404 when the commit isn't the pipeline's,
+  or with a `ref` that isn't either: we send none, as no variable says it. Merge requests' pipelines are on refs/merge-requests/<iid>/head,
+  or on the branch when they run in a fork, with the same variables.
+  """
+  env = os.environ if env is None else env
+  pipeline, pipeline_commit = env.get('CI_PIPELINE_ID'), env.get('CI_COMMIT_SHA')
+  # merged results pipelines run on a temporary merge commit, for the results of the branch's last one
+  if not pipeline or not pipeline_commit or commit_id not in (pipeline_commit, env.get('CI_MERGE_REQUEST_SOURCE_BRANCH_SHA')):
+    return commit_id, {}
+  return pipeline_commit, {'pipeline_id': pipeline}
+
+
+# What GitLab wants to post a status, besides the scope: a project's access token is often a Developer's
+GITLAB_STATUS_HINT = "GITLAB_ACCESS_TOKEN needs the `api` scope, and a role that can push to the branch or merge into it: Developer, or Maintainer on a protected branch. CI_JOB_TOKEN can't post one"
+
 
 class GitLab(GitHostClient):
   type = 'gitlab'
@@ -67,7 +90,11 @@ class GitLab(GitHostClient):
 
   def update_status(self, commit_id, state, name, target_url, description):
     # https://docs.gitlab.com/ee/api/commits.html#set-the-pipeline-status-of-a-commit
+    pipeline: dict[str, str] = {}
+    if os.environ.get('CI_PROJECT_PATH') == self.repo:
+      commit_id, pipeline = gitlab_pipeline(commit_id)
     self.request('POST', f"/projects/{self.project_id}/statuses/{commit_id}", params={
+      **pipeline,
       "state": state,
       "name": name,
       "target_url": target_url,
@@ -78,6 +105,10 @@ class GitLab(GitHostClient):
     # https://docs.gitlab.com/ee/api/commits.html#list-the-statuses-of-a-commit
     params = {"per_page": 100, **({"ref": ref} if ref else {})}
     return self.request('GET', f"/projects/{self.project_id}/repository/commits/{commit_id}/statuses", params=params).json()
+
+  def merge_base(self, commit_id, reference):
+    # https://docs.gitlab.com/ee/api/repositories.html#merge-base
+    return self.request('GET', f"/projects/{self.project_id}/repository/merge_base", params={"refs[]": [commit_id, reference]}).json().get('id')
 
 
 class GitHub(GitHostClient):
@@ -113,6 +144,11 @@ class GitHub(GitHostClient):
     for run in check_runs.get('check_runs', []):
       statuses.append({"name": run['name'], "status": check_run_status(run)})
     return statuses
+
+  def merge_base(self, commit_id, reference):
+    # https://docs.github.com/en/rest/commits/commits#compare-two-commits
+    comparison = self.request('GET', f"/repos/{self.repo}/compare/{reference}...{commit_id}", params={"per_page": 1}).json()
+    return (comparison.get('merge_base_commit') or {}).get('sha')
 
 
 def check_run_status(run):
@@ -181,6 +217,7 @@ def default_api_url(type, url):
 
 def detect_git_host(env=None) -> GitHostClient | None:
   """The git host of the project, from the CI's environment or from qaboard.yaml's project.url"""
+  from .config import root_qatools_config
   env = os.environ if env is None else env
   project = root_qatools_config.get('project', {})
   project_url = project.get('url')
@@ -252,8 +289,11 @@ def check_token(host: GitHostClient | None):
   return host and host.token
 
 
-def update_ci_status(state, name, target_url, description, commit_id=commit_id):
+def update_ci_status(state, name, target_url, description, commit_id: str | None = None):
   """Sets a commit status, e.g. state='success' or 'failed' (GitLab's names), with a link to the results."""
+  if commit_id is None:
+    from .config import current
+    commit_id = current().commit_id
   host = git_host()
   if not host or not check_token(host):
     return
@@ -262,23 +302,51 @@ def update_ci_status(state, name, target_url, description, commit_id=commit_id):
       host.update_status(commit_id, state, name, target_url, description)
       return
     except Exception as e:
-      if attempt < 2:
+      response = getattr(e, 'response', None)
+      status = getattr(response, 'status_code', None)
+      is_refused = status in (400, 401, 403, 404, 422)
+      if attempt < 2 and not is_refused:
         time.sleep(3)
-      else:
-        ui.warning(f"Could not set the commit status on {host}: {e}")
+        continue
+      hint = GITLAB_STATUS_HINT if host.type == 'gitlab' and status in (401, 403) else None
+      reason = f"HTTP {status} {str(getattr(response, 'text', ''))[:200]}" if is_refused else e
+      ui.warning(f"Could not set the commit status on {host}: {reason}", hint=hint)
+      return
 
 
-def lastest_successful_ci_commit(commit_id: str, max_parents_depth=config.get('bit_accuracy', {}).get('max_parents_depth', 5)):
+def merge_base_of_host(commit_id: str, reference: str, branch: str | None = None, env=None) -> str | None:
+  """The merge base of a commit and the latest of a branch, from the git host: for shallow clones. None if it can't say"""
+  env = os.environ if env is None else env
+  # GitLab tells jobs of merge requests: no need for a token
+  if env.get('CI_MERGE_REQUEST_DIFF_BASE_SHA') and branch and env.get('CI_MERGE_REQUEST_TARGET_BRANCH_NAME') == branch:
+    return env['CI_MERGE_REQUEST_DIFF_BASE_SHA']
+  host = git_host()
+  if not host or not host.token:
+    return None
+  try:
+    return host.merge_base(commit_id, reference) or None
+  except Exception as e:
+    ui.warning(f"Could not ask {host} where {commit_id[:8]} left the reference branch: {e}")
+    return None
+
+
+# GitLab's statuses of jobs that end without anyone's help. The jobs after a manual one stay "created"
+GITLAB_WILL_RUN = ('running', 'pending', 'preparing', 'waiting_for_resource', 'waiting_for_callback', 'scheduled')
+
+def lastest_successful_ci_commit(commit_id: str, max_parents_depth: int | None = None):
   """
   If the CI of the commit failed, or is not over, we wait or return its first parent.
   bit_accuracy.failed_ci_job_name in qaboard.yaml: only look at this job.
   bit_accuracy.on_reference_failed_ci: compare-first-parent
   """
+  from .config import config, subproject
   host = git_host()
   if not host or not host.token:
     return commit_id
 
   from .git import git_parents
+  if max_parents_depth is None:
+    max_parents_depth = config.get('bit_accuracy', {}).get('max_parents_depth', 5)
   if max_parents_depth < 0:
     ui.fail("Could not find a commit that passed CI.")
 
@@ -289,7 +357,8 @@ def lastest_successful_ci_commit(commit_id: str, max_parents_depth=config.get('b
   wait_time = 15 # seconds
   while True:
     try:
-      statuses = host.statuses(commit_id, ref=commit_branch)
+      # on any branch: with ours, GitLab answers that the reference's commit has no jobs
+      statuses = host.statuses(commit_id)
     except Exception as e:
       ui.warning(f"Could not get the CI status from {host}: {e}", hint="You may need a token with access to the CI's statuses")
       return commit_id
@@ -307,6 +376,9 @@ def lastest_successful_ci_commit(commit_id: str, max_parents_depth=config.get('b
 
     commit_success = all(s['status'] in ('success', 'skipped') or s.get('allow_failure', False) for s in statuses)
     if commit_success:
+      return commit_id
+    if not any(s['status'] in GITLAB_WILL_RUN for s in statuses) and any(s['status'] == 'manual' for s in statuses):
+      ui.echo(f"The CI pipeline for {commit_id[:8]} waits for someone to start a manual job: qa doesn't.", fg='yellow', dim=True)
       return commit_id
 
     ui.echo(f"The CI pipeline for {commit_id[:8]} is not over yet (statuses: {', '.join(sorted(set(s['status'] for s in statuses)))}). Retrying in {wait_time}s", fg='yellow', dim=True)

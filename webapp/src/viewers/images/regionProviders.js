@@ -36,14 +36,15 @@
 //   })
 import { http } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
-import { run_view } from '../runView';
+import { is_time_region, run_view } from '../runView';
 import { LABEL_COLORS, colorIndex } from '../media/media';
 import { resetAfterEachTest } from '../../testState';
 
 
-// The presets of the input (in its metadata), and of the configurations: `roi`, or `view.images.roi` (../runView.js)
+// The presets of the input (in its metadata), and of the configurations: `roi`, or `view.images.roi` (../runView.js).
+// Those of sounds are for the audio viewer
 export const presetRegions = output => {
-  const regions = run_view(output).images.roi;
+  const regions = run_view(output).images.roi.filter(roi => !is_time_region(roi));
   // they are given in the coordinates of the input, which may not have the size of the images shown
   const { width, height } = output.test_input_metadata ?? {};
   const seen = new Set();

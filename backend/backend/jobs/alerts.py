@@ -59,7 +59,7 @@ def report_to_sentry(job, status: str, error: Optional[BaseException] = None, me
   sentry_sdk = _sentry()
   if sentry_sdk is None:
     return
-  from . import kinds
+  from . import kinds, queue
   try:
     with sentry_sdk.new_scope() as scope:
       scope.set_tag('job.kind', job.kind)
@@ -73,7 +73,7 @@ def report_to_sentry(job, status: str, error: Optional[BaseException] = None, me
         "worker": job.worker,
         "attempts": job.attempts,
         "params": job.params,
-        "progress": {k: v for k, v in (job.progress or {}).items() if k not in ('projects_finished', 'resume')},
+        "progress": queue.without_resume_state(job.progress),
       })
       if error is not None:
         # grouped by the code that raised, like other exceptions

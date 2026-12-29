@@ -8,13 +8,13 @@ import { renderWithProviders } from '../../../test-utils';
 import { LocalChangesTag } from '../LocalChangesTag';
 import LocalChangesDialog from '../LocalChangesDialog';
 import LocalChangesView from '../LocalChangesView';
-import { LocalChangesSharedContext, group_local_changes } from '../localChanges';
-import { BatchStatusMessages } from '../../messages';
+import { LocalChangesLettersContext, LocalChangesSharedContext, code_letters, group_local_changes } from '../localChanges';
+import { BatchStatusMessages } from '../../../commitPage/messages';
+import { usePrefsStore } from '../../../stores/prefs';
 import { copyWithToast } from '../../../utils/clipboard';
 
 vi.mock('../../MonacoEditor', () => ({
   default: ({ value, language }) => <pre data-testid="editor" data-language={language}>{value}</pre>,
-  MonacoDiffEditor: ({ original, value }) => <pre data-testid="diff">{original} ➡️ {value}</pre>,
   preloadMonaco: () => {},
 }));
 vi.mock('../../../utils/clipboard', async importOriginal => ({ ...await importOriginal(), copyWithToast: vi.fn() }));
@@ -30,10 +30,13 @@ const run = (id, local_changes, more = {}) => ({
   data: local_changes === undefined ? {} : { local_changes }, ...more,
 });
 
+// a patch that edits src/a.py: `lr = 0.1` in the commit
+const patch_to = (line, id, more = '') => `diff --git a/src/a.py b/src/a.py\nindex ba5e000..${id} 100644\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,2 @@\n import x\n-lr = 0.1\n+${line}\n${more}`;
+const readme = `diff --git a/README.md b/README.md\nindex 1111111..2222222 100644\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-Hello\n+Hi\n`;
 const files = {
-  '/s/1/.qaboard/local-changes.patch': 'diff --git a/src/a.py b/src/a.py\n+new\n',
+  '/s/1/.qaboard/local-changes.patch': patch_to('lr = 0.2', 'aaaaaaa', readme),
   '/s/1/.qaboard/unpushed.patch': 'From abc\ndiff --git a/c.py b/c.py\n+unpushed\n',
-  '/s/9/.qaboard/local-changes.patch': 'diff --git a/src/a.py b/src/a.py\n+old\n',
+  '/s/9/.qaboard/local-changes.patch': patch_to('lr = 0.3', 'bbbbbbb', readme),
 };
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(url => Promise.resolve(url in files ? new Response(files[url]) : new Response('not found', { status: 404, statusText: 'NOT FOUND' }))));
@@ -49,7 +52,7 @@ describe('LocalChangesTag', () => {
     expect(screen.getByText('uncommitted +40 −12')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Uncommitted changes, 3 files, \+40 −12/ }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(await screen.findByTestId('editor')).toHaveTextContent('+new');
+    expect(await screen.findByTestId('editor')).toHaveTextContent('+lr = 0.2');
   });
 
   it('says when only submodules changed, and which', async () => {
@@ -99,16 +102,86 @@ describe('the batch callout', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
-  it('runs without local changes', () => {
-    renderBatch([run(1, changes({ dirty: false })), run(2, changes({ dirty: false }))]);
-    expect(screen.getByText(/Local runs on/)).toHaveTextContent('Local runs on 3f2a1b9c, without local changes');
-    expect(screen.queryByRole('button', { name: /View/ })).toBeNull();
+  it('says nothing of runs without local changes: they ran their commit', () => {
+    const { container } = renderBatch([run(1, changes({ dirty: false })), run(2, changes({ dirty: false }))]);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('says when their commit was not pushed', () => {
+    renderBatch([run(1, changes({ dirty: false, pushed: false, unpushed_commits: 2 }))]);
+    expect(screen.getByText(/Local runs on/)).toHaveTextContent('Local runs on 3f2a1b9c, without local changes · 2 unpushed commits');
+  });
+
+  it('shows the lines that matter, and names the rest', async () => {
+    renderBatch([run(1, changes()), run(2, changes())]);
+    const file = within(await screen.findByRole('region', { name: 'src/a.py' }));
+    expect(file.getByText('added:')).toBeInTheDocument();
+    expect(file.getByRole('group', { name: 'Changed lines' })).toHaveTextContent('1 import x2−removed: lr = 0.12+added: lr = 0.2');
+    expect(screen.getByText(/Also changed:/)).toHaveTextContent('Also changed: README.md (documentation) +1 −1');
+    // remembered: people who don't want it above the results don't see it on the next page
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the code' }));
+    expect(screen.queryByRole('region', { name: 'src/a.py' })).toBeNull();
+    expect(usePrefsStore.getState().codeFolded).toBe(true);
+    expect(screen.getByRole('button', { name: 'Show the code' })).toBeInTheDocument();
+  });
+
+  it('names the files when their lines are not saved', async () => {
+    renderBatch([run(1, changes({ patch: { omitted: 'level' } }))]);
+    expect(screen.getByText(/^Changed:/)).toHaveTextContent('Changed: src/a.py +30 −10, src/b.py +10 −2, img.png binary');
+  });
+
+  describe('with a reference that ran uncommitted changes', () => {
+    const compared = (local_changes, ref_changes) => renderWithProviders(<BatchStatusMessages project="p" commit={{ id: 'abc' }} filter=""
+      batch={batch_of([run(1, local_changes, { reference_id: 9 })])} ref_batch={batch_of([run(9, ref_changes)])}/>);
+
+    it('shows what changed from one to the other', async () => {
+      compared(changes(), changes({ sha256: 'bbb' }));
+      const file = within(await screen.findByRole('region', { name: 'src/a.py' }));
+      expect(file.getByRole('group', { name: 'Changed lines' })).toHaveTextContent('1 import x2−removed: lr = 0.32+added: lr = 0.2');
+      expect(screen.getByText(/Changed in the same way in both/)).toHaveTextContent('README.md');
+      fireEvent.click(screen.getByRole('radio', { name: 'Against its commit' }));
+      expect(await screen.findByText(/lr = 0.1$|^0.1$/)).toBeInTheDocument();
+    });
+
+    it('starts from the commit when the reference ran another: most of what differs is there', async () => {
+      compared(changes(), changes({ sha256: 'bbb', head: 'dddddddd' }));
+      expect(await screen.findByText('0.1')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('radio', { name: 'Against reference' }));
+      expect(await screen.findByText(/They ran different commits/)).toBeInTheDocument();
+    });
+
+    it('says it when the runs themselves have none', async () => {
+      compared(undefined, changes({ sha256: 'bbb' }));
+      expect(screen.getByText('reference ran uncommitted changes: 3 files, +40 −12')).toBeInTheDocument();
+      expect(await screen.findByText('0.3')).toBeInTheDocument();
+    });
+
+    it('says when only some of its runs did', () => {
+      renderWithProviders(<BatchStatusMessages project="p" commit={{ id: 'abc' }} filter="" batch={batch_of([run(1, undefined, { reference_id: 9 }), run(2, undefined, { reference_id: 8 })])}
+        ref_batch={batch_of([run(9, changes()), run(8)])}/>);
+      expect(screen.getByText("Some of reference's runs ran uncommitted changes")).toBeInTheDocument();
+      expect(screen.queryByRole('region')).toBeNull();
+    });
+
+    it('compares with runs that ran their commit', async () => {
+      compared(changes({ dirty: false }), changes({ sha256: 'bbb' }));
+      const file = within(await screen.findByRole('region', { name: 'src/a.py' }));
+      expect(file.getByRole('group', { name: 'Changed lines' })).toHaveTextContent('1 import x2−removed: lr = 0.32+added: lr = 0.1');
+    });
+
+    it('says when both ran the same code', () => {
+      compared(changes(), changes());
+      expect(screen.getByText('reference ran the same code.')).toBeInTheDocument();
+      expect(screen.queryByRole('radio')).toBeNull();
+    });
   });
 
   it('runs that differ open the list of states', async () => {
     renderBatch([run(1, changes()), run(2, changes({ sha256: 'bbb' })), run(3, changes({ dirty: false })), run(4, changes({ dirty: null })), run(5)]);
     expect(screen.getByText("These runs didn't all run the same code: 2 with different uncommitted changes, 1 without, 1 unknown, 1 didn't record it")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'See which runs' }));
+    const versions = within(screen.getByRole('list', { name: 'Versions of the code' })).getAllByRole('listitem');
+    expect(versions.map(version => version.textContent)).toEqual(['A1 runa.py +30 −10, b.py +10 −2, img.png binary', 'B1 runa.py +30 −10, b.py +10 −2, img.png binary', '–1 runno local changes', '–1 rununknown']);
+    fireEvent.click(screen.getByRole('button', { name: 'Compare the versions' }));
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('selected_views')).toBe('local-changes'));
   });
 
@@ -219,15 +292,15 @@ describe('LocalChangesDialog', () => {
   it("compares with the reference's changes", async () => {
     open(run(1, changes()), run(9, changes({ sha256: 'old' })));
     fireEvent.click(screen.getByRole('button', { name: "Compare with the reference's changes" }));
-    expect(await screen.findByTestId('diff')).toHaveTextContent('+old ➡️ diff --git a/src/a.py b/src/a.py +new');
-    expect(screen.getByText(/Left: the changes of reference/)).toBeInTheDocument();
-    expect(screen.queryByText(/starts from other code/)).toBeNull();
+    const file = within(await screen.findByRole('region', { name: 'src/a.py' }));
+    expect(file.getByRole('group', { name: 'Changed lines' })).toHaveTextContent('1 import x2−removed: lr = 0.32+added: lr = 0.2');
+    expect(screen.queryByText(/They ran different commits/)).toBeNull();
   });
 
   it('warns when the reference ran another commit', async () => {
     open(run(1, changes()), run(9, changes({ sha256: 'old', head: 'dddddddd' })));
     fireEvent.click(screen.getByRole('button', { name: "Compare with the reference's changes" }));
-    expect(await screen.findByText(/starts from other code/)).toHaveTextContent('The reference ran dddddddd: its patch starts from other code.');
+    expect(await screen.findByText(/They ran different commits/)).toBeInTheDocument();
   });
 
   it('only shows patches small enough', async () => {
@@ -278,10 +351,37 @@ describe('LocalChangesView', () => {
 });
 
 
+describe('comparing the versions of the code', () => {
+  const versions = [run(1, changes()), run(9, changes({ sha256: 'bbb' })), run(3, changes({ dirty: false }))];
+  it('says which files each changed, and shows what differs between two', async () => {
+    renderWithProviders(<LocalChangesView groups={group_local_changes(versions)}/>);
+    const table = within(await screen.findByRole('table', { name: 'What each version changed' }));
+    expect(table.getAllByRole('columnheader').map(th => th.textContent)).toEqual(['File', 'A', 'B', 'no local changes']);
+    // the same number of lines, but not the same edit
+    expect(table.getAllByRole('row').slice(1).map(row => row.textContent)).toEqual(['src/a.py+1 −11+1 −12—', 'README.md documentation+1 −1+1 −1—']);
+    expect(await screen.findByText('0.3')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'To' }), { target: { value: group_local_changes(versions).groups[2].key } });
+    expect(await screen.findByText('0.1')).toBeInTheDocument();
+  });
+
+  it("compares with the reference's code too", async () => {
+    const output = { ...run(1, changes()), reference_id: 9 };
+    renderWithProviders(<LocalChangesView groups={group_local_changes([output])} ref_batch={{ outputs: { 9: run(9, changes({ sha256: 'bbb' })) } }}/>);
+    expect(await screen.findByRole('columnheader', { name: 'the reference' })).toBeInTheDocument();
+  });
+
+  it('names the version of the code on the runs', () => {
+    const groups = group_local_changes(versions);
+    renderWithProviders(<LocalChangesLettersContext value={code_letters(groups)}><LocalChangesTag output={versions[1]}/></LocalChangesLettersContext>);
+    expect(screen.getByRole('button', { name: /Uncommitted changes, version B/ })).toHaveTextContent('B · uncommitted +40 −12');
+  });
+});
+
+
 describe('the Code menu', () => {
   it("says when the git host doesn't have the commit yet", async () => {
-    const { NavList } = await import('../../SiderNav');
-    const { CodeMenu } = await import('../../../AppSider');
+    const { NavList } = await import('../../../sider/SiderNav');
+    const { CodeMenu } = await import('../../../sider/CodeMenu');
     const project_data = { data: { git: { web_url: 'https://github.com/kitefin/isp', path_with_namespace: 'kitefin/isp' } } };
     renderWithProviders(<NavList><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef' }}/></NavList>);
     fireEvent.click(screen.getByRole('button', { name: 'More links to the code' }));
@@ -293,8 +393,8 @@ describe('the Code menu', () => {
   });
 
   it('links to the last pushed commit', async () => {
-    const { NavList } = await import('../../SiderNav');
-    const { CodeMenu } = await import('../../../AppSider');
+    const { NavList } = await import('../../../sider/SiderNav');
+    const { CodeMenu } = await import('../../../sider/CodeMenu');
     const project_data = { data: { git: { web_url: 'https://github.com/kitefin/isp', path_with_namespace: 'kitefin/isp' } } };
     renderWithProviders(<NavList><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef', base: 'bbbbbbbbcccc' }}/></NavList>);
     fireEvent.click(screen.getByRole('button', { name: 'More links to the code' }));

@@ -5,14 +5,16 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Checkbox, Classes, Intent, Spinner, Tag } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../api/http";
-import { useRefreshCommit, useSelected, useUser, updateSelected } from "../hooks";
-import { useBatchSituation } from "../batchSituation";
-import { track } from "../analytics";
+import { useRefreshCommit } from "../hooks/commits";
+import { useSelected, updateSelected } from "../routing/selection";
+import { useUser } from "../hooks/server";
+import { useBatchSituation } from "../batches/batchSituation";
+import { track } from "../telemetry/analytics";
 import { toaster } from "../toaster";
-import { run_ref } from "../utils";
-import { is_running, run_status } from "../runStatus";
-import { card_metric_keys } from "../components/metrics";
-import { BatchesUnavailable } from "../components/BatchesUnavailable";
+import { run_ref } from "../utils/runFilters";
+import { is_running, run_status } from "../runs/runStatus";
+import { card_metric_keys } from "../metrics/metricFormat";
+import { BatchesUnavailable } from "../batches/BatchesUnavailable";
 import { NonIdealState } from "../components/states";
 import { batchSubmissions } from "../components/logs/submissions";
 import { useProjectParams } from "../components/tuning/ProjectParams";
@@ -149,7 +151,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const name = opened ? `Run ${opened.number}` : 'original';
   const why_not = !user.is_logged ? 'Sign in to run it' : situation.blocked ? 'Nothing runs batches from here' : !catalog.available ? "The project's parameters aren't known yet"
     : loading ? 'Reading the parameters' : invalid.length ? `Not valid: ${invalid.join(', ')}` : undefined;
-  const metric_keys = card_metric_keys(metrics?.main_metrics, metrics?.available_metrics ?? {}, shown.metrics ?? {});
+  const metric_keys = card_metric_keys(metrics, shown.metrics ?? {});
 
   return <>
     <PixelIcons palette={palette} look={look}/>

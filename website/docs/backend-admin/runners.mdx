@@ -103,6 +103,24 @@ template, as above, so that they reach the bridge host unchanged (`qa` escapes t
 template, run it from the backend's container with `bjobs -w` in place of `{bsub_command}`.
 :::
 
+## Stop batches on Slurm, PBS, Grid Engine, HTCondor or OAR {/* #stop-on-hpc */}
+These batches run on [Dask workers](/docs/dask-integration), started from a terminal or by the CI. **Stop runs** in the web app cancels
+their jobs with the scheduler's command: `scancel`, `qselect` and `qdel` (PBS), `qdel` (Grid Engine), `condor_rm` or
+`oardel`. The server's image doesn't have them, and without them the web app says which one is missing.
+
+Rather than installing the scheduler in the image, put a script of that name on the backend's `PATH`, that runs the
+command on a login node:
+
+```bash title="/usr/local/bin/scancel"
+#!/bin/bash
+exec ssh qaboard@<login-node> "$(basename "$0") $(printf '%q ' "$@")"
+```
+
+`printf %q` keeps the arguments' quotes through ssh, which HTCondor's and OAR's need. Make it executable, mount it with
+the ssh key in the backend's container, and use an account that may cancel other people's jobs: an operator of Slurm, PBS
+(`qmgr -c 'set server operators += qaboard@<login-node>'`; root isn't one by default) or Grid Engine.
+QA-Board gives the command the batch's job names and the user who started it, never another user's jobs.
+
 ## On Kubernetes {/* #kubernetes */}
 With `QABOARD_TUNING_RUNNER=kubernetes`, the server starts `qa batch` in a *driver* pod: a Job of one pod, named
 `qa-<first 8 characters of the command id>-driver-<random>`. It runs in the namespace of the commit's
@@ -140,7 +158,7 @@ Projects need, in the *qaboard.yaml* of the commits they run:
   artifacts, at the same paths as the server's. See [Run batches on Kubernetes](/docs/kubernetes-runner).
 - Or no mounts, for [projects without a shared storage](/docs/storage/artifacts#uploaded): the pods download the
   commit's artifacts from QA-Board and send their results back with the batch's token, and the driver sends its log.
-  That token only sends this batch's results ([uploads](/docs/backend-admin/uploads#security)).
+  That token only sends this batch's results ([uploads](/docs/backend-admin/uploads-reference#security-batch-token)).
 
 <details>
 <summary>Limits without a shared storage</summary>

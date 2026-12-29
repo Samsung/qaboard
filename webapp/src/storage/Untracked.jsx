@@ -11,8 +11,9 @@ import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { KindTag, KindsBar, kindLabel } from "../admin/ScanExplorer";
 import { untrackedQuery, deleteUntracked } from "./api";
-import { formatBytes, plural, Path } from "./format";
+import { formatBytes, Path } from "./format";
 import { Callout } from "../components/headings";
+import { plural_number } from "../utils/plural";
 
 
 export const UntrackedView = ({ me, filters }) => {
@@ -80,7 +81,7 @@ export const UntrackedView = ({ me, filters }) => {
               <td style={{ minWidth: 240 }}><Path path={entry.path} style={{ maxWidth: 480 }}/>{entry.ref?.project_id && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{entry.ref.project_id}</div>}</td>
               <td><KindTag kind={entry.kind}/></td>
               {others && <td style={{ fontSize: 12 }}>{entry.owner ?? '—'}</td>}
-              <td>{plural(entry.files, 'file')}</td>
+              <td>{plural_number(entry.files, 'file')}</td>
               <td><Time iso={entry.newest_mtime} never="—"/></td>
             </tr>)}
           </tbody>
@@ -88,7 +89,7 @@ export const UntrackedView = ({ me, filters }) => {
       </div>}
 
     {picked.length > 0 && <section aria-label="Selected folders" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} style={{ position: 'sticky', bottom: 12, zIndex: 10, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginTop: 16, padding: '10px 16px' }}>
-      <span><strong>{plural(picked.length, 'folder')}</strong> selected · <strong>{formatBytes(picked_bytes)}</strong></span>
+      <span><strong>{plural_number(picked.length, 'folder')}</strong> selected · <strong>{formatBytes(picked_bytes)}</strong></span>
       <Button variant="minimal" text="Clear" onClick={() => setSelected(new Map())}/>
       <span style={{ marginLeft: 'auto' }}/>
       <Button intent={Intent.DANGER} icon="trash" text="Delete…" onClick={() => setConfirm(true)}/>
@@ -103,7 +104,7 @@ export const UntrackedView = ({ me, filters }) => {
       onConfirm={remove}
       onCancel={() => setConfirm(false)}
     >
-      <p>Delete {plural(picked.length, 'folder')} and their files ({formatBytes(picked_bytes)}) for good? It can't be undone.</p>
+      <p>Delete {plural_number(picked.length, 'folder')} and their files ({formatBytes(picked_bytes)}) for good? It can't be undone.</p>
       <p className={Classes.TEXT_MUTED}>QA-Board doesn't use them: {[...new Set(picked.map(e => kindLabel(e.kind).toLowerCase()))].join(', ')}.</p>
     </Alert>
   </>;

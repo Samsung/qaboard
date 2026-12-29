@@ -1,6 +1,6 @@
 // cd webapp && npm test -- Trends
-import { describe, expect, it } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { TrendsReport, TrendsTiles } from '../Trends';
 import { trendsOf } from '../model';
 import { generate, TEST_DEFINITIONS } from '../generate';
@@ -26,6 +26,25 @@ describe('the trends', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read the test reports of 12 commits' }));
     expect(await screen.findByRole('button', { name: /Failing now/ })).toBeInTheDocument();
     expect(asked).toHaveLength(12);
+  });
+
+  it('open the list of tests as the app says, and tell it what people pick', async () => {
+    const loadTests = async point => [{ name: 'junit.xml', tests: reports[points.indexOf(point)] }];
+    const onTestsChange = vi.fn();
+    const report = tests => <TrendsReport points={points} trends={trends} loadTests={loadTests} tests={tests} onTestsChange={onTestsChange}/>;
+    const { rerender } = render(report(null));
+    fireEvent.click(screen.getByRole('button', { name: 'Read the test reports of 12 commits' }));
+    expect(onTestsChange).toHaveBeenLastCalledWith({});
+    rerender(report({ view: 'slowest', search: 'zzz' }));
+    const chips = within(await screen.findByRole('group', { name: 'Tests to show' }));
+    expect(chips.getByRole('button', { name: /Slowest/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByPlaceholderText('Filter tests')).toHaveValue('zzz');
+    expect(screen.getByText('No test matches.')).toBeInTheDocument();
+    fireEvent.click(chips.getByRole('button', { name: /Added/ }));
+    expect(onTestsChange).toHaveBeenLastCalledWith({ view: 'added', search: 'zzz' });
+    // a view we don't know: the first that has tests
+    rerender(report({ view: 'all' }));
+    expect(chips.getAllByRole('button', { pressed: true })).toHaveLength(1);
   });
 
   it('say when the same tests ran in several configurations', () => {

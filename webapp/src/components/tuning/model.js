@@ -11,8 +11,8 @@
 // The server gets `tuning_search.parameter_search`: {key: [values]}, or a list of those (model_to_parameters).
 import { compact_json } from './values';
 import { check_code } from './code';
+import { is_object } from '../../utils/types';
 
-const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const wrap = value => Array.isArray(value) ? value : [value];
 
 export const row = (key = '', values = []) => ({ key, mode: 'values', values });

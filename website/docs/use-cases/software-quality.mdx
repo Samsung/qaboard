@@ -58,8 +58,8 @@ The gate fails: the missions suite has fewer tests and more skipped tests than i
 
 <RepoFile path="examples/software-quality/qaboard.yaml" title="qaboard.yaml" section="gate" />
 
-`failed` uses `aggregate: max`, so that one failing test in any suite fails the gate; a median over the suites would
-hide it. Flaky tests are reported, not gated: gate on them once you have none. See
+`failed` uses `per_test_max: 0`, so that one failing test in any suite fails the gate; `max`, on the median of the suites,
+would hide it. Flaky tests are reported, not gated: gate on them once you have none. See
 [Quality gate](/docs/quality-gate) for the rules.
 
 With `--post-comment github` (or `gitlab`), the gate's table goes to the pull request, where the change is reviewed,
@@ -69,7 +69,7 @@ loosened compared with the reference's *qaboard.yaml* (see
 
 ### Rules a commit can't loosen
 An agent asked to get CI green can also edit *qaboard.yaml*. To guard against that, a project's owners can set rules in
-the web app (experimental, like the gate), under **Admin → Quality gate**. `qa gate` checks them on every commit,
+the web app (experimental, like the gate), under **Admin → Quality**. `qa gate` checks them on every commit,
 whatever the commit says, and can fail a commit that loosens its own rules (see
 [set a project's gate rules](/docs/user-guide/project-gate)). The gate runs in your CI, which a commit can change too:
 project rules make loosening the gate a visible act, not an impossible one.
@@ -82,7 +82,7 @@ Return any number your tools compute, and declare which way is better
 
 | Metric | Where it comes from | How to follow it |
 |---|---|---|
-| Failed, errors | JUnit XML reports | A gate rule with `max: 0` and `aggregate: max`. |
+| Failed, errors | JUnit XML reports | A gate rule with `per_test_max: 0`. |
 | Flaky tests | Rerunning the failures alone; Surefire's `rerunFailingTestsCount`, Bazel's `--flaky_test_attempts` | Count them per suite, and list them in the report. Gate on them once there are none. |
 | Skipped and disabled tests | JUnit XML (`<skipped>`, GoogleTest's `DISABLED_` tests) | A rising count hides failures: `per_test_max_regression: 0%`. |
 | Line and branch coverage | coverage.py, gcov or llvm-cov, JaCoCo | Per package, with a `target`. Also return the lines without tests: their sum is the project's, where percentages don't add up. |
@@ -109,7 +109,8 @@ compares with the reference's.
 - **Inputs** are the suites: folders recognized by a file in them (see
   [Recognize inputs inside folders](/docs/inputs#identifying-inputs)). **Configurations** are the modes, set in a
   [batch's matrix](/docs/batches-running-on-multiple-inputs#specifying-test-configurations).
-- **A failing test doesn't fail the run**: the run measured it, and returns `failed: 3`. Return `is_failed` when the
+- **A failing test doesn't fail the run**: the run measured it, returns `failed: 3`, and
+  [misses its targets](/docs/computing-quantitative-metrics#missed-targets). Return `is_failed` when the
   suite couldn't run at all, like a crash before any report was written: the
   [gate](/docs/quality-gate) counts those separately.
 - **Counts add up over suites**: pick the **sum** on the [Trends](/docs/user-guide/trends) page to
@@ -208,7 +209,7 @@ qa batch ci                 # 5 suites in 2 modes, about 20 s
 
 `qa batch ci` shows the results in the web app. With the
 [quickstart](/docs/get-started/quickstart#save-results-from-your-computer)'s server, first
-`export QABOARD_URL=http://localhost:5151 QA_STORAGE=/tmp/qaboard`.
+[connect `qa` to it](/docs/get-started/quickstart#save-results-from-your-computer).
 
 To see the story's bugs, write its flags, e.g. `echo '{"bug_missions_reserve": true}' > build/flags.json`, and run
 the suite again: see the example's

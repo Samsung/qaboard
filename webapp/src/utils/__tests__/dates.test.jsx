@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react';
 import { DateTime, Settings } from 'luxon';
 import { toRelative, toRelativeCalendar, formatDateTime, formatJSDate, formatJSDateTime } from '../dates';
 import { LastActivity } from '../../explore/ExplorePage';
-import { format_local_date, parse_local_date } from '../../selection';
+import { format_local_date, parse_local_date } from '../dateRange';
 import { formatDate } from '../../settings/format';
 import { formatAbsoluteTime, formatRelativeTime } from '../../files/logic';
 

@@ -1,19 +1,20 @@
 # Runs your test set on every push, then fails the job when the results regress against the reference
-# (qa gate is experimental). qa saves results where the server reads them (e.g. /mnt/qaboard, an NFS
-# share), at the same path: use a self-hosted runner that mounts it. GitHub-hosted runners can't reach it yet.
+# (qa gate is experimental). The runner must reach the server: GitHub-hosted runners only do if it answers
+# on the internet.
 name: QA-Board
 on: push
 permissions:
   contents: read
   statuses: write       # for qa batch's commit status, and qa gate --post-status
   pull-requests: write  # for qa gate --post-comment
+env:
+  QABOARD_URL: http://<your-qaboard>
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  QABOARD_TOKEN: ${{ secrets.QABOARD_TOKEN }}
 
 jobs:
-  qaboard:
+  tests:
     runs-on: self-hosted
-    env:
-      QABOARD_URL: http://<your-qaboard>
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,7 +22,18 @@ jobs:
           python-version: "3.12"
       - run: pip install qaboard -r requirements.txt
       - run: qa batch ci
-      # Also when runs failed, so that the gate reports them. Its table goes to the job's summary,
-      # and to a comment on the commit's pull request, updated on each push.
+
+  # In its own job: it can run again without the tests, when someone accepts a regression (/qa accept)
+  gate:
+    needs: tests
+    # Also when runs failed, so that the gate reports them
+    if: ${{ !cancelled() }}
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install qaboard
+      # Its table goes to the job's summary, and to a comment on the commit's pull request, updated on each push
       - run: qa gate --post-status github --post-comment github
-        if: ${{ !cancelled() }}

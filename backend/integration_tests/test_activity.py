@@ -191,7 +191,15 @@ def test_runs(alice, world):
   # what users chose, not what qa sets
   assert run["job_options"] == {"type": "lsf", "queue": "gpu", "project": "isp"}
   assert run["output_dir_url"] and run["queued_at"].endswith('Z') and run["started_at"] is None
-  assert alice.get('/api/v1/activity/runs?status=failed').get_json()["runs"][0]["id"] == ids["failed"]
+  [failed] = alice.get('/api/v1/activity/runs?status=failed').get_json()["runs"]
+  assert failed["id"] == ids["failed"]
+  # "done" isn't always good news
+  from backend.models import Output
+  missed = [{"reason": "too dark"}]
+  world.db.query(Output).filter(Output.id.in_([ids["done"], ids["failed"]])).update({"missed": missed})
+  world.db.commit()
+  assert [r["missed"] for r in alice.get('/api/v1/activity/runs?status=done').get_json()["runs"]] == [missed]
+  assert [r["missed"] for r in alice.get('/api/v1/activity/runs?status=failed').get_json()["runs"]] == [None]
   assert alice.get('/api/v1/activity/runs?group=batch&key=nope').status_code == 400
 
 
@@ -359,6 +367,19 @@ def test_a_run_the_server_ended_says_when_it_really_ended(client):
   assert ended.finished_at > failed_at and not ended.is_failed and "failed_reason" not in ended.data
   # a run that ended by itself and sends its results again keeps when it ended
   assert sent(client, is_pending=False).finished_at == ended.finished_at
+
+
+def test_a_run_says_why_it_was_stopped(client, alice):
+  """`data.stopped` (qaboard/stopped.py), for its card and Runs activity: only of the end that says it"""
+  why = "stopped by SIGTERM after 3 min 5 s (Slurm job 1234_7)"
+  killed = sent(client, is_pending=False, is_failed=True, data={"stopped": why})
+  assert killed.is_failed and killed.data["stopped"] == why
+  runs = alice.get("/api/v1/activity/runs?scope=all").get_json()["runs"]
+  assert [run["failed_reason"] for run in runs if run["id"] == killed.id] == [why]
+  # done again, it isn't anymore. Nor is a run that worked, or that says something else than a text
+  assert "stopped" not in sent(client, is_pending=True, is_running=True).data
+  assert "stopped" not in sent(client, is_pending=False, data={"stopped": why}).data
+  assert "stopped" not in sent(client, is_pending=False, is_failed=True, data={"stopped": {"why": "?"}}).data
 
 
 def test_runs_marked_failed_in_the_web_app_end_their_batch(alice, world):

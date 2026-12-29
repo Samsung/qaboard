@@ -6,7 +6,7 @@ import { act, screen, fireEvent } from '@testing-library/react';
 
 import PrivateContent from '../PrivateContent';
 import AuthButton from '../Auth';
-import { history } from '../../../router';
+import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
 import { userQuery } from '../../../api/queries';
 

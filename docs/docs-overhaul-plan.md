@@ -388,7 +388,7 @@ Navbar: Product · Docs · Use cases · Roadmap · Release notes · Blog · GitH
   - installation / qa-cli;
   - runner precedence.
 - **Admin:** generic self-hosting only (Compose, Helm, auth, storage, upgrades, troubleshooting). The SIRC runbooks
-  moved into the site repository (SIRC's site-docs are in qaboard-site-sirc), as `docs/known-issues.md` intended.
+  moved into the site repository (SIRC's site-docs are in qaboard-site-sirc), as `docs/todo/deployments.md` intended.
 - **Reference** (generated, so it can't drift):
   - the CLI from Click;
   - `qaboard.yaml` and `metrics.yaml` from a JSON Schema, also published for editor autocomplete;
@@ -438,7 +438,7 @@ Navbar: Product · Docs · Use cases · Roadmap · Release notes · Blog · GitH
 | Item | Size |
 |---|---|
 | `qatools_config`/`qaboard_config` key bug in `CiCommit.get_or_create`; `commit_branch=None` crash | S |
-| History page: empty sidebar, untitled compare tab, `href`s that reload the app (`webapp/TODO.md`) | S |
+| History page: empty sidebar, untitled compare tab, `href`s that reload the app (`docs/todo/webapp.md`) | S |
 | Turn off the SLAM viewer's Plotly "Send to Cloud" (also a data-leak risk) | XS |
 | Avatars without GitLab: accept an avatar URL or email (Gravatar) in the payload, plus GitHub-hosted projects | S |
 | Broken links from the app (`lsf-cluster-integration`, spectrum.chat) and the missing images | XS |

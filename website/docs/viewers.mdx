@@ -17,12 +17,19 @@ outputs:
   visualizations:
     - name: Latency percentiles
       path: latency_cdf.plotly.json
-      side_by_side: false   # an option of the plot viewer
+      side_by_side: true    # an option of the plot viewer
 ```
 
 ## Images {/* #images */}
-**Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
-(*.raw*, *.dng*, *.hex*) need an image server that reads them.
+**Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.avif*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
+(*.raw*, *.dng*, *.hex*) need an image server that reads them. *.raw* files can also be [circuit simulations](#signals).
+
+:::note[OpenEXR]
+The image server that comes with QA-Board doesn't read *.exr* files. Save a PNG next to them, always with the same exposure, e.g. with
+[OpenImageIO](https://openimageio.readthedocs.io/en/latest/oiiotool.html):
+`oiiotool render.exr --mulc 2 --colorconvert lin_srgb srgb -d uint8 -o render.png`. The *.exr* stays in **Output files**, to
+download. If your site has its own image server that reads them, set `type: image/exr` in *qaboard.yaml*.
+:::
 
 An [IIIF](https://iiif.io) image server decodes the images and sends them tile by tile: the viewer only loads what it
 shows, even for the 113 MP test wall of the camera ISP example.
@@ -113,8 +120,15 @@ To compare exact values, write lossless videos: lossy codecs change the values y
 colors at half resolution. Browsers play lossless VP9:
 
 ```bash
-ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p output.webm
+ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p -g 30 output.webm
 ```
+
+:::tip[Quick loops and jumps]
+<Anchor id="quick-loops" />
+To jump to a frame, or [loop on a difference](/docs/user-guide/video-viewer#loops), browsers decode from the keyframe before it. Write
+one about every second, e.g. `-g 30` at 30 fps. In a Full HD test, a loop started again in under 0.1 s, and in more than
+1 s with a keyframe every 300 frames. More keyframes make lossy files larger, or worse at the same bit rate.
+:::
 
 Without the server's timestamps, QA-Board finds a video's frame rate when it plays, or when you step through its
 frames. If it guesses wrong, set it. You can also give an image to show before the video loads:
@@ -127,6 +141,56 @@ outputs:
     fps: 30
     poster: camera.jpg  # default: poster.jpg, if the run created it
 ```
+
+### Number the frames like your project does {/* #frame-numbers */}
+A video's first frame is frame 0. When the video is a clip cut from a longer recording, say which frame of the recording it
+starts at, so that the viewer, your plots and your logs all give a frame the same number:
+
+| Key | What it does |
+|---|---|
+| `first_frame` | The number of the video's first frame. Default: `0`. |
+| `frame_step` | How much the number goes up at each frame, e.g. `2` when the clip keeps every other frame. Default: `1`. |
+
+Each clip usually starts somewhere else, so the run says it, in the `videos` part of its
+[`view`](/docs/visualizations#per-test-views). When your code cuts the clip, it knows best:
+
+```python title="qa/main.py"
+def run(context):
+    start, step = 1200, 2
+    # --snip--  writes camera.mp4, from the recording's frames 1200, 1202, 1204...
+    return {
+        "psnr": psnr,
+        "params": {"view": {"videos": {"first_frame": start, "frame_step": step}}},
+    }
+```
+
+With [`start_run()`](/docs/log-from-code), it's `run.log_params({"view": {"videos": {"first_frame": start}}})`.
+
+When you already know it, write it with the test:
+
+```yaml title="qa/batches.yaml"
+clips:
+  inputs:
+  - warehouse/aisle.mp4
+  configs:
+  - base
+  - {start: 1200, view: {videos: {first_frame: 1200}}}
+```
+
+It can also be in the [input's metadata](/docs/metadata-integration-external-databases), for all the runs on the input, or in
+*qaboard.yaml*, next to `path`, for all the runs of the project, e.g. `first_frame: 1` to count from 1. When several say it,
+what `run()` returns wins, then the configurations, the metadata, and *qaboard.yaml*.
+
+When a run has several videos that start at different frames, give a number per file, by its name or its path:
+
+```yaml
+view: {videos: {first_frame: {front.mp4: 1200, rear.mp4: 1350}}}
+```
+
+The numbers only change what people read and type. New and reference are still compared from the start of their files: if they
+start at different frames of the recording, they show different moments.
+
+[Plots by frame](#plots-by-frame) use the same numbers: a click on one shows the frame in the video.
 
 Like images, videos can show what your code knows: the [robotics example](/docs/use-cases/robotics-3d) draws the path
 so far next to each depth frame.
@@ -149,31 +213,191 @@ def run(context):
     (context.output_dir / "graph.plotly.json").write_text(fig.to_json())
 ```
 
-By default the new and reference plots show side by side. With `side_by_side: false`, the reference run's traces are
-drawn on the same axes as the new run's. When your traces set their colors, the reference's keep them, dashed and
-faded:
+By default the references' traces are drawn on the same axes as the new run's, dashed and faded, in the colors your traces
+set. Subplots with titles are matched by their titles, and traces by their names, even when these say a result, like
+`person (AP50 0.19)`:
 
 <Shot
   id="commit/plotly-overlay"
-  caption="With side_by_side: false, the fp32 release's precision-recall curves are dashed under the int8 model's: person drops from 0.19 to 0.06 AP50."
+  caption="The fp32 release's precision-recall curves are dashed under the int8 model's: person drops from 0.19 to 0.06 AP50."
 />
 
 | Option | What it does |
 |---|---|
-| `side_by_side` | `false` draws the reference's traces on the new run's axes. Default: `true`. |
+| `side_by_side` | Only the view people see first: they switch above each plot, and their choice wins. `true`: a plot per result, next to each other. `false`: on the same axes. Most plots don't need it: without it, they are on the same axes unless they would hide each other, see below. |
 | `layout` | Plotly layout settings that replace the figure's settings of the same name, e.g. `title` or `yaxis`. |
-| `path_groundtruth` | With `side_by_side: false`, a file of the new run's folder whose traces are drawn too, as the ground truth. |
+| `path_groundtruth` | A file of the new run's folder whose traces are drawn too, as the ground truth. |
+| `frame_axis` | Whether the horizontal axes are [frames of the run's videos](#plots-by-frame): `true` or `false`. Default: those whose title says so. |
+
+How each kind of trace shares its axes:
+
+| Traces | On the same axes |
+|---|---|
+| Lines, areas, radars, 3D lines | The references' are dashed, a dash per reference, and faded. Areas become outlines. |
+| Lines and points on [maps](#maps) | The references' are faded. |
+| Points | The references' are hollow, with a symbol per reference. |
+| Bars, stacked bars | Next to the new run's, hatched. |
+| Histograms | The references' are outlines, with the new run's bins. |
+| Boxes, violins | Next to each other. With one reference, violins are split in two halves. |
+| Numbers (`indicator`) | The new run's, with the change from the reference. |
+| Tables with the same rows | The new run's, with what the reference had in the cells that changed. |
+
+By default, plots show side by side when:
+- they have traces that would hide each other, like heatmaps, pies or contours. Then `side_by_side: false` only works if
+  the figure also has other traces, and it draws the new run's heatmaps only
+- they have more than 10 curves in a subplot, or their own buttons or sliders
+- a reference has a subplot the new run doesn't, or axes of another type, e.g. dates and numbers.
 
 Figures saved as HTML, e.g. with `fig.write_html('graph.plotly.html')`, show side by side in frames: the reference
 can't be drawn on the same axes.
+
+### Plots by frame of a video {/* #plots-by-frame */}
+When a run has a video and a plot of a value per frame, like the PSNR of each, people click a point of the plot to see its frame
+in the video. Name the horizontal axis for it:
+
+```python
+fig = go.Figure(go.Scatter(x=frames, y=psnr), layout={"xaxis": {"title": {"text": "Frame"}}})
+```
+
+- *Frame*, *frame_number*, *Frame index* or *Source frame* all work. For another title, set `frame_axis: true` in *qaboard.yaml*.
+- The values of the axis are the [numbers of the video's frames](#frame-numbers): when a clip starts at the recording's frame 1200,
+  set its `first_frame`.
+- It also works for the curves of [CSV files](#csv) drawn by a *frame* column.
+- All the run's videos go to the frame.
+
+### Routes and points on a map {/* #maps */}
+A run's track, a delivery route, detections with GPS coordinates: draw them with Plotly's `scattermap`, and the reference's
+route shows on the same map, fainter. From a GeoJSON file:
+
+```python title="qa/maps.py"
+import json
+from pathlib import Path
+import plotly.graph_objects as go
+
+
+def save_map(geojson: Path, path: Path, style="open-street-map"):
+    fig = go.Figure()
+    for feature in json.loads(geojson.read_text())["features"]:
+        kind, coordinates = feature["geometry"]["type"], feature["geometry"]["coordinates"]
+        if kind not in ("LineString", "Point"):
+            continue
+        points = coordinates if kind == "LineString" else [coordinates]
+        fig.add_scattermap(
+            name=feature["properties"]["name"],  # the reference's route is matched by name
+            lon=[point[0] for point in points],  # GeoJSON says the longitude first
+            lat=[point[1] for point in points],
+            mode="lines" if kind == "LineString" else "markers",
+            marker_size=12,
+        )
+    lons, lats = [x for trace in fig.data for x in trace.lon], [y for trace in fig.data for y in trace.lat]
+    center = {"lon": (min(lons) + max(lons)) / 2, "lat": (min(lats) + max(lats)) / 2}
+    fig.update_layout(map={"style": style, "center": center, "zoom": 12}, margin={"l": 0, "r": 0, "t": 0, "b": 0})
+    path.write_text(fig.to_json())
+```
+
+Call it with a file named *\*.plotly.json*, e.g. `save_map(context.output_dir / "route.geojson", context.output_dir / "route.plotly.json")`,
+and add it to `outputs.visualizations`:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Route
+      path: route.plotly.json
+```
+
+- **The map's background** comes from the internet: people's browsers ask *openstreetmap.org* for it, so it learns which
+  area they look at. Where browsers can't reach it, or for confidential places, use `style="white-bg"`: the routes, without a
+  background. When the background can't load, the maps show side by side.
+- **Areas**, like a no-fly zone: add the GeoJSON itself under the routes, with
+  `fig.update_layout(map_layers=[{"sourcetype": "geojson", "source": zones, "type": "fill", "color": "orange", "opacity": 0.3, "below": "traces"}])`.
+- `zoom` 12 shows a city, 5 a country, 16 a few streets.
+
+## CSV files and tables {/* #csv */}
+**Files:** *.csv*, *.tsv*, GROMACS's *.xvg*, or any table saved as text with `type: csv`, like OpenFOAM's residuals or a
+solver's columns of numbers.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Cell log            # opens as curves: it starts with a column of times
+      path: battery.csv
+    - name: Residuals
+      path: postProcessing/residuals/0/residuals.dat
+      type: csv
+    - name: Peaks               # opens as a table
+      path: peaks.csv
+      key: peak
+      tolerance: {rt_min: 0.05, area: 2%}
+```
+
+- **Curves** for what was logged over time, steps or a frequency: a curve per column of numbers, with the references' dashed on
+  the same axes, like [plots](#plots). Columns share a plot when they are readable on the same axis, and values above 0 that span
+  three decades or more, like residuals, get a log axis.
+- **A table** for lists of things: peaks, detections, variants, parts. Its rows are matched with the reference's by a key, so that a
+  retention time that goes from 6.01 to 6.02 isn't a peak lost and another one found.
+
+The viewer picks which one opens first, and people switch between **Curves**, **Table** and **Text**. No option is required:
+
+| Option | What it does |
+|---|---|
+| `x` | The column to plot the others by, and the file opens as curves. Default: a column named like a time, a step or a frequency, else the first one if it only goes up or down. |
+| `columns` | The columns to show, e.g. `[voltage, current]`. Default: all. |
+| `key` | The column that says which row is which, or several: `[chrom, pos, ref, alt]`. The file opens as a table. Default: a column named *id*, *name* or *key*, the times, or the first column of texts, if it has a different value on each row. Without one, rows are matched by their position. |
+| `tolerance` | How far a number can be from the reference's without being a change: `0.05`, `2%` of the reference's value, or one per column. Default: any difference is a change. It only changes what the viewer shows: to pass or fail a commit, use [metrics](/docs/computing-quantitative-metrics) and the [quality gate](/docs/quality-gate). |
+| `layout` | Plotly layout settings for the curves, e.g. `yaxis: {type: log}` for the first plot, `yaxis2` for the second. |
+| `side_by_side` | For the curves, like for [plots](#plots). |
+| `frame_axis` | For the curves, like for [plots](#plots-by-frame). |
+
+Write column names with or without their unit: `voltage` finds *Voltage (V)*.
+
+What it reads:
+- **Separators**: commas, tabs, semicolons (with decimal commas too), `|`, or spaces for columns of numbers. Cells in quotes can have
+  separators and new lines.
+- **Lines before the table**: comments (`#`, `%`, `//`) and titles are skipped. A header written as a comment, like `# Time Ux Uy p`,
+  names the columns.
+- **Units**, in the names, *Voltage (V)*, or in a row under them.
+- **Dates** like `2027-06-01T09:30:00`. Empty cells, `NaN` and `N/A` are gaps in the curves.
+- **Big files**: the first 64 MB, and the viewer says so. Curves are drawn with 4,000 points each, which keep the lowest and highest
+  value of each step.
+
+A file that isn't a table is shown as text. To always see a file as text, set `type: text`.
+
+## S-parameters and circuit simulations {/* #signals */}
+**Files:** Touchstone files, *.s1p*, *.s2p*... *.sNp*, and the raw files of ngspice and LTspice, *.raw*. They are recognized
+by their names: there is no `type` for them.
+
+The viewer draws them as curves, the references' dashed on the same axes: S-parameters in dB over frequency, or a simulation's
+signals over time or frequency.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Filter
+      path: filter.s2p
+      columns: [S11, S21]          # the parameters shown at first
+    - name: Step response
+      path: tran.raw
+      columns: [V(out), I(L1)]     # the signals shown at first. Default: the first 16
+```
+
+- **Touchstone**: versions 1 and 2, with values as magnitude and angle (`MA`), dB and angle (`DB`) or real and imaginary (`RI`), and
+  the frequency unit of the option line. From 3 ports, there is a plot for each port the signal goes in. The noise parameters
+  after a 2-port's aren't shown.
+- **SPICE**: binary or ASCII, in UTF-8 or UTF-16, with 32 or 64 bits, LTspice's *fast access* too. When a file has several
+  simulations, a menu picks one. The steps of a `.step` are drawn one after the other, as one curve. Save the signals people look at
+  (`.save V(out)`): files over 256 MB aren't read.
+- Results with a magnitude and a phase (S-parameters, AC analyses) show in dB, or their phase in degrees from -180 to 180.
+- Cameras' images are *.raw* files too: only those whose header starts with `Title:` are read as SPICE's. With `type: image/raw`,
+  the viewer doesn't look.
+- `layout` and `side_by_side` are the [plot viewer's](#plots).
 
 ## Flame graphs {/* #flame-graphs */}
 <Anchor id="flame-graph-recipes" />
 
 **Files:** what profilers write, as they are: folded stacks (*\*.folded*, *\*.collapsed*, *\*.stacks.txt*, gzipped
-too), speedscope files (*\*.speedscope.json*), Chrome/V8 CPU profiles (*\*.cpuprofile*), d3-flame-graph trees
-(*\*flame.json*), or any file with `type: flame/...`. `qaboard.flamegraphs` converts `perf script`'s output and pprof
-files.
+too), speedscope files (*\*.speedscope.json*), pprof files (*\*.pb.gz*, *\*.pprof*), Chrome/V8 CPU profiles
+(*\*.cpuprofile*), d3-flame-graph trees (*\*flame.json*), or any file with `type: flame/...`. `qaboard.flamegraphs`
+converts `perf script`'s output.
 
 The viewer draws the new run's profile as a differential flame graph against the reference's. How to record a profile
 with perf, py-spy, async-profiler, Go or Node.js, the formats and the `unit` option:
@@ -251,9 +475,9 @@ outputs:
 ## Benchmarks {/* #benchmarks */}
 <Anchor id="benchmark-metrics" /><Anchor id="benchmarks-format" />
 
-**Files:** what pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH and `go test -bench` write, named like
-*benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* or *\*_benchmark.json* (or *.jsonl*), or any file
-with `type: benchmarks`.
+**Files:** what pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, `go test -bench`, BenchmarkDotNet and
+Catch2 write, and the load tests k6, vegeta and Locust, named like *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* or
+*\*_benchmark.json* (or *.jsonl*, *.xml*), or any file with `type: benchmarks`.
 
 The viewer shows each benchmark next to the reference run's, with the change and the spread the harness measured.
 The harnesses' commands, `benchmark_metrics` to make each benchmark a metric, and QA-Board's own format:
@@ -347,9 +571,33 @@ The viewer draws the sound's waveform or its spectrogram, above the reference ru
 either at the same position: switch between them while it plays to hear the difference. It shows each sound's
 duration, sample rate, channels and levels. Formats the browser can't decode play in the browser's own player.
 
+Choose what people see first. They can change it in the viewer:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Echo canceller's output
+    path: out.wav
+    view: spectrogram    # default: waveform
+    mode: difference     # also show new − reference, like for images
+```
+
+### Moments to listen to {/* #audio-regions */}
+Name the moments that matter in a sound, and people loop them in one click. Give them under the key `roi`, in seconds:
+
+```yaml title="An input's metadata, for every run on it"
+roi:
+- {label: Double talk, start: 6, end: 8}
+- {label: Far end only, start: 0, end: 4.5}
+```
+
+They come from the same places as [the regions of images](#image-regions): the input's metadata, or a batch's
+configurations. A run can have both: regions with `x`, `y`, `w` and `h` are for its images and videos, those with `start` and
+`end` for its sounds. Moments after the end of a sound aren't shown.
+
 ## Transcripts {/* #transcripts */}
 **Files:** *transcript.json*, *\*.transcript.json* (or *.jsonl*), or any file with `type: transcript`, like the
-logs of [Inspect](https://inspect.aisi.org.uk/).
+logs of [Inspect](https://inspect.aisi.org.uk/) and the results of [promptfoo](https://www.promptfoo.dev/).
 
 The viewer shows a conversation with an LLM next to the reference run's: messages, tool calls and their results,
 reasoning, scores. How people read it: [Conversations with LLMs](/docs/user-guide/other-viewers#transcripts).
@@ -359,6 +607,8 @@ It reads:
   explanations, the tools the model was given, and the tokens and time of each model call. Write them with
   `inspect eval --log-format json`, or convert with `inspect log convert --to json`. The default *.eval* files aren't
   read yet.
+- **promptfoo's results** (`promptfoo eval -o results.json`): a sample per test, provider, prompt and repeat, with its
+  assertions as scores, its tokens and time. [`qa upload results.json`](/docs/upload-results#promptfoo) makes a run of each test.
 - **Chat messages**, as `{"messages": [...]}`, a list of messages, or one message per line, in the shapes of Inspect,
   OpenAI (chat completions and responses) or Anthropic. Optional keys next to `messages`: `tools` (their definitions),
   `scores` (`{"name": {"value": ..., "explanation": "..."}}`, with Inspect's values: `"C"` correct, `"I"` incorrect,
@@ -381,7 +631,7 @@ differences, nor does the order of a tool call's arguments. A file picked by its
 shown as text.
 
 ## Text {/* #text */}
-**Files:** any file no other viewer opens, like *.txt*, *.json*, *.yaml* or *.log*, or `type: text/plain`.
+**Files:** any file no other viewer opens, like *.txt*, *.json*, *.yaml* or *.log*, or `type: text`.
 
 Text files are diffed with the reference's in [Monaco](https://microsoft.github.io/monaco-editor/), the editor of
 VS Code. Save what you want people to diff as text: a percentile table, the registers of a hardware model, a
@@ -397,6 +647,23 @@ transcript.
 | `max_lines` | How many lines show before the editor scrolls. Default: 40. |
 | `language` | The editor's highlighting, e.g. `json`, `yaml`, `python`. Default: from the extension. |
 | `renderSideBySide` | `false` shows the diff inline. Default: `true`. |
+| `path_groundtruth` | A file of the new run's folder, the text as it should be: see below. |
+
+### Texts with a ground truth {/* #text-ground-truth */}
+For transcripts, texts read in scans, or translations, give the right text with `path_groundtruth`:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Transcript
+    path: transcript.txt
+    path_groundtruth: truth.txt   # in the new run's folder
+```
+
+The viewer then compares both the new text and the reference's with it, word by word, and marks the errors that only one of
+them makes. It counts errors like the usual word error rate: words are what's between spaces, with their case and
+punctuation, and errors are the fewest words to change, add or remove. If your metric ignores case or punctuation, save
+both files without them. Chinese, Japanese, Thai, Lao, Khmer and Burmese are compared character by character.
 
 ## HTML reports {/* #html-reports */}
 **Files:** *.html*, e.g. reports your code renders.
@@ -492,10 +759,25 @@ needs, they are colored by cloud.
 
 </details>
 
-**6DoF trajectories** are tab-separated values with a header row: a `t` column (seconds), then one column per pose
-value, for instance `x y z yaw pitch roll` or `x y z q_w q_x q_y q_z`. Give them `type: 6dof/txt`. The viewer plots
-each column over time, and the path in 3D, at the same scale on every axis. It draws the reference's trajectory, and
-the ground truth from *GT_final.txt* in the run's folder, in the same format:
+<Anchor id="trajectories" />
+
+**6DoF trajectories** open without configuration when they're *.tum* files, the format most SLAM tools write. Other names need
+`type: 6dof/txt`. The viewer reads the format from the content:
+
+| Format | Each line |
+|---|---|
+| TUM | `timestamp x y z q_x q_y q_z q_w`, separated by spaces. No header, `#` starts a comment |
+| KITTI poses | 12 numbers, a 3x4 matrix. Only the positions show, against the number of the pose: the file has no times |
+| Tab-separated values, with a header row | `t`, in seconds, then a column per value: `x y z yaw pitch roll`, `x y z q_w q_x q_y q_z`... The first pose is left out |
+
+It plots each value over time, and the path in 3D, with x and y at the same scale. A flat path keeps some height, and a tall one, like
+a rocket's, some width. TUM's times count from the new run's first pose.
+
+- **The reference's trajectory** is on the same axes.
+- **The ground truth** is `path_groundtruth`, a file of the run. Without it, the viewer takes the file next to the trajectory that is named
+  like one: *truth.tum*, *groundtruth.txt*, *loop_gt.tum*, *GT_final.txt*...
+- **Nothing is aligned**: trajectories are drawn as they are in the files. When your tool aligns them before it measures an
+  error, like `evo_ape --align`, save the aligned one to see what it measured.
 
 ```yaml title="qaboard.yaml"
 outputs:
@@ -503,6 +785,7 @@ outputs:
   - name: Trajectory
     path: poses.tsv
     type: 6dof/txt
+    path_groundtruth: truth.tsv
     show_3d: true     # default
 ```
 
@@ -514,15 +797,86 @@ outputs:
 The `pointcloud/txt` viewer was written for a time-of-flight camera's runs: `Frame<N>/pointcloud.pcd` and depth maps
 for each frame listed in the run's metrics. Use `pointcloud/pcd` for anything else.
 
-## Volumes {/* #volumes */}
-**Files:** NIfTI volumes, *.nii* and *.nii.gz*, or any file with `type: volume/nifti`.
+## Fields of numbers {/* #fields */}
+**Files:** NumPy arrays (*.npy*, *.npz*), NetCDF (*.nc*, *.nc4*), FITS images (*.fits*, *.fts*), and *.tif* files of numbers. Nothing to
+configure: they open by their name. Other names, like *state.h5*, need `type: field`: the viewer reads the format from the content.
 
-For 3D grids of values: CT, MRI and ultrasound scans, microscopy stacks, simulation fields. The viewer shows the three
+For 2D grids of values: a simulation's temperature, a weather forecast, elevations, a telescope's image, any array. A picture
+made with matplotlib picks its own colors at each run, and has no values anymore. Save the numbers instead:
+
+```python title="qa/main.py"
+import numpy as np
+
+def run(context):
+    # --snip--
+    np.save(context.output_dir / "temperature.npy", temperature)
+```
+
+The viewer draws the new run's field and the reference's with the same colors for the same values, and their difference in
+their own unit. It's the [image viewer](#images), with its modes, zoom and keys. How people read it:
+[the user guide](/docs/user-guide/other-viewers#fields).
+
+- **To have units and coordinates**, write NetCDF: `dataset.to_netcdf("forecast.nc")` with xarray. NumPy files have only values.
+- **Missing values** (NaN, `_FillValue`, `missing_value`, values out of `valid_range`, a GeoTIFF's nodata, `BLANK`) are a gray
+  checkerboard, left out of the colors' range and the statistics.
+- **The colors** go from the lowest value of the two fields to the highest. When a few outliers would take 90% of them, they go from
+  the 1st to the 99th percentiles, and arrows on the color bar say so.
+- **Only the same grid is subtracted.** With another shape, unit, coordinates, time or coordinate system, the viewer says what
+  differs, and doesn't compute a difference. The rows can be written in another order: they're matched by their coordinates.
+
+You can choose what people see first:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Temperature
+    path: state.npz
+    window: [280, 360]         # the values of the first and last colors; default: from the lowest to the highest
+    variable: speed            # which one shows first, in files with several (NetCDF, .npz, FITS); default: the first
+    unit: °C                   # optional: the values' unit, when the file can't say it
+    colormap: diverging        # or viridis (the default), gray, inverted, inferno, turbo
+```
+
+:::tip[Which .tif files]
+A *.tif* file opens as numbers when it has floats, one per pixel or georeferenced, or georeferenced values of more than 8 bits, like
+elevations. Color images, 8-bit and 16-bit gray images stay in the [image viewer](#images), and **Show as image** goes back to it. With
+`type: image/tiff` in *qaboard.yaml*, they're always images.
+:::
+
+<details>
+<summary>What the viewer reads, and large files</summary>
+
+| | |
+|---|---|
+| NumPy | Booleans, integers, `float16`, `float32`, `float64`, both byte orders, C and Fortran order. Complex numbers: their magnitude, real or imaginary part. Not Python objects, text or named fields. The first row is at the top. |
+| NetCDF | Classic files and NetCDF-4 (HDF5), with groups, compressed with gzip. `scale_factor`, `add_offset`, `_Unsigned`, `units`, `coordinates`, dates in the usual calendar. x goes right and y up, like xarray draws them; depths and pressures go down. Not CDF-5. |
+| FITS | Each image of the file, `BSCALE`, `BZERO`, `BUNIT`. The first row is at the bottom. Coordinates on the sky for the `TAN` projection. Not the images compressed with fpack. |
+| TIFF | Tiled or not, compressed with deflate, LZW, ZSTD, LERC or PackBits, with predictors, scales, offsets and nodata. North is up. |
+| More dimensions | The last two are drawn, or latitude and longitude. The others have a slider. |
+| Several arrays | A menu picks the variable. The reference shows the variable of the same name. |
+| Size | Files are downloaded whole. Over 300 MB, the viewer asks first. Up to 268 million values in 2D (16,384 × 16,384). |
+
+- Files are read in a background thread, in the browser: two fields of 8,192 × 8,192 `float32` took about 5 seconds on a local server, and
+  the page stays responsive.
+- Zoomed out, the fields show averages, and the difference the largest one of each area: a single value that differs is visible.
+- Values are drawn as squares, whatever the steps of the grid.
+
+</details>
+
+## Volumes {/* #volumes */}
+**Files:** NIfTI volumes, *.nii*, and MRC maps, *.mrc* and *.map*, gzipped or not (*.nii.gz*...), or any file of these formats with
+`type: volume`.
+
+For 3D grids of values: CT, MRI and ultrasound scans, microscopy stacks, cryo-EM and electron density maps, simulation fields. The viewer shows the three
 slices through a point (**XY**, **XZ**, **YZ**, along the file's axes), the new run's next to the reference's, at the
 same point, zoom and window. Voxels keep their shape: a 0.3 × 0.3 × 0.9 mm voxel is drawn three times as high as wide.
 
 Label maps, volumes of integers on the same grid where 0 is the background, are drawn over the slices, a color per
 label: the run's segmentation with `path_labels`, and a ground truth with `path_groundtruth`.
+
+Runs created with [`start_run()`](/docs/log-from-code#volumes) or [`qa upload`](/docs/upload-results#files) show their
+volumes without a *qaboard.yaml*, with the files named *\*label\**, *\*seg\** and *\*truth\** next to them drawn over.
+List them to choose the files and the options:
 
 ```yaml title="qaboard.yaml"
 outputs:
@@ -531,40 +885,73 @@ outputs:
     path: volume.nii.gz
     path_labels: labels.nii.gz              # optional: a label map, in each run's folder
     path_groundtruth: labels.truth.nii.gz   # optional: another, in the new run's folder, outlined in green
+    label_names: {1: Lesion, 2: Liver}      # optional: the labels' names, else their numbers
     window: [-160, 240]                     # the values from black to white at first; default: 1st and 99th percentiles
     colormap: gray                          # or inverted, viridis, inferno, turbo
     opacity: 0.3                            # of the labels' fill; 0 for their outlines only
     plane: all                              # or xy, xz, yz: one slice, new and reference side by side
+    unit: Å                                 # optional: the unit of the voxels' sizes, when the file can't say it
 ```
 
 - The new run's labels are filled and outlined on its slices, the reference's on the reference's. When both have
   labels, the reference's outlines are also drawn dashed on the new slices: a segmentation that shrank or moved shows
-  at a glance. Under the slices, each label has the volume it takes in each map, from the voxels' size.
+  at a glance.
+- Under the slices, a table has for each label the volume it takes in each map, from the voxels' size, the mean and the
+  standard deviation of the image inside it, and its Dice score against the ground truth, `2 |A ∩ B| / (|A| + |B|)`.
+  The browser computes them on the whole volumes. To follow them over commits, save them as [metrics](/docs/computing-quantitative-metrics).
+- `unit` is for NIfTI files with sizes in ångströms or nanometers: the format only knows m, mm and µm. It names the sizes, it
+  doesn't convert them. MRC maps are in Å already.
 - A run without the labels' file shows its volume alone; so does a reference without the volume.
 
-Write the files with your usual library, for instance [nibabel](https://nipy.org/nibabel/):
+### Write the files from your code {/* #write-volumes */}
+From arrays, with only numpy. `spacing` is the size of a voxel along each axis of the array:
 
-```python
-import nibabel as nib
-import numpy as np
+```python title="qa/main.py"
+from qaboard.volumes import write_volume
 
-spacing = (0.3, 0.3, 0.9)  # mm
-nib.save(nib.Nifti1Image(volume.astype(np.float32), np.diag([*spacing, 1])), context.output_dir / "volume.nii.gz")
-nib.save(nib.Nifti1Image(labels.astype(np.uint8), np.diag([*spacing, 1])), context.output_dir / "labels.nii.gz")
+def run(context):
+    # --snip-- volume and labels are arrays of slices, rows and columns
+    write_volume(context.output_dir / "volume.nii.gz", volume, spacing=(0.9, 0.3, 0.3))   # mm
+    write_volume(context.output_dir / "labels.nii.gz", labels, spacing=(0.9, 0.3, 0.3))
 ```
 
-With SimpleITK: `sitk.WriteImage(image, "volume.nii.gz")`.
+In code that calls `start_run()`, it's `run.log_volume("volume", volume, spacing=(0.9, 0.3, 0.3))`
+([log volumes](/docs/log-from-code#volumes)).
+
+Your scans are DICOM files, TIFF stacks or another format? Read them with your usual library:
+
+```python
+import SimpleITK as sitk          # a DICOM series, .mha, .nrrd...
+files = sitk.ImageSeriesReader.GetGDCMSeriesFileNames("scans/patient-3")
+image = sitk.ReadImage(files)
+write_volume("volume.nii.gz", sitk.GetArrayFromImage(image), spacing=image.GetSpacing()[::-1])
+
+import tifffile                   # a microscopy stack, in micrometers
+write_volume("volume.nii.gz", tifffile.imread("stack.tif"), spacing=(0.5, 0.108, 0.108), unit="um")
+
+import nibabel as nib             # its arrays are x, y, z
+image = nib.load("scan.nii")
+write_volume("volume.nii.gz", image.get_fdata(), spacing=image.header.get_zooms()[:3], axes="xyz")
+```
+
+- **Axes**: slices, rows and columns by default, `axes="xyz"` for the others. `spacing` follows the array's axes. One number
+  is enough when voxels are cubes.
+- **Types**: floats are saved with 32 bits. Integers and booleans stay integers: label maps need nothing else. CT scans
+  in Hounsfield units are smaller as integers: `volume.astype("int16")`.
+- **The patient's orientation isn't saved**, and the viewer doesn't use it. For files that other software opens too, save them
+  with nibabel or SimpleITK (`sitk.WriteImage(image, "volume.nii.gz")`): the viewer reads them as well.
 
 <details>
 <summary>What the viewer reads, and large volumes</summary>
 
 | | |
 |---|---|
-| Formats | NIfTI-1 and NIfTI-2 in one file, little or big endian, gzipped or not. Not the *.hdr* + *.img* pairs. |
-| Voxels | `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`. Not RGB or complex values. |
+| Formats | NIfTI-1 and NIfTI-2 in one file, not the *.hdr* + *.img* pairs. MRC2014 and CCP4 maps. Little or big endian, gzipped or not. |
+| Voxels | `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`. MRC maps: modes 0, 1, 2, 6 and 12 (`float16`). Not RGB or complex values. |
 | Values | The header's `scl_slope` and `scl_inter` are applied: CT scans read in Hounsfield units. NaN is transparent. |
-| Voxel size | The header's `pixdim`, in its units (mm when it doesn't say) |
-| Several volumes (4D) | The first one is shown |
+| Voxel size | NIfTI: the header's `pixdim`, in its units (mm when it doesn't say). MRC: the cell's size over its number of voxels, in Å |
+| Several volumes (4D, stacks of maps) | The first one is shown |
+| Axes | MRC maps stored along other axes (`MAPC`, `MAPR`, `MAPS`) are turned back to x, y and z. Their origin isn't applied. |
 | Size | Up to 512 × 512 × 512 voxels (134 million). Beyond, the viewer says so: save a cropped or downsampled copy. |
 
 - Slices are drawn along the file's axes: x to the right and y down in **XY**, z down in **XZ** and **YZ**. The
@@ -577,14 +964,65 @@ With SimpleITK: `sitk.WriteImage(image, "volume.nii.gz")`.
 
 </details>
 
+## Events {/* #events */}
+**Files:** *events.jsonl*, *\*.events.jsonl*, or any file with `type: events`.
+
+What happened during a run, and when: collisions, a planner's errors, timeouts, a robot that docked. The card lists what is
+[new, gone or changed](/docs/user-guide/other-viewers#events) against the reference, without anything in *qaboard.yaml*. Write a line of
+JSON per event, from any language:
+
+```json title="drive.events.jsonl"
+{"time": 12.4, "name": "collision", "severity": "error", "text": "with pallet_3"}
+{"time": 31.0, "duration": 3.2, "count": 14, "name": "planner", "severity": "error", "text": "no path found"}
+{"time": 58.1, "name": "docked"}
+```
+
+| Field | |
+|---|---|
+| `time` | Required. Seconds since the start of the run, or of its recording. |
+| `name` | Required. What happened, or what it happened to. Events are matched with the reference's by name and severity: keep names stable, and put what varies in `text`. |
+| `severity` | `error`, `warning` or `info` (default). Warnings are hidden until people ask for them. |
+| `text` | A sentence, e.g. the message in the log. When an error's differs from the reference's by more than its numbers, the error shows as changed: leave out random ids. |
+| `duration` | How long it lasted, in seconds. |
+| `count` | How many times it happened, when you write a repeated message once. |
+
+```python title="qa/main.py"
+import json
+
+def run(context):
+    # --snip--
+    with (context.output_dir / "drive.events.jsonl").open("w") as file:
+        for hit in simulation.collisions:
+            event = {"time": hit.time, "name": "collision", "severity": "error", "text": f"with {hit.object}"}
+            file.write(json.dumps(event) + "\n")
+```
+
+- **Write the file even when nothing happened.** An empty file says that the run had no events: the next run's collision is then new.
+  Without the file, nothing is called new.
+- **Lines and fields it doesn't know are skipped.** A file where no line has a `time` and a `name` is shown as text.
+- **Keep it readable**: the list shows up to 1,000 lines, where events that repeat take one.
+- **Next to a recording**, clicking an event goes to its time in it. With several recordings, *drive.events.jsonl* is for *drive.mcap*, and
+  *events.jsonl* for all.
+- To name the list, or show a file with another name, add it to *qaboard.yaml*:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Faults
+    path: log/faults.jsonl
+    type: events
+```
+
 ## Robotics recordings {/* #recordings */}
 **Files:** *.mcap* and Rerun's *.rrd*, or any file with `type: recording`.
 
 The [Rerun](https://rerun.io) viewer (open source, MIT or Apache 2.0) shows the new run's recording next to the
 reference's: 3D views, images, transforms and time series on one timeline, at the same time in both. It reads MCAP
 files with ROS 2 messages (CDR) or Foxglove's schemas: point clouds, transforms, raw and compressed images, camera
-calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first, for instance
-with the [`mcap` CLI](https://mcap.dev/guides/cli): `mcap convert input.bag output.mcap`.
+calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first: `qa upload` does it.
+
+`qa` also reads the errors in a recording's log, and makes plots and metrics of its topics: see
+[robots' recordings](/docs/robot-recordings). Clicking an error or a plot goes to that time in the recordings.
 
 ```yaml title="qaboard.yaml"
 outputs:
@@ -596,7 +1034,7 @@ outputs:
     align: start             # start (default): the same time since the start of each recording; same: the same timestamps
     time: end                # start paused at: start, end, or seconds since the start. Default: playing from the start
     camera: above            # see the 3D views from above, both from the same place
-    default_hidden: true     # recordings are large: people switch them on in the View options
+    default_hidden: true     # people switch it on in the View options
 ```
 
 Without a blueprint, the 3D view takes two thirds of the width and the other views are stacked next to it.
@@ -618,7 +1056,17 @@ camera, the transforms, the estimated and true paths and the map it built, in
 - The viewer is WebAssembly: 75 MB, 19 MB compressed, downloaded the first time a recording shows on screen, then
   cached by the browser. It needs WebGL 2 or WebGPU; without them, the card offers to download the file.
 - It sends no usage data and doesn't check for updates: it works on servers without Internet access.
-- With two recordings, each viewer keeps up to 1.5 GiB of data in memory: Rerun drops the oldest data past that.
+- Rerun keeps all of a recording in the browser's memory: files opened from a server aren't read in parts, *.rrd* neither.
+  An MCAP or an *.rrd* takes about 4 times its size, more when its data compresses very well.
+- Recordings above 100 MB together, or that take more than about 1 GB of memory, open on a click. When both don't fit,
+  they open one at a time, with **A/B**.
+- Past about 500 MB, the card says that a recording may be too large and offers the download, or to **Open anyway**. From
+  about 900 MB for an MCAP, 1.6 GB for an *.rrd*, there's only the download: the viewer runs out of memory before it shows
+  anything. When an *.rrd* doesn't fit, Rerun keeps its end, and the card says so.
+- Recordings off screen are closed to free their memory: when another one opens, or after a minute. They come back at the
+  same time, seen from the same place.
+- **To keep recordings small**: record only the topics people look at, compress images, and send point clouds at 1 or 2 Hz
+  rather than each scan. Writing *.rrd* instead of MCAP doesn't help: ours were 30% to 55% larger, and no faster to open.
 - If your own nginx serves QA-Board's web app, serve *.wasm* files as `application/wasm`: browsers then compile the
   viewer while it downloads.
 

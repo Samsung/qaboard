@@ -1,8 +1,7 @@
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { is_running } from "../runStatus";
+import { is_running, why_failed } from "../runs/runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DateTime } from "luxon";
 
 import styled from "styled-components";
 import {
@@ -15,38 +14,48 @@ import {
 } from "@blueprintjs/core";
 
 import { OutputViewer } from "./OutputViewer";
+import { LoadingRoom } from "./loadingRoom";
 import DynamicOptionControl from "../components/DynamicOptionControl";
 import { KeepHeight } from "../components/KeepHeight";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
+import { useEventFiles } from "./useEventFiles";
+import { view_options_of } from "./viewOptions";
+import { order_views } from "./viewOrder";
 import { added_view, suggest_views } from "./addedViews";
-import { MetricsTags, card_metric_keys } from "../components/metrics";
+import { MetricsTags } from "../metrics/MetricTag";
+import { card_metric_keys } from "../metrics/metricFormat";
 import { is_test_report } from "./fileTypes";
-import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from '../components/tags'
-import { runTime } from '../components/RunInfoMenu'
+import { OutputActions, OutputTags, RunBadges, style_skeleton } from '../components/tags'
+import { StatusTag } from '../components/StatusTag'
 import { RunName } from '../components/runNames'
+import { is_pipeline, runName } from '../utils/runName'
+import { PipelineSteps } from '../components/PipelineSteps'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { usePrefsStore, useCardsFullWidth } from '../stores/prefs'
-import { humanFileSize } from "./bit_accuracy/utils";
+import { useCardsFullWidth, useVisualizationsOrder } from '../stores/prefs'
+import { useContactSheet } from '../layouts/layout'
 
-import { updateSelected, useReferencesTogether, useSides } from "../hooks";
+import { updateSelected } from "../routing/selection";
+import { useReferencesTogether, useSides } from "../comparison/useComparison";
 import { several_shown } from "../comparison/sides";
 import { RunComparison } from "../comparison/RunComparison";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import { errorMessage } from "../api/http";
 import { invalidateOutputFiles, manifestQuery, manifest_url } from "../api/queries";
-import { at_most, is_same_data } from '../utils'
+import { at_most } from "../utils/atMost";
+import { is_same_data } from "../utils/sameData";
 import { is_image } from "./images/utils"
 import {
-  parseVisualizationOptions,
-  calculateOptionValues,
-  configureOption,
+  compute_options,
   generateViewPaths,
   optionLabel,
   resolveOptionValue,
 } from "../utils/dynamicOptions"
+import { option_changes } from "../utils/optionChanges";
 import { Heading, HeadingLevel } from "../components/headings";
-import { toRelative } from '../utils/dates';
+import { Reason } from "../attention/Reason";
+import { useIsCurrentRun } from "../routing/currentRun";
+import { ref as run_ref } from "../publicIds";
 
 
 
@@ -65,31 +74,6 @@ const matching_runs = (together, output_new) => {
   const urls = [...new Set(runs.filter(run => !!run?.output_dir_url).map(run => manifest_url(run)))];
   return { runs, urls };
 };
-
-
-// The options in the visualizations' paths (e.g. :frame/output.jpg), and their values in the manifest. The views are
-// the project's, and those the app adds to runs created from code (with_run_files: their images by :frame...)
-const compute_options = (views, manifest) => {
-  if (!manifest) return { options: {}, parse_errors: [], should_register: false };
-  const manifest_paths = Object.keys(manifest);
-  // We expect files for the visualizations but the manifest is empty: maybe the output is still running.
-  // We register empty options for now, and again when the manifest is updated.
-  if (manifest_paths.length === 0)
-    return { options: {}, parse_errors: [], should_register: views.some(view => view.path) };
-
-  const { options, parseErrors } = parseVisualizationOptions(views);
-  const configured = {};
-  for (const [name, option] of Object.entries(options)) {
-    try {
-      const values = calculateOptionValues(option, manifest_paths);
-      if (values.length > 0)
-        configured[name] = configureOption(option, values);
-    } catch (error) {
-      console.warn(`Failed to configure option ${name}:`, error);
-    }
-  }
-  return { options: configured, parse_errors: parseErrors, should_register: true };
-}
 
 
 const SlimCard = styled(Card)`
@@ -111,6 +95,7 @@ const CardHeader = styled.div`
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  margin-bottom: 6px;
   .output-card-title {
     flex: 1 1 auto;
     min-width: 0;
@@ -122,33 +107,6 @@ const CardHeader = styled.div`
     align-items: center;
   }
 `;
-const facts_style = { fontSize: 12, margin: '2px 0 8px', fontVariantNumeric: 'tabular-nums' };
-
-// The run's key facts, on one muted line: how long it took, the storage of its files, when it was created. The run's
-// menu (…) has them all, with who sent it and its peak memory.
-const run_facts = output => {
-  const facts = [];
-  const runtime = runTime(output);
-  if (runtime) facts.push({ key: 'time', text: runtime, title: 'Compute time' });
-  const storage = output?.data?.storage;
-  if (storage) facts.push({ key: 'storage', text: humanFileSize(storage, true), title: 'Storage used by its output files' });
-  if (output?.created_date) {
-    const created = DateTime.fromISO(output.created_date, { zone: 'utc' });
-    if (created.isValid) facts.push({ key: 'created', text: toRelative(created), title: `Created ${created.toLocal().toFormat('yyyy-LL-dd HH:mm')}` });
-  }
-  return facts;
-};
-
-const RunFacts = ({ output }) => {
-  const facts = run_facts(output);
-  if (facts.length === 0) return null;
-  return <p className={`output-card-facts ${Classes.TEXT_MUTED}`} style={facts_style}>
-    {facts.map((fact, index) => <Fragment key={fact.key}>
-      {index > 0 && ' · '}
-      <span title={fact.title}>{fact.text}</span>
-    </Fragment>)}
-  </p>;
-};
 
 // like the batch Summary's "Logged series" (SeriesComparison.jsx)
 const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
@@ -156,19 +114,21 @@ const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
 // The metrics junit_metrics() gives a report (qaboard/junit.py): in the group "Tests", or "Tests/<report>"
 const is_tests_metric = info => !!info?.group && (info.group === 'Tests' || info.group.startsWith('Tests/'));
 
-const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable }) => {
+// How long the run took, its storage, its memory... are in its menu (…), not here: which one matters depends on who looks
+const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable, in_pane }) => {
   const has_badges = (output.params?.badges ?? []).length > 0
+  // without the name, its tags aren't a heading
+  const [Title, title_props] = in_pane ? ['div', {}] : [Heading, { look: 5 }];
   return <>
     <CardHeader>
-      <Heading look={5} className="output-card-title" style={style}>
+      <Title {...title_props} className="output-card-title" style={style}>
         {prefix}
-        <RunName output={output} project={project} commit={commit} type={type} style={run_path_style}/>
+        {!in_pane && <RunName output={output} project={project} commit={commit} type={type} style={run_path_style}/>}
         {viewable && <ReferenceMatchTag output={output}/>}
-        {viewable && <OutputTags output={output} output_ref={output_ref} mismatch={output.reference_mismatch} style={{marginLeft: '5px'}}/>}
-      </Heading>
+        {viewable && <OutputTags output={output} output_ref={output_ref} mismatch={output.reference_mismatch} style={in_pane ? undefined : {marginLeft: '5px'}}/>}
+      </Title>
       {viewable && <OutputActions output={output} output_ref={output_ref} manifests={manifests} project={project} commit={commit} type={type}/>}
     </CardHeader>
-    {viewable && <RunFacts output={output}/>}
     {has_badges && <p style={{maxWidth: '600px'}}>
       <RunBadges output={output}></RunBadges>
     </p>}
@@ -181,6 +141,25 @@ const condensed_header_style = {
   fontSize: 13,
   fontWeight: 600,
   lineHeight: 1.6,
+};
+
+// The option's input, that marks which values' files differ from the reference's, and which one is the first
+const ComparedOptionControl = ({ name, option, views, selected, manifests, ...props }) => {
+  const changes = useMemo(() => option_changes(option, name, { views, selected, manifests }), [option, name, views, selected, manifests]);
+  return <>
+    <div className="qa-option-input">
+      <DynamicOptionControl name={name} option={option} changes={changes} {...props}/>
+    </div>
+    <OptionChangesNote option={option} changes={changes} onChange={props.onChange}/>
+  </>;
+};
+const note_style = { flex: 'none', fontSize: 12 };
+const OptionChangesNote = ({ option, changes, onChange }) => {
+  // names aren't in the pipeline's order: only numbers have a first one
+  if (option.type !== 'slider' || Object.keys(changes).length === 0) return null;
+  const first = option.values.find(value => changes[value] === 'different');
+  if (first === undefined) return <span className={Classes.TEXT_MUTED} style={note_style}>No difference</span>;
+  return <Button size="small" variant="minimal" title="The first whose file differs from the reference's" onClick={() => onChange(first)}>First difference: {first}</Button>;
 };
 
 // one line: the option's name, its input, and whether it's the same for all runs
@@ -278,14 +257,19 @@ const OutputCard = memo(function OutputCard(props) {
   const {
     project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
-    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files,
+    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention, in_kind,
   } = props;
   // `compact`: only the visualizations, as small as they are. Pages that show the metrics themselves use it
   const { compact } = props;
   const controls = props.controls ?? {};
-  const contact_sheet = usePrefsStore(state => state.imageContactSheet);
+  const contact_sheet = useContactSheet();
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
-  const full_width = useCardsFullWidth(project);
+  const cards_full_width = useCardsFullWidth(project);
+  const views_order = useVisualizationsOrder(project);
+  // the run pane has its own width, and shows the run's name above the card
+  const full_width = cards_full_width || in_pane;
+  const run = run_ref(output_new);
+  const is_current = useIsCurrentRun(run);
   const sync_prefs = controls.dynamic_options_sync ?? no_options;
   const synced_values = controls.dynamic_options ?? no_options;
 
@@ -331,8 +315,17 @@ const OutputCard = memo(function OutputCard(props) {
   const manifest_new = manifest_of(query_new);
   const manifest_ref = manifest_of(query_ref);
   const manifests = useMemo(() => ({ new: manifest_new, reference: manifest_ref }), [manifest_new, manifest_ref]);
+  // The card opens once the run's files and the reference's are listed: images would show alone, then side by side. Not
+  // when another reference is picked later: the viewers stay, with their zoom
+  const lists_files = manifest_new === undefined && query_new.isFetching;
+  const lists_reference = manifest_ref === undefined && query_ref.isFetching;
+  const [opened_files, setOpenedFiles] = useState(false);
+  if (!opened_files && manifest_new !== undefined && !lists_reference) setOpenedFiles(true);
+  // projects' own files can be named like the events' too: we show those that are events, once we read them
+  const { not_events, reads_events } = useEventFiles({ outputs: config?.outputs, manifest: viewable ? manifest_new : undefined, output: output_new, show: controls.show });
+  const is_opening = lists_files || (!opened_files && lists_reference) || reads_events;
 
-  // The references shown together with the one compared, for the viewers that show them (the image viewer): their run
+  // The references shown together with the one compared, for the viewers that show them (images and plots): their run
   // that matches this one, and its files. They are there before their runs and files, so that viewers keep their place.
   // Cards can be shown without a comparison, e.g. the Trends page's previews: then there are none.
   const together = useReferencesTogether();
@@ -378,8 +371,8 @@ const OutputCard = memo(function OutputCard(props) {
   // Runs created from code show the series they logged, their test reports, benchmarks and profiles, and without
   // visualizations of the project their images..., without anything in qaboard.yaml, before the project's visualizations
   const views = useMemo(
-    () => with_run_files(config_visualizations(outputs_config), manifest_new, output_new),
-    [outputs_config, manifest_new, output_new],
+    () => with_run_files(config_visualizations(outputs_config), manifest_new, output_new, not_events),
+    [outputs_config, manifest_new, output_new, not_events],
   );
   const { options, parse_errors, should_register } = useMemo(
     () => compute_options(views, with_options ? manifest_new : undefined),
@@ -454,14 +447,22 @@ const OutputCard = memo(function OutputCard(props) {
   const has_files = view => generateViewPaths(view, selected_options, manifests).some(in_new_run);
 
   // the card says why it shows nothing: it doesn't need a viewer's room
-  const shows_nothing = type !== 'bit_accuracy' && query_new.isSuccess && !output_new.is_pending && !output_new.is_failed
+  const failed_because = why_failed(output_new);
+  const shows_nothing = type !== 'bit_accuracy' && !is_opening && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
+  // in people's order. Views are keyed by their place in the default one: moved, their viewers keep their zoom, their moment...
+  const ordered_views = order_views(views, views_order);
   // we display the input for each option before the first visualization that uses it
   const already_shown_options = new Set();
-  const render_view = (view, idx) => {
+  const render_view = view => {
+    const idx = views.indexOf(view);
     if (!is_shown(view))
       return null;
+
+    // the view's room, else the card would open little by little
+    if (is_opening)
+      return <LoadingRoom key={idx} {...view} output_ref={output_ref} image_mode={controls.image_mode} style={{ ...style, ...view.style }}/>;
 
     const view_options = Object.entries(shown_options).filter(([, option]) => option.views?.includes(view.name));
     // options' inputs, and why we don't show the selected value, come before the first visualization that uses the option
@@ -481,9 +482,10 @@ const OutputCard = memo(function OutputCard(props) {
       return <Fragment key={option_key}>
         <OptionRow>
           <span className="qa-option-name" aria-hidden="true">{option_label}</span>
-          <div className="qa-option-input">
-            <DynamicOptionControl name={name} label={option_label} option={option} selectedValue={option.value} onChange={value => setOption(name, value)}/>
-          </div>
+          <ComparedOptionControl
+            name={name} label={option_label} option={option} selectedValue={option.value} onChange={value => setOption(name, value)}
+            views={views} selected={selected_options} manifests={output_ref && output_ref.id !== output_new.id ? manifests : undefined}
+          />
           {onToggleDynamicOptionSync && (
             <Tooltip content={<span style={{ display: 'block', maxWidth: 300 }}>{option.synced
               ? `Changing ${option_label} here changes it for all runs. Click to choose it for each run instead.`
@@ -523,7 +525,9 @@ const OutputCard = memo(function OutputCard(props) {
         }
       }
       // Image viewers say it themselves. When a run is compared with itself it's obvious.
-      const has_same_data = !is_image(view) && output_ref?.id !== output_new.id && is_same_data(path, manifest_new?.[path], manifest_ref?.[path_ref])
+      // A volume's label map counts: runs often segment the same scan.
+      const same_labels = !view.path_labels || is_same_data(view.path_labels, manifest_new?.[view.path_labels], manifest_ref?.[view.path_labels]);
+      const has_same_data = !is_image(view) && output_ref?.id !== output_new.id && is_same_data(path, manifest_new?.[path], manifest_ref?.[path_ref]) && same_labels;
       return <div key={key} id={key}>
         {(paths.length > 1 || view_options.length > 0) && <PathHeader className="path-header">{path}</PathHeader>}
         {has_same_data && <div><Tooltip content="The new and reference files have the same hash">
@@ -535,7 +539,7 @@ const OutputCard = memo(function OutputCard(props) {
           output_new={output_new}
           output_ref={(ref_available && show_ref_if_available) ? output_ref : undefined}
           manifests={manifests}
-          {...view}
+          {...view_options_of(view)}
           {...controls}
           onControlsChange={onControlsChange}
           project={project}
@@ -559,6 +563,18 @@ const OutputCard = memo(function OutputCard(props) {
     </Fragment>
   }
 
+  // why it's where it is among the runs, when the page knows: with the metrics' tags, when the card has them
+  const reason = shown_metrics => <Reason
+    key="reason"
+    attention={attention}
+    in_kind={in_kind}
+    available_metrics={metrics?.available_metrics}
+    reference={labels?.reference}
+    versus={several_shown(sides) ? `${labels?.new} vs ${labels?.reference}` : undefined}
+    shown_metrics={shown_metrics}
+  />;
+  let reason_with_tags = false;
+
   let content;
   if (!viewable) {
     content = <span key="none-viewable"/>
@@ -572,6 +588,7 @@ const OutputCard = memo(function OutputCard(props) {
       output_ref={output_ref}
       manifests={manifests}
       files_loading={query_new.isLoading}
+      visualizations={views}
       config={config}
       style={style}
       show_all_files={show_all_files}
@@ -584,12 +601,14 @@ const OutputCard = memo(function OutputCard(props) {
       others={others}
     />
   } else {
-    const { main_metrics, available_metrics } = metrics ?? {};
+    const { available_metrics } = metrics ?? {};
     // a JUnit report shows its tests' counts and time in tiles: the card's tags don't say them again
     const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
-    const card_keys = card_metric_keys(main_metrics, available_metrics ?? {}, output_new.metrics ?? {});
+    const card_keys = card_metric_keys(metrics, output_new.metrics ?? {});
     const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
+    reason_with_tags = !several_shown(sides) && tag_keys.length > 0;
     content = <>
+      {reason_with_tags && reason(new Set(tag_keys))}
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
@@ -602,9 +621,9 @@ const OutputCard = memo(function OutputCard(props) {
             metrics_ref={output_ref?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
           />}
       {/* one visualization under the other, with room between them */}
-      <div className="output-card-views">{views.map(render_view)}</div>
+      <div className="output-card-views">{ordered_views.map(render_view)}</div>
       {/* the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card */}
-      {query_new.isSuccess && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
+      {query_new.isSuccess && !is_opening && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
         views={views}
         is_shown={is_shown}
         has_files={has_files}
@@ -625,11 +644,12 @@ const OutputCard = memo(function OutputCard(props) {
     width: at_most(style.width) ?? '100%',
     // wider when a viewer needs it, e.g. a plot wider than outputs.style.width: it would spill out of the card
     minWidth: 'min-content',
-    marginBottom: "250px !important",
   }
   const maybe_style_skeleton = is_running(output_new) ? style_skeleton : {};
 
-  return <div style={container_style} className="output-card" data-output-id={output_new.id} ref={in_view_ref}>
+  // among the others, people go to it with j and k (runCards.js). In the run pane, the run is the table's row
+  const run_props = in_pane ? undefined : { 'data-run': run, 'aria-current': is_current || undefined, role: 'group', 'aria-label': runName(output_new), tabIndex: -1 };
+  return <div style={container_style} className="output-card" data-output-id={output_new.id} {...run_props} ref={in_view_ref}>
     <SlimCard
       compact
       ref={card_ref}
@@ -651,9 +671,12 @@ const OutputCard = memo(function OutputCard(props) {
         viewable={viewable}
         manifests={manifests}
         type={type}
+        in_pane={in_pane}
         style={condensed_header_style}
         prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}
+      {!reason_with_tags && reason()}
+      {is_pipeline(output_new) && <PipelineSteps output={output_new} viewable={viewable}/>}
       {error.new && <span key="error-new">
         <Tooltip content={<span>{errorMessage(error.new)}</span>}>
           <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>
@@ -677,8 +700,8 @@ const OutputCard = memo(function OutputCard(props) {
       </Tooltip>}
       {/* History shows cards as hover previews, without a logs view */}
       {output_new.is_failed && (no_header
-        ? <Tag key="new-failed" intent={Intent.DANGER}>Failed</Tag>
-        : <Button key="new-failed" size="small" variant="minimal" intent={Intent.DANGER} icon="error" text="Failed: see the logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
+        ? <Tag key="new-failed" intent={Intent.DANGER} title={failed_because}>Failed</Tag>
+        : <Button key="new-failed" size="small" variant="minimal" intent={Intent.DANGER} icon="error" text={`Failed: ${failed_because ?? 'see the logs'}`} title={failed_because && 'See the logs'} style={{ textAlign: 'left' }} onClick={() => props.onOpenLogs ? props.onOpenLogs() : updateSelected({ selected_views: 'logs' })}/>
       )}
       {output_ref?.is_failed && <Tag key="ref-failed" intent={Intent.WARNING}>Reference failed</Tag>}
       {output_new.deleted && <Tag key="new-deleted" intent={Intent.DANGER}>Deleted</Tag>}

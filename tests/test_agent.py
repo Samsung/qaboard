@@ -40,8 +40,10 @@ sys.exit(int(os.environ.get("FAKE_QA_EXIT", "0")))
 class FakeApi:
   def __init__(self, requests=(), stop=False):
     self.requests, self.reports, self.stop = list(requests), [], stop
+    self.busy = []
 
   def claim(self, busy=False):
+    self.busy.append(busy)
     return self.requests.pop(0) if self.requests else None
 
   def report(self, request, status, **more):
@@ -625,6 +627,14 @@ class TestLoop(AgentTestCase):
     self.assertEqual(len(self.calls()), 1)
     with mock.patch.object(agent.time, 'sleep'):
       self.assertEqual(agent.loop(self.settings(interval=0), FakeApi(), once=True, timeout=0), 0)
+
+  def test_once_says_that_it_leaves(self):
+    """Else a batch started just after waits for it, and no CI job is started (seen on a real GitLab)"""
+    for requests in ([self.request()], []):
+      api = FakeApi(requests)
+      with mock.patch.object(agent.time, 'sleep'):
+        agent.loop(self.settings(interval=0), api, once=True, timeout=0)
+      self.assertEqual((api.busy[0], api.busy[-1]), (False, True))
 
   def test_a_job_that_never_reached_the_server_fails(self):
     from qaboard.http_client import ResultsError

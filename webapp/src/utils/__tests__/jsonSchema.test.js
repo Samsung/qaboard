@@ -62,6 +62,13 @@ describe('makeValidator', () => {
     expect(messages({ a: { tests: ['x'] } })).toEqual(['"a.tests" is deprecated: Old name of `inputs`.']);
   });
 
+  it('reports values out of range, or not written as expected', () => {
+    const gate = rule => messages({ gate: { rules: [{ metric: 'psnr', per_test_min: 30, ...rule }] } }, qaboardSchema);
+    expect([...gate({ allowed_tests: 2 }), ...gate({ allowed_tests: '5%' })]).toEqual([]);
+    expect(gate({ allowed_tests: -1 })).toEqual(['"gate.rules[0].allowed_tests" should be at least 0, not -1']);
+    expect(gate({ allowed_tests: 'a few' })).toEqual([`"gate.rules[0].allowed_tests" can't be "a few": it isn't written as expected`]);
+  });
+
   it('follows $ref between schemas', () => {
     expect(messages({ runners: { lsf: { queue: 1 } } }, qaboardSchema)).toEqual(['"runners.lsf.queue" should be text, not an integer']);
   });

@@ -7,7 +7,8 @@ from urllib.parse import urlencode
 
 from flask import request, jsonify, redirect, g, session
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..settings import setting
 from ..audit import audit
 from ..sign_in import email_verification, captcha, providers as providers_lib, sessions, identities, oidc, profiles, password_reset

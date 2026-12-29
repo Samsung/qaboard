@@ -113,7 +113,7 @@ objective:
 ```
 
 `qa optimize` minimizes the objective. For each metric, it computes a loss on each run, reduces the losses over the
-batch's runs, divides by the number of runs, and adds the results, each multiplied by its `weight`. Failed runs are
+batch's runs (by default, their mean), and adds the results, each multiplied by its `weight`. Failed runs are
 left out.
 
 | Key | Default | Meaning |
@@ -121,13 +121,13 @@ left out.
 | `goal` | | `max` (higher is better) or `min` (lower is better). `ap_small: max` is short for `ap_small: {goal: max}`. |
 | `weight` | `1` | How much the metric counts, a positive number. |
 | `loss` | `identity` | The loss of one run: `identity` (the metric's value), `shift` (minus its target), `relative` (minus its target, divided by its target). Prefix `relu_` to only count values worse than the target (`relu_shift`, with an optional `margin`), or `square_` to square it. |
-| `reduce` | `sum` | How runs' losses combine: `sum` (their mean, once divided by the number of runs), `relu` (the sum, if it's positive), or `l1`, `l2` (norms). |
+| `reduce` | `sum` | How runs' losses combine: `sum` (their mean, once divided by the number of runs), `max` (the [worst run](#worst-run)'s), `relu` (the mean, if it's positive), or `l1`, `l2` (norms, divided by the number of runs). |
 | `target` | | The value `shift` and `relative` losses compare to. |
 
 Without a `goal`, `qa optimize` uses what your code says where it computes the metric
 (`qaboard.Metric(value, smaller_is_better=...)` or `define_metric`, see
 [declaring metrics](/docs/computing-quantitative-metrics#declaring-metrics)), else the `smaller_is_better` of your
-[metrics file](/docs/computing-quantitative-metrics#declaring-metrics-in-a-metrics-file). Your code declares metrics
+[metrics file](/docs/metrics-file#declaring-metrics). Your code declares metrics
 when it runs: `qa optimize` asks QA-Board again after the first evaluation. When nothing says which way is better, it
 stops and says what to write: before the first evaluation if it can tell, else after it.
 
@@ -143,6 +143,37 @@ objective:
     branch: main     # or `id:` a commit
     batch: default   # the reference's batch
 ```
+
+### The worst run, and limits {/* #worst-run */}
+A mean hides one bad run among many good ones. With `reduce: max`, the metric's loss is the worst run's: here, the
+search looks for the parameters whose fastest landing is the slowest.
+
+```yaml title="qa/tune.yaml"
+objective:
+  impact_speed:
+    goal: min
+    reduce: max      # the worst landing, not the average one
+```
+
+With `goal: max`, the worst run is the one with the lowest value.
+
+To optimize a metric while every run stays under a limit on another one, make the limit expensive: `relu_shift` costs
+nothing up to the `target`, then `weight` for each unit the worst run is over it.
+
+```yaml title="qa/tune.yaml"
+objective:
+  fuel_kg: min
+  impact_speed:
+    goal: min
+    loss: relu_shift
+    target: 6        # m/s
+    reduce: max
+    weight: 1000     # 1 m/s too fast costs as much as 1000 kg of fuel per landing
+```
+
+It's a cost, not a guarantee: when no parameters respect the limit, the best ones are over it. Check the metric in
+**Tuning analysis**. It doesn't work with `pareto: true`, which optimizes each metric on its own. Failed runs are left
+out, so a run that crashes doesn't count as the worst.
 
 ### Best trade-offs {/* #pareto */}
 With `pareto: true` and two or three metrics, each metric's loss is its own objective: there are no weights to

@@ -5,18 +5,17 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 
 import { Classes } from "@blueprintjs/core";
 
-import { StyleSheetManager } from "styled-components";
-import isPropValid from "@emotion/is-prop-valid";
-
-import { history, matchRoutes, RouteMatch } from "./router";
+import { history, matchRoutes, RouteMatch } from "./routing/router";
 import { queryClient, persistOptions, onCacheRestored } from "./api/queryClient";
 import { siteConfigQuery, userQuery } from "./api/queries";
 import { installLoginHandler } from "./components/authentication/login";
 import { toaster } from "./toaster";
-import { ComparisonProvider, useSelected, useSiteConfig } from "./hooks";
-import { set_favicon_base } from "./favicon";
-import { initSentry, initPostHog, initUsage, setUser } from "./analytics";
-import { PageViews } from "./usePageViews";
+import { ComparisonProvider } from "./comparison/useComparison";
+import { useSelected } from "./routing/selection";
+import { useSiteConfig } from "./hooks/server";
+import { set_favicon_base } from "./routing/favicon";
+import { initSentry, initPostHog, initUsage, setUser } from "./telemetry/analytics";
+import { PageViews } from "./telemetry/usePageViews";
 import { Layout } from "./components/layout";
 import ExplorePage from "./explore/ExplorePage";
 import HomePage from "./home/HomePage";
@@ -27,7 +26,7 @@ import { PageShell } from "./components/PageShell";
 import EmptyLoading from "./components/EmptyLoading";
 import Footer from "./components/Footer";
 import ServerStatusBanner from "./components/ServerStatusBanner";
-import { ThemeSync } from "./theme";
+import { ThemeSync } from "./design/theme";
 import { PrefsSync } from "./stores/prefsSync";
 
 import "normalize.css";
@@ -36,13 +35,14 @@ import "@blueprintjs/select/lib/css/blueprint-select.css";
 
 import "./App.css";
 
-import { routes, matchAppRoute, preloadMainPages } from './routes'
+import { routes, matchAppRoute, preloadMainPages } from './routing/routes'
 import { ReleaseNotesProvider } from "./releaseNotes/ReleaseNotes"
 import { HelpSheetProvider } from "./components/HelpSheet"
 import { FeedbackProvider } from "./feedback/Feedback"
 import { CommandPaletteProvider } from "./palette/CommandPalette"
 import PrivateContent from "./components/authentication/PrivateContent"
-import AppSider, { sider_width } from './AppSider'
+import AppSider from './sider/AppSider'
+import { sider_width } from "./sider/parts";
 import AppNavbar from './AppNavbar'
 import { MilestoneDialogHost } from "./milestones/MilestoneDialog"
 import { ManageMilestonesHost } from "./milestones/ManageMilestones"
@@ -56,10 +56,6 @@ import { ExportWatcher } from "./export/watched"
 const ReactQueryDevtools = import.meta.env.DEV
   ? lazy(() => import("@tanstack/react-query-devtools").then(m => ({ default: m.ReactQueryDevtools })))
   : () => null;
-
-// Like styled-components@5: don't forward unknown props to DOM elements
-// https://styled-components.com/docs/faqs#shouldforwardprop-is-no-longer-provided-by-default
-const shouldForwardProp = (prop, target) => typeof target !== "string" || isPropValid(prop);
 
 // Asks users to log in when the server answers 401, once for all actions
 installLoginHandler(queryClient, toaster);
@@ -117,27 +113,25 @@ const App = ({ persist = true }) => {
     {/* outside the error boundary: pages that fail before we know the site's configuration are still reported */}
     <Analytics/>
     <PageErrorBoundary name="app" fallback={appFallback}>
-      <StyleSheetManager shouldForwardProp={shouldForwardProp}>
-        <ReleaseNotesProvider>
-          {/* the Feedback button, on every page; the cheat sheet and the command palette open it too */}
-          <FeedbackProvider>
-          <HelpSheetProvider>
-            <HistoryRouter history={history}>
-              {/* Ctrl+K on every page: projects, app pages, Home and Explore */}
-              <CommandPaletteProvider>
-                {/* usage analytics: which pages people look at */}
-                <PageViews/>
-                {/* the exports people asked for in this tab: a toast when each one ends */}
-                <ExportWatcher/>
-                <PageErrorBoundary name="routes" fallback={pageFallback}>
-                  <Routes/>
-                </PageErrorBoundary>
-              </CommandPaletteProvider>
-            </HistoryRouter>
-          </HelpSheetProvider>
-          </FeedbackProvider>
-        </ReleaseNotesProvider>
-      </StyleSheetManager>
+      <ReleaseNotesProvider>
+        {/* the Feedback button, on every page; the cheat sheet and the command palette open it too */}
+        <FeedbackProvider>
+        <HelpSheetProvider>
+          <HistoryRouter history={history}>
+            {/* Ctrl+K on every page: projects, app pages, Home and Explore */}
+            <CommandPaletteProvider>
+              {/* usage analytics: which pages people look at */}
+              <PageViews/>
+              {/* the exports people asked for in this tab: a toast when each one ends */}
+              <ExportWatcher/>
+              <PageErrorBoundary name="routes" fallback={pageFallback}>
+                <Routes/>
+              </PageErrorBoundary>
+            </CommandPaletteProvider>
+          </HistoryRouter>
+        </HelpSheetProvider>
+        </FeedbackProvider>
+      </ReleaseNotesProvider>
     </PageErrorBoundary>
     {/* QA-Board down, in maintenance or read-only, and what admins announce: on every page, whatever happens in it */}
     <PageErrorBoundary name="server-status" fallback={() => null}>

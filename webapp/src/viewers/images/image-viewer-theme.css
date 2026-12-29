@@ -1,4 +1,4 @@
-/* The image viewer (src/image-viewer/) with QA-Board's colors. QA-Board's theme wins over the system's (src/theme.js). */
+/* The image viewer (src/image-viewer/) with QA-Board's colors. QA-Board's theme wins over the system's (src/design/theme.js). */
 .qiv.qaboard-image-viewer {
   --qiv-text: var(--qa-text);
   --qiv-text-muted: var(--qa-text-muted);

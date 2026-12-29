@@ -99,7 +99,7 @@ def ask(key: str, project_id: str, hexsha: str, user_id: int, data: dict) -> Opt
 
 def claim(token, info: dict, now: datetime.datetime) -> Optional[dict]:
   """The oldest question the agent answers, claimed for it, with the token to answer it (agents.claim `first`). Commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .actor import Actor
   from .models import CiCommit, User
   from .tokens import mint
@@ -117,10 +117,10 @@ def claim(token, info: dict, now: datetime.datetime) -> Optional[dict]:
       continue
     ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha == question['commit']).first()
     problem = agents.requester_may_still(SimpleNamespace(project_id=project_id, requested_by_id=question['requested_by_id']))
-    if problem or ci_commit is None:
+    user = db_session.get(User, question['requested_by_id'])
+    if problem or ci_commit is None or user is None:
       _fail(question, problem or "QA-Board doesn't know this commit anymore.")
       continue
-    user = db_session.get(User, question['requested_by_id'])
     claim_id = uuid.uuid4().hex
     # a batch's token that only reads: no `ingest` scope, no batch of its own (tokens.batch_allows). Its log is ours, below
     minted, secret = mint(
@@ -189,7 +189,7 @@ def _decline(question: dict, token, message: str) -> None:
 
 
 def _revoke(question: dict) -> None:
-  from backend import db_session
+  from backend.database import db_session
   from .models import Token
   # not audited, like its creation (tokens.clean_up deletes them)
   Token.query.filter(Token.id == question.get('token_id')).update({"revoked": True, "revoked_at": agents.utcnow()}, synchronize_session=False)

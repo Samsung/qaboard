@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tab, Tabs, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
+import { useSiteConfig } from "../hooks/server";
 import { Loading } from "../components/states";
 import { AdminError } from "../admin/states";
 import { docsUrl } from "../admin/settings/SettingRow";
@@ -138,7 +138,7 @@ export const AdminQuotas = () => {
     <QuotaRequests requests={data.requests.filter(r => !r.decided_by_owners)}/>
 
     <Tabs id="admin-quotas" selectedTabId={tab} onChange={setTab} renderActiveTabPanelOnly>
-      <Tab id="projects" title="Projects" panel={<>
+      <Tab disabled={false} id="projects" title="Projects" panel={<>
         {search_input('Search projects')}
         <div style={{ overflowX: 'auto' }}>
         {data.projects.length === 0 ? <p className={Classes.TEXT_MUTED}>{search ? `No project that stores something matches "${search}".` : 'No project stores anything yet.'}</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="Projects' quotas">
@@ -157,7 +157,7 @@ export const AdminQuotas = () => {
         </HTMLTable>}
         </div>
       </>}/>
-      <Tab id="users" title="People" panel={<>
+      <Tab disabled={false} id="users" title="People" panel={<>
         {search_input('Search user names')}
         <div style={{ overflowX: 'auto' }}>
         {data.users.length === 0 ? <p className={Classes.TEXT_MUTED}>{search ? `Nobody who stores something matches "${search}".` : 'Nobody stores anything yet.'}</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="People's quotas">
@@ -175,7 +175,7 @@ export const AdminQuotas = () => {
         </HTMLTable>}
         </div>
       </>}/>
-      <Tab id="limits" title={<>Every limit <Tag minimal round>{data.rows.length}</Tag></>} panel={<>
+      <Tab disabled={false} id="limits" title={<>Every limit <Tag minimal round>{data.rows.length}</Tag></>} panel={<>
         <div style={{ overflowX: 'auto' }}>
           {data.rows.length === 0 ? <p className={Classes.TEXT_MUTED}>No limit is set: projects and people store what the storage takes.</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="Every limit">
             <thead><tr><th>For</th><th>Limit</th><th>Used</th><th>Note</th><th>Set by</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>

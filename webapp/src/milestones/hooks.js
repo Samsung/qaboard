@@ -3,10 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
-import { useUser } from "../hooks";
+import { optimistic } from "../api/optimistic";
+import { useUser } from "../hooks/server";
 import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import {
   milestonesQuery, no_milestones, index_milestones, milestone_name, milestone_key,
   createMilestone, updateMilestone, deleteMilestone, setFavorite, setGroupFavorite, importMilestones,
@@ -21,6 +22,8 @@ export const useMilestones = project => {
 };
 
 
+const saved_message = (saved, existing) => existing ? `Saved “${milestone_name(saved)}”` : `Saved the milestone “${milestone_name(saved)}”${saved.shared ? ', shared with the project' : ''}`;
+
 // Saving, deleting, favorites. They toast what happened, and throw on errors.
 export const useMilestoneActions = project => {
   const queryClient = useQueryClient();
@@ -34,13 +37,14 @@ export const useMilestoneActions = project => {
   };
 
   const save = async (fields, existing) => {
+    const send = () => existing ? updateMilestone(ref(existing), fields) : createMilestone({ project, ...fields });
     try {
-      const saved = existing ? await updateMilestone(ref(existing), fields) : await createMilestone({ project, ...fields });
+      const saved = await send();
       track('milestone_save', { existing: !!existing }, { project_id: project });
       update(list => existing ? list.map(m => m.id === saved.id ? saved : m) : [saved, ...list]);
       queryClient.setQueryData(milestone_key(saved), saved);
       toaster.show({
-        message: existing ? `Saved “${milestone_name(saved)}”` : `Saved the milestone “${milestone_name(saved)}”${saved.shared ? ', shared with the project' : ''}`,
+        message: saved_message(saved, existing),
         intent: Intent.SUCCESS, icon: 'star', timeout: 4000,
       });
       refresh();
@@ -62,16 +66,25 @@ export const useMilestoneActions = project => {
     }
   };
 
-  // Several milestones at once, from the Manage dialog: one toast for all of them
+  // Several milestones at once, from the Manage dialog: one toast for all of them. The table shows it at once, also when
+  // they're shared: it's about whose lists they are in, not who can open them.
   const updateMany = async (milestones, fields, what) => {
-    const results = await Promise.allSettled(milestones.map(m => updateMilestone(ref(m), fields)));
-    const saved = results.filter(r => r.status === 'fulfilled').map(r => r.value);
-    update(list => list.map(m => saved.find(s => s.id === m.id) ?? m));
-    refresh();
-    const failed = results.filter(r => r.status === 'rejected');
-    toaster.show(failed.length
-      ? { message: `${what}: ${saved.length} done, ${failed.length} failed: ${errorMessage(failed[0].reason)}`, intent: Intent.WARNING, timeout: 8000 }
-      : { message: `${what}: ${saved.length} milestone${saved.length > 1 ? 's' : ''}`, intent: Intent.SUCCESS, timeout: 4000 });
+    const edited = new Set(milestones.map(m => m.id));
+    const failed = new Map(); // id => why: they are shown as they were
+    const saved = await optimistic(queryClient, {
+      edits: [{ queryKey, change: (index, answers) => index_milestones(
+        index.list.map(m => !edited.has(m.id) || failed.has(m.id) ? m : answers?.get(m.id) ?? { ...m, ...fields }),
+        index.favorite_groups,
+      ) }],
+      send: async () => {
+        const answers = new Map();
+        await Promise.all(milestones.map(m => updateMilestone(ref(m), fields).then(answer => answers.set(m.id, answer), error => failed.set(m.id, error))));
+        return answers;
+      },
+    });
+    toaster.show(failed.size > 0
+      ? { message: `${what}: ${saved.size} done, ${failed.size} failed: ${errorMessage([...failed.values()][0])}`, intent: Intent.WARNING, timeout: 8000 }
+      : { message: `${what}: ${saved.size} milestone${saved.size > 1 ? 's' : ''}`, intent: Intent.SUCCESS, timeout: 4000 });
   };
 
   const removeMany = async milestones => {
@@ -89,31 +102,31 @@ export const useMilestoneActions = project => {
   const toggleGroupFavorite = async (section, group) => {
     const index = queryClient.getQueryData(queryKey);
     const is_favorite = !(index?.favorite_groups ?? []).some(f => f.section === section && f.group === group);
-    const set = value => queryClient.setQueryData(queryKey, index => index && index_milestones(index.list, value
-      ? [...index.favorite_groups.filter(f => !(f.section === section && f.group === group)), { section, group }]
-      : index.favorite_groups.filter(f => !(f.section === section && f.group === group))));
-    set(is_favorite);
-    try {
-      await setGroupFavorite(project, section, group, is_favorite);
-    } catch (error) {
-      set(!is_favorite);
-      return fail(is_favorite ? 'add the group to your favorites' : 'remove the group from your favorites', error);
-    }
+    return optimistic(queryClient, {
+      edits: [{ queryKey, change: index => {
+        const others = index.favorite_groups.filter(f => !(f.section === section && f.group === group));
+        return index_milestones(index.list, is_favorite ? [...others, { section, group }] : others);
+      } }],
+      send: () => setGroupFavorite(project, section, group, is_favorite),
+      what: is_favorite ? 'add the group to your favorites' : 'remove the group from your favorites',
+    });
   };
 
   const toggleFavorite = async milestone => {
     const is_favorite = !milestone.is_favorite;
-    const set = value => {
-      update(list => list.some(m => m.id === milestone.id) ? list.map(m => m.id === milestone.id ? { ...m, is_favorite: value } : m) : [...list, { ...milestone, is_favorite: value }]);
-      queryClient.setQueryData(milestone_key(milestone), m => m ? { ...m, is_favorite: value } : m);
-    };
-    set(is_favorite);
-    try {
-      await setFavorite(ref(milestone), is_favorite);
-    } catch (error) {
-      set(!is_favorite);
-      return fail(is_favorite ? 'add the milestone to your favorites' : 'remove the milestone from your favorites', error);
-    }
+    const change = m => ({ ...m, is_favorite });
+    return optimistic(queryClient, {
+      edits: [
+        // others' milestones may be listed only once they are favorites
+        { queryKey, change: ({ list, favorite_groups }) => index_milestones(
+          list.some(m => m.id === milestone.id) ? list.map(m => m.id === milestone.id ? change(m) : m) : [...list, change(milestone)],
+          favorite_groups,
+        ) },
+        { queryKey: milestone_key(milestone), change },
+      ],
+      send: () => setFavorite(ref(milestone), is_favorite),
+      what: is_favorite ? 'add the milestone to your favorites' : 'remove the milestone from your favorites',
+    });
   };
 
   return { save, remove, toggleFavorite, toggleGroupFavorite, updateMany, removeMany };

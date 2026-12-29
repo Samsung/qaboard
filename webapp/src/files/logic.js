@@ -2,6 +2,7 @@
 // nginx serves the files under /s/: the URL of /algo/a b/x.txt is /s/algo/a%20b/x.txt
 import { humanFileSize } from "../viewers/bit_accuracy/utils";
 import { path_to_windows, windows_to_linux } from "../utils/paths";
+import { plural_number } from "../utils/plural";
 
 export const URL_PREFIX = '/s'
 
@@ -116,12 +117,11 @@ export const summarize = entries => {
   return { folders, files, size }
 }
 
-const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`
 
 export const formatSummary = ({ folders, files, size }) => {
   const parts = []
-  if (folders) parts.push(plural(folders, 'folder'))
-  if (files) parts.push(`${plural(files, 'file')} (${formatSize(size)})`)
+  if (folders) parts.push(plural_number(folders, 'folder'))
+  if (files) parts.push(`${plural_number(files, 'file')} (${formatSize(size)})`)
   return parts.join(' · ')
 }
 
@@ -165,7 +165,7 @@ const ICONS = [
   [/\.(md|rst|pdf|docx?|pptx?)$/i, 'document'],
   [/\.(xml|html?|css|jsx?|tsx?|py|c|cc|cpp|h|hpp|m|java|go|rs)$/i, 'code'],
   [/\.(sh|bash|bat|ps1|exe|bin)$/i, 'console'],
-  [/\.nii(\.gz)?$/i, 'cube'],
+  [/\.(nii|mrc)(\.gz)?$/i, 'cube'],
   [/\.(zip|tar|gz|tgz|bz2|xz|7z|zst)$/i, 'compressed'],
   [/\.(pcd|ply|obj|stl)$/i, 'cube'],
 ]

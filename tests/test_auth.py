@@ -802,6 +802,10 @@ class TestStatusLogoutToken(AuthTestCase):
 class TestIngestMessages(AuthTestCase):
   def setUp(self):
     super().setUp()
+    # e.g. the servers that answered
+    from qaboard._testing import reset_process_state
+    reset_process_state()
+    self.addCleanup(reset_process_state)
     for patcher in [
       mock.patch('qaboard.api.qa_token', None),
       mock.patch('qaboard.api.qa_token_source', None),
@@ -887,7 +891,10 @@ class TestIngestMessages(AuthTestCase):
     """Refusals of where runs save their files: each with its own fix, failing in CI"""
     no_shared_storage = {"error": "This QA-Board server has no storage shared with runs: they send it their files. "
                                   "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload).", "reason": "no_shared_storage"}
-    uploads_disabled = {"error": "This server doesn't accept uploaded files.", "reason": "uploads_disabled"}
+    # backend/uploads.py disabled_message
+    uploads_disabled = {"error": "This server doesn't accept uploaded files (QABOARD_UPLOAD_ROOT is off). Save results in a storage shared with it "
+                                 "(`storage` in qaboard.yaml), or ask its administrators to turn uploads on: https://samsung.github.io/qaboard/docs/backend-admin/uploads",
+                        "reason": "uploads_disabled"}
     cases = [
       (no_shared_storage, {}, 'Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload): runs then send their files to the server.'),
       (no_shared_storage, {'QA_STORAGE': '/mnt/qaboard'}, 'Unset QA_STORAGE, or set QA_STORAGE=upload: runs then send their files to the server.'),
@@ -902,7 +909,8 @@ class TestIngestMessages(AuthTestCase):
         self.assertIsNone(result)
         lines = stderr.splitlines()
         # the server's error, but the fix it says: qa's own follows, not two
-        said = "This QA-Board server has no storage shared with runs: they send it their files." if body is no_shared_storage else body['error']
+        said = "This QA-Board server has no storage shared with runs: they send it their files." if body is no_shared_storage else \
+               "This server doesn't accept uploaded files (QABOARD_UPLOAD_ROOT is off)."
         self.assertEqual(lines[0], f"warning: QA-Board refused the results: {said}")
         self.assertTrue(lines[1].startswith(f"hint: {fix}"), lines)
         self.assertEqual(stderr.count('storage: upload'), 1 if body is no_shared_storage and not environ else 0, stderr)
@@ -992,7 +1000,7 @@ class TestIngestMessages(AuthTestCase):
     self.assertFalse((self.dir / 'config').exists())
 
   def test_gate_message(self):
-    from qaboard.gate import fetch_comparison
+    from qaboard.gate.command import fetch_comparison
     r = response(401, {"error": "This token expired on 2026-09-01.", "reason": "token_expired"})
     with mock.patch('requests.get', return_value=r):
       data, error = fetch_comparison(f'{SERVER}/api/v1', 'p', 'c0ffee', None, 'default', [], False, {}, True)

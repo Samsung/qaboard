@@ -232,7 +232,7 @@ def runs_today(now=None) -> int:
     if _day_total['day'] == day and time.monotonic() - _day_total['read_at'] < DAY_TOTAL_TTL:
       return _day_total['count']
   from sqlalchemy import func
-  from backend import db_session
+  from backend.database import db_session
   from .models import Output
   start = now.astimezone(datetime.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
   # created_date is indexed: today's entries of the index
@@ -330,7 +330,7 @@ def _subject(user_id: int) -> str:
 def runs_this_month(user_id: int, now=None) -> int:
   """The new runs counted for a person this month (UTC)"""
   from sqlalchemy import text
-  from backend import db_session
+  from backend.database import db_session
   row = db_session.execute(text("SELECT count FROM run_counters WHERE subject = :subject AND period = :period"),
                            {"subject": _subject(user_id), "period": _month(now)}).first()
   return int(row[0]) if row else 0
@@ -339,12 +339,24 @@ def runs_this_month(user_id: int, now=None) -> int:
 def _add_run(user_id: int, now=None) -> int:
   """Counts a run for the person, in the current transaction: its row stays locked until the commit"""
   from sqlalchemy import text
-  from backend import db_session
+  from backend.database import db_session
   return int(db_session.execute(text("""
     INSERT INTO run_counters (subject, period, count) VALUES (:subject, :period, 1)
     ON CONFLICT (subject, period) DO UPDATE SET count = run_counters.count + 1
     RETURNING count
-  """), {"subject": _subject(user_id), "period": _month(now)}).scalar())
+  """), {"subject": _subject(user_id), "period": _month(now)}).scalar_one())
+
+
+def clean_up(now=None) -> int:
+  """
+  Deletes the counts of the months before the last one (the jobs worker calls it hourly): only the current month's are
+  read. Counters, not what people sent: not audited. Returns how many, the caller commits.
+  """
+  from sqlalchemy import text
+  from .database import db_session, rows_changed
+  now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+  last_month = now.replace(day=1) - datetime.timedelta(days=1)
+  return rows_changed(db_session.execute(text("DELETE FROM run_counters WHERE period < :last_month"), {"last_month": _month(last_month)}))
 
 
 def _support() -> str:
@@ -416,11 +428,11 @@ def checked_overrides(value) -> dict:
 
 def projects_in_namespace(namespace: str) -> int:
   from sqlalchemy import func
-  from backend import db_session
+  from backend.database import db_session
   from .models import Project
-  from .input_collections import like_escape
+  from .search import escape_like
   return db_session.query(func.count(Project.id)).filter(
-    (Project.id == namespace) | Project.id.like(like_escape(namespace) + '/%', escape='\\')
+    (Project.id == namespace) | Project.id.like(escape_like(namespace) + '/%', escape='\\')
   ).scalar() or 0
 
 

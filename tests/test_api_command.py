@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+from importlib import import_module
 from unittest import mock
 from urllib.parse import urlsplit
 
@@ -116,7 +117,7 @@ class TestApi(AuthTestCase):
     self.assertNotEqual(result.exit_code, 0)
 
   def test_needs_no_project(self):
-    from qaboard.config import COMMANDS_WITHOUT_PROJECT
+    COMMANDS_WITHOUT_PROJECT = import_module('qaboard.qa').COMMANDS_WITHOUT_PROJECT
     self.assertIn('api', COMMANDS_WITHOUT_PROJECT)
 
 

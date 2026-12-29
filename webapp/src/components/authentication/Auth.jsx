@@ -14,15 +14,15 @@ import {
 } from "@blueprintjs/core";
 import { http, errorMessage, reason_messages } from "../../api/http";
 import { userQuery, logged_out_user, setUser } from "../../api/queries";
-import { useSiteConfig } from "../../hooks";
+import { useSiteConfig } from "../../hooks/server";
 import { loginUrl } from "../../login/api";
 import { requestLogin } from "./login";
 import { pendingRequestsQuery } from "../../admin/api";
-import { history } from "../../router";
+import { history } from "../../routing/router";
 import { toaster } from "./../../toaster"
 import { Avatar, userAvatarUrl } from '../avatars';
 import { colors, spacing, typography, borders, shadows, transitions } from '../../design/tokens';
-import { NavDisclosure, NavItem, NavPanelList } from '../SiderNav';
+import { NavDisclosure, NavItem, NavPanelList } from '../../sider/SiderNav';
 import { person_url } from "../../people/api";
 
 // Modern styled components for user menu  
@@ -281,12 +281,14 @@ const LoginButton = ({ user, appSider }) => {
     event.preventDefault();
     requestLogin();
   };
+  // nofollow: each page has its own /login?next=, the same page to search engines (qaboard-robots.conf in services/nginx/)
+  const link_props = { href, onClick, rel: "nofollow" };
   const button_props = account_reasons.includes(user.reason)
     ? { icon: user.reason === "user_pending" ? "time" : "blocked-person", intent: user.reason === "user_pending" ? Intent.WARNING : Intent.DANGER, text: user.reason === "user_pending" ? "Account pending" : "Account disabled", title: user.error || reason_messages[user.reason] }
     : { icon: "log-in", intent: Intent.PRIMARY, text: "Sign in" };
   return appSider
-    ? <NavItem {...button_props} href={href} onClick={onClick}/>
-    : <AnchorButton {...button_props} href={href} onClick={onClick}/>;
+    ? <NavItem {...button_props} {...link_props}/>
+    : <AnchorButton {...button_props} {...link_props}/>;
 };
 
 export default AuthButton;

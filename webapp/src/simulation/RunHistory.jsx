@@ -2,7 +2,7 @@
 import { Button, Classes, Menu, MenuDivider, MenuItem, PopoverNext } from "@blueprintjs/core";
 
 import { compact_json } from "../components/tuning/values";
-import { run_status } from "../runStatus";
+import { run_status } from "../runs/runStatus";
 
 const short = text => text.length > 40 ? `${text.slice(0, 38)}…` : text;
 const changes_text = changes => {

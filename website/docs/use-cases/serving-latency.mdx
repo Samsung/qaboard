@@ -17,11 +17,11 @@ microbenchmarks fit in the same review: QA-Board reads the files your harness an
 ## What it changes for your team
 - **Distributions, not averages.** Percentiles from p50 to p99.9, under the same load profiles on every commit, the
   new run's over the reference's.
-- **Where the time went.** Save what your profiler writes (folded stacks, speedscope, `.cpuprofile`; `perf` and
-  pprof through a helper): the flame graph diff shows which functions take a bigger or smaller share, and a table
+- **Where the time went.** Save what your profiler writes (folded stacks, speedscope, pprof, `.cpuprofile`; `perf`
+  through a helper): the flame graph diff shows which functions take a bigger or smaller share, and a table
   ranks them. CPU per core shows what the workers did.
-- **Microbenchmarks, against the reference.** pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH and
-  `go test` results: each benchmark's change, gray when it's within the spread the harness measured, and a warning
+- **Microbenchmarks, against the reference.** pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH,
+  BenchmarkDotNet, Catch2 and `go test` results, and your k6, vegeta or Locust [load tests](/docs/benchmarks#load-tests): each benchmark's change, gray when it's within the spread the harness measured, and a warning
   when the two ran on different CPUs.
 - **The commit that did it.** Trends follows p99 profile by profile, so a regression on one traffic shape doesn't
   hide in the overall median.
@@ -90,8 +90,7 @@ A crashed run's log opens on its last lines; search it to jump to the panic and 
 <Shot id="logs/crash" />
 
 ## How it's set up {/* #the-configuration */}
-Plots set their traces' colors, so the web app draws the reference dashed and faded when `side_by_side: false` overlays
-them. The gate's rules are on p99 and throughput.
+The web app draws the reference's curves on the same axes, dashed and faded. The gate's rules are on p99 and throughput.
 
 <RepoFile path="examples/serving-latency/qaboard.yaml" title="qaboard.yaml" section="outputs,gate" />
 
@@ -143,7 +142,7 @@ qa batch ci                                # 5 load profiles, about 45 s
 
 `qa batch ci` shows the results in the web app. With the
 [quickstart](/docs/get-started/quickstart#save-results-from-your-computer)'s server, first
-`export QABOARD_URL=http://localhost:5151 QA_STORAGE=/tmp/qaboard`.
+[connect `qa` to it](/docs/get-started/quickstart#save-results-from-your-computer).
 
 Close what you can while it runs: a busy laptop makes for a slow gateway and noisy tails. See the example's
 [README](https://github.com/Samsung/qaboard/tree/master/examples/serving-latency#readme) for the other batches.

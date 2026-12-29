@@ -5,8 +5,8 @@ description: Write or update QA-Board's release notes (website/release-notes/YYY
 
 # Release notes
 
-The full rules are in `website/CLAUDE.md` ("Release notes") and the comments of `website/release-notes/_template.md`;
-style and positioning: `website/STYLE.md`. This is the procedure.
+The file's format: the comments of `website/release-notes/_template.md`. Style and positioning: `website/STYLE.md`.
+How maintainers publish a note: `website/CLAUDE.md`.
 
 ## Is a note needed?
 Yes, in the same PR, for a user-visible change: the web app, the `qa` CLI or SDK, qaboard.yaml, the server and its
@@ -43,7 +43,7 @@ to say what the feature now does). One bullet per feature, not per commit or PR 
 - Split by audience: what people see → Web app; what integrators write (qaboard.yaml, `qa` flags, code) → CLI and
   project setup; what admins install, configure or migrate → Server and administration. One short bullet each.
 - Past ~6 bullets a section is grouped under `###` themes named like the app's areas (*Image viewer*, *Automated
-  tuning*): put the bullet under its theme.
+  tuning*), biggest first: put the bullet under its theme.
 - Each bullet: one change, starts with a verb, says what the reader can now do, 1-3 sentences, details linked to the
   docs as `[text](/docs/page-id)` (`check` verifies the links exist). No implementation details (endpoints the web
   app calls, packages, every variable's name); keep what readers must act on (renames, upgrade steps, security

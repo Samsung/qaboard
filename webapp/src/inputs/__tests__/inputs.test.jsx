@@ -7,13 +7,13 @@ import { screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { RouteMatch, history } from '../../router';
-import { route_paths } from '../../route_paths';
+import { RouteMatch, history } from '../../routing/router';
+import { route_paths } from '../../routing/route_paths';
 import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
+  is_text, set_meta_text, checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
@@ -304,6 +304,7 @@ describe('helpers', () => {
     expect(toggle_meta({ iso: { min: 200, max: 800 } }, 'iso', '100')).toEqual({ iso: ['100'] });
     expect(stringify_meta({ iso: { min: 200, max: null } })).toBe('{"iso":{"min":200,"max":null}}');
     expect(describe_meta('iso', { min: 200, max: 800 })).toBe('iso 200 to 800');
+    expect(describe_meta('scene', { text: 'tunnel -rain' })).toBe('scene contains "tunnel -rain"');
     expect(describe_meta('iso', { min: 200, max: null })).toBe('iso ≥ 200');
     expect(describe_meta('iso', { min: null, max: 1600 })).toBe('iso ≤ 1,600');
     expect(describe_meta('iso', { min: 800, max: 800 })).toBe('iso 800');
@@ -750,6 +751,94 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 200, max: null }, scene: ['tunnel-015'] }));
   });
 
+  test('metadata: a filter on text in the URL, none without a word', () => {
+    expect(parse_meta('{"scene":{"text":" tunnel -rain "}}')).toEqual({ scene: { text: 'tunnel -rain' } });
+    // while people type: no filter yet, like on the server
+    for (const text of ['', ' - ', '"', '""', '-"', 3]) expect(parse_meta({ scene: { text } })).toEqual({});
+    expect(parse_meta({ scene: { text: '-r' }, sensor: { text: 'a-' } })).toEqual({ scene: { text: '-r' }, sensor: { text: 'a-' } });
+    expect([is_text({ text: 'a' }), is_range({ text: 'a' }), is_text(['a']), is_text({ min: 1 })]).toEqual([true, false, false, false]);
+    expect(set_meta_text({ scene: ['a'], iso: ['1'] }, 'scene', 'b')).toEqual({ scene: { text: 'b' }, iso: ['1'] });
+    expect(set_meta_text({ scene: { text: 'b' } }, 'scene', '')).toEqual({});
+  });
+
+  test('metadata: typing keeps the inputs whose value has the words, ticking values replaces it', async () => {
+    const scenes = names => names.map(value => ({ value, count: 2 }));
+    const metadata = [
+      { key: 'scene', count: 16, distinct: 8, type: 'string', values: scenes(['street', 'tunnel', 'tunnel exit', 'park', 'beach', 'indoor', 'snow', 'fog']) },
+      { key: 'weather', count: 16, distinct: 3, type: 'string', values: scenes(['rain', 'snow', 'sun']) },
+    ];
+    const calls = stubApi({
+      'GET /api/v1/inputs/metadata-values': { key: 'scene', count: 4, distinct: 2, type: 'string', values: scenes(['tunnel', 'tunnel exit']) },
+      'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }),
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const meta = () => query_of().meta && JSON.parse(query_of().meta);
+    const box = await screen.findByRole('searchbox', { name: 'Search the values of scene' });
+    // a few values: ticking them is enough
+    expect(screen.queryByRole('searchbox', { name: 'Search the values of weather' })).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'tunnel ' } });
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    expect(await screen.findByText('scene contains "tunnel"')).toBeInTheDocument();
+    expect(calls.some(c => c.url.includes(`meta=${encodeURIComponent('{"scene":{"text":"tunnel"}}')}`))).toBe(true);
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /park/ })).not.toBeInTheDocument());
+    // a value it found: the filter is the value, the box keeps its text to tick others
+    fireEvent.click(screen.getByRole('checkbox', { name: /tunnel exit/ }));
+    await waitFor(() => expect(meta()).toEqual({ scene: ['tunnel exit'] }));
+    expect(box).toHaveValue('tunnel ');
+    // none ticked anymore: the text again
+    fireEvent.click(await screen.findByRole('checkbox', { name: /tunnel exit/, checked: true }));
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    // the ticked value's tag, removed above the grid: the box doesn't keep a text that filters nothing
+    fireEvent.click(await screen.findByRole('checkbox', { name: /tunnel exit/ }));
+    fireEvent.click(within((await screen.findByText('scene tunnel exit')).closest('.bp6-tag')).getByRole('button'));
+    await waitFor(() => expect(box).toHaveValue(''));
+    expect(meta()).toBeUndefined();
+    fireEvent.change(box, { target: { value: 'tunnel' } });
+    await waitFor(() => expect(meta()).toEqual({ scene: { text: 'tunnel' } }));
+    // cleared from the tag above the grid
+    fireEvent.click(within((await screen.findByText('scene contains "tunnel"')).closest('.bp6-tag')).getByRole('button'));
+    await waitFor(() => expect(meta()).toBeUndefined());
+    await waitFor(() => expect(box).toHaveValue(''));
+  });
+
+  test('metadata: a value per input (capture ids) is only searched, the values ticked stay to be removed', async () => {
+    const ids = n => Array.from({ length: Math.min(n, 20) }, (_, i) => ({ value: `cap-${i}`, count: 1 }));
+    const metadata = [
+      { key: 'capture', count: 240, distinct: 240, type: 'string', values: ids(240) },
+      // all their values are listed: ticked like others
+      { key: 'station', count: 4, distinct: 4, type: 'string', values: ids(4) },
+      // most are different, not all
+      { key: 'scene', count: 241, distinct: 240, type: 'string', values: ids(240).map((v, i) => i ? v : { ...v, count: 2 }) },
+    ];
+    stubApi({
+      'GET /api/v1/inputs/metadata-values': { key: 'capture', count: 1, distinct: 1, type: 'string', values: [{ value: 'cap-137', count: 1 }] },
+      'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }),
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const region = () => screen.findByRole('region', { name: 'Metadata' });
+    const key = async name => within((await within(await region()).findByRole('button', { name })).closest('.qa-meta-key'));
+    fireEvent.click(await within(await region()).findByRole('button', { name: /^capture/ }));
+    expect((await key(/^capture/)).getByText('Each input has its own value: search them above')).toBeInTheDocument();
+    expect((await key(/^capture/)).queryByRole('checkbox')).not.toBeInTheDocument();
+    expect((await key(/^capture/)).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
+    expect((await key(/^station/)).getAllByRole('checkbox')).toHaveLength(4);
+    fireEvent.click((await key(/^scene/)).getByRole('button', { name: /^scene/ }));
+    expect((await key(/^scene/)).getAllByRole('checkbox')).toHaveLength(5);
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the values of capture' }), { target: { value: '137' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: /cap-137/ }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ capture: ['cap-137'] }));
+    // not among the 20 the server lists: shown without the search, to remove it. Its name has no count then: until the
+    // typing pauses, the search's answer still shows, "cap-137 1"
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search the values of capture' }), { target: { value: '' } });
+    await waitFor(async () => expect((await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' })).toBeChecked());
+    expect((await key(/^capture/)).getAllByRole('checkbox')).toHaveLength(1);
+    fireEvent.click((await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' }));
+    await waitFor(() => expect(query_of().meta).toBeUndefined());
+  });
+
   test('metadata: numbers written as text get a range, on a log scale when they span decades', async () => {
     usePrefsStore.setState({ metadataScales: {} });
     const log_histogram = Array.from({ length: 20 }, (_, i) => ({ start: 100 * 2 ** (i / 20 * 6), end: 100 * 2 ** ((i + 1) / 20 * 6), count: i % 4 ? 0 : 2 }));
@@ -794,7 +883,7 @@ describe('the Inputs page', () => {
 
     // the keys that tell inputs apart, both ways
     const sort = screen.getByRole('combobox', { name: 'Sort by' });
-    expect(within(sort).getAllByRole('option').map(o => o.textContent)).toEqual(['Last used', 'Newest', 'Recorded last', 'Modified last', 'Most runs', 'Path, A to Z', 'Path, Z to A', 'File name', 'iso, lowest first', 'iso, highest first']);
+    expect(within(sort).getAllByRole('option').map(o => o.textContent)).toEqual(['Last used', 'Newest', 'Recorded last', 'Modified last', 'File owner', 'Most runs', 'Path, A to Z', 'Path, Z to A', 'File name', 'iso, lowest first', 'iso, highest first']);
     fireEvent.change(sort, { target: { value: 'meta_desc:iso' } });
     await waitFor(() => expect(query_of().sort).toBe('meta_desc:iso'));
     await waitFor(() => expect(calls.some(c => c.url.includes('sort=meta_desc%3Aiso'))).toBe(true));
@@ -1054,11 +1143,11 @@ describe('a collection', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Python/ }));
     await waitFor(() => expect(query_of().tab).toBe('python'));
-    expect(screen.getByLabelText('Python')).toHaveTextContent('collections.get("night/hard-cases@2")');
-    expect(screen.getByLabelText('Python')).toHaveTextContent('for item in collection:');
-    expect(screen.getByLabelText('Python')).toHaveTextContent('item.absolute_path');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('collections.get("night/hard-cases@2")');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('for item in collection:');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('item.absolute_path');
     fireEvent.click(screen.getByRole('radio', { name: /The latest/ }));
-    expect(screen.getByLabelText('Python')).toHaveTextContent('collections.get("night/hard-cases")');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('collections.get("night/hard-cases")');
 
     fireEvent.click(screen.getByRole('tab', { name: /Batch file/ }));
     expect(screen.getByLabelText('qa/batches.yaml')).toHaveTextContent('collections: - night/hard-cases@2');
@@ -1067,17 +1156,94 @@ describe('a collection', () => {
   });
 
   test('favorite', async () => {
+    let favorite = false;
     const calls = stubApi({
       'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
-      'GET /api/v1/collections/7': collection_answer(),
-      'GET /api/v1/collections': { collections: [collection()] },
-      'PUT /api/v1/collections/7/favorite': { id: 7, favorite: true },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ favorite })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ favorite })] }],
+      'PUT /api/v1/collections/7/favorite': () => { favorite = true; return [200, { id: 7, favorite }]; },
     });
     renderAt('collection', '/p/collections/7', <CollectionPage/>);
     fireEvent.click(await screen.findByRole('button', { name: 'Add to favorites' }));
     expect(await screen.findByRole('button', { name: 'Favorite' })).toHaveAttribute('aria-pressed', 'true');
     expect(calls.find(c => c.method === 'PUT').url).toBe('/api/v1/collections/7/favorite?project=p');
     expect(screen.getByText('This version has no inputs')).toBeInTheDocument();
+  });
+
+  test('archiving shows at once, with an Undo; it goes back if the server refuses', async () => {
+    let archived = false;
+    let refuses = false;
+    let answer;
+    const calls = stubApi({
+      'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ archived })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ archived })] }],
+      'PATCH /api/v1/collections/7': (url, init) => {
+        if (refuses) return [403, { error: 'Developers only' }];
+        archived = JSON.parse(init.body).archived;
+        return [200, collection_answer({ archived })];
+      },
+    });
+    const send = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') await new Promise(resolve => { answer = resolve; });
+      return send(url, init);
+    });
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    const archive = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+      expect(await screen.findByText(/Archived: it's hidden from lists/)).toBeInTheDocument();
+    };
+    await archive();
+    expect(toaster.show).not.toHaveBeenCalled();
+    await act(async () => answer());
+    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Archived night / hard-cases') })));
+    const { action } = vi.mocked(toaster.show).mock.lastCall[0];
+    expect(action.text).toBe('Undo');
+    await act(async () => { action.onClick(); });
+    await waitFor(() => expect(screen.queryByText(/Archived: it's hidden from lists/)).toBeNull());
+    await act(async () => answer());
+    expect(calls.filter(c => c.method === 'PATCH').map(c => c.body)).toEqual([{ archived: true }, { archived: false }]);
+    await waitFor(() => expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Unarchived night / hard-cases', action: undefined })));
+
+    refuses = true;
+    await archive();
+    await act(async () => answer());
+    await waitFor(() => expect(screen.queryByText(/Archived: it's hidden from lists/)).toBeNull());
+    expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Could not archive the collection: Developers only' }));
+  });
+
+  test('pins show at once: two quick ones, the first refused', async () => {
+    const groups = [{ id: 11, name: 'optics' }, { id: 12, name: 'isp' }];
+    let pinned_for = [];
+    const answers = {};
+    stubApi({
+      'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ pinned_for })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ pinned_for })], my_groups: groups }],
+    });
+    const send = fetch.getMockImplementation();
+    fetch.mockImplementation((url, init) => init?.method === 'PUT'
+      ? new Promise(resolve => { answers[JSON.parse(init.body).group] = (status, body) => resolve(new Response(JSON.stringify(body), { status })); })
+      : send(url, init));
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    const pin = async name => {
+      if (!screen.queryByRole('menuitem', { name })) fireEvent.click(await screen.findByRole('button', { name: 'Pin' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name }));
+    };
+    const meta = () => document.querySelector('.qa-meta');
+    await pin('optics');
+    await waitFor(() => expect(meta()).toHaveTextContent('optics'));
+    await pin('isp');
+    await waitFor(() => expect(meta()).toHaveTextContent('isp'));
+    await act(async () => answers[11](403, { error: 'Not in this group' }));
+    await waitFor(() => expect(meta()).not.toHaveTextContent('optics'));
+    expect(meta()).toHaveTextContent('isp');
+    pinned_for = [groups[1]];
+    await act(async () => answers[12](200, collection_answer({ pinned_for })));
+    await waitFor(() => expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Pinned night / hard-cases for isp' })));
+    expect(meta()).toHaveTextContent('isp');
   });
 
   test('a personal collection: no pins, its creator shares it', async () => {
@@ -1394,6 +1560,9 @@ describe('thumbnails', () => {
 
 
 describe('the viewer', () => {
+  // the viewers InputViewer loads when needed: on a busy machine their first import takes longer than findBy* waits
+  beforeAll(() => Promise.all([import('../InputImage'), import('../../viewers/audio-viewer'), import('../../viewers/text')]), 60_000);
+
   test('previous and next, and the runs that used the input', async () => {
     stubApi({ 'GET /api/v1/inputs/1': { ...input(1), runs: [{ id: 11, project: 'p/sub', batch: 'nightly', commit: 'abcdef123456', branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: true }] } });
     const onIndexChange = vi.fn();
@@ -1431,7 +1600,7 @@ describe('the viewer', () => {
   });
 
   test('what uses the input: its collections, the batches that ran it, and its latest runs, said to be partial', async () => {
-    const run = n => ({ id: n, project: 'p', batch: 'nightly', commit: `abcdef12345${n}`, branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: false });
+    const run = n => ({ id: n, project: 'p', batch: 'nightly', commit: `abcdef12345${n}`, branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: false, missed: n === 1 ? [{ reason: 'too dark' }] : null });
     stubApi({ 'GET /api/v1/inputs/1': {
       ...input(1), runs: [run(1), run(2)], runs_count: 1234, runs_limit: 50,
       batches: [{ batch: 'nightly', project: 'p', runs: 1200, last_run_at: '2026-11-01T10:00:00Z', commit: 'abcdef123451', branch: 'main' }, { batch: 'tune', project: 'p/sub', runs: 34, last_run_at: '2026-10-01T10:00:00Z', commit: 'fedcba', branch: 'dev' }],
@@ -1444,6 +1613,8 @@ describe('the viewer', () => {
     expect(about).toHaveTextContent('/data/captures/night/street/IMG_0001.raw');
     expect(within(about).getByText('Recent runs')).toBeInTheDocument();
     expect(await within(about).findByText('The 2 latest of 1,234 runs.')).toBeInTheDocument();
+    // the one that isn't good enough stands out, amber
+    expect(within(about).getByTitle('Misses its targets: too dark')).toHaveTextContent('Missed');
     const batches = within(about).getByRole('list', { name: 'Batches that ran it' });
     expect(within(batches).getByRole('link', { name: /nightly.*1,200 runs/ })).toHaveAttribute('href', '/p/commit/abcdef123451?batch=nightly&filter=night%2Fstreet%2FIMG_0001.raw');
     expect(within(batches).getByRole('link', { name: /tune.*p\/sub.*34 runs/ })).toHaveAttribute('href', expect.stringContaining('/p/sub/commit/fedcba'));
@@ -1460,6 +1631,39 @@ describe('the viewer', () => {
     expect(runs_count(input(2))).toBe(3);
     expect(await screen.findByRole('link', { name: /abcdef12/ })).toBeInTheDocument();
     expect(screen.queryByText(/latest of/)).not.toBeInTheDocument();
+  });
+
+  test('a server busy making other thumbnails is asked again, and is not a format without a decoder', async () => {
+    vi.useFakeTimers();
+    try {
+      stubApi({
+        'GET /api/v1/inputs/1/thumbnail': () => [503, { reason: 'busy' }],
+        'GET /api/v1/inputs/1': { ...input(1), runs: [] },
+      });
+      // <img>s only tell that they failed
+      const asked = [];
+      vi.stubGlobal('Image', class extends EventTarget {
+        set src(url) {
+          asked.push(url);
+          queueMicrotask(() => this.dispatchEvent(new Event('error')));
+        }
+      });
+      const wait = ms => act(() => vi.advanceTimersByTimeAsync(ms));
+      renderAt('inputs', '/p/inputs', <InputViewer project="p" count={1} item_at={() => input(1)} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
+      await wait(100);
+      expect(asked).toEqual(['/api/v1/inputs/1/thumbnail?project=p&size=1024']);
+      expect(screen.getByLabelText('Loading the image')).toBeInTheDocument();
+      expect(screen.queryByText(/has no decoder/)).not.toBeInTheDocument();
+      await wait(1000);
+      expect(asked.at(-1)).toBe('/api/v1/inputs/1/thumbnail?project=p&size=1024&attempt=1');
+      // still busy after a few times: it says so
+      for (const delay of [2000, 3000, 4000, 100]) await wait(delay);
+      expect(asked).toHaveLength(5);
+      expect(screen.getByText('No preview yet')).toBeInTheDocument();
+      expect(screen.getByText(/busy making thumbnails/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('audio, text and folder inputs open in the viewers of their kind', async () => {

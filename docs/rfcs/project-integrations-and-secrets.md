@@ -4,7 +4,7 @@ Status: step 1 (secrets for webhooks and Jenkins tokens) is built, December 2026
 `backend/backend/api/project_secrets.py`, `webapp/src/projectAdmin/SecretsPage.jsx`. The rest is a proposal. It extends `docs/rfcs/project-admin.md` (the project's Admin
 pages: Access, Quality gate, Storage, Audit log). User docs today: `website/docs/triggering-external-ci-tools.mdx`.
 
-Shipped with this RFC, because the design depends on them: templates are no longer JavaScript (`webapp/src/templates.js`,
+Shipped with this RFC, because the design depends on them: templates are no longer JavaScript (`webapp/src/integrations/templates.js`,
 see "Templates" below), and the Jenkins status check follows queued builds.
 
 ## Why
@@ -34,12 +34,12 @@ docs of this version, its artifacts), and wrong for what is about the team's too
 - When the Jenkins job moves, every past commit keeps the old URL: its button breaks forever.
 - Changing a webhook needs a commit, a review and a merge, for something no reviewer of the code cares about.
 - Anyone who pushes a branch, or sends results with a batch's configuration, adds items that start jobs and call hosts
-  (`docs/warts.md`, Security: "The GitLab play job endpoint plays the jobs listed in ...").
+  (`docs/todo/security.md`: "The GitLab play job endpoint plays the jobs listed in ...").
 
 ### Templates ran code (fixed)
 Templates were JavaScript template literals, evaluated with `new Function` in the page: a branch's *qaboard.yaml* (or a
 batch's configuration sent with results) ran its code as whoever opened the commit, admins included, with their
-session. They are now expressions over the page's values (`webapp/src/templates.js`): what the docs showed still works,
+session. They are now expressions over the page's values (`webapp/src/integrations/templates.js`): what the docs showed still works,
 `${fetch(...)}` or `${x.constructor...}` hides the item. This also matters below: the server can now understand a
 template, which it couldn't when it was code.
 

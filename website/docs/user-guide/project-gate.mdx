@@ -1,28 +1,69 @@
 ---
 id: project-gate
-title: Set a project's gate rules
-sidebar_label: Project gate rules
-description: As a project's owner, set the quality rules every commit must meet, that no commit can change, and decide what happens when a commit loosens its own rules.
+title: Set a project's key metrics and gate rules
+sidebar_label: Quality (metrics, gate rules)
+description: See what a project measures and how its reference branch does. As an owner, choose the metrics shown first, which way is better, and the rules every commit must meet.
 ---
 
+The **Quality** page says what a project measures, how its reference branch does, and what blocks a change. Open
+**Admin → Quality** in the project's sidebar, or **Key metrics and limits** on its Trends page. Everyone who can see the
+project can read it; owners change it.
+
+<Shot id="project-admin/gate" />
+
+## Choose the key metrics {/* #metrics */}
+The table lists the metrics of the latest results of the reference branch: which way is better, their value over the
+runs, their target, and the gate's rules about them. Only runs that worked count, up to 1000.
+
+**Key metrics** have a star. They come first on every page, in emails and in [`qa mcp`](/docs/mcp), in the order of the
+table, and they decide whether a run regressed: the others can get worse without making it one. Rows of commits show the first
+one their runs have. As an owner:
+1. Click the **stars** of the metrics that matter, up to 20. A quality metric and a run time are a good start.
+2. **Drag the rows** to order them, or select the handle next to the star and press <kbd>↑</kbd> or <kbd>↓</kbd>.
+3. Under **Better**, choose *higher*, *lower* or *neither* when the code doesn't say it, or is wrong. *(a guess)* means that QA-Board
+   takes it [from the metric's name](/docs/computing-quantitative-metrics#guessed). Your choice then
+   replaces the code's everywhere: colors, comparisons, targets and the gate, also for the rules of *qaboard.yaml*.
+4. Under **Tolerance**, say how much a metric may change before it matters: `2%` of the reference's value, or `0.1 dB`
+   in the metric's unit. A number alone is a value like those the code returns. Smaller changes are neither better nor worse, and don't make a run regress.
+5. **Save the metrics.**
+
+<Anchor id="count-failed-runs" />
+
+**Count failed runs**, under the table, is off: comparisons (the [Summary](/docs/user-guide/metrics#summary), `qa mcp`) and the gate's rules on all
+the runs leave out failed runs, the commit's and the reference's. Turn it on to count them, with the metrics they returned before they failed.
+Trends, the lists of commits and emails always leave them out.
+
+To help you choose a tolerance, the page says how much each metric usually **moves by** between commits: the median of
+its changes over the reference branch's last 20 finished commits. It includes real changes, so it's a hint and not a measure of
+noise. It needs 5 commits with as many runs, and covers the first 20 metrics.
+
+Until you choose, key metrics are those [the code marks](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default)
+with `key=True`, else the lists of the metrics file, else QA-Board picks. The button under the table goes back to that.
+When a commit marks a new key metric, its page shows it after yours, tagged **new**, until you star it.
+
+The page points out what looks wrong:
+- a key metric or a rule about a metric that no run returned;
+- a key metric, or a rule on regressions, that doesn't know which way is better;
+- a direction that differs from the code's;
+- a limit looser than the target: the gate then passes medians that miss it;
+- a tolerance under what the metric usually moves by: it reports changes that may mean nothing;
+- a rule that blocks changes that are within the tolerance.
+
+**Add a rule** in a row starts a [project rule](#project-rules) on its metric.
+
+## See what commits are checked against
 A project's **quality gate** fails a commit in CI when its results regress against the reference: a metric gets
 worse than allowed, runs fail, outputs stop being identical. Most of its rules live with the code, in the project's
 *qaboard.yaml*. As an owner, you can add rules that hold whatever a commit says.
 
-Open **Admin → Quality gate** in the project's sidebar. Everyone who can see the project can read the page; owners
-change it.
-
-<Shot id="project-admin/gate" />
-
-## See what commits are checked against
 **Rules in qaboard.yaml** lists the rules of the project's reference branch. For each metric, it says what is checked
-(its median over the runs, or each test) and the limit. It then says how many runs may fail, and whether outputs must be
-bit-accurate. A commit is checked against the rules in its own *qaboard.yaml*, so a branch can differ: these are
+(its median over the runs, or each test) and the limit. It then says how many runs may fail or miss their targets, how many tests may be
+missing, and whether outputs must be bit-accurate. A commit is checked against the rules in its own *qaboard.yaml*, so a branch can differ: these are
 the rules it starts from.
 
 When a rule only checks some runs, the table has a **Runs** column: *only `qa batch perf`* for the runs of one batch
-of tests, *only the label nightly* for the results of one label, *every run* for the others. **Waits for runs
-from** lists the batches that must have runs before the gate decides.
+of tests, *only the label nightly* for the results of one label, *only the input metals/\** for some inputs, *every run* for the others.
+An **Options** column says what else a rule sets, e.g. that it only warns. **Waits for runs from** lists the batches that must have runs before the gate decides.
 
 To change them, edit *qaboard.yaml*: see [Quality gate](/docs/quality-gate#rules).
 
@@ -30,50 +71,78 @@ To change them, edit *qaboard.yaml*: see [Quality gate](/docs/quality-gate#rules
 A commit can loosen a rule in the same change that breaks it. **Project rules** are checked on every commit, on top
 of its own rules, and only owners change them, here.
 
-1. Click **Add a rule**.
-2. Type the **metric**'s name, as your runs return it, e.g. `latency_p99`.
-3. Choose what to check:
-   - the median (or the mean, the smallest, the largest value) *may get worse by at most* a percentage of the
-     reference's;
-   - *each test may get worse by at most* a percentage;
-   - a value it must stay *at least* or *at most*.
-4. Type the **limit**: `5%` for the first two, a number in the metric's unit for the others.
-5. Optionally, click **Only for…** (the filter button) to check only some runs. Click it again to check every run. Type
-   either:
-   - the **batches**, as named after `qa batch` (`perf`, or `unit, integration`);
-   - the **labels** of the results, as the batch selector shows them (`nightly`; the CI's is `default`).
+1. Click **Add a rule**, under the rules or in the row of a metric.
+2. Type the **metric**'s name, as your runs return it, e.g. `latency_p99`. Separate several with commas, or use a pattern: the
+   page says what `latency_*` matches.
+3. Choose what to check, and the **limit**:
 
-   Separate several with commas. Patterns like `perf-*` work too.
-6. Optionally, set how many **failed runs** are allowed, and whether **outputs must be bit-accurate**. The stricter
-   of your setting and the commit's applies.
-7. Optionally, in **Wait for runs from**, list the batches that must have runs before the gate decides, e.g.
-   `ci, perf`: until then it can't decide. For one label only, write `default: ci, perf; nightly: all`. They're
-   added to those the commit's *qaboard.yaml* waits for.
-8. **Save.**
+   | | To limit | Example |
+   |---|---|---|
+   | **All the runs together** | how much worse their median may get, compared with the reference's | `5%`, or `1 dB` in the metric's unit |
+   | | how much it may move, up or down | `0.1%` |
+   | | the lowest or highest value of the median | `30` |
+   | **Each run on its own** | the same, for each test: one bad test is enough to fail | `10%`, or `0` |
 
-The page warns you before you leave it with rules you didn't save. When two owners edit at the same time, the last
+   Instead of the median, choose the mean, a percentile, the largest value... For a metric that is 0 or 1, take the mean, or a
+   limit on each run.
+4. **Read the sentence** under the rule: it says what the gate will do, like *Fails when any test's latency_p99 is more than 15%
+   worse (higher) than in the reference.* Below, the page lists what looks wrong: a metric that no run returns, a limit under what the
+   metric usually moves by...
+5. **Save.**
+
+The page warns you before you close or reload it with changes you didn't save. When two owners edit at the same time, the last
 one to save wins.
-
-In the gate's table, in CI and on pull requests, your rules are marked `[project rule]`. The page says who changed
-them last; the server's admins see every change in the audit log.
 
 :::tip
 Start with the few rules that must never break: no unsafe action, no run failing, a floor on your main metric. Keep
 the thresholds people tune in *qaboard.yaml*, where they're reviewed with the code.
 :::
 
+In the gate's table, in CI and on pull requests, your rules are marked `[project rule]`. The page says who changed
+them last; the server's admins see every change in the audit log.
+
+### Allow exceptions, warn, or check only some runs {/* #rule-options */}
+Click **Options** next to a rule. The button counts those you set:
+
+| Option | What it does |
+|---|---|
+| **Tests that may be over** | For limits on each run: `2`, or `5%` of the tests. For noisy measurements. |
+| **Compare with** | Another branch, shared milestone or commit than the gate's reference, e.g. the last release. |
+| **When a test stops returning it** | By default the rule isn't met: a missing value often hides a problem. Choose **That's fine** for metrics that only some tests have. |
+| **When the rule isn't met** | **Fail the gate**, or **Only warn**: people see it on the pull request, and nothing is blocked. A good start for a new rule. |
+| **Only the batches, labels, inputs, configurations, platforms** | Check only those runs: names or patterns, separated by commas. Batches are named after `qa batch`, and labels are what the batch selector shows (`nightly`; the CI's is `default`). |
+
+### Set what every commit must respect {/* #limits */}
+Under the rules, the stricter of your setting and the commit's applies:
+- **Failed runs allowed**: they crashed, or their output is unusable.
+- **Runs that may miss their targets**: they worked, and [the result isn't good enough](/docs/computing-quantitative-metrics#missed-targets).
+- **Tests of the reference that may be missing**: with `0`, no commit can pass by dropping the hard tests. Leave it empty if people
+  often remove tests, or if some CI jobs run a part of them: the gate still says which ones are missing.
+- **Wait for runs from**: the batches that must have runs before the gate decides, e.g. `ci, perf`. For one label only, write
+  `default: ci, perf; nightly: all`. They're added to those the commit's *qaboard.yaml* waits for.
+- **Output files, compared with the reference's (bit accuracy)**: not checked; *files that both runs have must be identical*; or *files must
+  be identical, and none may be missing*. See [bit accuracy](/docs/bit-accuracy#in-the-gate).
+
 ## Decide what happens when a commit loosens its rules {/* #looser-rules */}
 The gate compares a commit's rules with those of the reference's *qaboard.yaml*, and says when they're looser: a
-higher allowed regression, a lower floor, a removed rule.
+higher allowed regression, a lower floor, a removed rule, a rule that only warns, another reference
+([the full list](/docs/quality-gate-reference#looser-rules)). In the code, a
+lower target counts as looser too when missed targets are limited, and so does changing which way is better for a
+metric with a rule on regressions. Your project rules don't follow such changes: they keep the reference's.
 
 - **Say so in the gate's output and comment** (default): reviewers see it on the pull request.
 - **Fail the gate**: the commit fails until its rules are no looser than the reference's. The looser rules reach
   the reference branch when people decide to merge them.
 
 ## Good to know
+- For project rules, which way is better comes from your choice on this page, else from the reference commit's code.
 - Project rules need a version of `qa` that reads them, in your CI: older versions ignore them. Rules for some
-  batches or labels, and batches to wait for, need a version from November 2026: older ones stop with an error
-  that asks to upgrade, rather than check part of the rules.
+  batches or labels, and batches to wait for, need a version from November 2026, percentiles, geometric means, sums,
+  limits on changes and rules for some inputs a version from June 2027. Limits on missing tests, `per_test_min` and `per_test_max`,
+  patterns, the options above, files that may not be missing, and rules for some configurations or platforms need one from August 2027. Older ones stop with an error,
+  rather than check part of the rules. Versions from before May 2027 let each commit choose its targets and which way is better.
+- Versions of `qa` from before June 2027 read plain numbers in limits on regressions as fractions, `0.05` for 5%. Newer ones
+  read them [in the metric's unit](/docs/quality-gate#rules). Write `5%` or `1 dB`: all versions with units agree on it.
 - Rules are per project. In a repository with several projects, each has its own.
 - The gate runs in your CI: see [what project rules guarantee](/docs/quality-gate#project-rules).
 

@@ -19,11 +19,12 @@ import {
 import { copyWithToast } from "../utils/clipboard";
 import { LazyPopover, LazyTooltip } from "../components/LazyPopover";
 import { usePrefsStore } from "../stores/prefs";
-import { useSelected, updateSelected } from "../selection";
+import { useSelected, updateSelected } from "../routing/selection";
 import { prefill_form } from "../components/tuning/prefill";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { model_from_values } from "../components/tuning/model";
 import { run_tokens, reference_tokens, diff_tokens, count_changes, string_change, change_key, format_value, value_separator, is_hidden } from "./tokens";
+import { plural } from "../utils/plural";
 
 
 // What all the runs on the page share (see shared_configuration), null when we show a single run
@@ -58,7 +59,6 @@ export const qa_options = (configurations, tuning) => [
 ].join(' ');
 
 const has_tuning = tuning => !!tuning && Object.keys(tuning).length > 0;
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // How much of long settings we show (see can_shorten)
 const max_text_length = 60;
 // a changed string shows this much around the change, and a changed value a little less: its key comes first
@@ -523,11 +523,11 @@ const Gap = ({ tokens, changes, shared, configurations, tuning, onShow }) => {
  *   and the changes from the reference they all have. They're behind "··· N shared" tags, where they are
  *   when they're at the start or the end, else in one tag, first. Tuning parameters are never hidden or shortened.
  */
-export const ConfigurationsTags = ({ configurations, tuning = null, mismatch = null, inverted, intent = Intent.NONE, toplevel = true, collapse = true }) => {
+export const ConfigurationsTags = ({ configurations: configurations_, tuning = null, mismatch = null, inverted, intent = Intent.NONE, toplevel = true, collapse = true }) => {
   const shared = useSharedConfiguration();
   const hide_shared = useHideSharedSettings();
   const [show_shared, setShowShared] = useState(false);
-  configurations = configurations ?? [];
+  const configurations = configurations_ ?? [];
   const tokens = run_tokens(configurations, tuning);
   const reference = mismatch ? reference_tokens({ configurations, extra_parameters: tuning, reference_mismatch: mismatch }) : null;
   const ops = reference ? diff_tokens(tokens, reference) : tokens.map(token => ({ op: 'same', token }));
@@ -662,7 +662,7 @@ export const ConfigurationDiff = ({ configurations, tuning = null, mismatch, con
   };
   ops.forEach((d, i) => {
     if (!show_all && !near_change(i)) {
-      hidden++;
+      hidden += 1;
       return;
     }
     flush();

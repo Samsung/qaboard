@@ -12,13 +12,14 @@ GET, PUT, DELETE /api/v1/agents/dispatch?project=   the CI workflow that runs a 
 """
 from flask import request, jsonify, g, make_response
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import agents, agent_dispatch, export_agents, params_agents
 from ..access import authorize, denied
 from ..access.grants import AccessError, clean_path
 from ..audit import audit
 from .auth import authenticated, session_required
-from ..input_collections import clean_project, CollectionError
+from ..inputs.collections import clean_project, CollectionError
 from .auth import require_project_access
 
 
@@ -122,7 +123,9 @@ def list_agents():
     return forbidden
   return jsonify({"enabled": True,
                   # false where the server starts batches too: agents then run the batches that ask for them (run_on)
-                  "exclusive": agents.exclusive(), "agents": agents.serving(project_id), "requests": agents.of_project(project_id),
+                  "exclusive": agents.exclusive(),
+                  # how long a batch waits when none can take it (0: until one comes)
+                  "wait_minutes": agents.wait_minutes(project_id), "agents": agents.serving(project_id), "requests": agents.of_project(project_id),
                   # the CI workflow that runs batches when no agent is online, if it can
                   "dispatch": agent_dispatch.available(project_id)})
 

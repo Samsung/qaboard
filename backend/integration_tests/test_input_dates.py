@@ -1,5 +1,5 @@
 """
-The inputs' dates (backend/input_dates.py): the input_dates job reads them from their metadata, EXIF and files, and
+The inputs' dates (backend/inputs/dates.py): the input_dates job reads them from their metadata, EXIF and files, and
 GET /inputs filters by them.
 """
 import os
@@ -136,11 +136,55 @@ def test_dates_are_read_again_when_they_may_have_changed(inputs, data, logged_in
   assert dates['last-year.jpg'] == ('2024-12-20T23:30:00', '2025-03-01T23:30:00Z')
 
   # metadata sent since wins over the EXIF, at the next run: no need to wait for the next check
-  from backend.input_catalog import add_inputs
+  from backend.inputs.catalog import add_inputs
   add_inputs(PROJECT, [{"database": str(data), "path": "sequence", "metadata": {"recorded_at": "2020-01-01"}}])
   db_session.commit()
   assert run_job()['inputs_checked'] == 1
   assert dates_of(alice)['sequence'][0] == '2020-01-01T00:00:00'
+
+
+def test_owners_are_read_and_sorted_by(inputs, data, logged_in, monkeypatch):
+  from sqlalchemy import text
+  from backend import accounts
+  from backend.database import db_session
+  alice = logged_in('alice')
+  def owners(**params):
+    answer = alice.get('/api/v1/inputs', query_string={"project": PROJECT, "sort": "owner", **params}).get_json()
+    return [(i['path'], i['file_owner']) for i in answer['inputs']]
+  me = 'alice'
+  monkeypatch.setattr(accounts, 'user_name', lambda uid: me)
+  run_job()
+  # the files the server doesn't read are last: the one in the repository, and the one that's gone
+  assert dict(owners()) == {'last-year.jpg': me, 'sequence': me, 'no-exif.png': me, 'a.raw': me, 'in-the-repo.png': None, 'gone.jpg': None}
+  assert [owner for _, owner in owners()] == [me] * 4 + [None] * 2
+  # an input's own page says it too
+  assert alice.get(f"/api/v1/inputs/{inputs['a.raw']}", query_string={"project": PROJECT}).get_json()['file_owner'] == me
+
+  # inputs checked before owners were read: at the next run, once, without waiting for their next check
+  db_session.execute(text("UPDATE test_inputs SET file_owner = NULL, dates_checked_at = now() - interval '2 days'"))
+  db_session.commit()
+  progress = run_job(batch=4)
+  assert (progress['inputs_checked'], progress['inputs_changed']) == (6, 0)
+  assert 'inputs_checked' not in run_job()
+
+  # it changed hands, and another can't be read now: it keeps its owner
+  (data / 'last-year.jpg').unlink()
+  monkeypatch.setattr(accounts, 'user_name', lambda uid: 'aaron')
+  db_session.execute(text("UPDATE test_inputs SET dates_checked_at = now() - interval '30 days'"))
+  db_session.commit()
+  run_job()
+  assert dict(owners())['last-year.jpg'] == me and dict(owners())['a.raw'] == 'aaron'
+
+  # an account the server doesn't know: no owner rather than a uid, and tried again the next day, not at each run
+  monkeypatch.setattr(accounts, 'user_name', lambda uid: None)
+  db_session.execute(text("UPDATE test_inputs SET file_owner = NULL, dates_checked_at = now() - interval '2 days' WHERE path = 'a.raw'"))
+  db_session.commit()
+  assert run_job()['inputs_checked'] == 1 and dict(owners())['a.raw'] is None
+  monkeypatch.setattr(accounts, 'user_name', lambda uid: me)
+  assert 'inputs_checked' not in run_job()
+  db_session.execute(text("UPDATE test_inputs SET dates_checked_at = now() - interval '2 days'"))
+  db_session.commit()
+  assert run_job()['inputs_checked'] == 1 and dict(owners())['a.raw'] == me
 
 
 def test_the_worker_schedules_it(inputs, logged_in, monkeypatch):

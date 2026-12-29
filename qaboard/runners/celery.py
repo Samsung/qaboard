@@ -9,6 +9,7 @@ from collections.abc import Iterable
 
 from .base import BaseRunner
 from .job import Job
+from .. import stopped
 from ..checks import Check
 # is_secret: imported from here by other modules. The filter is shared by the runners (env.py)
 from .env import is_secret, is_batch_token
@@ -239,6 +240,7 @@ class CeleryRunner(BaseRunner):
       import signal
       def sigterm_handler(_signo, _stackframe):
         from ..ui import echo
+        stopped.note(_signo)
         echo('Aborted.')
         # the tasks that wait, and those that run
         CeleryRunner.stop_jobs(jobs, job_options)

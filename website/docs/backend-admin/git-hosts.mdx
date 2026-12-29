@@ -88,7 +88,7 @@ A setting can be invalid, e.g. when `QABOARD_GIT_HOSTS` is not valid JSON, its f
 | Host | To clone private repositories | For CI integrations and avatars |
 |------|-------------------------------|---------------------|
 | GitHub | *Contents: Read* (fine-grained token) or `repo` | *Actions: Read and write* to show and start workflows |
-| GitLab | `read_repository` | `read_api` to show CI job statuses and committers' avatars (it lists the users), `api` to play manual jobs. With an admin token, avatars also match committers by email |
+| GitLab | `read_repository` | `read_api` to show CI job statuses and committers' avatars (it lists the users), `api` to play manual jobs, with a role that can run them: Developer, or Maintainer for the jobs of protected branches. With an admin token, avatars also match committers by email |
 | Gitea/Forgejo | `read:repository` | |
 | Bitbucket | a repository access token with *Read*, or `user:app_password` | |
 
@@ -119,7 +119,7 @@ The server doesn't need to clone your repositories: `qa` sends each commit's mes
 |---|---|---|
 | Cleanups | Keep the commits of the branches and tags in *qaboard.yaml*'s `project.milestones` | Skip the projects that set `project.milestones`: their old results stay |
 | Artifacts restored from the source code | The server checks the commit out and runs `qa save-artifacts` | Send them with `qa save-artifacts`, or set [`recreate_artifacts`](/docs/storage/deleting-old-data) |
-| Links with a tag in place of a commit | Work | Only branches do: they find the latest commit with results |
+| Links with a branch or tag in place of a commit | Work for all of them | Work for those your CI [runs `qa` on](/docs/ci-integration#branches) |
 | A new *qaboard.yaml* on the reference branch | Read at each push | Read when `qa` next sends results from that branch |
 | Commits sent by clients that don't describe them | Read from the repository | Refused |
 

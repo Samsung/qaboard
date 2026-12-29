@@ -352,7 +352,7 @@ def test_jobs_are_validated_and_one_runs_at_a_time(admin, logged_in):
   assert admin.post('/api/v1/admin/jobs', json={"kind": "nope"}).status_code == 400
   assert admin.post('/api/v1/admin/jobs', json={"kind": "hard_delete", "params": {"what": 1}}).get_json()["error"] == 'Unknown parameters: what'
   everything = admin.post('/api/v1/admin/jobs', json={"kind": "garbage_collect", "params": {"older_than": "1week"}})
-  assert everything.status_code == 400 and 'default_older_than' in everything.get_json()["error"]
+  assert everything.status_code == 400 and 'retention.default' in everything.get_json()["error"]
 
   first = start(admin)
   busy = admin.post('/api/v1/admin/jobs', json={"kind": "hard_delete"})
@@ -813,7 +813,7 @@ def test_garbage_collection_reports_projects_it_cant_read(admin, world):
   world.run(world.batch('proj'), deleted=False)
   world.commit()
   answer = start(admin, kind='garbage_collect')
-  assert answer["description"] == 'Delete the old results of *, as qaboard.yaml says (else older than 1month)'
+  assert answer["description"] == "Delete the old results of *, as each project's retention says"
   run_jobs()
   done = job(admin, answer["id"])
   assert done["status"] == 'done_with_errors' and done["progress"]["errors"] == {"git": 1}

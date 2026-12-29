@@ -7,9 +7,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Classes, Intent } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { LinkButton, NonIdealState } from "../components/states";
-import { path_segment, useSelected } from "../selection";
+import { path_segment, useSelected } from "../routing/selection";
 import { projectQuery, userQuery, logged_out_user } from "../api/queries";
 import { loginUrl } from "../login/api";
 import { roleLabel, SubjectName } from "./roles";
