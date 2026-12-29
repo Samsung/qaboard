@@ -158,6 +158,15 @@ def name_taken_response(name: str, taken_id: int, viewer: Viewer, project_id: st
   return jsonify({"error": error, "reason": "name_taken", "set": answer}), 409
 
 
+def own_archived_set(name: str, viewer: Viewer, project_id: str) -> Optional[int]:
+  """
+  The set of that name they archived, whoever saw it: they may want it back, and a second one with other viewers
+  could show everyone what they thought was only theirs
+  """
+  return next((row['id'] for row in facts.sets_named(name, viewer.user_id)
+               if row['created_by_id'] == viewer.user_id and row['archived_at'] is not None and sees(row, project_id, viewer.user_id)), None)
+
+
 # Sets
 
 @app.route("/api/v1/fact-sets", methods=['GET'])
@@ -198,7 +207,7 @@ def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = 
 def create_fact_set():
   """
   {project, name, description?, color?, kind?, others_can_edit?} => the Set, 201. 409 if the name is taken, with the `set` that
-  has it. `kind`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
+  has it: among those the same people see, or one they archived themselves, whoever saw it. `kind`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
   `others_can_edit` (default false): everyone who sees it. Made by anyone signed in who reads the project.
   """
   viewer = Viewer()
@@ -220,7 +229,10 @@ def create_fact_set():
     return forbidden
   if not catalog.project_exists(project_id):
     return jsonify({"error": f"The project {project_id} doesn't exist.", "reason": "project_not_found"}), 404
-  if (taken := facts.set_name_taken(name, kind, project_id, viewer.user_id)) is not None:
+  taken = facts.set_name_taken(name, kind, project_id, viewer.user_id)
+  if taken is None:
+    taken = own_archived_set(name, viewer, project_id)
+  if taken is not None:
     return name_taken_response(name, taken, viewer, project_id)
   try:
     set_id = save_new_set(viewer, project_id, name, description, kind, others_can_edit, color)
