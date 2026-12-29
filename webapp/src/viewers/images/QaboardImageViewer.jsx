@@ -36,6 +36,7 @@ import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
 import { useLoggedBoxes } from '../media/loggedBoxes';
 import { differenceProviders, RegionsTriage, usePagePairs } from './RegionsTriage';
+import { input_link } from '../../inputs/runInput';
 import { goToRun } from '../../routing/currentRun';
 import { ref as run_ref } from '../../publicIds';
 import './image-viewer-theme.css';
@@ -573,6 +574,14 @@ const ImageViewerForRuns = ({
   const [triage, setTriage] = useState(null);
   const in_page = has_reference && !instead && pairs.some(pair => pair.output_new.id === output_new.id);
   const comparing = differenceProviders()[0];
+  const input_page = input_link(output_new, project);
+  const input_actions = input_page ? [{
+    id: 'input', icon: 'draw-rectangle', label: input_page.text, title: input_page.title,
+    onClick: () => {
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      input_page.open();
+    },
+  }] : [];
   const region_actions = signed_in && in_page && comparing && pairs.length > 1 ? [{
     id: 'all-runs',
     icon: 'search',
@@ -651,7 +660,7 @@ const ImageViewerForRuns = ({
     onImageSize={size => setImageSize({ ...size, path })}
     regionSet={region_set}
     onRegionSetChange={value => { if (value) use('region'); setRegionSet(value); }}
-    regionActions={region_actions}
+    regionActions={[...input_actions, ...region_actions]}
     swapped={page_swapped !== shuffled}
     onSwappedChange={swapPage}
     blindTest={blind_test}

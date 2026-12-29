@@ -14,6 +14,7 @@ import { MediaContext } from '../media/context';
 import { fullscreenWhenThere } from '../media/fullscreen';
 import { OutputViewer } from '../OutputViewer';
 import { usePrefsStore } from '../../stores/prefs';
+import { history } from '../../routing/router';
 import { renderWithProviders } from '../../test-utils';
 
 // keys.jsx loads these views lazily: we load them once here, so that findBy* waits for them to render, not for a busy
@@ -347,7 +348,7 @@ describe('LoggedMedia: images and boxes', () => {
 
   it('says how many sets of annotations the input has, and draws those people turn on', async () => {
     const box = (id, set_id, x) => ({ id, set_id, key: 'car', region: { type: 'bbox', x, y: 0, w: 20, h: 10, image_width: 40, image_height: 40 } });
-    const annotated = { test_input_public_id: 'streetstreetstre' };
+    const annotated = { test_input_public_id: 'streetstreetstre', test_input_path: 'night.jpg' };
     files['/api/v1/inputs/annotated'] = JSON.stringify({ inputs: [annotated.test_input_public_id] });
     files[`/api/v1/inputs/${annotated.test_input_public_id}/facts`] = JSON.stringify({
       sets: [{ id: 1, name: 'truth/objects', color: '#ff0000' }, { id: 2, name: 'review' }], facts: [box(1, 1, 0), box(2, 1, 20), box(3, 2, 0)],
@@ -362,6 +363,9 @@ describe('LoggedMedia: images and boxes', () => {
     // on the 2 images, and the reference's
     expect(drawn()).toHaveLength(8);
     expect(drawn().slice(0, 2)).toEqual([['0', '2', '#ff0000', '3 2.5'], ['2', '2', '#ff0000', '3 2.5']]);
+    // to add some: where people draw them
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Annotate this input' }));
+    expect(`${history.location.pathname}${history.location.search}`).toBe('/p/inputs?input=streetstreetstre');
     // for all the runs, in the image viewer too
     expect(usePrefsStore.getState().imageLayers.p).toEqual({ 'set:1': { on: true, name: 'truth/objects' } });
   });
