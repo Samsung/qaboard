@@ -334,7 +334,7 @@ test('swaps can be undone, and the baseline stays when another reference is swap
   await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, release 1.0'));
   const before = window.location.href;
   fireEvent.click(header().getByRole('button', { name: 'Actions on release 1.0' }));
-  fireEvent.click(await screen.findByText(/^Swap with new/));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Swap new and release 1.0' }));
   await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${c}`));
   expect(query().get('reference')).toBe(b);
   expect(compared_commits()).toEqual([a]);
@@ -569,10 +569,10 @@ describe('names', () => {
     expect(header().getByText('Latest on master')).toBeInTheDocument();
   });
 
-  test('a copy is named by what people change in it, not in the link', async () => {
+  test('results added twice are named by what people change in them, not in the link', async () => {
     show(`/p/commit/${a}?reference=${b}&compare=${c}`);
     fireEvent.click(await header().findByRole('button', { name: 'Actions on release 1.0' }));
-    fireEvent.click(await screen.findByText('Compare with a copy'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Add as another reference/ }));
     await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, release 1.0, release 1.0 (2)'));
     expect(window.location.search).not.toContain('copy');
     act(() => history.push(window.location.href.replace(window.location.origin, '') + `&compare[1][filter]=indoor`));

@@ -136,6 +136,19 @@ describe('SelectBatchesNav', () => {
     expect(onChange).toHaveBeenCalledWith({target: {value: 'batch-10'}});
   });
 
+  it("puts a batch in the other row, with its button or Shift", () => {
+    const onChange = vi.fn(), pick = vi.fn();
+    renderNav({onChange, other: {key: 0, label: 'main', color: 'purple', pick}});
+    open();
+    const option = screen.getByText('batch-10').closest('[role="option"]');
+    fireEvent.click(option.querySelector('.qa-batch-other'));
+    expect(pick).toHaveBeenLastCalledWith('batch-10');
+    open();
+    fireEvent.click(screen.getByText('batch-11'), {shiftKey: true});
+    expect(pick).toHaveBeenLastCalledWith('batch-11');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('filters by user and status', () => {
     renderNav();
     open();

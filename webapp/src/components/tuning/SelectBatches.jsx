@@ -197,8 +197,9 @@ export const batch_line_item = (batch, label) => ({
   },
 });
 
-// "+ ref" on the batches: adds them to the references. For the pointer, the keyboard has Ctrl+Enter
-const AddReference = styled.span`
+// "as ref", "+ ref" on the batches: put them in the other row, or add them to the references. For the pointer, the keyboard
+// has Shift+Enter and Ctrl+Enter
+const BatchButton = styled.span`
   flex: none;
   align-self: center;
   padding: 1px 6px;
@@ -214,8 +215,9 @@ const AddReference = styled.span`
 
 // milestone_batches: the labels of the commit's batches that are milestones. compact: on one line
 // onAdd(label), for the commit page's rows: compare with another batch too. The menu stays open, to add several
+// other: the row a batch can go in instead, {key, label, color, pick(label)}: from new, the reference compared; else new
 // shown: the batches compared already, {label: {label, color} of their row}
-const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, milestone_batches, compact = false }) => {
+const SelectBatchesNav = ({ commit, onChange, onAdd, other, shown = {}, batch, milestone_batches, compact = false }) => {
   const batches = commit?.batches;
   const milestones_key = (milestone_batches ?? []).join('\n');
   // Store updates (e.g. project data or commit re-fetched) give us new objects with the same content.
@@ -245,8 +247,9 @@ const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, mileston
 
   const select = useRef(null);
   const adds = event => !!onAdd && !!(event?.ctrlKey || event?.metaKey || event?.target?.closest?.('.qa-batch-add'));
+  const goes_to_other = event => !!other && !!(event?.shiftKey || event?.target?.closest?.('.qa-batch-other'));
   const onItemSelect = (item, event) => {
-    if (!adds(event)) return onChange({ target: { value: item.label } });
+    if (!adds(event)) return goes_to_other(event) ? other.pick(item.label) : onChange({ target: { value: item.label } });
     onAdd(item.label);
     // Ctrl+Enter: Blueprint's Select has just asked to close, and has no prop to stay open from the keyboard
     select.current?.setState({ isOpen: true });
@@ -272,14 +275,21 @@ const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, mileston
         <div style={{ lineHeight: '1.3', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
           <div style={{ minWidth: 0 }}><BatchLabel item={batchItem} /></div>
           <Username item={batchItem} />
+          {/* as in the commits' picker: on the batch highlighted, its place kept on the others */}
+          {!!other && batchItem.label !== selectedBatch?.label && <BatchButton
+            className="qa-batch-other"
+            aria-hidden="true"
+            style={{ visibility: modifiers.active ? undefined : 'hidden' }}
+            title={`Put ${batchItem.title} in ${other.key === 'new' ? 'new' : `the reference ${other.label}`} instead (Shift+Enter, or Shift+click)`}
+          ><span style={{ display: 'inline-block', width: 7, height: 7, marginRight: 4, borderRadius: '50%', background: other.color }}/>as {other.key === 'new' ? 'new' : 'ref'}</BatchButton>}
           {!!onAdd && batchItem.label !== selectedBatch?.label && (shown[batchItem.label] ? <span
             style={{ flex: 'none', alignSelf: 'center', fontSize: 12 }}
             title={`Compared already: ${shown[batchItem.label].label}`}
-          ><Icon icon="tick" size={12} style={{ color: shown[batchItem.label].color, verticalAlign: '-1px', marginRight: 3 }}/>added</span> : <AddReference
+          ><Icon icon="tick" size={12} style={{ color: shown[batchItem.label].color, verticalAlign: '-1px', marginRight: 3 }}/>added</span> : <BatchButton
             className="qa-batch-add"
             aria-hidden="true"
             title={`Compare with ${batchItem.title} too: add it to the references (${ctrl_key}+Enter, or ${ctrl_key}+click)`}
-          >+ ref</AddReference>)}
+          >+ ref</BatchButton>)}
         </div>
       }
     />

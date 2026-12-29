@@ -138,9 +138,9 @@ test('a reference has one name, in its row and the viewers', async ({ page }) =>
   await expect.poll(() => row_names(page)).toEqual(['new', 'tuning/sharpen · Sep 1', 'master']);
   await comparing(page, 'tuning/sharpen · Sep 1');
 
-  // the "⋯" menu: duplicate the first one
+  // the "⋯" menu: add the first one again
   await row(page, 'tuning/sharpen · Sep 1').getByRole('button', { name: 'Commit and batch actions' }).click();
-  await page.getByRole('menuitem', { name: /Compare with a copy/ }).click();
+  await page.getByRole('menuitem', { name: /Add as another reference/ }).click();
   // the copy is next to it, the baseline stays
   await expect.poll(() => row_names(page)).toEqual(['new', 'tuning/sharpen · Sep 1', 'tuning/sharpen · Sep 1 (2)', 'master']);
   await comparing(page, 'tuning/sharpen · Sep 1');
@@ -175,7 +175,7 @@ test('a reference has one name, in its row and the viewers', async ({ page }) =>
 test('a name opened while the menu closes stays open', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${c}`);
   await row(page, 'tuning/sharpen · Sep 1').getByRole('button', { name: 'Commit and batch actions' }).click();
-  const copy = page.getByRole('menuitem', { name: /Compare with a copy/ });
+  const copy = page.getByRole('menuitem', { name: /Add as another reference/ });
   await expect(copy).toBeVisible();
   // in the page: a click from the test could come after the menu closed
   await page.evaluate(() => new Promise(resolve => {
@@ -186,16 +186,16 @@ test('a name opened while the menu closes stays open', async ({ page }) => {
       name.click();
       resolve();
     }, 5);
-    [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes('Compare with a copy')).click();
+    [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes('Add as another reference')).click();
   }));
   await expect(page.locator('.bp6-popover')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /^Name instead of/ })).toBeFocused();
 });
 
-test('the "Rename" menu item renames the row', async ({ page }) => {
+test('the "Name these results…" menu item names the row', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${c}&compare=${d}`);
   await header(page).getByRole('button', { name: 'Actions on master' }).click();
-  await page.getByRole('menuitem', { name: /Rename/ }).click();
+  await page.getByRole('menuitem', { name: /Name these results/ }).click();
   const field = page.getByRole('textbox', { name: 'Name instead of “master”' });
   await expect(field).toBeFocused();
   await page.waitForTimeout(500);
@@ -203,6 +203,25 @@ test('the "Rename" menu item renames the row', async ({ page }) => {
   await field.fill('night');
   await page.keyboard.press('Enter');
   await expect.poll(() => row_names(page)).toEqual(['new', 'tuning/sharpen · Sep 1', 'night']);
+  await page.waitForLoadState('networkidle');
+});
+
+// jsdom doesn't show it: the popover also says it opens right after the menu opened it, and it listed the commits again
+test('the menu shows runs of the commit from another project', async ({ page }) => {
+  await page.route('**/api/v1/commit-projects*', route => route.fulfill({ json: [
+    { project, commit: a, batches: 1, latest_output_datetime: '2026-09-01T10:00:00Z' },
+    { project: 'group/fork', commit: a, batches: 2, latest_output_datetime: '2026-09-01T10:00:00Z' },
+  ] }));
+  await page.goto(`/${project}/commit/${a}?reference=${c}`);
+  await row(page, 'new').getByRole('button', { name: 'Commit and batch actions' }).click();
+  await page.getByRole('menuitem', { name: /another project/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Find a project' })).toBeFocused();
+  await expect(page.locator('.bp6-menu')).toHaveCount(0);
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await page.keyboard.type('fork');
+  await expect(page.getByRole('option')).toContainText('group/fork');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/new_project=group(\/|%2F)fork/);
   await page.waitForLoadState('networkidle');
 });
 

@@ -36,13 +36,16 @@ const lin_batches = [batch(15, 'default', 'ci', b), others_batches[0]];
 
 let requests;
 // same_inputs: the batches that ran the inputs of the new results
-const show = (url, { same_inputs = [], logged = true, milestones = [], slow = {}, missing, project = { reference_branch: 'master' } } = {}) => {
+// commit_projects: those with runs of the commit; projects: all those people can see
+const show = (url, { same_inputs = [], commit_projects = [], projects = {}, logged = true, milestones = [], slow = {}, missing, project = { reference_branch: 'master' } } = {}) => {
   requests = [];
   vi.stubGlobal('fetch', vi.fn(async input => {
     const { pathname, searchParams } = new URL(input, 'http://localhost');
     requests.push(`${pathname}?${searchParams}`);
     await slow[pathname];
     if (pathname === '/api/v1/user/me/') return new Response(JSON.stringify(logged ? { is_authenticated: true, user_id: 1, user_name: 'ada', status: 'active' } : {}));
+    if (pathname === '/api/v1/commit-projects') return new Response(JSON.stringify(commit_projects));
+    if (pathname.startsWith('/api/v1/projects')) return new Response(JSON.stringify(projects));
     if (pathname.startsWith('/api/v1/project/branches')) return new Response(JSON.stringify(['master', 'feature/denoise', 'feature/other'].filter(name => name.includes(searchParams.get('q') ?? ''))));
     if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: { project } }));
     if (pathname === '/api/v1/batches' && searchParams.get('same_inputs_as')) return new Response(JSON.stringify(same_inputs));
@@ -536,7 +539,7 @@ test("a commit that can't load can still be replaced", async () => {
 test('phones: the ⋯ menus add a reference', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${c}`);
   fireEvent.click(await header().findByRole('button', { name: 'Actions on master · Sep 3' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Add another reference…' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Add other results as a reference…' }));
   await screen.findByRole('dialog', { name: 'Compare with another reference too' });
   expect(foot()).toHaveTextContent('Enter adds a reference');
 });
@@ -588,4 +591,109 @@ test('picking a milestone that is a reference already, in the row of one that is
   fireEvent.click(screen.getByRole('option', { name: /release/ }));
   await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'It’s a reference already' }), 'add-reference'));
   expect(window.location.search).toBe(before);
+});
+
+// "Show runs of this commit from another project…", in each row's ⋯ menu
+describe('another project', () => {
+  const with_runs = (project, commit = a) => ({ project, commit, batches: 2, latest_output_datetime: '2026-09-05T10:00:00' });
+  const commit_projects = [with_runs('p'), with_runs('group/fork'), with_runs('mono/night')];
+  const projects = Object.fromEntries(['p', 'group/fork', 'mono/night', 'mono/nightly'].map(name => [name, { id: name, data: {} }]));
+  const openProjects = async menu => {
+    // the ⋯ of new and of the first reference have the same name
+    fireEvent.click(typeof menu === 'number'
+      ? (await header().findAllByRole('button', { name: 'Commit and batch actions' }))[menu]
+      : await header().findByRole('button', { name: menu }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Show runs of this commit from another project…' }));
+    return screen.findByRole('combobox', { name: 'Find a project' });
+  };
+  const names = () => within(listbox()).getAllByRole('option').map(option => option.querySelector('.qa-ellipsis').textContent);
+
+  test('lists the projects with runs of the commit, not the one shown, and picks one for the row', async () => {
+    show(`/p/commit/${a}?reference=${b}&batch=nightly`, { commit_projects, projects });
+    const input = await openProjects(0);
+    await screen.findByRole('option', { name: /fork/ });
+    expect(names()).toEqual(['group/fork', 'mono/night']);
+    expect(requests).toContain(`/api/v1/commit-projects?commit=${a}`);
+    expect(screen.getByRole('dialog', { name: 'Show other results in new' })).toHaveTextContent(/new, look at aaaaaaaa from…/);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(query().get('new_project')).toBe('group/fork'));
+    // the same commit and batch
+    expect(window.location.pathname).toBe(`/p/commit/${a}`);
+    expect(query().get('batch')).toBe('nightly');
+    expect(query().get('reference')).toBe(b);
+  });
+
+  test('Shift+Enter puts it in the reference, Ctrl+Enter adds a reference', async () => {
+    show(`/p/commit/${a}?reference=${b}`, { commit_projects, projects });
+    const input = await openProjects(0);
+    await screen.findByRole('option', { name: /fork/ });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(query().get('compare[0][project]')).toBe('group/fork'));
+    expect(query().get('compare[0][commit]')).toBe(a);
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+    await waitFor(() => expect(query().get('ref_project')).toBe('group/fork'));
+    expect(query().get('reference')).toBe(a);
+    expect(query().has('new_project')).toBe(false);
+  });
+
+  test('finds the other projects too: they say they have no runs, and cannot be picked', async () => {
+    show(`/p/commit/${a}?reference=${b}`, { commit_projects, projects });
+    const input = await openProjects(0);
+    await screen.findByRole('option', { name: /fork/ });
+    fireEvent.change(input, { target: { value: 'night' } });
+    const nightly = await screen.findByRole('option', { name: /nightly/ });
+    expect(names()).toEqual(['mono/night', 'mono/nightly']);
+    expect(nightly).toHaveTextContent('no runs of this commit');
+    expect(nightly).toHaveAttribute('aria-disabled', 'true');
+    const before = window.location.href;
+    fireEvent.click(nightly);
+    expect(window.location.href).toBe(before);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    expect(await screen.findByText(/No project you can see matches/)).toBeInTheDocument();
+  });
+
+  test('says when no other project has runs of it', async () => {
+    show(`/p/commit/${a}?reference=${b}`, { commit_projects: [with_runs('p')], projects });
+    await openProjects(0);
+    expect(await screen.findByText(/No other project you can see has runs of/)).toBeInTheDocument();
+  });
+
+  test('the other references have it too', async () => {
+    show(`/p/commit/${a}?reference=${b}&compare=${c}`, { commit_projects: [with_runs('group/fork', c)], projects });
+    const input = await openProjects('Actions on master · Sep 3');
+    await screen.findByRole('option', { name: /fork/ });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(query().get('compare[0][project]')).toBe('group/fork'));
+  });
+
+  test('a commit the project does not have can be looked up in the others', async () => {
+    const elsewhere = 'e'.repeat(40);
+    show(`/p/commit/${a}?reference=${b}`, { commit_projects: [with_runs('group/fork', elsewhere)], projects });
+    fireEvent.change(await openPicker('Commit aaa'), { target: { value: 'eeeeeeee' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Look in other projects' }));
+    fireEvent.click(await screen.findByRole('option', { name: /fork/ }));
+    await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${elsewhere}`));
+    expect(query().get('new_project')).toBe('group/fork');
+  });
+});
+
+test("a row's batch selector puts a batch in the other row too", async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  await waitFor(() => expect(header().getAllByRole('button', { name: /^Batch: default/ })).toHaveLength(2));
+  fireEvent.click(header().getAllByRole('button', { name: /^Batch: default/ })[0]);
+  const nightly = await screen.findByRole('option', { name: /nightly/ });
+  // not on the row's own batch
+  expect(document.querySelectorAll('.qa-batch-other')).toHaveLength(1);
+  expect(nightly.querySelector('.qa-batch-other')).toHaveTextContent('as ref');
+  fireEvent.click(nightly.querySelector('.qa-batch-other'));
+  await waitFor(() => expect(query().get('reference')).toBe(a));
+  expect(query().get('batch_ref')).toBe('nightly');
+  expect(query().has('batch')).toBe(false);
+  expect(window.location.pathname).toBe(`/p/commit/${a}`);
+});
+
+test('F2 names the new results too', async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  fireEvent.keyDown(await header().findByRole('button', { name: 'new: rename' }), { key: 'F2' });
+  expect(await header().findByRole('textbox', { name: /^Name instead of/ })).toHaveFocus();
 });

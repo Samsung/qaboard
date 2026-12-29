@@ -414,6 +414,8 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
   - `config=once` makes answers several times smaller: commits with the same *qaboard.yaml* and metrics as one before
     them have its id in `same_config_as`, without `data.qatools_config` and `data.qatools_metrics`.
 - `GET /commit?project=<project>&branch=<branch>`: the branch's latest commit with successful runs, with its runs.
+- `GET /commit-projects?commit=<id>`: the projects you can read that have runs of a commit, the latest first. The projects of a
+  repository, and its forks, share their commits.
 - `GET /project/branches?project=<project>`: the branches with results (`q=quant` for those whose name contains it).
 - `GET /projects?summary=true`: the projects you can read, by id. `GET /project?project=<project>` for one's
   *qaboard.yaml* and metrics definitions.

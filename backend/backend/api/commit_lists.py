@@ -17,6 +17,7 @@ from backend.flask_app import app
 from backend.database import db_session
 from ..models import Project, CiCommit, Batch, Output, ProjectSettings, DeletedBatch, batches_stats, load_data, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
+from ..commit_ids import id_filter
 from ..git_refs import on_branch, branches_query
 from ..metrics_aggregation import parse_metrics_arg
 from ..metrics_definitions import available_metrics
@@ -204,6 +205,30 @@ def get_commits(branch=None):
     for c in commits
   ]
   return commits_response(serializable_commits, has_more)
+
+
+@app.route("/api/v1/commit-projects")
+@app.route("/api/v1/commit-projects/")
+def get_commit_projects():
+  """
+  The projects with runs of a commit, among those the caller can read, the latest runs first: [{"project", "commit",
+  "batches", "latest_output_datetime"}]. ?commit= is its id, or its start: `commit` is the full one. The projects of a
+  repository, and its forks, share their commits. Like the list of projects, without the archived ones.
+  """
+  hexsha = (request.args.get('commit') or '').strip().lower()
+  if not re.fullmatch(r'[0-9a-f]{7,64}', hexsha):
+    return jsonify({"error": "Give the commit's id, at least its first 7 characters: ?commit="}), 400
+  rows = (db_session
+          .query(CiCommit.project_id, CiCommit.hexsha, func.count(Batch.id), CiCommit.latest_output_datetime)
+          .join(Project, Project.id == CiCommit.project_id)
+          .outerjoin(Batch, Batch.ci_commit_id == CiCommit.id)
+          .filter(id_filter(CiCommit.hexsha, hexsha), Project.archived_at.is_(None), commit_is_listed())
+          .group_by(CiCommit.id)
+          .order_by(CiCommit.latest_output_datetime.desc().nulls_last(), CiCommit.project_id))
+  return jsonify([
+    {"project": project_id, "commit": commit_id, "batches": nb_batches, "latest_output_datetime": latest.isoformat() if latest else None}
+    for project_id, commit_id, nb_batches, latest in rows if is_authorized_user(None, project_id)
+  ])
 
 
 def scope_and_origins(scopes=SCOPES):
