@@ -1,6 +1,6 @@
 import {
-  assignLanes, barBox, drawInterval, edgeSpeed, fitInterval, isDuring, moveBoundary, moveInterval, nextTo, pickAt, resizeInterval, snapPoints,
-  stepInterval, touching, windowAround, windowWith,
+  assignLanes, barBox, drawInterval, edgeSpeed, fitInterval, fitTime, isDuring, lastTime, moveBoundary, moveInterval,
+  nextTo, pickAt, pixelStep, resizeInterval, snapPoints, stepInterval, touching, windowAround, windowFollowing, windowWith,
 } from '../intervals';
 import { formatLength, shortRange, timeTicks } from '../time';
 
@@ -76,7 +76,9 @@ describe('intervals', () => {
   it('are gone through as they start, around the ends', () => {
     const regions = [{ id: 'b', start: 3, end: 4 }, { id: 'a', start: 1, end: 2 }, { id: 'whole' }, { id: 'long', start: 1, end: 5 }];
     const from = id => stepInterval(regions, id, 1).id;
-    expect(['whole', 'long', 'a', 'b'].map(from)).toEqual(['long', 'a', 'b', 'whole']);
+    expect(['whole', 'long', 'a', 'b'].map(from)).toEqual(['a', 'b', 'long', 'whole']);
+    // at the same time: in the order of the app's list
+    expect(from('a')).toBe('long');
     expect(stepInterval(regions, 'whole', -1).id).toBe('b');
     expect(stepInterval(regions, null, 1, 2).id).toBe('b');
     expect(stepInterval(regions, null, -1, 3.5).id).toBe('b');
@@ -112,8 +114,55 @@ describe('lanes', () => {
 
   it('stay when a region just made gets the id it is saved with', () => {
     const late = { start: 6, end: 7 };
-    const before = { of: { a: 0, b: 1, 'new-1': 1 }, times: { a, b, 'new-1': late } };
+    const before = assignLanes([a, b, { id: 'new-1', ...late }]);
+    before.parts[0].of['new-1'] = 1;
     expect(assignLanes([a, b, { id: 12, ...late }], before).of).toEqual({ a: 0, b: 1, 12: 1 });
+  });
+});
+
+it("are first for those people can edit: the others are in lanes of their own", () => {
+  const theirs = [{ id: 'x', start: 0, end: 9, readOnly: true }, { id: 'y', start: 6, end: 7, readOnly: true }];
+  const mine = [{ id: 'a', start: 1, end: 2 }, { id: 'b', start: 1.5, end: 3 }];
+  const before = assignLanes([...theirs, ...mine]);
+  expect(before).toMatchObject({ of: { a: 0, b: 1, x: 2, y: 3 }, count: 4 });
+  expect(assignLanes([...theirs, mine[0]], before)).toMatchObject({ of: { a: 0, x: 1, y: 2 }, count: 3 });
+});
+
+describe('times', () => {
+  it('are never after the end of the file, even rounded', () => {
+    const duration = 5.0166666;
+    expect(lastTime(duration)).toBe(5.016666);
+    expect(lastTime(20)).toBe(20);
+    expect(fitInterval({ start: 5, end: 9 }, { duration })).toEqual({ start: 5, end: 5.016666 });
+    expect(moveInterval({ start: 1, end: 2 }, 10, { duration }).end).toBeLessThanOrEqual(duration);
+    expect(fitTime(9, { duration })).toBe(5.016666);
+    expect(fitTime(-1, { duration })).toBe(0);
+  });
+
+  it('that people type are the closest start of a frame', () => {
+    const starts = [0, 0.1, 0.35, 0.4];
+    const frames = { at: t => starts.findLast(start => start <= t + 1e-4) ?? 0, next: t => starts.find(start => start > t + 1e-4) ?? 0.5 };
+    const fit = t => fitTime(t, { duration: 0.5, frames });
+    expect([0.11, 0.3, 0.349, 0.5, 2].map(fit)).toEqual([0.1, 0.35, 0.35, 0.5, 0.5]);
+  });
+});
+
+describe('arrow keys', () => {
+  it('move by about a pixel, a round number', () => {
+    expect([0.0207, 0.0104, 0.0009, 0.004, 0.08].map(pixelStep).map(step => Number(step.toPrecision(3)))).toEqual([0.02, 0.01, 0.001, 0.005, 0.1]);
+    expect(pixelStep(1e-9)).toBe(1e-6);
+  });
+
+  it('take the window along, always as wide', () => {
+    const shown = { start: 2, end: 4 };
+    expect(windowFollowing({ start: 2.5, end: 3 }, shown, 10, 'end')).toBe(shown);
+    const after = windowFollowing({ start: 3.5, end: 4.1 }, shown, 10, 'end');
+    expect(after.end - after.start).toBeCloseTo(2);
+    expect(after.end).toBeCloseTo(4.26);
+    // longer than the window: the end that moves
+    const long = windowFollowing({ start: 1, end: 6 }, shown, 10, 'end');
+    expect(long.end - long.start).toBeCloseTo(2);
+    expect(long.end).toBeCloseTo(6.16);
   });
 });
 

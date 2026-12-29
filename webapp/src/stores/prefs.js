@@ -71,6 +71,8 @@ export const usePrefsStore = create()(persist(
     textWrap: {},
     // the audio viewers draw waveforms in dB (viewers/audio/)
     audioWaveformDb: false,
+    // over the runs' sounds and videos, what people marked on their input and the run didn't use (viewers/timedAnnotations.js)
+    timedAnnotations: false,
     // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
     cardsFullWidth: {},
     // the width of the run pane (components/runPane/), in px. null: about half of the page
@@ -192,6 +194,7 @@ export const usePrefsStore = create()(persist(
       return { visualizationsOrder: order ? { ...others, [project ?? '']: order } : others };
     }),
     setAudioWaveformDb: on => set({ audioWaveformDb: !!on }),
+    setTimedAnnotations: on => set({ timedAnnotations: !!on }),
     setTextWrap: (kind, on) => set(state => ({ textWrap: { ...state.textWrap, [kind]: !!on } })),
     setCardsFullWidth: (project, on) => set(state => {
       const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};

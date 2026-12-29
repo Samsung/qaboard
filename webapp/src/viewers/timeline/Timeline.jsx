@@ -25,7 +25,7 @@ const useTouch = () => {
   const [touch] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
   return touch;
 };
-const nameOf = region => region.label || (region.readOnly ? 'Region' : 'No label');
+const nameOf = region => region.label || 'Region';
 const describeRange = range => `${shortRange(range)} · ${formatLength(range.end - range.start)}`;
 
 // memo: the playhead moves at each frame, and there can be hundreds of bars.
@@ -147,7 +147,7 @@ export const Timeline = ({ what, drag, startDrag, shown, width, time, guide = nu
   const dragged = drag && !is_new ? { [drag.id]: { start: drag.start, end: drag.end }, ...(drag.also ? { [drag.also.id]: drag.also } : {}) } : null;
 
   // the lanes of before a change decide where the others stay. Not during a drag: nothing jumps under the pointer
-  const key = JSON.stringify(intervals.map(({ id, start, end }) => [String(id), start, end]));
+  const key = JSON.stringify(intervals.map(({ id, start, end, readOnly }) => [String(id), start, end, !!readOnly]));
   const [lanes, setLanes] = useState(() => ({ key, ...assignLanes(intervals) }));
   if (lanes.key !== key) setLanes({ key, ...assignLanes(intervals, lanes) });
 
@@ -161,6 +161,13 @@ export const Timeline = ({ what, drag, startDrag, shown, width, time, guide = nu
     if (top < element.scrollTop) element.scrollTop = top;
     else if (top + lane_height > element.scrollTop + element.clientHeight) element.scrollTop = top + lane_height - element.clientHeight;
   }, [selected_lane, selected_id, lane_height]);
+
+  // the keys go on from the bar of the one selected, when they were on another's
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (!focused?.matches('.qa-timeline-bar') || !scroller.current?.contains(focused)) return;
+    scroller.current.querySelector('.qa-timeline-selected .qa-timeline-bar')?.focus({ preventScroll: true });
+  }, [selected_id]);
 
   if (timed.length === 0 && !can_create) return null;
   const x = t => (t - shown.start) / (shown.end - shown.start) * width;

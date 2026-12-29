@@ -15,6 +15,12 @@ export const SAME_TIME = 1e-4;
 const clamp = (x, min, max) => Math.min(Math.max(min, max), Math.max(min, x));
 // as they're saved: to the microsecond
 export const roundTime = t => Math.round(t * 1e6) / 1e6;
+// The last time an interval can have: rounding must not put it after the end of the file
+export const lastTime = duration => {
+  if (!(duration > 0)) return 0;
+  const rounded = roundTime(duration);
+  return rounded > duration ? Math.max(0, roundTime(rounded - 1e-6)) : rounded;
+};
 
 export const isTimed = region => Number.isFinite(region?.start) && Number.isFinite(region?.end) && region.end > region.start;
 export const sameInterval = (a, b) => !!a && !!b && Math.abs(a.start - b.start) < 1e-6 && Math.abs(a.end - b.end) < 1e-6;
@@ -28,9 +34,16 @@ const nearestFrame = (t, frames) => {
   return t - before <= after - t ? before : after;
 };
 
+// A time typed or pasted: in the file, and for videos the start of a frame, the closest. The end of the file stays: a region can end there
+export const fitTime = (t, { duration, frames }) => {
+  const last = lastTime(duration);
+  const time = clamp(t, 0, last);
+  return time === last ? last : roundTime(clamp(nearestFrame(time, frames), 0, last));
+};
+
 // Inside the file, on frames, and long enough: `fixed`, the end that stays where it is when there's no room, 'start' or 'end'
 export const fitInterval = ({ start, end }, { duration, frames }, fixed = 'start') => {
-  const last = Math.max(0, duration);
+  const last = lastTime(duration);
   let a = clamp(nearestFrame(clamp(Math.min(start, end), 0, last), frames), 0, last);
   let b = clamp(nearestFrame(clamp(Math.max(start, end), 0, last), frames), 0, last);
   const after = t => Math.min(last, frames ? frames.next(t) : t + MIN_LENGTH);
@@ -109,14 +122,16 @@ export const nextTo = ({ start, end }, limits) => {
   return fitInterval({ start, end }, limits);
 };
 
-// In the order people go through them: as they start, the longest first, and what has no time before the others
+// In the order people go through them, the one of the app's list: as they start, then as they're given (sorts are stable). What has no
+// time is before the others
 const start_of = region => isTimed(region) ? region.start : -1;
-const end_of = region => isTimed(region) ? region.end : Infinity;
-export const byTime = (a, b) => start_of(a) - start_of(b) || end_of(b) - end_of(a);
+export const byStart = (a, b) => start_of(a) - start_of(b);
+// ... and in lanes: the longest first
+const byTime = (a, b) => byStart(a, b) || b.end - a.end;
 
 // The next (by: 1) or previous (-1) one, around the ends. Without one selected: the first from the playhead, or before it
 export const stepInterval = (regions, selected, by, time = 0) => {
-  const ordered = [...regions].sort(byTime);
+  const ordered = [...regions].sort(byStart);
   if (ordered.length === 0) return null;
   const index = ordered.findIndex(region => region.id === selected);
   if (index >= 0) return ordered.at((index + by) % ordered.length);
@@ -131,9 +146,17 @@ export const pickAt = (intervals, time, selected) => {
   return there[(there.findIndex(interval => interval.id === selected) + 1) % there.length];
 };
 
-// Which lane each interval is in, so that they don't overlap: { of: { [id]: lane }, count, times }.
+// Which lane each interval is in, so that they don't overlap: { of: { [id]: lane }, count, parts }. Those people can edit are
+// first, the others (readOnly) in lanes of their own after them.
 // previous: the lanes before a change. Those that didn't change stay where they are, what moved goes where there's room.
 export const assignLanes = (intervals, previous = null) => {
+  const parts = [false, true].map((read_only, i) => lanesOf(intervals.filter(({ readOnly }) => !!readOnly === read_only), previous?.parts?.[i]));
+  const [own, others] = parts;
+  const after = Object.fromEntries(Object.entries(others.of).map(([id, lane]) => [id, lane + own.count]));
+  // `of` can have a symbol: what's being drawn
+  return { of: { ...own.of, ...after }, count: own.count + others.count, parts };
+};
+const lanesOf = (intervals, previous) => {
   const lanes = [];
   const of = {};
   const fits = (lane, { start, end }) => (lanes[lane] ?? []).every(other => end <= other.start + SAME_TIME || start >= other.end - SAME_TIME);
@@ -191,6 +214,21 @@ export const windowWith = (interval, shown, duration, room = 0.08) => {
   if (interval.end - interval.start > span * (1 - 2 * room)) return windowAround(interval, duration, room);
   const start = clamp(interval.start < shown.start ? interval.start - room * span : interval.end + room * span - span, 0, duration - span);
   return { start, end: start + span };
+};
+
+// ... to see one that moves by steps, or the only end that does (`edge`: 'start' or 'end'). Always as wide: steps are its pixels
+export const windowFollowing = (interval, shown, duration, edge, { whole = true, room = 0.08 } = {}) => {
+  const span = shown.end - shown.start;
+  const fits = whole && interval.end - interval.start <= span * (1 - 2 * room);
+  return windowWith(fits ? interval : { start: interval[edge], end: interval[edge] }, shown, duration, room);
+};
+
+// The seconds an arrow key moves something by: about a pixel, rounded to 1, 2 or 5 of a power of ten
+export const pixelStep = seconds_per_pixel => {
+  const power = 10 ** Math.floor(Math.log10(seconds_per_pixel));
+  const [step] = [1, 2, 5, 10].map(k => k * power).sort((a, b) => Math.abs(Math.log(a / seconds_per_pixel)) - Math.abs(Math.log(b / seconds_per_pixel)));
+  // times are to the microsecond
+  return Math.max(1e-6, step);
 };
 
 // The part of the file to show to see an interval, with some around

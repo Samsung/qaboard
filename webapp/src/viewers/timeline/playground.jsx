@@ -51,7 +51,7 @@ const Playground = () => {
       return { start: from, end: from + end - start };
     }),
   }, what.press);
-  useKeysAround(root, true, what.onKey);
+  useKeysAround(root, true, true, what.onKey);
   const card = what.selected && !drag && props.renderSelectedRegion?.(what.selected);
   // the page's keys come here too
   // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- see above

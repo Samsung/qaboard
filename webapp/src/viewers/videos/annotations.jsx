@@ -5,12 +5,29 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { RegionEditor } from '../../image-viewer/regionEditor';
 import { Button } from '../../image-viewer/ui';
 import { RegionCard, Timeline } from '../timeline/Timeline';
-import { isDuring, isTimed } from '../timeline/intervals';
+import { fitInterval, isDuring, isTimed, SAME_TIME } from '../timeline/intervals';
 import { formatLength, shortRange, shortTime } from '../timeline/time';
 import { useIntervalDrag } from '../timeline/useIntervalDrag';
 import { transformOf } from './viewTransform';
 
 export const isBox = region => [region?.x, region?.y, region?.w, region?.h].every(Number.isFinite);
+// Not in the frame shown: its box shows only because it's selected, and isn't edited from there
+export const isAway = (region, controller) => isBox(region) && !isDuring(region, controller.time);
+
+// Its size changed with an arrow key, from its top left corner: a pixel, or 10 with Shift. bounds: { width, height }
+export const resizeBox = ({ x, y, w, h }, key, shift, bounds) => {
+  const [by_w, by_h] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+  const k = shift ? 10 : 1;
+  const within = (size, by, room) => Math.max(1, Math.min(room > 0 ? room : Infinity, size + by * k));
+  return { x, y, w: within(w, by_w, bounds?.width - x), h: within(h, by_h, bounds?.height - y) };
+};
+// The end of a moment, moved by a frame, or 10 with Shift
+export const moveEnd = ({ start, end }, by, shift, { duration, frames }) => {
+  let to = end;
+  // before the end of a frame, not at the start of the next one
+  for (let i = 0; i < (shift ? 10 : 1); i++) to = by > 0 ? frames.next(to) : frames.at(to - 2 * SAME_TIME);
+  return fitInterval({ start, end: Math.max(start, to) }, { duration, frames });
+};
 
 // The frames of a video, as the timeline snaps to them (../timeline/intervals.js)
 export const framesOf = controller => ({
@@ -36,12 +53,12 @@ export const useRegionsNow = (controller, { regions, selected }) => {
     return regions.flatMap((region, i) => isDuring(region, time) ? [i] : []).join();
   });
   const shown = key === '' ? [] : key.split(',').map(i => regions[Number(i)]).filter(Boolean);
-  const away = isBox(selected) && !shown.includes(selected) ? { ...selected, label: `${selected.label || 'No label'} · at ${shortRange(selected)}` } : null;
+  const away = isBox(selected) && !shown.includes(selected) ? { ...selected, label: `${selected.label || 'Region'} · at ${shortRange(selected)}` } : null;
   return { boxes: [...shown.filter(isBox), ...(away ? [away] : [])], whole: shown.filter(region => isTimed(region) && !isBox(region)), away };
 };
 
-// The boxes of this time, that people change like on images
-export const PictureRegions = ({ controller, what, media, ...editor }) => {
+// The boxes of this time, that people change like on images. onPick(id): a click selected or ticked one
+export const PictureRegions = ({ controller, what, media, onPick, ...editor }) => {
   const { boxes, away } = useRegionsNow(controller, what);
   return <>
     {/* before the editor, that styles.css dims and dashes with it. The editor's parent has to be the picture's */}
@@ -55,9 +72,14 @@ export const PictureRegions = ({ controller, what, media, ...editor }) => {
       drawingLabel={what.drawing_label}
       hovered={what.hovered}
       onHover={what.hover}
-      canEdit={what.canEdit}
-      onSelect={what.select}
-      onToggle={what.toggle}
+      // out of its time, it can't be changed: picking it goes there first
+      canEdit={region => region.id !== away?.id && what.canEdit(region)}
+      onSelect={id => {
+        onPick(id);
+        if (away && id === away.id) what.go(what.selected);
+        else what.select(id);
+      }}
+      onToggle={what.toggle && (id => { onPick(id); what.toggle(id); })}
       onEdit={what.edit}
     />
   </>;
@@ -77,7 +99,7 @@ export const WholeRegions = ({ controller, what, view, pane, media }) => {
     style={{ left, top, width: Math.min(pane.width, t.x + t.width * t.scale) - left, height: Math.min(pane.height, t.y + t.height * t.scale) - top, borderColor: framed.color ?? undefined }}
   >
     {whole.slice(0, MAX_NAMES).map(region => <span key={region.id} className={region.id === hovered || region.id === selected_id ? 'video-whole-active' : undefined} style={{ borderColor: region.color ?? undefined }}>
-      {region.label || (region.readOnly ? 'Region' : 'No label')}
+      {region.label || 'Region'}
     </span>)}
     {whole.length > MAX_NAMES && <span>+{whole.length - MAX_NAMES}</span>}
   </div>;

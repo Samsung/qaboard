@@ -21,7 +21,7 @@ const Track = ({ shown = ALL, onPan, time: initial_time = 5, ...props }) => {
   const what = useTimeRegions(props, {
     ...player, duration: 10, time: () => time, isPlaying: () => playing,
     seek: t => { player.seek(t); setTime(t); },
-    nudge: (region, key, shift) => {
+    nudge: (region, key, { shift }) => {
       const by = { ArrowLeft: -1, ArrowRight: 1 }[key] * (shift ? 0.1 : 0.01);
       if (!by) return null;
       const { start, end } = moveInterval(region, by, { duration: 10 });
@@ -36,6 +36,7 @@ const Track = ({ shown = ALL, onPan, time: initial_time = 5, ...props }) => {
       <Timeline what={what} drag={drag} startDrag={startDrag} shown={shown} width={1000} time={time} guide={guide} onGuide={setGuide} ruler onSeek={setTime} empty="Drag here"/>
     </div>
     <output aria-label="message">{what.message}</output>
+    <output aria-label="status">{what.status}</output>
     {card && <RegionCard root={root} find={() => null}>{card}</RegionCard>}
   </div>;
 };
@@ -112,6 +113,17 @@ describe('the track', () => {
     expect(onRegionChange).toHaveBeenLastCalledWith(1, { start: 1, end: 5 }, { reason: 'resize' });
     drag(handle('end'), 300, 494, { ctrlKey: true });
     expect(onRegionChange).toHaveBeenLastCalledWith(1, { start: 1, end: 4.94 }, { reason: 'resize' });
+  });
+
+  it("doesn't snap to regions people can't edit, nor when Ctrl is held before the drag", () => {
+    const { onRegionChange, onRegionCreate } = track({ selectedRegion: 1, time: 9 });
+    // the other's read-only one starts at 6 s
+    drag(handle('end'), 300, 595);
+    expect(onRegionChange).toHaveBeenLastCalledWith(1, { start: 1, end: 5.95 }, { reason: 'resize' });
+    drag(lanes(), 850, 896);
+    expect(onRegionCreate).toHaveBeenLastCalledWith({ start: 8.5, end: 9 });
+    drag(lanes(), 850, 896, { ctrlKey: true });
+    expect(onRegionCreate).toHaveBeenLastCalledWith({ start: 8.5, end: 8.96 });
   });
 
   it('moves the end two share with Shift', () => {
@@ -218,12 +230,56 @@ describe('the keys', () => {
     expect(onRegionSelect).toHaveBeenLastCalledWith(null);
     expect(onRegionCreate).not.toHaveBeenCalled();
     key('Escape');
-    // inside: its end. Before: its start
-    key('o');
-    again({ selectedRegion: 2 });
+    // before it: another one too
+    again({ selectedRegion: 3, editableRegions: regions.map(region => ({ ...region, readOnly: false })) });
+    key('i');
+    key('Escape');
+    expect(onRegionChange).not.toHaveBeenCalled();
+    // inside: its start
+    again({ selectedRegion: 1 });
     key('I', { shiftKey: true });
     key('i');
-    expect(onRegionChange).toHaveBeenLastCalledWith(2, { start: 3, end: 4 }, { reason: 'resize' });
+    expect(onRegionChange).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('message')).toHaveTextContent('It starts here already');
+    // a click in it goes there
+    click(bar(/Siren/), 200);
+    key('i');
+    expect(onRegionChange).toHaveBeenLastCalledWith(1, { start: 2, end: 3 }, { reason: 'resize' });
+  });
+
+  it('never change the region selected while it plays: I starts another one', () => {
+    playing = true;
+    const { onRegionChange, onRegionSelect } = track({ selectedRegion: 1, time: 2 });
+    key('i');
+    expect(onRegionChange).not.toHaveBeenCalled();
+    expect(onRegionSelect).toHaveBeenLastCalledWith(null);
+    expect(screen.getByLabelText('message')).toHaveTextContent('Starts at 0:02');
+  });
+
+  it('tell the app that a start is marked, until the key that ends it is over', () => {
+    vi.useFakeTimers();
+    const onMarkingChange = vi.fn();
+    const { unmount } = track({ time: 2, onMarkingChange });
+    expect(onMarkingChange).not.toHaveBeenCalled();
+    key('i');
+    expect(onMarkingChange.mock.calls).toEqual([[true]]);
+    key('Escape');
+    expect(onMarkingChange).toHaveBeenCalledTimes(1);
+    act(() => vi.runOnlyPendingTimers());
+    expect(onMarkingChange.mock.calls).toEqual([[true], [false]]);
+    key('i');
+    unmount();
+    vi.runAllTimers();
+    expect(onMarkingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('say which region [ and ] select, and the focus follows from bar to bar', () => {
+    const { again } = track({ selectedRegion: 1 });
+    bar(/Siren/).focus();
+    key(']');
+    again({ selectedRegion: 2 });
+    expect(screen.getByLabelText('status')).toHaveTextContent('Horn, 0:03–0:04, 2 of 3');
+    expect(bar(/Horn/)).toHaveFocus();
   });
 
   it('nudge, sent once people stop', () => {
@@ -255,6 +311,7 @@ describe('the keys', () => {
     expect(props.onRegionCopy).toHaveBeenCalledWith(1);
     key('v', { ctrlKey: true });
     expect(props.onRegionPaste).toHaveBeenCalledTimes(1);
+    expect(props.onRegionPaste).toHaveBeenLastCalledWith({ time: expect.any(Number) });
     key('z', { ctrlKey: true });
     key('Z', { ctrlKey: true, shiftKey: true });
     expect([props.onUndo, props.onRedo].map(mock => mock.mock.calls.length)).toEqual([1, 1]);
@@ -291,4 +348,14 @@ it('goes to a region each time the app asks', () => {
   expect(player.focus.mock.calls).toEqual([[regions[1]]]);
   again({ focusRegion: { id: 2 } });
   expect(player.focus).toHaveBeenCalledTimes(2);
+});
+
+it('gives the app what it needs for the times people type', () => {
+  const onMedia = vi.fn();
+  const { again } = track({ onMedia });
+  expect(onMedia).toHaveBeenCalledTimes(1);
+  const { duration, snap, frameAt } = onMedia.mock.calls[0][0];
+  expect([duration, snap(3.2), snap(12), snap(-1), frameAt(3)]).toEqual([10, 3.2, 10, 0, null]);
+  again({ onMedia, selectedRegion: 1 });
+  expect(onMedia).toHaveBeenCalledTimes(1);
 });

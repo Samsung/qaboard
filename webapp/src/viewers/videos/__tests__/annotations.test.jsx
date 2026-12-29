@@ -97,10 +97,74 @@ describe('annotations on a video', () => {
 
   it('moves a box with the arrows, the frames with , and .', async () => {
     const { onRegionChange } = await open({ editableRegions: regions, selectedRegion: 1 });
+    key('I', { shiftKey: true });
     key('ArrowRight');
     key('ArrowDown', { shiftKey: true });
     key('.');
     expect(onRegionChange.mock.calls).toEqual([[1, { x: 11, y: 30, w: 100, h: 50 }, { reason: 'nudge' }]]);
+  });
+
+  it('changes the size of a box with Alt and the arrows, the end of what has none', async () => {
+    const { onRegionChange, again } = await open({ editableRegions: regions, selectedRegion: 3 });
+    expect([key('ArrowLeft', { altKey: true }), key('ArrowDown', { altKey: true, shiftKey: true })]).toEqual([true, true]);
+    key('.');
+    expect(onRegionChange).toHaveBeenLastCalledWith(3, { x: 200, y: 20, w: 49, h: 60 }, { reason: 'nudge' });
+    again({ selectedRegion: 2 });
+    key('ArrowLeft', { altKey: true });
+    key('.');
+    expect(onRegionChange).toHaveBeenLastCalledWith(2, { start: 4, end: 5.96 }, { reason: 'nudge' });
+  });
+
+  it("goes to the time of a box before it's changed", async () => {
+    const { container, onRegionChange, onRegionCreate, again } = await open({ editableRegions: regions, selectedRegion: 1 });
+    const handles = () => container.querySelectorAll('.qiv-edit-parts').length;
+    expect(handles()).toBe(0);
+    expect(key('ArrowRight')).toBe(true);
+    expect(container.querySelector('video').currentTime).toBeCloseTo(1, 1);
+    expect(boxes()).toContain('Car');
+    expect(handles()).toBe(1);
+    key(',');
+    expect(onRegionChange).not.toHaveBeenCalled();
+    // away again: by its label
+    expect(handles()).toBe(0);
+    const label = [...document.querySelectorAll('.qiv-outline-label')].find(element => /Car/.test(element.textContent));
+    fireEvent.pointerDown(label, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 12 });
+    fireEvent.pointerUp(label, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 12 });
+    expect(boxes()).toContain('Car');
+    // or on it
+    key(',');
+    fireEvent.pointerDown(stage(), { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 50, clientY: 40 });
+    fireEvent.pointerUp(stage(), { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 50, clientY: 40 });
+    expect(boxes()).toContain('Car');
+    // also while drawing, where the editor has the pointer
+    again({ drawing: true });
+    key(',');
+    expect(boxes()).not.toContain('Car');
+    const editor = container.querySelector('.qiv-editor');
+    fireEvent.pointerDown(editor, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 50, clientY: 40 });
+    fireEvent.pointerUp(editor, { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 50, clientY: 40 });
+    expect(boxes()).toContain('Car');
+    expect(onRegionCreate).not.toHaveBeenCalled();
+  });
+
+  it('gives the app its frames, for the times people type, and says what the keys mark', async () => {
+    const onMedia = vi.fn(), onMarkingChange = vi.fn();
+    await open({ editableRegions: [], onMedia, onMarkingChange });
+    const { duration, snap, frameAt } = onMedia.mock.lastCall[0];
+    expect([duration, snap(1.03), snap(99), frameAt(1.05)]).toEqual([10, 1.04, 10, 26]);
+    key('.');
+    key('i');
+    expect(onMarkingChange).toHaveBeenLastCalledWith(true);
+    expect(document.querySelector('.qa-timeline-status[role="status"]')).toHaveTextContent('Starts at 0:00.04');
+  });
+
+  it('is what the page is about with pageKeys: the arrows step wherever the focus is', async () => {
+    const { container, again } = await open({ editableRegions: regions });
+    const press = () => !fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(press()).toBe(false);
+    again({ pageKeys: true });
+    expect(press()).toBe(true);
+    expect(container.querySelector('video').currentTime).toBeCloseTo(0.06);
   });
 
   it('copies in time what has one, else next to it', async () => {
