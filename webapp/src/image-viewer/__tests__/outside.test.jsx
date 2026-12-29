@@ -62,4 +62,14 @@ describe('outside', () => {
     expect(container.querySelector('.qiv-stage')).not.toBeNull();
     expect(container.querySelector('.qiv-toolbar, .qiv-tool-group, .qiv-readout, .qiv-analysis')).toBeNull();
   });
+
+  it('has the names of images the app frames above them, as tabs that flip a single one', async () => {
+    const { container } = render(<ImageViewer image="/new.png" reference="/reference.png" defaultMode="single" outside={{ ...place(), gap: 28 }}/>);
+    await act(async () => {});
+    const shown = () => [...container.querySelectorAll('.qiv-names [data-shown]')].map(tab => tab.textContent);
+    expect(container.querySelector('.qiv-stage .qiv-label')).toBeNull();
+    expect(shown()).toEqual(['new']);
+    fireEvent.click(within(container.querySelector('.qiv-names')).getByText('reference'));
+    expect(shown()).toEqual(['reference']);
+  });
 });

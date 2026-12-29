@@ -369,17 +369,17 @@ html:not([data-sim-look="clean"], .bp6-dark) .qa-sim :is(.qiv-tool-group > div .
 .qa-sim .qiv-tool-group .qiv-popover .qiv-button { font: inherit; }
 
 /* the images, each in its frame: the input is large, small on the left, or closed */
-.qa-sim-frames { flex: 1; min-height: 160px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 3px; }
+.qa-sim-frames { flex: 1; min-height: 160px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 3px 16px; padding: 0 12px 8px; }
 .qa-sim-frames[data-input="large"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.qa-sim-frames[data-input="large"][data-compared] { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.qa-sim-frames[data-input="large"][data-compared] { grid-template-columns: minmax(0, calc((100% - 140px) / 3 + 48px)) minmax(0, 1fr); } /* the three images are as large */
 .qa-sim-frames[data-input="small"] { grid-template-columns: 210px minmax(0, 1fr); }
 .qa-sim .qa-sim-frames > .qa-sim-panel { max-height: none; align-self: stretch; }
 .qa-sim .qa-sim-frames[data-input="small"] > .qa-sim-panel:first-child { align-self: start; height: 190px; max-height: 100%; }
 /* like in a binder: the streams are tabs, and the one shown is a page with its tab, one color, that the images lie on.
    The page of the image selected is colored: the tools work on it */
-.qa-sim .qa-sim-frame { --sheet: var(--sim-page); background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+.qa-sim .qa-sim-frame { --sheet: var(--sim-page); --page: min(100%, var(--images, 100%) + 2 * var(--around)); --around: 24px; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
 .qa-sim .qa-sim-frame[data-selected] { --sheet: var(--sim-page-selected); }
-html[data-sim-palette] .qa-sim .qa-sim-frames > .qa-sim-frame > h3 { position: relative; z-index: 1; align-items: flex-end; gap: 0; min-height: 26px; margin: 0 0 -1px; padding: 0 10px; background: none; border-radius: 0; box-shadow: none; }
+html[data-sim-palette] .qa-sim .qa-sim-frames > .qa-sim-frame > h3 { position: relative; z-index: 1; align-items: flex-end; gap: 0; width: var(--page); min-width: min-content; min-height: 26px; margin: 0 0 -1px calc((100% - var(--page)) / 2); padding: 0 10px; background: none; border-radius: 0; box-shadow: none; }
 .qa-sim-frame > h3 > strong { align-self: center; margin-right: 10px; }
 .qa-sim-frame > h3 button { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 12px; margin-right: -1px; font: var(--sim-size)/18px var(--sim-font); color: var(--sim-muted); background: var(--sim-tab); border: 1px solid var(--sim-edge); border-radius: var(--sim-round) var(--sim-round) 0 0; cursor: pointer; }
 .qa-sim-frame > h3 button:hover:not(:disabled) { color: var(--sim-text); background: var(--sim-caption-end); }
@@ -389,19 +389,31 @@ html[data-sim-palette] .qa-sim .qa-sim-frames > .qa-sim-frame > h3 { position: r
 .qa-sim-frame > h3 :is(.qa-sim-reopen, .qa-sim-fold) { align-self: center; height: 19px; padding: 0 8px; margin: 0; color: var(--sim-text); background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised); }
 .qa-sim-frame > h3 .qa-sim-reopen { margin-right: 12px; }
 .qa-sim-folds { display: flex; gap: 3px; align-self: center; margin-left: auto; }
-.qa-sim-room { flex: 1; min-height: 0; display: grid; align-content: center; padding: 6px 8px 8px; overflow: hidden; background: var(--sheet); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); }
+.qa-sim-room { position: relative; flex: 1; min-height: 0; display: grid; align-content: center; padding: 14px var(--around) 22px; overflow: hidden; }
+.qa-sim-room::before { content: ""; position: absolute; inset: 0 auto 0 calc((100% - var(--page)) / 2); width: var(--page); background: var(--sheet); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); }
+.qa-sim-room > * { position: relative; min-width: 0; }
+/* the small input has no room to lose */
+.qa-sim-frames[data-input="small"] > .qa-sim-frame:first-child { --around: 14px; }
+.qa-sim-frames[data-input="small"] > .qa-sim-frame:first-child > .qa-sim-room { padding-block: 14px; }
 html[data-sim-palette] { --sim-page: color-mix(in srgb, var(--sim-face) 95%, #000000); --sim-page-selected: color-mix(in srgb, var(--sim-tint) 55%, #ffffff); --sim-tab: color-mix(in srgb, var(--sim-face) 90%, #000000); --sim-bezel: color-mix(in srgb, var(--sim-face) 87%, #000000); }
 html[data-sim-look="clean"][data-sim-palette] { --sim-page: color-mix(in srgb, var(--sim-line) 50%, #ffffff); --sim-tab: #ffffff; --sim-bezel: color-mix(in srgb, var(--sim-edge) 32%, #ffffff); }
 html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-selected: var(--night-black); --sim-tab: var(--night-black); --sim-bezel: var(--night-black); }
 /* (on the line of the output's images, that have their names above) */
-.qa-sim-frames[data-input="large"][data-compared] > :first-child .qa-sim-room { padding-top: 31px; }
+.qa-sim-frames[data-input="large"][data-compared] > :first-child .qa-sim-room { padding-top: 47px; }
 .qa-sim-room .qa-sim-note { color: var(--sim-text); }
 .qa-sim-room .output-card { box-shadow: none; background: none; border-radius: 0; margin: 0; padding: 0; }
 .qa-sim-room .qiv.qaboard-image-viewer { --qiv-stage: var(--sheet); margin: 0; }
-/* the names of the images compared are written on the page, with their line in the analysis */
-.qa-sim-room .qiv-names .qiv-label { display: flex; align-items: center; gap: 7px; width: 100%; bottom: 2px; padding: 0 2px; font: 700 var(--sim-size)/20px var(--sim-font); color: var(--sim-text); background: none; box-shadow: none; }
+/* each image lies on its own white sheet. Compared, its name is on the sheet's tab, with its line in the analysis */
+.qa-sim-room .qiv-stage { overflow: visible; }
+.qa-sim-room :is(.qiv-pane, .qiv-tile) { box-shadow: 0 0 0 8px var(--sim-field), 0 0 0 9px var(--sim-edge); }
+.qa-sim-room .qiv-names { z-index: 1; height: 33px; }
+.qa-sim-room .qiv-names .qiv-label { display: flex; align-items: center; gap: 7px; height: 25px; bottom: 8px; margin-left: -9px; padding: 0 14px 0 10px; font: 700 var(--sim-size)/20px var(--sim-font); color: var(--sim-text); background: var(--sim-field); border: 1px solid var(--sim-edge); border-bottom: 0; border-radius: var(--sim-round) var(--sim-round) 0 0; box-shadow: none; }
 .qa-sim-room .qiv-names .qiv-label::before { content: ""; width: 18px; border-top: 2px solid; }
 .qa-sim-room .qiv-names .qiv-label.qiv-warning::before { border-top-style: dashed; }
+.qa-sim-room .qiv-names .qiv-label-diff::before { display: none; }
+.qa-sim-room .qiv-names-together span + span > .qiv-label { margin-left: -1px; }
+.qa-sim-room .qiv-names-together span:not([data-shown]) > .qiv-label { height: 22px; font-weight: 400; color: var(--sim-muted); background: var(--sim-tab); border-bottom: 1px solid var(--sim-edge); }
+.qa-sim-room .qiv-notes { right: calc((100% - var(--images, 100%)) / 2); }
 
 /* their histogram, profiles and statistics, always as high */
 .qa-sim .qa-sim-analysis { flex: none; height: clamp(170px, 30vh, 252px); max-height: none; margin-top: 3px; padding: 5px 9px 9px; background: var(--sim-face); box-shadow: var(--sim-raised); }

@@ -128,7 +128,8 @@ export const ImageViewer = ({
   quietToolbar = false,
   valuesBelow = false,
   // { tools, values, analysis, icons }: elements of the app where the toolbar (in groups, with captions), the values under
-  // the pointer and the analysis show, instead of around the images. null: not now, e.g. another viewer of the page has them
+  // the pointer and the analysis show, instead of around the images. null: not now, e.g. another viewer of the page has them.
+  // `gap`: between the images, for apps that frame them; `onStageWidth(width)`: how wide they all are
   outside = null,
   compareWith = [],
   compared: compared_prop,
@@ -424,6 +425,7 @@ export const ImageViewer = ({
   }, []);
   // in full screen, only the viewer shows: its tools are around the images
   const out = fullscreen ? null : outside;
+  const gap = out?.gap ?? GAP;
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
   // On touch screens, one finger scrolls the page, two move the images; in full screen, one moves them
   const [touch_first] = useState(touchFirst);
@@ -439,8 +441,8 @@ export const ImageViewer = ({
     : (typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight) - (out ? header_height : 0));
   const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen && !out, reveal_analysis);
   const fit = (columns, rows) => Math.floor(Math.max(0, Math.min(
-    (available - (columns - 1) * GAP) / columns,
-    (max_height - (rows - 1) * GAP) / rows / aspect,
+    (available - (columns - 1) * gap) / columns,
+    (max_height - (rows - 1) * gap) / rows / aspect,
   )));
   // The difference between the images: in a row, or in full screen, under them when the images are larger so
   const stacked = diff_between && fullscreen && fit(2, 2) > fit(3, 1);
@@ -448,16 +450,20 @@ export const ImageViewer = ({
   // compact: in one row, e.g. for a contact sheet where the rows of the page are runs
   // the values of every image show above them: the images take what's left, so that they stay in view
   const details_height = !fullscreen && show_details && !(compact && !chrome) ? 20 * (list.length + 1) + 32 : 0;
-  const grid = n_way ? gridLayout({ count: mode === 'single' ? 1 : list.length, available, maxHeight: Math.max(200, max_height - details_height), aspect, gap: GAP, columns: compact && !fullscreen ? list.length : null }) : null;
+  const grid = n_way ? gridLayout({ count: mode === 'single' ? 1 : list.length, available, maxHeight: Math.max(200, max_height - details_height), aspect, gap, columns: compact && !fullscreen ? list.length : null }) : null;
   const slot = index => grid.slot(mode === 'single' ? 0 : index);
   const pane_width = grid ? grid.width : stacked ? fit(2, 2) : fit(columns, 1);
   const pane_height = grid ? grid.height : Math.floor(pane_width * aspect);
-  const stage_width = grid ? grid.stageWidth : stacked ? 2 * pane_width + GAP : columns * pane_width + (columns - 1) * GAP;
-  const stage_height = grid ? grid.stageHeight : stacked ? 2 * pane_height + GAP : pane_height;
+  const stage_width = grid ? grid.stageWidth : stacked ? 2 * pane_width + gap : columns * pane_width + (columns - 1) * gap;
+  const stage_height = grid ? grid.stageHeight : stacked ? 2 * pane_height + gap : pane_height;
+  const onStageWidth = out?.onStageWidth;
+  useLayoutEffect(() => {
+    if (stage_width > 0) onStageWidth?.(stage_width);
+  }, [stage_width, onStageWidth]);
   // where the difference is
   const diff_position = !diff_between ? { left: 0, top: 0 }
-    : stacked ? { left: Math.round((pane_width + GAP) / 2), top: pane_height + GAP }
-    : { left: pane_width + GAP, top: 0 };
+    : stacked ? { left: Math.round((pane_width + gap) / 2), top: pane_height + gap }
+    : { left: pane_width + gap, top: 0 };
 
   // The images
   useEffect(() => {
@@ -798,8 +804,8 @@ export const ImageViewer = ({
       if (name === 'b') return { ...style, visibility: 'hidden', pointerEvents: 'none' };
       return single && shown_index !== anchor_index ? { ...style, ...slot(anchor_index), visibility: 'hidden' } : { ...style, ...slot(anchor_index), zIndex: 2 };
     }
-    if (side_by_side) return { ...style, left: name === first ? 0 : pane_width + GAP };
-    if (diff_between) return { ...style, left: name === first ? 0 : (stacked ? 1 : 2) * (pane_width + GAP) };
+    if (side_by_side) return { ...style, left: name === first ? 0 : pane_width + gap };
+    if (diff_between) return { ...style, left: name === first ? 0 : (stacked ? 1 : 2) * (pane_width + gap) };
     if (mode === 'wipe') return name === second ? { ...style, zIndex: 2, clipPath: `inset(0 0 0 ${wipe * pane_width}px)` } : { ...style, zIndex: 1 };
     if (mode === 'single') return name === first ? { ...style, zIndex: 2 } : { ...style, visibility: 'hidden' };
     // difference: the image receives the gestures, under the difference
@@ -812,8 +818,9 @@ export const ImageViewer = ({
   const resolution = name => sizes_differ ? <span className="qiv-label-detail">{formatSize(snapshot[name])}</span> : null;
   const sizeTitle = name => formatSize(snapshot[name]) ? ` ${names[name]}: ${formatSize(snapshot[name])}.` : '';
   // Side by side, the names are above the images, whose top left corner often has a title. Not in contact sheets, where each
-  // pixel counts
-  const names_above = comparing && !n_way && side_by_side && !(compact && !fullscreen);
+  // pixel counts. When the app frames the images, their names are above them whatever the comparison, for its tabs
+  const framed = out?.gap != null;
+  const names_above = comparing && !n_way && !(compact && !fullscreen) && (side_by_side || (framed && !stacked));
   const label = (name, position, style) => !comparing ? null : <button
     key={`label-${name}-${position}`}
     type="button"
@@ -827,6 +834,11 @@ export const ImageViewer = ({
     {/* revealed after a blind test, its letter goes with its name */}
     {blind ? names[name] : <ImageName image={images[name]} name={names[name]} files={files} />}{resolution(name)}
   </button>;
+
+  const diff_label = style => <span className="qiv-label qiv-label-left qiv-label-diff" style={style} title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>
+    {versus ? 'which is further' : 'difference'}
+    {!diff_between && <>{' '}<span className="qiv-label-detail">{versus ? `from ${target.label}` : `${names[first]} − ${names[second]}`}</span></>}
+  </span>;
 
   const pane_error = name => {
     const error = snapshot[name].error;
@@ -1222,7 +1234,12 @@ export const ImageViewer = ({
     {numeric && numeric.renderHeader?.({ controller, tiles, images, sizes, names, order: [first, second], comparing, mode, neutral: hidden, active: visible })}
     {!valuesBelow && !out && readout}
     {names_above && <div className="qiv-names" style={{ width: stage_width }}>
-      {[first, second].map(name => label(name, 'left', { left: paneStyle(name).left, maxWidth: pane_width }))}
+      {side_by_side || diff_between ? <>
+        {[first, second].map(name => label(name, 'left', { left: paneStyle(name).left, maxWidth: pane_width }))}
+        {diff_between && diff_label({ left: pane_width + gap, maxWidth: pane_width })}
+      </> : mode === 'difference' ? diff_label({ left: 0, maxWidth: pane_width })
+        // in the same place: one next to the other. A single image is flipped with its tab
+        : <div className="qiv-names-together">{(mode === 'single' ? ['a', 'b'] : [first, second]).map(name => <span key={name} data-shown={mode !== 'single' || name === first || undefined}>{label(name, 'left')}</span>)}</div>}
     </div>}
     </div>
     <div
@@ -1369,10 +1386,7 @@ export const ImageViewer = ({
         <Crosshair controller={controller} pane="diff" />
         {show_analysis && <GuideLine controller={controller} guide={guide} />}
         {/* alone, nothing else on the image says that it isn't one of the run's: the label also says of what it is */}
-        <span className="qiv-label qiv-label-left qiv-label-diff" title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>
-          {versus ? 'which is further' : 'difference'}
-          {!diff_between && <>{' '}<span className="qiv-label-detail">{versus ? `from ${target.label}` : `${names[first]} − ${names[second]}`}</span></>}
-        </span>
+        {!names_above && diff_label()}
         {diff_between && !numeric && <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus ? target.label : null} /></div>}
         {numeric?.refused && <div className="qiv-message qiv-pane-message"><strong>No difference</strong><span>{numeric.refused}</span></div>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
@@ -1382,8 +1396,8 @@ export const ImageViewer = ({
         {!numeric && <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />}
       </div>
       {mode === 'wipe' && !n_way && <>
-        {label(first, 'left')}
-        {label(second, 'right')}
+        {!names_above && label(first, 'left')}
+        {!names_above && label(second, 'right')}
         <div
           className="qiv-wipe"
           style={{ left: wipe * pane_width }}
@@ -1412,7 +1426,7 @@ export const ImageViewer = ({
           <div className="qiv-wipe-handle"><Icon icon="arrows-horizontal" size={14} /></div>
         </div>
       </>}
-      {mode === 'single' && !n_way && label(first, 'left')}
+      {mode === 'single' && !n_way && !names_above && label(first, 'left')}
       <Minimap controller={controller} image={hidden ? images[first] : images.a} size={size_a} />
     </div>
     {out && place(out.tools, 'qiv-tool-groups', <OwnIcons value={out.icons ?? null}>

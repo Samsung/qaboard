@@ -68,6 +68,8 @@ const icons = Object.fromEntries(Object.entries({
   'timeline-line-chart': 'profile', th: 'table',
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
 const not_selected = { tools: null, values: null, analysis: null };
+// between the images compared: each lies on its own sheet, with a border (simulation.css)
+const gap = 28;
 
 // The room there is in an element, that its content doesn't change
 const useRoom = () => {
@@ -88,14 +90,16 @@ const useRoom = () => {
   return [setElement, height];
 };
 
-// An image, or two when they're compared, in a frame. A click selects it, but not on the arrows that resize it
+// An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
 const Frame = ({ title, name, selected, onSelect, outside, before, after, ...streams }) => {
   const [room, height] = useRoom();
+  const [width, onStageWidth] = useState(null);
+  const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, onStageWidth }), [selected, outside]);
   const select = event => { if (!event.target.closest('.qa-sim-folds')) onSelect(); };
-  return <section className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} onPointerDownCapture={select} onFocusCapture={select}>
+  return <section className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={streams.shown && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
     <h3>{before}<strong>{title}</strong><StreamTabs {...streams}/>{after}</h3>
     <div className="qa-sim-room" ref={room}>
-      <ImageViewerOutside value={selected ? outside : not_selected}>
+      <ImageViewerOutside value={around}>
         {height !== null && <StreamFile {...streams} max_height={Math.max(100, height)}/>}
       </ImageViewerOutside>
     </div>

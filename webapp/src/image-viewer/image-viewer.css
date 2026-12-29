@@ -554,6 +554,19 @@
   bottom: 3px;
   box-shadow: none;
 }
+.qiv-names-together {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+}
+.qiv-names-together > span {
+  display: contents;
+}
+.qiv-names-together .qiv-label {
+  position: relative;
+  left: auto;
+  max-width: 50%;
+}
 .qiv-label-detail {
   margin-left: 6px;
   font-variant-numeric: tabular-nums;
