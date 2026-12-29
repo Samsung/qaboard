@@ -89,6 +89,7 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs([".github/workflows/ci.yaml"]), ("full", ALL))
     self.assertEqual(runs([".github/scripts/ci_changes.py"]), ("full", ALL))
     self.assertEqual(runs([".github/scripts/helm_e2e.py"])[1], {"helm-e2e"})
+    self.assertEqual(runs([".github/scripts/install_chromium.sh"])[1], {"webapp", "quickstart", "helm-e2e"})
     self.assertEqual(runs([".github/scripts/shuffled_tests.py"])[1], {"python"})  # the python job runs it
     self.assertEqual(runs([".github/workflows/website.yml"])[1], set())
 
@@ -112,6 +113,16 @@ class TestDecide(unittest.TestCase):
   def test_label_runs_the_end_to_end_jobs(self):
     self.assertEqual(runs(["webapp/src/a.jsx"], ["run-e2e"])[1], {"webapp", "docker", *E2E})
     self.assertEqual(runs(["webapp/src/a.jsx"], ["docs-media"])[1], {"webapp", "docker"})
+
+  def test_image_cache(self):
+    saves = ci_changes.saves_image_cache
+    # saving the layers makes the docker job longer: only when the slow ones are new
+    self.assertFalse(saves(["webapp/src/a.jsx", "backend/backend/compare.py", "qaboard/config.py", ".github/workflows/ci.yaml"]))
+    for path in ("webapp/package-lock.json", "backend/uv.lock", "website/yarn.lock", "backend/Dockerfile", "services/embeddings/server.py"):
+      self.assertTrue(saves(["webapp/src/a.jsx", path]), path)
+    # master's are those branches read
+    self.assertTrue(saves(["webapp/src/a.jsx"], full="push to master"))
+    self.assertTrue(saves(None))
 
   def test_events_that_run_everything(self):
     self.assertEqual(runs(None, full="release"), ("full", ALL))
@@ -179,6 +190,7 @@ class TestWorkflow(unittest.TestCase):
     for job in ci_changes.JOBS:
       self.assertIn(job, outputs)
       self.assertEqual(jobs[job]["if"], f"needs.changes.outputs.{job} == 'true'")
+    self.assertIn("image-cache", outputs)
     self.assertEqual(set(jobs["ci-ok"]["needs"]), {"changes", *ci_changes.JOBS})
     self.assertEqual(jobs["ci-ok"]["if"], "always()")
     # the publish waits for jobs that run on master

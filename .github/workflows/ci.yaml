@@ -1,7 +1,8 @@
 ---
 # https://help.github.com/en/actions/reference/workflow-syntax-for-github-actions
 # - python, webapp, backend, docker, helm and helm-e2e run in parallel
-# - Docker layers are cached in the GitHub Actions cache: unchanged images build in seconds
+# - Docker layers are cached in the GitHub Actions cache: unchanged images build in seconds. Branches read master's, and
+#   only save theirs when they change what the slow layers are built from (IMAGE_CACHE in ci_changes.py)
 # - The images are built once, tested (smoke tests, uploads, a zero-downtime rolling deploy; the backend's tests in
 #   its image; the helm chart on kind, with a real `qa batch`), and published to the GitHub container registry, ghcr.io/<owner>/qaboard
 #   (no secret needed: GITHUB_TOKEN). The official repository publishes to ghcr.io/samsung/qaboard, the default
@@ -64,6 +65,7 @@ jobs:
       helm-e2e: ${{ steps.changes.outputs.helm-e2e }}
       kubernetes-runner-e2e: ${{ steps.changes.outputs.kubernetes-runner-e2e }}
       site-directory: ${{ steps.changes.outputs.site-directory }}
+      image-cache: ${{ steps.changes.outputs.image-cache }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -202,7 +204,7 @@ jobs:
       # The docker image builds it again, but this takes seconds and fails faster
       - run: npm run build
         if: startsWith(matrix.part, 'e2e')
-      - run: npx playwright install --with-deps chromium
+      - run: ../.github/scripts/install_chromium.sh npx playwright
         if: startsWith(matrix.part, 'e2e')
       - name: npm run e2e
         if: startsWith(matrix.part, 'e2e')
@@ -324,24 +326,25 @@ jobs:
           source: .
           files: docker-compose.yml
           load: true
-          # One cache scope per image, or they overwrite each other.
+          # One cache scope per image, or they overwrite each other. Saving them takes 15 to 90 s at the end of the build:
+          # not on branches that build the slow layers from the same files as master (image-cache, ci_changes.py)
           # The labels link the published images to this repository on GitHub, and to their commit
           # (docs-media/snapshot.py records it as the demo data's app version).
           set: |
             *.labels.org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             *.labels.org.opencontainers.image.revision=${{ github.sha }}
             backend.cache-from=type=gha,scope=backend
-            backend.cache-to=type=gha,scope=backend,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'backend.cache-to=type=gha,scope=backend,mode=max,ignore-error=true' || '' }}
             frontend.cache-from=type=gha,scope=frontend
-            frontend.cache-to=type=gha,scope=frontend,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'frontend.cache-to=type=gha,scope=frontend,mode=max,ignore-error=true' || '' }}
             website.cache-from=type=gha,scope=website
-            website.cache-to=type=gha,scope=website,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'website.cache-to=type=gha,scope=website,mode=max,ignore-error=true' || '' }}
             proxy.cache-from=type=gha,scope=proxy
-            proxy.cache-to=type=gha,scope=proxy,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'proxy.cache-to=type=gha,scope=proxy,mode=max,ignore-error=true' || '' }}
             cantaloupe.cache-from=type=gha,scope=cantaloupe
-            cantaloupe.cache-to=type=gha,scope=cantaloupe,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'cantaloupe.cache-to=type=gha,scope=cantaloupe,mode=max,ignore-error=true' || '' }}
             embeddings.cache-from=type=gha,scope=embeddings
-            embeddings.cache-to=type=gha,scope=embeddings,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'embeddings.cache-to=type=gha,scope=embeddings,mode=max,ignore-error=true' || '' }}
       - name: Deploy
         # Silent runs fail after a minute, not 15: the end-to-end test of uploads kills one (.env: see docker-compose.yml).
         # It also starts a batch from the web app: the server runs it in its container only when asked to (local runner)
@@ -573,7 +576,7 @@ jobs:
           echo "docker compose up took $((SECONDS - start))s"
       - name: Check the demo data
         run: |
-          uvx --from playwright==1.56.0 playwright install --with-deps chromium
+          .github/scripts/install_chromium.sh uvx --from playwright==1.56.0 playwright
           uv run .github/scripts/demo_data_e2e.py http://localhost:5151
       - name: Start again
         run: |
@@ -617,8 +620,8 @@ jobs:
           echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
       - name: Make room on the disk
-        # The images are stored up to 3 times at once (docker, kind's archive, the node). Deleting takes 1 to 2 minutes,
-        # only do it when needed: runners had over 100 GB free after it
+        # The images are stored up to 4 times at once (buildx, docker, kind's archive, the node). Deleting takes 1 to 2
+        # minutes, only do it when needed: runners had 85 GB free without it
         run: |
           if [ "$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)" -lt 50 ]; then
             sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
@@ -648,9 +651,6 @@ jobs:
             docs-media/*.py
             .github/scripts/*.py
             uv.lock
-      # quickstart.yaml restores the demo data, from the demo-data image of this version
-      - name: Demo data
-        run: .github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
@@ -659,17 +659,36 @@ jobs:
           curl -sSfLo kind "https://kind.sigs.k8s.io/dl/$KIND_VERSION/kind-linux-amd64"
           sudo install kind /usr/local/bin/ && rm kind
           kind version && kubectl version --client
-      # The quickstart's commands, with the images built above instead of the published ones (no registry: they are
-      # loaded in the node, and the chart's image.pullPolicy is IfNotPresent)
-      - name: Quickstart
+      # quickstart.yaml restores the demo data, from the demo-data image of this version.
+      # Making it takes 2 minutes, mostly waiting: meanwhile, the quickstart's cluster starts and gets the images built
+      # above, instead of the published ones (no registry: they are loaded in the node, and the chart's image.pullPolicy
+      # is IfNotPresent)
+      - name: Demo data, and the cluster with the images
         run: |
           mkdir -p /tmp/qaboard
-          kind create cluster --name qaboard --config charts/qaboard/kind.yaml
-          docker buildx prune --all --force > /dev/null
           images=()
-          for service in backend frontend website proxy cantaloupe embeddings demo-data; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
-          kind load docker-image --name qaboard "${images[@]}"
-          docker image rm "${images[@]}" > /dev/null
+          for service in backend frontend website proxy cantaloupe embeddings; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
+          {
+            kind create cluster --name qaboard --config charts/qaboard/kind.yaml &&
+            echo "The cluster took ${SECONDS}s" &&
+            kind load docker-image --name qaboard "${images[@]}" &&
+            echo "The cluster and its images took ${SECONDS}s"
+          } > /tmp/kind.log 2>&1 &
+          cluster=$!
+          .github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"
+          echo "The demo data took ${SECONDS}s"
+          failed=0
+          wait "$cluster" || failed=$?
+          cat /tmp/kind.log
+          if [ "$failed" != 0 ]; then
+            echo "::error::Could not create the cluster or load the images"
+            exit 1
+          fi
+          kind load docker-image --name qaboard "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"
+          df -h /
+      # The quickstart's commands, in this cluster
+      - name: Quickstart
+        run: |
           # Helm 4.2.1 waited out the full --timeout after deleting hooks, then reported success anyway
           # (https://github.com/helm/helm/issues/32214): an install of a few minutes took 30. Fail instead.
           start=$SECONDS
@@ -702,7 +721,7 @@ jobs:
       - name: Check the demo data
         run: |
           kubectl logs deploy/qaboard-backend -c demo-data
-          uvx --from playwright==1.56.0 playwright install --with-deps chromium
+          .github/scripts/install_chromium.sh uvx --from playwright==1.56.0 playwright
           uv run .github/scripts/demo_data_e2e.py http://localhost:5151
       # A CI pipeline's `qa batch` in the cluster, then a batch started from the web app for a project without a shared
       # storage, on the backend: it reaches QA-Board at QABOARD_HOST, its runs send their results with a token
