@@ -230,9 +230,10 @@ tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid
 @media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
 /* sub-chains: an arrow opens and closes them, and their blocks are numbered 2.1, 2.2... The arrows have their room on all the rows */
 .qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
-/* the arrows of sub-chains, one under the other at the column's end */
+/* the + and - of sub-chains, one under the other at the column's end */
 .qa-sim-name:has(> svg) { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; }
-.qa-sim-name > svg { flex: none; width: 8px; }
+.qa-sim-name > svg { flex: none; }
+.qa-sim-blocks tr[data-selected] .qa-sim-name > svg { --sign-fill: transparent; }
 .qa-sim-edited { display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; background: currentColor; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }

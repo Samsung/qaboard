@@ -499,22 +499,6 @@ export const small = {
     '.d.d.d.d.d.',
     '.dd.d.d.dd.',
   ],
-  // a sub-chain, closed and open
-  closed: [
-    'd...',
-    'dd..',
-    'ddd.',
-    'dddd',
-    'ddd.',
-    'dd..',
-    'd...',
-  ],
-  open: [
-    'ddddddd',
-    '.ddddd.',
-    '..ddd..',
-    '...d...',
-  ],
   // the settings: a gear
   gear: [
     '......dddd......',
@@ -573,6 +557,33 @@ export const small = {
     '.ddddddddd.',
     '.ddddddddd.',
     '...ddddd...',
+  ],
+  // to open and close a sub-chain, like the folders of old file managers
+  plus: [
+    '.ddddddddd.',
+    'dfffffffffd',
+    'dfffffffffd',
+    'dffffdffffd',
+    'dffffdffffd',
+    'dffdddddffd',
+    'dffffdffffd',
+    'dffffdffffd',
+    'dfffffffffd',
+    'dfffffffffd',
+    '.ddddddddd.',
+  ],
+  minus: [
+    '.ddddddddd.',
+    'dfffffffffd',
+    'dfffffffffd',
+    'dfffffffffd',
+    'dfffffffffd',
+    'dffdddddffd',
+    'dfffffffffd',
+    'dfffffffffd',
+    'dfffffffffd',
+    'dfffffffffd',
+    '.ddddddddd.',
   ],
   // a message to the admins: an envelope
   mail: [

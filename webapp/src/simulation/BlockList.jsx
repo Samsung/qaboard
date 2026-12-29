@@ -80,7 +80,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     for (let index = selected + step; blocks[index]; index += step) if (in_view.has(index)) return onSelect(index);
   };
 
-  const row_of = ({ id, name, depth, number, is_last, is_selected, off, stops, bypassed, can_bypass, edited, arrow, inputs, outputs, index, ...on }) => {
+  const row_of = ({ id, name, depth, number, is_last, is_selected, off, stops, bypassed, can_bypass, edited, fold, inputs, outputs, index, ...on }) => {
     return <tr key={id} {...on.row} data-depth={depth} data-last={is_last || undefined} data-off={off ? true : undefined} data-stop={stops || undefined} data-selected={is_selected || undefined}>
       {has_signs && <td className="qa-sim-gutter">
         {onStop && <Switch sign="stop" on={stops} is_selected={is_selected} label={`Stop after ${name}`} title={stops ? 'Runs stop here: click to run all the blocks' : `Stop after ${name}`} onClick={on.onStop}/>}
@@ -90,7 +90,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
       <td className="qa-sim-block" colSpan={2} style={{ '--depth': depth }}><div>
         <span className="qa-sim-number">{number}</span>
         {/* it covers the row (simulation.css): a click anywhere selects the block, or opens and closes the sub-chain */}
-        <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}{arrow && <PixelSign name={arrow}/>}</button>
+        <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}{fold && <PixelSign name={fold}/>}</button>
         {edited && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"/>}
       </div></td>
       {has_streams && <>
@@ -120,7 +120,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
       id, name: group, depth, number, is_last, is_selected: is_closed && members.includes(selected),
       off: its_blocks.every(why_shaded) ? why_shaded(its_blocks[0]) : undefined,
       stops: is_closed && stops, bypassed, can_bypass: can_skip.length > 0, edited: is_closed && its_blocks.some(block => edited_blocks.has(block.id)),
-      arrow: is_closed ? 'closed' : 'open', inputs: is_closed ? inputs : null, outputs: is_closed ? outputs : null,
+      fold: is_closed ? 'plus' : 'minus', inputs: is_closed ? inputs : null, outputs: is_closed ? outputs : null,
       row: { 'data-group': id },
       button: { 'aria-expanded': !is_closed },
       onClick: () => toggle(id),
