@@ -810,7 +810,7 @@ const FrameNote = ({ editor }) => {
 };
 
 export const AnnotationsPanel = ({ editor }) => {
-  const total = editor.annotations.length + editor.external.reduce((n, s) => n + s.regions.length, 0);
+  const total = editor.count + editor.external.reduce((n, s) => n + s.regions.length, 0);
   return <Panel aria-labelledby="qa-annotations-title">
     <h2 id="qa-annotations-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       Annotations {!editor.isPending && <span className="qa-count">{total}</span>}
@@ -848,7 +848,7 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  // the set that has the name, when users can draw into it
+  // the set that has the name, when users can draw into it, or bring it back
   const [taken, setTaken] = useState(null);
   const narrows = editing && is_narrower(kind, group);
   const { data: with_annotators } = useQuery({ ...annotationGroupQuery(group?.id, project), enabled: narrows });
@@ -881,8 +881,19 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
     } catch (err) {
       setError(errorMessage(err));
       const has_it = err?.response?.status === 409 ? from_set(err.response.data?.set) : null;
-      if (!editing && has_it?.can_edit && !has_it.archived) setTaken(has_it);
+      if (!editing && (has_it?.archived ? has_it.can_share : has_it?.can_edit)) setTaken(has_it);
     } finally {
+      setSaving(false);
+    }
+  };
+
+  const bringBack = async () => {
+    setSaving(true);
+    try {
+      await editor.bringBack(taken);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
       setSaving(false);
     }
   };
@@ -926,7 +937,10 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
         {editing && <Switch checked={archived} onChange={event => setArchived(event.target.checked)} label="Archived: hidden from the lists and the set picker, its annotations stay readable"/>}
         {!!error && <Callout intent={Intent.DANGER} icon="error">
           {error}
-          {!!taken && <div style={{ marginTop: 6 }}><Button size="small" icon="draw" text={`Draw into ${taken.name}`} onClick={() => { editor.drawInto(taken); onClose(); }}/></div>}
+          {!!taken && <div style={{ marginTop: 6 }}>{taken.archived
+            ? <Button size="small" icon="unarchive" text="Bring it back, with its annotations" loading={saving} onClick={bringBack}/>
+            : <Button size="small" icon="draw" text={`Draw into ${taken.name}`} onClick={() => { editor.drawInto(taken); onClose(); }}/>}
+          </div>}
         </Callout>}
       </DialogBody>
       <DialogFooter actions={<>

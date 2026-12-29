@@ -140,10 +140,17 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   };
   // the counts of the Inputs page's thumbnails
   const recount = () => {
-    const count = data()?.annotations.length ?? 0;
-    queryClient.setQueriesData({ queryKey: ['inputs'] }, pages => pages?.pages
-      ? { ...pages, pages: pages.pages.map(page => page?.inputs ? { ...page, inputs: page.inputs.map(i => String(i.id) === String(input_id) ? { ...i, facts: count } : i) } : page) }
-      : pages);
+    // like the server: those of the set filtered by, else of the sets that aren't archived
+    const { annotations = [], groups = [] } = data() ?? {};
+    const archived = new Set(groups.filter(group => group.archived).map(group => group.id));
+    for (const [queryKey, pages] of queryClient.getQueriesData({ queryKey: ['inputs'] })) {
+      if (!pages?.pages) continue;
+      const only = queryKey[2]?.fact_set;
+      const count = annotations.filter(a => only ? only === a.set_public_id || only === String(a.group) : !archived.has(a.group)).length;
+      queryClient.setQueryData(queryKey, {
+        ...pages, pages: pages.pages.map(page => page?.inputs ? { ...page, inputs: page.inputs.map(i => String(i.id) === String(input_id) ? { ...i, facts: count } : i) } : page),
+      });
+    }
     queryClient.invalidateQueries({ queryKey: ['fact-sets'] });
     // the run viewers' QA-Board annotations (regionProviders.js)
     queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });

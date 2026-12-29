@@ -260,8 +260,10 @@ export const listed_groups = (groups, annotations) => {
     .sort((a, b) => !!b.mine - !!a.mine || (b.shown_count > 0) - (a.shown_count > 0) || by_owner(a, b));
 };
 
-// QA-Board's sets show unless users hid them
-export const is_group_visible = (group, choices) => choices?.[group.id] ?? true;
+// QA-Board's sets show unless users hid them; archived ones only when users turned them on since: a choice made before
+// they were archived doesn't count
+export const visibility_key = group => group.archived ? `archived:${group.id}` : group.id;
+export const is_group_visible = (group, choices) => choices?.[visibility_key(group)] ?? !group.archived;
 
 
 // -- Annotations as the image viewer's editable regions

@@ -176,6 +176,10 @@ describe('helpers', () => {
     expect(listed_groups(groups, [annotation(1, { group: 1 }), annotation(2, { group: 3 })]).map(g => [g.id, g.shown_count])).toEqual([[3, 1], [2, 0], [1, 1]]);
     expect(is_group_visible(group(1), undefined)).toBe(true);
     expect(is_group_visible(group(1), { 1: false })).toBe(false);
+    // archived: only when they turned it on since
+    expect(is_group_visible(group(1, { archived: true }), undefined)).toBe(false);
+    expect(is_group_visible(group(1, { archived: true }), { 1: true })).toBe(false);
+    expect(is_group_visible(group(1, { archived: true }), { 'archived:1': true })).toBe(true);
   });
 
   test('annotations as editable regions, in the input\'s pixels', () => {

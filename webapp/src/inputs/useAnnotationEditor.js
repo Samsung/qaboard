@@ -17,7 +17,7 @@ import { regionsQuery } from "../viewers/images/regionSearch";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { thumbnail_url } from "./api";
 import {
-  annotation_region, default_draw_group, drawable_groups, input_size, is_group_visible, listed_groups, own_group, to_input_pixels, same_aspect,
+  annotation_region, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, own_group, to_input_pixels, same_aspect,
   sharing_words, group_owner, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP,
 } from "./annotations";
 
@@ -124,12 +124,12 @@ export const useAnnotationEditor = ({ project, input }) => {
   const setChoices = usePrefsStore(state => state.setAnnotationGroups);
   const visible = group => is_group_visible(group, choices);
   const setVisible = (group, shown) => {
-    setChoices(QABOARD_SOURCE, { [group.id]: shown });
+    setChoices(QABOARD_SOURCE, { [visibility_key(group)]: shown });
     // a hidden group's annotation isn't selected anymore
     if (!shown && store.annotations.some(a => a.id === selected && a.group === group.id)) setSelected(null);
   };
   const setAllVisible = (groups, shown) => {
-    setChoices(QABOARD_SOURCE, Object.fromEntries(groups.map(group => [group.id, shown])));
+    setChoices(QABOARD_SOURCE, Object.fromEntries(groups.map(group => [visibility_key(group), shown])));
     if (!shown && store.annotations.some(a => a.id === selected && groups.some(group => group.id === a.group))) setSelected(null);
   };
   const group_of = id => listed.find(group => group.id === id) ?? all_groups.find(group => group.id === id) ?? null;
@@ -167,13 +167,15 @@ export const useAnnotationEditor = ({ project, input }) => {
     const id = group?.id ?? value;
     setPickedGroup(id);
     rememberGroup(project, id);
-    if (group && !visible(group)) setChoices(QABOARD_SOURCE, { [id]: true });
+    if (group && !visible(group)) setChoices(QABOARD_SOURCE, { [visibility_key(group)]: true });
   }
   // Draws into a set they can edit that the project doesn't list yet
   const drawInto = group => {
     group_info.add(group);
     pickGroup(group.id);
   };
+  // A set they archived, whose name they want again
+  const bringBack = async group => drawInto(await group_info.update(group, { archived: false }));
   // Who sees a set and who edits it (`fields`: {kind} or {others_can_edit}). Told first when others annotated in it, and
   // wouldn't see it anymore. The set that isn't made yet is made, as asked.
   const queryClient = useQueryClient();
@@ -295,12 +297,15 @@ export const useAnnotationEditor = ({ project, input }) => {
     draw_group,
     pickGroup,
     drawInto,
+    bringBack,
     share: share_or_say,
     copy,
     can_create_groups,
     group_info,
     // the annotations
     annotations: store.annotations,
+    // how many: not those of archived sets, unless they show
+    count: store.annotations.filter(a => shown_groups.has(a.group) || !group_of(a.group)?.archived).length,
     isPending: store.isPending,
     error: store.error,
     refetch: store.refetch,

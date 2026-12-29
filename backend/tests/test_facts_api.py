@@ -307,6 +307,22 @@ def test_create_sets(apis, dummy_app):
   assert create_set(dummy_app, apis, {'project': 'other', 'name': 'x'}).status_code == 403
 
 
+def test_a_name_taken_by_an_archived_set(apis, dummy_app):
+  import datetime
+  apis.facts.set_name_taken.return_value = 9
+  archived = {'archived_at': datetime.datetime(2026, 11, 1)}
+  def error(**kwargs):
+    apis.facts.set_by_id.return_value = everyones(name='isp/x', **archived, **kwargs)
+    response = create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/x'})
+    assert response.status_code == 409 and response.get_json()['set']['archived']
+    return response.get_json()['error']
+  # the app offers to bring theirs back
+  assert error(created_by_id=2) == 'You already have a set named isp/x (archived).'
+  # even one whose annotations others edit: only its creator archives it, and brings it back
+  for others_can_edit in (False, True):
+    assert error(others_can_edit=others_can_edit) == 'Alice A already has a set named isp/x (archived): pick another name, or ask them to bring it back.'
+
+
 def test_create_sets_checks(apis, dummy_app):
   # taken: the answer says who has it, and what to do
   apis.facts.set_name_taken.return_value = 7

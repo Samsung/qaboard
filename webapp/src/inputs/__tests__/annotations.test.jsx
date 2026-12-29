@@ -607,6 +607,41 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
   });
 
+  test("an archived set isn't drawn nor counted until people show it", async () => {
+    const sets = [groups[0], { ...groups[1], archived: true }, groups[2]];
+    renderPanel(server({
+      'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9)), to_fact(annotation(12, { group: 2, labels: ['oops'] }))], sets },
+      'GET /api/v1/fact-sets': { sets: [groups[0], groups[2]], can_create: true, own_set_name: 'alice/annotations' },
+    }));
+    const show = await screen.findByRole('checkbox', { name: 'Show sandbox' });
+    expect(show).not.toBeChecked();
+    expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9]);
+    expect(screen.getByRole('heading', { name: 'Annotations 1' })).toBeInTheDocument();
+    fireEvent.click(show);
+    expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9, 12]);
+    expect(screen.getByRole('heading', { name: 'Annotations 2' })).toBeInTheDocument();
+  });
+
+  test('a name that a set they archived has: brought back, and drawn into', async () => {
+    const old = group(9, { name: 'noise/old', ...of_alice, archived: true });
+    let back = false;
+    const { calls } = renderPanel(server({
+      'GET /api/v1/fact-sets': () => [200, { sets: back ? [...groups, { ...old, archived: false }] : groups, can_create: true, own_set_name: 'alice/annotations' }],
+      'POST /api/v1/fact-sets': () => [409, { error: 'You already have a set named noise/old (archived).', reason: 'name_taken', set: old }],
+      'PATCH /api/v1/fact-sets/9': () => { back = true; return [200, { ...old, archived: false }]; },
+    }));
+    await screen.findByRole('button', { name: /^day/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Draw into' }), { target: { value: '__new__' } });
+    const dialog = await screen.findByRole('dialog', { name: /New set of annotations/ });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'noise/old' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Bring it back, with its annotations' }));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/fact-sets/9', body: { archived: false, project: 'p' } });
+    await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
+    expect(screen.queryByRole('dialog', { name: /New set/ })).toBeNull();
+  });
+
   test("its creator has a set's settings; others who edit its annotations don't (bug: anyone archived it for everybody)", async () => {
     const { calls } = renderPanel(server({
       'PATCH /api/v1/fact-sets/2': (url, body) => [200, group(2, { name: 'sandbox', ...of_alice, ...body })],

@@ -151,10 +151,10 @@ def name_taken_response(name: str, taken_id: int, viewer: Viewer, project_id: st
   archived = " (archived)" if answer['archived'] else ""
   if answer['mine']:
     error = f"You already have a set named {name}{archived}."
-  elif answer['can_edit']:
-    error = f"{creator(taken)} already has a set named {name}{archived}, that you can edit: use it, or pick another name."
+  elif answer['can_edit'] and not archived:
+    error = f"{creator(taken)} already has a set named {name}, that you can edit: use it, or pick another name."
   else:
-    error = f"{creator(taken)} already has a set named {name}{archived}: pick another name, or ask them to let others edit it."
+    error = f"{creator(taken)} already has a set named {name}{archived}: pick another name, or ask them to {'bring it back' if archived else 'let others edit it'}."
   return jsonify({"error": error, "reason": "name_taken", "set": answer}), 409
 
 
