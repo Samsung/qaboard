@@ -142,6 +142,9 @@ export interface Region {
   imageHeight?: number;
   /** In a layer: its color when the layer shows alone, e.g. its label's */
   labelColor?: string;
+  /** In a layer: what users can hide it by (`layerFilters`) */
+  labels?: string[];
+  score?: number;
   /** Why it's there and what to look at, with line breaks: shown when users point at it, and select it */
   description?: string;
   /** What it says about itself, under the thumbnails when it's shown, e.g. an annotation's */
@@ -194,10 +197,18 @@ export interface RegionLayer {
   /** Default: solid */
   line?: 'solid' | 'dashed' | 'dotted';
   regions?: Region[];
+  /** Users look for its regions, e.g. what a detector found: when they turn it off, the viewer says that it's hidden */
+  expected?: boolean;
   loading?: boolean;
   error?: string;
   /** The viewer opens on its first region when it's the only layer shown */
   focus?: boolean;
+}
+
+/** What users hide in all the layers: the regions with one of these `labels`, and those with a lower `score` */
+export interface LayerFilters {
+  hiddenLabels: string[];
+  minScore: number;
 }
 
 /** What users changed: the layers, and the group if they checked one */
@@ -512,6 +523,10 @@ export interface ImageViewerProps {
   layerGroupsKept?: string[];
   /** Users ask for the layers shown by default: with it, the menu offers it */
   onLayersReset?: () => void;
+  /** The labels and scores hidden, controlled with onLayerFiltersChange, or not */
+  layerFilters?: LayerFilters;
+  defaultLayerFilters?: LayerFilters;
+  onLayerFiltersChange?: (filters: LayerFilters) => void;
   /** The app's actions in the regions menu */
   regionActions?: RegionAction[];
 

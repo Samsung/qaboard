@@ -1007,6 +1007,42 @@
 .qiv-layer-group {
   padding-left: 18px;
 }
+.qiv-layer-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.qiv-layer-label {
+  padding: 1px 6px;
+  border: 1px solid var(--qiv-border);
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qiv-layer-label[aria-pressed="false"] {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.qiv-layers-menu .qiv-slider {
+  padding: 0 8px;
+}
+.qiv-layers-menu .qiv-slider-value {
+  width: 4ch;
+}
+/* What users hid: an image without boxes isn't one where nothing was found */
+.qiv-hidden-regions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  color: var(--qiv-warning);
+  font-size: 12px;
+}
 .qiv-regions-layer {
   display: inline-flex;
   flex: 0 0 auto;

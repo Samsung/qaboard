@@ -6,7 +6,7 @@ import { cssGradient } from './colormaps';
 import { AGGREGATIONS, DEFAULT_AGGREGATION, DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
 import { CHANNELS as HISTOGRAM_CHANNELS, LABELLED_TICKS, TICKS, channelMax, dragRange, formatCount, formatShare, histogram, histogramMax, rangeDrag, toggleChannel, valueAt } from './histogram';
 import { formatSize, sizesDiffer } from './grid';
-import { layerSections, shownState } from './layers';
+import { NO_FILTERS, filterChoices, hiddenText, layerRegions, layerSections, shownState } from './layers';
 import { formatNumber, formatSigned, subtractValues } from './pixels';
 import { clipRegion } from './regions';
 import { imageKey, thumbnailUrl } from './sources';
@@ -851,7 +851,10 @@ const Check = ({ state, onChange, children, title, className = '' }) => {
   </label>;
 };
 
-const LayerItem = ({ layer, shown, onChange }) => <Check
+// "8 of 11" with filters that hide some
+const countText = (total, left) => left === total ? `${total}` : `${left} of ${total}`;
+
+const LayerItem = ({ layer, shown, filters, onChange }) => <Check
   state={shown.includes(layer.id) ? 'all' : 'none'}
   onChange={value => onChange(value, { layer: layer.id })}
   title={layer.error ?? layer.description}
@@ -859,20 +862,55 @@ const LayerItem = ({ layer, shown, onChange }) => <Check
 >
   <LayerSwatch color={layer.color} line={layer.line} />
   <span className="qiv-menu-text">{layer.label}{layer.owner && <span className="qiv-muted"> {layer.owner}</span>}</span>{' '}
-  <span className="qiv-menu-label">{layer.loading ? <Spinner size={12} /> : layer.error ? <Icon icon="warning-sign" size={12} /> : layer.regions?.length ?? 0}</span>
+  <span className="qiv-menu-label">{layer.loading ? <Spinner size={12} /> : layer.error ? <Icon icon="warning-sign" size={12} /> : countText(layer.regions?.length ?? 0, layerRegions([layer], [layer.id], filters).length)}</span>
 </Check>;
 
+// The labels and the scores to show, in all the layers
+const MAX_LABELS = 24;
+const LayerFilters = ({ layers, shown, filters, onChange }) => {
+  const { labels, scored } = filterChoices(layers, shown, filters);
+  if (labels.length === 0 && !scored) return null;
+  const { hiddenLabels, minScore } = filters;
+  const toggle = label => onChange({ ...filters, hiddenLabels: hiddenLabels.includes(label) ? hiddenLabels.filter(l => l !== label) : [...hiddenLabels, label] });
+  // the hidden ones first when there are too many: to find them back
+  const listed = labels.length > MAX_LABELS ? [...labels].sort((a, b) => hiddenLabels.includes(b.label) - hiddenLabels.includes(a.label)).slice(0, MAX_LABELS) : labels;
+  return <>
+    <MenuDivider title="In all the layers" />
+    {labels.length > 0 && <div className="qiv-layer-labels" role="group" aria-label="Labels">
+      {listed.map(({ label, count }) => {
+        const hidden = hiddenLabels.includes(label);
+        return <button
+          key={label} type="button" className="qiv-layer-label" aria-pressed={!hidden}
+          title={`${hidden ? 'Show' : 'Hide'} the regions labeled ${label}`} onClick={() => toggle(label)}
+        >{label} <span className="qiv-muted">{count}</span></button>;
+      })}
+      {labels.length > listed.length && <span className="qiv-muted">+{labels.length - listed.length}</span>}
+    </div>}
+    {scored && <label className={`qiv-slider ${minScore > 0 ? 'qiv-changed' : ''}`} title="Those without a score always show">
+      <span className="qiv-slider-label">Score from</span>
+      <input type="range" min={0} max={1} step={0.05} value={minScore} onChange={event => onChange({ ...filters, minScore: Number(event.target.value) })} />
+      <span className="qiv-slider-value">{minScore.toFixed(2)}</span>
+    </label>}
+  </>;
+};
+
+// What users hid of what they'd look for on the image, and a click to show it
+export const HiddenRegions = ({ hidden, onShow }) => <div className="qiv-hidden-regions" role="status">
+  <Icon icon="eye-off" size={12} /> <span>Hidden: {hidden.map(hiddenText).join(' · ')}</span> <Button text="Show" title="Show everything you hid" onClick={onShow} />
+</div>;
+
 // The layers, each on or off, alone or with its group; then the searches, one at a time. It stays open while users check layers.
-export const LayersMenu = ({ layers, shown, groupsKept, onChange, onReset, sets, selected, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu qiv-layers-menu" role="group" aria-label="Layers">
+export const LayersMenu = ({ layers, shown, groupsKept, onChange, onReset, filters = NO_FILTERS, onFiltersChange, sets, selected, actions = [], onSelect, onCopy, close }) => <div className="qiv-menu qiv-layers-menu" role="group" aria-label="Layers">
   {layerSections(layers, groupsKept).map(({ section, items }) => <Fragment key={section}>
     <MenuDivider title={section} />
-    {items.map(item => item.layer ? <LayerItem key={item.layer.id} layer={item.layer} shown={shown} onChange={onChange} /> : <div key={`group ${item.group}`} role="group" aria-label={item.group}>
+    {items.map(item => item.layer ? <LayerItem key={item.layer.id} layer={item.layer} shown={shown} filters={filters} onChange={onChange} /> : <div key={`group ${item.group}`} role="group" aria-label={item.group}>
       <Check state={shownState(item.layers, shown)} onChange={value => onChange(value, { group: item.group })} title={`All the layers of ${item.group}, those added later too`}>
         <span className="qiv-menu-text">{item.group}</span>
       </Check>
-      <div className="qiv-layer-group">{item.layers.map(layer => <LayerItem key={layer.id} layer={layer} shown={shown} onChange={onChange} />)}</div>
+      <div className="qiv-layer-group">{item.layers.map(layer => <LayerItem key={layer.id} layer={layer} shown={shown} filters={filters} onChange={onChange} />)}</div>
     </div>)}
   </Fragment>)}
+  {onFiltersChange && <LayerFilters layers={layers} shown={shown} filters={filters} onChange={onFiltersChange} />}
   {onReset && <MenuItem text="Back to the default" icon="undo" onClick={onReset} />}
   {selected && <><MenuDivider /><MenuItem text="Close the search" icon="cross" onClick={() => { onSelect(null); close(); }} /></>}
   <RegionSetItems sets={sets} selected={selected} onSelect={onSelect} close={close} title={section => section === REGIONS_SECTION ? 'Find regions' : section} />
@@ -954,7 +992,7 @@ export const RegionsStrip = ({ set, layers = false, index, image, size, onSelect
         const starts = region.layer && (n === 0 || listed[n - 1].layer !== region.layer);
         return <Fragment key={i}>
           {starts && <span className="qiv-regions-layer" title={region.layer.description}>
-            <LayerSwatch color={region.layer.color} line={region.layer.line} />{region.layer.label} <span className="qiv-muted">{region.layer.regions.length}</span>
+            <LayerSwatch color={region.layer.color} line={region.layer.line} />{region.layer.label} <span className="qiv-muted">{countText(region.layer.regions.length, region.layer_shown)}</span>
           </span>}
           <button
             type="button"

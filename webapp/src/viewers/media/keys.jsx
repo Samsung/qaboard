@@ -1,7 +1,7 @@
 // One key of the "Logged media" section: its header, and what it logged at the step next to the reference's, with a
 // renderer per kind. A key only the reference logged (what the new run stopped logging) is shown by the same
 // renderers, the reference's items alone, and says so.
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { AnchorButton, Button, ButtonGroup, Classes, Icon, Tag, Tooltip } from "@blueprintjs/core";
 
 import { OutputViewer } from "../OutputViewer";
@@ -9,9 +9,9 @@ import { ViewerLoading } from "../ViewerStates";
 import { useMediaContext } from "./context";
 import { KIND_ICONS } from "./kinds";
 import ImageGrid from "./ImageGrid";
-import BoxControls, { boxCounts, NO_BOX_FILTERS } from "./BoxControls";
-import { hidden_groups, logged_key } from "../images/runLayers";
-import { usePrefsStore } from "../../stores/prefs";
+import BoxControls, { boxCounts } from "./BoxControls";
+import { changeLayerChoices, useLayerChoices } from "../images/layerChoices";
+import { box_filters, logged_key, with_filters, without_hidden } from "../images/runLayers";
 import { STICKY_MARGIN, useScrollIntoView } from "./scroll";
 import { boxRegions, formatStep, itemAt, matchItem, orderedItems, sampleKey } from "./media";
 
@@ -54,20 +54,20 @@ export const KeyHeader = ({ name, kind, step, step_new, step_ref, ref_logs = tru
 
 // Images: a grid of thumbnails over the reference's, box controls, the evolution strip and the image viewer under the
 // sample's row
-const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, output_new, output_ref, names, colors, onStep, focus, setFocus, flip, width, viewer, box_filters, setBoxFilters, setBoxGroup, only_ref }) => {
+const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, output_new, output_ref, names, colors, onStep, focus, setFocus, flip, width, viewer, box_choices, only_ref }) => {
   const is_focused = focus.key === name;
   const opened = is_focused && focus.open && focus.sample ? matchItem(focus.sample, items_new).item : null;
   const evolving = !only_ref && is_focused && focus.evolution && focus.sample ? focus.sample : null;
   const opened_ref = useScrollIntoView(opened);
   const side_by_side = items_new.length === 1 && !!items_ref && width >= 560;
   const size = items_new.length === 1 ? Math.min(320, Math.floor((width - 10) / (side_by_side ? 2 : 1))) : width < 520 ? 110 : 150;
-  const counts = boxCounts(items_new, box_filters, items_ref ?? []);
+  const counts = boxCounts(items_new, box_choices.filters, items_ref ?? []);
   const opened_sample = opened ? sampleKey(opened, items_new) : null;
   const expanded = [
     evolving && <LoadableEvolutionStrip
       key="evolution"
       name={name} sample={evolving} model_new={model_new} model_ref={model_ref} output_new={output_new} output_ref={output_ref}
-      step={step_new} onStep={onStep} onClose={() => setFocus({ evolution: false })} names={names} colors={colors} filters={box_filters}
+      step={step_new} onStep={onStep} onClose={() => setFocus({ evolution: false })} names={names} colors={colors} filters={box_choices.filters} onShowHidden={box_choices.showHidden}
     />,
     opened && <div key="viewer" ref={opened_ref} data-media-opened={opened_sample} className="qa-media-opened" style={{ margin: '4px 0 8px', scrollMarginTop: STICKY_MARGIN }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 2 }}>
@@ -79,10 +79,10 @@ const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, 
     </div>,
   ].filter(Boolean);
   return <>
-    <BoxControls items={[...items_new, ...(items_ref ?? [])]} filters={box_filters} onChange={setBoxFilters} onGroup={setBoxGroup} counts={counts}/>
+    <BoxControls items_new={items_new} items_ref={items_ref} names={names} {...box_choices} counts={counts}/>
     <ImageGrid
       items_new={items_new} items_ref={items_ref} output_new={output_new} output_ref={output_ref} names={names} colors={colors}
-      size={size} width={width} side_by_side_room={side_by_side} filters={box_filters} badges={!counts.uniform}
+      size={size} width={width} side_by_side_room={side_by_side} filters={box_choices.filters} onShowHidden={box_choices.showHidden} badges={!counts.uniform}
       flip={flip?.key === name ? flip.side : null} focused={is_focused ? focus.sample : null}
       onOpen={sample => setFocus({ key: name, sample, open: !(is_focused && focus.open && focus.sample === sample) })}
       onEvolution={only_ref ? undefined : sample => setFocus({ key: name, sample, evolution: !(evolving === sample) })}
@@ -157,12 +157,15 @@ const RENDERERS = { image: ImageKey, text: TextKey, audio: AudioKey, table: Tabl
 export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_ref, viewer_props, labels, names: names_, colors: colors_, onStep, focus, setFocus, flip, onFlip, pinned, onPin, width, project }) => {
   const { Viewer: CustomViewer, fileUrl } = useMediaContext();
   const Viewer = CustomViewer ?? OutputViewer;
-  const [own_filters, setBoxFilters] = useState(NO_BOX_FILTERS);
-  // the groups of boxes (prediction, ground truth...) are layers of the image viewer: people turn them on and off for all the runs
-  const choices = usePrefsStore(state => state.imageLayers?.[project]);
-  const setChoices = usePrefsStore(state => state.setImageLayers);
-  const box_filters = { ...own_filters, ...hidden_groups(choices) };
-  const setBoxGroup = (group, on) => setChoices(project, { ...choices, ...Object.fromEntries([false, true].map(reference => [logged_key(group, reference), { on, name: group || 'Boxes' }])) });
+  // which boxes show is what people chose for all the runs, in the image viewers too: groups of boxes are their layers
+  const choices = useLayerChoices(project);
+  const filters = useMemo(() => box_filters(choices), [choices]);
+  const box_choices = {
+    filters,
+    setFilters: next => changeLayerChoices(project, latest => with_filters(latest, next)),
+    setGroup: (group, on) => changeLayerChoices(project, latest => ({ ...latest, ...Object.fromEntries([false, true].map(reference => [logged_key(group, reference), { on, name: group || 'Boxes' }])) })),
+    showHidden: () => changeLayerChoices(project, without_hidden),
+  };
   const only_ref = !model_new.keys[name];
   const entry = (only_ref ? model_ref : model_new).keys[name];
   const kind = entry.kind;
@@ -188,8 +191,8 @@ export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_
       // what qaboard.yaml shows is the list of the media, not this one
       config_path={viewer_props.path}
       // each side's boxes are layers of their own over the images
-      boxes={kind === 'image' ? boxRegions(item, own_filters) : undefined}
-      boxes_ref={kind === 'image' && ref ? boxRegions(ref, own_filters) : undefined}
+      boxes={kind === 'image' ? boxRegions(item) : undefined}
+      boxes_ref={kind === 'image' && ref ? boxRegions(ref) : undefined}
     />
   </div>;
 
@@ -205,7 +208,7 @@ export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_
       step_new={shown.at.step} step_ref={shown.at_ref?.step} model_new={shown.model_new} model_ref={shown.model_ref}
       output_new={shown.output_new} output_ref={shown.output_ref} names={shown.names} colors={shown.colors} labels={only_ref ? undefined : labels}
       onStep={onStep} focus={focus} setFocus={setFocus} flip={flip} width={width} viewer={viewer} viewer_props={viewer_props}
-      box_filters={box_filters} setBoxFilters={setBoxFilters} setBoxGroup={setBoxGroup} only_ref={only_ref}
+      box_choices={box_choices} only_ref={only_ref}
     />;
   }
 

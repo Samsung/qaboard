@@ -5,6 +5,7 @@
 // - What people choose is for every run of the project's pages, at once and later (the preference `imageLayers`, that follows them to their
 //   other browsers). It's kept by what the layer is, never by run or image: { [key]: { on, name } }, for a layer or a namespace.
 //   It wins over the defaults and over what runs ask.
+// - So are the labels they hide (`label:person`) and the lowest score they want to see (`score`), in all the layers.
 import { LABEL_COLORS, colorIndex } from '../media/media';
 import { group_owner } from '../../inputs/annotations';
 import { USED_GROUP, run_annotations } from './regionProviders';
@@ -40,7 +41,8 @@ const is_truth = group => /truth|^gt$|target|expected/i.test(group);
 
 // The boxes the run and its reference logged with the image, a layer per group (prediction, ground truth...). The new run's are in its
 // color, solid; the reference's in its own, dashed. Those that are the same on both sides are one layer
-export const logged_layers = ({ boxes = [], boxes_ref = [], names = {}, colors = {} }) => {
+// (`merge`: false for the thumbnails, that have their own on each side)
+export const logged_layers = ({ boxes = [], boxes_ref = [], names = {}, colors = {}, merge = true }) => {
   const by_group = list => Map.groupBy ? Map.groupBy(list, box => box.group ?? '') : list.reduce((groups, box) => groups.set(box.group ?? '', [...(groups.get(box.group ?? '') ?? []), box]), new Map());
   const sides = [by_group(boxes ?? []), by_group(boxes_ref ?? [])];
   const groups = [...new Set(sides.flatMap(side => [...side.keys()]))];
@@ -55,7 +57,7 @@ export const logged_layers = ({ boxes = [], boxes_ref = [], names = {}, colors =
   });
   return groups.flatMap(group => {
     const [of_new, of_ref] = sides.map(side => side.get(group));
-    if (of_new && of_ref && same_boxes(of_new, of_ref)) return [layer(group, 'new', of_new, { also: [logged_key(group, true)], label: group || 'Boxes', owner: `${name_new} and ${name_ref}, the same` })];
+    if (merge && of_new && of_ref && same_boxes(of_new, of_ref)) return [layer(group, 'new', of_new, { also: [logged_key(group, true)], label: group || 'Boxes', owner: `${name_new} and ${name_ref}, the same` })];
     const label = name => group ? `${group} · ${name}` : `Boxes of ${name}`;
     return [
       ...(of_new ? [layer(group, 'new', of_new, { label: compared ? label(name_new) : group || 'Boxes logged with the image' })] : []),
@@ -87,6 +89,28 @@ export const annotation_layers = (found, output, asked, choices) => {
 export const source_layers = (provider, found) => group_layers(found ?? {}, group => ({
   id: `${provider.source}:${group.id}`, section: provider.label, label: group.label, owner: group.mine ? 'yours' : group.detail, color: group.color,
 }));
+
+// The labels hidden and the lowest score, for the image viewer (`layerFilters`)
+const LABEL = 'label:';
+export const filters_of = choices => ({
+  hiddenLabels: Object.entries(choices ?? {}).filter(([key, { on }]) => key.startsWith(LABEL) && !on).map(([key]) => key.slice(LABEL.length)),
+  minScore: Number.isFinite(choices?.score?.min) ? choices.score.min : 0,
+});
+export const with_filters = (choices, { hiddenLabels, minScore }) => ({
+  ...Object.fromEntries(Object.entries(choices ?? {}).filter(([key]) => key !== 'score' && !key.startsWith(LABEL))),
+  ...Object.fromEntries(hiddenLabels.map(label => [`${LABEL}${label}`, { on: false, name: label }])),
+  ...(minScore > 0 ? { score: { on: true, name: 'score', min: minScore } } : {}),
+});
+
+// What people hid of what runs show, shown again. The sets of annotations stay as they are
+export const without_hidden = choices => Object.fromEntries(Object.entries(with_filters(choices, { hiddenLabels: [], minScore: 0 }))
+  .filter(([key, { on }]) => on || key.startsWith('set:') || key.startsWith('ns:')));
+
+// What the thumbnails show of the boxes logged (media.js filterBoxes)
+export const box_filters = choices => {
+  const { hiddenLabels, minScore } = filters_of(choices);
+  return { ...hidden_groups(choices), hidden_labels: new Set(hiddenLabels), min_score: minScore };
+};
 
 // The groups of logged boxes people turned off, on both sides: { hidden, hidden_ref }, sets of groups (media.js filterBoxes)
 export const hidden_groups = choices => {

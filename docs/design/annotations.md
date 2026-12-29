@@ -212,6 +212,10 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
   synced with the account). Kept by what the layer is (`used`, `logged:<group>`, `set:<public id>`, `ns:noise/`...), never by run or image, so a
   choice that shows nothing on an image does no harm: the list says 0. A namespace's choice covers the sets it gets later. The Inputs viewer,
   where people annotate, has its own choices (`annotationGroups`): everything shows there by default.
+- **Labels and scores** hidden (`label:person`, `score`) are in the same memory: the legend of the thumbnails and the Layers menu change the same thing, for
+  all the runs, also in full screen. They filter every layer: a class hidden in the boxes and not in the ground truth reads as "missed".
+- **Hidden is said, where the boxes would be**: what shows by default and that people turned off, and what the filters hide, over the thumbnails, on each one
+  and over the image, with a click to show it (`hiddenRegions` in `image-viewer/layers.js`). A set that's off isn't "hidden": it's listed.
 - **Colors**: a region's own; else its layer's when several show; else, for logged boxes alone, their label's. The new run's and the
   reference's boxes have the page's colors of sides. **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
 - A set turned on doesn't ask the server for inputs that have none (`GET /inputs/annotated`).

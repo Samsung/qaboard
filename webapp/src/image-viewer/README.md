@@ -398,6 +398,10 @@ Sets of regions that show **together**, each on or off: the ground truth, a dete
   `line` (`solid`, `dashed`, `dotted`) tells layers apart without the colors.
 - **What a region is**: pointing at it shows its layer and its `description` (plain text with line breaks). Selecting it, in the list or
   by its label, zooms in and shows them above the image.
+- **Filters**: when regions have `labels` (a list) or a `score`, the menu can hide a label, or the scores under a minimum, in all the layers.
+  Control them with `layerFilters` (`{ hiddenLabels, minScore }`) and `onLayerFiltersChange`.
+- **Hidden isn't "nothing found"**: what the filters hide, and the layers with `expected: true` that are off, are said above the image ("Hidden:
+  Boxes of reference (12) · person (3)"), with a button to show them.
 - <kbd>[</kbd> and <kbd>]</kbd> step through the regions of the layers shown, in the layers' order. `focus: true` opens the viewer on the first
   region of a layer when it shows alone.
 - Control them with `shownLayers` and `onShownLayersChange(ids, { shown, layers, group })`: `layers` are those that changed, `group` the group users
@@ -514,8 +518,9 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `syncKey` | `string` | | Viewers with the same key are synced |
 | `regionSets` | `[{ id, label, regions?, loading?, error?, load?, empty?, settings?, section?, overview?, announce?, noun? }]` | `[]` | Regions of interest |
 | `regionSet`, `defaultRegionSet`, `onRegionSetChange` | `string \| null` | | The set shown (`null`: the full image) |
-| `layers` | `[{ id, label, regions?, color?, line?, owner?, group?, section?, focus?, loading?, error? }]` | `[]` | [Regions that show together](#layers) |
+| `layers` | `[{ id, label, regions?, color?, line?, owner?, group?, section?, expected?, focus?, loading?, error? }]` | `[]` | [Regions that show together](#layers) |
 | `shownLayers`, `defaultShownLayers`, `onShownLayersChange` | `string[]`, `(ids, { shown, layers, group }) => void` | `[]` | The layers on |
+| `layerFilters`, `defaultLayerFilters`, `onLayerFiltersChange` | `{ hiddenLabels, minScore }` | none | The labels and scores hidden in all the layers |
 | `layerGroupsKept`, `onLayersReset` | `string[]`, `() => void` | | Groups shown even with one layer. The menu's **Back to the default** |
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
 | `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly? }]` | | [Regions users edit](#editable-regions) on the first image |

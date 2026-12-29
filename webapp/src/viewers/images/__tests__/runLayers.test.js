@@ -4,7 +4,7 @@
  * Run with: cd webapp && npm test -- runLayers
  */
 import { qaboardAnnotationsToRegions } from '../regionProviders';
-import { annotation_layers, hidden_groups, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice } from '../runLayers';
+import { annotation_layers, box_filters, filters_of, hidden_groups, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters, without_hidden } from '../runLayers';
 
 const box = (x, y = 0) => ({ type: 'bbox', x, y, w: 10, h: 10 });
 const run = (...annotations) => ({ data: annotations.length ? { annotations } : {} });
@@ -79,6 +79,16 @@ describe('what people choose', () => {
     const but = with_choice(all, layers, { shown: false, layers: ['set:3'] });
     expect(shown(run(), { choices: but })).toEqual(['sky', 'road']);
     expect(shown(run(), { choices: with_choice(but, layers, { shown: false, layers: [], group: 'noise/' }) })).toEqual([]);
+  });
+
+  test('labels and scores hidden are remembered with the layers, and shown again without touching the sets', () => {
+    const before = { 'logged-ref': { ...off, name: 'Boxes of main' }, [FLAT]: on, 'set:2': off };
+    const choices = with_filters(before, { hiddenLabels: ['person', 'a:b'], minScore: 0.55 });
+    expect(filters_of(choices)).toEqual({ hiddenLabels: ['person', 'a:b'], minScore: 0.55 });
+    expect(box_filters(choices)).toEqual({ hidden: new Set(), hidden_ref: new Set(['']), hidden_labels: new Set(['person', 'a:b']), min_score: 0.55 });
+    expect(with_filters(choices, { hiddenLabels: [], minScore: 0 })).toEqual(before);
+    expect(without_hidden(choices)).toEqual({ [FLAT]: on, 'set:2': off });
+    expect(filters_of(undefined)).toEqual({ hiddenLabels: [], minScore: 0 });
   });
 
   test('what an image has nothing of stays in the list, with 0', () => {

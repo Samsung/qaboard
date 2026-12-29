@@ -28,7 +28,8 @@ import {
   reference_file, resolve_reference_file, useComparedStore, useNewPageKey,
 } from './compareWith';
 import { annotationProvider, regionProviders, regions_on_image, QABOARD_ANNOTATIONS } from './regionProviders';
-import { annotation_layers, is_layer_on, logged_layers, missing_layers, shown_groups, source_layers, with_choice } from './runLayers';
+import { changeLayerChoices, useLayerChoices } from './layerChoices';
+import { annotation_layers, filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, source_layers, with_choice, with_filters } from './runLayers';
 import { annotatedInputsQuery } from '../../inputs/annotations';
 import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
@@ -306,19 +307,16 @@ const usePageKey = () => {
 const SIGN_IN_VALUES = "Sign in (in the sidebar) to read the images' own values: raw, 16-bit…";
 const SIGN_IN_SEARCH = 'Sign in (in the sidebar) to find where the images differ';
 
-const no_choices = Object.freeze({});
-
 // The layers over the image (runLayers.js), and the searches for regions, picked one at a time. What searches find is shared by the page
 // (regionSearch.js): a search for all the runs fills each viewer.
 // `size`: the image's, once it's known: where the input's regions are on it. `asked`: the run's `view.images.annotations`
-// Returns { layers, sets, shown, onShownChange, groups, reset }
+// Returns { layers, sets, shown, onShownChange, groups, filters, onFiltersChange, reset }
 const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   const queryClient = useQueryClient();
   const { project, output_new } = context;
   // the site's annotations, e.g. from the app where people mark defects
   const { annotation_sources } = useSiteConfig();
-  const choices = usePrefsStore(state => state.imageLayers?.[project ?? '']) ?? no_choices;
-  const setChoices = usePrefsStore(state => state.setImageLayers);
+  const choices = useLayerChoices(project);
   // QA-Board's annotations are asked for only for the inputs that have some: one request per project, not one per run's
   // viewer for nothing
   const { data: annotated_inputs } = useQuery(annotatedInputsQuery(project));
@@ -364,7 +362,8 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   }
   // the regions the settings give show when there's nothing about the run itself
   const about_the_run = layers.some(layer => layer.by_default && layer.regions?.length);
-  const listed = layers.map(layer => layer.id === 'presets' ? { ...layer, by_default: !about_the_run } : layer);
+  // what shows by default is what people look for: hidden, the viewer says it
+  const listed = layers.map(layer => ({ ...layer, expected: layer.by_default, ...(layer.id === 'presets' ? { by_default: !about_the_run } : {}) }));
   const all = [...listed, ...missing_layers(listed, choices), ...failed];
   return {
     layers: all,
@@ -374,9 +373,11 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
     onShownChange: (_, change) => {
       const retried = failed.find(layer => change.layers.includes(layer.id));
       if (retried) return retried.retry();
-      setChoices(project, with_choice(choices, all, change));
+      changeLayerChoices(project, latest => with_choice(latest, all, change));
     },
-    reset: Object.keys(choices).length ? () => setChoices(project, null) : undefined,
+    filters: filters_of(choices),
+    onFiltersChange: filters => changeLayerChoices(project, latest => with_filters(latest, filters)),
+    reset: Object.keys(choices).length ? () => changeLayerChoices(project, () => null) : undefined,
   };
 };
 
@@ -549,7 +550,7 @@ const ImageViewerForRuns = ({
     ? { ...shared_context, output_ref: instead.output, path_ref: instead.path }
     : { ...shared_context, output_ref: has_reference ? output_ref : null, path_ref, boxes_ref: reference_image ? boxes_ref : undefined };
   const [image_size, setImageSize] = useState(null);
-  const { layers, sets: region_sets, shown: shown_layers, groups: shown_namespaces, onShownChange: onShownLayersChange, reset: resetLayers } = useRunLayers(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null, asked.annotations);
+  const { layers, sets: region_sets, shown: shown_layers, groups: shown_namespaces, onShownChange: onShownLayersChange, filters: layer_filters, onFiltersChange: onLayerFiltersChange, reset: resetLayers } = useRunLayers(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null, asked.annotations);
   const page = usePageKey();
   const chosen = useRegionSetStore(state => state.by_path[path]);
   const setChosen = useRegionSetStore(state => state.set);
@@ -650,6 +651,8 @@ const ImageViewerForRuns = ({
     onShownLayersChange={(ids, change) => { use('layers'); onShownLayersChange(ids, change); }}
     layerGroupsKept={shown_namespaces}
     onLayersReset={resetLayers}
+    layerFilters={layer_filters}
+    onLayerFiltersChange={filters => { use('layers'); onLayerFiltersChange(filters); }}
     regionSets={region_sets}
     onImageSize={size => setImageSize({ ...size, path })}
     regionSet={region_set}

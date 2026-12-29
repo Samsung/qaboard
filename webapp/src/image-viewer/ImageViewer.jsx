@@ -10,7 +10,7 @@ import { Tile } from './tiles';
 import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
-import { layerRegions } from './layers';
+import { NO_FILTERS, hiddenRegions, layerRegions } from './layers';
 import { clipRegion, regionAsYaml } from './regions';
 import { NUDGE, nudgeRect, regionAt, regionFrame } from './regionEditing';
 import { RegionEditor } from './regionEditor';
@@ -22,7 +22,7 @@ import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
-import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, LayersMenu, RegionDetails, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
+import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, HiddenRegions, LayersMenu, RegionDetails, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
 import { DiffValuesLayer, LevelsLayer, levelsCandidates, NumericDifferenceLayer } from './serverLayers';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from './ui';
 import './image-viewer.css';
@@ -179,6 +179,10 @@ export const ImageViewer = ({
   onShownLayersChange,
   layerGroupsKept,
   onLayersReset,
+  // the labels and the scores users hide, in all the layers
+  layerFilters: layer_filters_prop,
+  defaultLayerFilters = NO_FILTERS,
+  onLayerFiltersChange,
   // Editable regions (opt-in): drawn, selected, moved and resized on the first image. See README.md.
   editableRegions,
   selectedRegion: selected_region_prop,
@@ -553,10 +557,18 @@ export const ImageViewer = ({
   const active_set = selected_set ? regionSets.find(set => set.id === selected_set) ?? null : null;
   // Layers show whatever the set: together, and under a search
   const [shown_layers, setShownLayers] = useControllable(shown_layers_prop, defaultShownLayers, onShownLayersChange);
-  const layer_regions = useMemo(() => layerRegions(layers, shown_layers), [layers, shown_layers]);
+  const [layer_filters, setLayerFilters] = useControllable(layer_filters_prop, defaultLayerFilters, onLayerFiltersChange);
+  const layer_regions = useMemo(() => layerRegions(layers, shown_layers, layer_filters), [layers, shown_layers, layer_filters]);
+  const hidden_regions = useMemo(() => hiddenRegions(layers, shown_layers, layer_filters), [layers, shown_layers, layer_filters]);
   const showLayers = (value, { layer, group }) => {
     const ids = group !== undefined ? layers.filter(l => l.group === group).map(l => l.id) : [layer];
     setShownLayers(value ? [...new Set([...shown_layers, ...ids])] : shown_layers.filter(id => !ids.includes(id)), { shown: value, layers: ids, group });
+  };
+  const showHidden = () => {
+    const ids = hidden_regions.flatMap(({ layer }) => layer !== undefined ? [layer] : []);
+    if (ids.length) setShownLayers([...shown_layers, ...ids], { shown: true, layers: ids, group: undefined });
+    // also those that hide regions of these layers
+    if (layer_filters !== NO_FILTERS) setLayerFilters(NO_FILTERS);
   };
   // The region users are on: { list: a set's id or LAYERS, index }, or { list: LAYERS, layer, index } in a layer, which other
   // layers don't move when they come and go. index null: all of them. By default a set's first, and a layer's with `focus` when it's alone
@@ -1086,7 +1098,7 @@ export const ImageViewer = ({
   const announced = regionSets.find(set => set.announce && (set.total ?? set.regions?.length) > 0) ?? null;
   const announced_count = announced ? announced.total ?? announced.regions.length : 0;
   const with_regions = layers.filter(layer => layer.regions?.length > 0).length;
-  const layers_drawn = layers.filter(layer => layer.regions?.length > 0 && shown_layers.includes(layer.id)).length;
+  const layers_drawn = new Set(layer_regions.map(region => region.layer.id)).size;
   const adjusted = changedAdjustments(adjustments).length > 0;
 
   return <div
@@ -1221,7 +1233,7 @@ export const ImageViewer = ({
         })}
       />}>
         {({ close }) => layers.length > 0 ? <LayersMenu
-          layers={layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset}
+          layers={layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset} filters={layer_filters} onFiltersChange={setLayerFilters}
           sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close}
         /> : <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
       </Popover>
@@ -1292,6 +1304,7 @@ export const ImageViewer = ({
       outlines={outlines}
       onOutlinesChange={setOutlines}
     />}
+    {hidden_regions.length > 0 && <HiddenRegions hidden={hidden_regions} onShow={showHidden} />}
     {active_set && in_layers && active_region && <RegionDetails region={active_region} />}
     {n_way && show_details && <ComparePanel
       entries={entries}

@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import OpenSeadragon from 'openseadragon';
 
 import { ImageViewer } from '../index';
-import { layerRegions, layerSections, shownState } from '../layers';
+import { filterChoices, hiddenRegions, hiddenText, layerRegions, layerSections, shownState } from '../layers';
 import { RegionOutlines } from '../overlays';
 import { LayersMenu, RegionsStrip } from '../panels';
 
@@ -33,6 +33,28 @@ describe('what is drawn', () => {
     // one that users turned on as a group
     expect(shape(['truth/'])[1][1].at(-1)).toEqual(['truth/', 'gt']);
     expect([[], ['a'], ['a', 'b']].map(shown => shownState([noise('a'), noise('b')], shown))).toEqual(['none', 'some', 'all']);
+  });
+});
+
+describe('what users hide', () => {
+  const people = { id: 'new', label: 'Boxes of new', expected: true, regions: [region('car', { labels: ['car'], score: 0.9 }), region('person', { labels: ['person'], score: 0.9 }), region('car', { labels: ['car'], score: 0.2 })] };
+  const main = { ...people, id: 'ref', label: 'Boxes of main' };
+  const truth = { id: 'gt', label: 'truth', regions: [region('person, far', { labels: ['person', 'far'] }), region('?')] };
+  const layers = [people, main, truth];
+  const filters = { hiddenLabels: ['person'], minScore: 0.5 };
+
+  it('labels and scores filter all the layers; regions without them stay', () => {
+    const left = layerRegions(layers, ['new', 'gt'], filters);
+    expect(left.map(r => [r.layer.id, r.layer_index, r.label, r.layer_shown])).toEqual([['new', 0, 'car', 1], ['gt', 1, '?', 1]]);
+  });
+  it('is said: the layers people look for that are off, then the filters', () => {
+    expect(hiddenRegions(layers, ['new', 'gt'], filters).map(hiddenText)).toEqual(['Boxes of main (3)', 'person (2)', 'score under 0.50 (1)']);
+    // a set of annotations that's off isn't hidden: people turn on those they want
+    expect(hiddenRegions(layers, ['new', 'ref'])).toEqual([]);
+  });
+  it("what can be hidden: a label that's hidden stays in the list, even without regions", () => {
+    expect(filterChoices(layers, ['gt'], { hiddenLabels: ['bus'], minScore: 0 })).toEqual({ labels: [{ label: 'bus', count: 0 }, { label: 'far', count: 1 }, { label: 'person', count: 1 }], scored: false });
+    expect(filterChoices([], [], { hiddenLabels: [], minScore: 0.5 }).scored).toBe(true);
   });
 });
 
@@ -128,6 +150,22 @@ describe('the viewer', () => {
     return <ImageViewer image="/new.png" layers={layers} shownLayers={shown} onShownLayersChange={(ids, details) => { props.onChange?.(ids, details); setShown(ids); }} {...props} />;
   };
   const menu = () => fireEvent.click(screen.getByRole('button', { name: /^Layers/ }));
+
+  it('says what is hidden over the image, also when nothing is left, and shows it again', async () => {
+    const labeled = [{ ...detected, expected: true, regions: [region('car 0.9', { labels: ['car'], score: 0.9 }), region('bus 0.3', { labels: ['bus'], score: 0.3 })] }];
+    render(<Viewer layers={labeled} />);
+    await act(async () => {});
+    expect(screen.queryByRole('status')).toBeNull();
+    menu();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Labels' })).getByRole('button', { name: 'bus 1' }));
+    expect(screen.getByRole('checkbox', { name: /Boxes of new 1 of 2/ })).toBeChecked();
+    expect(screen.getByRole('status')).toHaveTextContent('Hidden: bus (1)');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Boxes of new/ }));
+    expect(screen.getByRole('status')).toHaveTextContent('Hidden: Boxes of new (2)');
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Show' }));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: /Boxes of new 2/ })).toBeChecked();
+  });
 
   it('shows several together, and steps through what shows', async () => {
     const onChange = vi.fn();

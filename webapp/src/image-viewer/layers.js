@@ -1,7 +1,11 @@
 // Layers: sets of regions that show together over the images, each with its color and line, e.g. ground truth, a detector's boxes
 // and its reference's. Users check those they see. (Region sets, regions.js, are looked at one at a time: e.g. a search.)
 //
-// { id, label, owner?, description?, group?, section?, color?, line?, regions?, loading?, error?, empty?, focus? }
+// { id, label, owner?, description?, group?, section?, color?, line?, regions?, expected?, loading?, error?, empty?, focus? }
+// expected: people look for its regions, e.g. what a run found. When it's hidden the viewer says it: an image without boxes would
+// read as "nothing found".
+//
+// Filters, over all the layers: { hiddenLabels, minScore }, on the regions' `labels` and `score`. What they hide is said too.
 //
 // A region's color: its own (`color`), else its layer's when several show, so that color says which layer it's from. When
 // one shows, its `labelColor` first: a color per label.
@@ -9,20 +13,63 @@
 // solid, or the strokes and gaps, in pixels. Color alone doesn't tell layers apart
 export const LINES = { solid: undefined, dashed: '7 4', dotted: '3 2.5' };
 
-// The regions of the layers shown, in the layers' order, as they're drawn: { ...region, color, line, layer,
-// layer_index, corner }. layer_index: the region's place in its layer. corner: where its label goes, another one for each layer:
+export const NO_FILTERS = Object.freeze({ hiddenLabels: Object.freeze([]), minScore: 0 });
+// Which filter hides a region: one of its labels, SCORE, or null. Regions without a label or a score pass
+const SCORE = Symbol('score');
+const hiddenBy = (region, { hiddenLabels = [], minScore = 0 }) => {
+  const label = hiddenLabels.length ? region.labels?.find(name => hiddenLabels.includes(name)) : undefined;
+  if (label !== undefined) return label;
+  return Number.isFinite(region.score) && region.score < minScore ? SCORE : null;
+};
+
+// The regions of the layers shown, in the layers' order, as they're drawn: { ...region, color, line, layer, layer_shown,
+// layer_index, corner }. layer_shown: how many of its layer the filters leave. layer_index: the region's place in its layer. corner: where its label goes, another one for each layer:
 // boxes around the same thing overlap, their labels don't
-export const layerRegions = (layers, shown) => {
+export const layerRegions = (layers, shown, filters = NO_FILTERS) => {
   const visible = layers.filter(layer => shown.includes(layer.id) && layer.regions?.length > 0);
   const several = visible.length > 1;
-  return visible.flatMap((layer, corner) => layer.regions.map((region, layer_index) => ({
+  const left = layer => layer.regions.map((region, layer_index) => ({ region, layer_index })).filter(({ region }) => hiddenBy(region, filters) === null);
+  return visible.flatMap((layer, corner) => left(layer).map(({ region, layer_index }, _, { length }) => ({
     ...region,
     color: region.color ?? (several ? layer.color ?? region.labelColor : region.labelColor ?? layer.color),
     line: region.line ?? layer.line,
     layer,
+    layer_shown: length,
     layer_index,
     corner: corner % 4,
   })));
+};
+
+// What isn't drawn, though people would look for it: [{ layer, label, count } | { hiddenLabel, count } | { minScore, count }], each region
+// once. The expected layers that are off, then what the filters hide of those that are on
+export const hiddenRegions = (layers, shown, filters = NO_FILTERS) => {
+  const off = layers.filter(layer => layer.expected && !shown.includes(layer.id) && layer.regions?.length > 0)
+    .map(layer => ({ layer: layer.id, label: layer.label, count: layer.regions.length }));
+  const by = new Map();
+  for (const layer of layers) if (shown.includes(layer.id)) for (const region of layer.regions ?? []) {
+    const reason = hiddenBy(region, filters);
+    if (reason !== null) by.set(reason, (by.get(reason) ?? 0) + 1);
+  }
+  const scored = by.get(SCORE);
+  by.delete(SCORE);
+  return [
+    ...off,
+    ...[...by].map(([hiddenLabel, count]) => ({ hiddenLabel, count })),
+    ...(scored ? [{ minScore: filters.minScore, count: scored }] : []),
+  ];
+};
+// "Boxes of main (12)", "person (3)", "score under 0.55 (6)"
+export const hiddenText = ({ label, hiddenLabel, minScore, count }) => `${label ?? hiddenLabel ?? `score under ${minScore.toFixed(2)}`} (${count})`;
+
+// What the filters can be set on, for the layers shown: { labels: [{ label, count }], scored }. A label that's hidden is always there
+export const filterChoices = (layers, shown, { hiddenLabels = [], minScore = 0 } = NO_FILTERS) => {
+  const regions = layers.filter(layer => shown.includes(layer.id)).flatMap(layer => layer.regions ?? []);
+  const counts = new Map(hiddenLabels.map(label => [label, 0]));
+  for (const { labels } of regions) for (const label of labels ?? []) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return {
+    labels: [...counts].map(([label, count]) => ({ label, count })).sort((a, b) => a.label < b.label ? -1 : 1),
+    scored: minScore > 0 || regions.some(region => Number.isFinite(region.score)),
+  };
 };
 
 // The layers as the menu lists them: [{ section, items: [{ layer }, { group, layers }] }]. Those of a group (e.g. a namespace) are

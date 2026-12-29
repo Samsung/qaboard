@@ -304,7 +304,7 @@ describe('LoggedMedia: images and boxes', () => {
   });
 
   it('keeps the label 0 in the legend', () => {
-    renderPlain(<BoxControls items={[{ boxes: [{ x: 0, y: 0, w: 1, h: 1, label: 0 }, { x: 0, y: 0, w: 1, h: 1, label: 1 }] }]} filters={{ hidden: new Set(), min_score: 0 }} onChange={() => {}}/>);
+    renderPlain(<BoxControls items_new={[{ boxes: [{ x: 0, y: 0, w: 1, h: 1, label: 0 }, { x: 0, y: 0, w: 1, h: 1, label: 1 }] }]} filters={{ hidden: new Set(), min_score: 0 }}/>);
     expect(within(screen.getByLabelText('Labels')).getByText('0')).toBeInTheDocument();
     expect(within(screen.getByLabelText('Labels')).getByText('1')).toBeInTheDocument();
   });
@@ -322,7 +322,27 @@ describe('LoggedMedia: images and boxes', () => {
     expect(within(within(section).getByRole('group', { name: 'Labels' })).getByRole('button', { name: 'dog' })).toHaveAttribute('aria-pressed', 'false');
     // now they differ: on each image
     expect(within(section).queryByTestId('box-count')).not.toBeInTheDocument();
-    expect(within(section).getAllByTestId('box-badge').map(badge => badge.textContent.trim())).toEqual(['1/2 ▢', '2 ▢']);
+    expect(within(section).getAllByTestId('box-badge').map(badge => badge.textContent.trim())).toEqual(['1 hidden', '2 ▢']);
+  });
+
+  it("says what people hid where the boxes would be, for all the runs, and shows it again", async () => {
+    const box = (label, x, score) => ({ x, y: 0, w: 1, h: 1, label, score });
+    lines('hid-new', [{ ...image(0, 0, 'a'), boxes: [box('cat', 0, 0.9), box('dog', 2, 0.3)] }]);
+    lines('hid-ref', [{ ...image(0, 0, 'a'), boxes: [box('cat', 1, 0.8)] }]);
+    // turned off in the image viewer of another run
+    usePrefsStore.getState().setImageLayers('p', { 'logged-ref': { on: false, name: 'Boxes of main' }, 'label:dog': { on: false, name: 'dog' } });
+    renderDirs('hid-new', 'hid-ref', { project: 'p' });
+    await screen.findByTestId('logged-media');
+    const section = key('val/samples');
+    expect(within(section).getByRole('status')).toHaveTextContent('Hidden: Boxes of reference (1) · dog (1)');
+    const badges = within(section).getAllByTestId('box-badge');
+    expect(badges.map(badge => badge.textContent.trim())).toEqual(['1 hidden', '1 hidden']);
+    fireEvent.click(badges[1]);
+    expect(within(section).queryByRole('status')).toBeNull();
+    expect(usePrefsStore.getState().imageLayers).toEqual({});
+    // the lowest score too is for all the runs
+    fireEvent.click(within(within(section).getByRole('group', { name: 'Labels' })).getByRole('button', { name: 'cat' }));
+    expect(usePrefsStore.getState().imageLayers.p).toEqual({ 'label:cat': { on: false, name: 'cat' } });
   });
 
   it('opens an image under the row of its sample, and brings it into view', async () => {
