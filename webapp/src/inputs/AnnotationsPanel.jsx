@@ -5,7 +5,7 @@
 // The state is useAnnotationEditor's: the image viewer edits the same annotations.
 //
 // Typed edits are saved on Enter or when the field loses the focus (also when the panel closes): never lost silently.
-// Esc in a field puts back what was there.
+// Esc leaves a field, so that the viewer's keys work again: it keeps a description and labels, and puts numbers back.
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled, { css } from "styled-components";
@@ -257,15 +257,17 @@ const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 const MAX_LISTED = 50;
 
 
-// A value users type, saved on Enter or blur, and when the field goes away. Esc puts back what was there.
+// A value users type, saved on Enter or blur, and when the field goes away. Esc leaves the field: it puts back what was
+// there, or with `keep` saves like the blur.
 // parse(text) => {value} or {error}. commit(value) is called when the text changed.
-const useDraft = (text, commit, { parse = value => ({ value }), what = 'your change' } = {}) => {
+const useDraft = (text, commit, { parse = value => ({ value }), what = 'your change', keep = false } = {}) => {
   const [draft, setDraft] = useState(null);
   const [problem, setProblem] = useState(null);
   const latest = useRef(null);
   useLayoutEffect(() => { latest.current = { draft, text, commit, parse }; });
+  const cancelled = useRef(false);
   const save = () => {
-    if (draft === null) return true;
+    if (draft === null || cancelled.current) return true;
     if (draft === text) {
       setDraft(null);
       return true;
@@ -302,12 +304,17 @@ const useDraft = (text, commit, { parse = value => ({ value }), what = 'your cha
       if (event.key === 'Enter') {
         event.preventDefault();
         save();
-      } else if (event.key === 'Escape' && draft !== null) {
+      } else if (event.key === 'Escape') {
         // not the viewer's Esc
         event.preventDefault();
         event.stopPropagation();
-        setDraft(null);
-        setProblem(null);
+        if (!keep) {
+          cancelled.current = true;
+          setDraft(null);
+          setProblem(null);
+        }
+        event.currentTarget.blur();
+        cancelled.current = false;
       }
     },
   };
@@ -385,8 +392,15 @@ const LabelsField = ({ annotation, group, project, onChange, disabled }) => {
       addOnPaste
       separator={/[,\n\r]/}
       disabled={disabled}
-      placeholder={labels.length ? '' : disabled ? 'No labels' : 'Add labels: type, then Enter'}
+      placeholder={labels.length ? '' : disabled ? 'No labels' : 'e.g. night, street, then Enter'}
       inputProps={{ id: `${id}-labels`, list: `${id}-suggestions`, autoComplete: 'off' }}
+      // Enter and Esc give the keys back to the viewer: R draws the next one. What was typed is added, like on blur
+      onKeyDown={event => {
+        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.target.blur();
+      }}
       tagProps={{ minimal: true }}
       fill
     />
@@ -399,10 +413,10 @@ const LabelsField = ({ annotation, group, project, onChange, disabled }) => {
 
 const field_text = value => value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 
-// Why the box is there and what to look at. Saved on blur (Enter adds a line; Esc puts back what was there)
+// Why the box is there and what to look at. Saved on blur (Enter adds a line; Esc leaves the field, and saves)
 const DescriptionField = ({ description, onChange }) => {
   const id = useId();
-  const field = useDraft(description ?? '', text => onChange(text.trim()), { what: 'The description' });
+  const field = useDraft(description ?? '', text => onChange(text.trim()), { what: 'The description', keep: true });
   return <FormGroup label="Description" labelFor={`${id}-description`} style={{ margin: 0 }}>
     <TextArea
       id={`${id}-description`}
