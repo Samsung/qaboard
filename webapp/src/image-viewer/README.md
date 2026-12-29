@@ -430,7 +430,8 @@ const [selected, setSelected] = useState(null);
   / `onRegionSelect`, e.g. to show its details next to the viewer.
 - **Change**: drag the selected region to move it, one of its 8 handles to resize it; the arrows move it by a pixel
   (<kbd>Shift</kbd>: 10), <kbd>Delete</kbd> deletes it. `onRegionChange` is called once users release it, or stop
-  pressing the arrows for a moment (with `reason`: `'move'`, `'resize'` or `'nudge'`).
+  pressing the arrows for a moment (with `reason`: `'move'`, `'resize'` or `'nudge'`). <kbd>Ctrl</kbd>+<kbd>Z</kbd> calls
+  `onUndo`: the app has the regions, it knows what to put back.
 - Regions are in **whole pixels, inside the image**: of the image shown, or of an image of `imageWidth` x `imageHeight`
   (e.g. the full-size image an annotation was drawn on, shown here downscaled): they're scaled like `regionSets`', and
   edits stay in their own pixels. Drawn rectangles come in the pixels of the image shown, with its size.
@@ -522,6 +523,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `selectedRegion`, `defaultSelectedRegion`, `onRegionSelect` | id or `null` | `null` | The editable region selected |
 | `drawing`, `defaultDrawing`, `onDrawingChange`, `keepDrawing` | `boolean` | `false` | Whether users draw a rectangle by dragging (r) |
 | `onRegionCreate`, `onRegionChange`, `onRegionDelete` | `({ x, y, w, h, imageWidth, imageHeight })`, `(id, { x, y, w, h }, { reason })`, `(id)` | | Drawn, moved or resized, deleted |
+| `onUndo` | `() => void` | | Ctrl+Z (Cmd+Z): the app undoes the last change |
 | `onImageSize` | `({ width, height }) => void` | | The first image's size, once known |
 | `swapped`, `defaultSwapped`, `onSwappedChange` | `boolean` | `false` | The reference shows first. Control it to swap several viewers at once |
 | `blindTest`, `onBlindTestChange` | `{ a: 'A' \| 'B', revealed? } \| null` | | [A blind test](#blind-test), controlled, e.g. for every viewer of a page |

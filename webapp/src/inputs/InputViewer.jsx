@@ -641,7 +641,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           </div>
           <div className={`qa-viewer-keys ${Classes.TEXT_MUTED}`}>
             <span><Key>←</Key> <Key>→</Key> {annotations.selected_editable ? 'move the annotation (Shift: 10 px)' : 'previous / next'}</span>
-            {annotations.can_draw && <span><Key>R</Key> draw{annotations.selected_editable ? <>, <Key>Del</Key> delete</> : null}</span>}
+            {annotations.can_draw && <span><Key>R</Key> draw{annotations.selected_editable ? <>, <Key>Del</Key> delete</> : null}, <Key>Ctrl</Key>+<Key>Z</Key> undo</span>}
             {input && !is_empty && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
             {data?.is_folder && data.files?.length > 1 && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
             <span><Key>Esc</Key> {annotations.drawing ? 'stop drawing' : annotations.selected !== null ? 'unselect' : 'back to the grid'}</span>

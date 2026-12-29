@@ -264,6 +264,54 @@ describe('the Annotations panel', () => {
     expect(await screen.findByRole('button', { name: /^day/ })).toBeInTheDocument();
   });
 
+  test('a move, a new size and new labels are undone like a delete: the message says what was done, Ctrl+Z in the viewer', async () => {
+    const { calls } = renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    act(() => { editor.current.viewer.onRegionChange(9, { x: 1, y: 2, w: 30, h: 40 }, { reason: 'move' }); });
+    // whose box it was
+    await waitFor(() => expect(last_toast()).toMatchObject({ message: "Moved day, in Bob B's set", action: { text: 'Undo' } }));
+    await act(async () => { await last_toast().action.onClick(); });
+    expect(sent(calls, 'PATCH').at(-1).body).toEqual({ region: { x: 10, y: 20, w: 30, h: 40 }, version: 2, project: 'p' });
+    await waitFor(() => expect(editor.current.viewer.editableRegions[0]).toMatchObject({ x: 10, y: 20 }));
+
+    act(() => { editor.current.viewer.onRegionChange(9, { x: 10, y: 20, w: 60, h: 40 }, { reason: 'resize' }); });
+    await waitFor(() => expect(last_toast()?.message).toMatch(/^Resized day/));
+    const labels = screen.getByRole('combobox', { name: 'Labels' });
+    fireEvent.change(labels, { target: { value: 'night' } });
+    fireEvent.keyDown(labels, { key: 'Enter' });
+    await waitFor(() => expect(last_toast()?.message).toMatch(/^Labels of day: \+night/));
+    // the last one first, then the one before; the move was already undone
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls, 'PATCH').at(-1).body).toMatchObject({ key: 'day', value: null });
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls, 'PATCH').at(-1).body).toMatchObject({ region: { w: 30 } });
+    const count = calls.length;
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls.slice(count), 'PATCH')).toEqual([]);
+  });
+
+  test('Ctrl+Z after a delete restores, after a drawing deletes what was drawn', async () => {
+    const { calls } = renderPanel(server({ 'DELETE /api/v1/facts/11': () => [200, to_fact(annotation(11, { version: 2 }))] }));
+    await screen.findByRole('button', { name: /^day/ });
+    act(() => { editor.current.viewer.onRegionDelete(9); });
+    // before the server answered: once it did
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls, 'POST').at(-1).url).toBe('/api/v1/facts/9/restore');
+    expect(await screen.findByRole('button', { name: /^day/ })).toBeInTheDocument();
+
+    act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    await waitFor(() => expect(editor.current.selected).toBe(11));
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls, 'DELETE').at(-1).url).toBe('/api/v1/facts/11?version=1&project=p');
+    // undone: once more doesn't bring it back, the message does
+    const count = calls.length;
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(calls.slice(count).filter(c => c.method !== 'GET')).toEqual([]);
+    expect(last_toast()).toMatchObject({ message: 'Deleted the annotation', action: { text: 'Undo' } });
+    // Esc is the viewer's again: nothing is selected
+    await waitFor(() => expect(editor.current.captures_escape).toBe(false));
+  });
+
   test('the Delete key in the viewer does the same; read-only annotations stay', async () => {
     const { calls } = renderPanel();
     await screen.findByRole('button', { name: /^day/ });

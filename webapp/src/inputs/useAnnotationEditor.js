@@ -76,7 +76,7 @@ const input_context = input => ({
 export const useAnnotationEditor = ({ project, input }) => {
   const user = useUser();
   const { annotation_sources } = useSiteConfig();
-  const [selected, setSelected] = useState(null);
+  const [selected_id, setSelected] = useState(null);
   const [drawing, setDrawingState] = useState(false);
   // the image the viewer shows: its size, and whether it's the server's preview (InputPicture says it)
   const [image_size, setImageSize] = useState(null);
@@ -99,6 +99,7 @@ export const useAnnotationEditor = ({ project, input }) => {
   const store = useInputAnnotations(project, input?.id, {
     user: me,
     own_set_name: group_info.own_set_name,
+    set_of: a => group_of(a.group),
     // the rectangle drawn is selected: it keeps its selection once it has its id
     onSaved: (temporary, saved, made) => {
       setSelected(current => current === temporary ? saved.id : current);
@@ -107,6 +108,8 @@ export const useAnnotationEditor = ({ project, input }) => {
       toaster.show({ message: `Your boxes go to your own set, ${made.name}. ${sharing_words(made)}`, intent: Intent.SUCCESS, icon: 'draw', timeout: 8000 });
     },
   });
+  // a box that isn't there anymore (undone, deleted by someone else) isn't selected
+  const selected = is_external_id(selected_id) || store.annotations.some(a => a.id === selected_id) ? selected_id : null;
 
   // QA-Board's groups: the input's (with their counts), and the others users can draw into
   const own = own_group(group_info.own_set_name, me);
@@ -338,6 +341,7 @@ export const useAnnotationEditor = ({ project, input }) => {
       onRegionCreate: can_draw ? create : undefined,
       onRegionChange: (id, rect) => update(id, { x: rect.x, y: rect.y, w: rect.w, h: rect.h }),
       onRegionDelete: id => remove(id),
+      onUndo: store.undoLast,
       onImageSize: setImageSize,
     },
   };

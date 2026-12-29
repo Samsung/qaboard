@@ -181,4 +181,24 @@ describe('the viewer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Regions of interest' }));
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Full image/ })).toBeInTheDocument();
   });
+
+  it('Ctrl+Z: the app undoes, after the move with the arrows that waits to be reported; not while typing', async () => {
+    const done = [];
+    const region = { id: 1, x: 10, y: 10, w: 20, h: 20, imageWidth: 100, imageHeight: 100 };
+    const { container } = render(<>
+      <ImageViewer image="/new.png" editableRegions={[region]} selectedRegion={1} onRegionChange={(id, { x }) => done.push(`moved to ${x}`)} onUndo={() => done.push('undo')} />
+      <input aria-label="Labels" />
+    </>);
+    await act(async () => {});
+    fireEvent.pointerEnter(container.firstChild);
+    fireEvent.keyDown(document.body, { key: 'z' });
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Labels' }), { key: 'z', ctrlKey: true });
+    expect(done).toEqual([]);
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    expect(done).toEqual(['moved to 11', 'undo']);
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    expect(done).toHaveLength(3);
+  });
 });

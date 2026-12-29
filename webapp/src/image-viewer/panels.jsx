@@ -1006,12 +1006,13 @@ export const SHORTCUTS = [
 export const EDITING_SHORTCUTS = [
   ['r', 'Draw a rectangle: drag on the image. Esc stops'],
   ['← ↑ → ↓', 'With an editable region selected (click it): move it by a pixel, Shift+arrows by 10. Delete deletes it, Esc unselects it'],
+  ['Ctrl+Z', 'Undo the last change of a region'],
 ];
 
 // `editing`: whether regions can be edited (drawn, moved): their shortcuts are listed only then
-export const Shortcuts = ({ editing = false, drawing = editing } = {}) => <table className="qiv-shortcuts">
+export const Shortcuts = ({ editing = false, drawing = editing, undo = false } = {}) => <table className="qiv-shortcuts">
   <tbody>
-    {[...SHORTCUTS, ...(editing ? EDITING_SHORTCUTS.filter(([keys]) => drawing || keys !== 'r') : [])].map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>)}
+    {[...SHORTCUTS, ...(editing ? EDITING_SHORTCUTS.filter(([keys]) => keys === 'r' ? drawing : keys === 'Ctrl+Z' ? undo : true) : [])].map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>)}
   </tbody>
 </table>;
 

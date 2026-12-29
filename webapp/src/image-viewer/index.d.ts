@@ -543,6 +543,8 @@ export interface ImageViewerProps {
   onRegionChange?: (id: string | number, rect: RegionRect, details: { reason: 'move' | 'resize' | 'nudge' }) => void;
   /** Users pressed Delete on the selected region */
   onRegionDelete?: (id: string | number) => void;
+  /** Users pressed Ctrl+Z (or Cmd+Z): undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */
+  onUndo?: () => void;
   /** The size of the first image, once known and when it changes */
   onImageSize?: (size: { width: number; height: number }) => void;
 

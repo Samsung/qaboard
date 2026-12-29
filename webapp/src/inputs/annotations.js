@@ -325,7 +325,23 @@ export const method_label = method => {
 
 export const person = user => user?.full_name || user?.user_name || (typeof user === 'string' ? user : null);
 
+// What people just did, for the message that undoes it: "Moved car", "Labels of car: +night, in Dana Levi's set". null for the
+// changes that aren't made by mistake (a description, a color). `group`: its set, said when it's someone else's
+export const change_done = (before, after, group) => {
+  const name = annotation_label(before) || 'the region';
+  const labels = describe_labels(before, after);
+  const words = before.w !== after.w || before.h !== after.h ? `Resized ${name}`
+    : before.x !== after.x || before.y !== after.y ? `Moved ${name}`
+    : labels ? `Labels of ${name}: ${labels}` : null;
+  return words && group && !group.mine ? `${words}, in ${group_owner(group)}'s set` : words;
+};
+
 const rect_text = r => `${r.w}×${r.h} at (${r.x}, ${r.y})`;
+// "+street −day", '' for the same labels
+const describe_labels = (before, after) => {
+  const old_labels = new Set(before.labels ?? []), new_labels = new Set(after.labels ?? []);
+  return [...[...new_labels].filter(l => !old_labels.has(l)).map(l => `+${l}`), ...[...old_labels].filter(l => !new_labels.has(l)).map(l => `−${l}`)].join(' ');
+};
 // What a change did: ['Created 120×80 at (10, 20), labels night'] ['Moved to (12, 20)', 'Labels: +street −day']
 export const describe_change = ({ action, before, after }) => {
   if (action === 'create') return [`Created ${after ? rect_text(after) : ''}${after?.labels?.length ? `, labels ${after.labels.join(', ')}` : ''}`.trim()];
@@ -337,11 +353,8 @@ export const describe_change = ({ action, before, after }) => {
   const resized = before.w !== after.w || before.h !== after.h;
   if (resized) lines.push(`Resized to ${rect_text(after)}`);
   else if (moved) lines.push(`Moved to (${after.x}, ${after.y})`);
-  const old_labels = new Set(before.labels ?? []);
-  const new_labels = new Set(after.labels ?? []);
-  const added = [...new_labels].filter(l => !old_labels.has(l));
-  const removed = [...old_labels].filter(l => !new_labels.has(l));
-  if (added.length || removed.length) lines.push(`Labels: ${[...added.map(l => `+${l}`), ...removed.map(l => `−${l}`)].join(' ')}`);
+  const labels = describe_labels(before, after);
+  if (labels) lines.push(`Labels: ${labels}`);
   if ((before.color ?? null) !== (after.color ?? null)) lines.push(after.color ? `Color: ${after.color}` : 'Color: automatic');
   if ((before.description ?? '') !== (after.description ?? '')) lines.push(after.description ? `Description: ${after.description.length > 60 ? `${after.description.slice(0, 60)}…` : after.description}` : 'Description removed');
   return lines.length ? lines : ['Changed'];

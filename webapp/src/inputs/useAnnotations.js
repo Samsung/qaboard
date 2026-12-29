@@ -3,8 +3,10 @@
 // - changes show at once, and go to the server one after the other for each annotation, each with the version the
 //   previous one saved: a quick move then a label don't conflict with each other
 // - 409 stale_version: someone changed it meanwhile. We show theirs, drop ours, and say what wasn't saved
-// - deleting hides it at once; the toast's Undo restores it. A change saved after the delete (sent before it) doesn't
-//   show it again: deleted annotations stay hidden until they're restored, or the delete fails
+// - deleting hides it at once. A change saved after the delete (sent before it) doesn't show it again: deleted
+//   annotations stay hidden until they're restored, or the delete fails
+// - what people did is undone with the toast's Undo, or Ctrl+Z from the last one: a box drawn is deleted, a deleted one
+//   restored, a change put back. It's another change for the server: the history has both
 import { useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
@@ -14,7 +16,7 @@ import { toaster } from "../toaster";
 import { track } from "../telemetry/analytics";
 import {
   annotationGroupsQuery, inputAnnotationsQuery, inputAnnotationsKey, createAnnotation, updateAnnotation, deleteAnnotation,
-  restoreAnnotation, createAnnotationGroup, OWN_GROUP, own_group, updateAnnotationGroup, stale_annotation, temporary_id, person, annotation_label,
+  restoreAnnotation, createAnnotationGroup, OWN_GROUP, own_group, updateAnnotationGroup, stale_annotation, temporary_id, person, annotation_label, change_done,
 } from "./annotations";
 
 
@@ -27,6 +29,10 @@ const describe_changes = changes => {
   if ('color' in changes) parts.push('the color');
   return parts.join(' and ') || 'your change';
 };
+
+// One at a time: the last thing people did
+const undo_toast = 'annotation-undo';
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 const add_group = (queryClient, project, group) => queryClient.setQueryData(annotationGroupsQuery(project).queryKey, current =>
   current && !current.groups.some(g => g.id === group.id) ? { ...current, groups: [...current.groups, group] } : current);
@@ -70,10 +76,37 @@ export const useAnnotationGroups = project => {
 };
 
 
+// What people did in the viewer, the last one last: [{input_id, undo()}]
+export const useUndos = () => {
+  const done = useRef([]);
+  const remember = entry => {
+    done.current.push(entry);
+    return entry;
+  };
+  const forget = entry => { done.current = done.current.filter(e => e !== entry); };
+  // once each: the toast's Undo and Ctrl+Z don't undo it twice
+  const undone = useRef(new WeakSet());
+  const undo = entry => {
+    if (!entry || undone.current.has(entry)) return Promise.resolve(null);
+    undone.current.add(entry);
+    forget(entry);
+    return entry.undo();
+  };
+  // Ctrl+Z: what was done on the image shown, not on another that people don't see
+  const undoLast = input_id => undo(done.current.findLast(e => e.input_id === undefined || String(e.input_id) === String(input_id)));
+  return { remember, forget, undo, undoLast };
+};
+
+
 // `onSaved(temporary_id, saved, made)`: an annotation drawn was saved, with its id. `made`: the set the server made for it, if any.
 // `user`: who draws, shown until it's saved. `own_set_name`: the set it makes.
-export const useInputAnnotations = (project, input_id, { user, own_set_name, onSaved } = {}) => {
+// `set_of(annotation)`: its set, to say whose it is.
+export const useInputAnnotations = (project, input_id, { user, own_set_name, onSaved, set_of } = {}) => {
   const queryClient = useQueryClient();
+  const undos = useUndos();
+  const said_undo = (message, entry, icon = 'edit') => toaster.show({
+    message, intent: Intent.NONE, icon, timeout: 10000, action: { text: 'Undo', icon: 'undo', onClick: () => undos.undo(entry) },
+  }, undo_toast);
   const query = useQuery(inputAnnotationsQuery(input_id, project));
   const key = inputAnnotationsKey(input_id, project);
   // for each annotation: the changes sent or waiting (their promise chain), and those not saved yet
@@ -135,6 +168,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   // A box drawn: {group, x, y, w, h, image_width, image_height, labels?, description?, color?}. Resolves the saved annotation.
   const create = fields => {
     const id = temporary_id();
+    const drawn = undos.remember({ input_id, undo: () => remove(id, { undoes: true }) });
     const now = new Date().toISOString();
     setAnnotations(list => [...list, {
       id, input: input_id, labels: [], description: '', color: null, method: 'manual', created_by: user, created_at: now, updated_by: user,
@@ -162,6 +196,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       recount();
       return saved;
     }, error => {
+      undos.forget(drawn);
       setAnnotations(list => list.filter(a => a.id !== id));
       unsaved.current.delete(id);
       toaster.show({ message: `Could not save the box: ${errorMessage(error)}`, intent: Intent.DANGER, icon: 'error', timeout: 8000 });
@@ -175,8 +210,13 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   };
 
   // changes: some of {x, y, w, h, labels, description, color}. Shown at once, sent after the changes before them.
-  const update = (given_id, changes) => {
+  // `undoes`: they put back what was there
+  const update = (given_id, changes, { undoes = false } = {}) => {
     const id = keyOf(given_id);
+    const before = find(id);
+    const changed = !!before && Object.keys(changes).some(key => !same(before[key], changes[key]));
+    const previous = Object.fromEntries(Object.keys(changes).map(key => [key, before?.[key]]));
+    const entry = changed && !undoes ? undos.remember({ input_id, undo: () => update(id, previous, { undoes: true }) }) : null;
     unsaved.current.set(id, [...(unsaved.current.get(id) ?? []), changes]);
     setAnnotations(list => list.map(a => a.id === id ? { ...a, ...changes } : a));
     const done = () => {
@@ -203,8 +243,13 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
         done();
         show(real, saved);
         queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
+        // moved, resized, relabeled: said, as it's easy to do by mistake
+        const words = entry && change_done(before, { ...before, ...changes }, set_of?.(before));
+        if (words) said_undo(words, entry);
+        if (undoes) toaster.show({ message: 'Undone', intent: Intent.NONE, icon: 'undo', timeout: 2000 }, undo_toast);
         return saved;
       } catch (error) {
+        undos.forget(entry);
         const current = stale_annotation(error);
         if (current !== undefined) {
           // theirs wins: ours, and what was waiting behind it, were made on what they changed
@@ -232,7 +277,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       const restored = await restoreAnnotation(annotation.id, project);
       show(annotation.id, restored?.id !== undefined ? restored : annotation, { revive: true });
       recount();
-      toaster.show({ message: 'Restored the annotation', intent: Intent.SUCCESS, icon: 'undo', timeout: 3000 });
+      toaster.show({ message: 'Restored the annotation', intent: Intent.SUCCESS, icon: 'undo', timeout: 3000 }, undo_toast);
       return restored;
     } catch (error) {
       toaster.show({ message: `Could not restore the annotation: ${errorMessage(error)}`, intent: Intent.DANGER, icon: 'error', timeout: 8000 });
@@ -240,11 +285,14 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     }
   };
 
-  // Hidden at once. The toast offers to undo it.
-  const remove = given_id => {
+  // Hidden at once. The toast offers to undo it. `undoes`: a drawing that Ctrl+Z undoes: the next Ctrl+Z goes on with what
+  // was done before it, it doesn't bring it back
+  const remove = (given_id, { undoes = false } = {}) => {
     const id = keyOf(given_id);
     const before = find(id);
     if (!before) return Promise.resolve(null);
+    const entry = { input_id, undo: () => enqueue(id, async () => restore({ ...before, id: await savedId(id) })) };
+    if (!undoes) undos.remember(entry);
     deleted.current.add(id);
     setAnnotations(list => list.filter(a => a.id !== id));
     return enqueue(id, async () => {
@@ -262,13 +310,10 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
         recount();
         track('annotation_delete', {}, { project_id: project });
         const label = annotation_label(before);
-        toaster.show({
-          message: `Deleted the annotation${label ? ` ${label}` : ''}`,
-          intent: Intent.NONE, icon: 'trash', timeout: 10000,
-          action: { text: 'Undo', icon: 'undo', onClick: () => restore({ ...before, id: real }) },
-        });
+        said_undo(`Deleted the annotation${label ? ` ${label}` : ''}`, entry, 'trash');
         return real;
       } catch (error) {
+        undos.forget(entry);
         const current = stale_annotation(error);
         if (current !== undefined) {
           deleted.current.delete(id);
@@ -296,6 +341,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     create,
     update,
     remove,
-    restore,
+    undos,
+    undoLast: () => undos.undoLast(input_id),
   };
 };
