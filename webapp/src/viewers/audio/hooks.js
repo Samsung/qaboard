@@ -146,6 +146,19 @@ export function usePlayback(tracks, { match_loudness = false, loop: first_loop =
     });
     setPlaying(true);
   };
+  // a region, once: it ends the loop
+  const playOnce = region => {
+    const p = player.current;
+    if (!p) return;
+    setError(null);
+    setLoop(null);
+    p.playOnce(region).catch(e => {
+      setPlaying(false);
+      setError(e);
+    });
+    setTime(region.start);
+    setPlaying(true);
+  };
   const pause = () => {
     player.current?.pause();
     setPlaying(false);
@@ -157,7 +170,7 @@ export function usePlayback(tracks, { match_loudness = false, loop: first_loop =
     playing, time, volume, loop, error, duration, gains: { new: gain_new, reference: gain_ref },
     // what's heard, if it's still there
     heard: tracks[heard_] ? heard_ : 'new',
-    play, pause,
+    play, playOnce, pause,
     toggle: () => playing ? pause() : play(),
     hear: side => {
       if (!tracks[side]) return;
