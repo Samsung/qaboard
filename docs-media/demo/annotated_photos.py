@@ -197,10 +197,11 @@ def qa(args, example: Path, *command: str, user: str = 'arjun', commit: tuple | 
   subprocess.run([sys.executable, '-m', 'qaboard', *command], cwd=folder, env=env, check=True)
 
 
+TOKEN_NAME = 'annotated-photos'
 TOKENS: dict[str, str] = {}
 def token(args, user: str) -> str:
   if user not in TOKENS:
-    made = Api(args.server, user).call('POST', 'user/tokens', json={'name': 'annotated-photos', 'scopes': ['read', 'ingest', 'act'], 'expires_in_days': 1})
+    made = Api(args.server, user).call('POST', 'user/tokens', json={'name': TOKEN_NAME, 'scopes': ['read', 'ingest', 'act'], 'expires_in_days': 1})
     TOKENS[user] = made['token'] if isinstance(made['token'], str) else made['secret']
   return TOKENS[user]
 
@@ -279,6 +280,7 @@ def delete(db: Database, args):
     DELETE FROM outputs o USING batches b, ci_commits c WHERE o.batch_id = b.id AND b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES});
     DELETE FROM batches b USING ci_commits c WHERE b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES});
     DELETE FROM test_inputs i WHERE database = {folder} AND NOT EXISTS (SELECT 1 FROM outputs o WHERE o.test_input_id = i.id);
+    DELETE FROM tokens WHERE name = {sql_str(TOKEN_NAME)};
   """)
   shutil.rmtree(args.storage / 'datasets' / 'street', ignore_errors=True)
 

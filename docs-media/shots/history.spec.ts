@@ -112,7 +112,7 @@ shot('history/relative', {
   project: SL,
   url: d => lastTwoWeeks(d),
   alt: 'The same chart Relative to start: every test\'s p99 as a percentage of its value at the first commit, so that '
-    + 'the 200 ms bursty test and the 2 ms steady ones share a scale. Heavy-tail-high climbs to about four times its start for four commits.',
+    + 'the 200 ms bursty test and the 2 ms steady ones share a scale. Heavy-tail-high climbs to many times its start, then comes back.',
   caption: 'Relative to start puts every test on the same scale, whatever its units: 100 is its value at the first commit.',
   actions: async ui => {
     await ui.click(performanceOverTime(ui.page).locator('label', { hasText: 'Relative to start' }));

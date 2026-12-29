@@ -173,6 +173,9 @@ def workspace(project: str, home: Path, facts: dict, head: tuple[str, str] | Non
     log(f"  building the workspace {target} from {example.relative_to(REPO)}")
     shutil.copytree(example, target, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns(".venv", "build", "target", "output", "__pycache__", "*.pyc", ".git"))
+    # results go to the demo stack's storage, like seed.py's
+    config = target / "qaboard.yaml"
+    config.write_text(f"{config.read_text().rstrip()}\n\nstorage:\n  linux: {os.environ.get('QABOARD_DEMO_RESULTS', '/mnt/qaboard')}\n")
     # a repository without commits or remotes: re-initializing one keeps its HEAD and refs
     subprocess.run(["git", "-c", "init.defaultBranch=main", "init", "-q", str(target)], check=True)
     if head:
@@ -241,6 +244,8 @@ def record(tape: Path, facts: dict) -> Path:
     if project in PROJECT_IDS:
         venv = workspace(project, home, facts, head_commit(facts, project, tape_env)) / ".venv"
         path.insert(1, str(venv / "bin"))
+        # HEAD is on a commit the workspace doesn't have: `git status` fails, and qa would warn about it at each run
+        tape_env.setdefault("QA_LOCAL_CHANGES", "off")
     name = PEOPLE.get(user, user)
     env = {
         **{k: v for k, v in os.environ.items() if not SCRUBBED_ENV.match(k)},
