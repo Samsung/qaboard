@@ -614,7 +614,7 @@ const GroupTags = ({ group }) => <>
   {group.kind === 'project' && <Icon icon="projects" size={12} title={`Only seen from ${group.project} and the projects under it`} className={Classes.TEXT_MUTED}/>}
   {group.archived && <Tag minimal icon="archive">archived</Tag>}
   {!group.mine && <span className="qa-owner" title={sharing_words(group)}>by {group_owner(group)}</span>}
-  {group.others_can_edit && <Icon icon="people" size={12} title="Everyone who sees it edits it" className={Classes.TEXT_MUTED}/>}
+  {group.others_can_edit && <Icon icon="people" size={12} title="Everyone who sees it can edit its annotations" className={Classes.TEXT_MUTED}/>}
   {!group.can_edit && <Icon icon="lock" size={12} title={`Only ${group_owner(group)} edits it`} className={Classes.TEXT_MUTED}/>}
 </>;
 
@@ -649,7 +649,7 @@ const QaboardGroups = ({ editor }) => {
           />
           <GroupTags group={group}/>
           <span className="qa-count" title={plural_number(items.length, 'annotation')}>{items.length}</span>
-          {group.can_edit && group.id !== OWN_GROUP && <Button size="small" variant="minimal" icon="cog" aria-label={`Edit the set ${group.name}`} title={group.can_share ? 'Rename, describe, share, archive' : 'Rename, describe, archive'} onClick={() => editor.setDialog({ edit: group })}/>}
+          {group.can_share && group.id !== OWN_GROUP && <Button size="small" variant="minimal" icon="cog" aria-label={`Edit the set ${group.name}`} title="Rename, describe, share, archive" onClick={() => editor.setDialog({ edit: group })}/>}
         </div>
         {shown && items.length > 0 && <ul className="qa-annotation-list">
           {items.slice(0, MAX_LISTED).map(a => <AnnotationItem key={a.id} editor={editor} id={a.id} label={annotation_label(a)} detail={`${a.w}×${a.h}`} description={a.description} color={a.color} picking={picking}/>)}
@@ -722,9 +722,9 @@ const Sharing = ({ editor, group }) => {
       {SEEN_BY.filter(({ kind }) => kind !== 'personal' || group.mine).map(({ kind, icon, label }) => <Fragment key={kind}>
         {choice('Who sees it', label(owner), group.kind === kind, { kind }, { labelElement: <Icon icon={icon}/> })}
       </Fragment>)}
-      <MenuDivider title="Who can edit it"/>
-      {choice('Who can edit it', group.mine ? 'Only me' : `Only ${group_owner(group)}`, !group.others_can_edit, { others_can_edit: false })}
-      {choice('Who can edit it', 'Everyone who sees it', group.others_can_edit, { others_can_edit: true }, { disabled: group.kind === 'personal' })}
+      <MenuDivider title="Who can edit its annotations"/>
+      {choice('Who can edit its annotations', group.mine ? 'Only me' : `Only ${group_owner(group)}`, !group.others_can_edit, { others_can_edit: false })}
+      {choice('Who can edit its annotations', 'Everyone who sees it', group.others_can_edit, { others_can_edit: true }, { disabled: group.kind === 'personal' })}
       {group.id !== OWN_GROUP && <>
         <MenuDivider/>
         <MenuItem icon="cog" text="Rename, describe, archive…" onClick={() => editor.setDialog({ edit: group })}/>
@@ -834,13 +834,11 @@ export const AnnotationsPanel = ({ editor }) => {
 };
 
 
-// A new set (name, description, who sees and edits it), or a set's settings (also archiving it)
+// A new set (name, description, who sees it and edits its annotations), or a set's settings (also archiving it): its creator's, or an admin's
 export const GroupDialog = ({ editor, group = null, onClose }) => {
   const id = useId();
   const { project, group_info } = editor;
   const editing = !!group;
-  // who made it, or an admin, says who sees and edits it
-  const can_share = !editing || !!group.can_share;
   const [name, setName] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
   const [color, setColor] = useState(group?.color ?? null);
@@ -914,17 +912,17 @@ export const GroupDialog = ({ editor, group = null, onClose }) => {
           <TextArea id={`${id}-description`} fill rows={3} value={description} onChange={event => setDescription(event.target.value)} maxLength={20000}/>
         </FormGroup>
         <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={editing ? group.shown_color : undefined} what="the boxes' that don't have their own" onChange={setColor}/></ColorStyles>
-        <RadioGroup label="Who sees it" selectedValue={kind} disabled={!can_share} onChange={event => setKind(event.currentTarget.value)}>
+        <RadioGroup label="Who sees it" selectedValue={kind} onChange={event => setKind(event.currentTarget.value)}>
           {SEEN_BY.filter(seen => seen.kind !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.kind} value={seen.kind} label={seen.label(group?.project ?? project)}/>)}
         </RadioGroup>
         {narrows && <Callout intent={Intent.WARNING} icon="eye-off" compact style={{ marginBottom: 15 }}>
           {other_annotators(with_annotators).length > 0 ? <NarrowingNote group={with_annotators} kind={kind} project={project}/> : run_copies}
         </Callout>}
-        <RadioGroup label="Who can edit it" selectedValue={kind === 'personal' || !others_can_edit ? 'owner' : 'all'} disabled={!can_share || kind === 'personal'} onChange={event => setOthersCanEdit(event.currentTarget.value === 'all')}>
+        <RadioGroup label="Who can edit its annotations" selectedValue={kind === 'personal' || !others_can_edit ? 'owner' : 'all'} disabled={kind === 'personal'} onChange={event => setOthersCanEdit(event.currentTarget.value === 'all')}>
           <Radio value="owner" label={!editing || group.mine ? 'Only me' : `Only ${group_owner(group)}`}/>
           <Radio value="all" label="Everyone who sees it"/>
         </RadioGroup>
-        {!can_share && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: -6 }}>{group_owner(group)} made this set: they say who sees it and who edits it.</p>}
+        {others_can_edit && kind !== 'personal' && (!editing || group.mine) && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: -6 }}>The set stays yours: its name, its color and archiving it.</p>}
         {editing && <Switch checked={archived} onChange={event => setArchived(event.target.checked)} label="Archived: hidden from the lists and the set picker, its annotations stay readable"/>}
         {!!error && <Callout intent={Intent.DANGER} icon="error">
           {error}

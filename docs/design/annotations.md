@@ -84,7 +84,7 @@ fact_sets
   name          str             "noise/flat-areas" (normalized like collections)
   kind          str             everyone | project | personal (| base, step 2): CHECK that shared and project_id agree
   shared        bool            false: personal, only created_by sees it
-  others_can_edit bool          everyone who sees it edits it and its facts; else only created_by (the default)
+  others_can_edit bool          everyone who sees it edits its facts, not the set; else only created_by (the default)
   description   text
   color         str null        its boxes', when they don't have their own: "#e5484d" or a CSS name; null: automatic
   created_by    int FK users.id ON DELETE SET NULL, created_at, updated_at
@@ -121,9 +121,10 @@ Annotations are shared like the inputs they're about. No new role. The rules are
 - **See** a set: `project.read` on the project looked from, and the set is everyone's, or restricted to that project or a
   parent, or one's own. An input's facts: only for inputs seen from that project (its runs, its collections).
 - **Create a set**: anyone signed in who reads the project.
-- **Edit a set** (add, move, relabel, delete, restore boxes, rename, describe, archive it): its creator, everyone who sees it
-  with `others_can_edit`, and server admins (e.g. when its creator left).
-- **Say who sees it and who edits it**: its creator, and server admins. Only its creator makes it personal. Restricting a set doesn't
+- **Edit its boxes** (add, move, relabel, delete, restore): its creator, everyone who sees it with `others_can_edit`, and server
+  admins (e.g. when its creator left).
+- **Change the set** (rename, describe, color, archive it, say who sees it and who edits its boxes): its creator, and server admins:
+  letting others correct boxes isn't letting them archive the set for everybody. Only its creator makes it personal. Restricting a set doesn't
   change runs and collections that used its boxes: they have their copy. The web app says it, and who else annotated in it, before.
 - **Names** are unique among the sets the same people see. A taken one answers 409 with the set that has it.
 - Names of sets, their projects and authors aren't hidden from who can open the input (`docs/todo/inputs.md`).

@@ -2497,7 +2497,7 @@ paths:
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
                 kind: {$ref: "#/components/schemas/FactSetKind"}
-                others_can_edit: {type: boolean, default: false, description: "Everyone who sees it edits it."}
+                others_can_edit: {type: boolean, default: false, description: "Everyone who sees it edits its facts."}
       responses:
         "201":
           description: The set.
@@ -2540,10 +2540,10 @@ paths:
     patch:
       tags: [Facts]
       operationId: editFactSet
-      summary: Rename, describe or archive a set, say who sees it and who edits it
+      summary: Rename, describe or archive a set, say who sees it and who edits its facts
       description: >-
-        Who edits it renames, describes and archives it. Its creator, or a server admin, says who sees it (`kind`) and
-        whether others edit it (`not_the_owner` for the others); only its creator makes it personal. Runs and
+        By its creator, or a server admin (`not_the_owner` for the others who edit its facts): `others_can_edit` is about the
+        facts, not the set. Only its creator makes it personal. Runs and
         collections that used its facts keep their copy, whoever sees it. Archived sets are hidden from lists and pickers;
         their facts stay readable. `POST` does the same, for proxies that drop the body of `PATCH`.
       parameters:
@@ -2559,7 +2559,7 @@ paths:
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
                 kind: {$ref: "#/components/schemas/FactSetKind"}
-                others_can_edit: {type: boolean, description: "Everyone who sees it edits it. Always false for personal sets."}
+                others_can_edit: {type: boolean, description: "Everyone who sees it edits its facts. Always false for personal sets."}
                 archived: {type: boolean}
                 project: {type: string, description: "The project you look from: the one `kind: project` restricts it to. Required for sets seen from every project."}
       responses:
@@ -10428,7 +10428,7 @@ components:
         name: {type: string, example: review/flare}
         kind: {$ref: "#/components/schemas/FactSetKind"}
         shared: {type: boolean, description: "False: personal."}
-        others_can_edit: {type: boolean, description: "Everyone who sees it edits it, not only who created it."}
+        others_can_edit: {type: boolean, description: "Everyone who sees it edits its facts, not only who created it."}
         mine: {type: boolean, description: You created it.}
         description: {type: string}
         color: {$ref: "#/components/schemas/AnnotationColor"}
@@ -10438,8 +10438,8 @@ components:
         updated_at: {type: string, format: date-time}
         archived: {type: boolean}
         archived_at: {type: [string, "null"], format: date-time}
-        can_edit: {type: boolean, description: "You add, change and delete its facts, rename, describe and archive it."}
-        can_share: {type: boolean, description: "You say who sees it and who edits it: you created it, or you're a server admin."}
+        can_edit: {type: boolean, description: "You add, change and delete its facts."}
+        can_share: {type: boolean, description: "You rename, describe, color and archive it, say who sees it and who edits its facts: you created it, or you're a server admin."}
         inherited: {type: boolean, description: "It's restricted to an ancestor of the project you look from."}
         count: {type: integer, description: "Its facts on the input, with an input's facts only (lists of sets don't count them)."}
 

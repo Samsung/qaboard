@@ -62,7 +62,9 @@ def test_two_people_in_unrelated_projects(world):
   assert alice.patch(f'/api/v1/fact-sets/{set_id}', json={"others_can_edit": True, "project": "optics/denoise"}).status_code == 200
   assert bob.post(f'/api/v1/inputs/{x}/facts', json=mine).status_code == 201
   assert bob.patch(f'/api/v1/facts/{box.get_json()["id"]}', json=edit).status_code == 200
-  assert bob.patch(f'/api/v1/fact-sets/{set_id}', json={"kind": "project", "project": "mobile/night"}).get_json()['reason'] == 'not_the_owner'
+  # its boxes, not the set
+  for fields in ({"kind": "project"}, {"archived": True}, {"name": "bob/mine"}, {"color": "red"}):
+    assert bob.patch(f'/api/v1/fact-sets/{set_id}', json={**fields, "project": "mobile/night"}).get_json()['reason'] == 'not_the_owner', fields
 
   # a name everyone sees is taken for him too, and the answer says by whom
   taken = bob.post('/api/v1/fact-sets', json={"project": "mobile/night", "name": "alice/annotations"})

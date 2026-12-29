@@ -236,7 +236,7 @@ describe('the Annotations panel', () => {
   });
 
   test("a color of its own, else its set's; the set's in its settings", async () => {
-    const { calls } = renderPanel(server({ 'PATCH /api/v1/fact-sets/1': (url, body) => [200, group(1, { name: 'isp/defects', ...body })] }));
+    const { calls } = renderPanel(server({ 'PATCH /api/v1/fact-sets/2': (url, body) => [200, group(2, { name: 'sandbox', ...of_alice, ...body })] }));
     fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
     const colors = within(screen.getByRole('region', { name: 'Selected annotation' })).getByRole('group', { name: /^Color/ });
     expect(within(colors).getByRole('button', { name: 'Automatic' })).toHaveAttribute('aria-pressed', 'true');
@@ -252,11 +252,11 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2));
     expect(sent(calls, 'PATCH')[1].body.value).toEqual({ color: '#123456' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit the set isp/defects' }));
-    const dialog = await screen.findByRole('dialog', { name: /Set isp\/defects/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the set sandbox' }));
+    const dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Green' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(sent(calls, 'PATCH').at(-1)).toMatchObject({ url: '/api/v1/fact-sets/1', body: { color: '#72ca9b' } }));
+    await waitFor(() => expect(sent(calls, 'PATCH').at(-1)).toMatchObject({ url: '/api/v1/fact-sets/2', body: { color: '#72ca9b' } }));
   });
 
   test("the description of a box one can't edit is there to read", async () => {
@@ -556,7 +556,7 @@ describe('the Annotations panel', () => {
     }));
     await screen.findByRole('combobox', { name: 'Draw into' });
     const everyone = /Everyone who can open the image sees it/;
-    fireEvent.click(await share(everyone, 'Who can edit it: Everyone who sees it'));
+    fireEvent.click(await share(everyone, 'Who can edit its annotations: Everyone who sees it'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0].body).toEqual({ others_can_edit: true, project: 'p' });
     // nobody else annotated in it: nothing to ask
@@ -582,7 +582,7 @@ describe('the Annotations panel', () => {
       'PATCH /api/v1/fact-sets/3': (url, body) => [200, { ...mine, ...body }],
     }));
     await screen.findByRole('combobox', { name: 'Draw into' });
-    fireEvent.click(await share(/sees it, and can edit it/, 'Who sees it: Only me'));
+    fireEvent.click(await share(/sees it, and can edit its annotations/, 'Who sees it: Only me'));
     const alert = await screen.findByRole('alertdialog');
     expect(alert).toHaveTextContent("Bob B made 2 annotations in noise/flat. They won't see it anymore, nor their boxes in it.");
     expect(alert).toHaveTextContent('Runs and collections that used its boxes keep their copy.');
@@ -607,24 +607,22 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
   });
 
-  test("its creator says who sees and edits a set in its settings; others who edit it only rename, describe, archive it", async () => {
+  test("its creator has a set's settings; others who edit its annotations don't (bug: anyone archived it for everybody)", async () => {
     const { calls } = renderPanel(server({
       'PATCH /api/v1/fact-sets/2': (url, body) => [200, group(2, { name: 'sandbox', ...of_alice, ...body })],
     }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit the set sandbox' }));
-    let dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
+    const dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
     // personal: nobody else to edit it
     expect(within(dialog).getByRole('radio', { name: 'Everyone who sees it' })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Only p' }));
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Everyone who sees it' }));
+    expect(dialog).toHaveTextContent('The set stays yours: its name, its color and archiving it.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/fact-sets/2', body: { kind: 'project', others_can_edit: true, project: 'p' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit the set isp/defects' }));
-    dialog = await screen.findByRole('dialog', { name: /Set isp\/defects/ });
-    expect(within(dialog).getByRole('radio', { name: 'Only p' })).toBeDisabled();
-    expect(dialog).toHaveTextContent('Bob B made this set: they say who sees it and who edits it.');
+    expect(screen.queryByRole('button', { name: 'Edit the set isp/defects' })).toBeNull();
   });
 
   test('external sources show after QA-Board\'s sets, read-only', async () => {

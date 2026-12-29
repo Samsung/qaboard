@@ -1096,7 +1096,7 @@ export type FactSet = {
   kind?: FactSetKind;
   /** False: personal. */
   shared?: boolean;
-  /** Everyone who sees it edits it, not only who created it. */
+  /** Everyone who sees it edits its facts, not only who created it. */
   others_can_edit?: boolean;
   /** You created it. */
   mine?: boolean;
@@ -1109,9 +1109,12 @@ export type FactSet = {
   updated_at?: string;
   archived?: boolean;
   archived_at?: string | null;
-  /** You add, change and delete its facts, rename, describe and archive it. */
+  /** You add, change and delete its facts. */
   can_edit?: boolean;
-  /** You say who sees it and who edits it: you created it, or you're a server admin. */
+  /**
+   * You rename, describe, color and archive it, say who sees it and who edits its facts: you created it, or you're
+   * a server admin.
+   */
   can_share?: boolean;
   /** It's restricted to an ancestor of the project you look from. */
   inherited?: boolean;

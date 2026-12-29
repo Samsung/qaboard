@@ -163,8 +163,8 @@ describe('helpers', () => {
     const words = fields => sharing_words(group(1, { kind: 'everyone', others_can_edit: false, created_by: bob, ...fields }));
     expect(words({ mine: true })).toBe('Everyone who can open the image sees it. Only you edit it.');
     expect(words({})).toBe('Everyone who can open the image sees it. Only Bob B edits it.');
-    expect(words({ kind: 'project', project: 'a/b', others_can_edit: true })).toBe('Only seen from a/b. Everyone who sees it can edit it.');
-    expect(words({ others_can_edit: true })).toBe('Everyone who can open the image sees it, and can edit it.');
+    expect(words({ kind: 'project', project: 'a/b', others_can_edit: true })).toBe('Only seen from a/b. Everyone who sees it can edit its annotations.');
+    expect(words({ others_can_edit: true })).toBe('Everyone who can open the image sees it, and can edit its annotations.');
     expect(words({ kind: 'personal', mine: true })).toBe('Only you see it.');
     expect(['everyone', 'project', 'personal'].map(kind => is_narrower(kind, group(1, { kind: 'project' })))).toEqual([false, false, true]);
     // who loses something when it's restricted: not who made it

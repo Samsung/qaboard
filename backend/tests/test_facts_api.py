@@ -335,7 +335,13 @@ def edit_set(dummy_app, apis, body, set_id=7):
 
 
 def test_edit_sets(apis, dummy_app):
-  # alice's, that others edit: bob renames, describes, archives it
+  # alice's, that others edit: its boxes, not the set
+  for body in ({'name': 'isp/vehicles'}, {'description': 'All'}, {'color': 'tomato'}, {'archived': True}, {'kind': 'everyone'}, {'kind': 'personal'}, {'others_can_edit': False}):
+    response = edit_set(dummy_app, apis, body)
+    assert (response.status_code, response.get_json()['reason']) == (403, 'not_the_owner'), body
+  apis.facts.update_set.assert_not_called()
+  # bob's
+  apis.facts.set_by_id.return_value = set_row(created_by_id=2, others_can_edit=True)
   response = edit_set(dummy_app, apis, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
   assert response.status_code == 200, response.get_json()
   assert apis.facts.update_set.call_args[0] == (7, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
@@ -346,12 +352,9 @@ def test_edit_sets(apis, dummy_app):
   assert edit_set(dummy_app, apis, {'color': None}).status_code == 200 and apis.facts.update_set.call_args[0] == (7, {'color': None})
   apis.facts.set_name_taken.return_value = 7
   assert edit_set(dummy_app, apis, {'name': 'taken'}).get_json()['reason'] == 'name_taken'
-  assert apis.facts.set_name_taken.call_args == (('taken', 'project', 'a', 1), {'except_id': 7})
+  assert apis.facts.set_name_taken.call_args == (('taken', 'project', 'a', 2), {'except_id': 7})
   apis.facts.set_name_taken.return_value = None
-  # only alice says who sees it and who edits it
-  for body in ({'kind': 'everyone'}, {'kind': 'personal'}, {'others_can_edit': False}):
-    assert edit_set(dummy_app, apis, body).get_json()['reason'] == 'not_the_owner', body
-  # and edits it, unless she lets others
+  # alice's, that only she edits
   apis.facts.set_by_id.return_value = set_row()
   answer = edit_set(dummy_app, apis, {'description': 'x'}).get_json()
   assert answer == {'error': 'Only Alice A edits isp/cars. Draw in a set of yours, or ask them to let others edit it.', 'reason': 'not_allowed'}

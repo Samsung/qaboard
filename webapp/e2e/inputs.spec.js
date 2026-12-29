@@ -282,7 +282,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   await expect(theirs.getByRole('textbox', { name: 'x (pixels)' })).toBeDisabled();
 
   // alice lets others edit it: bob draws there
-  await share(panel, /Only you edit it/, 'Who can edit it: Everyone who sees it');
+  await share(panel, /Only you edit it/, 'Who can edit its annotations: Everyone who sees it');
   await expect.poll(() => state.sets[0].others_can_edit).toBe(true);
   theirs = await open_bob();
   await theirs.getByRole('combobox', { name: 'Draw into' }).selectOption({ label: 'alice/annotations (by Alice A)' });
@@ -291,12 +291,12 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
 
   // she restricts it to her project: told that bob loses his box first
   panel = await open_alice();
-  await share(panel, /sees it, and can edit it/, `Who sees it: Only ${project}`);
+  await share(panel, /sees it, and can edit its annotations/, `Who sees it: Only ${project}`);
   const alert = page.getByRole('alertdialog');
   await expect(alert).toContainText('Bob B made 1 annotation in alice/annotations.');
   expect(state.sets[0].kind).toBe('everyone');
   await alert.getByRole('button', { name: `Only show it in ${project}` }).click();
-  await expect(panel.getByRole('button', { name: `Only seen from ${project}. Everyone who sees it can edit it.` })).toBeVisible();
+  await expect(panel.getByRole('button', { name: `Only seen from ${project}. Everyone who sees it can edit its annotations.` })).toBeVisible();
   theirs = await open_bob();
   await expect(theirs.getByText('No annotations yet.')).toBeVisible();
 });

@@ -158,7 +158,7 @@ export const deleteAnnotation = async (id, version, project) =>
   from_fact((await http.delete(`/api/v1/facts/${id}`, { params: { version, project: project || undefined } })).data);
 export const restoreAnnotation = async (id, project) =>
   from_fact((await http.post(`/api/v1/facts/${id}/restore`, { project: project || undefined })).data);
-// kind: who sees it (SEEN_BY). others_can_edit: everyone who sees it edits it, not only who made it
+// kind: who sees it (SEEN_BY). others_can_edit: everyone who sees it edits its annotations. The set itself stays its creator's
 export const createAnnotationGroup = async ({ project, name, description, color, kind, others_can_edit }) => from_set((await http.post('/api/v1/fact-sets', {
   project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, kind, others_can_edit,
 })).data);
@@ -225,7 +225,7 @@ export const sharing_words = group => {
   if (group.kind === 'personal') return 'Only you see it.';
   const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the image sees it';
   if (!group.others_can_edit) return `${seen}. Only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it.`;
-  return group.kind === 'project' ? `${seen}. Everyone who sees it can edit it.` : `${seen}, and can edit it.`;
+  return group.kind === 'project' ? `${seen}. Everyone who sees it can edit its annotations.` : `${seen}, and can edit its annotations.`;
 };
 
 // The set of their own that users draw into before they have one: the server makes it with the first box
