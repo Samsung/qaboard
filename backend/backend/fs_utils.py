@@ -346,11 +346,15 @@ def as_user(user, f, *args, **kwargs):
   uid, gid, groups = unix_identity(user)
   if uid != os.geteuid() and can_switch_users() is False:
     raise CannotActAsError(user)
-  # the child sends its result in this file. It runs as the user: they must be able to write it
-  fd, result_path = tempfile.mkstemp(prefix='qaboard-as-user-')
-  os.close(fd)
-  try:
-    Path(result_path).chmod(0o666)
+  # the child sends its result in this file, open before it becomes the user: they couldn't open it by its path, whatever
+  # its mode. In sticky folders like /tmp, Linux refuses to open others' files to write (fs.protected_regular), unless
+  # they're the folder's owner's: it worked when the server was root, not after UWSGI_UID
+  with tempfile.TemporaryFile(prefix='qaboard-as-user-') as results:
+    def send(result):
+      results.seek(0)
+      results.truncate()
+      pickle.dump(result, results, pickle.HIGHEST_PROTOCOL)
+      results.flush()
     pid = os.fork()
     if pid == 0:
       # child - do the work and exit
@@ -377,13 +381,11 @@ def as_user(user, f, *args, **kwargs):
           e.add_note(f"Raised in a child process, as {user}:\n{traceback.format_exc().rstrip()}")
           setattr(e, 'raised_as', user) # we did act as them
           result = e
-        with open(result_path, 'wb') as file:
-          pickle.dump(result, file, pickle.HIGHEST_PROTOCOL)
+        send(result)
       except Exception as e:
         logger.exception("Error in a child process acting as %s", user)
         try:
-          with open(result_path, 'wb') as file:
-            pickle.dump(e, file, pickle.HIGHEST_PROTOCOL)
+          send(e)
         except Exception:
           pass
       finally:
@@ -394,15 +396,10 @@ def as_user(user, f, *args, **kwargs):
       # we are a server worker in the middle of a request: we fail the request, not the worker
       raise Exception(f"Could not run {getattr(f, '__name__', f)} as {user}: the child process ({pid}) exited with {status}")
     try:
-      with open(result_path, 'rb') as file:
-        return_value = pickle.load(file)
+      results.seek(0)
+      return_value = pickle.load(results)
     except Exception as e:
       raise Exception(f"Could not run {getattr(f, '__name__', f)} as {user}: no result ({e})")
-  finally:
-    try:
-      os.unlink(result_path)
-    except OSError:
-      pass
   if isinstance(return_value, Exception):
     raise return_value
   return return_value

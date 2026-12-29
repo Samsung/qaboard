@@ -3191,7 +3191,8 @@ paths:
         downloads per export. Servers whose storage people don't open from their computers refuse it (400
         `no_shared_paths`): export a zip. So do servers whose admins don't offer folders (400 `export_destination_off`,
         with the `destinations` it offers, like `/config`'s `exports.destinations`). A `folder.path` on Windows is on
-        one of the shares the server maps, else 400 `unknown_windows_share`, with the `shares` it knows.
+        one of the shares the server maps, else 400 `unknown_windows_share`, with the `shares` it knows. The server makes
+        the links: 403 `folder_not_writable` when it can't write in the folder. Copies are made as the user.
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "200":
@@ -3212,7 +3213,8 @@ paths:
       description: >-
         Writes the files in a folder of the server's storage, with `0.export.csv` and `0.export.json` (where each file
         comes from), and answers where. Only on servers whose storage people open from their computers, else 400
-        `no_shared_paths`: export a zip. Refused like the preview (`export_destination_off`, `unknown_windows_share`).
+        `no_shared_paths`: export a zip. Refused like the preview (`export_destination_off`, `unknown_windows_share`,
+        `folder_not_writable`).
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "200":

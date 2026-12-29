@@ -134,6 +134,8 @@ def explain(problem: Problem, folder) -> dict:
     message, hint = "Some runs' files are gone, e.g. deleted while exporting.", "Refresh the page and export again."
   elif code == 'ENAMETOOLONG':
     message, hint = "Some names are too long for the storage.", "Shorten the names, e.g. with fewer fields in the template."
+  elif code == 'EEXIST':
+    message, hint = "Some files are there already: QA-Board doesn't replace them.", "Export into a new folder."
   elif code == 'EXDEV':
     message, hint = "Links only work on the same storage as the runs.", "Export copies, or into a new folder."
   elif code == 'NotACopyError':

@@ -978,14 +978,117 @@ def test_exports_go_on_when_the_filesystem_doesnt_say_who_can_write(export_api, 
   monkeypatch.setattr(models, 'Export', MagicMock(), raising=False)
   models.Export.query.filter.return_value.first.return_value = None
   assert export_api.check_folder(folder) == (False, False)
+  export_api.check_server_writes(folder)
   # a refusal still refuses
   def refused(*args, **kwargs):
     raise OSError(errno.EACCES, os.strerror(errno.EACCES))
   monkeypatch.setattr(tempfile, 'mkstemp', refused)
   assert export_api.can_copy(folder, {}) == {"folder_error": f"Permission denied: '{folder}'", "unreadable": []}
-  with pytest.raises(export_api.ExportError) as e:
+  with pytest.raises(export_api.ExportError, match="Export copies instead") as e:
+    export_api.check_server_writes(folder)
+  assert e.value.status == 403 and e.value.reason == 'folder_not_writable'
+
+
+@pytest.mark.skipif(not hasattr(os, 'geteuid') or os.geteuid() != 0, reason="acts as another user: the server runs as root")
+def test_copies_go_where_only_the_user_writes(export_api, dummy_app, monkeypatch):
+  """The server isn't root (UWSGI_UID), the folder is the user's: they write the copies and the report, links are refused"""
+  import shutil
+  import tempfile
+  from flask import g
+  import backend.fs_utils as fs_utils
+  from backend import models
+  uid = gid = 54321
+  monkeypatch.setitem(sys.modules, 'backend.exports', MagicMock())
+  monkeypatch.setattr(models, 'Export', MagicMock(), raising=False)
+  models.Export.query.filter.return_value.first.return_value = None
+  monkeypatch.setattr(export_api, 'check_storage_path', lambda path: None)
+  for module in (fs_utils, export_api):
+    monkeypatch.setattr(module, 'unix_identity', lambda user: (uid, gid, [gid]))
+  monkeypatch.setattr(export_api, 'groups_known', lambda user: True)
+  # we stay root to become the user: only what the server does itself is refused
+  real_can_write = fs_utils.can_write
+  monkeypatch.setattr(export_api, 'can_write', lambda folder, effective_ids=False: real_can_write(folder, effective_ids) if effective_ids
+                      else (False, PermissionError(13, 'Permission denied')))
+  base = Path(tempfile.mkdtemp())
+  try:
+    base.chmod(0o755)
+    run = stored_run(base / 'runs', 1, 'a.raw')
+    for path in [base / 'runs', *(base / 'runs').rglob('*')]:
+      path.chmod(0o755 if path.is_dir() else 0o644)
+    folder = base / 'theirs'
+    folder.mkdir()
+    folder.chmod(0o755)
+    os.chown(folder, uid, gid)
+    def run_export(export_type, dry_run=False, to=folder):
+      with dummy_app.test_request_context('/api/v1/exports', method='POST'):
+        g.user = {"user_name": "alice"}
+        g.actor = SimpleNamespace(user=SimpleNamespace(user_name='alice'))
+        return export_api.run_export(export_request(export_api, [export_api.Item(run, 'new', {})], pattern='*.png', template='{input}', export_type=export_type), to, dry_run)
+    with pytest.raises(export_api.ExportError, match="Links are made by the QA-Board server"):
+      run_export('link', dry_run=True)
+    assert run_export('copy', dry_run=True)['copy_check']['folder_error'] is None
+    result = run_export('copy')
+    assert result['nb_files_exported'] == 1 and result['nb_failed'] == 0 and result['mapping'] == '0.export.csv'
+    written = list(folder.iterdir())
+    assert {'a.png', '0.export.csv', '0.export.json'} <= {p.name for p in written}
+    assert {p.stat().st_uid for p in written} == {uid}
+    # a new folder in theirs: the server can't make it, they do
+    real_mkdir_shared = export_api.mkdir_shared
+    def mkdir_shared(path):
+      if os.geteuid() == 0:
+        raise PermissionError(13, 'Permission denied', str(path))
+      real_mkdir_shared(path)
+    monkeypatch.setattr(export_api, 'mkdir_shared', mkdir_shared)
+    assert run_export('copy', to=folder / 'new')['nb_files_exported'] == 1
+    assert (folder / 'new').stat().st_uid == uid
+    with pytest.raises(export_api.ExportError, match="When creating"):
+      run_export('link', to=folder / 'links')
+    # never one that was there: people can delete our exports' folders
+    with pytest.raises(export_api.ExportError, match="File exists"):
+      export_api.create_folder(folder / 'new', 'copy', SimpleNamespace(user_name='alice'))
+  finally:
+    shutil.rmtree(base)
+
+
+def test_folders_the_server_cant_see_are_refused(export_api, tmp_path, monkeypatch):
+  """They'd look new: we'd replace files in them, and list them as exports people can delete"""
+  monkeypatch.setitem(sys.modules, 'backend.exports', MagicMock())
+  monkeypatch.setattr(sys.modules['backend.models'], 'Export', MagicMock(), raising=False)
+  monkeypatch.setattr(export_api, 'check_storage_path', lambda path: None)
+  folder = tmp_path / 'private' / 'mine'
+  real_lstat, real_stat = os.lstat, os.stat
+  def refuse(real, refused):
+    def call(path, *args, **kwargs):
+      if str(path) == refused:
+        raise PermissionError(13, 'Permission denied', str(path))
+      return real(path, *args, **kwargs)
+    return call
+  monkeypatch.setattr(os, 'lstat', refuse(real_lstat, str(folder)))
+  with pytest.raises(export_api.ExportError, match="can't open") as e:
     export_api.check_folder(folder)
   assert e.value.status == 403
+  monkeypatch.setattr(os, 'stat', refuse(real_stat, f"{folder}/."))
+  with pytest.raises(export_api.ExportError, match="can't open"):
+    export_api.check_server_sees(folder)
+
+
+def test_copies_never_replace_files_the_server_doesnt_see(export_api, tmp_path):
+  source, dest = tmp_path / 'source', tmp_path / 'dest'
+  source.write_text('new')
+  dest.write_text('theirs')
+  with pytest.raises(FileExistsError):
+    export_api.copy_new(source, dest)
+  assert dest.read_text() == 'theirs'
+
+
+def test_a_report_that_cant_be_written_doesnt_fail_the_export(export_api, tmp_path, monkeypatch, caplog):
+  """The files are exported by then"""
+  def refused(path, text, replace=False):
+    raise OSError(28, 'No space left on device')
+  monkeypatch.setattr(export_api, 'write_new', refused)
+  writer = export_api.FolderWriter(tmp_path, 'link', None, replace=False)
+  assert writer.write_report({'0.export.csv': 'a'}) == () and writer.mapping is None
+  assert 'Could not write 0.export.csv' in caplog.text
 
 
 def test_exports_dont_go_in_the_folders_of_uploaded_runs(export_api, tmp_path, monkeypatch):
