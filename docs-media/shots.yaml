@@ -497,6 +497,38 @@ shots:
     features: [roi-histograms]
     phase: 1
     status: published
+  - id: commit/image-layers
+    kind: still
+    project: detection-eval
+    shows: 'crossing.jpg of the int8 model''s run against the fp32 release, opened from its logged media, in the image viewer: the new boxes in solid lines, the release''s dashed, Mira''s labels dotted, each layer with its color. No box of the int8 model on the second cyclist nor on the two people waiting.'
+    pages: [user-guide/annotations, user-guide/data, user-guide/image-viewer]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+  - id: commit/image-layers-menu
+    kind: still
+    project: detection-eval
+    shows: 'The Layers menu open on the same image: Boxes of new and of the reference ticked, the sets by namespace (noise/ ticked with its two sets, labels/road-users, review/missed), each with its swatch, whose it is and its count, then Find regions and Back to the default.'
+    pages: [user-guide/annotations]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+  - id: commit/region-runs
+    kind: still
+    project: detection-eval
+    shows: 'The batch street-regions of the int8 model against the release: the first cards, named after their region (street/crossing.jpg · cyclist), with their recall, and the region''s image with its boxes and scores next to the release''s.'
+    pages: [user-guide/data]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+  - id: commit/export-collection
+    kind: still
+    project: detection-eval
+    shows: 'The Export dialog of the batch street-regions with "Save the exported files as a collection" on: the name street/regions-int8, the notes filled with the commit, batch and pattern, who sees it, and the preview of the files.'
+    pages: [user-guide/data, user-guide/sharing]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
   - id: commit/auto-roi
     kind: still
     project: image-quality
@@ -1586,6 +1618,30 @@ shots:
     phase: 3
     status: published
     experimental: true
+  - id: inputs/annotated-inputs
+    kind: still
+    project: detection-eval
+    shows: 'The detector''s Inputs page on its five street photos: each tile has a badge with how many annotations it has, and the Annotations filters list the sets (labels/road-users, noise/flat-areas, noise/texture, review/missed) and their labels with counts.'
+    pages: [user-guide/data]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+  - id: inputs/annotate
+    kind: still
+    project: detection-eval
+    shows: 'The Inputs viewer on crossing.jpg as Arjun: his set review/missed (orange) over Mira''s labels/road-users (green), the noise sets off. The region "cyclist" is selected: its rectangle, labels, color and description in the Annotations panel, which says who made each set.'
+    pages: [user-guide/annotations, user-guide/data]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+  - id: inputs/collection-of-regions
+    kind: still
+    project: detection-eval
+    shows: 'The page of the collection street/missed, version 1: four tiles, each a region cut out of its photo, with its labels (cyclist; pedestrians, sign; hiker, backpack; parked cars, night).'
+    pages: [user-guide/annotations, user-guide/data]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
   - id: inputs/metadata-filters
     kind: still
     project: image-quality

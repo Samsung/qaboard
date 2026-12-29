@@ -87,8 +87,8 @@ SETS = [
 # set => photo => (x, y, w, h), labels, description
 BOXES = {
   'review/missed': [
-    ('crossing.jpg', (352, 196, 160, 206), ['cyclist'], 'Both models barely find this cyclist: scores under 0.3.\nLook for one box on the person, one on the bicycle.'),
-    ('crossing.jpg', (642, 84, 204, 222), ['pedestrians', 'sign'], 'Two people wait in front of the sign, and no model finds both.\nLook for one box each.'),
+    ('crossing.jpg', (352, 196, 160, 206), ['cyclist'], 'The int8 model misses this cyclist, and the release barely finds the bicycle.\nLook for one box on the person, one on the bicycle.'),
+    ('crossing.jpg', (642, 84, 204, 222), ['pedestrians', 'sign'], 'Two people wait in front of the sign, and no model finds both.\nLook for one box each, that stops at their heads.'),
     ('trail.jpg', (846, 232, 150, 206), ['hiker', 'backpack'], 'Neither model finds this hiker.'),
     ('boulevard-night.jpg', (668, 452, 180, 184), ['parked cars', 'night'], 'Cars in a row, at night: the farthest ones are missed.'),
   ],

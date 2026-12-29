@@ -35,7 +35,7 @@ docs-media/
     playwright.config.ts
     lib/               # index.ts (the only import for specs), demo.ts, waits.ts, overlay.ts, record.ts, ids.ts
                        # capture.setup.ts (checks before capturing), test/ (the lib's tests, on fixture pages)
-    <area>.spec.ts     # one file per area: commit.spec.ts, history.spec.ts...
+    <area>.spec.ts     # one file per area: commit.spec.ts, history.spec.ts... but annotations.spec.ts (inputs/*, commit/*)
   tapes/
     <area>-<subject>.tape   # VHS tapes; the shot id is <area>/<subject>
     _settings.tape     # the settings every tape starts with
@@ -62,7 +62,7 @@ website/
   `commit`, `logs`, `history`, `tuning`, `files`, `whats-new`, `auth`, `landing`, `activity` (Runs activity),
   `storage` (Storage usage), `account` (Settings), `access` (a project's Access tab), `project-admin` (a project's
   other Admin pages: Quality), `admin` (the admin panel), `runs` (a project's Runs page), `inputs` (a project's
-  Inputs and Collections pages).
+  Inputs and Collections pages, with annotations).
   The area is where the shot is taken in the app (or `cli`/`quickstart`/`ci` for terminals and CI), not the doc page.
 - The subject names what's shown, not how: `commit/flame-diff`, not `commit/flame-graph-2`.
 - An id is permanent. If what it shows changes meaning, retire it and pick a new id. To retire a shot, also when no page uses it
