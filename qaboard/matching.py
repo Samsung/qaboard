@@ -13,8 +13,8 @@ import math
 import re
 from decimal import Decimal
 from dataclasses import dataclass
-from typing import Any
-from collections.abc import Iterable, Sequence
+from typing import Any, TypeGuard
+from collections.abc import Iterable, Mapping, Sequence
 
 
 # ---------------------------------------------------------------------------- JavaScript's JSON
@@ -230,6 +230,63 @@ def settings_key(value: Any) -> tuple:
   """
   items = value if isinstance(value, list) else [value]
   return tuple(key for key in (tuple(sorted(token.full for token in config_tokens([item]))) for item in items if item is not None) if key)
+
+
+# ---------------------------------------------------------------------------- runs about a region of their input
+
+# The parameter that says which (RunContext.input_region, qaboard/run.py): a collection's member about a region (a crop)
+INPUT_REGION = 'input_region'
+
+def is_box(value) -> TypeGuard[Mapping]:
+  """{type?, x, y, w, h}: else `input_region` is a project's own parameter"""
+  return isinstance(value, Mapping) and all(_is_number(value.get(key)) for key in ('x', 'y', 'w', 'h'))
+
+@dataclass(frozen=True)
+class Area:
+  """The region of its input a run is about"""
+  box: tuple                    # its type, x, y, w, h
+  annotation: Any = None        # the id of the annotation, when the run says which it's about (`annotations`, qaboard/payloads.py)
+
+def _box(region: Mapping) -> tuple:
+  return (region.get('type') or 'bbox', *(region[key] for key in ('x', 'y', 'w', 'h')))
+
+def _annotation(run: Mapping) -> Mapping | None:
+  """The annotation whose region is the run's: a crop's run has one"""
+  data = run.get('data')
+  said = data.get('annotations') if isinstance(data, Mapping) else None
+  found = [a for a in said if isinstance(a, Mapping)] if isinstance(said, list) else []
+  if len(found) > 1:
+    box = _box(run['extra_parameters'][INPUT_REGION])
+    found = [a for a in found if is_box(a.get('region')) and _box(a['region']) == box]
+  return found[0] if found else None
+
+def area_of(run: Mapping) -> Area | None:
+  """The area a run (a dict like the API's) is about, None for the whole input. Like webapp/src/utils/runArea.js"""
+  region = (run.get('extra_parameters') or {}).get(INPUT_REGION)
+  if not is_box(region):
+    return None
+  return Area(_box(region), (_annotation(run) or {}).get('id'))
+
+def area_rank(area: Area | None, reference: Area | None) -> int | None:
+  """
+  Whether a reference run on the same input can be compared with a run: 0 for the same annotation, even redrawn since, then 1 for
+  the same box. Never another area, however close: None. Nor a whole input with a region of it. 0 for two whole inputs
+  """
+  if area is None or reference is None:
+    return 0 if area is reference else None
+  if area.annotation is not None and area.annotation == reference.annotation:
+    return 0
+  return 1 if area.box == reference.box else None
+
+def is_redrawn(area: Area | None, reference: Area | None) -> bool:
+  """Whether the box of the annotation was moved or resized between two runs about it (area_rank 0)"""
+  return area is not None and reference is not None and area.box != reference.box
+
+def without_region(parameters: Any) -> Any:
+  """A run's parameters, but which region of the input it's about: that isn't one of its settings"""
+  if isinstance(parameters, Mapping) and is_box(parameters.get(INPUT_REGION)):
+    return {key: value for key, value in parameters.items() if key != INPUT_REGION}
+  return parameters
 
 
 # ---------------------------------------------------------------------------- runs

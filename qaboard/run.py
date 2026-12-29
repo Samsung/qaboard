@@ -7,6 +7,8 @@ from typing import Any
 
 import click
 
+# INPUT_REGION: the extra parameter that gives a run the region of its input it's about (RunContext.input_region)
+from .matching import INPUT_REGION
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
 from .payloads import sent_input_metadata
@@ -21,10 +23,6 @@ def _win_normalize(p: Path) -> Path:
     if s.startswith('\\\\?\\'):
         return type(p)(s[4:])
     return p
-
-
-# The extra parameter that gives a run the region of its input it's about (RunContext.input_region)
-INPUT_REGION = 'input_region'
 
 
 def _bucket_location(database):

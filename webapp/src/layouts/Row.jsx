@@ -8,6 +8,7 @@ import { ref } from "../publicIds";
 import { is_running } from "../runs/runStatus";
 import { distinctSettings } from "../configurations/tokens";
 import { RunName, runLabel, useRunNameShown } from "../components/runNames";
+import { mismatch_words } from "../comparison/sides";
 import { metric_cell } from "./metrics";
 import { OpenButton, Why } from "./parts";
 import { RunCover } from "./RunCover";
@@ -52,7 +53,7 @@ export const Row = memo(function Row({ list, output, output_ref, attention, in_k
       <RunName output={output} hover={false}/>
       {/* not Blueprint's tags: each measures its text, seconds for a thousand rows */}
       {distinctSettings(output, list.shared).map((setting, index) => <Fragment key={index}>{' '}<span className={styles.setting}>{setting}</span></Fragment>)}
-      {output.reference_mismatch && <>{' '}<span className={styles.setting} title={`Its run in ${reference ?? 'the reference'} has other settings`} data-mismatch>other settings</span></>}
+      {output.reference_mismatch && <>{' '}<span className={styles.setting} title={`Its run in ${reference ?? 'the reference'}: ${mismatch_words(output.reference_mismatch)}`} data-mismatch>{mismatch_words(output.reference_mismatch)}</span></>}
     </span>
     <Why className={styles.why} more {...{ output, attention, reference, in_kind }} available_metrics={list.available_metrics}/>
     {list.metrics.map(metric => <MetricCell key={metric.key} metric={metric} cell={metric_cell(output, output_ref, metric, reference)}/>)}

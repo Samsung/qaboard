@@ -584,8 +584,12 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"Reruns: {passed_after} run(s) only passed after an attempt that failed or didn't finish: say so when you report them.")
   if unmatched:
     lines.append(f"{len(unmatched)} test(s) have no run in the reference.")
-  if mismatched:
-    lines.append(f"{len(mismatched)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
+  redrawn = [t for t in mismatched if t['reference_mismatch'].get('region')]
+  others = [t for t in mismatched if any(value is not None for key, value in t['reference_mismatch'].items() if key != 'region')]
+  if others:
+    lines.append(f"{len(others)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
+  if redrawn:
+    lines.append(f"{len(redrawn)} test(s) are about an annotation whose box was redrawn since the reference ran: their numbers are about two areas.")
   lines.append('')
   lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")

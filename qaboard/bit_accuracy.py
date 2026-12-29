@@ -27,7 +27,7 @@ from .conventions import batch_folder_name, get_commit_dirs, output_dirs_for_inp
 from .run_files import FETCHED_MARKER
 from .attempts import latest_dir
 from .iterators import iter_inputs
-from .matching import run_distance
+from .matching import Area, area_of, area_rank, is_redrawn, run_distance
 from .run import RunContext
 from .same_content import same_content
 from .utils import PathType
@@ -281,6 +281,19 @@ def run_settings(run) -> dict:
     'extra_parameters': {k: v for k, v in (get('extra_parameters') or {}).items() if k != 'forwarded_args'},
   }
 
+def area_of_run(run) -> Area | None:
+  """The region of its input a run is about, from a RunContext, a run from QA-Board or a run.json (that doesn't say which annotation)"""
+  if isinstance(run, RunContext):
+    return area_of({'extra_parameters': run.extra_parameters, 'data': {'annotations': run.annotations}})
+  return area_of(run)
+
+def on_closest_area(run_context: RunContext, runs: list, area_of_item) -> list:
+  """The runs that `run_context` can be compared with: about the same annotation, else the same box (matching.area_rank)"""
+  area = area_of_run(run_context)
+  ranks = [area_rank(area, area_of_item(run)) for run in runs]
+  best = min((rank for rank in ranks if rank is not None), default=None)
+  return [run for run, rank in zip(runs, ranks) if rank == best and best is not None]
+
 def is_same_run(settings: dict, other: dict) -> bool:
   return json.dumps(settings, sort_keys=True) == json.dumps(other, sort_keys=True)
 
@@ -289,11 +302,14 @@ def matching_run(run_context: RunContext, runs, match='exact') -> dict | None:
   or with match='closest' the closest ones"""
   settings = run_settings(run_context)
   same_input = [r for r in runs if Path(r['test_input_path']).as_posix() == run_context.rel_input_path.as_posix()]
+  if match == 'closest':
+    same_input = on_closest_area(run_context, same_input, area_of_run)
   # The same path in two databases is two inputs: another database's is for those that moved, like in the web app
   own_database = [r for r in same_input if Path(r['test_input_database']) == Path(run_context.database)]
   same_input = own_database or same_input
   if match == 'closest':
-    return min(same_input, key=lambda r: run_distance(settings, run_settings(r)), default=None)
+    area = area_of_run(run_context)
+    return min(same_input, key=lambda r: (*run_distance(settings, run_settings(r)), is_redrawn(area, area_of_run(r))), default=None)
   return next((r for r in same_input if is_same_run(settings, run_settings(r))), None)
 
 
@@ -371,6 +387,7 @@ class CommitRuns:
     runs = self.saved_runs_on_input(self.local_dir, run_context) if self.local_dir is not None else []
     if not runs:
       runs = [run for d in self.storage_dirs() for run in self.saved_runs_on_input(d, run_context)]
+    runs = on_closest_area(run_context, runs, lambda run: area_of_run(run[1]))
     if not runs:
       return []
     settings = run_settings(run_context)

@@ -768,7 +768,9 @@ export type Comparison = {
     reference_id?: number | null;
     /**
      * `null` when the reference run is the same test. Otherwise what differs (`test_input_path`, `configurations`,
-     * `platform`, `extra_parameters`), with the reference run's value.
+     * `platform`, `extra_parameters`), with the reference run's value. For runs about a region of their input,
+     * `region` is the reference run's when the annotation's box was redrawn since: a run about a region is compared
+     * with the same annotation's, else with the same box's, never with another area's.
      */
     reference_mismatch?: Record<string, any> | null;
     test_input_path?: string;

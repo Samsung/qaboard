@@ -33,6 +33,7 @@ import { LocalChangesTag } from "./LocalChanges/LocalChangesTag"
 import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
 import { runName } from "../utils/runName"
+import { area_change, box_text, is_box } from "../utils/runArea"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
 import { started_from_code } from "../viewers/runView"
 
@@ -83,10 +84,12 @@ const MismatchTags = ({mismatch, configurations, tuning, input = true, config = 
   const { platform } = mismatch;
   const test_input_path = input && mismatch.test_input_path;
   const other_config = config && (mismatch.configurations || mismatch.extra_parameters);
-  if (!test_input_path && !platform && !other_config)
+  const other_area = area_change(mismatch);
+  if (!test_input_path && !platform && !other_config && !other_area)
     return <span/>
   return <div>
     {test_input_path  && <MismatchTag text="Input" what="input" explanation={test_input_path} />}
+    {other_area && <MismatchTag text={other_area.charAt(0).toUpperCase() + other_area.slice(1)} what="area" explanation={is_box(mismatch.region) ? box_text(mismatch.region) : 'the whole input'} />}
     {other_config && <ConfigMismatchTag configurations={configurations} tuning={tuning} mismatch={mismatch} />}
     {platform         && <MismatchTag text="Platform" what="platform" explanation={<PlatformTag inverted platform={platform} />} />}
   </div>

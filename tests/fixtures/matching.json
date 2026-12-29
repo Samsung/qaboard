@@ -3,7 +3,8 @@
     "Which reference run each run is compared with, when several could do: the same path in two databases is two inputs.",
     "Shared by the web app's tests (webapp/src/__tests__/matchingOutput.test.js), the server's (backend/tests/test_compare.py, test_export_to_folder.py) and those of",
     "`qa check-bit-accuracy --reference-match closest` (tests/test_check_bit_accuracy.py), which only knows inputs by their path: not the cases with `metadata`.",
-    "Runs are on `path`, else night/street.png, with the configurations [\"base\"] on the platform linux, unless they say otherwise. `differs`: the keys of the mismatch that aren't null."
+    "Runs are on `path`, else night/street.png, with the configurations [\"base\"] on the platform linux, unless they say otherwise. `differs`: the keys of the mismatch that aren't null.",
+    "Runs about a region of their input (collections' crops) say which in `extra_parameters`, and which annotation it came from in `data`. `reference_id`: null when nothing can be compared."
   ],
   "cases": [
     {
@@ -86,6 +87,103 @@
       ],
       "reference_id": 2,
       "differs": ["test_input_path"]
+    },
+    {
+      "name": "a region of the input: the same annotation, redrawn since, rather than the closest box",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 13, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "road"}]}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "bbox", "x": 400, "y": 300, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}}
+      ],
+      "reference_id": 2,
+      "differs": ["region"]
+    },
+    {
+      "name": "...even when another annotation had this box",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "road"}]}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "bbox", "x": 400, "y": 300, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}}
+      ],
+      "reference_id": 2,
+      "differs": ["region"]
+    },
+    {
+      "name": "the same annotation, among those the closest settings",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}, "gain": 3}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}, "gain": 100}, "data": {"annotations": [{"id": "sky"}]}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}, "gain": 4}, "data": {"annotations": [{"id": "sky"}]}}
+      ],
+      "reference_id": 2,
+      "differs": ["extra_parameters"]
+    },
+    {
+      "name": "the reference has runs of the annotation before and after someone redrew it: the same box",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 400, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}}
+      ],
+      "reference_id": 2,
+      "differs": []
+    },
+    {
+      "name": "the reference doesn't say which annotation: the same box, not a closer setting",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 13, "y": 20, "w": 100, "h": 80}}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "configurations": ["other"]}
+      ],
+      "reference_id": 2,
+      "differs": ["configurations"]
+    },
+    {
+      "name": "the same box, in a collection saved again from another annotation",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky-2"}]}}
+      ],
+      "reference_id": 1,
+      "differs": []
+    },
+    {
+      "name": "a new area: no reference run, however close another box is",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 13, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "road"}]}},
+        {"id": 2}
+      ],
+      "reference_id": null,
+      "differs": []
+    },
+    {
+      "name": "a region is never compared with the whole input",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}},
+      "references": [
+        {"id": 1}
+      ],
+      "reference_id": null,
+      "differs": []
+    },
+    {
+      "name": "...nor the whole input with a region",
+      "run": {},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}},
+        {"id": 2, "configurations": ["other"]}
+      ],
+      "reference_id": 2,
+      "differs": ["configurations"]
+    },
+    {
+      "name": "a project's own input_region, not a box: a parameter like others",
+      "run": {"extra_parameters": {"input_region": "left"}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": "right"}}
+      ],
+      "reference_id": 1,
+      "differs": ["extra_parameters"]
     }
   ]
 }

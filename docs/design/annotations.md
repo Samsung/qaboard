@@ -178,6 +178,10 @@ active (the sets seen are per user).
   they are now. `set` is a name alone, `project` the set's, if it has one. One for a crop, a list for runs that use several later. Clients skip the types of regions they don't know.
   Not a parameter, and `run()` doesn't get it: everything
   `run()` can read is in the hash of the run's folder, and relabeling a box doesn't change its results.
+- **Its reference run** is the same annotation's, even redrawn since: the comparison then says *area redrawn*, as the numbers
+  are about two areas. Else (older collections, a set drawn again) the same box's, else none: it's a new area. Never the closest
+  coordinates, nor the whole input's run. `area_rank` in `qaboard/matching.py` and `webapp/src/utils/runArea.js`, tested
+  on `tests/fixtures/matching.json`.
 
 ## Web app
 - **Inputs viewer, Annotations panel**: sets (QA-Board's, then external sources' groups), toggles, "Draw into" with

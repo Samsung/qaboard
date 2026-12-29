@@ -60,6 +60,9 @@ export type Mismatch = {
   platform: string | null;
   test_input_path: string | null;
   extra_parameters: Run["extra_parameters"] | null;
+  /** The runs are about regions of their input, and the reference run's is another. `redrawn`: the same annotation, moved or
+   * resized since. Without x, y, w, h when the reference run is on the whole input. undefined for the same area */
+  region?: { redrawn: boolean; type?: string; x?: number; y?: number; w?: number; h?: number };
   /** how many other reference runs are as close. undefined without any */
   alternatives?: number;
 };
