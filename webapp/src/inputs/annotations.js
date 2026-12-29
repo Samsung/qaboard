@@ -141,12 +141,12 @@ export const groupLabelsQuery = (group_id, q = '', project) => queryOptions({
 
 // -- Changes: they answer what the server saved. `project`: the project they're made from (see annotationHistoryQuery)
 
-export const createAnnotation = async (input_id, { group, x, y, w, h, labels, description, color, method = 'manual', image_width, image_height }, project) =>
+export const createAnnotation = async (input_id, { group, x, y, w, h, labels, description, color, attributes, method = 'manual', image_width, image_height }, project) =>
   from_fact((await http.post(`/api/v1/inputs/${input_id}/facts`, {
     // without a set, the server makes the user's own
     set: group === OWN_GROUP ? undefined : group,
     region: { x, y, w, h, ...(image_width && image_height ? { image_width, image_height } : {}) },
-    ...key_value({ labels, description, color }),
+    ...key_value({ labels, description, color, attributes }),
     method,
     project: project || undefined,
   })).data);
@@ -158,7 +158,7 @@ export const deleteAnnotation = async (id, version, project) =>
   from_fact((await http.delete(`/api/v1/facts/${id}`, { params: { version, project: project || undefined } })).data);
 export const restoreAnnotation = async (id, project) =>
   from_fact((await http.post(`/api/v1/facts/${id}/restore`, { project: project || undefined })).data);
-// kind: who sees it (SEEN_BY). others_can_edit: everyone who sees it edits it, not only who made it
+// kind: who sees it (SEEN_BY). others_can_edit: everyone who sees it edits its annotations. The set itself stays its creator's
 export const createAnnotationGroup = async ({ project, name, description, color, kind, others_can_edit }) => from_set((await http.post('/api/v1/fact-sets', {
   project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, kind, others_can_edit,
 })).data);
@@ -214,6 +214,9 @@ export const is_narrower = (kind, group) => SEEN_BY.findIndex(s => s.kind === ki
 // Whose set it is, for sets of others: "Bob B"
 export const group_owner = group => group?.mine ? null : person(group?.created_by) ?? 'someone who left';
 
+// "Dana Levi's set", for sets of others
+export const whose_set = group => person(group?.created_by) ? `${group_owner(group)}'s set` : 'the set of someone who left';
+
 // Who annotated in a set besides who made it (annotationGroupQuery)
 export const other_annotators = group => (group?.annotators ?? []).filter(a => !a.user || String(a.user.id) !== String(group.created_by?.id));
 
@@ -222,7 +225,7 @@ export const sharing_words = group => {
   if (group.kind === 'personal') return 'Only you see it.';
   const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the image sees it';
   if (!group.others_can_edit) return `${seen}. Only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it.`;
-  return group.kind === 'project' ? `${seen}. Everyone who sees it can edit it.` : `${seen}, and can edit it.`;
+  return group.kind === 'project' ? `${seen}. Everyone who sees it can edit its annotations.` : `${seen}, and can edit its annotations.`;
 };
 
 // The set of their own that users draw into before they have one: the server makes it with the first box
@@ -238,11 +241,13 @@ const by_owner = (a, b) => !!b.mine - !!a.mine || a.name.localeCompare(b.name);
 // The sets users draw into: theirs, then the others' that they can edit, not archived
 export const drawable_groups = groups => (groups ?? []).filter(group => group.can_edit && !group.archived).sort(by_owner);
 
-// The set to draw into: the one picked last for the project if users still write in it, else one of theirs. Never someone
+// The set to draw into: the one used last (`last`: its id, or several to try in order) if users still write in it, else one of theirs. Never someone
 // else's that they didn't pick: then null, and the first box makes them one (own_group)
 export const default_draw_group = (groups, last) => {
   const drawable = drawable_groups(groups);
-  return drawable.find(group => last !== null && last !== undefined && String(group.id) === String(last))
+  const lasts = [last].flat().filter(id => id !== null && id !== undefined).map(String);
+  const by_ref = id => drawable.find(group => String(group.id) === id || group.public_id === id);
+  return lasts.map(by_ref).find(Boolean)
     ?? drawable.find(group => group.mine)
     ?? null;
 };
@@ -257,8 +262,10 @@ export const listed_groups = (groups, annotations) => {
     .sort((a, b) => !!b.mine - !!a.mine || (b.shown_count > 0) - (a.shown_count > 0) || by_owner(a, b));
 };
 
-// QA-Board's sets show unless users hid them
-export const is_group_visible = (group, choices) => choices?.[group.id] ?? true;
+// QA-Board's sets show unless users hid them; archived ones only when users turned them on since: a choice made before
+// they were archived doesn't count
+export const visibility_key = group => group.archived ? `archived:${group.id}` : group.id;
+export const is_group_visible = (group, choices) => choices?.[visibility_key(group)] ?? !group.archived;
 
 
 // -- Annotations as the image viewer's editable regions
@@ -323,9 +330,39 @@ export const method_label = method => {
   return method;
 };
 
+// Copies say what they are copies of, in the attributes that tools and scripts also use: {copied_from: {id, set, by}}
+export const copy_fields = (annotation, from_group, group) => ({
+  group: group.id, method: 'manual', x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h,
+  image_width: annotation.image_width, image_height: annotation.image_height,
+  labels: annotation.labels, description: annotation.description, color: annotation.color,
+  attributes: { ...annotation.value?.attributes, copied_from: { id: annotation.public_id ?? annotation.id, ...(from_group ? { set: from_group.name } : {}), ...(person(annotation.created_by) ? { by: person(annotation.created_by) } : {}) } },
+});
+// "Copied from truth/objects, by Dana Levi", else how it was made
+export const made_words = annotation => {
+  const from = annotation?.value?.attributes?.copied_from;
+  if (!from || typeof from !== 'object') return method_label(annotation?.method);
+  return ['Copied', typeof from.set === 'string' && ` from ${from.set}`, typeof from.by === 'string' && `, by ${from.by}`].filter(Boolean).join('');
+};
+
 export const person = user => user?.full_name || user?.user_name || (typeof user === 'string' ? user : null);
 
+// What people just did, for the message that undoes it: "Moved car", "Labels of car: +night, in Dana Levi's set". null for the
+// changes that aren't made by mistake (a description, a color). `group`: its set, said when it's someone else's
+export const change_done = (before, after, group) => {
+  const name = annotation_label(before) || 'the region';
+  const labels = describe_labels(before, after);
+  const words = before.w !== after.w || before.h !== after.h ? `Resized ${name}`
+    : before.x !== after.x || before.y !== after.y ? `Moved ${name}`
+    : labels ? `Labels of ${name}: ${labels}` : null;
+  return words && group && !group.mine ? `${words}, in ${whose_set(group)}` : words;
+};
+
 const rect_text = r => `${r.w}×${r.h} at (${r.x}, ${r.y})`;
+// "+street −day", '' for the same labels
+const describe_labels = (before, after) => {
+  const old_labels = new Set(before.labels ?? []), new_labels = new Set(after.labels ?? []);
+  return [...[...new_labels].filter(l => !old_labels.has(l)).map(l => `+${l}`), ...[...old_labels].filter(l => !new_labels.has(l)).map(l => `−${l}`)].join(' ');
+};
 // What a change did: ['Created 120×80 at (10, 20), labels night'] ['Moved to (12, 20)', 'Labels: +street −day']
 export const describe_change = ({ action, before, after }) => {
   if (action === 'create') return [`Created ${after ? rect_text(after) : ''}${after?.labels?.length ? `, labels ${after.labels.join(', ')}` : ''}`.trim()];
@@ -337,11 +374,8 @@ export const describe_change = ({ action, before, after }) => {
   const resized = before.w !== after.w || before.h !== after.h;
   if (resized) lines.push(`Resized to ${rect_text(after)}`);
   else if (moved) lines.push(`Moved to (${after.x}, ${after.y})`);
-  const old_labels = new Set(before.labels ?? []);
-  const new_labels = new Set(after.labels ?? []);
-  const added = [...new_labels].filter(l => !old_labels.has(l));
-  const removed = [...old_labels].filter(l => !new_labels.has(l));
-  if (added.length || removed.length) lines.push(`Labels: ${[...added.map(l => `+${l}`), ...removed.map(l => `−${l}`)].join(' ')}`);
+  const labels = describe_labels(before, after);
+  if (labels) lines.push(`Labels: ${labels}`);
   if ((before.color ?? null) !== (after.color ?? null)) lines.push(after.color ? `Color: ${after.color}` : 'Color: automatic');
   if ((before.description ?? '') !== (after.description ?? '')) lines.push(after.description ? `Description: ${after.description.length > 60 ? `${after.description.slice(0, 60)}…` : after.description}` : 'Description removed');
   return lines.length ? lines : ['Changed'];

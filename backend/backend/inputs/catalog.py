@@ -1433,6 +1433,34 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   return {"ids": [row['public_id'] if public and row['public_id'] else int(row['id']) for row in rows], "total": len(rows), "too_many": False}
 
 
+def list_regions(projects: Sequence[str], filters: InputFilters, sort: str = 'last_run', cap: int = 50_000) -> dict:
+  """
+  {regions: [{input, region}], too_many}: the regions (boxes) of the inputs that match the filters, in the order of the list: those in the sets
+  and with the label filtered by. As a collection's members (collections.clean_members): `region` has its `fact`, the box's public id.
+  At most `cap`: when there are more, `too_many` is true and `regions` empty.
+  """
+  from .fact_catalog import has_label_sql
+  order, order_params = order_sql(sort)
+  params = {**query_params(projects, filters), **order_params, "limit": cap + 1}
+  p = filters.prefix
+  with_label = f" AND {has_label_sql(f'{p}_fact_label')}" if filters.label is not None else ""
+  rows = rows_of(f"""
+    WITH s AS ({scope_sql(projects)})
+    SELECT ti.id, ti.public_id, f.region, f.public_id AS fact
+    FROM {SCOPE_INPUTS}
+    JOIN facts f ON f.input_id = ti.id AND f.deleted_at IS NULL AND f.region IS NOT NULL AND f.set_id = ANY(CAST(:{p}_fact_set_ids AS integer[])){with_label}
+    {where(filters.search() + filters.narrow())}
+    ORDER BY {order}, f.id
+    LIMIT :limit
+  """, params)
+  if len(rows) > cap:
+    return {"regions": [], "too_many": True}
+  from ..integer_ids import hidden
+  public = hidden()
+  return {"too_many": False, "regions": [
+    {"input": row['public_id'] if public and row['public_id'] else int(row['id']), "region": {**row['region'], "fact": row['fact']}} for row in rows]}
+
+
 def matching_input_ids(projects: Sequence[str], filters: InputFilters, cap: int) -> List[int]:
   """The ids of the inputs that match the filters (at most `cap`, the latest run first): what smart search ranks"""
   rows = execute(f"""
@@ -1595,6 +1623,35 @@ def in_collections_of(input_id: int, collection_projects: Sequence[str], user_id
     JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
     WHERE m.test_input_id = :id AND c.project_id = ANY(:projects) AND {VISIBLE} LIMIT 1
   """, {"id": input_id, "projects": list(collection_projects), "user_id": user_id}) is not None
+
+
+# inputs that share a path, listed for people to choose
+MAX_SAME_PATH = 50
+
+
+def inputs_at(path: str, database: Optional[str], projects: Sequence[str], collection_projects: Sequence[str], user_id: Optional[int] = None,
+              limit: int = MAX_SAME_PATH) -> List[dict]:
+  """
+  The inputs with this path (in the database, if said) that are seen from a project: used by runs of `projects`, or in a
+  collection of `collection_projects` that the user sees (as input_in_scope and in_collections_of say for one). The latest used
+  first. From the index on the path (or the unique one on the database and the path): 0.2 ms among 300,000 inputs. How many
+  inputs of the server have the path counts, a lookup each: 40 ms for 10,000 databases with a video.mp4.
+  """
+  no_jit()
+  return rows_of(f"""
+    SELECT {INPUT_COLUMNS} FROM test_inputs ti
+    CROSS JOIN LATERAL (
+      SELECT min(first_run_at) AS first_run_at, max(last_run_at) AS last_run_at, coalesce(sum(runs), 0)::int AS runs, count(*) AS found
+      FROM input_projects WHERE test_input_id = ti.id AND project_id = ANY(:projects)
+    ) s
+    WHERE ti.path = :path {'AND ti.database = :database' if database is not None else ''} AND (s.found > 0 OR EXISTS (
+      SELECT 1 FROM collection_members m
+      JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
+      WHERE m.test_input_id = ti.id AND c.project_id = ANY(:collection_projects) AND {VISIBLE}
+    ))
+    ORDER BY s.last_run_at DESC NULLS LAST, ti.id DESC LIMIT :limit
+  """, {"path": path, **({"database": database} if database is not None else {}), "projects": list(projects),
+        "collection_projects": list(collection_projects), "user_id": user_id, "limit": limit})
 
 
 def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) -> List[dict]:
@@ -1819,6 +1876,57 @@ def versions_of(collection_id: int) -> List[dict]:
     SELECT {VERSION_COLUMNS} FROM collection_versions v LEFT JOIN users u ON u.id = v.created_by
     WHERE v.collection_id = :id ORDER BY v.version DESC
   """, {"id": collection_id})
+
+
+# what versions changed is counted from the latest one, until this many members were read: ~0.2 s (0.5 s for the two latest
+# versions of the largest collections)
+MAX_COMPARED_MEMBERS = 40_000
+
+
+def version_changes(collection_id: int) -> Dict[int, dict]:
+  """
+  {version: {regions, region_inputs, added, removed, changed}}: how many of its members are regions, of how many inputs, and
+  what it changed of the version before: `changed` are the same regions with other labels or another description, a moved region is
+  one removed and one added. The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
+  """
+  versions = versions_of(collection_id)
+  counted: List[dict] = []
+  members = 0
+  for row in versions:
+    members += int(row['size'] or 0)
+    if len(counted) >= 2 and members > MAX_COMPARED_MEMBERS:
+      break
+    counted.append(row)
+  if not counted:
+    return {}
+  oldest = counted[-1]['version']
+  rows = rows_of("""
+    WITH members AS (
+      SELECT v.version, m.test_input_id, m.region IS NOT NULL AS is_region,
+             concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h') AS box,
+             concat(m.region #>> '{annotation,labels}', '|', m.region #>> '{annotation,description}') AS said
+      FROM collection_versions v JOIN collection_members m ON m.version_id = v.id
+      WHERE v.collection_id = :id AND v.version >= :oldest
+    ), compared AS (
+      SELECT *, lag(version) OVER w AS previous, lag(said) OVER w AS said_before, lead(version) OVER w AS next
+      FROM members WINDOW w AS (PARTITION BY test_input_id, box ORDER BY version)
+    )
+    SELECT version, count(*) FILTER (WHERE is_region) AS regions, count(DISTINCT test_input_id) FILTER (WHERE is_region) AS region_inputs,
+           count(*) FILTER (WHERE previous IS DISTINCT FROM version - 1) AS added,
+           count(*) FILTER (WHERE previous = version - 1 AND said_before IS DISTINCT FROM said) AS changed,
+           count(*) FILTER (WHERE next IS DISTINCT FROM version + 1) AS removed_after
+    FROM compared GROUP BY version
+  """, {"id": collection_id, "oldest": oldest})
+  # a version without members has no row
+  empty = {"regions": 0, "region_inputs": 0, "added": 0, "changed": 0, "removed_after": 0}
+  by_version = {**{row['version']: empty for row in counted}, **{row['version']: row for row in rows}}
+  answer = {}
+  for version, row in by_version.items():
+    first = version == oldest
+    answer[version] = {"regions": int(row['regions']), "region_inputs": int(row['region_inputs']),
+                       "added": None if first else int(row['added']), "changed": None if first else int(row['changed']),
+                       "removed": None if first else int(by_version.get(version - 1, empty)['removed_after'])}
+  return answer
 
 
 def version_of(collection_id: int, version: int) -> Optional[dict]:

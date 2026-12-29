@@ -287,6 +287,22 @@ def test_filter_inputs_by_facts(db, inputs, annotated):
   assert found['ids'] == [inputs.b_only, inputs.street]
 
 
+def test_regions_of_the_inputs_filtered(db, inputs, annotated):
+  """What the Inputs page saves as a collection when a set or a label filters it: the regions, not the whole inputs"""
+  shown = [annotated.cars, annotated.night, annotated.sub]
+  def regions(cap=100, **kwargs):
+    found = catalog.list_regions(['a', 'a/b'], InputFilters(fact_sets=shown, **kwargs), sort='path', cap=cap)
+    boxes = facts.facts_by_ref([r['region']['fact'] for r in found['regions']])
+    by_id = {box['public_id']: box for box in boxes}
+    assert all(r['region'] == {**by_id[r['region']['fact']]['region'], 'fact': r['region']['fact']} for r in found['regions'])
+    return [(r['input'], by_id[r['region']['fact']]['key']) for r in found['regions']], found['too_many']
+  assert regions(fact_set=annotated.cars) == ([(inputs.rain1, 'bus'), (inputs.street, 'car'), (inputs.street, 'car')], False)
+  assert regions(label='car') == ([(inputs.b_only, 'car')] + [(inputs.street, 'car')] * 3, False)
+  assert regions(label='red', fact_set=annotated.cars) == ([(inputs.street, 'car')], False)
+  assert regions(label='car', folder='/data/night/rain') == ([], False)
+  assert regions(label='car', cap=3) == ([], True)
+
+
 def test_fact_facets(db, inputs, annotated):
   shown = [annotated.cars, annotated.night, annotated.sub]
   found = catalog.list_inputs(['a', 'a/b'], InputFilters(fact_sets=shown))

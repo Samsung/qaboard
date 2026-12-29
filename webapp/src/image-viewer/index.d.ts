@@ -560,6 +560,8 @@ export interface ImageViewerProps {
   onRegionChange?: (id: string | number, rect: RegionRect, details: { reason: 'move' | 'resize' | 'nudge' }) => void;
   /** Users pressed Delete on the selected region */
   onRegionDelete?: (id: string | number) => void;
+  /** Users pressed Ctrl+Z (or Cmd+Z): undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */
+  onUndo?: () => void;
   /** The size of the first image, once known and when it changes */
   onImageSize?: (size: { width: number; height: number }) => void;
 
@@ -674,7 +676,7 @@ export declare function thumbnailUrl(image: ImageSource, region?: Region | null,
 export declare function regionAsYaml(region: Region, size: { width: number; height: number }): string;
 export declare function scaleRegion(region: Region, size: { width: number; height: number }): Region;
 export declare function clipRegion(region: Region, size: { width: number; height: number }): Region | null;
-/** A rectangle in the middle of an image, `fraction` of its size (default a quarter): e.g. for an "Add rectangle" button */
+/** A rectangle in the middle of an image, `fraction` of its size (default a quarter): e.g. for an "Add region" button */
 export declare function centeredRect(size: { width: number; height: number }, fraction?: number): RegionRect;
 /** In whole pixels, at least 1x1, inside an image of that size when it's given */
 export declare function clampRect(rect: RegionRect, size?: { width: number; height: number }): RegionRect;

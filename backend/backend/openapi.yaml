@@ -1981,7 +1981,7 @@ paths:
         - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: ask, in: query, description: "Smart search, on servers with an embeddings service (`smart_search` in `/config`): the inputs that match the other filters, ranked by how well they show this text (`a cyclist in the rain`), the most similar first, those indexed only (see `smart`). `sort` is ignored. 409 `smart_search_off` without a service, 503 `smart_search_unavailable` when it doesn't answer.", schema: {type: string, maxLength: 300}}
         - {name: similar, in: query, description: "Smart search, like `ask`: ranked by how much they look like this input (its id). 409 `not_indexed` while it has no embedding.", schema: {type: string}}
-        - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above).", schema: {type: string, enum: [id]}}
+        - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above). `regions`: the regions annotated on every input that matches, in the set (`fact_set`) and with the label (`label`) filtered by: to save them as a collection.", schema: {type: string, enum: [id, regions]}}
         - {name: fact_set, in: query, description: "Only the inputs with facts (boxes) in this set (integer or public id; one you see from the project, archived or not).", schema: {type: string}}
         - {name: label, in: query, description: "Only the inputs with facts that have this label, as their key or in their value's labels (in `fact_set`, else in the sets you see).", schema: {type: string, maxLength: 100}}
         - {name: has_facts, in: query, description: "`1`: only the inputs with facts (in `fact_set`, else in the sets you see).", schema: {type: string, enum: ["0", "1"], default: "0"}}
@@ -2004,8 +2004,9 @@ paths:
                       ranked: {type: integer}
                       matches: {type: integer}
                       capped: {type: boolean}
-                  too_many: {type: boolean, description: "With `fields=id`: more than `max` inputs match."}
-                  max: {type: integer, description: "With `fields=id`: the most ids answered, 50,000."}
+                  regions: {type: array, items: {$ref: "#/components/schemas/Member"}, description: "With `fields=regions`: them, as `POST /collections` takes its `inputs` (empty when `too_many`)."}
+                  too_many: {type: boolean, description: "With `fields`: more than `max` inputs, or regions, match."}
+                  max: {type: integer, description: "With `fields`: the most answered, 50,000."}
                   inputs: {type: array, items: {$ref: "#/components/schemas/Input"}}
                   total: {type: [integer, "null"], description: "How many inputs match the filters (null without facets, or with `fields=id` when `too_many`)."}
                   missing: {type: [integer, "null"], description: "How many inputs match the other filters and have a missing file, shown or not (null without facets)."}
@@ -2165,6 +2166,31 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /inputs/by-path:
+    get:
+      tags: [Inputs]
+      operationId: getInputsByPath
+      summary: Find an input by its path
+      description: >-
+        The project's inputs with this path, the latest used first (50 at most): several databases can have the same path. `404`
+        without any, like for an unknown id. The web app's addresses name inputs by their path.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - {name: path, in: query, required: true, description: "The path in its database, as in `Input`.", schema: {type: string}, example: night/street.png}
+        - {name: database, in: query, description: "Only in this database.", schema: {type: string}, example: /data/street}
+      responses:
+        "200":
+          description: The inputs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inputs: {type: array, items: {$ref: "#/components/schemas/Input"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /inputs/check-files:
     post:
       tags: [Inputs]
@@ -2268,6 +2294,10 @@ paths:
                             latest_version: {type: integer}
                             versions: {type: integer, description: "How many of its versions have the input."}
                             in_latest: {type: boolean}
+                      same_path:
+                        type: array
+                        description: The project's other inputs with this path, in other databases.
+                        items: {type: object, properties: {id: {type: integer}, public_id: {type: [string, "null"]}, database: {type: string}}}
                       made_from:
                         type: array
                         description: >-
@@ -2497,7 +2527,7 @@ paths:
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
                 kind: {$ref: "#/components/schemas/FactSetKind"}
-                others_can_edit: {type: boolean, default: false, description: "Everyone who sees it edits it."}
+                others_can_edit: {type: boolean, default: false, description: "Everyone who sees it edits its facts."}
       responses:
         "201":
           description: The set.
@@ -2540,10 +2570,10 @@ paths:
     patch:
       tags: [Facts]
       operationId: editFactSet
-      summary: Rename, describe or archive a set, say who sees it and who edits it
+      summary: Rename, describe or archive a set, say who sees it and who edits its facts
       description: >-
-        Who edits it renames, describes and archives it. Its creator, or a server admin, says who sees it (`kind`) and
-        whether others edit it (`not_the_owner` for the others); only its creator makes it personal. Runs and
+        By its creator, or a server admin (`not_the_owner` for the others who edit its facts): `others_can_edit` is about the
+        facts, not the set. Only its creator makes it personal. Runs and
         collections that used its facts keep their copy, whoever sees it. Archived sets are hidden from lists and pickers;
         their facts stay readable. `POST` does the same, for proxies that drop the body of `PATCH`.
       parameters:
@@ -2559,7 +2589,7 @@ paths:
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
                 kind: {$ref: "#/components/schemas/FactSetKind"}
-                others_can_edit: {type: boolean, description: "Everyone who sees it edits it. Always false for personal sets."}
+                others_can_edit: {type: boolean, description: "Everyone who sees it edits its facts. Always false for personal sets."}
                 archived: {type: boolean}
                 project: {type: string, description: "The project you look from: the one `kind: project` restricts it to. Required for sets seen from every project."}
       responses:
@@ -2930,6 +2960,49 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /collections/{collection_id}/changed-regions:
+    get:
+      tags: [Collections]
+      operationId: listChangedRegions
+      summary: List the regions whose annotation changed since a version was saved
+      description: >-
+        Versions keep regions as they were saved. These are the ones whose annotation was moved, relabeled, given another description or
+        deleted since, among those the collection's project sees. To take them as they are now, save a version with `update_regions`.
+      parameters:
+        - $ref: "#/components/parameters/collectionId"
+        - $ref: "#/components/parameters/collectionVersion"
+        - $ref: "#/components/parameters/collectionProject"
+      responses:
+        "200":
+          description: What changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: integer}
+                  total: {type: integer, description: How many regions changed.}
+                  counts: {type: object, description: "How many of each kind: `{moved: 2, relabeled: 1}`.", additionalProperties: {type: integer}}
+                  regions:
+                    type: array
+                    description: The first 200.
+                    items:
+                      type: object
+                      properties:
+                        input: {type: object, properties: {id: {type: integer}, public_id: {type: [string, "null"]}, database: {type: string}, path: {type: string}}}
+                        region: {allOf: [{$ref: "#/components/schemas/Region"}], description: As it was saved.}
+                        changes: {type: array, items: {type: string, enum: [moved, relabeled, described, deleted]}}
+                        now:
+                          type: [object, "null"]
+                          description: "The annotation as it is now. Null: deleted."
+                          properties:
+                            region: {$ref: "#/components/schemas/FactRegion"}
+                            labels: {type: array, items: {type: string}}
+                            description: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /collections/{collection_id}/versions:
     post:
       tags: [Collections]
@@ -2946,9 +3019,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [inputs, base_version]
+              required: [base_version]
               properties:
-                inputs: {type: array, maxItems: 50000, items: {description: "An input's integer or public id, or `{input, region}`: a member about a region of the input (a crop). The same input with two regions is two members.", oneOf: [{type: integer}, {type: string}, {$ref: "#/components/schemas/Member"}]}, description: "Every member of the new version, crops included."}
+                inputs: {type: array, maxItems: 50000, items: {description: "An input's integer or public id, or `{input, region}`: a member about a region of the input (a crop). The same input with two regions is two members.", oneOf: [{type: integer}, {type: string}, {$ref: "#/components/schemas/Member"}]}, description: "Every member of the new version, crops included. Can be left out with `update_regions: true`: the latest version's."}
+                update_regions:
+                  description: >-
+                    The regions whose annotation changed since they were saved are saved as it is now, those whose annotation was
+                    deleted leave. `true`: all of them (`400`, `nothing_changed`, when `inputs` is left out and none did). Or a list of annotations' ids: only
+                    theirs, e.g. to replace a region by the same one, moved since.
+                  oneOf: [{type: boolean}, {type: array, items: {oneOf: [{type: integer}, {type: string}]}}]
                 base_version: {type: integer, description: The version the changes start from.}
                 notes: {type: string, maxLength: 20000}
       responses:
@@ -9984,6 +10063,7 @@ components:
               type: array
               description: "The annotations the run is about, when its batch ran on a collection's crops. Absent for the others, and for older runs."
               items: {$ref: "#/components/schemas/RunAnnotation"}
+            region_not_read: {type: boolean, description: "The run is about a region of its input, and its code never read which: its results are the whole input's. Absent otherwise."}
           additionalProperties: true
         created_date: {type: string, format: date-time}
         queued_at: {type: [string, "null"], format: date-time}
@@ -10428,7 +10508,7 @@ components:
         name: {type: string, example: review/flare}
         kind: {$ref: "#/components/schemas/FactSetKind"}
         shared: {type: boolean, description: "False: personal."}
-        others_can_edit: {type: boolean, description: "Everyone who sees it edits it, not only who created it."}
+        others_can_edit: {type: boolean, description: "Everyone who sees it edits its facts, not only who created it."}
         mine: {type: boolean, description: You created it.}
         description: {type: string}
         color: {$ref: "#/components/schemas/AnnotationColor"}
@@ -10438,8 +10518,8 @@ components:
         updated_at: {type: string, format: date-time}
         archived: {type: boolean}
         archived_at: {type: [string, "null"], format: date-time}
-        can_edit: {type: boolean, description: "You add, change and delete its facts, rename, describe and archive it."}
-        can_share: {type: boolean, description: "You say who sees it and who edits it: you created it, or you're a server admin."}
+        can_edit: {type: boolean, description: "You add, change and delete its facts."}
+        can_share: {type: boolean, description: "You rename, describe, color and archive it, say who sees it and who edits its facts: you created it, or you're a server admin."}
         inherited: {type: boolean, description: "It's restricted to an ancestor of the project you look from."}
         count: {type: integer, description: "Its facts on the input, with an input's facts only (lists of sets don't count them)."}
 
@@ -10641,7 +10721,12 @@ components:
         created_by: {$ref: "#/components/schemas/UserRef"}
         created_at: {type: string, format: date-time}
         notes: {type: string}
-        size: {type: integer}
+        size: {type: integer, description: "How many members it has: inputs, and regions of inputs."}
+        regions: {type: integer, description: "How many of them are regions of inputs. In a collection's own page only (`GET /collections/{collection_id}`), like the next ones; absent from old versions of big collections."}
+        region_inputs: {type: integer, description: How many inputs these regions are of.}
+        added: {type: [integer, "null"], description: "How many members it has that the version before hadn't (a moved region is one added, one removed). Null for the first one."}
+        removed: {type: [integer, "null"], description: How many it hasn't that the version before had.}
+        changed: {type: [integer, "null"], description: "How many regions are at the same place with other labels or another description."}
 
     Pin:
       type: object

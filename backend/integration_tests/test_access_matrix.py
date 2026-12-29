@@ -319,6 +319,10 @@ def request_for(rule, kind: str, values: dict, project: str, folder: str, commit
     query["scope"] = project
   if rule.endpoint == 'list_metadata_values':
     query["key"] = 'k'
+  if rule.endpoint == 'get_inputs_by_path':
+    # the secret run's
+    query["path"] = 'inputs/secret-input.txt'
+    query.pop("database")
   return url, query, body
 
 

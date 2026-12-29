@@ -108,7 +108,7 @@ from backend.flask_app import app
 from backend.database import db_session
 
 from backend.fs_utils import as_user, CannotActAsError, can_write, mkdir_shared, unix_identity, UnknownAccountError
-from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths
+from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths, all_storage_roots
 from backend.export_problems import Problems, DownloadError, NotACopyError, RefusedFile, MISSING, REFUSED, what_about, user_error
 from backend import buckets
 from backend import export_collections
@@ -1432,8 +1432,8 @@ def count_of(problem):
 
 def new_folder(user_name, project_id, commit, name, key):
   """A new folder for each export: <date>-<name>-<id>, in storage.exports_root if admins chose it, else next to the commit's runs"""
-  from ..exports import default_dir, folder_name
-  return default_dir(user_name, project_id, key, name=name) or commit.repo_outputs_dir / 'share' / folder_name(name, key)
+  from ..exports import default_dir, dir_next_to_runs, folder_name
+  return default_dir(user_name, project_id, key, name=name) or dir_next_to_runs(commit, folder_name(name, key))
 
 
 def check_folder(export_dir):
@@ -1443,8 +1443,8 @@ def check_folder(export_dir):
   from .. import uploads
   try:
     check_storage_path(export_dir)
-  except UnsafePathError as e:
-    raise ExportError(f"ERROR: {e}", 403)
+  except UnsafePathError:
+    raise ExportError(f"QA-Board can't export to {export_dir}: it only writes in its storage. Choose a folder in {' or '.join(dict.fromkeys(map(str, all_storage_roots())))}.", 403)
   # the folders of the runs and artifacts sent to the server are its own (backend/uploads.py): nobody adds files there,
   # e.g. to another project's runs, whose folders are listed as theirs
   if any(uploads.project_of(p) for p in {os.path.normpath(export_dir), os.path.realpath(export_dir)}):

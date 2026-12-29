@@ -196,6 +196,7 @@ export const ImageViewer = ({
   onRegionCreate,
   onRegionChange,
   onRegionDelete,
+  onUndo,
   onImageSize,
   swapped: swapped_prop,
   defaultSwapped = false,
@@ -655,7 +656,7 @@ export const ImageViewer = ({
   const setDrawing = value => {
     if (value === drawing) return;
     setDrawingSetting(value);
-    if (value) notify('Drag on the image to draw a rectangle (Esc stops)');
+    if (value) notify('Drag on the image to draw a region (Esc stops)');
   };
   // Moved with the arrows: shown at once, saved once users stop for a moment (one change, not one per key)
   const [nudged, setNudged] = useState(null);
@@ -815,6 +816,13 @@ export const ImageViewer = ({
   const on_key = useRef(null);
   useLayoutEffect(() => {
     on_key.current = event => {
+      if (event.ctrlKey || event.metaKey) {
+        // Ctrl+Z, the only shortcut with it: the app undoes the last change of the regions
+        if (!editing || !onUndo || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return false;
+        flushNudge();
+        onUndo();
+        return true;
+      }
       // Shift+1 to 9: that image alone
       // (not where digits are typed with Shift, e.g. French keyboards: there the keys 1 to 4 pick the mode)
       const digit = n_way && event.shiftKey && !/^[1-9]$/.test(event.key) ? /^Digit([1-9])$/.exec(event.code ?? '') : null;
@@ -910,7 +918,7 @@ export const ImageViewer = ({
   });
   useEffect(() => {
     const onKeyDown = event => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input:not([type="range"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
       if (keyboardViewerOf(event) !== root.current || !on_key.current(event)) return;
@@ -1212,7 +1220,7 @@ export const ImageViewer = ({
       {can_draw && editor_shown && <Button
         icon="draw-rectangle"
         text="Draw"
-        title={drawing ? 'Stop drawing (r or Esc)' : 'Draw a rectangle: drag on the image (r)'}
+        title={drawing ? 'Stop drawing (r or Esc)' : 'Draw a region: drag on the image (r)'}
         className={drawing ? 'qiv-intent' : ''}
         active={drawing}
         aria-pressed={drawing}
@@ -1286,7 +1294,7 @@ export const ImageViewer = ({
         {export_menu}
       </Popover>
       <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
-        <Shortcuts editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} />
+        <Shortcuts editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} undo={!!onUndo} />
       </Popover>
       {can_fullscreen && <Button
         icon={fullscreen ? 'minimize' : 'fullscreen'}

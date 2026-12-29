@@ -42,7 +42,7 @@ import { place_on_image } from './regionPlacement';
 import { is_box, labels_text } from '../../utils/runArea';
 import { LABEL_COLORS, colorIndex, is_color } from '../media/media';
 import { resetAfterEachTest } from '../../testState';
-import { inputs_path } from '../../inputs/api';
+import { input_link } from '../../inputs/address';
 
 
 // The presets of the input (in its metadata), and of the configurations: `roi`, or `view.images.roi` (../runView.js).
@@ -152,7 +152,7 @@ const qaboard_annotations = {
     const input_id = output_new.test_input_public_id;
     try {
       const { data } = await http.get(`/api/v1/inputs/${input_id}/facts`, { params: { project: project ?? undefined }, signal });
-      return qaboardAnnotationsToRegions(data, { project, input_id });
+      return qaboardAnnotationsToRegions(data, { project, input: { public_id: input_id, database: output_new.test_input_database, path: output_new.test_input_path } });
     } catch (error) {
       // a server without facts, or the input isn't seen from this project: none
       if (error?.response?.status === 404) return { groups: [], regions: [] };
@@ -180,7 +180,7 @@ const drawn_region = region => {
 // Inputs page. Which show: runLayers.js.
 // Boxes are in the input's pixels: their own size, else the input's (`image_width`, `image_height` of the answer).
 // Without either they aren't drawn: the image shown may be any size. A box's labels: its key, then its value's.
-export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width, image_height } = {}, { project, input_id } = {}) => {
+export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width, image_height } = {}, { project, input } = {}) => {
   const boxes = facts.filter(f => drawn_region(f?.region))
     .map(f => ({ ...f, ...f.region, group: f.set_id, labels: [f.key, ...(f.value?.labels ?? [])].filter(Boolean) }))
     .filter(a => (a.image_width && a.image_height) || (image_width && image_height));
@@ -188,7 +188,7 @@ export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width
   for (const a of boxes) counts[a.group] = (counts[a.group] ?? 0) + 1;
   // the user's own first
   const annotated = sets.filter(set => counts[set.id] > 0).sort((a, b) => !!b.mine - !!a.mine);
-  const href = project && input_id !== undefined && input_id !== null ? inputs_path(project, { input: input_id }) : undefined;
+  const href = project && input ? input_link(project, input) : undefined;
   const by_id = Object.fromEntries(annotated.map(set => [set.id, set]));
   return {
     groups: annotated.map(set => ({ ...set, label: set.name, color: set_color(set), own_color: set.color, count: counts[set.id], url: href })),

@@ -623,7 +623,7 @@ describe('the Inputs page', () => {
 
     fireEvent.click(within(bar).getByRole('button', { name: 'Save as collection' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('450')).toBeInTheDocument();
+    expect(within(dialog).getByText('450 inputs')).toBeInTheDocument();
     const notes = 'From Inputs: search "street", folder night, hiding inputs whose runs were deleted — 450 inputs';
     expect(within(dialog).getByLabelText(/Notes for version 1/)).toHaveValue(notes);
     fireEvent.change(within(dialog).getByLabelText('Collection name'), { target: { value: 'night/all' } });
@@ -851,7 +851,7 @@ describe('the Inputs page', () => {
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     // the button on a tile opens it, without selecting it
     fireEvent.click(await screen.findByRole('button', { name: 'Open IMG_0002.raw' }));
-    await waitFor(() => expect(query_of().input).toBe('2'));
+    await waitFor(() => expect(query_of().input).toBe('night/street/IMG_0002.raw'));
     expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Close the viewer' }));
     await waitFor(() => expect(query_of().input).toBeUndefined());
@@ -982,11 +982,11 @@ describe('the Inputs page', () => {
     fireEvent.keyDown(grid, { key: ' ' });
     expect(screen.getByText('1 input selected')).toBeInTheDocument();
     fireEvent.keyDown(grid, { key: 'Enter' });
-    await waitFor(() => expect(query_of().input).toBe('2'));
+    await waitFor(() => expect(query_of().input).toBe('night/street/IMG_0002.raw'));
     const viewer = await screen.findByRole('dialog', { name: 'IMG_0002.raw, 2 of 6' });
     expect(viewer).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'ArrowRight' });
-    await waitFor(() => expect(query_of().input).toBe('3'));
+    await waitFor(() => expect(query_of().input).toBe('night/street/IMG_0003.raw'));
     fireEvent.click(screen.getByRole('button', { name: 'Close the viewer' }));
     await waitFor(() => expect(query_of().input).toBeUndefined());
   });
@@ -1631,7 +1631,7 @@ describe('the viewer', () => {
     stubApi({ 'GET /api/v1/inputs/9': made });
     renderAt('inputs', '/p/inputs', <InputViewer project="p" count={1} item_at={() => made} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
     const from = await screen.findByRole('list', { name: 'Made from' });
-    expect(within(from).getByRole('link', { name: /IMG_0001\.raw/ })).toHaveAttribute('href', '/p/inputs?input=in1');
+    expect(within(from).getByRole('link', { name: /IMG_0001\.raw/ })).toHaveAttribute('href', '/p/inputs?input=night/street/IMG_0001.raw&in=/data/captures');
     const run = within(from).getByRole('link', { name: /abcdef12/ });
     expect(run).toHaveAttribute('href', expect.stringMatching(/^\/p\/commit\/abcdef1234\?batch=simulator/));
     expect(run).toHaveTextContent('its gt.raw · region face');
@@ -1645,7 +1645,7 @@ describe('the viewer', () => {
     stubApi({ 'GET /api/v1/inputs/1': source });
     renderAt('inputs', '/p/inputs', <InputViewer project="p" count={1} item_at={() => source} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
     const used = await screen.findByRole('list', { name: 'Used to make' });
-    expect(within(used).getByRole('link', { name: 'a__gt.raw' })).toHaveAttribute('href', '/p/inputs?input=in9');
+    expect(within(used).getByRole('link', { name: 'a__gt.raw' })).toHaveAttribute('href', '/p/inputs?input=a__gt.raw&in=/exports/x');
     expect(screen.getByText(/The 1 latest of 7 inputs/)).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Made from' })).not.toBeInTheDocument();
   });

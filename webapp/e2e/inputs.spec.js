@@ -77,7 +77,7 @@ test('inputs: select, then open one', async ({ page }) => {
   await expect(page.getByText('No preview for .raw').first()).toBeVisible();
   await page.getByRole('gridcell', { name: 'IMG_2.raw' }).dblclick();
   await expect(page.getByRole('dialog', { name: /IMG_2.raw/ })).toBeVisible();
-  await expect(page).toHaveURL(/input=2/);
+  await expect(page).toHaveURL(/input=night\/IMG_2.raw/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -270,7 +270,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   // no set to make: the first box goes to alice's own, and the panel says it
   let panel = await open_alice();
   await expect(panel.getByRole('combobox', { name: 'Draw into' })).toHaveValue('own');
-  await panel.getByRole('button', { name: 'Add rectangle' }).click();
+  await panel.getByRole('button', { name: 'Add region' }).click();
   await expect(panel.getByRole('list', { name: 'Your sets' })).toContainText('alice/annotations');
   await expect(page.getByText(/Your boxes go to your own set, alice\/annotations/)).toBeVisible();
 
@@ -282,21 +282,21 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   await expect(theirs.getByRole('textbox', { name: 'x (pixels)' })).toBeDisabled();
 
   // alice lets others edit it: bob draws there
-  await share(panel, /Only you edit it/, 'Who can edit it: Everyone who sees it');
+  await share(panel, /Only you edit it/, 'Who can edit its annotations: Everyone who sees it');
   await expect.poll(() => state.sets[0].others_can_edit).toBe(true);
   theirs = await open_bob();
   await theirs.getByRole('combobox', { name: 'Draw into' }).selectOption({ label: 'alice/annotations (by Alice A)' });
-  await theirs.getByRole('button', { name: 'Add rectangle' }).click();
+  await theirs.getByRole('button', { name: 'Add region' }).click();
   await expect.poll(() => state.facts.map(f => [f.set_id, f.created_by.user_name])).toEqual([[1, 'alice'], [1, 'bob']]);
 
   // she restricts it to her project: told that bob loses his box first
   panel = await open_alice();
-  await share(panel, /sees it, and can edit it/, `Who sees it: Only ${project}`);
+  await share(panel, /sees it, and can edit its annotations/, `Who sees it: Only ${project}`);
   const alert = page.getByRole('alertdialog');
   await expect(alert).toContainText('Bob B made 1 annotation in alice/annotations.');
   expect(state.sets[0].kind).toBe('everyone');
   await alert.getByRole('button', { name: `Only show it in ${project}` }).click();
-  await expect(panel.getByRole('button', { name: `Only seen from ${project}. Everyone who sees it can edit it.` })).toBeVisible();
+  await expect(panel.getByRole('button', { name: `Only seen from ${project}. Everyone who sees it can edit its annotations.` })).toBeVisible();
   theirs = await open_bob();
   await expect(theirs.getByText('No annotations yet.')).toBeVisible();
 });

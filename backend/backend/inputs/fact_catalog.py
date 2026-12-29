@@ -305,7 +305,7 @@ def labels_of_set(set_id: int, q: str = '', limit: int = 20) -> List[dict]:
 
 def facts_by_ref(refs: Sequence) -> List[dict]:
   """
-  [{id, public_id, set_id, input_id, key, value, version, deleted_at}] of the facts named by these integer or public ids: crops in
+  [{id, public_id, set_id, input_id, region, key, value, version, deleted_at}] of the facts named by these integer or public ids: crops in
   collections say which box they came from (api/collections.py check_regions)
   """
   ids = [ref for ref in refs if isinstance(ref, int)]
@@ -313,6 +313,6 @@ def facts_by_ref(refs: Sequence) -> List[dict]:
   if not ids and not public_ids:
     return []
   return catalog.rows_of("""
-    SELECT f.id, f.public_id, f.set_id, f.input_id, f.key, f.value, f.version, f.deleted_at FROM facts f
+    SELECT f.id, f.public_id, f.set_id, f.input_id, f.region, f.key, f.value, f.version, f.deleted_at FROM facts f
     WHERE f.id = ANY(CAST(:ids AS bigint[])) OR f.public_id = ANY(CAST(:public_ids AS text[]))
   """, {"ids": list(set(ids)), "public_ids": list(set(public_ids))})

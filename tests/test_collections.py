@@ -4,6 +4,8 @@ with the server faked: requests get the answers of GET /api/v1/collections/resol
 """
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from importlib import import_module, reload
@@ -507,6 +509,23 @@ class TestShow(FakeServerTestCase):
     self.assertEqual(result.exit_code, 0, result.output)
     self.assertEqual(result.stdout, "/data\ta.txt\n/data\tb.txt\n")
     self.assertIn("night/hard-cases@2: 2 inputs", result.stderr)
+
+  def test_outside_a_project(self):
+    """The collection says its project: no qaboard.yaml is needed"""
+    env = {**os.environ, 'PYTHONPATH': str(ROOT), 'QABOARD_URL': 'http://127.0.0.1:9', 'QABOARD_IGNORE_SITE': '1'}
+    with tempfile.TemporaryDirectory() as tmp:
+      show = lambda ref: subprocess.run([sys.executable, '-m', 'qaboard', 'collections', 'show', ref], cwd=tmp, env=env, capture_output=True, text=True).stderr
+      # it asks the server, which is away here
+      self.assertIn("Could not reach QA-Board at http://127.0.0.1:9", show('group/repo:night@2'))
+      self.assertIn("Which project's collection? Write group/repo:night@2, give --project group/repo", show('night@2'))
+
+  def test_regions_are_told_apart(self):
+    from qaboard.input_collections import collections
+    answer = {**resolved(), "inputs": [{"id": 1, "database": "/data", "path": "a.txt", "region": {"type": "bbox", "x": x, "y": 2, "w": 3, "h": 4, **more}}
+                              for x, more in ((1, {"annotation": {"labels": ["car", "dark"]}}), (5, {}))]}
+    self.serve({('group/repo', 'crops'): (200, answer)})
+    result = CliRunner().invoke(collections, ['show', 'crops', '--project', 'group/repo'])
+    self.assertEqual(result.stdout, "/data\ta.txt\tcar, dark 3×4 at (1, 2)\n/data\ta.txt\t3×4 at (5, 2)\n")
 
   def test_json(self):
     from qaboard.input_collections import collections

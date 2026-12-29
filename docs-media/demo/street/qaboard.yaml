@@ -1,0 +1,26 @@
+# The K3 detector on single photos, or on regions of them: the runs of the annotations' shots, made by
+# ../annotated_photos.py. The code and the model are the detector example's (examples/detection-eval).
+project:
+  name: kitefin/detector
+  entrypoint: qa/main.py
+  reference_branch: main
+
+inputs:
+  database:
+    linux: $STREET_PHOTOS       # the folder ../annotated_photos.py puts the photos in
+  globs: '*.jpg'
+  batches: qa/batches.yaml
+
+outputs:
+  metrics: qa/metrics.yaml
+  visualizations:
+    - name: Detections
+      path: media.jsonl
+      type: media
+
+storage:
+  linux: $STREET_STORAGE
+
+runners:
+  local:
+    concurrency: 1

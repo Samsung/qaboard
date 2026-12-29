@@ -12,6 +12,7 @@ import {
   describe_change, normalize_annotation, same_aspect, method_label, input_size, is_saved_id, temporary_id, is_group_visible,
 } from '../annotations';
 import { annotation_frame } from '../useAnnotationEditor';
+import { relabel } from '../picked';
 import { member_key, member_of, next_members, key_of_member } from '../api';
 import { crop_view } from '../InputGrid';
 import { inputs_filters_from_query, inputs_params, describe_filters, filters_key } from '../api';
@@ -128,6 +129,15 @@ describe('the API', () => {
     expect([0, 1].map(color_index => set_color({ color: null, color_index }))).toEqual(LABEL_COLORS.slice(0, 2));
   });
 
+  test('several boxes relabeled: one label for another is a correction, in its place', () => {
+    expect(relabel(['truk', 'red'], { added: ['car'], removed: ['truk'] })).toEqual(['car', 'red']);
+    // one that hadn't it gets the new one too
+    expect(relabel(['red'], { added: ['car'], removed: ['truk'] })).toEqual(['red', 'car']);
+    expect(relabel(['truk', 'car'], { added: ['car'], removed: ['truk'] })).toEqual(['car']);
+    expect(relabel(['a', 'b', 'c'], { added: ['d', 'a'], removed: ['b'] })).toEqual(['a', 'c', 'd']);
+    expect(relabel(['a'], { removed: ['a'] })).toEqual([]);
+  });
+
   test('409 stale_version: the current box', () => {
     const error = (status, data) => ({ response: { status, data } });
     expect(stale_annotation(error(409, { reason: 'stale_version', version: 4, fact: fact(9, { version: 4 }) }))).toMatchObject({ id: 9, version: 4, x: 10 });
@@ -163,8 +173,8 @@ describe('helpers', () => {
     const words = fields => sharing_words(group(1, { kind: 'everyone', others_can_edit: false, created_by: bob, ...fields }));
     expect(words({ mine: true })).toBe('Everyone who can open the image sees it. Only you edit it.');
     expect(words({})).toBe('Everyone who can open the image sees it. Only Bob B edits it.');
-    expect(words({ kind: 'project', project: 'a/b', others_can_edit: true })).toBe('Only seen from a/b. Everyone who sees it can edit it.');
-    expect(words({ others_can_edit: true })).toBe('Everyone who can open the image sees it, and can edit it.');
+    expect(words({ kind: 'project', project: 'a/b', others_can_edit: true })).toBe('Only seen from a/b. Everyone who sees it can edit its annotations.');
+    expect(words({ others_can_edit: true })).toBe('Everyone who can open the image sees it, and can edit its annotations.');
     expect(words({ kind: 'personal', mine: true })).toBe('Only you see it.');
     expect(['everyone', 'project', 'personal'].map(kind => is_narrower(kind, group(1, { kind: 'project' })))).toEqual([false, false, true]);
     // who loses something when it's restricted: not who made it
@@ -176,6 +186,10 @@ describe('helpers', () => {
     expect(listed_groups(groups, [annotation(1, { group: 1 }), annotation(2, { group: 3 })]).map(g => [g.id, g.shown_count])).toEqual([[3, 1], [2, 0], [1, 1]]);
     expect(is_group_visible(group(1), undefined)).toBe(true);
     expect(is_group_visible(group(1), { 1: false })).toBe(false);
+    // archived: only when they turned it on since
+    expect(is_group_visible(group(1, { archived: true }), undefined)).toBe(false);
+    expect(is_group_visible(group(1, { archived: true }), { 1: true })).toBe(false);
+    expect(is_group_visible(group(1, { archived: true }), { 'archived:1': true })).toBe(true);
   });
 
   test('annotations as editable regions, in the input\'s pixels', () => {

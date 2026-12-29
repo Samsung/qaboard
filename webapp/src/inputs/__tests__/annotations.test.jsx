@@ -15,6 +15,7 @@ import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
 import { useAnnotationEditor } from '../useAnnotationEditor';
 import { usePrefsStore } from '../../stores/prefs';
+import { synced_keys } from '../../stores/prefsSync';
 import { AnnotationsPanel } from '../AnnotationsPanel';
 import InputsPage from '../InputsPage';
 
@@ -92,7 +93,7 @@ afterEach(() => {
   window.localStorage.clear();
   editor.current = null;
   // which sets show is a persisted preference: a test that hides one doesn't hide it for the next
-  usePrefsStore.setState({ annotationGroups: {} });
+  usePrefsStore.setState({ annotationGroups: {}, annotationDrawInto: {} });
 });
 
 
@@ -111,7 +112,7 @@ describe('the Annotations panel', () => {
     expect(within(details).getByRole('textbox', { name: 'x (pixels)' })).toHaveValue('10');
     expect(within(details).getByRole('textbox', { name: 'h (pixels)' })).toHaveValue('40');
     expect(within(details).getByText('Drawn by hand')).toBeInTheDocument();
-    expect(within(details).getByText(/Bob B/)).toBeInTheDocument();
+    expect(within(details).getByText(/^Bob B, /)).toBeInTheDocument();
     // the viewer gets them as editable regions, the read-only set's without handles
     expect(editor.current.viewer.editableRegions.map(r => [r.id, r.readOnly])).toEqual([[9, false], [10, true]]);
     expect(editor.current.viewer.selectedRegion).toBe(9);
@@ -192,8 +193,51 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'PATCH')[0].body).toEqual({ key: 'day', value: { description: 'banding in the sky' }, version: 1, project: 'p' });
   });
 
+  test("Esc keeps the description, and leaves it (bug: what was typed was lost)", async () => {
+    const { calls } = renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    const description = screen.getByRole('textbox', { name: 'Description' });
+    act(() => { description.focus(); });
+    fireEvent.change(description, { target: { value: 'banding in the sky' } });
+    fireEvent.keyDown(description, { key: 'Escape' });
+    expect(description).not.toHaveFocus();
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0].body).toMatchObject({ value: { description: 'banding in the sky' } });
+    // numbers are put back
+    const x = screen.getByRole('textbox', { name: 'x (pixels)' });
+    act(() => { x.focus(); });
+    fireEvent.change(x, { target: { value: '99' } });
+    fireEvent.keyDown(x, { key: 'Escape' });
+    expect(x).not.toHaveFocus();
+    expect(x).toHaveValue('10');
+    expect(sent(calls, 'PATCH')).toHaveLength(1);
+  });
+
+  test("a label added, or Esc: the keys are the viewer's again (bug: R wrote an r in the labels)", async () => {
+    const { calls } = renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    const labels = screen.getByRole('combobox', { name: 'Labels' });
+    act(() => { labels.focus(); });
+    fireEvent.change(labels, { target: { value: 'night, street' } });
+    fireEvent.keyDown(labels, { key: 'Enter' });
+    expect(labels).not.toHaveFocus();
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0].body).toMatchObject({ key: 'day', value: { labels: ['night', 'street'] } });
+    act(() => { labels.focus(); });
+    fireEvent.keyDown(labels, { key: 'Escape' });
+    expect(labels).not.toHaveFocus();
+    // Esc doesn't unselect the box: that's the next one
+    expect(editor.current.selected).toBe(9);
+  });
+
+  test("someone else's box that one may edit: whose it is, and who the changes are for", async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    expect(screen.getByRole('region', { name: 'Selected annotation' })).toHaveTextContent("In Bob B's set: your changes are for everyone who sees it.");
+  });
+
   test("a color of its own, else its set's; the set's in its settings", async () => {
-    const { calls } = renderPanel(server({ 'PATCH /api/v1/fact-sets/1': (url, body) => [200, group(1, { name: 'isp/defects', ...body })] }));
+    const { calls } = renderPanel(server({ 'PATCH /api/v1/fact-sets/2': (url, body) => [200, group(2, { name: 'sandbox', ...of_alice, ...body })] }));
     fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
     const colors = within(screen.getByRole('region', { name: 'Selected annotation' })).getByRole('group', { name: /^Color/ });
     expect(within(colors).getByRole('button', { name: 'Automatic' })).toHaveAttribute('aria-pressed', 'true');
@@ -209,11 +253,11 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2));
     expect(sent(calls, 'PATCH')[1].body.value).toEqual({ color: '#123456' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit the set isp/defects' }));
-    const dialog = await screen.findByRole('dialog', { name: /Set isp\/defects/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the set sandbox' }));
+    const dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Green' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(sent(calls, 'PATCH').at(-1)).toMatchObject({ url: '/api/v1/fact-sets/1', body: { color: '#72ca9b' } }));
+    await waitFor(() => expect(sent(calls, 'PATCH').at(-1)).toMatchObject({ url: '/api/v1/fact-sets/2', body: { color: '#72ca9b' } }));
   });
 
   test("the description of a box one can't edit is there to read", async () => {
@@ -262,6 +306,54 @@ describe('the Annotations panel', () => {
     await act(async () => { await last_toast().action.onClick(); });
     expect(sent(calls, 'POST').at(-1).url).toBe('/api/v1/facts/9/restore');
     expect(await screen.findByRole('button', { name: /^day/ })).toBeInTheDocument();
+  });
+
+  test('a move, a new size and new labels are undone like a delete: the message says what was done, Ctrl+Z in the viewer', async () => {
+    const { calls } = renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    act(() => { editor.current.viewer.onRegionChange(9, { x: 1, y: 2, w: 30, h: 40 }, { reason: 'move' }); });
+    // whose box it was
+    await waitFor(() => expect(last_toast()).toMatchObject({ message: "Moved day, in Bob B's set", action: { text: 'Undo' } }));
+    await act(async () => { await last_toast().action.onClick(); });
+    expect(sent(calls, 'PATCH').at(-1).body).toEqual({ region: { x: 10, y: 20, w: 30, h: 40 }, version: 2, project: 'p' });
+    await waitFor(() => expect(editor.current.viewer.editableRegions[0]).toMatchObject({ x: 10, y: 20 }));
+
+    act(() => { editor.current.viewer.onRegionChange(9, { x: 10, y: 20, w: 60, h: 40 }, { reason: 'resize' }); });
+    await waitFor(() => expect(last_toast()?.message).toMatch(/^Resized day/));
+    const labels = screen.getByRole('combobox', { name: 'Labels' });
+    fireEvent.change(labels, { target: { value: 'night' } });
+    fireEvent.keyDown(labels, { key: 'Enter' });
+    await waitFor(() => expect(last_toast()?.message).toMatch(/^Labels of day: \+night/));
+    // the last one first, then the one before; the move was already undone
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls, 'PATCH').at(-1).body).toMatchObject({ key: 'day', value: null });
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls, 'PATCH').at(-1).body).toMatchObject({ region: { w: 30 } });
+    const count = calls.length;
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls.slice(count), 'PATCH')).toEqual([]);
+  });
+
+  test('Ctrl+Z after a delete restores, after a drawing deletes what was drawn', async () => {
+    const { calls } = renderPanel(server({ 'DELETE /api/v1/facts/11': () => [200, to_fact(annotation(11, { version: 2 }))] }));
+    await screen.findByRole('button', { name: /^day/ });
+    act(() => { editor.current.viewer.onRegionDelete(9); });
+    // before the server answered: once it did
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls, 'POST').at(-1).url).toBe('/api/v1/facts/9/restore');
+    expect(await screen.findByRole('button', { name: /^day/ })).toBeInTheDocument();
+
+    act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    await waitFor(() => expect(editor.current.selected).toBe(11));
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(sent(calls, 'DELETE').at(-1).url).toBe('/api/v1/facts/11?version=1&project=p');
+    // undone: once more doesn't bring it back, the message does
+    const count = calls.length;
+    await act(async () => { await editor.current.viewer.onUndo(); });
+    expect(calls.slice(count).filter(c => c.method !== 'GET')).toEqual([]);
+    expect(last_toast()).toMatchObject({ message: 'Deleted the annotation', action: { text: 'Undo' } });
+    // Esc is the viewer's again: nothing is selected
+    await waitFor(() => expect(editor.current.captures_escape).toBe(false));
   });
 
   test('the Delete key in the viewer does the same; read-only annotations stay', async () => {
@@ -348,15 +440,15 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).toMatchObject({ region: { x: 40, y: 40, w: 80, h: 80, image_width: 4096, image_height: 2048 }, project: 'p' });
   });
 
-  test('picked rectangles are saved as a collection of crops: each a region of the input', async () => {
+  test('ticked regions are saved as a collection of crops: each a region of the input', async () => {
     const { calls } = renderPanel(server({
       'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9, { public_id: 'bbbbbbbbbbbbbbbb' })), to_fact(annotation(12, { labels: ['dusk'], image_width: null, image_height: null }))], sets: groups },
       'GET /api/v1/collections': { collections: [], can_create: true },
       'POST /api/v1/collections': (url, body) => [201, { id: 3, name: body.name, project: 'p', latest_version: 1 }],
     }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pick day for a collection' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick dusk for a collection' }));
-    expect(screen.getByRole('group', { name: 'Picked rectangles' })).toHaveTextContent('2 rectangles picked');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick day' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tick dusk' }));
+    expect(screen.getByRole('group', { name: 'Ticked regions' })).toHaveTextContent('2 regions of 1 image ticked');
     fireEvent.click(screen.getByRole('button', { name: 'Save as collection' }));
     fireEvent.change(await screen.findByRole('textbox', { name: /Collection name/ }), { target: { value: 'crops/night' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save collection' }));
@@ -369,6 +461,101 @@ describe('the Annotations panel', () => {
       { input: 5, region: { x: 10, y: 20, w: 30, h: 40, image_width: 1000, image_height: 500, fact: 12 } },
     ]);
     expect(body.notes).toMatch(/^Regions of night\/a.png, from the annotations of isp\/defects/);
+  });
+
+  describe('ticked on several images', () => {
+    const other_input = { ...the_input, id: 6, path: 'night/b.png', name: 'b.png' };
+    // mine on both images, someone else's on the second
+    const facts = { 5: [annotation(9, { group: 2, labels: ['truk'], public_id: 'aaaaaaaaaaaaaaaa' })], 6: [annotation(20, { group: 2, input: 6, labels: ['truk', 'red'] }), annotation(21, { group: 4, input: 6, labels: ['car'], can_edit: false })] };
+    // the server, that keeps what's changed
+    const tick_both = async () => {
+      const state = Object.fromEntries(Object.values(facts).flat().map(a => [a.id, { ...a }]));
+      let next = 30;
+      const of = id => [200, { facts: Object.values(state).filter(a => a.input === id && !a.deleted_at).map(a => ({ ...to_fact(a), ...(a.value?.attributes ? { value: a.value } : {}) })), sets: groups }];
+      const patch = id => (url, body) => { Object.assign(state[id], from_body(body), { version: state[id].version + 1 }); return body.version === state[id].version - 1 ? [200, to_fact(state[id])] : [409, { reason: 'stale_version', fact: to_fact(state[id]) }]; };
+      const remove = id => () => { Object.assign(state[id], { deleted_at: '2026-12-01T10:00:00Z', version: state[id].version + 1 }); return [200, to_fact(state[id])]; };
+      const restore = id => () => { Object.assign(state[id], { deleted_at: null, version: state[id].version + 1 }); return [200, to_fact(state[id])]; };
+      const create = input => (url, body) => { const id = next++; state[id] = { ...annotation(id, { input, ...from_body(body) }), version: 1, value: body.value }; return [201, { ...to_fact(state[id]), value: body.value }]; };
+      const answers = server({ 'GET /api/v1/inputs/5/facts': () => of(5), 'GET /api/v1/inputs/6/facts': () => of(6), 'POST /api/v1/inputs/5/facts': create(5), 'POST /api/v1/inputs/6/facts': create(6) });
+      for (const id of [9, 20, 21, 30, 31, 32]) Object.assign(answers, { [`PATCH /api/v1/facts/${id}`]: patch(id), [`DELETE /api/v1/facts/${id}`]: remove(id), [`POST /api/v1/facts/${id}/restore`]: restore(id) });
+      const { calls, rerender } = renderPanel(answers);
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk' }));
+      rerender(<Harness input={other_input}/>);
+      return { calls, state };
+    };
+    const actions = () => within(screen.getByRole('group', { name: 'Ticked regions' }));
+    const alive = (state, input) => Object.values(state).filter(a => !a.deleted_at && (!input || a.input === input));
+
+    test('the ticks stay from image to image, with a count, until they are cleared', async () => {
+      const { calls } = await tick_both();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk, red' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
+      expect(actions().getByText('3 regions of 2 images ticked')).toBeInTheDocument();
+      fireEvent.click(actions().getByRole('button', { name: 'Save as collection' }));
+      const dialog = await screen.findByRole('dialog', { name: /Save as a collection/ });
+      fireEvent.change(within(dialog).getByRole('textbox', { name: /Collection name/ }), { target: { value: 'trucks' } });
+      expect(within(dialog).getByRole('textbox', { name: /Notes/ })).toHaveValue('Regions of night/a.png and 1 other, from the annotations of sandbox, theirs');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save collection' }));
+      await waitFor(() => expect(sent(calls, 'POST').find(c => c.url === '/api/v1/collections')?.body.inputs.map(i => [i.input, i.region.fact])).toEqual([[5, 'aaaaaaaaaaaaaaaa'], [6, 20], [6, 21]]));
+      // saved: cleared
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Ticked regions' })).toBeNull());
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
+      fireEvent.click(actions().getByRole('button', { name: 'Clear' }));
+      expect(screen.getByRole('checkbox', { name: 'Tick car' })).not.toBeChecked();
+    });
+
+    test('relabeled together, one undo for all', async () => {
+      const { state } = await tick_both();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk, red' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
+      fireEvent.click(actions().getByRole('button', { name: 'Labels…' }));
+      const dialog = await screen.findByRole('dialog', { name: /Labels of 2 regions/ });
+      expect(dialog).toHaveTextContent("You can't change the other 1.");
+      fireEvent.click(within(dialog).getByText('truk 2'));
+      fireEvent.change(within(dialog).getByRole('textbox', { name: 'Add to all of them' }), { target: { value: 'truck' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change the labels' }));
+      await waitFor(() => expect([state[9].labels, state[20].labels, state[21].labels]).toEqual([['truck'], ['truck', 'red'], ['car']]));
+      await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Changed the labels of 2 regions', action: { text: 'Undo' } }));
+      await act(async () => { await editor.current.viewer.onUndo(); });
+      expect([state[9].labels, state[20].labels]).toEqual([['truk'], ['truk', 'red']]);
+    });
+
+    test('deleted together, only those one may change; undone', async () => {
+      const { state } = await tick_both();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk, red' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
+      fireEvent.click(actions().getByRole('button', { name: 'Delete 2' }));
+      await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Deleted 2 regions' }));
+      expect(alive(state).map(a => a.id)).toEqual([21]);
+      expect(actions().getByText('1 region of 1 image ticked')).toBeInTheDocument();
+      await act(async () => { await last_toast().action.onClick(); });
+      expect(alive(state)).toHaveLength(3);
+      expect(await screen.findByRole('checkbox', { name: 'Tick truk, red' })).toBeInTheDocument();
+    });
+
+    test('copied to the set drawn into: those that are not in it, and the copy says where it came from', async () => {
+      const { state } = await tick_both();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick car' }));
+      fireEvent.click(actions().getByRole('button', { name: 'Copy to sandbox' }));
+      await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Copied 1 region' }));
+      const copy = state[30];
+      expect(copy).toMatchObject({ group: 2, input: 6, labels: ['car'], value: { attributes: { copied_from: { id: 21, set: 'theirs', by: 'Bob B' } } } });
+      act(() => { editor.current.setSelected(30); });
+      expect(await screen.findByText('Copied from theirs, by Bob B')).toBeInTheDocument();
+      await act(async () => { await last_toast().action.onClick(); });
+      expect(alive(state, 6).map(a => a.id)).toEqual([20, 21]);
+    });
+  });
+
+  test('the set drawn into last: here, else in another project; it follows people to other browsers', async () => {
+    const mine = [group(3, { name: 'a-first', ...of_alice }), group(5, { name: 'sky', public_id: 'ssssssssssssssss', ...of_alice })];
+    usePrefsStore.setState({ annotationDrawInto: { '': 'ssssssssssssssss', q: '3' } });
+    renderPanel(server({ 'GET /api/v1/fact-sets': { sets: mine, can_create: true, own_set_name: 'alice/annotations' } }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Draw into' })).toHaveValue('5'));
+    // drawn into without being picked: it's this project's too
+    act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    expect(usePrefsStore.getState().annotationDrawInto).toEqual({ '': 'ssssssssssssssss', p: 'ssssssssssssssss', q: '3' });
+    expect(synced_keys).toContain('annotationDrawInto');
   });
 
   test('read-only annotations: no handles, no Delete, fields disabled', async () => {
@@ -401,14 +588,14 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/inputs/5/facts', body: { set: 1, region: { x: 20, y: 20, w: 40, h: 40, image_width: 1000, image_height: 500 }, key: '', value: null, method: 'manual' } });
     await waitFor(() => expect(editor.current.selected).toBe(11));
     // remembered for the project
-    expect(window.localStorage.getItem('qaboard.annotations.draw-group.p')).toBe('1');
+    expect(usePrefsStore.getState().annotationDrawInto.p).toBe('1');
   });
 
-  test('"Add rectangle": without a pointer, a box in the middle of the input to adjust', async () => {
+  test('"Add region": without a pointer, a box in the middle of the input to adjust', async () => {
     const { calls } = renderPanel();
     // once the sets are there: it draws into one
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Draw into' })).toHaveValue('2'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Add rectangle' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add region' }));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0].body).toMatchObject({ set: 2, region: { x: 375, y: 188, w: 250, h: 125, image_width: 1000, image_height: 500 } });
     // and to edit by its fields
@@ -453,7 +640,7 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
     await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
     expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your boxes go to your own set, alice/annotations. Everyone who can open the image sees it. Only you edit it.']);
-    expect(window.localStorage.getItem('qaboard.annotations.draw-group.p')).toBe('7');
+    expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
   });
 
   test('who sees the set they draw into, and who edits it, in two clicks; before its first box too', async () => {
@@ -465,7 +652,7 @@ describe('the Annotations panel', () => {
     }));
     await screen.findByRole('combobox', { name: 'Draw into' });
     const everyone = /Everyone who can open the image sees it/;
-    fireEvent.click(await share(everyone, 'Who can edit it: Everyone who sees it'));
+    fireEvent.click(await share(everyone, 'Who can edit its annotations: Everyone who sees it'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0].body).toEqual({ others_can_edit: true, project: 'p' });
     // nobody else annotated in it: nothing to ask
@@ -480,7 +667,7 @@ describe('the Annotations panel', () => {
     fireEvent.click(await share(/Everyone who can open the image sees it/, 'Who sees it: Only p'));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/fact-sets', body: { project: 'p', name: 'alice/annotations', kind: 'project' } });
-    await waitFor(() => expect(window.localStorage.getItem('qaboard.annotations.draw-group.p')).toBe('7'));
+    await waitFor(() => expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7'));
   });
 
   test("others annotated in it: it says what they won't see before it's restricted", async () => {
@@ -491,7 +678,7 @@ describe('the Annotations panel', () => {
       'PATCH /api/v1/fact-sets/3': (url, body) => [200, { ...mine, ...body }],
     }));
     await screen.findByRole('combobox', { name: 'Draw into' });
-    fireEvent.click(await share(/sees it, and can edit it/, 'Who sees it: Only me'));
+    fireEvent.click(await share(/sees it, and can edit its annotations/, 'Who sees it: Only me'));
     const alert = await screen.findByRole('alertdialog');
     expect(alert).toHaveTextContent("Bob B made 2 annotations in noise/flat. They won't see it anymore, nor their boxes in it.");
     expect(alert).toHaveTextContent('Runs and collections that used its boxes keep their copy.');
@@ -516,24 +703,57 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
   });
 
-  test("its creator says who sees and edits a set in its settings; others who edit it only rename, describe, archive it", async () => {
+  test("an archived set isn't drawn nor counted until people show it", async () => {
+    const sets = [groups[0], { ...groups[1], archived: true }, groups[2]];
+    renderPanel(server({
+      'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9)), to_fact(annotation(12, { group: 2, labels: ['oops'] }))], sets },
+      'GET /api/v1/fact-sets': { sets: [groups[0], groups[2]], can_create: true, own_set_name: 'alice/annotations' },
+    }));
+    const show = await screen.findByRole('checkbox', { name: 'Show sandbox' });
+    expect(show).not.toBeChecked();
+    expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9]);
+    expect(screen.getByRole('heading', { name: 'Annotations 1' })).toBeInTheDocument();
+    fireEvent.click(show);
+    expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9, 12]);
+    expect(screen.getByRole('heading', { name: 'Annotations 2' })).toBeInTheDocument();
+  });
+
+  test('a name that a set they archived has: brought back, and drawn into', async () => {
+    const old = group(9, { name: 'noise/old', ...of_alice, archived: true });
+    let back = false;
+    const { calls } = renderPanel(server({
+      'GET /api/v1/fact-sets': () => [200, { sets: back ? [...groups, { ...old, archived: false }] : groups, can_create: true, own_set_name: 'alice/annotations' }],
+      'POST /api/v1/fact-sets': () => [409, { error: 'You already have a set named noise/old (archived).', reason: 'name_taken', set: old }],
+      'PATCH /api/v1/fact-sets/9': () => { back = true; return [200, { ...old, archived: false }]; },
+    }));
+    await screen.findByRole('button', { name: /^day/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Draw into' }), { target: { value: '__new__' } });
+    const dialog = await screen.findByRole('dialog', { name: /New set of annotations/ });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'noise/old' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Bring it back, with its annotations' }));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/fact-sets/9', body: { archived: false, project: 'p' } });
+    await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
+    expect(screen.queryByRole('dialog', { name: /New set/ })).toBeNull();
+  });
+
+  test("its creator has a set's settings; others who edit its annotations don't (bug: anyone archived it for everybody)", async () => {
     const { calls } = renderPanel(server({
       'PATCH /api/v1/fact-sets/2': (url, body) => [200, group(2, { name: 'sandbox', ...of_alice, ...body })],
     }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit the set sandbox' }));
-    let dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
+    const dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
     // personal: nobody else to edit it
     expect(within(dialog).getByRole('radio', { name: 'Everyone who sees it' })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Only p' }));
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Everyone who sees it' }));
+    expect(dialog).toHaveTextContent('The set stays yours: its name, its color and archiving it.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/fact-sets/2', body: { kind: 'project', others_can_edit: true, project: 'p' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Edit the set isp/defects' }));
-    dialog = await screen.findByRole('dialog', { name: /Set isp\/defects/ });
-    expect(within(dialog).getByRole('radio', { name: 'Only p' })).toBeDisabled();
-    expect(dialog).toHaveTextContent('Bob B made this set: they say who sees it and who edits it.');
+    expect(screen.queryByRole('button', { name: 'Edit the set isp/defects' })).toBeNull();
   });
 
   test('external sources show after QA-Board\'s sets, read-only', async () => {
@@ -598,5 +818,28 @@ describe('the Inputs page', () => {
     const annotated = await screen.findByRole('gridcell', { name: 'IMG_1.raw, 2 annotations' });
     expect(within(annotated).getByText('2')).toBeInTheDocument();
     expect(screen.getByRole('gridcell', { name: 'IMG_2.raw' })).toBeInTheDocument();
+  });
+
+  test('a set made in the viewer is in the filters once it is closed (bug: after a reload)', async () => {
+    let drawn = 0;
+    const input = { ...inputs[1], image_width: 1000, image_height: 500 };
+    const sky = group(8, { name: 'alice/annotations', ...of_alice });
+    const calls = stubApi({
+      'GET /api/v1/inputs': () => [200, { inputs: [input], total: 1, databases: [], folders: [], fact_sets: drawn ? [{ id: 8, name: 'alice/annotations', count: 1 }] : [], labels: [] }],
+      'GET /api/v1/inputs/2': { ...input, runs: [], same_path: [] },
+      'GET /api/v1/inputs/2/facts': () => [200, { facts: [], sets: drawn ? [sky] : [], image_width: 1000, image_height: 500 }],
+      'POST /api/v1/inputs/2/facts': (url, body) => [201, to_fact(annotation(++drawn, { input: 2, labels: [], ...from_body(body), group: 8 }))],
+      'GET /api/v1/fact-sets': () => [200, { sets: drawn ? [sky] : [], can_create: true, own_set_name: 'alice/annotations' }],
+      'GET /api/v1/collections': { collections: [] },
+    });
+    const facets = () => calls.filter(c => c.url.includes('facets=metadata')).length;
+    history.replace('/p/inputs?input=night/IMG_2.raw');
+    renderWithProviders(<HistoryRouter history={history}><RouteMatch match={{ path: route_paths.inputs, url: '/p/inputs', params: { project_id: 'p' } }}><InputsPage/></RouteMatch></HistoryRouter>, { user: alice });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add region' }));
+    await waitFor(() => expect(drawn).toBe(1));
+    const before = facets();
+    fireEvent.click(screen.getByRole('button', { name: 'Close the viewer' }));
+    expect(await within(await screen.findByRole('region', { name: 'Annotations' })).findByRole('button', { name: /alice\/annotations/ })).toBeInTheDocument();
+    expect(facets()).toBe(before + 1);
   });
 });

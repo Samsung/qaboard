@@ -497,10 +497,74 @@ shots:
     features: [roi-histograms]
     phase: 1
     status: published
+  - id: commit/image-layers
+    kind: still
+    project: detection-eval
+    shows: 'crossing.jpg of the int8 model''s run against the fp32 release, opened from its logged media, in the image viewer: the new boxes in solid lines, the release''s dashed, Mira''s labels dotted, each layer with its color. No box of the int8 model on the second cyclist nor on the two people waiting.'
+    pages: [user-guide/annotations, user-guide/data, user-guide/image-viewer]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+    standin:
+      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      light: standins/commit/image-layers.webp
+      dark: standins/commit/image-layers-dark.webp
+      width: 852
+      height: 689
+      alt: 'The crossing, with the int8 model''s boxes solid, the release''s dashed, and the labels dotted, in green. The first cyclist has all three. The second has only the release''s box and the labels; the two people waiting, the labels and one dashed box between them.'
+      caption: 'What the new model found, what the release found, and the labels, on the same image: the int8 model misses the second cyclist.'
+  - id: commit/image-layers-menu
+    kind: still
+    project: detection-eval
+    shows: 'The Layers menu open on the same image: Boxes of new and of the reference ticked, the sets (review/missed, labels/road-users, and noise/ ticked with its two sets), each with its swatch, whose it is and its count, then Back to the default.'
+    pages: [user-guide/annotations]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+    standin:
+      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      light: standins/commit/image-layers-menu.webp
+      dark: standins/commit/image-layers-menu-dark.webp
+      width: 852
+      height: 689
+      alt: 'The Layers menu open over the crossing. Ticked: the boxes of new and of its reference, and noise/ with its two sets. Not ticked: labels/road-users and review/missed. Each has a line of its color, who made it and how many regions it has.'
+      caption: 'Layers lists everything this image can show. Ticking noise/ shows both of its sets.'
+  - id: commit/region-runs
+    kind: still
+    project: detection-eval
+    shows: 'The card of the int8 model''s run on a region, named after its label (street/crossing.jpg · cyclist), with its recall, and the region''s image with its boxes and scores next to the release''s.'
+    pages: [user-guide/data]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+    standin:
+      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      light: standins/commit/region-runs.webp
+      dark: standins/commit/region-runs-dark.webp
+      width: 944
+      height: 717
+      alt: 'The card of the run on a region of street/crossing.jpg, named after its label, cyclist: recall 100%. The region, cut out of the photo, with the int8 model''s boxes next to the release''s: both find the person, the bicycle and the bag.'
+      caption: 'One run per region, named after its labels. On its own region, both models find the cyclist.'
+  - id: commit/export-collection
+    kind: still
+    project: detection-eval
+    shows: 'The Export dialog of the batch street-regions with "Save the exported files as a collection" on: the name street/regions-int8, the notes filled with the commit, batch and pattern, who sees it, and the preview of the files.'
+    pages: [user-guide/data, user-guide/sharing]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+    standin:
+      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      light: standins/commit/export-collection.webp
+      dark: standins/commit/export-collection-dark.webp
+      width: 1196
+      height: 872
+      alt: 'The Export dialog with "Save the exported files as a collection" on: the name street/regions-int8, notes that say the commit, the batch and the pattern of the files, who sees it, and the preview of the files.'
+      caption: 'The collection''s notes already say where the files come from.'
   - id: commit/auto-roi
     kind: still
     project: image-quality
-    shows: The regions of interest menu with the input's presets and the regions where the images differ most, found by the server.
+    shows: 'The Layers menu with the input''s presets and, under Find regions, the searches for where the images differ most; the regions found by one of them above the images.'
     pages: [user-guide/image-viewer, visualizations]
     features: [auto-roi]
     phase: 1
@@ -1586,6 +1650,54 @@ shots:
     phase: 3
     status: published
     experimental: true
+  - id: inputs/annotated-inputs
+    kind: still
+    project: detection-eval
+    shows: 'The detector''s Inputs page on its five street photos: each tile has a badge with how many annotations it has, and the Annotations filters list the sets (labels/road-users, noise/flat-areas, noise/texture, review/missed) and their labels with counts.'
+    pages: [user-guide/data]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+    standin:
+      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      light: standins/inputs/annotated-inputs.webp
+      dark: standins/inputs/annotated-inputs-dark.webp
+      width: 1280
+      height: 860
+      alt: 'The Inputs page of the detector on five photos: a night boulevard, hikers, a crossing, taxis and bikes. A blue badge on each says how many annotations it has. On the left, the Annotations filters: four sets, then labels like person and bicycle, with counts.'
+      caption: 'Tiles say how many regions people marked, and the filters list the sets and their labels.'
+  - id: inputs/annotate
+    kind: still
+    project: detection-eval
+    shows: 'The Inputs viewer on crossing.jpg as Arjun: his set review/missed (orange) over Mira''s labels/road-users (green), the noise sets off. The region "cyclist" is selected: its rectangle, labels, color and description in the Annotations panel, which says who made each set.'
+    pages: [user-guide/annotations, user-guide/data]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+    standin:
+      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      light: standins/inputs/annotate.webp
+      dark: standins/inputs/annotate-dark.webp
+      width: 1440
+      height: 900
+      alt: 'A crossing in the Inputs viewer. Green boxes: the labels, on cyclists and people. Orange: two regions to review, the second cyclist''s selected. The panel has its rectangle, label, description (the int8 model misses this cyclist) and color, and the sets with who made them.'
+      caption: 'Each region has a label, and says what to look at. Each set has its color, and who made it.'
+  - id: inputs/collection-of-regions
+    kind: still
+    project: detection-eval
+    shows: 'The page of the collection street/missed, version 1: four tiles, each a region cut out of its photo, with its labels (cyclist; pedestrians, sign; hiker, backpack; parked cars, night).'
+    pages: [user-guide/annotations, user-guide/data]
+    needs: docs-media/demo/annotated_photos.py
+    phase: 3
+    status: planned
+    standin:
+      # The shot's own spec and data, on a development server instead of the demo stack: only the dates differ
+      light: standins/inputs/collection-of-regions.webp
+      dark: standins/inputs/collection-of-regions-dark.webp
+      width: 1280
+      height: 720
+      alt: 'The page of the collection street/missed, version 1: four tiles, each a region cut out of its photo, tagged with its labels: cyclist, pedestrians and sign, hiker and backpack, parked cars at night.'
+      caption: 'A collection of regions: each tile shows its region, with the labels it had when it was saved.'
   - id: inputs/metadata-filters
     kind: still
     project: image-quality

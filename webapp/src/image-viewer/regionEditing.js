@@ -102,7 +102,7 @@ export const nudgeRect = (rect, key, { shift = false } = {}, bounds) => {
   return moveRect(rect, step[0] * k, step[1] * k, bounds);
 };
 
-// A rectangle in the middle of the image, a quarter of its size: what "Add rectangle" makes, to adjust from there
+// A rectangle in the middle of the image, a quarter of its size: what "Add region" makes, to adjust from there
 export const centeredRect = (bounds, fraction = 0.25) => {
   const width = bounds?.width || 0;
   const height = bounds?.height || 0;

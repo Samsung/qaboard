@@ -249,6 +249,17 @@ class TestServerUrl(unittest.TestCase):
     self.assertNotIn('No QA-Board server is set', self.stderr_of_qa(CI='true', QABOARD_URL='http://localhost:5151'))
 
 
+class TestResultsUrl(unittest.TestCase):
+  def test_commits_outside_git_are_whole(self):
+    """Bug: "<local:alice>" was cut to 10 characters, like a commit id, and the link found no commit"""
+    from qaboard.api import results_url
+    urls = []
+    for commit in ('3f2a91c0' * 5, '<local:alice>'):
+      with mock.patch('qaboard.config.commit_id', commit, create=True), mock.patch('qaboard.config.project', Path('group/repo'), create=True):
+        urls.append(results_url({"batch_label": "default"}).split('/group/repo')[1])
+    self.assertEqual(urls, ['/commit/3f2a91c03f', '/commit/%3Clocal%3Aalice%3E'])
+
+
 class TestGetBatchStorageScript(unittest.TestCase):
   def test_requests_have_a_timeout_and_go_to_the_server_qa_uses(self):
     import os

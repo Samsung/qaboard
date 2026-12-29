@@ -587,6 +587,11 @@ export type Run = {
      * older runs.
      */
     annotations?: Array<RunAnnotation>;
+    /**
+     * The run is about a region of its input, and its code never read which: its results are the whole input's.
+     * Absent otherwise.
+     */
+    region_not_read?: boolean;
     [key: string]: any;
   };
   created_date: string;
@@ -1096,7 +1101,7 @@ export type FactSet = {
   kind?: FactSetKind;
   /** False: personal. */
   shared?: boolean;
-  /** Everyone who sees it edits it, not only who created it. */
+  /** Everyone who sees it edits its facts, not only who created it. */
   others_can_edit?: boolean;
   /** You created it. */
   mine?: boolean;
@@ -1109,9 +1114,12 @@ export type FactSet = {
   updated_at?: string;
   archived?: boolean;
   archived_at?: string | null;
-  /** You add, change and delete its facts, rename, describe and archive it. */
+  /** You add, change and delete its facts. */
   can_edit?: boolean;
-  /** You say who sees it and who edits it: you created it, or you're a server admin. */
+  /**
+   * You rename, describe, color and archive it, say who sees it and who edits its facts: you created it, or you're
+   * a server admin.
+   */
   can_share?: boolean;
   /** It's restricted to an ancestor of the project you look from. */
   inherited?: boolean;
@@ -1357,7 +1365,24 @@ export type CollectionVersion = {
   created_by?: UserRef;
   created_at?: string;
   notes?: string;
+  /** How many members it has: inputs, and regions of inputs. */
   size?: number;
+  /**
+   * How many of them are regions of inputs. In a collection's own page only (`GET /collections/{collection_id}`),
+   * like the next ones; absent from old versions of big collections.
+   */
+  regions?: number;
+  /** How many inputs these regions are of. */
+  region_inputs?: number;
+  /**
+   * How many members it has that the version before hadn't (a moved region is one added, one removed). Null for the
+   * first one.
+   */
+  added?: number | null;
+  /** How many it hasn't that the version before had. */
+  removed?: number | null;
+  /** How many regions are at the same place with other labels or another description. */
+  changed?: number | null;
 };
 
 export type Pin = {

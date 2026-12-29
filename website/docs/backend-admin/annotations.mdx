@@ -4,10 +4,10 @@ sidebar_label: Annotations
 title: Showing annotations from another app
 description: "Show the regions people mark on images in another app (defects, labels...) in QA-Board's image viewer, read-only, with an annotation source: a small Python package."
 ---
-Do people mark regions on images in another app, e.g. defects for image quality reviews? The image viewer can show those
-of the runs' inputs on the runs' images, read-only. It outlines them, says what each is, and links to them in that app.
+People can [annotate inputs in QA-Board](/docs/user-guide/annotations), without any setup. Do they already mark regions in another app, e.g.
+defects for image quality reviews? The image viewer can show those too, on the runs' images, read-only. It outlines them, says what each is, and links to them in that app.
 They are grouped, e.g. by that app's workspaces. See what users get in the
-[user guide](/docs/user-guide/image-viewer#annotations).
+[user guide](/docs/user-guide/image-viewer#layers).
 
 QA-Board asks your app through an **annotation source**: a Python module, in a package installed with the backend,
 that finds the annotations of an input.
@@ -51,13 +51,13 @@ backend's image (with docker compose, the backend's `QABOARD_EXTRA` build argume
 defects = "my_site.defects"
 ```
 
-Restart the backend: the viewer offers **Defects** under **Annotations** in the regions menu. Several sources can be
-installed side by side.
+Restart the backend: the viewer lists the groups of **Defects** in **Layers**, and the Inputs page shows them next to QA-Board's own
+annotations. Several sources can be installed side by side.
 
 <details>
 <summary>How QA-Board calls it</summary>
 
-- The viewer asks as soon as an image shows, so that the regions button says how many annotations there are: keep the
+- The viewer asks as soon as an image shows, so that **Layers** says how many annotations there are: keep the
   lookup of one input fast. Runs of the same input share it, and viewers ask 3 at a time per page.
 - The backend keeps the answer for each input for 5 minutes (in Redis when it has one), and asks again when the file
   changes. Whether groups are the user's (their `users`) is decided for each user, after.

@@ -4,7 +4,7 @@
 //   whose runs were all deleted)&recorded=<days>&modified=<days> (2025-03-01..2025-03-31, dates.js)&missing=show|only (inputs whose file the server found missing: hidden by default)
 //   &unreachable=show|only (inputs in folders the server doesn't see, "not on the server": hidden by default, but those
 //   in the viewer's home folder)
-//   &sort=path&input=<id> (the viewer)
+//   &sort=path&input=<path> (the viewer: address.js)
 //   &ask=<text> or &similar=<input id>: smart search, the inputs that match ranked by what they show (servers with an
 //   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py; and on for the project: `smart_search` in
 //   the inputs' answer, Admin → Settings → Smart search)
@@ -14,7 +14,7 @@
 // Selecting: by hand in the grid, "Select all loaded", or "Select all N matching" (the ids of every match, up to what a
 // collection holds, from GET /inputs?fields=id: the dialogs work from ids, without every Input loaded).
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
   AnchorButton, Button, Classes, Colors, HTMLSelect, Icon, InputGroup, Intent,
@@ -31,7 +31,7 @@ import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
-  database_label, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
+  database_label, input_name, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
 } from "./api";
 import { Metadata } from "./Metadata";
@@ -43,6 +43,10 @@ import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
 import { InputViewer } from "./InputViewer";
+import { input_address, no_input } from "./address";
+import { usePicked } from "./picked";
+import { PickedRegions } from "./PickedRegions";
+import { useOpenedInput, SamePathDialog, NoSuchInput } from "./opened";
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
 import { CollectionsPanel } from "./CollectionsPanel";
 import { collections_icon } from "./icons";
@@ -50,7 +54,7 @@ import { useCollections } from "./hooks";
 import { empty_selection, toggle_selection, select_matching, selected_inputs } from "./gridSelection";
 import { toaster } from "../toaster";
 import { ViewError, NonIdealState } from "../components/states";
-import { ref, parse_ref, is_named } from '../publicIds';
+import { ref, parse_ref } from '../publicIds';
 import { Callout } from "../components/headings";
 import { plural_number } from "../utils/plural";
 
@@ -568,26 +572,17 @@ const AnnotationFacets = ({ filters, setFilters, sets, labels }) => {
   </section>;
 };
 
-// The input to show in the viewer when it's not in the list (e.g. a shared link with other filters)
-const useViewed = (project, id, items) => {
-  // links name it by its public id, or integer id
-  const index = id === null ? -1 : items.findIndex(i => is_named(i, id));
-  const alone = useQuery({ ...inputQuery(project, id), enabled: id !== null && index < 0 && !!project });
-  return { index, alone: alone.data, alone_error: alone.error };
-};
-
 
 const InputsPage = () => {
   const { project, query } = useSelected();
   const { docs_root, smart_search: smart_on_server } = useSiteConfig();
-  usePageTitle(join_title('Inputs', project_name(project)));
   // where people don't open the server's folders, it reaches none of their inputs: no "not on the server" filter, and
   // no "Check files", which looks for them on the server's disk
   const shared_paths = useSharedPaths();
   const filters = inputs_filters_from_query(query, { shared_paths });
   const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, {
     replace,
-    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', input: '', ask: '', similar: '', has_facts: '' },
+    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_facts: '' },
   });
   const setMissing = missing => setFilters({ missing });
   const setUnreachable = unreachable => setFilters({ unreachable });
@@ -611,7 +606,7 @@ const InputsPage = () => {
     setFilters({ ask: '', q: asked.trim() });
     onAsk('');
   };
-  const findSimilar = input => setFilters({ similar: String(ref(input)), ask: '', input: '' });
+  const findSimilar = input => setFilters({ similar: String(ref(input)), ask: '', ...no_input });
   const search_box = useRef(null);
   useEffect(() => {
     const onKeyDown = event => {
@@ -689,18 +684,25 @@ const InputsPage = () => {
   const add_to = query.add_to !== undefined ? parse_ref(String(query.add_to)) : null;
   const add_to_collection = useQuery({ ...collectionQuery(add_to, null, project), enabled: add_to !== null });
 
-  // the viewer: ?input=<id>
-  const viewed_id = query.input !== undefined && query.input !== '' ? String(query.input) : null;
-  const { index: viewed_index, alone } = useViewed(project, viewed_id, items);
+  // the viewer: ?input=<path>
+  const opened = useOpenedInput({ project, query, items, write: setFilters });
+  const viewed_index = opened.index;
+  const ticks = usePicked(project);
+  // annotated in the viewer: new sets and labels are in the filters once it's closed
+  const queryClient = useQueryClient();
+  const viewer_open = opened.is_open;
+  useEffect(() => {
+    if (!viewer_open) queryClient.refetchQueries({ queryKey: ['inputs', project], type: 'active', predicate: query => query.state.isInvalidated });
+  }, [viewer_open, project, queryClient]);
+  usePageTitle(join_title(opened.input && input_name(opened.input), 'Inputs', project_name(project)));
   const openViewer = index => {
     const input = item_at(index);
-    if (input) setFilters({ input: String(ref(input)) }, { replace: true });
+    if (input) setFilters(input_address(input), { replace: true });
   };
   const closeViewer = () => {
-    const id = viewed_id;
-    setFilters({ input: '' }, { replace: true });
+    setFilters(no_input, { replace: true });
     // back to where users were in the grid
-    requestAnimationFrame(() => document.querySelector(`[role="gridcell"][data-index="${items.findIndex(i => String(i.id) === id)}"]`)?.focus());
+    requestAnimationFrame(() => document.querySelector(`[role="gridcell"][data-index="${viewed_index}"]`)?.focus());
   };
 
   const meta_filters = Object.entries(filters.meta);
@@ -755,6 +757,7 @@ const InputsPage = () => {
       {add_to_collection.data && <Link to={collection_path(project, add_to_collection.data)}>Back to the collection</Link>}
     </Callout>}
 
+    {opened.missing && <NoSuchInput query={query} onClose={closeViewer}/>}
     {show_guide && <HowItWorks onDismiss={() => setGuideHidden(true)}/>}
 
     <Layout>
@@ -934,13 +937,16 @@ const InputsPage = () => {
                 <WriteButton allowed={collections.can_create !== false} who={who_can_create} intent={Intent.PRIMARY} icon="floppy-disk" text="Save as collection" onClick={() => setDialog('save')}/>
               </>}
         </SelectionBar>}
+        {/* ticked in the viewer: they stay when it's closed */}
+        {!opened.is_open && ticks.picked.length > 0 && <SelectionBar className={Classes.DARK}><PickedRegions project={project} ticks={ticks} style={{ display: 'contents' }}/></SelectionBar>}
       </div>
     </Layout>
 
-    {dialog === 'save' && <SaveCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
-    {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen initial={dialog === 'add-to' ? (add_to_collection.data?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
+    {dialog === 'save' && <SaveCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} filters={matching_now.filters} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
+    {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} filters={matching_now.filters} isOpen initial={dialog === 'add-to' ? (add_to_collection.data?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
 
-    {viewed_id !== null && (viewed_index >= 0
+    {opened.choices && <SamePathDialog choices={opened.choices} onPick={input => setFilters(input_address(input, opened.choices.filter(other => other.id !== input.id)), { replace: true })} onClose={closeViewer}/>}
+    {opened.is_open && !opened.choices && !opened.missing && (viewed_index >= 0
       ? <InputViewer
           project={project}
           count={count}
@@ -954,10 +960,10 @@ const InputsPage = () => {
           context={filters.folder || undefined}
           onFindSimilar={smart_search ? findSimilar : undefined}
         />
-      : (alone || isPending) && <InputViewer
+      : (opened.input || isPending) && <InputViewer
           project={project}
           count={1}
-          item_at={() => alone}
+          item_at={() => opened.input}
           index={0}
           onIndexChange={() => {}}
           onClose={closeViewer}

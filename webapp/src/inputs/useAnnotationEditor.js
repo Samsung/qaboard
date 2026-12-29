@@ -11,13 +11,15 @@ import { useSiteConfig, useUser } from "../hooks/server";
 import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
 import { errorMessage } from "../api/http";
+import { ref } from "../publicIds";
 import { centeredRect } from "../image-viewer/regionEditing";
 import { annotationProvider, isGroupShown, set_color } from "../viewers/images/regionProviders";
 import { regionsQuery } from "../viewers/images/regionSearch";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
+import { usePicked } from "./picked";
 import { thumbnail_url } from "./api";
 import {
-  annotation_region, default_draw_group, drawable_groups, input_size, is_group_visible, listed_groups, own_group, to_input_pixels, same_aspect,
+  annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, own_group, to_input_pixels, same_aspect,
   sharing_words, group_owner, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP,
 } from "./annotations";
 
@@ -30,7 +32,7 @@ import {
 export const annotation_frame = ({ known, shown, preview }) => {
   if (known) {
     if (preview && shown && !same_aspect(shown, known))
-      return { size: null, problem: `The preview (${shown.width}×${shown.height}) isn't shaped like the input (${known.width}×${known.height}): rectangles can't be placed on it.` };
+      return { size: null, problem: `The preview (${shown.width}×${shown.height}) isn't shaped like the input (${known.width}×${known.height}): regions can't be placed on it.` };
     return { size: known, problem: null };
   }
   // the file itself: its size is the input's
@@ -45,24 +47,6 @@ export const QABOARD_SOURCE = 'qaboard';
 export const external_id = (source, id) => `ext:${source}:${id}`;
 export const is_external_id = id => typeof id === 'string' && id.startsWith('ext:');
 
-// The group drawn into last, for each project, in this browser
-const draw_group_key = project => `qaboard.annotations.draw-group.${project}`;
-const rememberedGroup = project => {
-  try {
-    // an integer or public id, as a string: groups are compared by String(id)
-    return window.localStorage.getItem(draw_group_key(project)) || null;
-  } catch {
-    return null;
-  }
-};
-const rememberGroup = (project, id) => {
-  try {
-    window.localStorage.setItem(draw_group_key(project), String(id));
-  } catch {
-    // private browsing: not remembered
-  }
-};
-
 // The run-like context the external sources' providers expect (regionProviders.js)
 const input_context = input => ({
   output_new: {
@@ -76,14 +60,16 @@ const input_context = input => ({
 export const useAnnotationEditor = ({ project, input }) => {
   const user = useUser();
   const { annotation_sources } = useSiteConfig();
-  const [selected, setSelected] = useState(null);
+  const [selected_id, setSelected] = useState(null);
   const [drawing, setDrawingState] = useState(false);
   // the image the viewer shows: its size, and whether it's the server's preview (InputPicture says it)
   const [image_size, setImageSize] = useState(null);
   const [preview, setPreview] = useState(null);
   // 'new-group' while the dialog shows
   const [dialog, setDialog] = useState(null);
-  const [picked_group, setPickedGroup] = useState(() => rememberedGroup(project));
+  // the set drawn into last: here, else in another project. It follows people to their other browsers
+  const drawn_into = usePrefsStore(state => state.annotationDrawInto);
+  const rememberGroup = usePrefsStore(state => state.setAnnotationDrawInto);
   // another input: nothing selected, not drawing
   const [shown_input, setShownInput] = useState(input?.id);
   if (shown_input !== input?.id) {
@@ -99,6 +85,7 @@ export const useAnnotationEditor = ({ project, input }) => {
   const store = useInputAnnotations(project, input?.id, {
     user: me,
     own_set_name: group_info.own_set_name,
+    set_of: a => group_of(a.group),
     // the rectangle drawn is selected: it keeps its selection once it has its id
     onSaved: (temporary, saved, made) => {
       setSelected(current => current === temporary ? saved.id : current);
@@ -107,6 +94,8 @@ export const useAnnotationEditor = ({ project, input }) => {
       toaster.show({ message: `Your boxes go to your own set, ${made.name}. ${sharing_words(made)}`, intent: Intent.SUCCESS, icon: 'draw', timeout: 8000 });
     },
   });
+  // a box that isn't there anymore (undone, deleted by someone else) isn't selected
+  const selected = is_external_id(selected_id) || store.annotations.some(a => a.id === selected_id) ? selected_id : null;
 
   // QA-Board's groups: the input's (with their counts), and the others users can draw into
   const own = own_group(group_info.own_set_name, me);
@@ -121,12 +110,12 @@ export const useAnnotationEditor = ({ project, input }) => {
   const setChoices = usePrefsStore(state => state.setAnnotationGroups);
   const visible = group => is_group_visible(group, choices);
   const setVisible = (group, shown) => {
-    setChoices(QABOARD_SOURCE, { [group.id]: shown });
+    setChoices(QABOARD_SOURCE, { [visibility_key(group)]: shown });
     // a hidden group's annotation isn't selected anymore
     if (!shown && store.annotations.some(a => a.id === selected && a.group === group.id)) setSelected(null);
   };
   const setAllVisible = (groups, shown) => {
-    setChoices(QABOARD_SOURCE, Object.fromEntries(groups.map(group => [group.id, shown])));
+    setChoices(QABOARD_SOURCE, Object.fromEntries(groups.map(group => [visibility_key(group), shown])));
     if (!shown && store.annotations.some(a => a.id === selected && groups.some(group => group.id === a.group))) setSelected(null);
   };
   const group_of = id => listed.find(group => group.id === id) ?? all_groups.find(group => group.id === id) ?? null;
@@ -135,7 +124,7 @@ export const useAnnotationEditor = ({ project, input }) => {
   // Drawing into: the group picked (remembered for the project), else one of the user's, else the one their first box makes
   const drawable = drawable_groups(all_groups);
   const can_create_groups = !!group_info.can_create && !!user?.is_logged;
-  const draw_group = default_draw_group(all_groups, picked_group) ?? new_group;
+  const draw_group = default_draw_group(all_groups, [drawn_into?.[project], drawn_into?.['']]) ?? new_group;
   const known = store.image_size ?? input_size(input);
   // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
   const frame = annotation_frame({ known, shown: image_size, preview });
@@ -161,16 +150,16 @@ export const useAnnotationEditor = ({ project, input }) => {
   }, [preview_url]);
   function pickGroup(value) {
     const group = all_groups.find(g => String(g.id) === String(value)) ?? null;
-    const id = group?.id ?? value;
-    setPickedGroup(id);
-    rememberGroup(project, id);
-    if (group && !visible(group)) setChoices(QABOARD_SOURCE, { [id]: true });
+    rememberGroup(project, ref(group) ?? value);
+    if (group && !visible(group)) setChoices(QABOARD_SOURCE, { [visibility_key(group)]: true });
   }
   // Draws into a set they can edit that the project doesn't list yet
   const drawInto = group => {
     group_info.add(group);
     pickGroup(group.id);
   };
+  // A set they archived, whose name they want again
+  const bringBack = async group => drawInto(await group_info.update(group, { archived: false }));
   // Who sees a set and who edits it (`fields`: {kind} or {others_can_edit}). Told first when others annotated in it, and
   // wouldn't see it anymore. The set that isn't made yet is made, as asked.
   const queryClient = useQueryClient();
@@ -241,12 +230,17 @@ export const useAnnotationEditor = ({ project, input }) => {
     return null;
   })() : null;
 
+  // drawn into without being picked: it's the last one too. The set the first box makes: once it's made (onSaved)
+  const remember_used = group => {
+    if (group.id !== OWN_GROUP && drawn_into?.[project] !== String(ref(group))) rememberGroup(project, ref(group));
+  };
   const create = rect => {
     if (!draw_group) return null;
     if (!frame.size) {
       toaster.show({ message: frame.problem ?? "The image isn't loaded yet.", intent: Intent.WARNING, timeout: 6000 });
       return null;
     }
+    remember_used(draw_group);
     const { id } = store.create({ group: draw_group.id, method: 'manual', ...to_input_pixels(rect, frame.size) });
     setSelected(id);
     return id;
@@ -254,16 +248,19 @@ export const useAnnotationEditor = ({ project, input }) => {
   // Without a pointer: a rectangle in the middle of the image, to adjust with its fields or the arrows
   const addRectangle = () => {
     const size = frame.size;
-    if (!size) return toaster.show({ message: frame.problem ?? "The image isn't loaded yet: its size is needed to add a rectangle.", intent: Intent.WARNING, timeout: 4000 });
+    if (!size) return toaster.show({ message: frame.problem ?? "The image isn't loaded yet: its size is needed to add a region.", intent: Intent.WARNING, timeout: 4000 });
     create({ ...centeredRect(size), imageWidth: size.width, imageHeight: size.height });
+  };
+  // A box as it is, for the set users draw into. `size`: its image's
+  const copy_of = (a, size) => {
+    const fields = copy_fields(a, group_of(a.group), draw_group);
+    return { ...fields, image_width: fields.image_width ?? size?.width, image_height: fields.image_height ?? size?.height };
   };
   // Someone else's box, in the set users draw into
   const copy = a => {
     if (!draw_group || !frame.size) return;
-    const { id } = store.create({
-      group: draw_group.id, method: 'manual', x: a.x, y: a.y, w: a.w, h: a.h, labels: a.labels, description: a.description, color: a.color,
-      image_width: a.image_width ?? frame.size.width, image_height: a.image_height ?? frame.size.height,
-    });
+    remember_used(draw_group);
+    const { id } = store.create(copy_of(a, frame.size));
     setSelected(id);
   };
   const editable = id => {
@@ -271,6 +268,18 @@ export const useAnnotationEditor = ({ project, input }) => {
     return !!a && a.can_edit !== false && !!group_of(a.group)?.can_edit && !!frame.size;
   };
   const update = (id, changes) => editable(id) ? store.update(id, changes) : null;
+  // Those ticked, on any image: the sets they can edit
+  const ticks = usePicked(project);
+  const can_change = ({ annotation: a }) => a.can_edit !== false && (group_of(a.group)?.can_edit ?? true);
+  const copyMany = async picks => {
+    remember_used(draw_group);
+    await store.copyMany(picks, draw_group, pick => copy_of(pick.annotation, pick.frame));
+  };
+  const relabelMany = (picks, labels_of) => store.relabelMany(picks, a => labels_of(a.labels));
+  const removeMany = async picks => {
+    if (picks.some(pick => pick.annotation.id === selected)) setSelected(null);
+    ticks.remove((await store.removeMany(picks)).map(pick => pick.annotation.id));
+  };
   const remove = id => {
     if (!editable(id)) return null;
     if (selected === id) setSelected(null);
@@ -292,12 +301,15 @@ export const useAnnotationEditor = ({ project, input }) => {
     draw_group,
     pickGroup,
     drawInto,
+    bringBack,
     share: share_or_say,
     copy,
     can_create_groups,
     group_info,
     // the annotations
     annotations: store.annotations,
+    // how many: not those of archived sets, unless they show
+    count: store.annotations.filter(a => shown_groups.has(a.group) || !group_of(a.group)?.archived).length,
     isPending: store.isPending,
     error: store.error,
     refetch: store.refetch,
@@ -317,6 +329,11 @@ export const useAnnotationEditor = ({ project, input }) => {
     addRectangle,
     update,
     remove,
+    ticks,
+    can_change,
+    copyMany,
+    relabelMany,
+    removeMany,
     image_size,
     // the input's size annotations are in ({width, height}, null when unknown), why it's unknown, and the image shown
     frame: frame.size,
@@ -338,6 +355,7 @@ export const useAnnotationEditor = ({ project, input }) => {
       onRegionCreate: can_draw ? create : undefined,
       onRegionChange: (id, rect) => update(id, { x: rect.x, y: rect.y, w: rect.w, h: rect.h }),
       onRegionDelete: id => remove(id),
+      onUndo: store.undoLast,
       onImageSize: setImageSize,
     },
   };
