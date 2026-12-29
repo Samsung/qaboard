@@ -307,6 +307,7 @@ def params(context):
 | `readonly` | no | `true` when it is shown but can't be tuned |
 | `label` | no | The name to show in [the simulation of a run](#describe-your-blocks), instead of the key's last part |
 | `flag` | no | `true` for a `Bool` to show as a checkbox next to **Run chain** there, e.g. which parts to run |
+| `stop` | no | `true` for the `String` that says after which block a run stops: see [below](#stop-and-bypass) |
 
 Leave out the optional fields you have no value for, or send them as `null`: the form treats both the same. Sending
 every key with `null` for the rest keeps entries uniform when your parameters come from a schema.
@@ -347,10 +348,26 @@ writes, and shows each block's parameters and images:
 | `path` | yes | The block's name, after its groups if any: `["frontend", "denoise"]`. Parameters whose `path` starts with it are the block's |
 | `inputs`, `outputs` | no | Its streams: names, or `{"name": ..., "type": ..., "file": ...}` |
 | `enabled` | no | `false` when this configuration turns the block off |
+| `bypass` | no | The key of the `Bool` parameter that makes a run skip the block |
 
 A stream's `file` is where `run()` saves it, relative to the run's output folder: the web app shows it. An input comes
 from the nearest block before it that writes a stream of that name, so only outputs need a `file`. Without `blocks`,
 the blocks are the parameters' `path`, without streams.
+
+#### Stop after a block, bypass blocks {/* #stop-and-bypass */}
+People can stop a run after a block, or skip some, when your code can and you say with which parameters:
+
+```python title="qa/main.py"
+  "params": [
+    {"key": "run.stop_after", "type": "String", "value": "", "stop": True},
+    {"key": "denoise.bypass", "type": "Bool", "value": False},
+  ],
+  "blocks": [{"path": ["denoise"], "bypass": "denoise.bypass", ...}],
+```
+
+`run()` gets them in `context.params`, like other values. The `stop` parameter is the `path` of the last block to run, joined with
+`/` like `frontend/denoise`, or empty to run them all. A bypassed block lets what it reads go through: save it as its output if you
+want the next blocks to show their input.
 
 ## Settings in *qaboard.yaml* {/* #settings */}
 ```yaml title="qaboard.yaml"
