@@ -1042,17 +1042,35 @@ export const SHORTCUTS = [
   ['f', 'Full screen, Esc or f again to leave'],
 ];
 // Only where regions can be edited (editableRegions, onRegionCreate)
+// [keys, what they do, the callback they need (a prop of Shortcuts)]
 export const EDITING_SHORTCUTS = [
-  ['r', 'Draw a region: drag on the image. Esc stops'],
-  ['← ↑ → ↓', 'With an editable region selected (click it): move it by a pixel, Shift+arrows by 10. Delete deletes it, Esc unselects it'],
-  ['Ctrl+Z', 'Undo the last change of a region'],
+  ['r', 'Draw regions: drag on the image, or click twice. It stays on: r again, or Esc, stops. Ctrl+drag draws one without it', 'drawing'],
+  ['Shift, Alt', 'While drawing: a square, from its center. While resizing: the same proportions, around the center', 'drawing'],
+  ['Space', 'While drawing: moves what is being drawn. Else, held: drag to pan, over anything (like the middle button)'],
+  ['Click', 'Select a region: where several are stacked, the smallest first, then the next one'],
+  ['← ↑ → ↓', 'Move the region selected by a pixel, Shift+arrows by 10. Delete deletes it, Esc unselects it'],
+  ['[ ]', 'Previous / next region'],
+  ['Enter', "Its label (or double-click it)", 'edit'],
+  ['1 … 9', 'Its label, or, when none is selected, that of the next regions', 'labels'],
+  ['z', 'Zoom to it, then back to the whole image'],
+  ['Ctrl+D', 'Duplicate it (or Alt+drag)', 'copy'],
+  ['Ctrl+C, Ctrl+V', 'Copy it, paste it', 'clipboard'],
+  ['Shift+click', 'Tick a region', 'toggle'],
+  ['Ctrl+Z', 'Undo the last change of a region', 'undo'],
+  ['Ctrl+Shift+Z', 'Do it again (or Ctrl+Y)', 'redo'],
 ];
 
-// `editing`: whether regions can be edited (drawn, moved): their shortcuts are listed only then
-export const Shortcuts = ({ editing = false, drawing = editing, undo = false } = {}) => <table className="qiv-shortcuts">
-  <tbody>
-    {[...SHORTCUTS, ...(editing ? EDITING_SHORTCUTS.filter(([keys]) => keys === 'r' ? drawing : keys === 'Ctrl+Z' ? undo : true) : [])].map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>)}
-  </tbody>
-</table>;
+// `editing`: whether regions can be edited (drawn, moved): their shortcuts are listed only then, those of the callbacks the app gives
+export const Shortcuts = ({ editing = false, drawing = editing, ...given } = {}) => {
+  const list = rows => rows.map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>);
+  return <table className="qiv-shortcuts">
+    {editing && <tbody>
+      <tr><th colSpan={2}>Regions</th></tr>
+      {list(EDITING_SHORTCUTS.filter(([, , needs]) => !needs || { drawing, ...given }[needs]))}
+      <tr><th colSpan={2}>Images</th></tr>
+    </tbody>}
+    <tbody>{list(SHORTCUTS)}</tbody>
+  </table>;
+};
 
 export { Popover };
