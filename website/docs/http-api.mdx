@@ -78,7 +78,7 @@ if any:
 |---|---|
 | `read` | Read projects, commits, runs and files. |
 | `ingest` | Send results (`qa run`, `qa batch`), and [add metrics to runs](#add-metrics). |
-| `act` | Redo runs, start or delete batches, save milestones. |
+| `act` | Redo runs, start or delete batches, save milestones, change [annotations](#annotations). |
 | `admin` | Use the admin API: the server's settings, users, storage (admins only). [Set up the server](#administration). |
 
 <details>
@@ -435,6 +435,67 @@ curl -i "$QABOARD_URL/api/v1/commits?project=kitefin/detector&q=committer:arjun&
 `GET /milestones?project=<project>` lists the shared [milestones](/docs/references-and-milestones), and yours when you
 send a token: each with its `label`, `group`, `notes`, `commit`, `batch` and `filter`. Compare with one with
 `reference=<label>`.
+
+### Inputs, collections and annotations {/* #annotations */}
+`GET /inputs?project=<project>` lists a project's inputs, and `GET /collections?project=<project>` its collections. From Python, use
+`qaboard.inputs` and `qaboard.collections` ([data from scripts](/docs/data-lifecycle)).
+
+[Annotations](/docs/user-guide/annotations) have no Python functions yet: use the API. There, a region is a **fact** about an
+input, in a **fact set**. Changing them takes a token with the `act` scope, and each request says from which project you look.
+
+| Request | What it does |
+|---|---|
+| `GET /fact-sets?project=<project>` | Lists the sets |
+| `POST /fact-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `kind` (`everyone`, `project` or `personal`: who sees it) and `others_can_edit` |
+| `GET /inputs/<id>/facts?project=<project>` | An input's regions, their sets, and the input's size |
+| `POST /inputs/<id>/facts` | Adds a region: `project`, `set`, `region`, `key` (its first label), and `value`: `{labels, description, color}` |
+| `PATCH /facts/<id>`, `DELETE /facts/<id>` | Changes or deletes it, with the `version` you read: `409` when someone changed it since |
+
+This script imports a COCO file as a set: the ground truth to show under your detector's boxes. Run it again after adding images: it skips
+those that already have regions in the set.
+
+```python title="import_labels.py"
+# /// script
+# dependencies = ["qaboard", "requests"]
+# ///
+import json
+import os
+
+import qaboard
+import requests
+
+PROJECT, SET = "kitefin/detector", "labels/road-users"
+IMAGES = "/mnt/datasets/street"    # the folder of the COCO file's images
+
+api = requests.Session()
+api.headers["Authorization"] = f"Bearer {os.environ['QABOARD_TOKEN']}"
+
+def call(method, path, ok=(200, 201), **kwargs):
+    response = api.request(method, f"{os.environ['QABOARD_URL']}/api/v1/{path}", timeout=60, **kwargs)
+    if response.status_code not in ok:
+        raise SystemExit(f"{path}: {response.text}")
+    return response.json()
+
+coco = json.load(open("labels.json"))
+names = {category["id"]: category["name"] for category in coco["categories"]}
+
+made = call("POST", "fact-sets", ok=(201, 409), json={"project": PROJECT, "name": SET, "color": "#32a467"})
+set_id = made.get("set", made)["id"]    # 409: the set exists, and the answer has it
+
+# registers the images the project doesn't have yet, and gives their ids
+images = {f"{IMAGES}/{image['file_name']}": image for image in coco["images"]}
+for item in qaboard.inputs.add(images, project=PROJECT):
+    image = images[item.absolute_path.as_posix()]
+    if call("GET", f"inputs/{item.id}/facts", params={"project": PROJECT, "sets": set_id})["facts"]:
+        continue
+    for box in coco["annotations"]:
+        if box["image_id"] == image["id"]:
+            x, y, w, h = (int(value) for value in box["bbox"])    # whole pixels, inside the image
+            call("POST", f"inputs/{item.id}/facts", json={
+                "project": PROJECT, "set": set_id, "method": "import",
+                "region": {"x": x, "y": y, "w": w, "h": h}, "key": names[box["category_id"]],
+            })
+```
 
 ### Add metrics to a run {/* #add-metrics */}
 A script can add the metrics it computed to a finished run. It needs a token with the `ingest` scope and the developer

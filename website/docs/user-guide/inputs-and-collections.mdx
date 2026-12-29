@@ -2,12 +2,12 @@
 id: inputs-and-collections
 title: Inputs and collections
 sidebar_label: Inputs and collections
-description: "Browse your project's inputs, pick some, and save them as a versioned collection that batches and scripts run on."
+description: "Browse your project's inputs, find the ones you need, and save them as a versioned collection that batches and scripts run on."
 ---
 The **Inputs** page, under **Data** in the project's sidebar, shows every input your project's runs used. There is nothing to set
 up: an input shows as soon as a run uses it. When you want everyone to run on the same chosen inputs, save them as a
-**collection**, like `night/hard-cases`: a named list that batches and scripts can use. For the whole path of your data, see
-[managing data](/docs/data-lifecycle).
+**collection**, like `night/hard-cases`: a named list that batches and scripts can use. For what you can do with your data from there, see
+[work with your data](/docs/user-guide/data).
 
 <Shot id="inputs/metadata-filters" />
 
@@ -18,7 +18,7 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 | The inputs of a folder | The **Folder** tree |
 | What was recorded, or modified, last week | **Date**: see [where dates come from](#dates) |
 | Night scenes, high ISO, one sensor | **Metadata**, sent by runs or when you [add inputs](#add-inputs) |
-| What people marked, e.g. boxes labelled *flare* | **Annotations**: see [annotations](/docs/user-guide/annotations) |
+| What people marked, e.g. regions labeled *flare* | **Annotations**: the sets and their labels ([annotations](/docs/user-guide/annotations)) |
 | Files that runs made | **N from runs**, above the grid: see [made from runs](#made-from) |
 | What an image shows, e.g. *a pedestrian at night* | [Smart search](#smart-search), if your server has it |
 | The inputs used the most, or the most recently | **Sort** |
@@ -31,53 +31,10 @@ all. When each input has its own value, like a capture id, search it. The page's
 [not on the server](#not-on-the-server): above the grid, click how many are hidden to show them. It also hides those whose runs were
 deleted, until you turn off **Hide inputs whose runs were deleted**.
 
-### Where dates come from {/* #dates */}
-- **Recorded** is the first of these that QA-Board knows:
-  1. the date in the input's metadata (`recorded_at`, `capture_date`, `date_taken`, `date`...);
-  2. the date the camera wrote in the image (EXIF): the time its clock showed, whatever your time zone. For a folder of
-     images, it's the first image's;
-  3. when the **file was created** on the server, or modified if that's earlier, as copying a file gives it a new
-     creation date but often keeps the other;
-  4. the input's **first run** in the project, or when it was added.
-
-  Under the timeline, a note says how many inputs have one of the last two, e.g. *26 dated by their file*.
-- **Modified** is when the file was last modified, in your time zone. For inputs in a
-  [bucket](/docs/inputs-in-buckets), both of the file's dates are when it was uploaded.
-
-Many raw formats have no EXIF. If their files were copied or edited since, send the date in their
-[metadata](#add-inputs), e.g. `recorded_at: 2025-03-12T14:03:00`.
-
-A background job reads the dates every 15 minutes (admins find it in **Admin → Jobs**, *Dates of inputs*): until then, a new input has the date of its first run. So do files
-the server can't read, like those in your repository, unless their metadata has a date.
-
-### Who owns a file {/* #owner */}
-**Sort** by **File owner** groups the inputs by the account that owns their file on the server's disk, by name. When you open an
-input, its details say the **Owner**. For a folder, it's the folder's owner, not that of the files in it. An owner is often who copied the
-file there, not who recorded it.
-
-The job that reads dates reads owners too. Inputs without a known owner come last: those in a [bucket](/docs/inputs-in-buckets),
-those the server can't read, like those in your repository, those whose account it doesn't know (it tries again every day), and
-those it hasn't read yet.
-
 ### Open an input {/* #open-an-input */}
 Double-click an input to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and
 its recent runs. **Files with it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your
 site configured ([sidecar files](/docs/backend-admin/thumbnails#sidecars)).
-
-### Audio, text, folders: inputs that aren't images {/* #kinds-of-inputs */}
-Inputs open in the viewer of their kind:
-
-| Input | Its tile | Full screen |
-|---|---|---|
-| An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
-| A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
-| Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
-| Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
-| Text: `.json`, `.yaml`, `.csv`, `.txt`... | **Text** | The text, highlighted, up to 5 MB |
-
-Inputs the server doesn't read, like those in your repository, show the preview their runs sent: images, and the first
-image of folders. Their other files can't open here: open them from a run's files, or keep them on a storage the
-server reads.
 
 ### Smart search {/* #smart-search */}
 When your administrators [set it up](/docs/backend-admin/smart-search), the main search box finds images by **what they show**:
@@ -88,99 +45,6 @@ use the box above the folders.
 - **It knows scenes, objects, weather and light** better than image quality (*slight noise*) or counts (*three cars*). Describe
   the scene, then narrow with folders and metadata.
 - **New inputs are indexed within minutes.** Those the server has no image of are never ranked.
-
-### Made from runs {/* #made-from */}
-Inputs can be outputs of runs: a simulator's ground truth, crops of a reviewed batch. When you save runs' files as a
-collection from the commit page's [Export](/docs/user-guide/sharing#export-to-collection), each file becomes an input
-that remembers what made it. Open such an input: **Made from** links to the input of the run and to the run, on its
-commit page, with the file it was in the run and the region for crops. The run's input, in turn, lists under **Used to
-make** the inputs made from it. A run of a project you can't see is only counted.
-
-QA-Board records where the files came from, nothing more: it doesn't make them again when the run changes.
-
-### Inputs in your repository {/* #inputs-in-the-repository */}
-When *qaboard.yaml* gives a relative `database` (e.g. `tests/data`), inputs show **in the repository** under their name. The server
-doesn't read them: you see the [preview their runs sent](#previews-sent-by-runs). In **Recent runs**, a tag marks the runs whose
-input wasn't committed as it was: they can't be reproduced from their commit ([inputs in qaboard.yaml](/docs/inputs)).
-
-### Missing files {/* #missing-files */}
-When an input's file is deleted or moved, QA-Board notices as you scroll past it, and hides the input. **Check files**, for
-developers and owners, checks every input that matches the filters. Nothing is deleted: the input keeps its runs and its place in
-collections, and comes back when its file does.
-
-A collection with missing files says so: batches on it would fail. Remove those inputs in a new version, or bring the files back.
-
-<details>
-<summary>Deleted, or only unmounted?</summary>
-
-A file counts as missing only when its folder is reachable. Otherwise, it's *not on the server*. A folder isn't reachable when:
-- its database's folder doesn't exist or is empty;
-- the deepest folder left on the way to the file is empty, because an empty folder is likely a mount point;
-- the folder missing is right under one of the server's folders, e.g. `/home/alice` under `/home`, because home folders
-  may be mounted on demand.
-
-</details>
-
-### Inputs not on the server {/* #not-on-the-server */}
-The server can't show inputs in folders it doesn't see, often people's home folders. They are hidden, except those in your own home
-folder. They show again within a minute once the folder is mounted, or added to the
-[data folders](/docs/backend-admin/storage#data-folders). Scripts (`qaboard.inputs.find()`) see every input: they may run where the
-files are.
-
-**With a server in the cloud**, your inputs are usually out of its reach. That's expected: they are all shown, with the small
-previews their runs sent. To open the files themselves, the project keeps its [inputs in a bucket](/docs/inputs-in-buckets).
-
-### Folders of images {/* #folders */}
-A folder's tile has a stacked edge, and says what's in it: **240 frames**, **4 cameras**, **24 images**. QA-Board tells from the
-files' names, and a look at a few of them:
-- **A sequence** (`frame_1.png`, `frame_2.png`...) shows a frame from its middle, or another one when that one is black or blank.
-- **Several cameras** (`cam0/`, `cam1/`, or `left_001.png`, `right_001.png`) show side by side, at the same moment.
-- **Images that have nothing in common**, folders of them, and videos show four, spread over the folder.
-
-Masks, depth maps, labels and calibration images are left out when there are other images. **To choose the picture yourself**, put an
-image named `cover`, `thumbnail` or `preview` in the folder, e.g. `cover.jpg`.
-
-Move the pointer across the tile to see a few of the frames, or cameras. Open the folder to see them all: `,` and `.` go to the
-previous and next frame, and the zoom stays. Of folders with more than 1,000 files, it opens 1,000, evenly spaced. **20,000+ frames**
-means QA-Board stopped counting there.
-
-### Previews sent by runs {/* #previews-sent-by-runs */}
-When the server can't read an input, QA-Board asks the run for a small preview when it starts. `qa run`, `qa batch` and
-`qaboard.start_run()` send it by themselves, without slowing the run: for images, a picture of folders, and the formats your
-site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
-
-To send none, set `inputs.previews: false` in *qaboard.yaml*, or `QA_INPUT_PREVIEWS=0`. Administrators can
-[turn them off](/docs/backend-admin/thumbnails#previews-sent-by-runs) for the whole server.
-
-### Add inputs before any run {/* #add-inputs */}
-New data doesn't need runs to show here. From the project's folder, add the inputs a batch would run on, or paths relative to the
-database:
-
-```bash
-qa inputs add night-captures
-qa inputs add 'night/*.raw'
-qa --dryrun inputs add night-captures   # only lists them
-```
-
-Inputs get the [metadata](/docs/metadata-integration-external-databases) your entrypoint's `metadata()` returns, so you
-can read it next to the image and filter by it at once. Add inputs again to update it. `--no-metadata` skips it, when
-your `metadata()` is slow or your inputs are in a bucket: they're downloaded for it.
-
-From Python, you give the metadata: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
-inputs needs the [developer role](/docs/user-guide/project-access). When runs use them later, they show next to them.
-
-<details>
-<summary>Why an input shows a placeholder instead of a thumbnail</summary>
-
-Hover the placeholder for the reason. What to do about it:
-- **No preview**: QA-Board reads the image formats of browsers and Pillow, videos' frames, and folders with images. Raw
-  sensor files need a small plugin your administrators install ([thumbnail decoders](/docs/backend-admin/thumbnails)).
-- **Folder not readable**: administrators add your data's folder in **Admin → Storage → Data folders**
-  ([data folders](/docs/backend-admin/storage#data-folders)).
-- **File not found**: the file moved, or its folder isn't mounted on the server.
-- **Not a file path**: the input is [in the project's repository](#inputs-in-the-repository).
-
-</details>
 
 ## Save a collection {/* #save-a-collection */}
 1. Filter the inputs, then select some, with <kbd>Shift</kbd>-click for a range. To take every input that matches, also those not
@@ -200,15 +64,10 @@ A collection holds at most 50,000 inputs. To sample inputs, or balance several g
 Collections never change behind your back: each change saves a new **version**, and older versions stay as they were. To change a
 collection, open it and click **Edit**. Its version picker shows what each version had, who saved it, and when.
 
-### Crops: regions of inputs {/* #crops */}
-A member of a collection can be a region of an input rather than the whole input: a defect, a patch to train on. Make
-them from [annotations](/docs/user-guide/annotations#crops): tick boxes in the viewer's **Annotations** panel,
-then **Save as collection** or **Add to collection…**. Two regions of the same input are two members.
-
-The collection's page shows each region cropped, with the labels it had when you saved it on the tile, or its size without labels. Removing a crop while editing removes only
-that region. Batches on the collection run once per member: each run gets its region (below), and is compared with the reference's run
-about the same annotation. Runs are named after their
-region's labels, like *street_042.raw · flat-dark, sky*, or its size and position without labels. If someone redrew the box since, the run says **Area redrawn**; without a run about this area, **new area**.
+### Regions of inputs {/* #crops */}
+A collection can also hold regions of inputs, rather than whole ones: a defect, a face, a flat area. You make them from annotations:
+see [run tests on regions](/docs/user-guide/annotations#crops). Its page shows each region cut out of its input, and the same input can be there
+several times, once per region. When you edit the collection, removing a region leaves the others.
 
 ### The Collections page {/* #find-collections */}
 **Collections**, under **Data**, lists those your project can use, also those of its parent projects.
@@ -245,20 +104,144 @@ for item in collection:
 ```
 
 Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `absolute_path`: where the machine
-that runs the script finds the file (on Windows, the share's path). For [crops](#crops), `item.region` is the region,
-`{type: 'bbox', x, y, w, h, image_width, image_height}` in the input's pixels (rotated by its EXIF orientation), else `None`.
-
-In a batch, a crop's run gets its region as `context.input_region` (`{type: 'bbox', x, y, w, h}`, also in `context.params`): crop the
-input there in your `run()`. It's another run than the whole input's, or another region's:
-
-```python title="qa/main.py"
-def run(context):
-    image = load(context.input_path)
-    if region := context.input_region:
-        x, y, w, h = region['x'], region['y'], region['w'], region['h']
-        image = image[y:y + h, x:x + w]
-    ...
-``` Scripts also find inputs and save collections:
-see [managing data](/docs/data-lifecycle#curate).
+that runs the script finds the file (on Windows, the share's path). For a [region](/docs/user-guide/annotations#run-on-regions), `item.region` says which. Scripts
+also find inputs and save collections: see [data from scripts](/docs/data-lifecycle#curate).
 
 From the shell: `qa collections show night/hard-cases@2` prints the inputs, one per line.
+
+## Add inputs before any run {/* #add-inputs */}
+New data doesn't need runs to show here. From the project's folder, add the inputs a batch would run on, or paths relative to the
+database:
+
+```bash
+qa inputs add night-captures
+qa inputs add 'night/*.raw'
+qa --dryrun inputs add night-captures   # only lists them
+```
+
+Inputs get the [metadata](/docs/metadata-integration-external-databases) your entrypoint's `metadata()` returns, so you
+can read it next to the image and filter by it at once. Add inputs again to update it. `--no-metadata` skips it, when
+your `metadata()` is slow or your inputs are in a bucket: they're downloaded for it.
+
+From Python, you give the metadata: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
+inputs needs the [developer role](/docs/user-guide/project-access). When runs use them later, they show next to them.
+
+<details>
+<summary>Why an input shows a placeholder instead of a thumbnail</summary>
+
+Hover the placeholder for the reason. What to do about it:
+- **No preview**: QA-Board reads the image formats of browsers and Pillow, videos' frames, and folders with images. Raw
+  sensor files need a small plugin your administrators install ([thumbnail decoders](/docs/backend-admin/thumbnails)).
+- **Folder not readable**: administrators add your data's folder in **Admin → Storage → Data folders**
+  ([data folders](/docs/backend-admin/storage#data-folders)).
+- **File not found**: the file moved, or its folder isn't mounted on the server.
+- **Not a file path**: the input is [in the project's repository](#inputs-in-the-repository).
+
+</details>
+
+## More about inputs {/* #more-about-inputs */}
+### Audio, text, folders: inputs that aren't images {/* #kinds-of-inputs */}
+Inputs open in the viewer of their kind:
+
+| Input | Its tile | Full screen |
+|---|---|---|
+| An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
+| A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
+| Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
+| Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
+| Text: `.json`, `.yaml`, `.csv`, `.txt`... | **Text** | The text, highlighted, up to 5 MB |
+
+Inputs the server doesn't read, like those in your repository, show the preview their runs sent: images, and the first
+image of folders. Their other files can't open here: open them from a run's files, or keep them on a storage the
+server reads.
+
+### Folders of images {/* #folders */}
+A folder's tile has a stacked edge, and says what's in it: **240 frames**, **4 cameras**, **24 images**. QA-Board tells from the
+files' names, and a look at a few of them:
+- **A sequence** (`frame_1.png`, `frame_2.png`...) shows a frame from its middle, or another one when that one is black or blank.
+- **Several cameras** (`cam0/`, `cam1/`, or `left_001.png`, `right_001.png`) show side by side, at the same moment.
+- **Images that have nothing in common**, folders of them, and videos show four, spread over the folder.
+
+Masks, depth maps, labels and calibration images are left out when there are other images. **To choose the picture yourself**, put an
+image named `cover`, `thumbnail` or `preview` in the folder, e.g. `cover.jpg`.
+
+Move the pointer across the tile to see a few of the frames, or cameras. Open the folder to see them all: `,` and `.` go to the
+previous and next frame, and the zoom stays. Of folders with more than 1,000 files, it opens 1,000, evenly spaced. **20,000+ frames**
+means QA-Board stopped counting there.
+
+### Where dates come from {/* #dates */}
+- **Recorded** is the first of these that QA-Board knows:
+  1. the date in the input's metadata (`recorded_at`, `capture_date`, `date_taken`, `date`...);
+  2. the date the camera wrote in the image (EXIF): the time its clock showed, whatever your time zone. For a folder of
+     images, it's the first image's;
+  3. when the **file was created** on the server, or modified if that's earlier, as copying a file gives it a new
+     creation date but often keeps the other;
+  4. the input's **first run** in the project, or when it was added.
+
+  Under the timeline, a note says how many inputs have one of the last two, e.g. *26 dated by their file*.
+- **Modified** is when the file was last modified, in your time zone. For inputs in a
+  [bucket](/docs/inputs-in-buckets), both of the file's dates are when it was uploaded.
+
+Many raw formats have no EXIF. If their files were copied or edited since, send the date in their
+[metadata](#add-inputs), e.g. `recorded_at: 2025-03-12T14:03:00`.
+
+A background job reads the dates every 15 minutes (admins find it in **Admin → Jobs**, *Dates of inputs*): until then, a new input has the date of its first run. So do files
+the server can't read, like those in your repository, unless their metadata has a date.
+
+### Who owns a file {/* #owner */}
+**Sort** by **File owner** groups the inputs by the account that owns their file on the server's disk, by name. When you open an
+input, its details say the **Owner**. For a folder, it's the folder's owner, not that of the files in it. An owner is often who copied the
+file there, not who recorded it.
+
+The job that reads dates reads owners too. Inputs without a known owner come last: those in a [bucket](/docs/inputs-in-buckets),
+those the server can't read, like those in your repository, those whose account it doesn't know (it tries again every day), and
+those it hasn't read yet.
+
+### Made from runs {/* #made-from */}
+Inputs can be outputs of runs: a simulator's ground truth, crops of a reviewed batch. When you save runs' files as a
+collection from the commit page's [Export](/docs/user-guide/sharing#export-to-collection), each file becomes an input
+that remembers what made it. Open such an input: **Made from** links to the input of the run and to the run, on its
+commit page, with the file it was in the run and the region for crops. The run's input, in turn, lists under **Used to
+make** the inputs made from it. A run of a project you can't see is only counted.
+
+QA-Board records where the files came from, nothing more: it doesn't make them again when the run changes.
+
+### Missing files {/* #missing-files */}
+When an input's file is deleted or moved, QA-Board notices as you scroll past it, and hides the input. **Check files**, for
+developers and owners, checks every input that matches the filters. Nothing is deleted: the input keeps its runs and its place in
+collections, and comes back when its file does.
+
+A collection with missing files says so: batches on it would fail. Remove those inputs in a new version, or bring the files back.
+
+<details>
+<summary>Deleted, or only unmounted?</summary>
+
+A file counts as missing only when its folder is reachable. Otherwise, it's *not on the server*. A folder isn't reachable when:
+- its database's folder doesn't exist or is empty;
+- the deepest folder left on the way to the file is empty, because an empty folder is likely a mount point;
+- the folder missing is right under one of the server's folders, e.g. `/home/alice` under `/home`, because home folders
+  may be mounted on demand.
+
+</details>
+
+### Inputs not on the server {/* #not-on-the-server */}
+The server can't show inputs in folders it doesn't see, often people's home folders. They are hidden, except those in your own home
+folder. They show again within a minute once the folder is mounted, or added to the
+[data folders](/docs/backend-admin/storage#data-folders). Scripts (`qaboard.inputs.find()`) see every input: they may run where the
+files are.
+
+**With a server in the cloud**, your inputs are usually out of its reach. That's expected: they are all shown, with the small
+previews their runs sent. To open the files themselves, the project keeps its [inputs in a bucket](/docs/inputs-in-buckets).
+
+### Inputs in your repository {/* #inputs-in-the-repository */}
+When *qaboard.yaml* gives a relative `database` (e.g. `tests/data`), inputs show **in the repository** under their name. The server
+doesn't read them: you see the [preview their runs sent](#previews-sent-by-runs). In **Recent runs**, a tag marks the runs whose
+input wasn't committed as it was: they can't be reproduced from their commit ([inputs in qaboard.yaml](/docs/inputs)).
+
+### Previews sent by runs {/* #previews-sent-by-runs */}
+When the server can't read an input, QA-Board asks the run for a small preview when it starts. `qa run`, `qa batch` and
+`qaboard.start_run()` send it by themselves, without slowing the run: for images, a picture of folders, and the formats your
+site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
+
+To send none, set `inputs.previews: false` in *qaboard.yaml*, or `QA_INPUT_PREVIEWS=0`. Administrators can
+[turn them off](/docs/backend-admin/thumbnails#previews-sent-by-runs) for the whole server.

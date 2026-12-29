@@ -125,6 +125,13 @@ html[data-theme='dark'] .DocSearch {
   width: 100%;
   height: auto;
 }
+/* wide diagrams with small text: they scroll on phones, instead of shrinking until nobody can read them */
+.qb-diagram--scroll {
+  overflow-x: auto;
+}
+.qb-diagram--scroll svg {
+  min-width: 720px;
+}
 .qb-diagram figcaption {
   margin-top: 0.5rem;
   font-size: 0.9rem;
