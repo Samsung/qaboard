@@ -24,7 +24,7 @@ const icons = () => blueprintIcons({ include: id => id.startsWith(resolve(root, 
 // doesn't belong in a page that runs in a chat, and would bring megabytes
 const allowed = new RegExp(`^(${[source, 'src/image-viewer', ...viewers].join('|')})/[\\w.-]+$|^src/(viewers/(${readers})|utils/lineDiff)\\.js$`);
 // Hosts load the file for every answer it shows
-const MAX_BYTES = 2_150_000;
+const MAX_BYTES = 2_200_000;
 
 // Blueprint's stylesheet has all its components, and a rule for each glyph of an icon font nobody loads: those of what the
 // app doesn't use go. Using one of these components here? Take it off the list

@@ -15,6 +15,10 @@ const MAX_LANES = 5;
 // narrower bars have their label next to them, when there's room for some letters
 const LABEL_INSIDE = 40;
 const LABEL_BESIDE = 24;
+// what handles take next to a narrow bar
+const HANDLES = 8;
+// its tick is only in its name when there's no room for it
+const TICK = 18;
 const DRAWN = Symbol('drawn');
 
 const useTouch = () => {
@@ -45,12 +49,13 @@ const Bars = memo(({ regions, lanes, lane_height, shown, width, selected, hovere
     const can_edit = is_selected && !is_drawn && editable;
     const range = dragged?.[id] ?? region;
     const inside = box.width >= LABEL_INSIDE;
+    const beside = can_edit ? HANDLES : 0;
     const room = inside ? box.width : roomAfter(id, box);
     const name = nameOf(region);
     const layer = region.layer?.label ? ` · ${region.layer.label}` : '';
-    const label = (inside || room >= LABEL_BESIDE) && (region.label || is_selected || inside) && <span
+    const label = (inside || room >= LABEL_BESIDE + beside) && (region.label || is_selected || inside) && <span
       className={`qa-timeline-label${region.label ? '' : ' qa-timeline-unnamed'}`}
-      style={inside ? undefined : { left: box.width + 4, maxWidth: room - 8 }}
+      style={inside ? undefined : { left: box.width + 4 + beside, maxWidth: room - 8 - beside }}
     >{name}</span>;
     const onPointerDown = event => {
       event.stopPropagation();
@@ -62,7 +67,7 @@ const Bars = memo(({ regions, lanes, lane_height, shown, width, selected, hovere
     };
     return <div
       key={is_drawn ? 'drawn' : id}
-      className={['qa-timeline-item', is_selected && 'qa-timeline-selected', id === hovered && 'qa-timeline-hovered', region.readOnly && 'qa-timeline-readonly', dragged?.[id] && 'qa-timeline-dragged'].filter(Boolean).join(' ')}
+      className={['qa-timeline-item', is_selected && 'qa-timeline-selected', id === hovered && 'qa-timeline-hovered', region.readOnly && 'qa-timeline-readonly', !inside && 'qa-timeline-narrow', dragged?.[id] && 'qa-timeline-dragged'].filter(Boolean).join(' ')}
       style={{ left: box.left, width: box.width, top: lanes.of[id] * lane_height, height: lane_height, '--qa-timeline-color': region.color ?? undefined, '--qa-timeline-inner': `${Math.min(8, (box.width - 10) / 2)}px` }}
       onPointerEnter={is_drawn ? undefined : () => act('hover', id)}
       onPointerLeave={is_drawn ? undefined : () => act('hover', null)}
@@ -82,7 +87,7 @@ const Bars = memo(({ regions, lanes, lane_height, shown, width, selected, hovere
         onKeyUp={event => { if (event.key === ' ' && is_selected) event.preventDefault(); }}
         onDoubleClick={event => { event.stopPropagation(); if (!drawing) act('playSelected', region); }}
       >
-        {region.ticked && <svg className="qa-timeline-tick" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 6.5 5 9.5 10 3" fill="none" stroke="currentColor" strokeWidth="2"/></svg>}
+        {region.ticked && box.width >= TICK && <svg className="qa-timeline-tick" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 6.5 5 9.5 10 3" fill="none" stroke="currentColor" strokeWidth="2"/></svg>}
         {inside && label}
       </button>
       {!inside && label}
