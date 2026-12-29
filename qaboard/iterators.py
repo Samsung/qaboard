@@ -17,7 +17,6 @@ from contextvars import ContextVar
 from typing import Any, cast
 from collections.abc import Callable, Iterator, Sequence
 
-import yaml
 import click
 
 from . import bucket_inputs
@@ -26,6 +25,7 @@ from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext, INPUT_REGION
 from . import pipelines
+from .yaml_files import safe_load
 
 
 # Keys of batch files that are settings for their batches, not batches
@@ -172,6 +172,7 @@ class BatchError(click.ClickException, ValueError):
 
 def _yaml_get(node, key):
   """The node for `key` in a YAML mapping node (the last one, like PyYAML), or None."""
+  import yaml
   found = None
   if isinstance(node, yaml.MappingNode):
     for k, v in node.value:
@@ -182,6 +183,7 @@ def _yaml_get(node, key):
 
 def _input_line(batches_file, batch, index, key='inputs') -> int | None:
   """The line of a batch's input (or collection, with key='collections') in a batches file, if we can find it."""
+  import yaml
   try:
     with open(batches_file, encoding='utf-8') as f:
       root = yaml.compose(f, Loader=yaml.SafeLoader)
@@ -538,7 +540,7 @@ def iter_inputs(
       from .config import project, subproject
       batches_file_path = location_from_spec(batches_file, {"project": project, "subproject": subproject})
       with open(batches_file_path, encoding='utf-8') as f:
-        new_batches = yaml.load(f, Loader=yaml.SafeLoader)
+        new_batches = safe_load(f)
       if new_batches is None:
         from .ui import warning
         warning(f"No batches in {batches_file}: it's empty.")
@@ -550,8 +552,9 @@ def iter_inputs(
       if not new_batches:
         continue
     except Exception as e:
+      from yaml import YAMLError
       from .ui import fail, yaml_problem, verbose
-      if isinstance(e, yaml.YAMLError) and not verbose():
+      if isinstance(e, YAMLError) and not verbose():
         # often a command with ": " or " #" in it
         fail(f"{batches_file} is not valid YAML: {yaml_problem(e)}",
              hint='Fix the YAML syntax at that line. In a command, ": " and " #" are YAML syntax: put the command on the next line, after ">-",'

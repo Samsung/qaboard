@@ -17,6 +17,8 @@ from collections.abc import Iterable
 
 import yaml
 
+from .yaml_files import safe_load
+
 
 # Keys of batch files that are settings for their batches, not batches (like qaboard/iterators.py)
 BATCH_FILE_SETTINGS = ('database', 'aliases', 'groups', 'configs', 'configurations', 'platform', 'matrix')
@@ -43,7 +45,7 @@ def _dump(data) -> str:
 def load_batches_file(path) -> dict | None:
   """The batches of a file, as `qa batch` reads them, or None if it's empty or not a mapping."""
   with open(path, encoding='utf-8') as f:
-    batches = yaml.load(f, Loader=yaml.SafeLoader)
+    batches = safe_load(f)
   return batches if isinstance(batches, dict) and batches else None
 
 

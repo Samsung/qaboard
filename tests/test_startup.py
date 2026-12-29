@@ -1,6 +1,7 @@
 """
 `qa --help`, `qa --version` and shell completion stay fast: `import qaboard.qa` doesn't import what only some
-commands need (requests, the runners' clients, rich's tracebacks, scikit-learn, optuna...). qaboard/lazy.py.
+commands need (requests, the runners' clients, rich's tracebacks, scikit-learn, optuna, the other commands' modules...):
+qaboard/lazy.py, `add_lazy_command` in qaboard/ui.py.
 """
 import os
 import sys
@@ -17,6 +18,12 @@ NOT_IMPORTED = (
   'requests', 'urllib3', 'qaboard.api', 'qaboard.runners', 'rich.traceback', 'rich.console',
   'scipy', 'optuna', 'numpy', 'joblib', 'psutil', 'sentry_sdk',
   'celery', 'distributed', 'kubernetes',
+  # qaboard/installed.py, qaboard/yaml_files.py
+  'importlib.metadata', 'yaml',
+  # the commands of other modules
+  'qaboard.agent', 'qaboard.api_command', 'qaboard.auth', 'qaboard.bit_accuracy', 'qaboard.commit_artifacts', 'qaboard.gate',
+  'qaboard.input_collections', 'qaboard.inputs', 'qaboard.mcp_server', 'qaboard.optimize', 'qaboard.projects_command',
+  'qaboard.restore', 'qaboard.upload_command',
 )
 
 
@@ -34,8 +41,8 @@ def imported(code: str, argv0: str = 'qa', env=None, cwd=SAMPLE_PROJECT):
 
 
 class TestStartup(unittest.TestCase):
-  def assertNotImported(self, modules):
-    heavy = sorted(m for m in NOT_IMPORTED if m in modules)
+  def assertNotImported(self, modules, but=()):
+    heavy = sorted(m for m in NOT_IMPORTED if m in modules and m not in but)
     self.assertEqual(heavy, [], "imported eagerly: make them lazy (qaboard/lazy.py, imports inside the commands)")
 
   def test_import_qa(self):
@@ -47,7 +54,47 @@ class TestStartup(unittest.TestCase):
     for env in ({}, {'CI': 'true'}):
       for args in (['--help'], ['runs', '--help'], ['batch', '--help'], ['--version']):
         with self.subTest(args=args, env=env):
-          self.assertNotImported(imported(f"sys.argv += {args!r}\n{code}", env=env))
+          # defaults of the options are in qaboard.yaml
+          self.assertNotImported(imported(f"sys.argv += {args!r}\n{code}", env=env), but=('yaml',) if args[0] == 'batch' else ())
+
+  def test_import_qaboard(self):
+    modules = imported("import qaboard")
+    self.assertNotImported(modules)
+    self.assertNotIn('click', modules)
+    self.assertEqual({m for m in modules if m.startswith('qaboard')}, {'qaboard'})
+
+  def test_start_run(self):
+    modules = imported("import qaboard; qaboard.start_run")
+    self.assertEqual([m for m in ('requests', 'importlib.metadata', 'yaml', 'numpy', 'psutil') if m in modules], [])
+
+  def test_offline_commands(self):
+    """What doesn't talk to the server doesn't import requests: it takes longer than all of qaboard"""
+    code = "from qaboard.qa import main\ntry:\n  main()\nexcept SystemExit as e:\n  assert not e.code, e.code"
+    # in CI too, without an ID token to exchange
+    for env in ({}, {'CI': 'true'}):
+      for args in (['get', 'commit_id'], ['--database', '.', 'batch', '--list', 'ci']):
+        with self.subTest(args=args, env=env):
+          modules = imported(f"sys.argv += {args!r}\n{code}", env=env)
+          self.assertEqual([m for m in ('requests', 'asyncio', 'importlib.metadata') if m in modules], [])
+
+  def test_lazy_commands(self):
+    """--help and completion say what the commands' own help says, without importing them"""
+    from qaboard.qa import qa
+    listed = qa._listed().commands
+    self.assertEqual(sorted(listed), sorted(qa.commands))
+    for name, command in qa.commands.items():
+      with self.subTest(command=name):
+        self.assertEqual(command.name, name)
+        self.assertEqual(listed[name].get_short_help_str(1000), command.get_short_help_str(1000), "change it in qaboard/qa.py too")
+        self.assertEqual((listed[name].hidden, listed[name].deprecated), (command.hidden, command.deprecated))
+
+  def test_lazy_commands_are_imported_when_used(self):
+    code = "from qaboard.qa import main\ntry:\n  main()\nexcept SystemExit as e:\n  assert e.code == {code}, e.code"
+    modules = imported(f"sys.argv += ['gate', '--help']\n{code.format(code=0)}")
+    self.assertIn('qaboard.gate.command', modules)
+    self.assertNotIn('qaboard.agent', modules)
+    # suggestions for a typo only need the names
+    self.assertNotImported(imported(f"sys.argv += ['gatee']\n{code.format(code=2)}"))
 
   def test_completion(self):
     code = "from qaboard.qa import main\ntry:\n  main()\nexcept SystemExit:\n  pass"

@@ -340,7 +340,7 @@ def get(ctx, input_path, output_path, as_json, variable):
 USED_AT_THE_END = ('active_run', 'api', 'filters', 'git_hosts', 'heartbeat', 'http_client', 'media', 'notify', 'process_exit',
                    'reporting', 'results', 'series', 'site_config', 'site_hooks', 'system_metrics', 'targets', 'unsent', 'upload')
 
-def load_what_the_end_uses() -> None:
+def load_what_the_end_uses(sends_results: bool) -> None:
   """
   Imports now what we'd import after the project's code ran. When qaboard is upgraded in the meantime (an environment
   people share), the modules of the new version don't work with those we already loaded: the run's results were lost.
@@ -349,6 +349,9 @@ def load_what_the_end_uses() -> None:
   from importlib import import_module
   for name in USED_AT_THE_END:
     import_module(f'.{name}', __package__)
+  if sends_results:
+    # those modules import it when they send something. Slow: 40 ms
+    import requests  # noqa: F401
   # and the site package's, that it calls
   from . import manifests, site_hooks
   manifests.site_manifests()
@@ -381,7 +384,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
     stdout is the run's metrics, as JSON. Exits with 1 if the run failed.
     """
     from .config import config, project
-    load_what_the_end_uses()
+    load_what_the_end_uses(sends_results=not ctx.obj.get('offline'))
     ctx.params["forwarded_args"] = [
       *ctx.params["forwarded_args"],
       *ctx.obj.get("forwarded_args", []),
@@ -1838,7 +1841,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
                            tuning_search=(tuning_search_dict, tuning_search_file),
                            action_on_existing=action_on_existing if given_action else None,
                            forwarded_args=forwarded if forwarded is not None else ctx.obj.get("forwarded_args", []))
-  load_what_the_end_uses()
+  load_what_the_end_uses(sends_results=not ctx.obj.get('offline') and not (list_contexts or list_output_dirs or list_inputs))
   check_storage(ctx)
   from .conventions import with_extra_batches_files
   batches_files = with_extra_batches_files(batches_files)
@@ -2216,45 +2219,27 @@ def send_artifacts(ctx, groups):
   exit_if_results_refused()
 
 
-from .commit_artifacts import fetch_artifacts
-qa.add_command(fetch_artifacts)
-from .batch_log import send_batch_log
-qa.add_command(send_batch_log)
-
-
-from .bit_accuracy import check_bit_accuracy, check_bit_accuracy_manifest
-qa.add_command(check_bit_accuracy)
-qa.add_command(check_bit_accuracy_manifest)
-
-
-from .optimize import optimize
-qa.add_command(optimize)
-
-
-from .gate.command import gate
-qa.add_command(gate)
-
-
-from .auth import auth
-qa.add_command(auth)
-from .upload_command import upload
-qa.add_command(upload)
-from .input_collections import collections
-qa.add_command(collections)
-from .inputs import inputs
-qa.add_command(inputs)
-from .restore import restore
-qa.add_command(restore)
-from .projects_command import project as project_command
-qa.add_command(project_command)
-from .agent import agent
-qa.add_command(agent)
-
-
-from .mcp_server import mcp_command
-qa.add_command(mcp_command)
-from .api_command import api as api_command
-qa.add_command(api_command)
+# The commands of other modules are imported when they're used: importing them all took a third of the time `qa` needs to
+# start. Here is what `qa --help` and completion say about them: the first sentence of their help, tests/test_startup.py checks it
+for _name, _target, _help in (
+  ('agent', '.agent:agent', "Run the batches people start from QA-Board, and write their exports, on your machines."),
+  ('api', '.api_command:api', "Call QA-Board's HTTP API with your sign-in, and print its answer."),
+  ('auth', '.auth:auth', "Sign in to QA-Board, so that runs you send are signed as yours."),
+  ('check-bit-accuracy', '.bit_accuracy:check_bit_accuracy', "Check that the runs of this commit have the same files as the reference's, bit for bit."),
+  ('check-bit-accuracy-manifest', '.bit_accuracy:check_bit_accuracy_manifest', "Check that the runs of this commit match the manifests saved next to their inputs, file by file."),
+  ('collections', '.input_collections:collections', "Collections of inputs saved in QA-Board."),
+  ('fetch-artifacts', '.commit_artifacts:fetch_artifacts', "Download a commit's artifacts from QA-Board, once, and print their folder: cd \"$(qa fetch-artifacts --project P --commit C)\"."),
+  ('gate', '.gate.command:gate', "Fail when quality regresses vs a reference (experimental)."),
+  ('inputs', '.inputs:inputs', "Inputs in QA-Board, before any run uses them."),
+  ('mcp', '.mcp_server:mcp_command', "Serve QA-Board to coding agents and chat clients, over MCP (stdio)."),
+  ('optimize', '.optimize:optimize', "Search for the parameters that optimize your metrics."),
+  ('project', '.projects_command:project', "Create projects on QA-Board before their first results, and archive them."),
+  ('restore', '.restore:restore', "Make a branch with the code a local run ran: its commit, and its uncommitted changes."),
+  ('upload', '.upload_command:upload', "Save files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file."),
+):
+  qa.add_lazy_command(_name, _target, _help)
+# started by the server's scripts
+qa.add_lazy_command('send-batch-log', '.batch_log:send_batch_log', "Copy stdin to stdout, and append it to the log of the batch QA-Board started (`command_id`), on the server.", hidden=True)
 
 
 @qa.command(name='runs')
