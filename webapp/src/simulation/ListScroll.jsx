@@ -1,4 +1,4 @@
-// A list that scrolls under its titles, with its own scrollbar: a thin round frame with a ball in it. The
+// A list that scrolls under its titles, with its own scrollbar: a thin rail with a round button on it. The
 // browser's can't start under the titles. The wheel, touch and the keyboard scroll the list as usual.
 import { useEffect, useRef, useState } from "react";
 
