@@ -138,8 +138,9 @@ run.log_text("answers/prompt-3", model.generate(prompt))
 run.log_media("val/report", qb.Html(report_html))                         # any kind, or a list of them
 ```
 
-**Boxes** open in the image viewer over the reference run's, and over the [annotations](/docs/user-guide/annotations#compare) of the same
-image, like your ground truth. Give the run the image's own path as `input` to get those.
+**Boxes** open in the image viewer over the reference run's, and over the [annotations](/docs/user-guide/annotations#compare) of the run's
+`input`, like your ground truth. To see them on an image your run saves too, log that file by its path:
+`run.log({"detections": qb.Image(run.output_dir / "output.png", boxes=boxes)})`.
 
 <details>
 <summary>What each kind takes</summary>
@@ -433,7 +434,8 @@ run.finish()          # or run.fail("the loss diverged")
 
 | Argument | Default | What it does |
 |---|---|---|
-| `input` | The script's name | What the run works on: a path relative to the inputs' database, or any name. |
+| `input` | The script's name | What the run works on: a path relative to the inputs' database, any name, or an item of a [collection](/docs/data-lifecycle#run). |
+| `region` | The item's | The [region](/docs/user-guide/annotations#crops) of the input it's about, `{"x", "y", "w", "h"}` in its pixels: another region is another run. `run.region` has it. |
 | `configs` | `[]` | The configurations: names and mappings. |
 | `metadata` | | What [describes the input](#metadata), to group runs: a mapping. It doesn't identify the run. |
 | `experiment` | `"default"` | What the run belongs to, e.g. `"backbone/lr-sweep"`: slashes make levels of the [Runs page](/docs/user-guide/runs). Outside the CI, runs go to your own batch of that name. `batch=` is the same argument. |

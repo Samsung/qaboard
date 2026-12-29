@@ -21,7 +21,8 @@ To share a [milestone](/docs/user-guide/milestones), use its own link: it keeps 
 [Links to milestones](/docs/user-guide/milestones#links-to-milestones).
 
 ### What's in the link {/* #whats-in-the-url */}
-The link holds what you compare (commits, batches, filters, names), the view, how runs are sorted, and the view options. What you
+The link holds what you compare (commits, batches, filters, names), the view, how runs are sorted, and the view options. **Copy a link to
+this page** also adds the [layers](/docs/user-guide/annotations#layers) you chose, that the browser's address bar doesn't have. What you
 left at its default follows the project's defaults, also when they change later.
 
 What isn't in it: the viewers' zoom, the regions you picked and the display adjustments. Your pinned projects, your
@@ -80,7 +81,7 @@ files matching a pattern from all the runs shown, new and reference:
   caption="Export shows what each part of the names says, every file's name in color, and the folder they go to."
 />
 
-**Names only say what tells the files apart.** Most of the time that's the input, `night_street.png`, then what the page calls
+**File names are as short as they can be.** They have what differs from one file to the next: most of the time that's the input, `night_street.png`, then what the page calls
 each side, `new` or `v1.2`. They add the settings when the same input ran several times, e.g. `night_street__gain=4.png`, and the
 file when runs have several.
 
@@ -147,8 +148,8 @@ training data, or a reviewed batch's crops as regression cases, save the export 
 4. Click **Export N files as a collection**. The result links to the collection, with the lines to use it in a batch
    file or in Python.
 
-The files are **copied**, into the export's folder (on your quota, as you): links are the runs' own files, and break
-when the runs are cleaned up, so the dialog switches to copies and **Links** is off. Each copied file becomes an input
+The files are **copied** into the export's folder, so that they stay when the runs are cleaned up. The copies are yours, on your quota:
+the server must know your Unix account to make them. If it doesn't, the preview says so. Each copied file becomes an input
 of the project, and remembers what it was [made from](/docs/user-guide/inputs-and-collections#made-from): its run's
 input, and the run (its commit, batch, configuration, the file in the run, and the region for crops). Saving a
 collection needs the developer role, like [adding inputs](/docs/user-guide/inputs-and-collections#add-inputs): for

@@ -113,7 +113,7 @@ Size isn't a problem: the viewers load only the part they show, at the resolutio
 />
 
 ### When an image isn't what you expect {/* #new-and-reference */}
-- ***same as the reference***: both runs saved the same file, so you see one image.
+- ***same image as the reference***: both runs saved the same file, so you see one image. The boxes they logged can still differ.
 - ***may be stale***: the run, or its reference, was done again in the same folder, and you may be looking at the
   previous image, from a cache. If it doesn't match the metrics, reload the page without its cache
   (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd>). Shared and CI runs don't have the problem: they're
@@ -207,7 +207,7 @@ reference, the [annotations](/docs/user-guide/annotations) people made on the in
 annotation apps your server is connected to.
 
 - **You start with what's about the run**: the boxes it logged, its reference's, and the annotations it was run on. Tick the others.
-- **What you tick shows on every image of the page**, and is remembered for the project.
+- **What you tick, or hide, applies to every image of the page**, and is remembered for the project. The page says what is hidden, with **Show**.
 - **Point at a region** to read its label, its layer and its description. <kbd>o</kbd> hides the outlines.
 
 <Shot id="commit/image-layers" />

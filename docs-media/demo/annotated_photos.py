@@ -278,7 +278,7 @@ def delete(db: Database, args):
     DELETE FROM collections WHERE name = 'street/missed' AND project_id = {sql_str(DETECTOR)};
     DELETE FROM outputs o USING batches b, ci_commits c WHERE o.batch_id = b.id AND b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES});
     DELETE FROM batches b USING ci_commits c WHERE b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES});
-    DELETE FROM test_inputs WHERE database = {folder};
+    DELETE FROM test_inputs i WHERE database = {folder} AND NOT EXISTS (SELECT 1 FROM outputs o WHERE o.test_input_id = i.id);
   """)
   shutil.rmtree(args.storage / 'datasets' / 'street', ignore_errors=True)
 

@@ -7,7 +7,7 @@ description: "From a folder of images to a test set that catches the next regres
 import DataLoop from '@site/static/img/concepts/data-loop.svg';
 
 Your algorithm fails on some images, and you'd like to find them, say what's wrong, and test exactly that on every change.
-In QA-Board, it's a loop, all under **Data** in your project's sidebar:
+In QA-Board, it's a loop. It starts under **Data** in your project's sidebar, or from an image of your results:
 
 <figure className="qb-diagram qb-diagram--scroll">
   <DataLoop role="img" />
@@ -21,8 +21,9 @@ files stay where they are.
 | See the images my team tests on | The **Inputs** page: [find inputs](/docs/user-guide/inputs-and-collections#find-inputs) |
 | Look at new images before running anything | [`qa inputs add`](/docs/user-guide/inputs-and-collections#add-inputs) |
 | Say *look here, and why* on an image | [A region, with a description](/docs/user-guide/annotations#draw) |
-| See what other teams marked on my images | Nothing to do: [they show on the same image](/docs/user-guide/annotations#sets) |
-| See my detector's boxes over the ground truth | [Boxes logged by the run, and a set of annotations](/docs/user-guide/annotations#compare) |
+| See what other teams marked on my images | On the Inputs page, nothing to do. On results, [tick their sets in **Layers**](/docs/user-guide/annotations#layers) |
+| See what my detector missed | [Its boxes over the ground truth](/docs/user-guide/annotations#compare) |
+| Bring in the labels I have | [Import a COCO file](/docs/data-lifecycle#import-labels) |
 | Run on the same images as my colleagues, every time | [A collection](/docs/user-guide/inputs-and-collections#save-a-collection) |
 | Test only the parts that matter | [A collection of regions](/docs/user-guide/annotations#crops) |
 | Turn runs' files into data, e.g. a simulator's ground truth | [Export them as a collection](/docs/user-guide/sharing#export-to-collection) |
@@ -42,7 +43,7 @@ keeps your filters. See [find inputs](/docs/user-guide/inputs-and-collections#fi
 />
 
 ### 2. Mark what matters {/* #mark */}
-Double-click an image, press <kbd>R</kbd> and drag a box around the problem. Give it a label, and a description: why it's there, and
+Double-click an image, press <kbd>R</kbd> and drag around the problem. Give it a label, and a description: why it's there, and
 what to look at. Everyone who can open the image sees it, whatever their project. Here, the camera team had
 already marked flat areas to measure noise, in the same photo. See [annotations](/docs/user-guide/annotations).
 
@@ -52,8 +53,8 @@ already marked flat areas to measure noise, in the same photo. See [annotations]
 />
 
 ### 3. Make a test set {/* #collect */}
-Tick the regions, then **Save as collection**: `street/missed`. A collection is a named list with versions. It holds whole inputs, or
-only regions of them. See [save a collection](/docs/user-guide/inputs-and-collections#save-a-collection).
+Tick the regions, on as many images as you want, then **Save as collection**: `street/missed`. A collection is a named list with versions.
+It holds whole inputs, or only regions of them. Only you see it at first: share it with the project for others, and your CI, to use it. See [save a collection](/docs/user-guide/inputs-and-collections#save-a-collection).
 
 <Shot
   id="inputs/collection-of-regions"
@@ -69,12 +70,15 @@ street-regions:
     - street/missed@1
 ```
 
-Your code runs once per region, and gets it as `context.input_region`
-([what to change in `run()`](/docs/user-guide/annotations#run-on-regions)). Ask whoever integrated your project if you don't write its batch files.
+**Your code must cut the region**, [three lines in `run()`](/docs/user-guide/annotations#run-on-regions): it gets the whole image, and which region it's about.
+Else the results are the whole image's, and QA-Board warns you.
+
+**To run it on every commit**, add the same command to your [CI job](/docs/ci-integration#running-qa-board-in-your-ci). Ask whoever integrated your
+project if you don't write its batch files or its code.
 
 ### 5. See what changed {/* #look */}
 On the commit page, click a run's image. It shows the boxes the run found, those of its reference, and the regions it's about. Turn on the labels
-of the test set in **Layers**, and every image of the page shows them. See
+of the test set in **Layers**, and every image of the page shows them, thumbnails too. See
 [several sets at once](/docs/user-guide/annotations#layers).
 
 <Shot
@@ -101,7 +105,7 @@ file becomes an input that remembers the run that made it, and the input of that
 />
 
 ## Next to a labeling tool {/* #boundary */}
-QA-Board keeps what a review needs: boxes, labels and descriptions. To label a training set, use a tool made for it (CVAT, Label
+QA-Board keeps what a review needs: regions, with labels and descriptions. To label a training set, use a tool made for it (CVAT, Label
 Studio, FiftyOne...) on the same files, then [bring its boxes back](/docs/data-lifecycle#annotation-tools).
 
 - **No polygons, masks, keypoints or tracks**, and no queues of images to label.
