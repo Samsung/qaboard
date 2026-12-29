@@ -56,6 +56,23 @@ export type ExportRequest = {
   };
   /** The commit page the export comes from, for the link back to it. */
   sides?: Record<string, any>;
+  /**
+   * Folders only (`POST /exports`; zips, buckets and team machines refuse it: `400`, `collection_needs_folder`):
+   * save the exported files as a collection of the project. Each file becomes an input (its database is the
+   * export's folder) with a lineage edge to the run it comes from and the run's input (`made_from` in `GET
+   * /inputs/{input_id}`). Copies only, into files that aren't in the folder yet, and `collections.write` on the
+   * project. The registration runs after the files are written: when it fails, the files stay and the answer's
+   * `collection` says why. The preview takes it without `name` (`{}`): it then checks all but the name (`GET
+   * /collections/name-check`).
+   */
+  collection?: {
+    name?: string;
+    description?: string;
+    /** The notes of version 1. Empty: where the files come from (commit, batch, filter, pattern, folder). */
+    notes?: string;
+    /** `false`: only its creator sees it; `true`: everyone on the project. */
+    shared?: boolean;
+  };
 };
 
 export type ExportPreview = {
@@ -103,6 +120,17 @@ export type ExportPreview = {
   filename?: string;
   /** Folders. */
   folder?: string;
+  /**
+   * With `collection`: whether the files can be saved as that collection, `{name, ref, shared, error, reason}`
+   * (`reason`: `forbidden`, `links_break`, `files_exist`, `too_many_files`, `name_taken`; null when it can).
+   */
+  collection_check?: Record<string, any>;
+  /**
+   * The export, with `collection`: what was saved, `{id, public_id, name, project, ref, version, size, shared,
+   * nb_registered, nb_new, nb_edges}`, or `{error, reason, name}` (`reason`: `name_taken`, `not_copies`,
+   * `registration_failed`, `nothing_exported`) with the files exported all the same.
+   */
+  collection?: Record<string, any>;
   /**
    * Zips: how the web app gets it. `download` at once, or `archive` for big zips (from `archive.from` bytes):
    * prepared with `POST /exports/archive`. Exports made later: their destination.
@@ -553,7 +581,19 @@ export type Run = {
    * killed politely (`stopped by SIGTERM after 3 min 5 s (Slurm job 1234)`), `failed_reason` when the server ended
    * it.
    */
-  data: Record<string, any>;
+  data: {
+    /**
+     * The annotations the run is about, when its batch ran on a collection's crops. Absent for the others, and for
+     * older runs.
+     */
+    annotations?: Array<RunAnnotation>;
+    /**
+     * The run is about a region of its input, and its code never read which: its results are the whole input's.
+     * Absent otherwise.
+     */
+    region_not_read?: boolean;
+    [key: string]: any;
+  };
   created_date: string;
   queued_at: string | null;
   started_at: string | null;
@@ -733,12 +773,19 @@ export type Comparison = {
     reference_id?: number | null;
     /**
      * `null` when the reference run is the same test. Otherwise what differs (`test_input_path`, `configurations`,
-     * `platform`, `extra_parameters`), with the reference run's value.
+     * `platform`, `extra_parameters`), with the reference run's value. For runs about a region of their input,
+     * `region` is the reference run's when the annotation's box was redrawn since: a run about a region is compared
+     * with the same annotation's, else with the same box's, never with another area's.
      */
     reference_mismatch?: Record<string, any> | null;
     test_input_path?: string;
     test_input_database?: string;
     label?: string | null;
+    /**
+     * For runs about a region of their input: what to call it, its annotation's labels, else its size and position.
+     * Absent for whole inputs.
+     */
+    area?: string;
     platform?: string;
     configurations?: Array<unknown>;
     extra_parameters?: Record<string, any>;
@@ -1022,6 +1069,213 @@ export type Input = {
   file_missing_since?: string | null;
   /** The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path. */
   url?: string | null;
+  /**
+   * The size of its image as shown (EXIF orientation applied), when the server knows it: recorded when it decodes
+   * the input (thumbnails) or reads its header. Boxes and regions are in these pixels.
+   */
+  image_width?: number | null;
+  image_height?: number | null;
+  /** On the Inputs page and collections' pages: how many facts (boxes) it has in the sets shown. */
+  facts?: number;
+  /** In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input. */
+  region?: Region;
+};
+
+/**
+ * Who sees the set: `everyone` who can open the input, from any project; `project`, only from its project and those
+ * under it; `personal`, only its creator. (`base`: sets the project's runs write, later.)
+ */
+export type FactSetKind = "everyone" | "project" | "personal" | "base";
+
+/**
+ * A set of facts about inputs. Shared like the inputs: seen from every project, by who can open the input, unless
+ * it's restricted to a project or personal. Its creator edits it, and says whether everyone who sees it does.
+ */
+export type FactSet = {
+  id?: number;
+  /** What links and clients use to name it. Endpoints take either. */
+  public_id?: string | null;
+  /** The project it's restricted to: seen from it and its subprojects. Null: seen from every project. */
+  project?: string | null;
+  name?: string;
+  kind?: FactSetKind;
+  /** False: personal. */
+  shared?: boolean;
+  /** Everyone who sees it edits its facts, not only who created it. */
+  others_can_edit?: boolean;
+  /** You created it. */
+  mine?: boolean;
+  description?: string;
+  color?: AnnotationColor;
+  /** Which of the web app's colors it has when `color` is null. */
+  color_index?: number;
+  created_by?: UserRef;
+  created_at?: string;
+  updated_at?: string;
+  archived?: boolean;
+  archived_at?: string | null;
+  /** You add, change and delete its facts. */
+  can_edit?: boolean;
+  /**
+   * You rename, describe, color and archive it, say who sees it and who edits its facts: you created it, or you're
+   * a server admin.
+   */
+  can_share?: boolean;
+  /** It's restricted to an ancestor of the project you look from. */
+  inherited?: boolean;
+  /** Its facts on the input, with an input's facts only (lists of sets don't count them). */
+  count?: number;
+};
+
+/**
+ * Something said about an input, in a set: for now a box (`region`) with labels, a description and a color. With
+ * `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
+ */
+export type Fact = {
+  id?: number;
+  public_id?: string | null;
+  /** Its set's id. */
+  set_id?: number;
+  set_public_id?: string | null;
+  /** The input's id. */
+  input_id?: number;
+  input_public_id?: string | null;
+  /** Null for the whole input; else the box, in the input's pixels, with the input's size when it was drawn. */
+  region?: null | FactRegion;
+  key?: FactKey;
+  value?: FactValue;
+  /** `manual`, `script`, `import` or `model:<name>`. */
+  method?: string;
+  /** The run that made it. */
+  output_id?: number | null;
+  output_public_id?: string | null;
+  created_by?: UserRef;
+  created_at?: string;
+  updated_by?: UserRef;
+  updated_at?: string;
+  deleted_at?: string | null;
+  /** +1 per change: send it with edits. */
+  version?: number;
+  can_edit?: boolean;
+};
+
+/** A box in the input's pixels, as the image is shown (EXIF orientation applied): integers. */
+export type FactRegion = {
+  /**
+   * What the region is: always in answers. Skip those you don't know: others may come (an interval of a sound,
+   * frames of a video).
+   */
+  type?: "bbox";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The input's size it's in: to scale it on images of other sizes. */
+  image_width?: number;
+  image_height?: number;
+};
+
+/**
+ * An annotation a run is about, as it was when the collection the run comes from was saved, and as the run got it:
+ * it may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
+ */
+export type RunAnnotation = {
+  /** The fact's public id. */
+  id: string | number;
+  /** The name of its set, e.g. `review/flare`. Absent when the collection didn't keep it. */
+  set?: string;
+  /** The set's project, if it has one. */
+  project?: string;
+  /** Its labels, the main one first. */
+  labels?: Array<string>;
+  /** Its description, if it had one. */
+  description?: string;
+  /** Its color, else its set's, if either had one. */
+  color?: string;
+  /** The fact's version. */
+  version?: number;
+  region?: FactRegion;
+};
+
+/** A box's main label (`flare`); `""` for a box without labels. */
+export type FactKey = string;
+
+/**
+ * `#e5484d`, `#e54`, or the name of a color in CSS. Null: a box's set's color, or an automatic one for a set, the
+ * same everywhere.
+ */
+export type AnnotationColor = string | null;
+
+/**
+ * A box's other labels, its description, color and attributes; null without any. Labels are trimmed, without
+ * duplicates (50 at most, the key included).
+ */
+export type FactValue = {
+  labels?: Array<string>;
+  /** Why the box is there and what to look at, with line breaks. Viewers show it when people point at the box. */
+  description?: string;
+  color?: AnnotationColor;
+  /**
+   * What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most.
+   * The web app keeps them.
+   */
+  attributes?: Record<string, any>;
+} | null;
+
+export type FactChange = {
+  /** The fact's version after the change. */
+  version?: number;
+  action?: "create" | "update" | "delete" | "restore";
+  changed_by?: UserRef;
+  changed_at?: string;
+  /** `region, key, value, method` before (null for create). */
+  before?: Record<string, any> | null;
+  /** The same, after. */
+  after?: Record<string, any>;
+};
+
+/**
+ * A region of an input, in its pixels as shown (EXIF orientation applied). When the server knows the input's size,
+ * a region of another size is refused (`image_size_mismatch`), one without a size gets the input's.
+ */
+export type Region = {
+  /** What the region is: always in answers. Skip those you don't know. */
+  type?: "bbox";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  image_width?: number;
+  image_height?: number;
+  /**
+   * The box it came from (integer or public id; stored as its public id): one you see from the project, on this
+   * input.
+   */
+  fact?: number | string;
+  /**
+   * Answers only, with `fact`: the box as it was when this version of the collection was saved. What clients send
+   * is ignored. Absent from members saved before QA-Board kept it.
+   */
+  annotation?: {
+    /** Its labels, the main one first. */
+    labels?: Array<string>;
+    /** Its description, if it had one. */
+    description?: string;
+    /** Its color, else its set's, if either had one. */
+    color?: string;
+    /** The name of its set. */
+    set?: string;
+    /** The set's project, if it has one. */
+    project?: string;
+    /** The version of the box (`Fact.version`). */
+    version?: number;
+  };
+};
+
+export type Member = {
+  /** The input's integer or public id. */
+  input: number | string;
+  region: Region;
 };
 
 export type InputRun = {
@@ -1111,7 +1365,24 @@ export type CollectionVersion = {
   created_by?: UserRef;
   created_at?: string;
   notes?: string;
+  /** How many members it has: inputs, and regions of inputs. */
   size?: number;
+  /**
+   * How many of them are regions of inputs. In a collection's own page only (`GET /collections/{collection_id}`),
+   * like the next ones; absent from old versions of big collections.
+   */
+  regions?: number;
+  /** How many inputs these regions are of. */
+  region_inputs?: number;
+  /**
+   * How many members it has that the version before hadn't (a moved region is one added, one removed). Null for the
+   * first one.
+   */
+  added?: number | null;
+  /** How many it hasn't that the version before had. */
+  removed?: number | null;
+  /** How many regions are at the same place with other labels or another description. */
+  changed?: number | null;
 };
 
 export type Pin = {

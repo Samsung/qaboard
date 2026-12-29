@@ -24,7 +24,7 @@ from .completion import complete_batches, complete_platforms, complete_input_typ
 from .completion import complete_runners, complete_actions_on_existing, complete_actions_on_pending
 from .completion import ACTIONS_ON_EXISTING, ACTIONS_ON_PENDING
 
-from .run import RunContext
+from .run import RunContext, INPUT_REGION
 
 from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
@@ -35,7 +35,7 @@ from . import bucket_inputs
 from .manifests import save_outputs_manifest, total_storage
 from .streams import redirect_std_streams, clean_output_dir
 from .signals import interrupted_by_sigterm, ignored_signals
-from . import attempts, stopped, storage_quota
+from . import attempts, region_use, stopped, storage_quota
 from .utils import getenvs
 from .compat import url_to_dir
 from .payloads import serialize_paths
@@ -72,8 +72,9 @@ from . import ui
 # - `qa upload` saves files as a run, also outside a project: it reads --label, --configuration and --platform itself,
 #   and says what it misses (qaboard/upload_command.py)
 # - `qa project` uses the project's name when there is one
+# - `qa collections show other/project:name` says its project, else it reads this one's
 # - `qa sync` sends runs their server didn't get (qaboard/unsent.py), from any folder. `qa sync --input` calls use_project
-COMMANDS_WITHOUT_PROJECT = ('auth', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
+COMMANDS_WITHOUT_PROJECT = ('auth', 'collections', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
 
 
 def log_config(command: str | None) -> None:
@@ -481,6 +482,8 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
             if pipelines.is_builtin(run_context.type, config):
               runtime_metrics: dict | None = pipelines.run_pipeline(run_context)
             else:
+              # (a collection's member about a region of its input: does run() read which?)
+              region_use.watch(run_context)
               runtime_metrics = entrypoint_module(config).run(run_context)
           except Exception as e:
             exc_type, exc_value, exc_traceback = sys.exc_info()
@@ -1014,6 +1017,19 @@ def print_metrics(metrics: dict, definitions: dict | None = None) -> None:
   ui.echo(json.dumps(metric_value(metrics), sort_keys=True), err=False)
 
 
+def say_region_not_read(run_context) -> None:
+  """The run is about a region of its input that its code never read (qaboard/region_use.py): said in its log, and by `qa batch` once for all its runs"""
+  region_use.note(run_context.output_dir)
+  if 'QA_BATCH' not in os.environ:
+    ui.warning(region_use.message(), hint=region_use.HOW_TO_READ)
+    return
+  try:
+    with (run_context.output_dir / 'log.txt').open('a') as log:
+      log.write(f"warning: {region_use.message()}\n{region_use.HOW_TO_READ}\n")
+  except OSError:
+    pass
+
+
 def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_database=False, print_summary=False):
   """
   Computes computes various success metrics and outputs.
@@ -1046,6 +1062,10 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
     ui.error(f"Your `postprocess` function raised an exception: {exc_value!r}")
     ui.echo(''.join(traceback.format_exception(exc_type, exc_value, exc_traceback)), fg='red')
     metrics = {**runtime_metrics, 'is_failed': True}
+
+  region_not_read = not metrics.get('is_failed') and not run_context.obj.get('dryrun') and region_use.not_read(run_context, entrypoint_module(config))
+  if region_not_read:
+    say_region_not_read(run_context)
 
   if 'is_failed' not in metrics:
     # run() may leave it out: it didn't fail
@@ -1129,6 +1149,9 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
     del metrics['params']
   # the earlier attempts whose logs are next to the run's (qaboard/attempts.py)
   output_data.update(attempts.kept_logs_data(run_context.output_dir))
+  if region_use.is_watched(run_context):
+    # None once it reads it: the server keeps the `data` of an earlier end
+    output_data['region_not_read'] = region_not_read or None
 
 
   if save_manifests_in_database:
@@ -1422,6 +1445,8 @@ def print_batch_summary(jobs):
       *(f"  {job.run_context.rel_input_path}  {serialize_config(job.run_context.configurations)}  {what}".rstrip() for job, what in unsent[:20]),
       *([f"  ... and {len(unsent) - 20} more"] if len(unsent) > 20 else []),
     ]), hint="Each run said why above, or in its log.")
+  if not_read := [job for job in jobs if job not in failed and job.region_not_read()]:
+    ui.warning(region_use.message(len(not_read), total), hint=region_use.HOW_TO_READ)
   # failures last: they're why it exits with 1
   missed = [(job, missed) for job in jobs if job not in failed and (missed := job.missed())]
   if missed:
@@ -1906,6 +1931,9 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       # Each run from --runs-file has its own tuning parameters and forwarded arguments
       extra_parameters = {**ctx.obj['extra_parameters'], **run_context.extra_parameters}
       input_forwarded_args = [*forwarded_args, *extra_parameters.pop('forwarded_args', [])]
+    elif INPUT_REGION in run_context.extra_parameters:
+      # a collection's member about a region of its input (a crop): the region is the run's (RunContext.input_region)
+      extra_parameters = {**ctx.obj['extra_parameters'], INPUT_REGION: run_context.extra_parameters[INPUT_REGION]}
     for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
       run_context.output_dir = run_output_dir(ctx.obj, run_context, tuning_params, tuning_hash, prefix_outputs_path)
       run_context.extra_parameters = run_parameters(tuning_params, input_forwarded_args)

@@ -6,6 +6,7 @@ The CLI is tested in test_cli.py
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -116,12 +117,15 @@ class TestMatchingRun(unittest.TestCase):
       if 'metadata' in case['run']:
         continue
       with self.subTest(case['name']):
-        settings = lambda run: {'database': '/a', 'configurations': ['base'], **{k: v for k, v in run.items() if k in ('database', 'platform', 'configurations')}}
+        settings = lambda run: {'database': '/a', 'configurations': ['base'], **{k: v for k, v in run.items() if k in ('database', 'platform', 'configurations', 'extra_parameters')}}
+        # in a run's data on the server, in the RunContext of `qa batch`
+        annotations = lambda run: (run.get('data') or {}).get('annotations')
         # `qa` only compares with runs that ended
-        references = [qaboard_run(f"/{r['id']}", input=r.get('path', 'night/street.png'), **settings(r)) for r in case['references'] if not r.get('is_pending')]
+        references = [{**qaboard_run(f"/{r['id']}", input=r.get('path', 'night/street.png'), **settings(r)), 'data': r.get('data')} for r in case['references'] if not r.get('is_pending')]
         for order in (1, -1):
-          found = matching_run(run_context(input='night/street.png', **settings(case['run'])), references[::order], 'closest')
-          self.assertEqual(found['output_dir_url'], dir_to_url(Path(f"/{case['reference_id']}")))
+          run = replace(run_context(input='night/street.png', **settings(case['run'])), annotations=annotations(case['run']))
+          found = matching_run(run, references[::order], 'closest')
+          self.assertEqual(found and found['output_dir_url'], case['reference_id'] and dir_to_url(Path(f"/{case['reference_id']}")))
 
   def test_closest(self):
     runs = [

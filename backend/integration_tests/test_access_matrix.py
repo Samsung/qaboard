@@ -117,6 +117,7 @@ READS = {
   'favorite_group': "the caller's favorites",
   'image_access': "tokens to read the images the caller can read",
   'import_milestones': "answers 200, with what it refused in `skipped`",
+  'create_fact_set': "anyone who reads the project makes sets of annotations: annotations are shared like the inputs",
 }
 # the project's owners' (or the objects' creator's), and admins'
 OWNED = {
@@ -134,7 +135,7 @@ SKIPPED: dict = {}
 SELF_FOR_ANONYMOUS = {'get_projects', 'directory', 'check_new_project', 'audit_actions'}
 # Objects found by their id: sequential ids must not list private projects, so outsiders get the 404 of ids that don't exist,
 # without the project's name or its owners, even when the server doesn't hide projects (access/__init__.py hidden_refusal)
-OBJECT_IDS = {'output_id', 'batch_id', 'collection_id', 'milestone_id', 'request_id', 'account_id', 'grant_id'}
+OBJECT_IDS = {'output_id', 'batch_id', 'collection_id', 'milestone_id', 'request_id', 'account_id', 'grant_id', 'set_id', 'fact_id'}
 BODY_IDS = {'stop_batch', 'redo_batch', 'rename_batch', 'move_batch'}
 # What outsiders can tell with projects.hide_from_outsiders, because it is what the request names, not who has what.
 # (The files under /s/ and the image server's images answer like paths of no project since December 2026:
@@ -217,6 +218,10 @@ def world(team, setting, make_client):
   assert milestone.status_code == 201, milestone.get_json()
   collection = alice.post('/api/v1/collections', json={"project": PROJECT, "name": "secret-collection", "inputs": [input_id]})
   assert collection.status_code == 201, collection.get_json()
+  fact_set = alice.post('/api/v1/fact-sets', json={"project": PROJECT, "name": "secret-set", "kind": "project"})
+  assert fact_set.status_code == 201, fact_set.get_json()
+  fact = alice.post(f'/api/v1/inputs/{input_id}/facts', json={"set": fact_set.get_json()["id"], "region": {"x": 0, "y": 0, "w": 1, "h": 1}, "key": "secret-label"})
+  assert fact.status_code == 201, fact.get_json()
   account = alice.post('/api/v1/service-accounts', json={"name": "secret-bot", "project": PROJECT, "role": "developer"})
   assert account.status_code == 201, account.get_json()
   request_ = dave.post('/api/v1/project/access/requests', json={"project": PROJECT, "role": "viewer"})
@@ -226,7 +231,7 @@ def world(team, setting, make_client):
   alice_session = UserSession.query.join(User).filter(User.user_name == 'alice').first()
   values = {
     "output_id": output_id, "batch_id": batch_id, "input_id": input_id, "milestone_id": milestone.get_json()["id"],
-    "collection_id": collection.get_json()["id"], "account_id": account.get_json()["id"], "grant_id": grants[0]["id"],
+    "collection_id": collection.get_json()["id"], "set_id": fact_set.get_json()["id"], "fact_id": fact.get_json()["id"], "account_id": account.get_json()["id"], "grant_id": grants[0]["id"],
     "request_id": request_.get_json()["id"], "token_id": alice_token["id"], "session_id": alice_session.id if alice_session else 1,
     "commit_id": SHA, "hexsha": SHA, "project_id": PROJECT, "path": 'output/secret-image.png', "branch": 'master', "user_id": team['ids']['alice'],
     "policy_id": 1, "bucket_id": 1, "job_id": 1, "export_id": 1, "identity_id": 1, "command_id": 1, "source_id": 'x',
@@ -289,7 +294,8 @@ def request_for(rule, kind: str, values: dict, project: str, folder: str, commit
     "subject": {"type": "user", "id": values["account_id"]}, "visibility": 'private', "archived": True, "is_failed": True,
     "metrics": {"a": 1}, "gate": {"rules": []}, "groups": {}, "filters": {}, "to": project, "new_commit_id": commit,
     "database": str(STORAGE / "database"), "rel_input_path": 'inputs/x.txt', "configurations": ['base'], "size": 1,
-    # collections and inputs
+    # collections and inputs; facts, in a set of the project
+    "set": values["set_id"], "region": {"x": 0, "y": 0, "w": 1, "h": 1},
     "inputs": [{"database": str(STORAGE / "database"), "path": "inputs/x.txt"}], "group": None,
     # the image and video viewers name files by their run's folder and their path in it
     "output_dir_url_new": f"/s{folder}", "output_dir_url_ref": f"/s{folder}", "path": 'secret-image.png',
@@ -313,6 +319,10 @@ def request_for(rule, kind: str, values: dict, project: str, folder: str, commit
     query["scope"] = project
   if rule.endpoint == 'list_metadata_values':
     query["key"] = 'k'
+  if rule.endpoint == 'get_inputs_by_path':
+    # the secret run's
+    query["path"] = 'inputs/secret-input.txt'
+    query.pop("database")
   return url, query, body
 
 
@@ -320,13 +330,13 @@ def snapshot(values: dict) -> dict:
   """What the walk must not change"""
   from backend.database import db_session
   from backend.models import Output, Batch, CiCommit, Milestone, RoleGrant, Project, User
-  from backend.models import Collection
+  from backend.models import Collection, Fact
   db_session.remove()
   output = Output.query.filter(Output.id == values["output_id"]).one()
   project = Project.query.filter(Project.id == PROJECT).one()
   return {
     "runs": Output.query.count(), "batches": Batch.query.count(), "commits": CiCommit.query.count(), "milestones": Milestone.query.count(),
-    "collections": Collection.query.count(), "grants": RoleGrant.query.count(), "users": User.query.count(),
+    "collections": Collection.query.count(), "facts": Fact.query.count(), "grants": RoleGrant.query.count(), "users": User.query.count(),
     "run": [output.is_failed, output.is_pending, output.metrics, output.data.get('batch') if output.data else None],
     "batch": output.batch.label, "project": project.data, "archived": project.archived_at is not None,
   }

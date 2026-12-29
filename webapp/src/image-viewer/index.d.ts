@@ -140,6 +140,13 @@ export interface Region {
   color?: string;
   imageWidth?: number;
   imageHeight?: number;
+  /** In a layer: its color when the image has no other layer with regions, e.g. its label's */
+  labelColor?: string;
+  /** In a layer: what users can hide it by (`layerFilters`) */
+  labels?: string[];
+  score?: number;
+  /** Why it's there and what to look at, with line breaks: shown when users point at it, and select it */
+  description?: string;
   /** What it says about itself, under the thumbnails when it's shown, e.g. an annotation's */
   detail?: string;
   tags?: string[];
@@ -172,6 +179,68 @@ export interface RegionSet {
   noun?: string;
   /** How many regions it says it has, when it shows only some, e.g. the annotations of the groups users picked */
   total?: number;
+}
+
+/** Regions that show together with other layers', on or off, e.g. the ground truth and a detector's boxes */
+export interface RegionLayer {
+  id: string;
+  label: string;
+  /** Whose it is, after its name, e.g. "by Bob" */
+  owner?: string;
+  description?: string;
+  /** Its section in the Layers menu. Default: "Layers" */
+  section?: string;
+  /** Layers of the same group are listed under it, and checked together */
+  group?: string;
+  /** Its regions' (a CSS color), but for those with their own */
+  color?: string;
+  /** Default: solid */
+  line?: 'solid' | 'dashed' | 'dotted';
+  regions?: Region[];
+  /** Users look for its regions, e.g. what a detector found: when they turn it off, the viewer says that it's hidden */
+  expected?: boolean;
+  loading?: boolean;
+  error?: string;
+  /** The viewer opens on its first region when it's the only layer shown */
+  focus?: boolean;
+}
+
+/** What users hide in all the layers: the regions with one of these `labels`, and those with a lower `score` */
+export interface LayerFilters {
+  hiddenLabels: string[];
+  minScore: number;
+}
+
+/** What users changed: the layers, and the group if they checked one */
+export interface LayersChange {
+  shown: boolean;
+  layers: string[];
+  group?: string;
+}
+
+/** A rectangle in whole pixels: x, y its top-left corner, w and h at least 1 */
+export interface RegionRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * A region users can select, move and resize on the image (see `editableRegions`). Like a Region, it's in the pixels of
+ * the image shown, or of an image of size imageWidth x imageHeight: it's scaled, and edits stay in its own pixels.
+ */
+export interface EditableRegion extends Region {
+  /** What identifies it in the callbacks */
+  id: string | number;
+  /** Shown, and selectable, without handles: users can't move or resize it */
+  readOnly?: boolean;
+}
+
+/** A rectangle drawn by users, in the pixels of the image shown, whose size it says */
+export interface DrawnRegion extends RegionRect {
+  imageWidth: number;
+  imageHeight: number;
 }
 
 /** A blind test: what the image (`image`, not `reference`) is called, and whether users revealed which is which */
@@ -444,8 +513,57 @@ export interface ImageViewerProps {
   /** The id of the set shown first, e.g. "presets" */
   defaultRegionSet?: string | null;
   onRegionSetChange?: (id: string | null) => void;
+  /** Regions that show together, each layer on or off */
+  layers?: RegionLayer[];
+  /** The ids of the layers on, controlled with onShownLayersChange, or not */
+  shownLayers?: string[];
+  defaultShownLayers?: string[];
+  onShownLayersChange?: (ids: string[], change: LayersChange) => void;
+  /** Groups listed even with one layer, e.g. those users turned on: layers added to them later show too */
+  layerGroupsKept?: string[];
+  /** Users ask for the layers shown by default: with it, the menu offers it */
+  onLayersReset?: () => void;
+  /** What the menu calls it. Default: "Back to the default" */
+  layersResetText?: string;
+  /** The labels and scores hidden, controlled with onLayerFiltersChange, or not */
+  layerFilters?: LayerFilters;
+  defaultLayerFilters?: LayerFilters;
+  onLayerFiltersChange?: (filters: LayerFilters) => void;
   /** The app's actions in the regions menu */
   regionActions?: RegionAction[];
+
+  /**
+   * Editable regions (opt-in), on the first image: users select one with a click, move it by dragging, resize it by its
+   * 8 handles, move it with the arrows (Shift: 10 pixels), delete it with Delete, unselect it with Esc. Read-only ones
+   * show without handles. The viewer doesn't keep them: update them from the callbacks.
+   */
+  editableRegions?: EditableRegion[];
+  /** The id of the selected editable region (null: none), controlled with onRegionSelect, or not */
+  selectedRegion?: string | number | null;
+  defaultSelectedRegion?: string | number | null;
+  onRegionSelect?: (id: string | number | null) => void;
+  /**
+   * Whether users draw a rectangle by dragging on the image (r, or the Draw button, toggles it; Esc stops), controlled
+   * with onDrawingChange, or not. Needs onRegionCreate.
+   */
+  drawing?: boolean;
+  defaultDrawing?: boolean;
+  onDrawingChange?: (drawing: boolean) => void;
+  /** Drawing goes on after a rectangle. Default: false, it stops */
+  keepDrawing?: boolean;
+  /** A rectangle drawn, in the pixels of the image shown (whole, inside it). With it, the toolbar has a Draw button */
+  onRegionCreate?: (region: DrawnRegion) => void;
+  /**
+   * A region moved or resized, in its own pixels (whole, inside its image): once users release it, or stop pressing
+   * the arrows for a moment
+   */
+  onRegionChange?: (id: string | number, rect: RegionRect, details: { reason: 'move' | 'resize' | 'nudge' }) => void;
+  /** Users pressed Delete on the selected region */
+  onRegionDelete?: (id: string | number) => void;
+  /** Users pressed Ctrl+Z (or Cmd+Z): undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */
+  onUndo?: () => void;
+  /** The size of the first image, once known and when it changes */
+  onImageSize?: (size: { width: number; height: number }) => void;
 
   /** The reference shows first (left, or in single mode), controlled with onSwappedChange, e.g. for every viewer of a page */
   swapped?: boolean;
@@ -558,3 +676,9 @@ export declare function thumbnailUrl(image: ImageSource, region?: Region | null,
 export declare function regionAsYaml(region: Region, size: { width: number; height: number }): string;
 export declare function scaleRegion(region: Region, size: { width: number; height: number }): Region;
 export declare function clipRegion(region: Region, size: { width: number; height: number }): Region | null;
+/** A rectangle in the middle of an image, `fraction` of its size (default a quarter): e.g. for an "Add region" button */
+export declare function centeredRect(size: { width: number; height: number }, fraction?: number): RegionRect;
+/** In whole pixels, at least 1x1, inside an image of that size when it's given */
+export declare function clampRect(rect: RegionRect, size?: { width: number; height: number }): RegionRect;
+/** Whole pixels: the edges are rounded */
+export declare function snapRect(rect: RegionRect): RegionRect;

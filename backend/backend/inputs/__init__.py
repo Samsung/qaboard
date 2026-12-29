@@ -4,4 +4,5 @@ Inputs and their collections (docs/design/inputs-and-collections.md). The API: a
 - `collections`: the rules. `catalog`: the SQL. `scopes`: which projects share inputs. `same_inputs`: batches that ran the same ones
 - `files`: whether they're still there. `dates`: when they were recorded. `folders`: inputs that are folders. `previews`: sent by `qa`
 - `metadata_store`, `metadata_sync`: the metadata filters of the Inputs page, counted fast
+- `facts`: the rules of facts about inputs, in sets (annotations). `fact_catalog`: their SQL. `lineage`: which runs and inputs an input was made from
 """

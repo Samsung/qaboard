@@ -697,7 +697,7 @@ function YourInputs() {
           <Shot id="inputs/metadata-filters" caption="The camera ISP’s photos, test charts left out: values to tick or leave out, the scenes’ lux on a log scale." />
         </div>
         <p className={styles.sectionMore}>
-          <Link to="/docs/user-guide/inputs-and-collections">Inputs and collections →</Link>
+          <Link to="/docs/user-guide/data">Work with your data →</Link>
         </p>
       </div>
     </section>

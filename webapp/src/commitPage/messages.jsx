@@ -27,6 +27,7 @@ import { group_local_changes } from "../components/LocalChanges/localChanges"
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
 import { files_missing, files_missing_text, SendMissingFiles } from "../components/FilesMissing";
+import { region_not_read, ReadTheRegion } from "../components/RegionNotRead";
 import { Details, NonIdealState } from "../components/states";
 import { PointOfView, PointOfViewText } from "../pointOfView/PointOfView";
 
@@ -148,6 +149,13 @@ const FilesMissingCallout = ({ runs }) => {
     {runs.length > few_failed_runs && <Details summary={`List the ${runs.length} runs`}>{list}</Details>}
   </Callout>
 }
+
+
+// The runs about a region of their input whose code didn't read which one
+const RegionNotReadCallout = ({ runs }) => runs.length > 0 &&
+  <Callout icon="warning-sign" intent={Intent.WARNING} title={`${runs.length} ${runs.length > 1 ? 'runs' : 'run'} about a region ran on the whole input`}>
+    <ReadTheRegion/>
+  </Callout>
 
 
 // Runs started from the commit's saved artifacts say which (data.artifacts, a hash): saved again in between, its runs
@@ -307,6 +315,7 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
     {progress_message}
     {failed_message}
     <FilesMissingCallout runs={outputs.filter(o => files_missing(o))}/>
+    <RegionNotReadCallout runs={outputs.filter(region_not_read)}/>
     <MixedArtifactsCallout runs={outputs}/>
     {deleted_message}
   </Fragment>;

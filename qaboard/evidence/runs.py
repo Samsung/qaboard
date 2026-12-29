@@ -18,6 +18,7 @@ from .base import (Answer, Api, EvidenceError, EPSILON, MAX_ITEMS, RunRef, code,
                             is_public_id, one_line, run_ref, reference_ref, verdict)
 from ..filters import filter_runs
 from ..metric_directions import undeclared_definition
+from ..matching import area_label, area_of, is_other_area, is_redrawn
 from ..metrics import DEFAULT_AGGREGATION, aggregate, aggregation_of
 from ..results import HIDDEN_RUN_TYPES, ResultsError, Run
 from ..targets import describe as describe_missed
@@ -92,6 +93,7 @@ def run_row(run: Dict[str, Any], definitions: Dict[str, Any], metrics: Optional[
   numbers = {k: v for k, v in (run.get('metrics') or {}).items() if is_number(v) or (isinstance(v, str) and len(v) <= 200)}
   row = {
     'run_id': run_ref(run), 'input': run.get('test_input_path') or '', 'label': (run.get('test_input_metadata') or {}).get('label'),
+    **({'area': area} if (area := area_label(run)) else {}),
     'configs': [setting_text(c) for c in run.get('configurations') or [] if isinstance(c, str)], 'platform': run.get('platform'),
     'params': params_of(run), 'status': status_of(run), 'seconds': seconds_of(run), 'date': run.get('finished_at') or run.get('started_at') or run.get('created_date'),
     'metrics': {m: numbers[m] for m in metrics if m in numbers} if metrics is not None else numbers,
@@ -107,14 +109,16 @@ def run_row(run: Dict[str, Any], definitions: Dict[str, Any], metrics: Optional[
 
 def compared_metrics(run: Dict[str, Any], ref_run: Optional[Dict[str, Any]], definitions: Dict[str, Any], project_data: Dict[str, Any]) -> List[Dict[str, Any]]:
   new, ref = numbers_of(run.get('metrics')), numbers_of((ref_run or {}).get('metrics'))
+  # about two areas: nothing got better or worse
+  other_area = is_redrawn(area_of(run), area_of(ref_run or {}))
   names = metric_order({m: {} for m in [*new, *(m for m in ref if m not in new)]}, project_data)
   rows = []
   for name in names:
     info = describe_metric(definitions, name)
     a, b = new.get(name), ref.get(name)
-    change = change_of(a, b)
+    change = None if other_area else change_of(a, b)
     target, smaller = info['target'], info['smaller_is_better']
-    rows.append({**info, 'new': a, 'ref': b, 'delta': delta_of(a, b), 'delta_relative': finite(change),
+    rows.append({**info, 'new': a, 'ref': b, 'delta': None if other_area else delta_of(a, b), 'delta_relative': finite(change),
                  'verdict': verdict(change, smaller, within_tolerance(a, b, definitions.get(name))),
                  'on_target': (a <= target if smaller else a >= target) if is_number(target) and a is not None and smaller is not None else None})
   return rows
@@ -206,6 +210,7 @@ def run_details(api: Api, run_id: RunRef, reference_run_id: Optional[RunRef] = N
     'user': data.get('user'), 'host': data.get('host') or data.get('hostname'), 'attempts': len(attempts or []) + 1, 'files_deleted': bool(run.get('deleted')),
     'reference_run_id': reference_run_id if ref_run else None,
     'reference': {'commit': ref_run.get('commit_id'), 'batch': ref_run.get('batch_label'), 'status': status_of(ref_run), 'seconds': seconds_of(ref_run),
+                  'other_area': is_redrawn(area_of(run), area_of(ref_run)),
                   'test': test_name({**ref_run, 'label': (ref_run.get('test_input_metadata') or {}).get('label')})} if ref_run else None,
     'metrics': compared_metrics(run, ref_run, definitions, project_data),
     'texts': {k: v for k, v in (run.get('metrics') or {}).items() if isinstance(v, (str, bool)) and k != 'is_failed' and len(str(v)) <= 500},
@@ -241,6 +246,8 @@ def look_at_run(api: Api, run_id: RunRef, reference_run_id: Optional[RunRef] = N
   if ref:
     lines.append(f"Reference: run {data['reference_run_id']} on {str(ref['commit'])[:8]} (label `{ref['batch']}`), {ref['status']}"
                  + (f", {format_seconds(ref['seconds'])}" if ref['seconds'] is not None else '') + '.')
+    if ref['other_area']:
+      lines.append("The run and its reference aren't about the same area (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
   else:
     lines.append("No reference run of the same test: give `reference_run_id` or `reference` to compare with one.")
   metrics = data['metrics']
@@ -439,7 +446,7 @@ def tuning_results(api: Api, selection: Selection, metrics: Optional[Sequence[st
       by_id = {str(run_ref(r)): r for r in runs}
       for test in comparison.get('tests') or []:
         run = by_id.get(str(run_ref(test)))
-        if run is not None and reference_ref(test) is not None and not test.get('reference_is_failed'):
+        if run is not None and reference_ref(test) is not None and not test.get('reference_is_failed') and not is_other_area(test):
           for m in order:
             value = ((test.get('metrics') or {}).get(m) or {}).get('ref')
             if isinstance(value, (int, float)) and is_number(value):

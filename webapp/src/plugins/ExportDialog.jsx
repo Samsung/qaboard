@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import styled from "styled-components";
 
 import {
@@ -38,7 +38,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { useSiteConfig, useSharedPaths, useExportDestinations } from "../hooks/server";
 import { parse_template, file_name_parts, render_parts, FIELDS } from "../export/names";
 import {
-  LAYOUTS, SEPARATORS, SETTINGS_FORMATS, SETTINGS_ASSIGN, SETTINGS_JOIN, CONFIGURATIONS, PLATFORM, BATCH, DATABASE, ABSENT,
+  LAYOUTS, SEPARATORS, SETTINGS_FORMATS, SETTINGS_ASSIGN, SETTINGS_JOIN, VALUE_ONLY, ABSENT,
   default_naming, layout_of, export_runs, request_runs, item_fields, example_file, guess_file_in_names, crop_template,
   saved_settings, presets_for, preset_fit, may_be_images, SIDE_SEPARATORS, side_separator, with_side_separator,
   bucket_downloads, human_size,
@@ -49,6 +49,10 @@ import { ExportProblems } from "../export/ExportProblems";
 import { useCrops, useShownRegionSets, DEFAULT_MAX_FOUND, MAX_FOUND } from "../export/useCrops";
 import { runs_url, python_snippet } from "./ScriptPlugin";
 import { Callout, Heading } from "../components/headings";
+import { CollectionStep } from "../export/CollectionStep";
+import { export_provenance, collection_request, collection_problem } from "../export/collection";
+import { useCollections } from "../inputs/hooks";
+import { name_problem, collection_path, pretty_name } from "../inputs/api";
 import { download_in_frame } from "../export/download";
 import { ExportLaterStatus, useExportsBucket } from "../export/ExportLater";
 import { ref } from "../publicIds";
@@ -335,7 +339,7 @@ const SettingsPicker = ({ plan, naming, update, onToggle }) => <div style={{ mar
   <div role="group" aria-label="Settings in names" style={{ display: 'flex', flexWrap: 'wrap', gap: '0 16px' }}>
     {plan.candidates.map(c => <Checkbox key={c.key} inline style={{ margin: '2px 0' }} checked={plan.picked.includes(c.key)} onChange={() => onToggle(c.key)}
       labelElement={<Tooltip content={`${plural(c.values, 'value')}${c.needed ? ', tells runs on the same input apart' : c.on_input ? ', differs between runs on the same input, but the settings checked tell them apart already' : ', only differs between inputs'}`} placement="top" hoverOpenDelay={300}>
-        <span>{[CONFIGURATIONS, PLATFORM, BATCH, DATABASE].includes(c.key) ? c.key : <code>{c.key}</code>}{c.needed && <span className={Classes.TEXT_MUTED}> (needed)</span>}</span>
+        <span>{VALUE_ONLY.includes(c.key) ? c.key : <code>{c.key}</code>}{c.needed && <span className={Classes.TEXT_MUTED}> (needed)</span>}</span>
       </Tooltip>}/>)}
   </div>
   {plan.picked.length > 0 && <Row style={{ marginTop: 6 }}>
@@ -455,6 +459,11 @@ const ExportDialog = ({
   const [result, setResult] = useState(null);
   // what's open: the settings picker, renaming new and reference, more options
   const [open_part, setOpenPart] = useState(null);
+  // saved as a collection: copies, registered as inputs with their runs (backend/export_collections.py)
+  const [collection, setCollection] = useState({ enabled: false, name: '', description: '', notes: null, visibility: 'personal' });
+  const updateCollection = changes => setCollection(c => ({ ...c, ...changes }));
+  const { can_share, can_create } = useCollections(isOpen ? project : null);
+  const queryClient = useQueryClient();
   const [more, setMore] = useState(false);
   const path_id = useId();
   const template_id = useId();
@@ -487,12 +496,12 @@ const ExportDialog = ({
   // crops: the sources users picked, else what the viewers show, else the presets
   const images = may_be_images(path);
   const crops_enabled = images && !!settings.crops;
-  const shown_sets = useShownRegionSets(path);
+  const shown_sets = useShownRegionSets(path, project);
   // what users picked in this dialog, else what the viewers show, else what they picked last time
   const [sources_picked, setSourcesPicked] = useState(false);
   const chosen_sources = sources_picked || shown_sets.length === 0 ? (settings.crop_sources ?? null) : null;
   const max_found = Math.min(MAX_FOUND, Math.max(1, Math.round(Number(settings.crop_max) || DEFAULT_MAX_FOUND)));
-  const crops = useCrops({ enabled: crops_enabled, picked: chosen_sources, shown: shown_sets, files: path, new_batch, ref_batch, max_found });
+  const crops = useCrops({ project, enabled: crops_enabled, picked: chosen_sources, shown: shown_sets, files: path, new_batch, ref_batch, max_found });
   const crop_sources = crops.picked;
   const whole_files = settings.whole_files ?? true;
   // the folders the pattern matches, with their files
@@ -514,8 +523,13 @@ const ExportDialog = ({
   // links only work on the same filesystem
   const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir_url ?? ''));
   const path_is_same_fs = !!chosen.linux && are_on_same_filesystem(linux_to_windows(chosen.linux), batch_output_fs);
-  // zips, buckets and agents' folders have copies: there's nothing to link to
-  const type = is_sent || (folder_mode === 'path' && !path_is_same_fs) ? 'copy' : (settings.type ?? 'link');
+  // collections are of files in the server's folders: not zips, buckets or team machines. Developers only (CollectionStep)
+  const in_folder = dest.offer === 'folder' && !is_sent;
+  const as_collection = collection.enabled && in_folder && can_share !== false && can_create !== false;
+  // zips, buckets and agents' folders have copies: there's nothing to link to; links break when runs are cleaned up:
+  // collections are of copies
+  const type = is_sent || as_collection || (folder_mode === 'path' && !path_is_same_fs) ? 'copy' : (settings.type ?? 'link');
+  const provenance = export_provenance({ project, commit: new_commit_id, batch: selected_batch_new, filter: filter_batch_new, files: path, nb_crops: crops_enabled ? nb_regions : 0 });
 
   const body = {
     project,
@@ -535,7 +549,11 @@ const ExportDialog = ({
       new: { project, commit: new_commit_id, batch: selected_batch_new, filter: filter_batch_new ?? '', label: plan.labels.new },
       ...(has_reference ? { reference: { project: ref_project ?? project, commit: ref_commit_id, batch: selected_batch_ref, filter: filter_batch_ref ?? '', label: plan.labels.reference } } : {}),
     },
+    // saved as a collection: the preview checks all but its name (checked apart, below), so that typing the name, the
+    // description or the notes doesn't plan the export again. The export sends it whole (collection_body)
+    ...(as_collection ? { collection: {} } : {}),
   };
+  const collection_body = as_collection && collection.name.trim() && !name_problem(collection.name) ? collection_request({ ...collection, provenance }) : null;
   const key = signature(JSON.stringify(body));
   // a zip is named with the export's id: the same zip keeps it (downloading it again), other settings get a new one
   const settings_key = signature(JSON.stringify({ ...body, folder: { ...body.folder, id: null } }));
@@ -556,6 +574,15 @@ const ExportDialog = ({
   });
   const is_current = preview.data && !preview.isPlaceholderData && debounced_key === key;
   const p = can_preview ? preview.data : null;
+  // the collection's name: whether it's taken, a light request of its own
+  const debounced_name = useDebounced(collection_body?.name ?? null, 300);
+  const name_check = useQuery({
+    queryKey: ['collection-name', project, debounced_name],
+    queryFn: async ({ signal }) => (await http.get('/api/v1/collections/name-check', { params: { project, name: debounced_name }, signal, background: true })).data,
+    enabled: isOpen && as_collection && !!debounced_name && debounced_name === collection_body?.name,
+    gcTime: 60 * 1000,
+    retry: false,
+  });
   const checking = can_preview && (!is_current || preview.isFetching);
 
   // the names, as colored parts: the server's when it listed the files, else an example from the pattern
@@ -626,12 +653,16 @@ const ExportDialog = ({
   // made in the request, downloaded at once by the browser, or made later (big zips are prepared: the preview says)
   const flow = dest.flow(p);
   const email = p?.email;
-  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !copy_check?.server_error && !downloads?.error && !zip_error && !refusal;
+  // the collection: a name nobody took, and nothing the server refuses (too many files, files already there...)
+  const collection_ready = !as_collection || (!!collection_body && name_check.data?.available === true && name_check.data?.name === collection_body.name
+    && !!p?.collection_check && !collection_problem(p.collection_check));
+  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !copy_check?.server_error && !downloads?.error && !zip_error && !refusal && collection_ready;
   const done = (data, export_type) => {
-    track('export_start', { export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
+    track('export_start', { as_collection, export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
     // the next export starts with these settings. Which settings names say depends on the runs: the next export
-    // picks what it needs (presets keep them, for scripts that expect them)
-    setLast(project, saved_settings({ ...settings, settings_keys: null, files: path, ...(is_sent ? {} : { type }), ...(target ? { agent_target: target.key } : {}) }));
+    // picks what it needs (presets keep them, for scripts that expect them). A collection's copies are forced: the
+    // user's own choice is kept
+    setLast(project, saved_settings({ ...settings, settings_keys: null, files: path, ...(is_sent ? {} : { type: as_collection ? settings.type : type }), ...(target ? { agent_target: target.key } : {}) }));
   };
   // the browser downloads the zip itself, with its progress; what the server refuses shows here
   const downloadZip = request => {
@@ -668,8 +699,9 @@ const ExportDialog = ({
       return;
     }
     setExporting(true);
-    http.post(dest.endpoint(p), body, { params: { project } })
+    http.post(dest.endpoint(p), collection_body ? { ...body, collection: collection_body } : body, { params: { project } })
       .then(({ data }) => {
+        if (data.collection?.id) queryClient.invalidateQueries({ queryKey: ['collections'] });
         if (data.nb_files_exported === 0 && data.nb_failed > 0)
           toaster.show({ message: 'Nothing was exported: the dialog says why.', intent: Intent.DANGER });
         else
@@ -678,6 +710,8 @@ const ExportDialog = ({
         done(data, type);
         // the next export goes to a new folder
         setFolderId(new_folder_id());
+        // saved: the next export is another collection
+        if (data.collection?.id) setCollection(c => ({ ...c, enabled: false, name: '', notes: null }));
       })
       .catch(error => {
         const message = errorMessage(error);
@@ -810,9 +844,10 @@ const ExportDialog = ({
   const more_options = <>
     {!is_sent && <FormGroup label="As" helperText={type === 'link'
       ? 'Links: nothing is copied, the exported files are the runs\' files. Don\'t edit them.'
+      : as_collection ? 'Copies: a collection\'s files must outlive the runs, links break when runs are cleaned up.'
       : folder_mode === 'path' && !path_is_same_fs && folder_path ? `Copies: links only work on the same filesystem (${batch_output_fs}).` : 'Copies: they take space of their own.'}>
       <SegmentedControl aria-label="As" small value={type} onValueChange={value => update({ type: value })}
-        options={[{ label: 'Links', value: 'link', disabled: folder_mode === 'path' && !path_is_same_fs }, { label: 'Copies', value: 'copy' }]}/>
+        options={[{ label: 'Links', value: 'link', disabled: as_collection || (folder_mode === 'path' && !path_is_same_fs) }, { label: 'Copies', value: 'copy' }]}/>
     </FormGroup>}
     <Row>
       <FormGroup label="The file in names">
@@ -895,6 +930,12 @@ const ExportDialog = ({
       {p.errors.length > 0 && <Callout intent="danger" icon="issue" title="Errors" style={{ marginBottom: 8 }}>
         <ProblemList items={p.errors.map(e => <code key={e}>{e}</code>)}/>
       </Callout>}
+      {as_collection && collection_problem(p.collection_check) && p.collection_check.reason !== 'name_taken' && <Callout intent="danger" icon="folder-close" title="Can't save it as a collection" style={{ marginBottom: 8 }}>
+        {p.collection_check.error}
+      </Callout>}
+      {as_collection && collection_body && p.collection_check && !p.collection_check.error && <p className={Classes.TEXT_MUTED} style={{ marginBottom: 6 }}>
+        Then saved as the collection <strong>{pretty_name(collection_body.name)}</strong> ({collection_body.shared ? 'everyone on the project' : 'only you'}): {plural(p.nb_files, 'input')}, each made from its run's input.
+      </p>}
       {copy_check && <CopyCheck check={copy_check} folder={p.folder} onFix={update} fixes={[
         !(folder_mode === 'path' && !path_is_same_fs) && { text: 'Export links instead', fix: { type: 'link' } },
         folder_mode === 'path' && copy_check.folder_error && { text: 'Export into a new folder', fix: { folder_mode: 'new' } },
@@ -955,8 +996,15 @@ const ExportDialog = ({
       : <Callout intent={nb_failed || other_errors.length || result.nb_skipped ? 'warning' : 'success'} icon={nb_failed ? 'warning-sign' : 'tick'}
           title={`${plural(result.nb_files_exported, 'file')} exported from ${plural(result.nb_runs, 'run')}${nb_failed ? `, ${plural(nb_failed, 'file')} failed` : ''}`}>
           <Paths folder={result.folder}/>
+          {result.collection?.id && <p style={{ margin: '6px 0 0' }}>
+            Saved as the collection <Link to={collection_path(project, result.collection)}><strong>{pretty_name(result.collection.name)}</strong></Link>: {plural(result.collection.size, 'input')}, each saying which run made it.
+            {' '}Use it in batch files (<code>collections: [{result.collection.ref}]</code>) and scripts (<code>qaboard.collections.get("{result.collection.ref}")</code>).
+          </p>}
+          {result.collection?.error && <Callout intent="warning" icon="folder-close" title="Not saved as a collection" style={{ margin: '6px 0' }}>
+            {result.collection.error}
+          </Callout>}
           {result.mapping && <p style={{ margin: '6px 0 0' }}><code>{result.mapping}</code> in the folder lists each file and where it comes from: its run, input and settings (with the runs' configurations in <code>{result.mapping.replace(/\.csv$/, '.json')}</code>).</p>}
-          {result.type === 'link' && <p style={{ margin: '4px 0 0' }} className={Classes.TEXT_MUTED}>The files are links to the runs' files, not copies: don't edit them.</p>}
+          {result.type === 'link' && !result.collection && <p style={{ margin: '4px 0 0' }} className={Classes.TEXT_MUTED}>The files are links to the runs' files, not copies: don't edit them.</p>}
           {result.nb_downloaded > 0 && <p style={{ margin: '4px 0 0' }}>
             {plural(result.nb_downloaded, 'file was', 'files were')} downloaded from the project's bucket ({human_size(result.downloaded_bytes ?? 0)}){result.type === 'link' ? ': they are copies, not links' : ''}.
           </p>}
@@ -974,7 +1022,7 @@ const ExportDialog = ({
   const layouts = LAYOUTS.filter(l => !l.needs_reference || both || layout === l.key);
   const export_text = finding.length > 0
     ? `Finding regions… ${finding.reduce((n, s) => n + s.searched, 0)}/${finding.reduce((n, s) => n + s.total, 0)}`
-    : dest.button({ p, current: is_current, email, target });
+    : dest.button({ p, current: is_current, email, target }) + (as_collection && p && is_current ? ' as a collection' : '');
 
   return <Dialog isOpen={isOpen} onClose={onClose} title="Export files" icon="export" style={{ width: 'min(1180px, calc(100vw - 32px))' }}
     onOpened={() => path_input.current?.focus()}>
@@ -1061,6 +1109,9 @@ const ExportDialog = ({
                   <InputGroup id={`${template_id}-name`} value={folder_name} placeholder="e.g. night-scenes-for-review" onChange={e => setFolderName(e.target.value)}/>
                 </FormGroup>}
           </Step>
+
+          {in_folder && <CollectionStep project={project} value={collection} onChange={updateCollection} provenance={provenance} can_share={can_share} can_create={can_create}
+            name_check={as_collection && name_check.data?.name === collection_body?.name ? name_check.data : null}/>}
 
           <Button variant="minimal" size="small" icon={more ? 'chevron-down' : 'chevron-right'} onClick={() => setMore(!more)} aria-expanded={more}>
             More options{changed > 0 && <Tag minimal round style={{ marginLeft: 6 }}>{changed} changed</Tag>}

@@ -60,6 +60,9 @@ export type Mismatch = {
   platform: string | null;
   test_input_path: string | null;
   extra_parameters: Run["extra_parameters"] | null;
+  /** The runs are about regions of their input, and the reference run's is another. `redrawn`: the same annotation, moved or
+   * resized since. Without x, y, w, h when the reference run is on the whole input. undefined for the same area */
+  region?: { redrawn: boolean; type?: string; x?: number; y?: number; w?: number; h?: number };
   /** how many other reference runs are as close. undefined without any */
   alternatives?: number;
 };
@@ -89,6 +92,8 @@ export type Run = Omit<api.Run, "id"> & {
   extra_parameters_str: string;
   /** all its parameters: the mappings of its configurations, then its tuning parameters */
   params: Record<string, any>;
+  /** for runs about a region of their input, what to call it next to its batch's others (area_labels in utils/runArea.js) */
+  area_label?: string;
   /** metrics that scripts added after the run, by name */
   added_metrics: Record<string, api.AddedMetric>;
 };
@@ -680,7 +685,7 @@ export type Page = Pick<Comparison, "project" | "labels" | "ref_batch" | "ref_lo
 };
 
 /** What a run needs: a look first, or nothing (attention_of in selectors/attention.js) */
-export type AttentionKind = "failed" | "missed" | "regressed" | "changed" | "improved" | "unmatched" | "uncompared" | "pending" | "small" | "same";
+export type AttentionKind = "failed" | "missed" | "regressed" | "changed" | "improved" | "area" | "unmatched" | "uncompared" | "pending" | "small" | "same";
 
 /** What changed in a run vs its reference run (attention_of) */
 export type Attention = {

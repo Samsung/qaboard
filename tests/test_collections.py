@@ -4,6 +4,8 @@ with the server faked: requests get the answers of GET /api/v1/collections/resol
 """
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from importlib import import_module, reload
@@ -305,6 +307,34 @@ class TestBatches(FakeServerTestCase):
     # the project of the qaboard.yaml
     self.assertEqual(server.requests[0]['params'], {"project": "group/repo/sub", "ref": "night/hard@2"})
 
+  def test_regions_of_members_are_given_to_their_runs(self):
+    """A member about a region of its input (a crop) is a run of its own, that gets the region as RunContext.input_region"""
+    from qaboard.run import RunContext
+    answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'b.txt'))
+    answer['inputs'][0]['region'] = {'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10,
+                                     'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'group/repo', 'version': 3}}
+    answer['inputs'][1]['region'] = {'x': 5, 'y': 5, 'w': 5, 'h': 5}
+    self.serve({('group/repo/sub', 'crops'): (200, answer)})
+    runs = self.runs('my-batch:\n  collections: crops\n')
+    self.assertEqual([(r.rel_input_path.as_posix(), r.input_region) for r in runs], [
+      ('a.txt', {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}), ('a.txt', {'type': 'bbox', 'x': 5, 'y': 5, 'w': 5, 'h': 5}), ('b.txt', None)])
+    # in the run's parameters: another run folder than the whole input's, or another region's
+    self.assertEqual(runs[0].extra_parameters, {'input_region': {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}})
+    self.assertEqual(runs[0].params['input_region'], {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4})
+    self.assertEqual(runs[2].extra_parameters, {})
+    from qaboard.conventions import run_dir_in_commit
+    # which box it was: for QA-Board, not for run(), whose folder's hash doesn't have it
+    region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10}
+    self.assertEqual([r.annotations for r in runs], [[{'id': 'abcdefghijklmnop', 'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'group/repo', 'version': 3, 'region': region}], None, None])
+    self.assertNotIn('sky', json.dumps(runs[0].params))
+    # collections saved before servers kept the labels
+    answer['inputs'][0]['region'].pop('annotation')
+    self.assertEqual(self.runs('my-batch:\n  collections: crops\n')[0].annotations, [{'id': 'abcdefghijklmnop', 'region': region}])
+    dirs = {run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}
+    self.assertEqual(len(dirs), 3)
+    # runs without a collection have none
+    self.assertIsNone(RunContext(type='t', input_path=self.database / 'c.txt', database=self.database, platform='linux', configurations=[]).input_region)
+
   def test_only_collections(self):
     """Without inputs, a batch runs on its collections only, not on every input of the database"""
     self.serve({('group/repo/sub', 'night'): (200, resolved(name='night', inputs=self.inputs('b.txt')))})
@@ -479,6 +509,23 @@ class TestShow(FakeServerTestCase):
     self.assertEqual(result.exit_code, 0, result.output)
     self.assertEqual(result.stdout, "/data\ta.txt\n/data\tb.txt\n")
     self.assertIn("night/hard-cases@2: 2 inputs", result.stderr)
+
+  def test_outside_a_project(self):
+    """The collection says its project: no qaboard.yaml is needed"""
+    env = {**os.environ, 'PYTHONPATH': str(ROOT), 'QABOARD_URL': 'http://127.0.0.1:9', 'QABOARD_IGNORE_SITE': '1'}
+    with tempfile.TemporaryDirectory() as tmp:
+      show = lambda ref: subprocess.run([sys.executable, '-m', 'qaboard', 'collections', 'show', ref], cwd=tmp, env=env, capture_output=True, text=True).stderr
+      # it asks the server, which is away here
+      self.assertIn("Could not reach QA-Board at http://127.0.0.1:9", show('group/repo:night@2'))
+      self.assertIn("Which project's collection? Write group/repo:night@2, give --project group/repo", show('night@2'))
+
+  def test_regions_are_told_apart(self):
+    from qaboard.input_collections import collections
+    answer = {**resolved(), "inputs": [{"id": 1, "database": "/data", "path": "a.txt", "region": {"type": "bbox", "x": x, "y": 2, "w": 3, "h": 4, **more}}
+                              for x, more in ((1, {"annotation": {"labels": ["car", "dark"]}}), (5, {}))]}
+    self.serve({('group/repo', 'crops'): (200, answer)})
+    result = CliRunner().invoke(collections, ['show', 'crops', '--project', 'group/repo'])
+    self.assertEqual(result.stdout, "/data\ta.txt\tcar, dark 3×4 at (1, 2)\n/data\ta.txt\t3×4 at (5, 2)\n")
 
   def test_json(self):
     from qaboard.input_collections import collections

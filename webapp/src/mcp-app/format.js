@@ -126,4 +126,4 @@ export const known = value => /^<.*>$/.test(text(value)) ? "" : text(value);
 // "@alice| tuning" is Alice's own batch, from their computer: `batch_name` in ../utils.js
 export const labelName = label => { const [, who, name] = text(label).match(/^@([^|]+)\| (.*)$/) ?? []; return who ? `${who} · ${name === "default" ? "local run" : name}` : text(label); };
 // What a run is about, in a line: its input and what sets it apart
-export const runName = run => [text(run.label || run.input), ...strings(run.configs)].filter(Boolean).join(" · ");
+export const runName = run => [text(run.label || run.input), text(run.area), ...strings(run.configs)].filter(Boolean).join(" · ");

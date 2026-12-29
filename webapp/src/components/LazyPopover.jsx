@@ -63,32 +63,43 @@ export const LazyPopover = ({ children, className, ...props }) => {
 };
 
 
-// A <PopoverNext> that opens on hover (or keyboard focus), e.g. what we know about a run when hovering its name.
+// A <PopoverNext> that opens on hover, or with Enter once its target has the focus, e.g. what we know about a run when hovering its name.
+// Not on focus: people who go through the page with Tab would fall in a menu at each run.
 // Moving across a list creates none: only those users stay on. Clicks go through to the target's parents,
 // e.g. to expand a row.
 export const LazyHoverPopover = ({ children, className, hoverOpenDelay = 400, hoverCloseDelay = 300, ...props }) => {
-  const [reached, setReached, target] = useReached();
+  // null, 'hover', or 'key': a menu that takes the focus and gives it back
+  const [reached, setReached] = useState(null);
+  const target = useRef(null);
   const timer = useRef(null);
-  if (reached)
+  const gives_back = useRef(false);
+  useLayoutEffect(() => {
+    if (reached !== null || !gives_back.current) return;
+    gives_back.current = false;
+    target.current?.focus();
+  }, [reached]);
+  const onKeyDown = event => {
+    if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setReached('key');
+  };
+  const props_of_target = { 'aria-keyshortcuts': 'Enter', tabIndex: children.props.tabIndex ?? 0, onKeyDown };
+  if (reached === 'key')
     return <PopoverNext
-      className={className}
-      interactionKind="hover"
-      hoverOpenDelay={hoverOpenDelay}
-      hoverCloseDelay={hoverCloseDelay}
-      lazy
-      defaultIsOpen={reached === 'hover' || reached === 'focus'}
-      {...props}
-    >
-      {cloneElement(children, { ref: target })}
-    </PopoverNext>;
+      key="key" className={className} interactionKind="click" defaultIsOpen autoFocus {...props}
+      onClosed={() => { gives_back.current = true; setReached(null); }}
+    >{cloneElement(children, { ref: target, ...props_of_target })}</PopoverNext>;
+  if (reached === 'hover')
+    return <PopoverNext
+      key="hover" className={className} interactionKind="hover" openOnTargetFocus={false}
+      hoverOpenDelay={hoverOpenDelay} hoverCloseDelay={hoverCloseDelay} lazy defaultIsOpen {...props}
+    >{cloneElement(children, { ref: target, ...props_of_target })}</PopoverNext>;
   return <span
     className={wrapper_class(className)}
     role="presentation"
     onMouseEnter={() => { timer.current = setTimeout(() => setReached('hover'), hoverOpenDelay); }}
     onMouseLeave={() => clearTimeout(timer.current)}
     onPointerDown={event => event.pointerType !== 'touch' && clearTimeout(timer.current)}
-    onFocus={event => keyboard_focus(event) && setReached('focus')}
-  >
-    {cloneElement(children, { tabIndex: children.props.tabIndex ?? 0 })}
-  </span>;
+  >{cloneElement(children, { ref: target, ...props_of_target })}</span>;
 };

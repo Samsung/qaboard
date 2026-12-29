@@ -1,0 +1,7 @@
+street:
+  inputs: [street]
+  configs: [size-320]
+
+street-regions:
+  collections: [street/missed]
+  configs: [size-320]

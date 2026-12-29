@@ -78,7 +78,7 @@ if any:
 |---|---|
 | `read` | Read projects, commits, runs and files. |
 | `ingest` | Send results (`qa run`, `qa batch`), and [add metrics to runs](#add-metrics). |
-| `act` | Redo runs, start or delete batches, save milestones. |
+| `act` | Redo runs, start or delete batches, save milestones, change [annotations](#annotations). |
 | `admin` | Use the admin API: the server's settings, users, storage (admins only). [Set up the server](#administration). |
 
 <details>
@@ -358,7 +358,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `deleted` | Its files were deleted. |
 | `output_type` | `optim_iteration` for the evaluations of an [automated tuning](/docs/auto-optimization). |
 | `output_dir_url` | Its folder, as a path on the server: see [Download a file](#download). |
-| `data` | What else the server knows: who sent it (`submitted_by`), the parameters it reported (`params`), who added which metrics (`added_metrics`). |
+| `data` | What else the server knows: who sent it (`submitted_by`), the parameters it reported (`params`), who added which metrics (`added_metrics`), and the [regions](/docs/user-guide/annotations#crops) it ran on, as they were then (`annotations`). |
 | `created_date`, `queued_at`, `started_at`, `finished_at` | When. |
 
 </details>
@@ -435,6 +435,24 @@ curl -i "$QABOARD_URL/api/v1/commits?project=kitefin/detector&q=committer:arjun&
 `GET /milestones?project=<project>` lists the shared [milestones](/docs/references-and-milestones), and yours when you
 send a token: each with its `label`, `group`, `notes`, `commit`, `batch` and `filter`. Compare with one with
 `reference=<label>`.
+
+### Inputs, collections and annotations {/* #annotations */}
+`GET /inputs?project=<project>` lists a project's inputs, and `GET /collections?project=<project>` its collections. From Python, use
+`qaboard.inputs` and `qaboard.collections` ([data from scripts](/docs/data-lifecycle)).
+
+From Python, `qaboard.annotations.find()` [reads the regions](/docs/data-lifecycle#regions) of a set. To write
+[annotations](/docs/user-guide/annotations), use the API. There, a region is a **fact** about an input, in a **fact set**. Changing them takes a token with the `act` scope, and each request says from which project you look.
+
+| Request | What it does |
+|---|---|
+| `GET /inputs/by-path?project=<project>&path=<path>` | `inputs`: those with this path, with their `id`. Several databases can have it |
+| `GET /fact-sets?project=<project>` | Lists the sets |
+| `POST /fact-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `kind` (`everyone`, `project` or `personal`: who sees it) and `others_can_edit` |
+| `GET /inputs/<id>/facts?project=<project>` | An input's regions, their sets, and the input's size |
+| `POST /inputs/<id>/facts` | Adds a region: `project`, `set`, `region`, `key` (its first label), and `value`: `{labels, description, color}`. Colors are like `#e5484d` or `tomato` |
+| `PATCH /facts/<id>`, `DELETE /facts/<id>` | Changes or deletes it, with the `version` you read: `409` when someone changed it since |
+
+To import labels, e.g. a COCO file, start from [this script](/docs/data-lifecycle#import-labels).
 
 ### Add metrics to a run {/* #add-metrics */}
 A script can add the metrics it computed to a finished run. It needs a token with the `ingest` scope and the developer

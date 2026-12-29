@@ -1,0 +1,362 @@
+// The annotations of the input shown in the Inputs viewer: what the image viewer edits (editableRegions and its
+// callbacks) and what the Annotations panel lists, in one place.
+// - QA-Board's sets ("groups" here, like the image viewer's) first: editable when users write in the set, else read-only
+// - then the site's external sources (backend/annotations.py), read-only, like in run viewers (regionProviders.js)
+// Region ids: QA-Board annotations keep theirs (a number, or "new-N" while being saved), external ones are "ext:<source>:<id>".
+import { useEffect, useState } from "react";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { Intent } from "@blueprintjs/core";
+
+import { useSiteConfig, useUser } from "../hooks/server";
+import { usePrefsStore } from "../stores/prefs";
+import { toaster } from "../toaster";
+import { errorMessage } from "../api/http";
+import { ref } from "../publicIds";
+import { centeredRect } from "../image-viewer/regionEditing";
+import { annotationProvider, isGroupShown, set_color } from "../viewers/images/regionProviders";
+import { regionsQuery } from "../viewers/images/regionSearch";
+import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
+import { usePicked } from "./picked";
+import { thumbnail_url } from "./api";
+import {
+  annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, own_group, to_input_pixels, same_aspect,
+  sharing_words, group_owner, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP,
+} from "./annotations";
+
+// The frame annotations are drawn and edited in: the input's own pixels, as shown (EXIF applied).
+// - `known`: the input's size the server recorded (it decoded it, or read its header), else null
+// - `shown`: the size of the image the viewer shows, `preview`: whether it's the server's preview (1024 px at most)
+//   rather than the file itself (null: not known yet)
+// {size, problem}: `size` the input's ({width, height}), null when unknown: then nothing is drawn or moved, and
+// `problem` says why. The preview's pixels are never taken for the input's: that saved rectangles in the wrong frame.
+export const annotation_frame = ({ known, shown, preview }) => {
+  if (known) {
+    if (preview && shown && !same_aspect(shown, known))
+      return { size: null, problem: `The preview (${shown.width}×${shown.height}) isn't shaped like the input (${known.width}×${known.height}): regions can't be placed on it.` };
+    return { size: known, problem: null };
+  }
+  // the file itself: its size is the input's
+  if (preview === false && shown) return { size: shown, problem: null };
+  if (preview) return { size: null, problem: "The input's size isn't known yet (the server records it when it decodes the file): annotations can't be drawn on its preview." };
+  return { size: null, problem: null };
+};
+
+// What QA-Board's groups are called in the preferences that remember which groups users see (shared with run viewers)
+export const QABOARD_SOURCE = 'qaboard';
+
+export const external_id = (source, id) => `ext:${source}:${id}`;
+export const is_external_id = id => typeof id === 'string' && id.startsWith('ext:');
+
+// The run-like context the external sources' providers expect (regionProviders.js)
+const input_context = input => ({
+  output_new: {
+    test_input_database: input?.database,
+    test_input_path: input?.path,
+    test_input_metadata: input?.metadata ?? {},
+    deleted: false,
+  },
+});
+
+export const useAnnotationEditor = ({ project, input }) => {
+  const user = useUser();
+  const { annotation_sources } = useSiteConfig();
+  const [selected_id, setSelected] = useState(null);
+  const [drawing, setDrawingState] = useState(false);
+  // the image the viewer shows: its size, and whether it's the server's preview (InputPicture says it)
+  const [image_size, setImageSize] = useState(null);
+  const [preview, setPreview] = useState(null);
+  // 'new-group' while the dialog shows
+  const [dialog, setDialog] = useState(null);
+  // the set drawn into last: here, else in another project. It follows people to their other browsers
+  const drawn_into = usePrefsStore(state => state.annotationDrawInto);
+  const rememberGroup = usePrefsStore(state => state.setAnnotationDrawInto);
+  // another input: nothing selected, not drawing
+  const [shown_input, setShownInput] = useState(input?.id);
+  if (shown_input !== input?.id) {
+    setShownInput(input?.id);
+    setSelected(null);
+    setDrawingState(false);
+    setImageSize(null);
+    setPreview(null);
+  }
+
+  const group_info = useAnnotationGroups(project);
+  const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
+  const store = useInputAnnotations(project, input?.id, {
+    user: me,
+    own_set_name: group_info.own_set_name,
+    set_of: a => group_of(a.group),
+    // the rectangle drawn is selected: it keeps its selection once it has its id
+    onSaved: (temporary, saved, made) => {
+      setSelected(current => current === temporary ? saved.id : current);
+      if (!made) return;
+      pickGroup(made.id);
+      toaster.show({ message: `Your boxes go to your own set, ${made.name}. ${sharing_words(made)}`, intent: Intent.SUCCESS, icon: 'draw', timeout: 8000 });
+    },
+  });
+  // a box that isn't there anymore (undone, deleted by someone else) isn't selected
+  const selected = is_external_id(selected_id) || store.annotations.some(a => a.id === selected_id) ? selected_id : null;
+
+  // QA-Board's groups: the input's (with their counts), and the others users can draw into
+  const own = own_group(group_info.own_set_name, me);
+  const known_groups = [...store.groups, ...group_info.groups.filter(g => !store.groups.some(s => s.id === g.id))];
+  // the group the first box will make, while users have none
+  const new_group = group_info.isPending || known_groups.some(g => g.mine && !g.archived) ? null : own;
+  const all_groups = new_group ? [...known_groups, new_group] : known_groups;
+  const colors = Object.fromEntries(all_groups.map(group => [group.id, set_color(group)]));
+  // the one that isn't made yet, once there's a box in it
+  const listed = listed_groups(all_groups, store.annotations).filter(group => group.id !== OWN_GROUP || group.shown_count > 0).map(group => ({ ...group, shown_color: colors[group.id] }));
+  const choices = usePrefsStore(state => state.annotationGroups?.[QABOARD_SOURCE]);
+  const setChoices = usePrefsStore(state => state.setAnnotationGroups);
+  const visible = group => is_group_visible(group, choices);
+  const setVisible = (group, shown) => {
+    setChoices(QABOARD_SOURCE, { [visibility_key(group)]: shown });
+    // a hidden group's annotation isn't selected anymore
+    if (!shown && store.annotations.some(a => a.id === selected && a.group === group.id)) setSelected(null);
+  };
+  const setAllVisible = (groups, shown) => {
+    setChoices(QABOARD_SOURCE, Object.fromEntries(groups.map(group => [visibility_key(group), shown])));
+    if (!shown && store.annotations.some(a => a.id === selected && groups.some(group => group.id === a.group))) setSelected(null);
+  };
+  const group_of = id => listed.find(group => group.id === id) ?? all_groups.find(group => group.id === id) ?? null;
+  const shown_groups = new Set(listed.filter(visible).map(group => group.id));
+
+  // Drawing into: the group picked (remembered for the project), else one of the user's, else the one their first box makes
+  const drawable = drawable_groups(all_groups);
+  const can_create_groups = !!group_info.can_create && !!user?.is_logged;
+  const draw_group = default_draw_group(all_groups, [drawn_into?.[project], drawn_into?.['']]) ?? new_group;
+  const known = store.image_size ?? input_size(input);
+  // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
+  const frame = annotation_frame({ known, shown: image_size, preview });
+  const can_write = !!draw_group || can_create_groups;
+  const can_draw = !!input && !!frame.size && can_write;
+  // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
+  // it said it doesn't know it, as both are asked for together. Asked again once the preview shows.
+  const { refetch, isPending } = store;
+  const learns_size = !!input && preview === true && !!image_size && !isPending && !known && can_write;
+  const preview_url = learns_size ? thumbnail_url(project, input, 1024) : null;
+  useEffect(() => {
+    if (!preview_url) return undefined;
+    let alive = true;
+    (async () => {
+      const { data } = await refetch();
+      if (!alive || data?.image_width) return;
+      // the preview came from the browser's cache, from before the server recorded sizes: the server looks at the file
+      await fetch(preview_url, { cache: 'no-cache' });
+      if (alive) await refetch();
+    })().catch(() => {});  // the panel says that the size isn't known
+    return () => { alive = false; };
+    // oxlint-disable-next-line react/exhaustive-deps -- once per preview shown
+  }, [preview_url]);
+  function pickGroup(value) {
+    const group = all_groups.find(g => String(g.id) === String(value)) ?? null;
+    rememberGroup(project, ref(group) ?? value);
+    if (group && !visible(group)) setChoices(QABOARD_SOURCE, { [visibility_key(group)]: true });
+  }
+  // Draws into a set they can edit that the project doesn't list yet
+  const drawInto = group => {
+    group_info.add(group);
+    pickGroup(group.id);
+  };
+  // A set they archived, whose name they want again
+  const bringBack = async group => drawInto(await group_info.update(group, { archived: false }));
+  // Who sees a set and who edits it (`fields`: {kind} or {others_can_edit}). Told first when others annotated in it, and
+  // wouldn't see it anymore. The set that isn't made yet is made, as asked.
+  const queryClient = useQueryClient();
+  const share = async (group, fields, { told = false } = {}) => {
+    if (group.id === OWN_GROUP) {
+      const made = await group_info.create({ name: group.name, kind: 'everyone', ...fields });
+      return pickGroup(made.id);
+    }
+    if (!told && fields.kind && is_narrower(fields.kind, group)) {
+      const known = await queryClient.fetchQuery(annotationGroupQuery(group.id, project));
+      if (other_annotators(known).length > 0) return setDialog({ narrow: known, fields });
+    }
+    await group_info.update(group, fields);
+  };
+  const share_or_say = (...args) => share(...args).catch(error => {
+    toaster.show({ message: errorMessage(error), intent: Intent.WARNING, timeout: 10000 });
+  });
+  const setDrawing = value => {
+    setDrawingState(value);
+  };
+
+  // The site's external sources, read-only: the same queries as run viewers, so they share their cache
+  const context = input_context(input);
+  const providers = (annotation_sources ?? []).map(annotationProvider).filter(provider => !!input && provider.available(context));
+  const found = useQueries({ queries: providers.map(provider => ({ ...regionsQuery(provider, context, 'high'), enabled: !!input })) });
+  const external_choices = usePrefsStore(state => state.annotationGroups);
+  const external = providers.map((provider, i) => {
+    const { data, error, isPending } = found[i];
+    const shown = new Set((data?.groups ?? []).filter(group => isGroupShown(group, external_choices?.[provider.source])).map(group => group.id));
+    return {
+      provider,
+      source: provider.source,
+      label: provider.label,
+      group_noun: provider.group_noun,
+      groups: data?.groups ?? [],
+      regions: (data?.regions ?? []).map(region => ({ ...region, color: region.color ?? data.groups.find(group => group.id === region.group)?.color, id: external_id(provider.source, region.id), source_id: region.id })),
+      shown,
+      loading: isPending,
+      error,
+    };
+  });
+
+  // What the viewer shows and edits
+  // Annotations without their size are in the input's: not placed when it's unknown (never in the preview's pixels)
+  const fallback_size = frame.size;
+  const placeable = a => !!(a.image_width && a.image_height) || !!fallback_size;
+  const qaboard_regions = store.annotations
+    .filter(a => (shown_groups.has(a.group) || a.id === selected) && placeable(a))
+    .map(a => {
+      const group = group_of(a.group);
+      return {
+        ...annotation_region(a, { color: a.color ?? colors[a.group], fallback_size, editable: !!frame.size && !!group?.can_edit && a.can_edit !== false }),
+        // whose it is, when people point at it: like the layers of run viewers
+        layer: group ? { label: group.name, owner: group.mine ? 'yours' : `by ${group_owner(group)}` } : undefined,
+      };
+    });
+  const external_regions = external.flatMap(source => source.regions
+    .filter(region => source.shown.has(region.group))
+    .map(region => ({ ...region, readOnly: true, label: region.label ?? source.label, layer: { label: source.groups.find(group => group.id === region.group)?.label ?? source.label, owner: source.label } })));
+  const regions = [...qaboard_regions, ...external_regions];
+
+  const annotation = !is_external_id(selected) ? store.annotations.find(a => a.id === selected) ?? null : null;
+  const external_selected = is_external_id(selected) ? (() => {
+    for (const source of external) {
+      const region = source.regions.find(r => r.id === selected);
+      if (region) return { source, region, group: source.groups.find(g => g.id === region.group) ?? null };
+    }
+    return null;
+  })() : null;
+
+  // drawn into without being picked: it's the last one too. The set the first box makes: once it's made (onSaved)
+  const remember_used = group => {
+    if (group.id !== OWN_GROUP && drawn_into?.[project] !== String(ref(group))) rememberGroup(project, ref(group));
+  };
+  const create = rect => {
+    if (!draw_group) return null;
+    if (!frame.size) {
+      toaster.show({ message: frame.problem ?? "The image isn't loaded yet.", intent: Intent.WARNING, timeout: 6000 });
+      return null;
+    }
+    remember_used(draw_group);
+    const { id } = store.create({ group: draw_group.id, method: 'manual', ...to_input_pixels(rect, frame.size) });
+    setSelected(id);
+    return id;
+  };
+  // Without a pointer: a rectangle in the middle of the image, to adjust with its fields or the arrows
+  const addRectangle = () => {
+    const size = frame.size;
+    if (!size) return toaster.show({ message: frame.problem ?? "The image isn't loaded yet: its size is needed to add a region.", intent: Intent.WARNING, timeout: 4000 });
+    create({ ...centeredRect(size), imageWidth: size.width, imageHeight: size.height });
+  };
+  // A box as it is, for the set users draw into. `size`: its image's
+  const copy_of = (a, size) => {
+    const fields = copy_fields(a, group_of(a.group), draw_group);
+    return { ...fields, image_width: fields.image_width ?? size?.width, image_height: fields.image_height ?? size?.height };
+  };
+  // Someone else's box, in the set users draw into
+  const copy = a => {
+    if (!draw_group || !frame.size) return;
+    remember_used(draw_group);
+    const { id } = store.create(copy_of(a, frame.size));
+    setSelected(id);
+  };
+  const editable = id => {
+    const a = store.annotations.find(x => x.id === id);
+    return !!a && a.can_edit !== false && !!group_of(a.group)?.can_edit && !!frame.size;
+  };
+  const update = (id, changes) => editable(id) ? store.update(id, changes) : null;
+  // Those ticked, on any image: the sets they can edit
+  const ticks = usePicked(project);
+  const can_change = ({ annotation: a }) => a.can_edit !== false && (group_of(a.group)?.can_edit ?? true);
+  const copyMany = async picks => {
+    remember_used(draw_group);
+    await store.copyMany(picks, draw_group, pick => copy_of(pick.annotation, pick.frame));
+  };
+  const relabelMany = (picks, labels_of) => store.relabelMany(picks, a => labels_of(a.labels));
+  const removeMany = async picks => {
+    if (picks.some(pick => pick.annotation.id === selected)) setSelected(null);
+    ticks.remove((await store.removeMany(picks)).map(pick => pick.annotation.id));
+  };
+  const remove = id => {
+    if (!editable(id)) return null;
+    if (selected === id) setSelected(null);
+    return store.remove(id);
+  };
+
+  return {
+    project,
+    input,
+    user,
+    // QA-Board's groups
+    groups: listed,
+    all_groups,
+    group_of,
+    visible,
+    setVisible,
+    setAllVisible,
+    drawable,
+    draw_group,
+    pickGroup,
+    drawInto,
+    bringBack,
+    share: share_or_say,
+    copy,
+    can_create_groups,
+    group_info,
+    // the annotations
+    annotations: store.annotations,
+    // how many: not those of archived sets, unless they show
+    count: store.annotations.filter(a => shown_groups.has(a.group) || !group_of(a.group)?.archived).length,
+    isPending: store.isPending,
+    error: store.error,
+    refetch: store.refetch,
+    external,
+    annotation,
+    external_selected,
+    selected,
+    // the arrows move it, Delete deletes it: only then do they not go to the viewer's other uses
+    selected_editable: !is_external_id(selected) && selected !== null && editable(selected),
+    setSelected,
+    drawing,
+    setDrawing,
+    can_draw,
+    // whether they have a set to draw in: `can_draw` is also false while the image loads
+    can_write,
+    create,
+    addRectangle,
+    update,
+    remove,
+    ticks,
+    can_change,
+    copyMany,
+    relabelMany,
+    removeMany,
+    image_size,
+    // the input's size annotations are in ({width, height}, null when unknown), why it's unknown, and the image shown
+    frame: frame.size,
+    frame_problem: frame.problem,
+    preview,
+    setPreview,
+    unplaced: store.annotations.filter(a => !placeable(a)).length,
+    dialog,
+    setDialog,
+    // Esc is for the viewer (stop drawing, unselect) or the dialog, not to close the Inputs viewer
+    captures_escape: drawing || selected !== null || dialog !== null,
+    // the image viewer's props
+    viewer: {
+      editableRegions: regions,
+      selectedRegion: selected,
+      onRegionSelect: setSelected,
+      drawing,
+      onDrawingChange: setDrawing,
+      onRegionCreate: can_draw ? create : undefined,
+      onRegionChange: (id, rect) => update(id, { x: rect.x, y: rect.y, w: rect.w, h: rect.h }),
+      onRegionDelete: id => remove(id),
+      onUndo: store.undoLast,
+      onImageSize: setImageSize,
+    },
+  };
+};

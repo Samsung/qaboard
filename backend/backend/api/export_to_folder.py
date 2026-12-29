@@ -25,7 +25,7 @@ from sqlalchemy.orm import joinedload
 
 
 from qaboard.conventions import serialize_config
-from qaboard.matching import run_distance
+from qaboard.matching import area_of, area_rank, is_redrawn, run_distance
 from qaboard.filters import searched_text
 from backend.flask_app import app
 from backend.database import db_session
@@ -103,17 +103,21 @@ def matching_output(output_reference, outputs):
   Return the output from a given batch that looks most similar to a given output, like the web app.
   This helps us compare an output to historical results.
   """
-  possible_matching_outputs = [o for o in outputs if compatible(o, output_reference)]
+  def as_run(output):
+    return {'configurations': output.configurations, 'extra_parameters': output.extra_parameters, 'platform': output.platform, 'data': output.data}
+  # runs about a region of the input: the same annotation, else the same box
+  area = area_of(as_run(output_reference))
+  areas = {id(o): area_of(as_run(o)) for o in outputs}
+  ranks = {id(o): area_rank(area, areas[id(o)]) for o in outputs}
+  possible_matching_outputs = [o for o in outputs if ranks[id(o)] is not None and compatible(o, output_reference)]
   valid_outputs = [o for o in possible_matching_outputs if not o.is_pending]
   if not valid_outputs: return None
 
-  def as_run(output):
-    return {'configurations': output.configurations, 'extra_parameters': output.extra_parameters, 'platform': output.platform}
   def match_key(output):
     same_input = output.test_input.abs_path == output_reference.test_input.abs_path or output.test_input.path == output_reference.test_input.path
     # the same path in two databases is two inputs
     other_database = same_input and output.test_input.abs_path != output_reference.test_input.abs_path
-    return (0 if same_input else 1, other_database, *run_distance(as_run(output_reference), as_run(output)))
+    return (ranks[id(output)], 0 if same_input else 1, other_database, *run_distance(as_run(output_reference), as_run(output)), is_redrawn(area, areas[id(output)]))
   valid_outputs.sort(key=match_key)
   return valid_outputs[0]
 
@@ -210,8 +214,8 @@ def export_to_folder():
       return jsonify(e.body()), e.status
   else:
     # all in one place if admins chose it (storage.exports_root), else next to the commit's runs
-    from ..exports import default_dir
-    export_dir = default_dir(g.user['user_name'], project_id, m) or new_commit.repo_outputs_dir / 'share' / m[:8]
+    from ..exports import default_dir, dir_next_to_runs
+    export_dir = default_dir(g.user['user_name'], project_id, m) or dir_next_to_runs(new_commit, m[:8])
   try:
     check_storage_path(export_dir)
   except UnsafePathError as e:

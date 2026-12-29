@@ -212,8 +212,10 @@ const text_param = value => (value == null ? "" : typeof value === 'string' ? va
 export const selection_from_url = (match, search) => {
   const { path, params } = match;
   // not the run people are on (src/routing/currentRun.js): it changes at each step, and the selection renders the page
+  // nor the layers shown over the images (src/viewers/images/layerChoices.js): each viewer reads them
   const query = parse_query(search);
   delete query[url_keys.current_run];
+  delete query.layers;
   const route = route_info(path, params);
   const project = decode(params.project_id) ?? one(query.project) ?? null;
 
@@ -464,7 +466,10 @@ const project_of = pathname => {
 /** @param {any} value */
 const has_objects = value => Array.isArray(value) && value.some(item => typeof item === 'object' && item !== null);
 /** @param {Record<string, any>} query */
-export const stringify_query = query => qs.stringify(
+export const stringify_query = query => readable_paths(qs.stringify(
   Object.fromEntries(Object.entries(query).map(([key, value]) => [key, has_objects(value) ? { ...value } : value])),
   { arrayFormat: 'repeat' },
-);
+));
+// The opened input's path stays readable (src/inputs/address.js): "/", ":" and "," mean nothing in a query string
+/** @type {(search: string) => string} */
+const readable_paths = search => search.replace(/(^|&)(input|in|region)=([^&]*)/g, pair => pair.replace(/%2F/g, '/').replace(/%3A/g, ':').replace(/%2C/g, ','));

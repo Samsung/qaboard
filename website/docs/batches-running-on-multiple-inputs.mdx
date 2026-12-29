@@ -143,6 +143,8 @@ hard-cases:
   `isp/camera:night/hard-cases@2`.
 - `only` and `exclude` filter the collections' inputs too. A missing collection stops the batch; a missing input is
   skipped with a warning, like other inputs.
+- A collection can hold [regions of inputs](/docs/user-guide/annotations#crops): each is a run of its own, and your `run()`
+  [cuts the input there](/docs/user-guide/annotations#run-on-regions).
 - From scripts: `for item in qaboard.collections.get("night/hard-cases@2"): item.path`, or
   `qa collections show night/hard-cases@2`.
 

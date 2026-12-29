@@ -318,8 +318,8 @@ what they compute as a run (experimental).
 - **Production monitoring.** QA-Board compares commits before they ship.
 - **Data versioning.** Keep your datasets in DVC, lakeFS or your own storage: QA-Board reads inputs where they are,
   and [collections](/docs/user-guide/inputs-and-collections) version lists of them, not their files.
-- **Dataset curation and labeling.** Use FiftyOne, Voxel51 or your annotation tool; the image viewer can show the
-  regions people marked in another app ([annotations](/docs/user-guide/image-viewer#annotations)).
+- **Dataset curation and labeling.** Use FiftyOne, Voxel51 or your annotation tool. QA-Board keeps what a review
+  needs, boxes with labels and descriptions ([annotations](/docs/user-guide/annotations)), and shows the regions of another app next to them.
 - **A model registry, artifact lineage, reports and alerts on runs.** Runs link to your registry with badges and
   `run.log_link()`; see [compared with W&B](#wandb).
 - **A hosted service.** You run the server: Docker Compose or Kubernetes (see [deploy](/docs/deploy)). Runs save

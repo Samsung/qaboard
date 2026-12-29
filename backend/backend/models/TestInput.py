@@ -85,6 +85,11 @@ class TestInput(Base):
   # Who owns its file (a folder input's: the folder), their account's name. '': the server can't tell. NULL: the
   # input_dates job hasn't looked yet, or the server doesn't know the account's name: tried again
   file_owner: Mapped[str | None] = mapped_column(Text(), nullable=True)
+  # The size of the input's image as shown (EXIF orientation applied; a video's frames), when the server knows it:
+  # recorded when it decodes the input for a thumbnail, or reads its header (backend/thumbnails.py image_size).
+  # Annotations are in these pixels, whatever the size of the preview they were drawn on. Migration a6c8e0f2b4d6.
+  image_width: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+  image_height: Mapped[int | None] = mapped_column(Integer(), nullable=True)
 
   @property
   def abs_path(self):

@@ -70,6 +70,13 @@ test("each new run is compared with its own run in each result; those that didn'
   expect(third.nb_matched).toBe(1);
 });
 
+test("a run about another area isn't compared, nor missing from the results", () => {
+  const outputs_new = [{ id: 1, reference_id: 'a', metrics: { psnr: 30 }, reference_mismatch: { region: { x: 0, y: 0, w: 5, h: 5 } } }];
+  const ref_batch = { outputs: { a: { id: 'a', metrics: { psnr: 40 } } }, filtered: { outputs: ['a'] } };
+  const [, reference] = summary_sides([{ key: 'new', is_new: true }, { key: 'reference', is_compared: true }], outputs_new, ref_batch);
+  expect(reference).toMatchObject({ counted: [], nb_matched: 0, nb_others: 0 });
+});
+
 test("failed runs are left out of each result's numbers, unless they count", () => {
   const run = (id, psnr, more) => ({ id, metrics: { psnr }, ...more });
   const batch = runs => ({ outputs: Object.fromEntries(runs.map(r => [r.id, r])), filtered: { outputs: runs.map(r => r.id) } });

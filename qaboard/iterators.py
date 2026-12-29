@@ -24,7 +24,7 @@ from . import bucket_inputs
 from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_spec
 from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
-from .run import RunContext
+from .run import RunContext, INPUT_REGION
 from . import pipelines
 
 
@@ -429,7 +429,11 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
         sys.exit(1)
       click.secho(f'WARNING: The input "{input_.path}" of the collection "{entry.ref}" (version {collection.version}) was not found under {database}', fg='yellow', err=True)
       continue
-    contexts.append(replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id))
+    context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
+    if region := region_of(input_.region):
+      # a member about a region of its input (a crop): the run's (RunContext.input_region), another run than the input's
+      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotations=annotations_of(input_.region))
+    contexts.append(context)
   if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
     for context, metadata in zip(contexts, filter_metadata(contexts, qatools_config), strict=True):
       if only and not match(metadata, only): continue
@@ -441,6 +445,29 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     click.secho(f'WARNING: The collection "{entry.ref}" (version {collection.version}) has no inputs.', fg='yellow', err=True)
   elif not contexts and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
+
+
+def region_of(region) -> dict | None:
+  """The region of a collection's member, {type: 'bbox', x, y, w, h} (the input's pixels), as runs get it; None for a whole input"""
+  if not isinstance(region, dict):
+    return None
+  try:
+    # the type is part of the run's parameters, so of its identity: said from the start, for when there are others
+    return {'type': region.get('type') or 'bbox', **{k: int(region[k]) for k in ('x', 'y', 'w', 'h')}}
+  except (KeyError, TypeError, ValueError):
+    return None
+
+
+def annotations_of(region) -> list[dict] | None:
+  """
+  The annotation the region of a collection's member came from, as saved with the collection: [{id, set, project, labels, description, color, version, region}]. Only its
+  id and region from collections saved before servers kept the rest, None when the region wasn't an annotation's
+  """
+  if not isinstance(region, dict) or region.get('fact') is None:
+    return None
+  saved = region.get('annotation')
+  size = {key: region[key] for key in ('image_width', 'image_height') if key in region}
+  return [{'id': region['fact'], **(saved if isinstance(saved, dict) else {}), 'region': {**(region_of(region) or {}), **size}}]
 
 
 def _only_filter(batch: dict):
@@ -984,7 +1011,7 @@ def load_runs_file(path) -> list[dict[str, Any]]:
   """
   Reads the runs listed for `qa batch --runs-file`, e.g. when QA-Board redoes runs:
     {"runs": [{"input_path", "database", "type", "platform", "configurations", "extra_parameters", "job_options", "batch",
-               "collection", "collection_version", "collection_id"}]}
+               "collection", "collection_version", "collection_id", "annotations"}]}
   input_path is relative to the database. Only input_path and database are required.
   """
   try:
@@ -1034,6 +1061,7 @@ def iter_runs(runs: list[dict[str, Any]], default_type: str, default_platform: s
       collection=run.get('collection') if isinstance(run.get('collection'), str) else None,
       collection_version=_int_or_none(run.get('collection_version')),
       collection_id=_int_or_none(run.get('collection_id')),
+      annotations=run.get('annotations') if isinstance(run.get('annotations'), list) else None,
     )
 
 

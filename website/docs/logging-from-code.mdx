@@ -138,12 +138,16 @@ run.log_text("answers/prompt-3", model.generate(prompt))
 run.log_media("val/report", qb.Html(report_html))                         # any kind, or a list of them
 ```
 
+**Boxes** open in the image viewer over the reference run's, and over the [annotations](/docs/user-guide/annotations#compare) of the run's
+`input`, like your ground truth. To see them on an image your run saves too, log that file by its path:
+`run.log({"detections": qb.Image(run.output_dir / "output.png", boxes=boxes)})`.
+
 <details>
 <summary>What each kind takes</summary>
 
 | | Takes | Saved as |
 |---|---|---|
-| `qb.Image(data, caption=, boxes=)` | A file's path, bytes, a Pillow image, a matplotlib figure, or an array: HxW, HxWxC or CxHxW like PyTorch, uint8 or floats in [0, 1]. `boxes` in pixels from the top left, with an optional `label`, `score` and `group` | PNG, or the file's own format |
+| `qb.Image(data, caption=, boxes=)` | A file's path, bytes, a Pillow image, a matplotlib figure, or an array: HxW, HxWxC or CxHxW like PyTorch, uint8 or floats in [0, 1]. `boxes` in pixels from the top left, with an optional `label`, `score`, `group`, `description` and `color` | PNG, or the file's own format |
 | `qb.Audio(data, sample_rate=)` | A file's path, bytes (WAV, MP3, FLAC, OGG...), or samples: N or NxC, floats in [-1, 1] or int16 | 16-bit WAV, or the file |
 | `qb.Video(data, fps=)` | A file's path or bytes (MP4, WebM, GIF), or frames TxHxWxC (needs Pillow) | The file, or a GIF |
 | `qb.Table(columns=, data=)`, `qb.Table(dataframe=df)` | Rows of numbers, texts, booleans, and media | JSON, and a file per media cell |
@@ -430,7 +434,8 @@ run.finish()          # or run.fail("the loss diverged")
 
 | Argument | Default | What it does |
 |---|---|---|
-| `input` | The script's name | What the run works on: a path relative to the inputs' database, or any name. |
+| `input` | The script's name | What the run works on: a path relative to the inputs' database, any name, or an item of a [collection](/docs/data-lifecycle#run). |
+| `region` | The item's | The [region](/docs/user-guide/annotations#crops) of the input it's about, `{"x", "y", "w", "h"}` in its pixels: another region is another run. `run.region` has it. |
 | `configs` | `[]` | The configurations: names and mappings. |
 | `metadata` | | What [describes the input](#metadata), to group runs: a mapping. It doesn't identify the run. |
 | `experiment` | `"default"` | What the run belongs to, e.g. `"backbone/lr-sweep"`: slashes make levels of the [Runs page](/docs/user-guide/runs). Outside the CI, runs go to your own batch of that name. `batch=` is the same argument. |

@@ -13,8 +13,8 @@ import math
 import re
 from decimal import Decimal
 from dataclasses import dataclass
-from typing import Any
-from collections.abc import Iterable, Sequence
+from typing import Any, TypeGuard
+from collections.abc import Iterable, Mapping, Sequence
 
 
 # ---------------------------------------------------------------------------- JavaScript's JSON
@@ -64,11 +64,12 @@ def js_stringify(value) -> str:
 # ---------------------------------------------------------------------------- settings
 
 # Some configuration keys are used and shown by viewers: they're not settings
-HIDDEN_KEYS = ("badges", "roi", "auto_rois", "view")
+HIDDEN_KEYS = ("badges", "roi", "auto_rois", "view", "input_region")
 
 def _is_hidden(key, value) -> bool:
   # `view` is what a run asks the web app to show when it's a mapping: else it's a project's own parameter
-  return key in HIDDEN_KEYS and (key != "view" or isinstance(value, dict))
+  # and `input_region` is the region of its input a run is about (area_of): it says what ran on, not with which settings
+  return key in HIDDEN_KEYS and (key != "view" or isinstance(value, dict)) and (key != INPUT_REGION or is_box(value))
 
 @dataclass(frozen=True)
 class Token:
@@ -230,6 +231,106 @@ def settings_key(value: Any) -> tuple:
   """
   items = value if isinstance(value, list) else [value]
   return tuple(key for key in (tuple(sorted(token.full for token in config_tokens([item]))) for item in items if item is not None) if key)
+
+
+# ---------------------------------------------------------------------------- runs about a region of their input
+
+# The parameter that says which (RunContext.input_region, qaboard/run.py): a collection's member about a region (a crop)
+INPUT_REGION = 'input_region'
+
+def is_box(value) -> TypeGuard[Mapping]:
+  """{type?, x, y, w, h}: else `input_region` is a project's own parameter"""
+  return isinstance(value, Mapping) and all(_is_number(value.get(key)) for key in ('x', 'y', 'w', 'h'))
+
+@dataclass(frozen=True)
+class Area:
+  """The region of its input a run is about"""
+  box: tuple                    # its type, x, y, w, h, and 'not read' when the run ran on the whole input
+  annotation: Any = None        # the id of the annotation, when the run says which it's about (`annotations`, qaboard/payloads.py)
+
+def _box(region: Mapping) -> tuple:
+  return (region.get('type') or 'bbox', *(region[key] for key in ('x', 'y', 'w', 'h')))
+
+def _annotation(run: Mapping) -> Mapping | None:
+  """The annotation whose region is the run's: a crop's run has one"""
+  data = run.get('data')
+  said = data.get('annotations') if isinstance(data, Mapping) else None
+  found = [a for a in said if isinstance(a, Mapping)] if isinstance(said, list) else []
+  if len(found) > 1:
+    box = _box(run['extra_parameters'][INPUT_REGION])
+    found = [a for a in found if is_box(a.get('region')) and _box(a['region']) == box]
+  return found[0] if found else None
+
+def area_of(run: Mapping) -> Area | None:
+  """The area a run (a dict like the API's) is about, None for the whole input. Like webapp/src/utils/runArea.js"""
+  region = (run.get('extra_parameters') or {}).get(INPUT_REGION)
+  if not is_box(region):
+    return None
+  # its code never read which region (region_use.py): its results are the whole input's, so not the same area's
+  data = run.get('data')
+  not_read = isinstance(data, Mapping) and data.get('region_not_read') is True
+  return Area((*_box(region), 'not read') if not_read else _box(region), (_annotation(run) or {}).get('id'))
+
+def area_rank(area: Area | None, reference: Area | None) -> int | None:
+  """
+  Whether a reference run on the same input can be compared with a run: 0 for the same annotation, even redrawn since, then 1 for
+  the same box. Never another area, however close: None. Nor a whole input with a region of it. 0 for two whole inputs
+  """
+  if area is None or reference is None:
+    return 0 if area is reference else None
+  if area.annotation is not None and area.annotation == reference.annotation:
+    return 0
+  return 1 if area.box == reference.box else None
+
+def is_redrawn(area: Area | None, reference: Area | None) -> bool:
+  """Whether two runs about an annotation (area_rank 0) aren't about the same area: its box was moved or resized, or one of them never read it"""
+  return area is not None and reference is not None and area.box != reference.box
+
+def is_other_area(test: Mapping) -> bool:
+  """Whether a run of a comparison goes with a reference run about another area: its annotation was redrawn since, or one of the two never read its region. Their numbers aren't compared"""
+  return bool((test.get('reference_mismatch') or {}).get('region'))
+
+def box_text(region: Mapping) -> str:
+  """Its size and position: 256×128 at (120, 64)"""
+  return f"{js_number(region['w'])}×{js_number(region['h'])} at ({js_number(region['x'])}, {js_number(region['y'])})"
+
+def _own_label(run: Mapping) -> str | None:
+  if area_of(run) is None:
+    return None
+  labels = (_annotation(run) or {}).get('labels')
+  named = ', '.join(label for label in labels if isinstance(label, str) and label) if isinstance(labels, list) else ''
+  return named or box_text(run['extra_parameters'][INPUT_REGION])
+
+def area_label(run: Mapping) -> str | None:
+  """
+  What to call the region of its input a run is about, after the input's name: its annotation's labels ("flat-dark, sky"), else its
+  size and position. None for the whole input. `area`: as the server says it for the runs of a comparison, see area_labels
+  """
+  area = run.get('area')
+  return area if isinstance(area, str) and area else _own_label(run)
+
+def area_labels(runs: Sequence[Mapping]) -> list[str | None]:
+  """area_label() of each run. Two areas of an input that have the same labels are told apart by their size and position.
+  Like the web app's (webapp/src/utils/runArea.js), both tested on tests/fixtures/area-labels.json"""
+  labels = [_own_label(run) for run in runs]
+  boxes: dict[tuple, set] = {}
+  keys = [(run.get('test_input_database'), run.get('test_input_path'), label) for run, label in zip(runs, labels)]
+  for run, key in zip(runs, keys):
+    if (area := area_of(run)) is not None:
+      boxes.setdefault(key, set()).add(area.box)
+  return [f"{label} {box_text(run['extra_parameters'][INPUT_REGION])}" if label is not None and len(boxes[key]) > 1 else label
+          for run, label, key in zip(runs, labels, keys)]
+
+def with_area(name: str, run: Mapping) -> str:
+  """street.png · flat-dark, sky"""
+  label = area_label(run)
+  return f"{name} · {label}" if label else name
+
+def without_region(parameters: Any) -> Any:
+  """A run's parameters, but which region of the input it's about: that isn't one of its settings"""
+  if isinstance(parameters, Mapping) and is_box(parameters.get(INPUT_REGION)):
+    return {key: value for key, value in parameters.items() if key != INPUT_REGION}
+  return parameters
 
 
 # ---------------------------------------------------------------------------- runs

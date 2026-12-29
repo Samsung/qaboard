@@ -56,6 +56,14 @@ describe('side_runs', () => {
     expect(runs.map(side_warning)).toEqual([null, '≠ config', 'no run', '≠ settings', null]);
   });
 
+  test('an annotation whose box was redrawn since the reference ran, or a run people picked about another area', () => {
+    const same = { configurations: null, platform: null, test_input_path: null, extra_parameters: null };
+    const warning = mismatch => side_warning(side_runs(sides, { ...new_run, reference_mismatch: { ...same, ...mismatch } }, run('r1', { psnr: 30 }))[1]);
+    expect(warning({ region: { x: 1, y: 2, w: 3, h: 4, redrawn: true } })).toBe('area redrawn');
+    expect(warning({ region: { redrawn: false } })).toBe('other area');
+    expect(warning({ platform: 'windows', region: { x: 1, y: 2, w: 3, h: 4, redrawn: true } })).toBe('≠ settings');
+  });
+
   test('for runs started from code, other settings are no warning: trying some is their point', () => {
     const from_code = { ...new_run, data: { sdk: {} } };
     const warned = side_runs(sides, from_code, run('r1', { psnr: 30 }));
@@ -71,7 +79,7 @@ describe('side_runs', () => {
     new_run.reference_id = 'r1';
     const counts = sides.slice(1).map(side => match_counts(side, new_batch, ref_batch));
     expect(counts.map(c => [c.total, c.same, c.differ, c.missing])).toEqual([[2, 0, 1, 1], [2, 0, 0, 2], [2, 0, 1, 1], [2, 0, 0, 2]]);
-    expect(counts[2].differences).toEqual({ configurations: 1, platform: 1, test_input_path: 0, extra_parameters: 0 });
+    expect(counts[2].differences).toEqual({ configurations: 1, platform: 1, test_input_path: 0, extra_parameters: 0, region: 0 });
     expect(counts.map(match_summary)).toEqual(['1 ≠ config · 1 no run', '2 no run', '1 ≠ settings · 1 no run', '2 no run']);
     // the words of the runs' own warnings
     for (const [i, side] of sides.slice(1, 4).entries()) {
@@ -113,6 +121,13 @@ describe('metric_cells', () => {
     const missing = metric_cells(with_values([5, undefined, 7, 'ok'], 'psnr'), psnr);
     expect(missing.map(cell => cell.is_best)).toEqual([false, false, true, false]);
     expect(missing.every(cell => cell.change === undefined)).toBe(true);
+  });
+
+  test("a run about another area is neither better, worse nor the best", () => {
+    const [on_new, main, release, tuned] = with_values([30, 31.4, 45, 31], 'psnr');
+    const cells = metric_cells([on_new, main, { ...release, mismatch: { region: { x: 0, y: 0, w: 5, h: 5 } } }, tuned], psnr);
+    expect(cells.map(cell => cell.change)).toEqual(['worse', undefined, undefined, 'worse']);
+    expect(cells.map(cell => cell.is_best)).toEqual([false, true, false, false]);
   });
 
   test('from a base of 0, changes have no relative size but go one way', () => {

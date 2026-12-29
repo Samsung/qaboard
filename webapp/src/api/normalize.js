@@ -3,6 +3,7 @@
 // components and hooks never modify server data afterwards.
 import { metrics_fill_defaults, merge_metrics_definitions } from "../metrics/metricDefinitions";
 import { is_placeholder_commit, placeholder_title } from "../utils/commits";
+import { area_labels, area_of } from "../utils/runArea";
 import { default_project } from "../defaults";
 import { with_key_metrics } from "../metrics/keyMetrics";
 
@@ -81,12 +82,20 @@ export const normalize_output = output => {
   };
 };
 
+/** @type {(outputs: Record<string, Run>) => Record<string, Run>} */
+const with_area_labels = outputs => {
+  const runs = Object.values(outputs);
+  if (!runs.some(area_of)) return outputs;
+  area_labels(runs).forEach((label, i) => { if (label) runs[i].area_label = label; });
+  return outputs;
+};
+
 // Batches can have their own metrics file (e.g. changed locally, with `qa --share`): we add the commit's metrics declared in code
 /** @type {(batch: api.Batch, definitions?: Definitions | null) => Batch} */
 const normalize_batch = (batch, definitions) => ({
   ...batch,
   data: batch.data?.qatools_metrics ? { ...batch.data, qatools_metrics: normalize_metrics(batch.data.qatools_metrics, definitions) } : batch.data,
-  outputs: Object.fromEntries(Object.entries(batch.outputs ?? {}).map(([id, o]) => [id, normalize_output(o)])),
+  outputs: with_area_labels(Object.fromEntries(Object.entries(batch.outputs ?? {}).map(([id, o]) => [id, normalize_output(o)]))),
 });
 
 /** @type {(commit: api.CommitWithRuns) => Commit} */

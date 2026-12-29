@@ -95,6 +95,27 @@ describe("the runs that couldn't send all their files", () => {
 });
 
 
+describe("the runs about a region whose code didn't read which one", () => {
+  const finished = (id, region_not_read, more) => run(id, `${id}.raw`, { is_failed: false, data: { region_not_read }, ...more });
+
+  it('says how many, and what to do', () => {
+    render([finished(1, true), finished(2, true), finished(3, undefined), finished(4, true, { is_pending: true })]);
+    expect(screen.getByText('2 runs about a region ran on the whole input')).toBeInTheDocument();
+    expect(screen.getByText('context.input_region')).toBeInTheDocument();
+  });
+
+  it('says nothing when there are none', () => {
+    render([finished(1, undefined)]);
+    expect(screen.queryByText(/region/)).not.toBeInTheDocument();
+  });
+
+  it("is on the run's card", () => {
+    renderWithProviders(<OutputTags output={finished(1, true)}/>);
+    expect(screen.getByText('on the whole input')).toBeInTheDocument();
+  });
+});
+
+
 describe('the failed runs filters', () => {
   it('adds and removes status:failed', () => {
     expect(only_failed_filter('')).toBe('status:failed');

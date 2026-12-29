@@ -13,10 +13,13 @@ import { path_segment, stringify_query } from "../routing/selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { recorded_of, full_date, relative } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
+import { input_link } from "./address";
 import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
 import FolderFiles from "./FolderFiles";
 import { NonIdealState } from "../components/states";
+import { useAnnotationEditor } from "./useAnnotationEditor";
+import { AnnotationsPanel } from "./AnnotationsPanel";
 import { MissedTag } from "../components/MissedTags";
 import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
@@ -297,7 +300,9 @@ const FileView = ({ name, url, size, syncKey }) => {
   />;
 };
 
-const InputPicture = ({ project, input }) => {
+// editing: the image viewer's props for the annotations (useAnnotationEditor), on the input itself only: a sidecar's
+// pixels aren't the input's
+const InputPicture = ({ project, input, editing, onPreview }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
   if (data?.is_folder) return <FolderFiles project={project} input={input} data={data} FileView={FileView}/>;
   const kind = file_kind(input.path);
@@ -305,7 +310,7 @@ const InputPicture = ({ project, input }) => {
     if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
     // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
   }
-  return <InputImageOrSidecars project={project} input={input} data={data}/>;
+  return <InputImageOrSidecars project={project} input={input} data={data} editing={editing} onPreview={onPreview}/>;
 };
 
 // QA-Board can't read the input's file at all (GET /inputs/<id> `not_read`: on the machines that run only, in a bucket
@@ -314,7 +319,7 @@ const NotReadNotice = ({ not_read }) => <Tag minimal intent={Intent.WARNING} ico
   {not_read.reason === 'bucket_not_connected' ? 'bucket not connected' : not_read.reason === 'bucket_refused' ? 'bucket not reached' : 'not the file'}: a preview sent by a run
 </Tag>;
 
-const InputImageOrSidecars = ({ project, input, data }) => {
+const InputImageOrSidecars = ({ project, input, data, editing, onPreview }) => {
   const images = image_sidecars(data?.sidecars);
   const [shown, setShown] = useState(the_input);
   const sidecar = images.find(file => file.name === shown);
@@ -322,7 +327,7 @@ const InputImageOrSidecars = ({ project, input, data }) => {
     ? <Suspense fallback={<Spinner size={32}/>}>
       <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
     </Suspense>
-    : <InputFile project={project} input={input} not_read={data?.not_read}/>;
+    : <InputFile project={project} input={input} not_read={data?.not_read} editing={editing} onPreview={onPreview}/>;
   if (images.length === 0) return picture;
   return <div className="qa-viewer-pictures">
     <SegmentedControl
@@ -337,11 +342,17 @@ const InputImageOrSidecars = ({ project, input, data }) => {
   </div>;
 };
 
-const InputFile = ({ project, input, not_read }) => {
+// onPreview(preview): whether the image shown is the server's preview rather than the file (annotations are in the
+// file's pixels: a preview is converted)
+const InputFile = ({ project, input, not_read, editing, onPreview }) => {
   const browser_image = is_browser_image(input.path);
   const file = browser_image ? input_file_url(project, input) : null;
   const file_status = useImageStatus(file);
   const use_preview = !browser_image || file_status === 'error';
+  useEffect(() => {
+    onPreview?.(use_preview);
+    // oxlint-disable-next-line react/exhaustive-deps -- when it changes
+  }, [use_preview]);
   const [attempt, setAttempt] = useState(0);
   const onRetry = useCallback(() => setAttempt(a => a + 1), []);
   // the largest the server makes
@@ -359,11 +370,15 @@ const InputFile = ({ project, input, not_read }) => {
       syncKey={`input-${input.id}`}
       image={{ url, label: input_name(input), href: use_preview ? input_file_url(project, input) : url }}
       notice={use_preview && not_read ? <NotReadNotice not_read={not_read}/>
-        : use_preview ? <Tag minimal icon="info-sign" title="Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most)">preview</Tag> : undefined}
+        : use_preview ? <Tag minimal icon="info-sign" title={`Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most).${input_size_text(input)}`}>preview</Tag> : undefined}
+      editing={editing}
     />
   </Suspense>;
 };
 
+const input_size_text = input => input?.image_width && input?.image_height
+  ? ` Annotations are in the input's own pixels, ${input.image_width}×${input.image_height}.`
+  : '';
 
 // The commit page, on the run's batch, filtered on the input
 export const run_location = (project, run, input) => `/${path_segment(project)}/commit/${path_segment(run.commit)}?${stringify_query({
@@ -423,6 +438,65 @@ const InCollections = ({ project, input, onNavigate }) => {
         </Link>
       </li>)}
     </ul>
+  </section>;
+};
+
+
+// What it was made from: the run's input and the run, with the file and the region (exported files saved as a
+// collection, docs/design/export-to-collection.md). Runs of projects the user doesn't read are only counted.
+const MadeFrom = ({ project, input, onNavigate }) => {
+  const { data } = useQuery(inputQuery(project, ref(input)));
+  const edges = data?.made_from ?? [];
+  if (edges.length === 0) return null;
+  const hidden = edges.filter(e => e.hidden).length;
+  return <section>
+    <h2>Made from</h2>
+    <ul className="qa-viewer-runs" aria-label="Made from">
+      {edges.filter(e => !e.hidden).map((edge, index) => {
+        const producer = edge.producer ?? {};
+        const run = edge.run;
+        return <li key={index}>
+          {edge.input
+            ? <Link to={input_link(project, edge.input)} title={edge.input.full_path}>
+                <span className="qa-viewer-run-line"><Icon icon="media" size={12}/><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{edge.input.name}</span></span>
+                <span className="qa-viewer-run-meta">the input of the run</span>
+              </Link>
+            : null}
+          {run && !run.deleted
+            ? <Link to={run_location(run.project || project, run, edge.input)} onClick={onNavigate} title="The run that made it, on its commit page">
+                <span className="qa-viewer-run-line">
+                  <code>{String(run.commit ?? '').slice(0, 8)}</code>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.batch || 'default'}</span>
+                </span>
+                <span className="qa-viewer-run-meta">{[run.project !== project ? run.project : null, producer.file && `its ${producer.file}`, producer.region?.name && `region ${producer.region.name}`, relative(edge.created_at)].filter(Boolean).join(' · ')}</span>
+              </Link>
+            : <span className="qa-viewer-run-meta" style={{ display: 'block', padding: '4px 8px' }}>
+                {run?.deleted ? 'A run since deleted' : 'A run no longer there'}{producer.commit ? `, commit ${String(producer.commit).slice(0, 8)}` : ''}{producer.batch ? `, batch ${producer.batch}` : ''}{producer.file ? `: its ${producer.file}` : ''}
+              </span>}
+        </li>;
+      })}
+      {hidden > 0 && <li className={Classes.TEXT_MUTED} style={{ padding: '4px 8px', fontSize: 12 }}>{plural_number(hidden, 'run')} of projects you don't see</li>}
+    </ul>
+  </section>;
+};
+
+// The inputs made from it (exported files of its runs), the latest first
+const UsedToMake = ({ project, input, onNavigate }) => {
+  const { data } = useQuery(inputQuery(project, ref(input)));
+  const used = data?.used_to_make;
+  if (!used?.count) return null;
+  return <section>
+    <h2>Used to make</h2>
+    <ul className="qa-viewer-runs" aria-label="Used to make">
+      {used.inputs.map(made => <li key={made.id}>
+        <Link to={input_link(project, made)} title={made.full_path}>
+          <span className="qa-viewer-run-line"><Icon icon="media" size={12}/><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{made.name}</span></span>
+        </Link>
+      </li>)}
+    </ul>
+    {used.count > used.inputs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 0', fontSize: 12 }}>
+      The {used.inputs.length} latest of {plural_number(used.count, 'input')}. <Link to={`/${path_segment(project)}/inputs?origin=runs`} onClick={onNavigate}>All inputs made from runs</Link>
+    </p>}
   </section>;
 };
 
@@ -491,6 +565,10 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const input = item_at(index);
   const { data } = useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input });
   const is_empty = data?.is_folder && data.files?.length === 0;
+  // rectangles are drawn on images: not on a folder's files, sounds, videos or text
+  const is_image = !data?.is_folder && (file_kind(input?.path) ?? 'image') === 'image';
+  // the input's annotations: drawn and edited in the image viewer, listed in the panel
+  const annotations = useAnnotationEditor({ project, input });
   // where people don't open the server's folders, it doesn't read their inputs: no file to open
   const shared_paths = useSharedPaths();
   const has_previous = index > 0;
@@ -508,6 +586,9 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   useEffect(() => {
     const onKeyDown = event => {
       if (event.defaultPrevented || is_typing(event.target) || event.target.closest?.('input[type="range"], [role="slider"], [role="menu"], [role="listbox"]')) return;
+      // the arrows move the selected annotation (the image viewer) when it can be edited: a read-only one doesn't move,
+      // and the arrows still go to the previous and next inputs
+      if (annotations.selected_editable) return;
       if (event.key === 'ArrowLeft' && !event.altKey && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         previous();
@@ -526,7 +607,8 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     childRef={shell}
     isOpen
     onClose={onClose}
-    canEscapeKeyClose
+    // Esc stops drawing, unselects the annotation, or closes the group's dialog first
+    canEscapeKeyClose={!annotations.captures_escape}
     hasBackdrop={false}
     autoFocus
     enforceFocus
@@ -552,18 +634,20 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           <div className="qa-viewer-stage">
             <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label="Previous input" disabled={!has_previous} onClick={previous}/>
             <div className="qa-viewer-image">
-              {input ? <InputPicture key={input.id} project={project} input={input}/> : <Spinner size={32} aria-label="Loading the input"/>}
+              {input ? <InputPicture key={input.id} project={project} input={input} editing={annotations.viewer} onPreview={annotations.setPreview}/> : <Spinner size={32} aria-label="Loading the input"/>}
             </div>
             <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label="Next input" disabled={!has_next} onClick={next}/>
           </div>
           <div className={`qa-viewer-keys ${Classes.TEXT_MUTED}`}>
-            <span><Key>←</Key> <Key>→</Key> previous / next</span>
+            <span><Key>←</Key> <Key>→</Key> {annotations.selected_editable ? 'move the annotation (Shift: 10 px)' : 'previous / next'}</span>
+            {annotations.can_draw && <span><Key>R</Key> draw{annotations.selected_editable ? <>, <Key>Del</Key> delete</> : null}, <Key>Ctrl</Key>+<Key>Z</Key> undo</span>}
             {input && !is_empty && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
             {data?.is_folder && data.files?.length > 1 && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
-            <span><Key>Esc</Key> back to the grid</span>
+            <span><Key>Esc</Key> {annotations.drawing ? 'stop drawing' : annotations.selected !== null ? 'unselect' : 'back to the grid'}</span>
           </div>
         </div>
         {input && <aside className="qa-viewer-aside" aria-label="About this input">
+          {is_image && <AnnotationsPanel editor={annotations}/>}
           <section>
             <h2>Details</h2>
             <dl>
@@ -597,6 +681,8 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
               </Fragment>)}
             </dl>
           </section>}
+          <MadeFrom project={project} input={input} onNavigate={onClose}/>
+          <UsedToMake project={project} input={input} onNavigate={onClose}/>
           <Sidecars project={project} input={input}/>
           <InCollections project={project} input={input} onNavigate={onClose}/>
           <Batches project={project} input={input} onNavigate={onClose}/>

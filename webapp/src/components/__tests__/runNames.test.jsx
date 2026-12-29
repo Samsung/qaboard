@@ -6,8 +6,11 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { renderWithProviders } from '../../test-utils';
 
+import { Menu } from '@blueprintjs/core';
 import { usePrefsStore } from '../../stores/prefs';
 import { without_steps } from '../../utils/runName';
+import { history } from '../../routing/router';
+import { RunInfoMenuItems } from '../RunInfoMenu';
 import { RunName, RunOriginsContext, databaseLabels, runNameShown, runOriginParts, runOrigins, runLabel } from '../runNames';
 
 
@@ -149,4 +152,18 @@ describe('RunName', () => {
     act(() => usePrefsStore.getState().setRunNameOrigin('always'));
     expect(container.querySelector('.run-name')).toHaveTextContent('night › kitti › frames/0001.png');
   });
+});
+
+test("a run's menu goes to its input, where people annotate it", () => {
+  const items = output => renderWithProviders(<MemoryRouter><Menu><RunInfoMenuItems project="p" commit={{ id: 'abc' }} output={output}/></Menu></MemoryRouter>);
+  const { unmount } = items(run('night', '/data', 'a.jpg', { test_input_public_id: 'streetstreetstre' }));
+  const link = screen.getByRole('menuitem', { name: /Annotate this input/ });
+  expect(link).toHaveAttribute('href', '/p/inputs?input=a.jpg&in=/data');
+  fireEvent.click(link);
+  expect(history.location.pathname).toBe('/p/inputs');
+  unmount();
+  // not an image; then a server that doesn't say which input it is
+  items(run('night', '/data', 'a.wav', { test_input_public_id: 'streetstreetstre' })).unmount();
+  items(run('night', '/data', 'a.jpg'));
+  expect(screen.queryByRole('menuitem', { name: /this input$|Annotate|Open this/ })).toBeNull();
 });

@@ -6,9 +6,10 @@ import "./attention.css";
 // The color and shape of what changed. Decorative: a word next to it says the same
 export const KindDot = () => <span className="qa-kind-dot" aria-hidden/>;
 
+// The run's tag says that its area was redrawn, or is another one.
 // Runs where nothing changed, or almost, don't need a reason: their metrics are there, without a color. "Same metrics" would
 // also be about the metrics that decide only, next to others that changed.
-const quiet = new Set(['same', 'small', 'unmatched', 'uncompared', 'pending']);
+const quiet = new Set(['same', 'small', 'area', 'unmatched', 'uncompared', 'pending']);
 
 // in_kind: its section says the kind ("Regressed").
 // shown_metrics: a Set of the metrics whose change the card's tags show, on the same line.

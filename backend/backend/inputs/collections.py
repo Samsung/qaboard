@@ -82,29 +82,114 @@ def clean_text(value, max_length: int, name: str) -> str:
   return value
 
 
+# A member of a version: an input's integer id, and the region of it the member is about (a crop), or None
+Member = Tuple[int, Optional[dict]]
+
+# A region's keys: `type` (`bbox`, the only one for now, like facts': facts.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
+# and the box it came from (`fact`: a fact's id, sent as an integer or public id, stored as its public id once the API
+# checked that the user sees it: api/collections.py check_regions).
+# `annotation` ({labels, description, color, set, project, version}): the box as it was when the member was saved. Only the server writes it, versions
+# are frozen: clients that send members back send it too, it's ignored
+REGION_COORDINATES = ('x', 'y', 'w', 'h')
+REGION_KEYS = ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'fact')
+SAVED_WITH_REGION = 'annotation'
+MAX_COORDINATE = 1_000_000
+
+
+def clean_region(value, where: str = 'region') -> Optional[dict]:
+  """
+  A member's region: {x, y, w, h} (integers, w, h > 0) and optionally image_width, image_height (both: x + w and
+  y + h within them), fact (an id: the box it came from). None for none. Raises CollectionError.
+  """
+  from ..public_ids import parse_ref
+  if value is None:
+    return None
+  if not isinstance(value, dict):
+    raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels", reason='invalid_region')
+  from .facts import REGION_TYPES
+  kind = value.get('type') or 'bbox'
+  if kind not in REGION_TYPES:
+    raise CollectionError(f"`{where}.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
+  unknown = [str(k) for k in value if k not in REGION_KEYS and not (k == SAVED_WITH_REGION and isinstance(value[k], dict))]
+  if unknown:
+    raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. It has {', '.join(REGION_KEYS)}", reason='invalid_region')
+  region: dict = {'type': kind}
+  for key in (*REGION_COORDINATES, 'image_width', 'image_height'):
+    item = value.get(key)
+    if item is None:
+      if key in REGION_COORDINATES:
+        raise CollectionError(f"`{where}.{key}` is required: x, y, w, h in the input's pixels", reason='invalid_region')
+      continue
+    if isinstance(item, float) and item.is_integer():
+      item = int(item)
+    minimum = 0 if key in ('x', 'y') else 1
+    if isinstance(item, bool) or not isinstance(item, int) or not minimum <= item <= MAX_COORDINATE:
+      raise CollectionError(f"`{where}.{key}` must be an integer from {minimum} to {MAX_COORDINATE:,}", reason='invalid_region')
+    region[key] = item
+  if ('image_width' in region) != ('image_height' in region):
+    raise CollectionError(f"`{where}`: send both image_width and image_height, or neither", reason='invalid_region')
+  if 'image_width' in region and (region['x'] + region['w'] > region['image_width'] or region['y'] + region['h'] > region['image_height']):
+    raise CollectionError(f"`{where}` goes out of the image ({region['image_width']}x{region['image_height']})", reason='invalid_region')
+  if value.get('fact') is not None:
+    parsed = parse_ref(value['fact']) if not isinstance(value['fact'], bool) else None
+    if parsed is None:
+      raise CollectionError(f"`{where}.fact` must be an id", reason='invalid_region')
+    region['fact'] = parsed[1]
+  return region
+
+
+def region_key(region: Optional[dict]) -> Optional[tuple]:
+  """
+  What makes two regions of an input the same member: x, y, w, h (the web app's member_key in src/inputs/api.js), not
+  where they came from nor the size they were sent with
+  """
+  return None if region is None else tuple(region.get(k) for k in REGION_COORDINATES)
+
+
+def clean_members(value) -> List[Member]:
+  """
+  The members of a version, in their order, without duplicates: [(integer id, region or None)]. The client sends
+  input ids (integer or public, backend/public_ids.py), or {input, region} for a region of an input (a crop): the same
+  input with two regions is two members. Public ids no input has become 0, an input that doesn't exist.
+  """
+  from ..public_ids import is_public_id, MISSING
+  if not isinstance(value, list):
+    raise CollectionError("`inputs` must be a list of input ids, or of {input, region}")
+  if len(value) > MAX_INPUTS:
+    raise CollectionError(f"Collections have at most {MAX_INPUTS:,} inputs: this one has {len(value):,}.", status=413, reason='too_many_inputs')
+  def is_id(item):
+    # True is an int in Python, not an id
+    return is_public_id(item) or (not isinstance(item, bool) and isinstance(item, int) and 0 < item <= 2**31 - 1)
+  items = []
+  for index, item in enumerate(value):
+    if isinstance(item, dict):
+      ref = item.get('input', item.get('id'))
+      if not is_id(ref):
+        raise CollectionError(f"inputs[{index}].input must be an input id", reason='invalid_inputs')
+      items.append((ref, clean_region(item.get('region'), f"inputs[{index}].region")))
+    elif is_id(item):
+      items.append((item, None))
+    else:
+      raise CollectionError("`inputs` must be a list of input ids, or of {input, region}")
+  public = [ref for ref, _ in items if isinstance(ref, str)]
+  found = public_input_ids(public) if public else {}
+  members: List[Member] = []
+  seen = set()
+  for ref, region in items:
+    input_id = found.get(ref, MISSING) if isinstance(ref, str) else ref
+    key = (input_id, region_key(region))
+    if key not in seen:
+      seen.add(key)
+      members.append((input_id, region))
+  return members
+
+
 def clean_input_ids(value) -> List[int]:
   """
   The integer ids of the inputs of a version, in their order, without duplicates. The client sends their integer or
   public ids (backend/public_ids.py); public ids no input has become 0, an input that doesn't exist.
   """
-  from ..public_ids import is_public_id, MISSING
-  if not isinstance(value, list):
-    raise CollectionError("`inputs` must be a list of input ids")
-  if len(value) > MAX_INPUTS:
-    raise CollectionError(f"Collections have at most {MAX_INPUTS:,} inputs: this one has {len(value):,}.", status=413, reason='too_many_inputs')
-  for item in value:
-    # True is an int in Python, not an id
-    if not is_public_id(item) and (isinstance(item, bool) or not isinstance(item, int) or item <= 0 or item > 2**31 - 1):
-      raise CollectionError("`inputs` must be a list of input ids")
-  public = [item for item in value if isinstance(item, str)]
-  found = public_input_ids(public) if public else {}
-  ids, seen = [], set()
-  for item in value:
-    item = found.get(item, MISSING) if isinstance(item, str) else item
-    if item not in seen:
-      seen.add(item)
-      ids.append(item)
-  return ids
+  return list(dict.fromkeys(input_id for input_id, _ in clean_members(value)))
 
 
 def public_input_ids(public_ids: List[str]) -> Dict[str, int]:
@@ -619,9 +704,15 @@ def serialize_input(row, project_id: str) -> dict:
     'thumbnail_url': thumbnail_url(row.get('public_id') or row['id'], project_id),
     # the file, under /s/ like runs' output_dir_url: the image viewer and file browser read it from there
     'url': quote(f"/s{absolute}") if absolute else None,
+    # the size of its image as shown (EXIF applied), when the server knows it: annotations and regions are in its pixels
+    'image_width': row.get('image_width'),
+    'image_height': row.get('image_height'),
   }
   if 'position' in row and row['position'] is not None:
     answer['position'] = row['position']
+  if row.get('region') is not None:
+    # a collection's member about a region of the input (a crop)
+    answer['region'] = row['region']
   return answer
 
 
@@ -688,13 +779,25 @@ def is_visible_to(row, user_id: Optional[int]) -> bool:
   return is_shared(row) or is_owner(row, user_id)
 
 
-def serialize_version(row) -> dict:
+def name_taken_message(project_id: str, name: str, taken: Optional[dict], user_id: Optional[int]) -> Tuple[str, bool]:
+  """
+  (what to say, whether the user sees the collection that has the name). Names are unique per project, personal
+  collections included: of someone else's personal one, we say the name is taken, not by which, nor that it's theirs.
+  """
+  if taken is not None and not is_visible_to(taken, user_id):
+    return f"The name {name} is taken in {project_id}, by a collection you don't see (someone's personal one): pick another.", False
+  return f"{project_id} already has a collection named {name}.", True
+
+
+def serialize_version(row, changes: Optional[dict] = None) -> dict:
+  """`changes`: {version: catalog.version_changes'}"""
   return {
     'version': row['version'],
     'created_by': user_of(row),
     'created_at': iso(row.get('created_at')),
     'notes': row.get('notes') or '',
     'size': int(row.get('size') or 0),
+    **((changes or {}).get(row['version']) or {}),
   }
 
 

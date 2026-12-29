@@ -1,0 +1,109 @@
+// @ts-check
+// The region of its input a run is about: a collection's member about a region (a crop). `qa batch` gives it to the run as the
+// parameter `input_region`, and tells QA-Board which annotation it is (`annotations`, qaboard/payloads.py).
+// Which runs are compared: like qaboard/matching.py, both tested on tests/fixtures/matching.json.
+/** @import { Mismatch, Run } from "../api/types" */
+/** @import { RunAnnotation } from "../api/schema" */
+import { is_number, is_object } from "./types";
+
+export const INPUT_REGION = 'input_region';
+/** @typedef {{ type?: string, x: number, y: number, w: number, h: number }} Box */
+/** @typedef {{ box: string, region: Box, annotation: RunAnnotation | null }} Area */
+
+// Else `input_region` is a project's own parameter
+/** @param {any} value @returns {value is Box} */
+export const is_box = value => is_object(value) && ['x', 'y', 'w', 'h'].every(key => is_number(value[key]));
+
+/** @type {(region: Box) => string} */
+const box_key = region => [region.type ?? 'bbox', region.x, region.y, region.w, region.h].join();
+// The annotation whose region is the run's: a crop's run has one
+/** @type {(annotations: unknown, region: Box) => RunAnnotation | null} */
+const annotation_of = (annotations, region) => {
+  const found = Array.isArray(annotations) ? annotations.filter(is_object) : [];
+  return /** @type {RunAnnotation | undefined} */ (found.length > 1 ? found.find(a => is_box(a.region) && box_key(a.region) === box_key(region)) : found[0]) ?? null;
+};
+// null for a run on the whole input
+/** @type {(run: Partial<Pick<Run, "extra_parameters" | "data">> | null | undefined) => Area | null} */
+export const area_of = run => {
+  const region = run?.extra_parameters?.[INPUT_REGION];
+  if (!is_box(region)) return null;
+  // its code never read which region (qaboard/region_use.py): its results are the whole input's, so not the same area's
+  const box = run?.data?.region_not_read === true ? `${box_key(region)} not read` : box_key(region);
+  return { box, region, annotation: annotation_of(run?.data?.annotations, region) };
+};
+
+// Whether a reference run on the same input can be compared with a run: 0 for the same annotation, even redrawn since, then 1
+// for the same box. Never another area, however close: null. Nor a whole input with a region of it. 0 for two whole inputs
+/** @type {(area: Area | null, reference: Area | null) => 0 | 1 | null} */
+export const area_rank = (area, reference) => {
+  if (!area || !reference) return area === reference ? 0 : null;
+  if (area.annotation?.id !== undefined && area.annotation.id === reference.annotation?.id) return 0;
+  return area.box === reference.box ? 1 : null;
+};
+
+// "256×128 at (120, 64)"
+/** @type {(region: Box) => string} */
+export const box_text = ({ x, y, w, h }) => `${w}×${h} at (${x}, ${y})`;
+
+// "flat-dark, sky", '' without labels. Of a run's annotation, or a collection's member's (`region.annotation`)
+/** @type {(annotation: { labels?: string[] } | null | undefined) => string} */
+export const labels_text = annotation =>
+  Array.isArray(annotation?.labels) ? annotation.labels.filter(label => typeof label === 'string' && label).join(', ') : '';
+// What to call it, after the input's name: its annotation's labels, else its size and position
+/** @type {(area: { annotation?: { labels?: string[] } | null, region: Box }) => string} */
+const own_label = ({ annotation, region }) => labels_text(annotation) || box_text(region);
+/** @type {(region: Box & { annotation?: { labels?: string[] } }) => string} */
+export const region_label = region => own_label({ annotation: region.annotation, region });
+/** @typedef {Partial<Pick<Run, "extra_parameters" | "data" | "area_label" | "test_input_database" | "test_input_path">>} AreaRun */
+// null for the whole input. Every name of a run's area comes from here: runs' names, tiles, the comparison's words
+/** @type {(run: AreaRun | null | undefined) => string | null} */
+export const area_label = run => {
+  if (run?.area_label) return run.area_label;
+  const area = area_of(run);
+  return area && own_label(area);
+};
+// "street.png · flat-dark, sky"
+/** @type {(name: string, run: AreaRun | null | undefined) => string} */
+export const with_area = (name, run) => {
+  const label = area_label(run);
+  return label ? `${name} · ${label}` : name;
+};
+
+// The label of each run, where two areas of an input that have the same labels are told apart by their size and position. Batches'
+// runs keep theirs as `area_label` (normalize_batch). Like qaboard/matching.py, on tests/fixtures/area-labels.json
+/** @type {(runs: AreaRun[]) => Array<string | null>} */
+export const area_labels = runs => {
+  const found = runs.map(run => {
+    const area = area_of(run);
+    return area && { area, label: own_label(area), key: JSON.stringify([run.test_input_database, run.test_input_path, own_label(area)]) };
+  });
+  /** @type {Map<string, Set<string>>} */
+  const boxes = new Map();
+  for (const f of found) if (f) boxes.set(f.key, (boxes.get(f.key) ?? new Set()).add(f.area.box));
+  return found.map(f => f && (/** @type {Set<string>} */ (boxes.get(f.key)).size > 1 ? `${f.label} ${box_text(f.area.region)}` : f.label));
+};
+
+// What a comparison says of a reference run about another area (`region` of matching_output's mismatch), null for the same one
+/** @type {(mismatch: Mismatch | null | undefined) => string | null} */
+export const area_change = mismatch => !mismatch?.region ? null : mismatch.region.redrawn ? 'area redrawn' : 'other area';
+
+// The reference run a run's numbers are compared with: none when it's about another area. Its images still show next to it
+/** @type {<R>(run: { reference_mismatch?: Mismatch | null } | null | undefined, reference: R) => R | undefined} */
+export const compared_run = (run, reference) => run?.reference_mismatch?.region ? undefined : reference;
+
+// Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`,
+// `crop_x`, `roi_width`)
+const REGION = /(^|\.)(input_region|rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)([._](x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
+/** @type {(mapping: Record<string, any>, prefix?: string) => string[]} */
+const leaf_names = (mapping, prefix = '') => Object.entries(mapping).flatMap(([key, value]) => is_object(value) ? leaf_names(value, `${prefix}${key}.`) : [`${prefix}${key}`]);
+// Which parameters say what runs ran on rather than how, by their flat name ("input_region.x"): name => reason, or null.
+// Lists of tuning parameters leave them out. For the runs listed together:
+// - 'annotation': from a configuration that only says which annotation the run is about, `{"annotation": {...}}`, that some
+//   projects' batches add last
+// - 'region': named like a region of the input
+/** @type {(runs: Array<Pick<Run, "configurations">>) => (name: string) => "annotation" | "region" | null} */
+export const describes_input = runs => {
+  const annotation = new Set(runs.flatMap(run => (run.configurations ?? [])
+    .filter(c => is_object(c) && Object.keys(c).length === 1 && 'annotation' in c).flatMap(c => leaf_names(/** @type {Record<string, any>} */ (c)))));
+  return name => annotation.has(name) ? 'annotation' : REGION.test(name) || name.startsWith(`${INPUT_REGION}.`) ? 'region' : null;
+};

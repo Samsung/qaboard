@@ -307,7 +307,7 @@ describe('the command palette', () => {
       expect(requests('/api/v1/inputs').at(-1).searchParams.get('q')).toBe('night');
       expect(requests('/api/v1/inputs').at(-1).searchParams.get('limit')).toBe('5');
       fireEvent.click(within(inputs).getByRole('option'));
-      expect(location()).toBe('/group/repo/inputs?input=9');
+      expect(location()).toBe('/group/repo/inputs?input=/data/night/street-0042.raw&in=/data');
     } finally {
       vi.useRealTimers();
     }
