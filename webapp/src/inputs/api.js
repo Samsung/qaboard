@@ -343,6 +343,14 @@ export const inputQuery = (project, id) => queryOptions({
   staleTime: 60 * 1000,
 });
 
+// {inputs}: the project's inputs with this path (in the database, if said), the latest used first; 404 without any. For addresses (address.js)
+export const inputsByPathQuery = (project, path, database) => queryOptions({
+  queryKey: ['inputs-by-path', project, path ?? null, database ?? null],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/inputs/by-path', { params: { project, path, database }, signal })).data,
+  enabled: typeof path === 'string' && !!project,
+  staleTime: 60 * 1000,
+});
+
 // The project the input is seen from: the server checks that it sees the input (its ids are sequential), like
 // GET /inputs/<id>. 256 pixels, the grid's: no size, like the server's `thumbnail_url`.
 const project_param = project => `project=${encodeURIComponent(project ?? '')}`;
@@ -521,7 +529,7 @@ export const collection_keys = collection => [String(collection?.id ?? ''), coll
 // The inputs of a version, in their order. The server answers {inputs, total}, or a list
 // -- Members of a collection's version: an input, or a region of it (a crop: `region`, {x, y, w, h} in the input's
 // pixels). The same input with two regions is two members: the grid and the editing key them by `member_key`.
-const region_text = region => ['x', 'y', 'w', 'h'].map(k => region?.[k]).join(',');
+export const region_text = region => ['x', 'y', 'w', 'h'].map(k => region?.[k]).join(',');
 export const member_key = input => input?.region ? `${input.id}@${region_text(input.region)}` : input?.id;
 // what POST /collections and /versions take for it: its id, or {input, region}
 export const member_of = input => input?.region ? { input: input.id, region: input.region } : input.id;

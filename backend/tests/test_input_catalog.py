@@ -225,6 +225,22 @@ def inputs(db):
   return ids
 
 
+def test_inputs_at_a_path(db, inputs, people):
+  c = db.cursor
+  at = lambda path, database=None, scope=('a', 'a/b'), collections=('a',), user_id=None: [
+    (row['id'], row['database'], row['runs']) for row in catalog.inputs_at(path, database, scope, collections, user_id)]
+  # both databases, the latest used first; or the one said
+  assert at('night/street.png') == [(inputs.street, '/data', 2), (inputs.other, '/other', 1)]
+  assert at('night/street.png', '/other') == [(inputs.other, '/other', 1)]
+  assert at('night/street.png', '/nowhere') == [] == at('street.png') == at('night/%')
+  # only those the project sees: its runs', or in a collection of the project
+  assert at('ab_100%.png') == [] and at('b-only.png', scope=['a'], collections=['a']) == []
+  shared = catalog.create_collection('a', 'x', '', [inputs.ab], '', 1)
+  assert at('ab_100%.png') == [(inputs.ab, '/data', 0)] and at('ab_100%.png', collections=['c']) == []
+  c.execute("UPDATE collections SET shared = false WHERE id = %s", (shared,))
+  assert at('ab_100%.png') == [] and at('ab_100%.png', user_id=1) == [(inputs.ab, '/data', 0)]
+
+
 # Runs
 
 def test_record_run_counts_new_outputs(db, inputs):

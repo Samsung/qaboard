@@ -1,5 +1,5 @@
 // /<project>/collections/<id>: a collection's inputs, its versions, and how to use it from Python and batch files.
-//   ?version=<n>: an older version (the latest by default), ?tab=python|yaml, ?q=<search>, ?input=<id>: the viewer
+//   ?version=<n>: an older version (the latest by default), ?tab=python|yaml, ?q=<search>, ?input=<path>&region=<x,y,w,h>: the viewer (address.js)
 // Editing removes inputs, or adds some from the Inputs page (?add_to=<id>), then saves the next version: older
 // versions never change. When someone saved meanwhile, the server answers 409: users reload, or save anyway.
 import { Fragment, useState } from "react";
@@ -20,14 +20,16 @@ import { toaster } from "../toaster";
 import {
   collectionQuery, collectionInputsQuery, collection_ref, collection_path, inputs_path, pretty_name, python_snippet,
   yaml_snippet, batch_name, export_yaml_url, fetchMemberIds, next_members, is_conflict, pin_label, pin_key, is_pinned_for, creator_name,
-  name_parts, collections_index_path, conflict_data, collection_keys,
+  name_parts, input_name, collections_index_path, conflict_data, collection_keys,
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
 import { usePagedInputs } from "./usePaged";
-import { InputGrid, missing_badge, crop_badge } from "./InputGrid";
+import { InputGrid, missing_badge, crop_badge, region_name } from "./InputGrid";
 import { item_key } from "./gridSelection";
 import { InputViewer } from "./InputViewer";
+import { input_address, no_input } from "./address";
+import { useOpenedInput, SamePathDialog, NoSuchInput } from "./opened";
 import { Page, annotations_badge } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
 import { CodeBlock } from "../components/CodeBlock";
@@ -274,7 +276,7 @@ const CollectionPage = () => {
   const id = parse_ref(match.params.collection_id);
   const version_param = /^\d+$/.test(query.version ?? '') ? Number(query.version) : null;
   const tab = ['python', 'yaml'].includes(query.tab) ? query.tab : 'inputs';
-  const set = (changes, options) => updateSelected(changes, { defaults: { tab: 'inputs', q: '', input: '', version: '' }, ...options });
+  const set = (changes, options) => updateSelected(changes, { defaults: { tab: 'inputs', q: '', ...no_input, version: '' }, ...options });
   const [search, onSearch] = useUrlText(typeof query.q === 'string' ? query.q : '', q => set({ q }, { replace: true }), 300);
 
   const { data: collection, error, isPending, refetch } = useQuery(collectionQuery(id, version_param, project));
@@ -282,7 +284,9 @@ const CollectionPage = () => {
   const actions = useCollectionActions(project);
   const version = version_param ?? collection?.version?.version ?? collection?.latest_version;
   const paged = usePagedInputs(collectionInputsQuery(id, version_param, { q: typeof query.q === 'string' ? query.q : '', project }));
-  usePageTitle(join_title(collection ? pretty_name(collection.name) : 'Collection', project_name(project)));
+  const opened = useOpenedInput({ project, query, items: paged.items, write: set });
+  const viewed_index = opened.index;
+  usePageTitle(join_title(opened.input && input_name(opened.input), collection ? pretty_name(collection.name) : 'Collection', project_name(project)));
 
   const [editing, setEditing] = useState(null);
   const [selection, setSelection] = useState(empty_selection);
@@ -350,13 +354,11 @@ const CollectionPage = () => {
     set({ version: '' });
   };
 
-  // the viewer: ?input=<id>
-  const viewed_id = query.input !== undefined && query.input !== '' ? String(query.input) : null;
-  const viewed_index = viewed_id === null ? -1 : paged.items.findIndex(i => String(i.id) === viewed_id);
   const openViewer = index => {
     const input = paged.item_at(index);
-    if (input) set({ input: String(input.id) }, { replace: true });
+    if (input) set(input_address(input), { replace: true });
   };
+  const closeViewer = () => set(no_input, { replace: true });
 
   const name = pretty_name(collection.name);
   const project_part = is_other_project ? collection.project : project;
@@ -383,7 +385,7 @@ const CollectionPage = () => {
               text={<>@{v.version}{v.version === latest && <span className={Classes.TEXT_MUTED}> · latest</span>}</>}
               label={`${plural_number(v.size, 'input')} · ${relative(v.created_at)}`}
               title={[v.notes, creator_name(v) && `by ${creator_name(v)}`].filter(Boolean).join('\n')}
-              onClick={() => set({ version: v.version === latest ? '' : String(v.version), input: '' })}
+              onClick={() => set({ version: v.version === latest ? '' : String(v.version), ...no_input })}
             />)}
           </Menu>}>
             <Button size="small" endIcon="caret-down" text={<>@{version}{is_latest ? ' · latest' : ''}</>} aria-label={`Version ${version}${is_latest ? ', the latest' : ''}: pick another`}/>
@@ -436,6 +438,7 @@ const CollectionPage = () => {
       </div>
     </Header>
 
+    {opened.missing && <NoSuchInput query={query} onClose={closeViewer}/>}
     {collection.archived && <Callout intent={Intent.WARNING} icon="archive" compact>
       Archived: it's hidden from lists, and still works in code and batch files.{' '}
       {can_write && <Button size="small" variant="minimal" text="Unarchive" onClick={() => actions.setArchived(collection, false).catch(() => {})}/>}
@@ -570,9 +573,12 @@ const CollectionPage = () => {
       loadMore={paged.loadMore}
       index={viewed_index}
       onIndexChange={openViewer}
-      onClose={() => set({ input: '' }, { replace: true })}
-      context={`${name}@${version}`}
+      onClose={closeViewer}
+      context={`${name}@${version}${opened.input?.region ? ` · ${region_name(opened.input.region)}` : ''}`}
     />}
+    {/* on a page of the list not loaded yet, or in another version */}
+    {viewed_index < 0 && opened.input && !opened.choices && <InputViewer project={project} count={1} item_at={() => opened.input} index={0} onIndexChange={() => {}} onClose={closeViewer}/>}
+    {opened.choices && <SamePathDialog choices={opened.choices} onPick={input => set({ ...input_address(input, opened.choices.filter(other => other.id !== input.id)), region: query.region ?? '' }, { replace: true })} onClose={closeViewer}/>}
   </Page>;
 };
 

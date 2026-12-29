@@ -2165,6 +2165,31 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /inputs/by-path:
+    get:
+      tags: [Inputs]
+      operationId: getInputsByPath
+      summary: Find an input by its path
+      description: >-
+        The project's inputs with this path, the latest used first (50 at most): several databases can have the same path. `404`
+        without any, like for an unknown id. The web app's addresses name inputs by their path.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - {name: path, in: query, required: true, description: "The path in its database, as in `Input`.", schema: {type: string}, example: night/street.png}
+        - {name: database, in: query, description: "Only in this database.", schema: {type: string}, example: /data/street}
+      responses:
+        "200":
+          description: The inputs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inputs: {type: array, items: {$ref: "#/components/schemas/Input"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /inputs/check-files:
     post:
       tags: [Inputs]
@@ -2268,6 +2293,10 @@ paths:
                             latest_version: {type: integer}
                             versions: {type: integer, description: "How many of its versions have the input."}
                             in_latest: {type: boolean}
+                      same_path:
+                        type: array
+                        description: The project's other inputs with this path, in other databases.
+                        items: {type: object, properties: {id: {type: integer}, public_id: {type: [string, "null"]}, database: {type: string}}}
                       made_from:
                         type: array
                         description: >-

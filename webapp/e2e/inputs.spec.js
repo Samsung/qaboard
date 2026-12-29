@@ -77,7 +77,7 @@ test('inputs: select, then open one', async ({ page }) => {
   await expect(page.getByText('No preview for .raw').first()).toBeVisible();
   await page.getByRole('gridcell', { name: 'IMG_2.raw' }).dblclick();
   await expect(page.getByRole('dialog', { name: /IMG_2.raw/ })).toBeVisible();
-  await expect(page).toHaveURL(/input=2/);
+  await expect(page).toHaveURL(/input=night\/IMG_2.raw/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });

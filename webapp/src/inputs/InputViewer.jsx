@@ -13,6 +13,7 @@ import { path_segment, stringify_query } from "../routing/selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { recorded_of, full_date, relative } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
+import { input_link } from "./address";
 import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
 import FolderFiles from "./FolderFiles";
@@ -440,8 +441,6 @@ const InCollections = ({ project, input, onNavigate }) => {
   </section>;
 };
 
-// An input of the lineage (made from, used to make): opens it in the Inputs page, on its own
-const input_link = (project, input) => `/${path_segment(project)}/inputs?${stringify_query({ input: ref(input) })}`;
 
 // What it was made from: the run's input and the run, with the file and the region (exported files saved as a
 // collection, docs/design/export-to-collection.md). Runs of projects the user doesn't read are only counted.

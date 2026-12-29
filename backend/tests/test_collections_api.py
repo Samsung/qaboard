@@ -72,7 +72,7 @@ def apis(monkeypatch):
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
                'input_runs', 'input_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
-               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values',
+               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at',
                'image_sizes_of', 'image_size_of', 'record_image_size', 'member_regions'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(catalog, name, mock)
@@ -83,6 +83,7 @@ def apis(monkeypatch):
   fake.group_ids_of.return_value = []
   fake.groups_of.return_value = []
   fake.archived_count.return_value = 0
+  fake.inputs_at.return_value = []
   fake.inputs_outside.return_value = []
   fake.name_taken.return_value = None
   fake.collection_by_id.return_value = collection_row()
@@ -262,6 +263,27 @@ def test_an_input_with_its_runs(apis, dummy_app):
     'input_git': 'untracked',
   }]
   assert apis.sql.input_runs.call_args[0] == (1, ['a', 'a/b'])
+
+
+def test_inputs_by_their_path(apis, dummy_app):
+  get = lambda query: call(dummy_app, apis.inputs.get_inputs_by_path, url=f'/api/v1/inputs/by-path?{query}')
+  street, other = ({'id': i, 'public_id': None, 'database': database, 'path': 'night/a.png', 'data': {}, 'runs': 1} for i, database in ((1, '/d'), (2, 's3://frames')))
+  apis.sql.inputs_at.return_value = [street, other]
+  # several databases have the path: all of them, never one of them
+  assert [i['database'] for i in get('project=a&path=night/a.png').get_json()['inputs']] == ['/d', 's3://frames']
+  assert apis.sql.inputs_at.call_args[0] == ('night/a.png', None, ['a', 'a/b'], ['a'], 2)
+  get('project=a/b&path=1&database=s3://frames')
+  assert apis.sql.inputs_at.call_args[0] == ('1', 's3://frames', ['a/b'], ['a/b', 'a'], 2)
+  # an input says which others have its path
+  apis.sql.input_in_scope.return_value = street
+  for name in ('input_runs', 'input_batches', 'input_collections'):
+    getattr(apis.sql, name).return_value = []
+  assert call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()['same_path'] == [{'id': 2, 'public_id': None, 'database': 's3://frames'}]
+  # none: like an unknown id
+  apis.sql.inputs_at.return_value = []
+  assert (get('project=a&path=x').status_code, get('project=a&path=x').get_json()['reason']) == (404, 'input_not_found')
+  assert get('project=a&path=%00').status_code == 404 and get('project=a').status_code == 400
+  assert get('project=other&path=x').status_code == 403
 
 
 def test_inputs_of_other_projects_are_not_found(apis, dummy_app):

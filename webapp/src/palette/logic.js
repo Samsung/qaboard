@@ -4,7 +4,7 @@ import { batch_name, batch_url } from "../commitLists/BatchList";
 import { path_segment, project_url } from "../routing/selection";
 import { runs_path } from "../runs/state";
 import { collection_path, collection_search_text, collections_index_path, input_name, inputs_path, pretty_name } from "../inputs/api";
-import { ref } from "../publicIds";
+import { input_link } from "../inputs/address";
 
 const day_ms = 24 * 3600 * 1000;
 const time = date => {
@@ -207,7 +207,7 @@ export function rank_inputs(project, inputs, query, { limit = 5 } = {}) {
     const match = fuzzy_match(query, title);
     return {
       key: `input:${input.id}`, section: 'inputs', title, positions: match?.positions ?? [], input,
-      url: inputs_path(project, { input: String(ref(input)) }),
+      url: input_link(project, input),
       // below the pages and collections of the same name: there are many inputs, and they come later
       score: (match ? match.score * 0.8 : 1) - index * 0.01,
     };

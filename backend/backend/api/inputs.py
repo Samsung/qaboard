@@ -10,6 +10,7 @@ GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/emb
 GET /api/v1/inputs?...&fields=id         only the ids of every input that matches (up to MAX_INPUTS), for "Select all matching"
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
+GET /api/v1/inputs/by-path?project=&path=&database=   the inputs with this path: several databases can have it
 GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, its sidecar files, its lineage
                                          (what it was made from, what was made from it), and where the viewers read it
                                          (`file_url`; a folder input's `files`)
@@ -469,6 +470,37 @@ def serialize_run(row) -> dict:
   }
 
 
+@app.route("/api/v1/inputs/by-path", methods=['GET'])
+@app.route("/api/v1/inputs/by-path/", methods=['GET'])
+def get_inputs_by_path():
+  """
+  {inputs: [Input]}: the project's inputs with ?path= (in ?database=, if said), the latest used first: what the address of
+  an opened input names (webapp/src/inputs/address.js). Several databases can have the path. 404 without any, like for ids.
+  """
+  try:
+    project_id = clean_project(request.args.get('project'))
+  except CollectionError as e:
+    return error_response(e)
+  if forbidden := require_project_access(None, project_id, 'project.read'):
+    return forbidden
+  path, database = request.args.get('path'), request.args.get('database')
+  if path is None:
+    return error_response(CollectionError("`path` is required: an input's path in its database"))
+  if '\x00' in f"{path}{database}":
+    # no input has it, and PostgreSQL refuses it
+    return input_not_found(project_id)
+  rows = catalog.inputs_at(path, database, readable_scope(project_id), prefixes(project_id), current_user_info()[1])
+  if not rows:
+    return input_not_found(project_id)
+  return jsonify({"inputs": [serialize_input(row, project_id) for row in rows]})
+
+
+def same_path_of(row, project_id: str, scope: List[str], user_id: Optional[int]) -> List[dict]:
+  """The other inputs with its path that the project sees: its address then says its database too"""
+  return [{"id": other['id'], "public_id": other.get('public_id'), "database": other['database']}
+          for other in catalog.inputs_at(row['path'], None, scope, prefixes(project_id), user_id) if other['id'] != row['id']]
+
+
 @app.route("/api/v1/inputs/<ref:input_id>", methods=['GET'])
 @app.route("/api/v1/inputs/<ref:input_id>/", methods=['GET'])
 @resolves(TestInput, 'input_id')
@@ -508,6 +540,7 @@ def get_input(input_id):
                   # `runs` is the list here: how many there are in all (Input's `runs`)
                   "runs_count": int(row.get('runs') or 0),
                   "batches": batches, "collections": collections, "sidecars": sidecars_of(row), **file,
+                  "same_path": same_path_of(row, project_id, scope, user_id),
                   "made_from": made_from, "used_to_make": used_to_make,
                   # when the server can't read the file at all: the viewers say it, they show at most what runs sent
                   **({"not_read": not_read} if not_read else {})})
