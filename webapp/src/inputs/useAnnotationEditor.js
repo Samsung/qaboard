@@ -18,6 +18,7 @@ import { annotationProvider, isGroupShown, set_color } from "../viewers/images/r
 import { regionsQuery } from "../viewers/images/regionSearch";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { usePicked } from "./picked";
+import { LABEL_COLORS, labelColor } from "../viewers/media/media";
 import { plural_number } from "../utils/plural";
 import { useLabelKeys } from "./labelKeys";
 import { thumbnail_url } from "./api";
@@ -160,6 +161,10 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const can_write = !!draw_group || can_create_groups;
   const can_draw = !!input && can_write && (media !== 'image' || !!frame.size);
   const label_keys = useLabelKeys(project, draw_group);
+  // Whose each region is, or what it is. Labels on the keys each have a color; the others', from their name, may be the same as another's
+  const color_by = usePrefsStore(state => state.annotationColorBy);
+  const setColorBy = usePrefsStore(state => state.setAnnotationColorBy);
+  const label_color = label => label ? LABEL_COLORS[label_keys.keys.indexOf(label)] ?? labelColor(label) : null;
   // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
   // it said it doesn't know it, as both are asked for together. Asked again once the preview shows.
   const { refetch, isPending } = store;
@@ -247,12 +252,13 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const fallback_size = frame.size;
   const placeable = a => !has_box(a) || media === 'video' || !!(a.image_width && a.image_height) || !!fallback_size;
   const ticks = usePicked(project);
+  const color_of = a => a.color ?? ((color_by === 'label' && label_color(a.labels[0])) || colors[a.group]);
   const qaboard_regions = store.annotations
     .filter(a => (shown_groups.has(a.group) || a.id === selected) && placeable(a))
     .map(a => {
       const group = group_of(a.group);
       return {
-        ...annotation_region(a, { color: a.color ?? colors[a.group], fallback_size, editable: can_edit(a) }),
+        ...annotation_region(a, { color: color_of(a), fallback_size, editable: can_edit(a) }),
         ticked: ticks.has(a.id),
         // whose it is, when people point at it: like the layers of run viewers
         layer: group ? { label: group.name, owner: group.mine ? 'yours' : `by ${group_owner(group)}` } : undefined,
@@ -304,7 +310,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     const { id } = store.create({ group: draw_group.id, method: 'manual', ...region_fields(rect), labels: active_label ? [active_label] : [] });
     setSelected(id);
     setDrawnLabeled(active_label ? id : null);
-    setLabeling(label && !active_label ? { id, key: next_key() } : null);
+    setLabeling(label && !active_label ? { id, key: next_key(), drawn: true } : null);
     return id;
   };
   // Without a pointer: a rectangle in the middle of the image, to adjust with its fields or the arrows
@@ -327,9 +333,12 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   };
   const update = (id, changes) => editable(id) ? store.update(id, changes) : null;
 
+  // of those ticked, on any image: in the sets they can edit
+  const can_change = ({ annotation: a }) => a.can_edit !== false && (group_of(a.group)?.can_edit ?? true);
+
   // -- Labels
   // `fields`: {labels, description?}. Only what changed is sent
-  const label = (id, fields) => {
+  const label = (id, fields, { finishes = false } = {}) => {
     const a = find(id);
     if (!a || !editable(id)) return;
     const labels = clean_labels(fields.labels ?? a.labels);
@@ -338,20 +347,29 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
       ...(fields.description !== undefined && fields.description !== a.description ? { description: fields.description } : {}),
     };
     if (changes.labels?.length) label_keys.used(labels);
-    if (Object.keys(changes).length) store.update(id, changes);
+    if (Object.keys(changes).length) store.update(id, changes, { finishes });
   };
-  // Its main label: in the place of the one it has, or taken off when it's the same. The others stay
-  const with_main_label = (labels, main) => labels[0] === main ? labels.slice(1) : [main, ...labels.slice(1).filter(l => l !== main)];
-  // The keys 1-9, and a click on a label in the panel: of the region selected, else of the next ones
-  const pickLabel = main => {
+  // Its main label: in the place of the one it has. The others stay
+  const with_main_label = (labels, main) => [main, ...labels.slice(1).filter(l => l !== main)];
+  // Those ticked on the input shown, that they can change: what the keys act on, rather than on what people don't see
+  const ticked_here = ticks.picked.filter(pick => String(pick.input.id) === String(input?.id) && can_change(pick));
+  // The keys 1-9, and a click on a label in the panel: of the regions ticked, of the one selected, else of the next ones. Twice the same is
+  // the same: people press again when they aren't sure. `toggle`: a click on the label of the next ones stops it
+  const pickLabel = (main, { toggle = false } = {}) => {
     if (!main) return false;
+    if (ticked_here.length > 0) {
+      setLabeling(null);
+      label_keys.used([main]);
+      relabelMany(ticked_here, labels => with_main_label(labels, main));
+      return true;
+    }
     if (selected !== null && editable(selected) && selected !== drawn_labeled) {
       setLabeling(null);
       label(selected, { labels: with_main_label(find(selected).labels, main) });
       return true;
     }
     if (!can_draw) return false;
-    const next = active_label === main ? null : main;
+    const next = toggle && active_label === main ? null : main;
     setActiveLabel(next);
     if (next) {
       label_keys.used([next]);
@@ -412,8 +430,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     if (missing.length === 0) return store.say(theirs.length ? 'It already has the regions of the previous input' : `The previous input has no regions in ${draw_group.name}`);
     store.createMany(missing, `Copied ${plural_number(missing.length, 'region')} from the previous input`);
   };
-  // Those ticked, on any image: the sets they can edit
-  const can_change = ({ annotation: a }) => a.can_edit !== false && (group_of(a.group)?.can_edit ?? true);
+  // -- Those ticked, on any image
   const copyMany = async picks => {
     remember_used(draw_group);
     await store.copyMany(picks, draw_group, pick => copy_of(pick.annotation, pick.frame));
@@ -423,7 +440,14 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     if (picks.some(pick => pick.annotation.id === selected)) setSelected(null);
     ticks.remove((await store.removeMany(picks)).map(pick => pick.annotation.id));
   };
+  // What's ticked on the input shown goes together
+  const removeTicked = () => {
+    if (ticked_here.length === 0) return false;
+    removeMany(ticked_here);
+    return true;
+  };
   const remove = id => {
+    if (ticks.has(id) && removeTicked()) return null;
     if (!editable(id)) return null;
     if (selected === id) setSelected(null);
     return store.remove(id);
@@ -474,7 +498,14 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     active_label,
     pickLabel,
     label,
+    // people see which label is which: `color_of(label)`, by label or by set
+    color_by,
+    setColorBy,
+    label_color,
     labeling,
+    // just drawn with the label of a key, while they go on: nothing shows next to it, that would be in the way of the next one
+    quiet: drawing && drawn_labeled !== null && drawn_labeled === selected,
+    removeTicked,
     editLabel,
     stopLabeling: () => setLabeling(null),
     copyFrom,
@@ -519,7 +550,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
       // people go on drawing until they stop
       keepDrawing: true,
       onDrawingChange: setDrawing,
-      drawingLabel: active_label ? { text: active_label, color: colors[draw_group?.id] } : null,
+      drawingLabel: active_label ? { text: active_label, color: (color_by === 'label' && label_color(active_label)) || colors[draw_group?.id] } : null,
       onRegionCreate: can_draw ? create : undefined,
       onRegionChange: (id, changes) => update(id, Object.fromEntries(REGION_FIELDS.filter(key => key in changes).map(key => [key, changes[key]]))),
       onRegionDelete: id => remove(id),

@@ -255,6 +255,8 @@ export const RegionEditor = ({
   const fingers = useRef(new Map());
   const pinch = useRef(null);
   const last_click = useRef(null);
+  // where the app's panel was pressed
+  const on_panel = useRef(null);
   const [drawn, setDrawn] = useState(null);
 
   const local = ({ clientX, clientY }) => {
@@ -303,6 +305,7 @@ export const RegionEditor = ({
   const begin = (event, next) => {
     // the app's field saves what was typed, as when people click elsewhere. And the keys are the viewer's, not a button's
     const focused = document.activeElement;
+    const typing = inField(focused);
     if (focused && !focused.contains(root.current)) focused.blur?.();
     if (event.pointerType !== 'mouse' || event.button !== 1) event.preventDefault();
     event.stopPropagation();
@@ -314,11 +317,12 @@ export const RegionEditor = ({
     }
     setHovered(null);
     setCoarse(event.pointerType === 'touch');
-    setDrag({ ...next, pointer: event.pointerId, touch: event.pointerType === 'touch' });
+    setDrag({ ...next, typing, pointer: event.pointerId, touch: event.pointerType === 'touch' });
   };
-  const beginEdit = (event, edit) => {
+  // `at`: where it was pressed, if that's before
+  const beginEdit = (event, { at = event, ...edit }) => {
     onDragStart?.();
-    begin(event, { ...startDrag(edit, local(event), surface.getTransform()), straight: event.shiftKey, alt: event.altKey });
+    begin(event, { ...startDrag(edit, local(at), surface.getTransform()), straight: event.shiftKey, alt: event.altKey });
   };
   const beginPan = (event, details) => begin(event, { kind: 'pan', last: { x: event.clientX, y: event.clientY }, start: { x: event.clientX, y: event.clientY }, moved: false, ...details });
 
@@ -335,6 +339,9 @@ export const RegionEditor = ({
   // Presses the picture must not get: Space or the middle button pan over anything, Ctrl draws one region wherever it starts, two fingers
   // pinch what one was drawing or moving. Before anything else gets them
   const onPress = event => {
+    // the app's panel is often where the next region is: a click is for it, a drag draws (onMove)
+    on_panel.current = drawing && ready && event.button === 0 && event.pointerType !== 'touch' && event.target instanceof Element && !!event.target.closest('.qiv-edit-panel')
+      && !inField(event.target) ? { clientX: event.clientX, clientY: event.clientY, pointerId: event.pointerId } : null;
     if (isPanel(event, root.current) || !ready || (event.target.closest('button') && labelOf(event) === undefined)) return;
     if (event.pointerType === 'touch') {
       fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -346,7 +353,7 @@ export const RegionEditor = ({
       }
     }
     // the second click of two, on anything
-    if (drag_ref.current?.clicks && event.button === 0) return begin(event, drag_ref.current);
+    if (drag_ref.current?.clicks && event.button === 0) return begin(event, { ...drag_ref.current, pressed: { clientX: event.clientX, clientY: event.clientY } });
     if (event.button === 1 || (event.button === 0 && holding.space)) return beginPan(event, { returns: drag_ref.current });
     if (event.button === 0 && !drawing && onCreate && (event.metaKey || (event.ctrlKey && !isMac))) beginDraw(event, { once: true });
   };
@@ -368,6 +375,12 @@ export const RegionEditor = ({
 
   const onMove = event => {
     if (fingers.current.has(event.pointerId)) fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const pressed = on_panel.current ?? (drag_ref.current?.clicks ? drag_ref.current.pressed : null);
+    // a drag, from the panel or after a click: it draws from where it was pressed. What the click started was a click like another
+    if (pressed && Math.hypot(event.clientX - pressed.clientX, event.clientY - pressed.clientY) >= SAME_PLACE) {
+      if (event.buttons & 1) beginEdit(event, { kind: 'draw', frame: shown_frame, at: pressed });
+      on_panel.current = null;
+    }
     const current = drag_ref.current;
     if (!current) return point(event);
     pointer.current = { x: event.clientX, y: event.clientY };
@@ -409,6 +422,7 @@ export const RegionEditor = ({
 
   const onUp = event => {
     fingers.current.delete(event.pointerId);
+    on_panel.current = null;
     const current = drag_ref.current;
     if (!current) return;
     if (current.kind === 'pinch') {
@@ -434,13 +448,13 @@ export const RegionEditor = ({
       const large = !!on_screen && on_screen.width >= MIN_DRAWN && on_screen.height >= MIN_DRAWN;
       if (current.moved && large) return create(rect);
       // two clicks: the second one is too near, it doesn't end it
-      if (current.clicks) return;
+      if (current.clicks) return setDrag({ ...current, pressed: null });
       setDrag(null);
       if (current.moved) return;
       const stack = current.label !== undefined ? [current.label] : stackAt(event);
       click(event, { label: current.label });
-      // a click where there's nothing: the first of two
-      if (!stack.length && drawing && !current.touch) setDrag({ ...current, clicks: true });
+      // a click where there's nothing: the first of two, unless it was to leave a field
+      if (!stack.length && drawing && !current.touch && !current.typing) setDrag({ ...current, clicks: true });
       return;
     }
     setDrag(null);

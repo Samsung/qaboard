@@ -823,9 +823,9 @@ const LabelKeys = ({ editor }) => {
       const on = for_selected ? annotation?.labels[0] === label : active_label === label;
       return <Button
         key={label} size="small" variant={on ? 'solid' : 'minimal'} active={on} aria-pressed={on} aria-keyshortcuts={String(i + 1)} ellipsizeText
-        text={<><kbd>{i + 1}</kbd>{label}</>}
+        text={<><kbd style={editor.color_by === 'label' ? { borderBottom: `2px solid ${editor.label_color(label)}` } : undefined}>{i + 1}</kbd>{label}</>}
         title={for_selected ? `Label the selected region ${label} (${i + 1})` : on ? `Stop labeling the next regions ${label} (${i + 1})` : `Draw regions labeled ${label} (${i + 1})`}
-        onClick={() => editor.pickLabel(label)}
+        onClick={() => editor.pickLabel(label, { toggle: true })}
       />;
     })}
     <PopoverNext placement="bottom-end" popoverClassName={Classes.DARK} content={<div style={{ padding: 12, width: 280 }}>
@@ -904,6 +904,10 @@ export const AnnotationsPanel = ({ editor }) => {
     {editor.error && <Callout intent={Intent.DANGER} icon="error" compact>
       Could not load the annotations: {errorMessage(editor.error)} <Button size="small" variant="minimal" text="Retry" onClick={() => editor.refetch()}/>
     </Callout>}
+    {editor.annotations.length > 1 && <div className="qa-annotations-colors" role="group" aria-label="Color the regions by">
+      <span className="qa-muted">Color by</span>
+      {[['set', 'Set'], ['label', 'Label']].map(([value, text]) => <Button key={value} size="small" variant="minimal" text={text} active={editor.color_by === value} aria-pressed={editor.color_by === value} onClick={() => editor.setColorBy(value)}/>)}
+    </div>}
     {/* the list doesn't move when one is selected: its details are under it, and a long list scrolls by itself */}
     <div className="qa-annotation-sets">
       <QaboardGroups editor={editor}/>

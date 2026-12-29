@@ -17,6 +17,7 @@ import { ref } from '../publicIds';
 import { useAnnotationEditor } from "./useAnnotationEditor";
 import { AnnotationsPanel } from "./AnnotationsPanel";
 import { RegionLabel } from "./RegionLabel";
+import { try_now, useUnsavedStore } from "./keepTrying";
 import { MissedTag } from "../components/MissedTags";
 import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
@@ -139,6 +140,9 @@ const Shell = styled.div`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .qa-viewer-unsaved {
+    color: ${Colors.ORANGE5};
   }
   .qa-viewer-saved {
     flex: none;
@@ -413,6 +417,11 @@ const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // What was just done, with Undo, and whether it's saved. Always there: nothing moves when it says something
 const Said = ({ editor }) => {
   const { said, saving } = editor;
+  const { waiting, why } = useUnsavedStore();
+  if (waiting > 0) return <div className="qa-viewer-said">
+    <span role="status" className="qa-viewer-unsaved"><Icon icon="warning-sign" size={12}/> {plural_number(waiting, 'change')} not saved yet: {why.replace(/\.$/, '')}. Trying again…</span>
+    <Button size="small" variant="minimal" icon="refresh" text="Now" title="Try to save again now" onClick={try_now}/>
+  </div>;
   return <div className="qa-viewer-said">
     <span role="status">{said?.message ?? ''}</span>
     {said?.undo && <Button size="small" variant="minimal" icon="undo" text="Undo" title="Undo (Ctrl+Z)" onClick={said.undo}/>}
@@ -492,6 +501,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         event.preventDefault();
         return annotations.copyFrom(index > 0 ? item_at(index - 1) : null);
       }
+      if (plain && (event.key === 'Delete' || event.key === 'Backspace') && annotations.selected === null && annotations.removeTicked()) return event.preventDefault();
       // the arrows move the selected annotation (the viewers) when it can be edited: a read-only one doesn't move,
       // and the arrows still go to the previous and next inputs
       if (annotations.selected_editable || !plain) return;
@@ -513,6 +523,8 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     onClose={onClose}
     // Esc stops drawing, unselects the annotation, or closes the group's dialog first
     canEscapeKeyClose={!annotations.captures_escape}
+    // it covers the page: what's outside is what opens over it, like a message
+    canOutsideClickClose={false}
     hasBackdrop={false}
     autoFocus
     enforceFocus

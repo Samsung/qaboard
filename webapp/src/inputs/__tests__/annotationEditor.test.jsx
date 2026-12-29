@@ -132,6 +132,61 @@ describe('the label field, next to the region just drawn', () => {
     await waitFor(() => expect(editor.current.selected).not.toBe(temporary));
     expect(field()).toHaveValue('ca');
     expect(field()).toHaveFocus();
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    await saved();
+  });
+
+  test("what's marked is what's saved, however people leave; Shift+Enter saves the text as it is", async () => {
+    const { facts } = await open(serve({}, { labels: ['car-truck'] }));
+    await screen.findByRole('button', { name: /1\s*car-truck/ });
+    draw(1);
+    type('car', null);
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('car-truck');
+    draw(50);
+    type('car', null);
+    fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true });
+    // nothing typed: nothing is saved by leaving
+    draw(100);
+    draw(150);
+    await saved();
+    expect(labels_of(facts[5])).toEqual(['car-truck', 'car', '', '']);
+  });
+
+  test('a suggestion is taken by a click, not before: the viewer is still there when it ends', async () => {
+    const { facts } = await open(serve({}, { labels: ['car'] }));
+    await screen.findByRole('button', { name: /1\s*car/ });
+    draw(1);
+    const option = screen.getByRole('option', { name: /car/ });
+    fireEvent.mouseDown(option);
+    expect(option).toBeInTheDocument();
+    fireEvent.click(option);
+    expect(field()).toBeNull();
+    await saved();
+    expect(labels_of(facts[5])).toEqual(['car']);
+  });
+
+  test('drawn by mistake: Ctrl+Z or Delete before anything is typed; the page keys are not for the field', async () => {
+    const { facts } = await open(serve({}));
+    const on_page = vi.fn();
+    window.addEventListener('keydown', on_page);
+    for (const key of [{ key: 'z', ctrlKey: true }, { key: 'Delete' }]) {
+      draw(1);
+      fireEvent.keyDown(field(), key);
+      await saved();
+      expect(facts[5]).toEqual([]);
+      expect(field()).toBeNull();
+    }
+    expect(on_page).not.toHaveBeenCalled();
+    draw(1);
+    // the field's own undo, once there's a text
+    type('ca', null);
+    fireEvent.keyDown(field(), { key: 'z', ctrlKey: true });
+    expect(field()).toHaveValue('ca');
+    fireEvent.keyDown(field(), { key: 'PageDown' });
+    expect(on_page).toHaveBeenCalledOnce();
+    window.removeEventListener('keydown', on_page);
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    await saved();
   });
 
   test('typing replaces the label, commas make several; Tab goes to why', async () => {
@@ -176,13 +231,18 @@ describe('the keys 1-9', () => {
     expect(labels_of(facts[5])).toEqual(['truck']);
     act(() => { used = viewer().onRegionLabelKey(3); });
     expect(used).toBe(false);
+    // pressed again to be sure: it stays
+    act(() => { viewer().onRegionLabelKey(2); });
+    await saved();
+    expect(labels_of(facts[5])).toEqual(['truck']);
 
     act(() => { viewer().onRegionSelect(null); });
     act(() => { viewer().onRegionLabelKey(1); });
     expect(viewer()).toMatchObject({ drawing: true, drawingLabel: { text: 'car' } });
     draw(1);
-    // nothing to type, and the next key is for the next ones
+    // nothing to type, nothing in the way of the next one, and the next key is for the next ones
     expect(field()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete the region' })).toBeNull();
     act(() => { viewer().onRegionLabelKey(2); });
     draw(50);
     await saved();
@@ -193,6 +253,28 @@ describe('the keys 1-9', () => {
     act(() => { viewer().onRegionLabelKey(1); });
     await saved();
     expect(labels_of(facts[5])).toEqual(['truck', 'car', 'car']);
+  });
+
+  test('of the regions ticked on this input, that Delete deletes too', async () => {
+    const { facts } = await open(serve({ 5: [fact(9), fact(10), fact(11)] }, { labels: ['car'] }));
+    await screen.findByRole('button', { name: /1\s*car/ });
+    act(() => { viewer().onRegionToggle(9); });
+    act(() => { viewer().onRegionToggle(10); });
+    act(() => { viewer().onRegionLabelKey(1); });
+    await waitFor(() => expect(labels_of(facts[5])).toEqual(['car', 'car', 'day']));
+    expect(viewer().drawing).toBe(false);
+    act(() => { editor.current.removeTicked(); });
+    await waitFor(() => expect(facts[5].map(f => f.id)).toEqual([11]));
+    expect(editor.current.removeTicked()).toBe(false);
+  });
+
+  test('colors by label: each key has its own', async () => {
+    await open(serve({ 5: [fact(9), fact(10, { key: 'car' })] }, { labels: ['car', 'day'] }));
+    await screen.findByRole('button', { name: /1\s*car/ });
+    const colors = () => viewer().editableRegions.map(region => region.color);
+    expect(new Set(colors()).size).toBe(1);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Color the regions by' })).getByRole('button', { name: 'Label' }));
+    expect(new Set(colors()).size).toBe(2);
   });
 
   test("a label used takes the next free key, and they don't move; people choose them", async () => {
@@ -269,16 +351,18 @@ describe('drawing goes on, copies, undo and redo', () => {
     await saved();
     const state = () => facts[5].map(f => [f.key, f.region.x]);
     const seen = [state()];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       await act(async () => { await viewer().onUndo(); });
       await saved();
       seen.push(state());
     }
-    expect(seen).toEqual([[], [['car', 70]], [['car', 1]], [['', 1]], []]);
-    for (let i = 0; i < 4; i++) {
+    // a region and the label typed when it's drawn are one thing
+    expect(seen).toEqual([[], [['car', 70]], [['car', 1]], []]);
+    expect(editor.current.said.message).toBe('Undone: added car');
+    for (let i = 0; i < 3; i++) {
       await act(async () => { await viewer().onRedo(); });
       await saved();
-      expect(state()).toEqual(seen[3 - i]);
+      expect(state()).toEqual(seen[2 - i]);
     }
     await act(async () => { await viewer().onUndo(); });
     draw(200);

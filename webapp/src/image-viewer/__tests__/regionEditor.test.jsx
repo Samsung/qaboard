@@ -189,6 +189,13 @@ describe('drawing', () => {
     expect(onCreate).toHaveBeenCalledExactlyOnceWith({ x: 600, y: 40, w: 80, h: 40, imageWidth: 1000, imageHeight: 500 });
   });
 
+  it('after a stray click, a drag draws from where it starts', () => {
+    const { editor, onCreate } = setup({ drawing: true });
+    click(editor, [20, 20]);
+    drag(editor, [200, 20], [240, 40]);
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ x: 400, y: 40, w: 80, h: 40 }));
+  });
+
   it('Shift draws a square, Alt from its center, also when pressed without moving', () => {
     const { editor, onCreate } = setup({ drawing: true });
     drag(editor, [200, 20], [250, 40], editor, { shiftKey: true });

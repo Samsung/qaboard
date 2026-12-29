@@ -93,6 +93,8 @@ export const usePrefsStore = create()(persist(
     // set of annotations => its labels on the keys 1-9, in their order (inputs/labelKeys.js). Nothing until people label in it.
     // The 40 sets used last
     annotationLabels: {},
+    // the colors of the regions people mark: 'set' (whose they are) or 'label'
+    annotationColorBy: 'set',
     // project => { [layer]: { on, name } }: the layers people turned on or off over its runs' images: a set of annotations, a
     // whole namespace, the boxes runs log... (viewers/images/runLayers.js). Nothing for those they didn't touch
     imageLayers: {},
@@ -201,6 +203,7 @@ export const usePrefsStore = create()(persist(
     setImageSensor: (project, sensor) => set(state => ({ imageSensor: { ...state.imageSensor, [project]: sensor } })),
     // choices: { [group id]: shown }, merged
     setAnnotationGroups: (source, choices) => set(state => ({ annotationGroups: { ...state.annotationGroups, [source]: { ...state.annotationGroups[source], ...choices } } })),
+    setAnnotationColorBy: annotationColorBy => set({ annotationColorBy }),
     setAnnotationLabels: (id, labels) => set(state => ({ annotationLabels: Object.fromEntries([...Object.entries(state.annotationLabels).filter(([other]) => other !== id).slice(-39), [id, labels]]) })),
     setAnnotationDrawInto: (project, id) => set(state => ({ annotationDrawInto: { ...state.annotationDrawInto, [project ?? '']: String(id), '': String(id) } })),
     // choices: null to go back to the default

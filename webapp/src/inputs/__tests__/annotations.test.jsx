@@ -529,6 +529,8 @@ describe('the Annotations panel', () => {
       fireEvent.click(actions().getByRole('button', { name: 'Labels…' }));
       const dialog = await screen.findByRole('dialog', { name: /Labels of 2 regions/ });
       expect(dialog).toHaveTextContent("You can't change the other 1.");
+      // replaced at first; here, one for another, and the others stay
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Add or remove some' }));
       fireEvent.click(within(dialog).getByText('truk 2'));
       fireEvent.change(within(dialog).getByRole('textbox', { name: 'Add to all of them' }), { target: { value: 'truck' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Change the labels' }));

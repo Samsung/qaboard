@@ -1,8 +1,9 @@
 // What shows next to the region selected, in the image, audio and video viewers (`renderSelectedRegion`): its label, one click or Enter
 // away from being changed, and what people do most. Just drawn, its field is open: type, Enter, draw the next one.
 // - Labels are text, separated by commas: what's there is selected, so typing replaces it.
-// - Enter takes the suggestion that's marked, else the text. Tab goes to why it's there.
-// - What's typed is saved when people go elsewhere, e.g. draw the next region. Esc leaves without saving it.
+// - What's marked (↵) is what's saved, by Enter or when people go elsewhere, e.g. draw the next region: a suggestion that starts with
+//   what's typed, else the text. Shift+Enter saves the text as it is ("car" where "car-truck" exists). Tab goes to why it's there.
+// - Esc leaves without saving. Before anything is typed, Ctrl+Z and Delete are for the region: it was drawn by mistake.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, Icon } from "@blueprintjs/core";
@@ -16,6 +17,7 @@ const cx = (...names) => names.filter(Boolean).join(' ');
 export const RegionLabel = ({ editor }) => {
   const { annotation, labeling } = editor;
   if (!annotation) return null;
+  if (editor.quiet) return null;
   if (labeling && labeling.id === annotation.id) return <LabelField key={labeling.key} editor={editor} annotation={annotation}/>;
   return <Bar editor={editor} annotation={annotation}/>;
 };
@@ -57,9 +59,13 @@ const LabelField = ({ editor, annotation }) => {
   const latest = useRef(null);
   const over = useRef(false);
   // the field has one line: a longer description is only replaced when people change it here
-  const save = labels => editor.label(annotation.id, { labels, description: why === (annotation.description ?? '') ? undefined : why.trim() });
+  const save = labels => editor.label(annotation.id, { labels, description: why === (annotation.description ?? '') ? undefined : why.trim() }, { finishes: !!editor.labeling?.drawn });
   const as_typed = touched ? parts : annotation.labels;
-  useLayoutEffect(() => { latest.current = () => save(as_typed); });
+  const take = option => [...before, option.label];
+  // Enter in the field: also the last label used, on a region that has none yet. Leaving: only what people typed, or went to
+  const labels_now = () => marked !== null ? take(options[marked]) : as_typed;
+  const labels_left = () => chosen !== null || (touched && typed.trim()) ? labels_now() : as_typed;
+  useLayoutEffect(() => { latest.current = () => save(labels_left()); });
   useEffect(() => () => { if (!over.current) latest.current?.(); }, []);
 
   const close = () => {
@@ -68,8 +74,6 @@ const LabelField = ({ editor, annotation }) => {
     root.current?.closest('[role="dialog"]')?.focus({ preventScroll: true });
     editor.stopLabeling();
   };
-  const take = option => [...before, option.label];
-  const labels_now = () => marked !== null ? take(options[marked]) : as_typed;
   const done = labels => {
     save(labels);
     close();
@@ -81,18 +85,30 @@ const LabelField = ({ editor, annotation }) => {
   }, []);
 
   const onKeyDown = event => {
-    // not the viewer's keys
-    event.stopPropagation();
     const { key } = event;
+    // the viewer's: the next input. What's typed is saved on the way
+    if (key === 'PageDown' || key === 'PageUp') return;
+    // the others aren't
+    event.stopPropagation();
     if (key === 'Escape') {
       event.preventDefault();
       return close();
     }
     if (key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      return done(event.target === input.current ? labels_now() : as_typed);
+      return done(event.target !== input.current || event.shiftKey ? as_typed : labels_now());
     }
     if (event.target !== input.current) return;
+    if (!touched && !why && (event.ctrlKey || event.metaKey) && !event.shiftKey && key.toLowerCase() === 'z') {
+      event.preventDefault();
+      close();
+      return editor.undoLast();
+    }
+    if (!touched && !text && !why && key === 'Delete') {
+      event.preventDefault();
+      close();
+      return editor.remove(annotation.id);
+    }
     if ((key === 'ArrowDown' || key === 'ArrowUp') && options.length > 0) {
       event.preventDefault();
       const step = key === 'ArrowDown' ? 1 : -1;
@@ -115,7 +131,7 @@ const LabelField = ({ editor, annotation }) => {
   // out of both fields: saved. Not when the page itself loses the focus
   const onBlur = event => {
     if (root.current?.contains(event.relatedTarget) || !document.hasFocus() || over.current) return;
-    done(as_typed);
+    done(labels_left());
   };
 
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys of both fields
@@ -137,6 +153,8 @@ const LabelField = ({ editor, annotation }) => {
       maxLength={500}
     />
     {options.length > 0 && <div id={`${id}-options`} className={styles.options} role="listbox" aria-label="Labels">
+      {/* its keys are the field's */}
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events */}
       {options.map((option, i) => <div
         key={option.is_new ? '+' : option.label}
         id={`${id}-${i}`}
@@ -144,11 +162,12 @@ const LabelField = ({ editor, annotation }) => {
         tabIndex={-1}
         aria-selected={i === marked}
         className={cx(styles.option, i === marked && styles.marked)}
-        // before the field loses the focus
-        onMouseDown={event => { event.preventDefault(); done(take(option)); }}
+        // the field keeps the focus until the click
+        onMouseDown={event => event.preventDefault()}
+        onClick={() => done(take(option))}
       >
         <span className={styles.text}>{option.is_new ? <>New label <strong>{option.label}</strong></> : option.label}</span>
-        {i === marked ? <kbd className={styles.key}>↵</kbd> : option.key ? <kbd className={styles.key}>{option.key}</kbd> : null}
+        {i === marked ? <kbd className={styles.key}>↵</kbd> : option.is_new ? <kbd className={styles.key} title="Shift+Enter">⇧↵</kbd> : option.key ? <kbd className={styles.key}>{option.key}</kbd> : null}
       </div>)}
     </div>}
     <input
