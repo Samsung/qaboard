@@ -12,13 +12,13 @@ import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
 import { errorMessage } from "../api/http";
 import { centeredRect } from "../image-viewer/regionEditing";
-import { annotationProvider, groupColors, isGroupShown } from "../viewers/images/regionProviders";
+import { annotationProvider, isGroupShown, set_color } from "../viewers/images/regionProviders";
 import { regionsQuery } from "../viewers/images/regionSearch";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { thumbnail_url } from "./api";
 import {
   annotation_region, default_draw_group, drawable_groups, input_size, is_group_visible, listed_groups, own_group, to_input_pixels, same_aspect,
-  sharing_words, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP,
+  sharing_words, group_owner, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP,
 } from "./annotations";
 
 // The frame annotations are drawn and edited in: the input's own pixels, as shown (EXIF applied).
@@ -114,9 +114,9 @@ export const useAnnotationEditor = ({ project, input }) => {
   // the group the first box will make, while users have none
   const new_group = group_info.isPending || known_groups.some(g => g.mine && !g.archived) ? null : own;
   const all_groups = new_group ? [...known_groups, new_group] : known_groups;
-  const colors = groupColors(all_groups);
+  const colors = Object.fromEntries(all_groups.map(group => [group.id, set_color(group)]));
   // the one that isn't made yet, once there's a box in it
-  const listed = listed_groups(all_groups, store.annotations).filter(group => group.id !== OWN_GROUP || group.shown_count > 0).map(group => ({ ...group, color: colors[group.id] }));
+  const listed = listed_groups(all_groups, store.annotations).filter(group => group.id !== OWN_GROUP || group.shown_count > 0).map(group => ({ ...group, shown_color: colors[group.id] }));
   const choices = usePrefsStore(state => state.annotationGroups?.[QABOARD_SOURCE]);
   const setChoices = usePrefsStore(state => state.setAnnotationGroups);
   const visible = group => is_group_visible(group, choices);
@@ -206,7 +206,7 @@ export const useAnnotationEditor = ({ project, input }) => {
       label: provider.label,
       group_noun: provider.group_noun,
       groups: data?.groups ?? [],
-      regions: (data?.regions ?? []).map(region => ({ ...region, id: external_id(provider.source, region.id), source_id: region.id })),
+      regions: (data?.regions ?? []).map(region => ({ ...region, color: region.color ?? data.groups.find(group => group.id === region.group)?.color, id: external_id(provider.source, region.id), source_id: region.id })),
       shown,
       loading: isPending,
       error,
@@ -219,10 +219,17 @@ export const useAnnotationEditor = ({ project, input }) => {
   const placeable = a => !!(a.image_width && a.image_height) || !!fallback_size;
   const qaboard_regions = store.annotations
     .filter(a => (shown_groups.has(a.group) || a.id === selected) && placeable(a))
-    .map(a => annotation_region(a, { color: colors[a.group], fallback_size, editable: !!frame.size && !!group_of(a.group)?.can_edit && a.can_edit !== false }));
+    .map(a => {
+      const group = group_of(a.group);
+      return {
+        ...annotation_region(a, { color: a.color ?? colors[a.group], fallback_size, editable: !!frame.size && !!group?.can_edit && a.can_edit !== false }),
+        // whose it is, when people point at it: like the layers of run viewers
+        layer: group ? { label: group.name, owner: group.mine ? 'yours' : `by ${group_owner(group)}` } : undefined,
+      };
+    });
   const external_regions = external.flatMap(source => source.regions
     .filter(region => source.shown.has(region.group))
-    .map(region => ({ ...region, readOnly: true, label: region.label ?? source.label })));
+    .map(region => ({ ...region, readOnly: true, label: region.label ?? source.label, layer: { label: source.groups.find(group => group.id === region.group)?.label ?? source.label, owner: source.label } })));
   const regions = [...qaboard_regions, ...external_regions];
 
   const annotation = !is_external_id(selected) ? store.annotations.find(a => a.id === selected) ?? null : null;
@@ -254,7 +261,7 @@ export const useAnnotationEditor = ({ project, input }) => {
   const copy = a => {
     if (!draw_group || !frame.size) return;
     const { id } = store.create({
-      group: draw_group.id, method: 'manual', x: a.x, y: a.y, w: a.w, h: a.h, labels: a.labels, note: a.note,
+      group: draw_group.id, method: 'manual', x: a.x, y: a.y, w: a.w, h: a.h, labels: a.labels, description: a.description, color: a.color,
       image_width: a.image_width ?? frame.size.width, image_height: a.image_height ?? frame.size.height,
     });
     setSelected(id);

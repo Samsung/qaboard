@@ -6,6 +6,8 @@
 // everything while drawing. Elsewhere, drags pan the image and the wheel zooms, as usual.
 import { useEffect, useRef, useState } from 'react';
 
+import { HoveredRegion } from './overlays';
+import { isDark } from './layers';
 import {
   HANDLES, MIN_DRAG, describeRect, handleCursor, moveRect, rectFromDrag, rectToScreen, regionAt, regionFrame, resizeRect,
   sameRect, screenDelta, screenToFrame,
@@ -30,7 +32,7 @@ const useTransform = (controller, pane) => {
   return transform;
 };
 
-// regions: [{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly? }]
+// regions: [{ id, x, y, w, h, label?, description?, layer?: { label, owner? }, color?, imageWidth?, imageHeight?, readOnly? }]
 // selected: the id of the selected region, or null. draft: { id, rect } shown instead of the region's rectangle (e.g.
 // moved with the arrows, not saved yet). size: the image shown ({ width, height }).
 // canEdit(region): whether users can move and resize it. onDragStart(): a drag starts (the viewer saves a pending nudge
@@ -163,7 +165,7 @@ export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft,
       {ordered.map(({ region, screen }) => {
         const color = region.color ?? 'var(--qiv-accent)';
         const state = region.id === selected ? 'qiv-outline-active' : '';
-        return <g key={region.id} className={`qiv-outline ${state} ${region.readOnly ? 'qiv-outline-readonly' : ''}`}>
+        return <g key={region.id} className={`qiv-outline ${state} ${region.readOnly ? 'qiv-outline-readonly' : ''} ${isDark(color) ? 'qiv-outline-dark' : ''}`}>
           <rect className="qiv-outline-halo" x={screen.left} y={screen.top} width={screen.width} height={screen.height} />
           <rect className="qiv-outline-line" x={screen.left} y={screen.top} width={screen.width} height={screen.height} style={{ stroke: color, fill: color }} />
         </g>;
@@ -177,13 +179,21 @@ export const RegionEditor = ({ controller, pane = 'a', regions, selected, draft,
         key={region.id}
         type="button"
         tabIndex={-1}
-        className={`qiv-outline-label ${region.id === selected ? 'qiv-active' : ''} ${region.label ? '' : 'qiv-muted-label'}`}
+        className={`qiv-outline-label ${region.id === selected ? 'qiv-active' : ''} ${region.label ? '' : 'qiv-muted-label'} ${region.description ? 'qiv-described' : ''}`}
         style={{ left: Math.max(0, screen.left), top, borderLeftColor: region.color ?? 'var(--qiv-accent)' }}
         title={`${name}${region.readOnly ? ' (read-only)' : ''}`}
         onPointerDown={event => event.stopPropagation()}
         onClick={() => onSelect?.(region.id)}
       >{name}</button>;
     })}
+    {!drag && !drawing && <HoveredRegion
+      controller={controller}
+      pane={pane}
+      regions={regions}
+      boxes={boxes.map(({ region, screen }) => ({ index: regions.indexOf(region), x: screen.left, y: screen.top, w: screen.width, h: screen.height }))}
+      hasLabel={() => true}
+      onSelect={index => onSelect?.(regions[index].id)}
+    />}
     {editable && !drawn && <div
       className="qiv-edit-body"
       style={{ left: active.screen.left, top: active.screen.top, width: active.screen.width, height: active.screen.height }}

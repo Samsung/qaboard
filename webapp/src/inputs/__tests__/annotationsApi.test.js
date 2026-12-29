@@ -15,7 +15,8 @@ import { annotation_frame } from '../useAnnotationEditor';
 import { member_key, member_of, next_members, key_of_member } from '../api';
 import { crop_view } from '../InputGrid';
 import { inputs_filters_from_query, inputs_params, describe_filters, filters_key } from '../api';
-import { qaboardAnnotationsToRegions, regionProviders, isGroupShown } from '../../viewers/images/regionProviders';
+import { qaboardAnnotationsToRegions, regionProviders, set_color } from '../../viewers/images/regionProviders';
+import { LABEL_COLORS } from '../../viewers/media/media';
 
 
 // Answers the API calls (the longest matching prefix; a function answers [status, body]), and records them
@@ -37,19 +38,19 @@ afterEach(() => vi.unstubAllGlobals());
 const group = (id, fields = {}) => ({ id, project: 'p', name: `g${id}`, description: '', kind: 'project', shared: true, personal: false, mine: false, can_edit: true, archived: false, inherited: false, count: 0, ...fields });
 const fact_set = (id, fields = {}) => { const { personal: _, ...set } = group(id, fields); return set; };
 // a box as the app uses it, and as the server sends it (a fact)
-const annotation = (id, fields = {}) => ({ id, group: 1, input: 5, x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300, labels: [], note: '', method: 'manual', version: 1, can_edit: true, ...fields });
-const fact = (id, { labels = [], note = '', x = 10, y = 20, w = 30, h = 40, image_width = 400, image_height = 300, ...fields } = {}) => ({
+const annotation = (id, fields = {}) => ({ id, group: 1, input: 5, x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300, labels: [], description: '', color: null, method: 'manual', version: 1, can_edit: true, ...fields });
+const fact = (id, { labels = [], description = '', x = 10, y = 20, w = 30, h = 40, image_width = 400, image_height = 300, ...fields } = {}) => ({
   id, set_id: 1, input_id: 5, region: { x, y, w, h, ...(image_width ? { image_width, image_height } : {}) },
-  key: labels[0] ?? '', value: labels.length > 1 || note ? { ...(labels.length > 1 ? { labels: labels.slice(1) } : {}), ...(note ? { note } : {}) } : null,
+  key: labels[0] ?? '', value: labels.length > 1 || description ? { ...(labels.length > 1 ? { labels: labels.slice(1) } : {}), ...(description ? { description } : {}) } : null,
   method: 'manual', version: 1, can_edit: true, ...fields,
 });
 
 
 describe('the API', () => {
-  test("attributes from tools: kept when labels or the note change", () => {
-    const base = from_fact({ ...fact(9), key: 'car', value: { note: 'n', attributes: { score: 0.9 } } });
-    expect(fact_changes({ labels: ['bus'] }, base)).toEqual({ key: 'bus', value: { note: 'n', attributes: { score: 0.9 } } });
-    expect(fact_changes({ note: '' }, base)).toEqual({ key: 'car', value: { attributes: { score: 0.9 } } });
+  test("attributes from tools: kept when labels or the description change", () => {
+    const base = from_fact({ ...fact(9), key: 'car', value: { description: 'n', attributes: { score: 0.9 } } });
+    expect(fact_changes({ labels: ['bus'] }, base)).toEqual({ key: 'bus', value: { description: 'n', attributes: { score: 0.9 } } });
+    expect(fact_changes({ description: '' }, base)).toEqual({ key: 'car', value: { attributes: { score: 0.9 } } });
     expect(fact_changes({ x: 1 }, base)).toEqual({ region: { x: 1 } });
   });
 
@@ -82,19 +83,19 @@ describe('the API', () => {
     expect(calls[5].url).toBe('/api/v1/facts/9/history?project=a%2Fb');
   });
 
-  test("facts as boxes: the key is the main label, the value the others and a note; the server's set_id and input_id", async () => {
+  test("facts as boxes: the key is the main label, the value the others and a description; the server's set_id and input_id", async () => {
     stubApi({ 'GET /api/v1/inputs/5/facts': { facts: [{ ...fact('bbbbbbbbbbbbbbbb'), set_id: 'aaaaaaaaaaaaaaaa', input_id: 'cccccccccccccccc' }], sets: [], image_width: 4000, image_height: 3000 } });
     const found = await inputAnnotationsQuery(5, 'a/b').queryFn({});
     expect(found.annotations[0]).toMatchObject({ group: 'aaaaaaaaaaaaaaaa', input: 'cccccccccccccccc' });
     expect([found.image_width, found.image_height]).toEqual([4000, 3000]);
-    expect(from_fact(fact(9, { labels: ['car', 'red'], note: 'flare?' }))).toMatchObject({ labels: ['car', 'red'], note: 'flare?', x: 10, image_width: 400 });
-    expect(normalize_annotation({ set_id: 7, input_id: 5, region: { x: 1, y: 2, w: 3, h: 4 }, key: '' })).toMatchObject({ group: 7, input: 5, labels: [], note: '', image_width: null });
-    expect(key_value({ labels: [' car', 'red', 'car'], note: ' n ' })).toEqual({ key: 'car', value: { labels: ['red'], note: 'n' } });
-    expect(key_value({ labels: [], note: '' })).toEqual({ key: '', value: null });
-    // a change of the labels sends the note as saved, and the reverse
-    const base = { labels: ['car', 'red'], note: 'n' };
-    expect(fact_changes({ labels: ['bus'] }, base)).toEqual({ key: 'bus', value: { note: 'n' } });
-    expect(fact_changes({ note: '' }, base)).toEqual({ key: 'car', value: { labels: ['red'] } });
+    expect(from_fact(fact(9, { labels: ['car', 'red'], description: 'flare?' }))).toMatchObject({ labels: ['car', 'red'], description: 'flare?', x: 10, image_width: 400 });
+    expect(normalize_annotation({ set_id: 7, input_id: 5, region: { x: 1, y: 2, w: 3, h: 4 }, key: '' })).toMatchObject({ group: 7, input: 5, labels: [], description: '', image_width: null });
+    expect(key_value({ labels: [' car', 'red', 'car'], description: ' n ' })).toEqual({ key: 'car', value: { labels: ['red'], description: 'n' } });
+    expect(key_value({ labels: [], description: '' })).toEqual({ key: '', value: null });
+    // a change of the labels sends the description as saved, and the reverse
+    const base = { labels: ['car', 'red'], description: 'n' };
+    expect(fact_changes({ labels: ['bus'] }, base)).toEqual({ key: 'bus', value: { description: 'n' } });
+    expect(fact_changes({ description: '' }, base)).toEqual({ key: 'car', value: { labels: ['red'] } });
     expect(fact_changes({ x: 5, w: 2 }, base)).toEqual({ region: { x: 5, w: 2 } });
     expect(is_saved_id('bbbbbbbbbbbbbbbb') && is_saved_id(9) && !is_saved_id('new-1')).toBe(true);
   });
@@ -103,8 +104,8 @@ describe('the API', () => {
     const calls = stubApi({ 'POST /api/v1/inputs/5/facts': () => [201, fact(9)], 'POST /api/v1/fact-sets': () => [201, fact_set(3, { shared: false })] });
     expect(await createAnnotation(5, { group: 1, x: 1, y: 2, w: 3, h: 4, labels: ['car', 'red'], image_width: 400, image_height: 300 })).toMatchObject(annotation(9));
     expect(calls[0]).toMatchObject({ method: 'POST', body: { set: 1, region: { x: 1, y: 2, w: 3, h: 4, image_width: 400, image_height: 300 }, key: 'car', value: { labels: ['red'] }, method: 'manual' } });
-    await updateAnnotation(9, 3, { x: 5, labels: ['a'] }, undefined, { labels: ['b'], note: 'n' });
-    expect(calls[1]).toMatchObject({ method: 'PATCH', url: '/api/v1/facts/9', body: { region: { x: 5 }, key: 'a', value: { note: 'n' }, version: 3 } });
+    await updateAnnotation(9, 3, { x: 5, labels: ['a'] }, undefined, { labels: ['b'], description: 'n' });
+    expect(calls[1]).toMatchObject({ method: 'PATCH', url: '/api/v1/facts/9', body: { region: { x: 5 }, key: 'a', value: { description: 'n' }, version: 3 } });
     await deleteAnnotation(9, 4);
     expect(calls[2]).toMatchObject({ method: 'DELETE', url: '/api/v1/facts/9?version=4' });
     await restoreAnnotation(9);
@@ -114,6 +115,17 @@ describe('the API', () => {
     // the user's own set, that the server makes: not named
     await createAnnotation(5, { group: OWN_GROUP, x: 1, y: 2, w: 3, h: 4 }, 'p');
     expect(calls[5].body).not.toHaveProperty('set');
+  });
+
+  test('colors: kept when the rest changes; what is not a color is ignored', () => {
+    const base = from_fact({ ...fact(9), key: 'car', value: { color: '#e5484d', description: 'why' } });
+    expect(base).toMatchObject({ color: '#e5484d', description: 'why' });
+    expect(from_fact({ ...fact(9), value: { color: 'url(http://x)' } }).color).toBe(null);
+    expect(fact_changes({ labels: ['bus'] }, base)).toEqual({ key: 'bus', value: { color: '#e5484d', description: 'why' } });
+    expect(fact_changes({ color: null }, base)).toEqual({ key: 'car', value: { description: 'why' } });
+    expect(set_color({ color: 'tomato', color_index: 2 })).toBe('tomato');
+    // automatic: the same wherever the set shows
+    expect([0, 1].map(color_index => set_color({ color: null, color_index }))).toEqual(LABEL_COLORS.slice(0, 2));
   });
 
   test('409 stale_version: the current box', () => {
@@ -234,12 +246,12 @@ describe('helpers', () => {
   test('history and methods in words', () => {
     expect(method_label('manual')).toBe('Drawn by hand');
     expect(method_label('model:yolo-v8')).toBe('Model yolo-v8');
-    const before = { x: 1, y: 2, w: 3, h: 4, labels: ['day'], note: '' };
+    const before = { x: 1, y: 2, w: 3, h: 4, labels: ['day'], description: '' };
     expect(describe_change({ action: 'create', after: before })).toEqual(['Created 3×4 at (1, 2), labels day']);
     expect(describe_change({ action: 'update', before, after: { ...before, x: 5 } })).toEqual(['Moved to (5, 2)']);
-    expect(describe_change({ action: 'update', before, after: { ...before, w: 9, labels: ['night'], note: 'flare' } }))
-      .toEqual(['Resized to 9×4 at (1, 2)', 'Labels: +night −day', 'Note: flare']);
-    expect(describe_change({ action: 'update', before: { ...before, note: 'x' }, after: before })).toEqual(['Note removed']);
+    expect(describe_change({ action: 'update', before, after: { ...before, w: 9, labels: ['night'], description: 'flare' } }))
+      .toEqual(['Resized to 9×4 at (1, 2)', 'Labels: +night −day', 'Description: flare']);
+    expect(describe_change({ action: 'update', before: { ...before, description: 'x' }, after: before })).toEqual(['Description removed']);
     expect(describe_change({ action: 'delete' })).toEqual(['Deleted']);
   });
 });
@@ -279,15 +291,13 @@ describe('run viewers: QA-Board annotations', () => {
     expect(p.available({ output_new: { ...run, deleted: true }, annotated_inputs })).toBe(false);
     expect(p.key({ output_new: run, path: 'out.png', project: 'p/sub' })).toEqual(['cccccccccccccccc', 'p/sub']);
 
-    const calls = stubApi({ 'GET /api/v1/inputs/cccccccccccccccc/facts': { facts: [fact(9, { labels: ['night'], note: 'flare' })], sets: [fact_set(1, { name: 'isp/defects' }), fact_set(2)] } });
+    const calls = stubApi({ 'GET /api/v1/inputs/cccccccccccccccc/facts': { facts: [fact(9, { labels: ['night'], description: 'flare' })], sets: [fact_set(1, { name: 'isp/defects' }), fact_set(2)] } });
     const found = await p.find({ output_new: { ...run, test_input_metadata: {} }, project: 'p/sub' }, {});
     expect(calls[0].url).toBe('/api/v1/inputs/cccccccccccccccc/facts?project=p%2Fsub');
-    // only the sets with boxes on the input, shown until users hide them
+    // only the sets with boxes on the input
     expect(found.groups).toHaveLength(1);
-    expect(found.groups[0]).toMatchObject({ id: 1, label: 'isp/defects', count: 1, shown: true, url: '/p/sub/inputs?input=cccccccccccccccc' });
-    expect(isGroupShown(found.groups[0], undefined)).toBe(true);
-    expect(isGroupShown(found.groups[0], { 1: false })).toBe(false);
-    expect(found.regions[0]).toMatchObject({ id: 9, group: 1, x: 10, imageWidth: 400, label: 'night', fields: { note: 'flare' }, detail: 'isp/defects', href: '/p/sub/inputs?input=cccccccccccccccc', hrefLabel: 'Edit in Inputs' });
+    expect(found.groups[0]).toMatchObject({ id: 1, label: 'isp/defects', count: 1, url: '/p/sub/inputs?input=cccccccccccccccc' });
+    expect(found.regions[0]).toMatchObject({ id: 9, group: 1, x: 10, imageWidth: 400, label: 'night', description: 'flare', href: '/p/sub/inputs?input=cccccccccccccccc', hrefLabel: 'Edit in Inputs' });
 
     // a server without facts: none
     stubApi({ 'GET /api/v1/inputs/cccccccccccccccc/facts': () => [404, { error: 'Not found' }] });

@@ -1,11 +1,12 @@
 """
 What facts about inputs are, without the database (docs/rfcs/input-facts.md, docs/design/annotations.md): validating
-what clients send (set names, regions, labels and notes, methods), who sees and writes what, and what we answer. The
+what clients send (set names, regions, labels, descriptions, colors, methods), who sees and writes what, and what we answer. The
 SQL is in backend/inputs/fact_catalog.py, the API in api/input_facts.py, the tables in models/Fact.py.
 Annotations of other apps (read-only sources a site installs) are backend/annotations.py's.
 
 Step 1 writes boxes only: a fact with a region, its main label in `key` ('' for a box without labels), the other
-labels and a note in `value` ({labels, note}, null without either).
+labels, a description (why the box is there, what to look at) and a color in `value` ({labels, description, color}, null
+without any).
 """
 import json
 import re
@@ -21,7 +22,7 @@ MAX_FACTS = 10_000
 # labels of a box, its key included
 MAX_LABELS = 50
 MAX_LABEL = 100
-MAX_NOTE = 10_000
+MAX_TEXT = 10_000
 MAX_MODEL_NAME = 100
 MAX_DESCRIPTION = 20_000
 # coordinates: images are never this big, and it stays far from integer overflows
@@ -169,7 +170,21 @@ def with_input_size(region: dict, width: Optional[int], height: Optional[int]) -
   return region
 
 
-# Labels, notes, method
+# Labels, descriptions, colors, method
+
+COLOR = re.compile(r'#(?:[0-9a-f]{3}|[0-9a-f]{6})')
+
+
+def clean_color(value) -> Optional[str]:
+  """"#E5484D" => "#e5484d", "Tomato" => "tomato": a color CSS knows, None for the automatic one"""
+  if value is None or value == '':
+    return None
+  from PIL import ImageColor
+  color = value.strip().lower() if isinstance(value, str) else ''
+  if not COLOR.fullmatch(color) and color not in ImageColor.colormap:
+    raise FactError("`color` is like #e5484d, or a color's name, e.g. tomato", reason='invalid_color')
+  return color
+
 
 def clean_label(item) -> str:
   if not isinstance(item, str):
@@ -201,19 +216,19 @@ def clean_attributes(value) -> dict:
 
 def clean_key_value(key, value) -> Tuple[str, Optional[dict]]:
   """
-  A box's (key, value): its labels, the main one first, in `key` and value's `labels`; a note in value's `note`.
+  A box's (key, value): its labels, the main one first, in `key` and value's `labels`; its `description` and `color`.
   Labels are trimmed, without empty ones nor duplicates; the first becomes the key ('' when there's none); value is
-  {labels?, note?, attributes?} with what's left, null when nothing is. `attributes`: whatever tools say, kept as sent.
+  {labels?, description?, color?, attributes?} with what's left, null when nothing is. `attributes`: whatever tools say, kept as sent.
   """
   if key is None:
     key = ''
   if value is None:
     value = {}
   if not isinstance(value, dict):
-    raise FactError("`value` is {labels: [...], note: \"...\"} for boxes, or null", reason='invalid_value')
-  unknown = [str(k) for k in value if k not in ('labels', 'note', 'attributes')]
+    raise FactError("`value` is {labels: [...], description: \"...\", color: \"...\"} for boxes, or null", reason='invalid_value')
+  unknown = [str(k) for k in value if k not in ('labels', 'description', 'color', 'attributes')]
   if unknown:
-    raise FactError(f"`value` has unknown keys: {', '.join(unknown[:5])}. They have labels, a note and attributes", reason='invalid_value')
+    raise FactError(f"`value` has unknown keys: {', '.join(unknown[:5])}. They have labels, a description, a color and attributes", reason='invalid_value')
   extra = value.get('labels') or []
   if not isinstance(extra, list):
     raise FactError("`value.labels` must be a list of strings", reason='invalid_labels')
@@ -224,16 +239,16 @@ def clean_key_value(key, value) -> Tuple[str, Optional[dict]]:
       labels.append(label)
   if len(labels) > MAX_LABELS:
     raise FactError(f"Boxes have at most {MAX_LABELS} labels: {len(labels)} were sent", reason='invalid_labels')
-  note = value.get('note')
-  if note is None:
-    note = ''
-  if not isinstance(note, str):
-    raise FactError("`value.note` must be a string", reason='invalid_value')
-  note = note.replace('\x00', '').strip()
-  if len(note) > MAX_NOTE:
-    raise FactError(f"Notes have at most {MAX_NOTE:,} characters", status=413, reason='too_long')
-  attributes = clean_attributes(value.get('attributes'))
-  cleaned = {**({'labels': labels[1:]} if labels[1:] else {}), **({'note': note} if note else {}), **({'attributes': attributes} if attributes else {})}
+  description = value.get('description')
+  if description is None:
+    description = ''
+  if not isinstance(description, str):
+    raise FactError("`value.description` must be a string", reason='invalid_value')
+  description = description.replace('\x00', '').strip()
+  if len(description) > MAX_TEXT:
+    raise FactError(f"Descriptions have at most {MAX_TEXT:,} characters", status=413, reason='too_long')
+  cleaned = {'labels': labels[1:], 'description': description, 'color': clean_color(value.get('color')), 'attributes': clean_attributes(value.get('attributes'))}
+  cleaned = {name: v for name, v in cleaned.items() if v}
   return (labels[0] if labels else ''), (cleaned or None)
 
 
@@ -243,12 +258,27 @@ def labels_of(row) -> List[str]:
   return [label for label in [row.get('key') or '', *(value.get('labels') or [])] if label]
 
 
+def is_color(value) -> bool:
+  try:
+    return clean_color(value) is not None
+  except FactError:
+    return False
+
+
+def said_of_box(fact, fact_set) -> dict:
+  """What's kept of a box besides its region, when something uses it: {labels, description?, color?, version}. Its color, else its set's"""
+  value = fact.get('value') if isinstance(fact.get('value'), dict) else {}
+  color = value.get('color') or fact_set.get('color')
+  return {'labels': labels_of(fact), **({'description': value['description']} if value.get('description') else {}),
+          **({'color': color} if color else {}), 'version': fact['version']}
+
+
 MAX_RUN_ANNOTATIONS = 100
 
 
 def annotations_of_run(value) -> List[dict]:
   """
-  The annotations a run says it's about ([{id, set, project, labels, version, region}], `annotations` in qaboard/payloads.py): the
+  The annotations a run says it's about ([{id, set, project, labels, description, color, version, region}], `annotations` in qaboard/payloads.py): the
   entries that look like one, with what we know of them. Of a region we keep any type: clients skip those they don't know
   """
   from ..public_ids import parse_ref
@@ -259,11 +289,14 @@ def annotations_of_run(value) -> List[dict]:
     if parsed is None:
       continue
     set_name, project, labels, version, region = (item.get(key) for key in ('set', 'project', 'labels', 'version', 'region'))
+    description, color = item.get('description'), item.get('color')
     found.append({
       'id': parsed[1],
       **({'set': set_name[:MAX_NAME]} if isinstance(set_name, str) and set_name else {}),
       **({'project': project[:MAX_NAME]} if isinstance(project, str) and project else {}),
       **({'labels': [label[:MAX_LABEL] for label in labels if isinstance(label, str) and label][:MAX_LABELS]} if isinstance(labels, list) else {}),
+      **({'description': description[:MAX_TEXT]} if isinstance(description, str) and description else {}),
+      **({'color': color} if is_color(color) else {}),
       **({'version': version} if isinstance(version, int) and not isinstance(version, bool) else {}),
       **({'region': region} if isinstance(region, dict) and isinstance(region.get('type'), str) and len(json.dumps(region)) <= MAX_ATTRIBUTES_SIZE else {}),
     })
@@ -362,6 +395,9 @@ def serialize_set(row, project_id: Optional[str] = None, user_id: Optional[int] 
     'others_can_edit': bool(row.get('others_can_edit')),
     'mine': is_owner(row, user_id),
     'description': row.get('description') or '',
+    'color': row.get('color'),
+    # which of the web app's colors it has without one: the same everywhere, and sets made one after the other differ
+    'color_index': row['id'] % 10,
     'created_by': user_of(row),
     'created_at': iso(row.get('created_at')),
     'updated_at': iso(row.get('updated_at')),

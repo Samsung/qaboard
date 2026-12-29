@@ -15,7 +15,7 @@ import '@qaboard/image-viewer/style.css';
 ```
 
 - [Install](#install)
-- [Usage](#usage): images, comparison modes, more than two images, comparing with other images, pixel values (the image's or the displayed ones), regions of interest, editable regions, sync
+- [Usage](#usage): images, comparison modes, more than two images, comparing with other images, pixel values (the image's or the displayed ones), regions of interest, [layers](#layers), editable regions, sync
 - [Props](#props)
 - [The difference](#the-difference)
 - [Theming](#theming)
@@ -361,7 +361,7 @@ Users step through regions (with thumbnails for IIIF images), or copy the region
 The regions of the set shown are outlined on the images, with their labels while there's room: a click on a label
 shows its region, <kbd>o</kbd> or the eye button hides the outlines. Sets of regions to look at together, e.g.
 annotations, take `overview: true`: picking them shows the whole image with all their regions outlined, until users
-pick one. Their regions can say more about themselves (`detail`, `tags`, `fields`, `href`), shown under the thumbnails.
+pick one. Their regions can say more about themselves (`description`, `detail`, `tags`, `fields`, `href`), shown under the thumbnails.
 With `announce: true` the regions button says when the set has regions ("4 annotations", with `noun`), and `section`
 groups sets in the menu:
 
@@ -374,6 +374,35 @@ groups sets in the menu:
 Control the set shown (`regionSet`, `onRegionSetChange`) to show the same in several viewers, and add your own actions
 to the regions menu with `regionActions`: QA-Board's finds where the images differ for all the runs of a page, then
 ranks the runs.
+
+### Layers
+Sets of regions that show **together**, each on or off: the ground truth, a detector's boxes, its reference's.
+
+```jsx
+<ImageViewer
+  image={image}
+  layers={[
+    { id: 'gt', label: 'truth/cars', owner: 'by Bob', group: 'truth/', section: 'Annotations', color: '#72ca9b', line: 'dotted', regions: [
+      { x: 10, y: 20, w: 30, h: 40, label: 'car', description: "Half hidden by the tree:\nthe detector shouldn't miss it" },
+    ] },
+    { id: 'new', label: 'Boxes of new', color: '#2d72d2', regions: detections },
+    { id: 'reference', label: 'Boxes of reference', color: '#9752fe', line: 'dashed', regions: reference_detections },
+  ]}
+  defaultShownLayers={['gt', 'new']}
+/>
+```
+
+- The toolbar's **Layers** menu lists them, by `section`, with how many regions each has. Layers with the same `group` are under it, with
+  a checkbox for all of them. Region sets, if you give some too, are under **Find regions**: picked one at a time, over the layers.
+- **Colors**: a region's `color` always wins. Else its layer's when several layers show, or its `labelColor` when one shows (a color per label).
+  `line` (`solid`, `dashed`, `dotted`) tells layers apart without the colors.
+- **What a region is**: pointing at it shows its layer and its `description` (plain text with line breaks). Selecting it, in the list or
+  by its label, zooms in and shows them above the image.
+- <kbd>[</kbd> and <kbd>]</kbd> step through the regions of the layers shown, in the layers' order. `focus: true` opens the viewer on the first
+  region of a layer when it shows alone.
+- Control them with `shownLayers` and `onShownLayersChange(ids, { shown, layers, group })`: `layers` are those that changed, `group` the group users
+  checked, if they did, e.g. to turn on the layers it gets later. `layerGroupsKept` lists the groups to show even with one layer.
+  With `onLayersReset`, the menu has **Back to the default**.
 
 ### Editable regions
 Users can also draw rectangles and change them, e.g. to annotate an image. It's opt-in: give the regions to edit, and
@@ -485,6 +514,9 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `syncKey` | `string` | | Viewers with the same key are synced |
 | `regionSets` | `[{ id, label, regions?, loading?, error?, load?, empty?, settings?, section?, overview?, announce?, noun? }]` | `[]` | Regions of interest |
 | `regionSet`, `defaultRegionSet`, `onRegionSetChange` | `string \| null` | | The set shown (`null`: the full image) |
+| `layers` | `[{ id, label, regions?, color?, line?, owner?, group?, section?, focus?, loading?, error? }]` | `[]` | [Regions that show together](#layers) |
+| `shownLayers`, `defaultShownLayers`, `onShownLayersChange` | `string[]`, `(ids, { shown, layers, group }) => void` | `[]` | The layers on |
+| `layerGroupsKept`, `onLayersReset` | `string[]`, `() => void` | | Groups shown even with one layer. The menu's **Back to the default** |
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
 | `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly? }]` | | [Regions users edit](#editable-regions) on the first image |
 | `selectedRegion`, `defaultSelectedRegion`, `onRegionSelect` | id or `null` | `null` | The editable region selected |
@@ -581,6 +613,7 @@ The viewer inherits the font of the page.
 | `cfa.js`, `imageAnalysis.js`, `regionValues.js`, `histogramScale.js`, `sensorPanel.jsx` | The analysis of the image's own values: CFAs and their guess, reading the view with `getPixels` (or asking `getImageAnalysis`), the histograms' bins and log scales, the sensor's card |
 | `adjustments.js` | Display adjustments, as an SVG filter: they don't touch the pixels we read |
 | `regionEditor.jsx`, `regionEditing.js` | Editable regions: the overlay that draws, moves and resizes them, and its geometry (pure functions) |
+| `layers.js` | Layers: which color and line each region has, the menu's groups |
 | `regions.js`, `pixels.js`, `colormaps.js` | Helpers |
 | `ui.jsx`, `icons.js`, `image-viewer.css` | Buttons, menus, icons (from Blueprint): the viewer doesn't need a UI kit |
 

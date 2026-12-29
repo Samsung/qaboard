@@ -88,7 +88,7 @@ Member = Tuple[int, Optional[dict]]
 # A region's keys: `type` (`bbox`, the only one for now, like facts': facts.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
 # and the box it came from (`fact`: a fact's id, sent as an integer or public id, stored as its public id once the API
 # checked that the user sees it: api/collections.py check_regions).
-# `annotation` ({labels, set, project, version}): the box as it was when the member was saved. Only the server writes it, versions
+# `annotation` ({labels, description, color, set, project, version}): the box as it was when the member was saved. Only the server writes it, versions
 # are frozen: clients that send members back send it too, it's ignored
 REGION_COORDINATES = ('x', 'y', 'w', 'h')
 REGION_KEYS = ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'fact')

@@ -86,8 +86,9 @@ class FakeServer:
       number = int(version) if version else len(self.collections[name])
       by_id = {i['id']: i for i in self.inputs}
       return response(200, {"collection": self.described(name), "version": number, "project": PROJECT, "inputs": [
-        {"id": id, "database": by_id[id]['database'], "path": by_id[id]['path'], **({"metadata": by_id[id]['data'].get('metadata') or {}} if params.get('metadata') else {})}
-        for id in self.collections[name][number - 1]]})
+        {"id": id, "database": by_id[id]['database'], "path": by_id[id]['path'], **region, **({"metadata": by_id[id]['data'].get('metadata') or {}} if params.get('metadata') else {})}
+        # a member is an input, or a region of it: {input, region}
+        for id, region in ((m['input'], {"region": m['region']}) if isinstance(m, dict) else (m, {}) for m in self.collections[name][number - 1])]})
     return response(404, {"error": "not found"})
 
 
@@ -203,6 +204,20 @@ class TestCollections(DataTestCase):
     self.assertEqual([c.public_id for c in listed], ['collectionpubida'])
     # the module still has Python's list
     self.assertEqual(qaboard.collections.sidecar_rules()['*'], ['{stem}.metadata.yaml', '{stem}.yaml'])
+
+  def test_crops_saved_again_keep_their_region(self):
+    """Bug: collection.save([*collection, ...]) sent only the inputs' ids, and their crops became whole inputs"""
+    from qaboard.input_collections import create, get
+    region = {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4, "fact": "abcdefghijklmnop", "annotation": {"labels": ["sky"], "version": 2}}
+    other = {"type": "bbox", "x": 5, "y": 5, "w": 5, "h": 5}
+    self.server.collections['crops'] = [[{"input": 2, "region": region}, {"input": 2, "region": other}, 3]]
+    collection = get('crops', project=PROJECT)
+    second = collection.save([*collection, 4], notes="One more")
+    self.assertEqual(self.server.collections['crops'][1], [{"input": 2, "region": region}, {"input": 2, "region": other}, 3, 4])
+    self.assertEqual([(i.id, i.region) for i in second], [(2, region), (2, other), (3, None), (4, None)])
+    # in another collection too, and as mappings
+    create('sky', [collection.inputs[0], {"id": 2, "region": other}], project=PROJECT)
+    self.assertEqual(self.server.collections['sky'], [[{"input": 2, "region": region}, {"input": 2, "region": other}]])
 
   def test_servers_from_before_public_ids(self):
     from qaboard.input_collections import create

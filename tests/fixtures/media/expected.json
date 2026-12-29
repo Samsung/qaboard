@@ -86,6 +86,15 @@
     "h": 2,
     "label": "cat",
     "score": 0.6
+   },
+   {
+    "x": 2,
+    "y": 3,
+    "w": 2,
+    "h": 2,
+    "group": "ground truth",
+    "description": "Its tail,\nnot its head",
+    "color": "#e5484d"
    }
   ],
   "caption": "sample 1",
@@ -130,6 +139,15 @@
     "h": 2,
     "label": "cat",
     "score": 0.6
+   },
+   {
+    "x": 2,
+    "y": 3,
+    "w": 2,
+    "h": 2,
+    "group": "ground truth",
+    "description": "Its tail,\nnot its head",
+    "color": "#e5484d"
    }
   ],
   "caption": "sample 1",
@@ -174,6 +192,15 @@
     "h": 2,
     "label": "cat",
     "score": 0.6
+   },
+   {
+    "x": 2,
+    "y": 3,
+    "w": 2,
+    "h": 2,
+    "group": "ground truth",
+    "description": "Its tail,\nnot its head",
+    "color": "#e5484d"
    }
   ],
   "caption": "sample 1",

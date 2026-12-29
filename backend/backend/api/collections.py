@@ -144,12 +144,12 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
   Members about a region of their input (crops) are in the input's pixels: when the server knows the input's size, a
   region of another size is refused (a client that sent a preview's pixels), and one without a size gets the input's.
   The box a region came from (`fact`) must be one the user sees from the project, on that input: it is stored by its
-  public id, with its labels, its set and its version as they are now (`annotation`): the version of the collection
+  public id, with its labels, description, color, set and version as they are now (`annotation`): the version of the collection
   keeps them, whatever the box becomes. `kept`: {(input id, region_key): region} of the version the new one starts
   from: those members are kept as they were saved, unchecked (an input whose size changed since doesn't block new versions).
   The members, with their regions' sizes. Raises CollectionError.
   """
-  from ..inputs.facts import labels_of
+  from ..inputs.facts import said_of_box
   kept = kept or {}
   added = [(index, input_id, region) for index, (input_id, region) in enumerate(members)
            if region is not None and (input_id, region_key(region)) not in kept]
@@ -173,8 +173,8 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
       if fact is None or fact['input_id'] != input_id:
         raise CollectionError(f"inputs[{index}].region.fact: no box {region['fact']} on this input", reason='fact_not_found')
       region = {**region, 'fact': fact.get('public_id') or fact['id'],
-                SAVED_WITH_REGION: {'labels': labels_of(fact), 'set': fact['set_name'], 'version': fact['version'],
-                                   **({'project': fact['set_project']} if fact['set_project'] else {})}}
+                SAVED_WITH_REGION: {**said_of_box(fact, fact['set']), 'set': fact['set']['name'],
+                                   **({'project': fact['set']['project_id']} if fact['set']['project_id'] else {})}}
     checked[index] = region
   def saved(index, input_id, region):
     if region is None:
@@ -184,7 +184,7 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
 
 
 def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
-  """{ref: fact, with its `set_name` and `set_project`} of the facts named by `refs` (integer or public ids) whose set the user sees from the project"""
+  """{ref: fact, with its `set`} of the facts named by `refs` (integer or public ids) whose set the user sees from the project"""
   if not refs:
     return {}
   from ..inputs import fact_catalog
@@ -197,7 +197,7 @@ def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
       seen = fact_set is not None and sees(fact_set, project_id, user_id)
       sets[fact['set_id']] = fact_set if seen else None
     if fact_set := sets[fact['set_id']]:
-      fact = {**fact, 'set_name': fact_set['name'], 'set_project': fact_set['project_id']}
+      fact = {**fact, 'set': fact_set}
       found[fact['id']] = fact
       if fact.get('public_id'):
         found[fact['public_id']] = fact

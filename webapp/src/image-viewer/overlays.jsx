@@ -1,12 +1,13 @@
 // What the viewer draws over the images: their difference, the values highlighted from the histogram, the pixel values,
 // crosshairs, a minimap.
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { pixelDensityRatio } from './comparison';
 import { renderDiff } from './diffRenderer';
 import { drawHighlight } from './highlightRenderer';
 import { HIGHLIGHT } from './histogram';
 import { MASK } from './imageAnalysis';
+import { LINES, isDark } from './layers';
 import { cellFont, formatNumber, formatSigned, MIN_CELL, subtractValues, textColorOn, visiblePixels } from './pixels';
 import { clipRegion } from './regions';
 import { onTiles } from './serverTiles';
@@ -453,8 +454,33 @@ const MAX_LABELED = 25;
 const MIN_LABELED_WIDTH = 28;
 const LABEL_ROOM = 48;
 
-// The regions of the set shown, outlined on the images. The active one stands out, and the one under the pointer shows
-// its label. Clicking a label shows its region.
+// At a corner of the region: 0 top left, 1 top right, 2 bottom left, 3 bottom right. On top, it's above the region, else inside at
+// its bottom: the top of the pane has the image's name
+const labelStyle = ({ x, y, w, h }, corner = 0) => ({
+  ...(corner % 2 ? { left: Math.max(0, x + w), transform: 'translateX(-100%)' } : { left: Math.max(0, x) }),
+  top: corner < 2 ? (y >= LABEL_ROOM ? y - 18 : Math.max(0, y + h - 18)) : y + h + 2,
+});
+
+const halo = (region, box, state) => <rect key={box.index} className={`qiv-outline-halo ${state} ${isDark(region.color) ? 'qiv-outline-dark' : ''}`} x={box.x} y={box.y} width={box.w} height={box.h} />;
+const line = (region, box, state) => <rect
+  key={box.index} className={`qiv-outline-line ${state}`} x={box.x} y={box.y} width={box.w} height={box.h}
+  strokeDasharray={LINES[region.line]} style={{ stroke: region.color, fill: region.color }}
+/>;
+// over the others: what has gaps, so that boxes at the same place all show
+const LINE_ORDER = { dashed: 1, dotted: 2 };
+
+const OutlineLabel = ({ region, box, active, onSelect }) => <button
+  type="button"
+  tabIndex={-1}
+  className={`qiv-outline-label ${active ? 'qiv-active' : ''} ${region.description ? 'qiv-described' : ''}`}
+  style={{ ...labelStyle(box, region.corner), borderLeftColor: region.color ?? 'var(--qiv-accent)' }}
+  title={region.label ?? `Region ${box.index + 1}`}
+  onPointerDown={event => event.stopPropagation()}
+  onClick={() => onSelect(box.index)}
+>{region.label ?? box.index + 1}</button>;
+
+// The regions shown, outlined on the images. The active one stands out, and the one under the pointer shows its label, its layer
+// and its description. Clicking a label shows its region.
 export const RegionOutlines = ({ controller, pane, regions, active, size, paneSize, onSelect }) => {
   // where the image is drawn, as users zoom and pan
   const [transform, setTransform] = useState(null);
@@ -466,42 +492,49 @@ export const RegionOutlines = ({ controller, pane, regions, active, size, paneSi
     update();
     return controller.onDraw(update);
   }, [controller, pane]);
-  const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
-  const boxes = regions?.length ? regionBoxes(regions, size, paneSize, transform) : [];
+  const boxes = useMemo(() => regions?.length ? regionBoxes(regions, size, paneSize, transform) : [], [regions, size, paneSize, transform]);
   if (boxes.length === 0) return null;
-  // the smallest under the pointer
-  const at = pointer && controller.screenPoint(pane, pointer.point);
-  const hovered = at ? boxes
-    .filter(box => at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h)
-    .sort((a, b) => a.w * a.h - b.w * b.h)[0]?.index ?? null : null;
   const all_labels = boxes.length <= MAX_LABELED;
-  // the active one on top
-  const ordered = [...boxes].sort((a, b) => (a.index === active) - (b.index === active));
+  const has_label = box => box.index === active || (all_labels && box.w >= MIN_LABELED_WIDTH);
   return <div className={`qiv-outlines ${active !== null && active !== undefined ? 'qiv-outlines-focus' : ''}`} aria-hidden="true">
-    <svg width="100%" height="100%">
-      {ordered.map(({ index, x, y, w, h }) => {
-        const color = regions[index].color ?? 'var(--qiv-accent)';
-        const state = index === active ? 'qiv-outline-active' : index === hovered ? 'qiv-outline-hovered' : '';
-        return <g key={index} className={`qiv-outline ${state}`}>
-          <rect className="qiv-outline-halo" x={x} y={y} width={w} height={h} />
-          <rect className="qiv-outline-line" x={x} y={y} width={w} height={h} style={{ stroke: color, fill: color }} />
-        </g>;
-      })}
-    </svg>
-    {ordered.filter(({ index, w }) => index === active || index === hovered || (all_labels && w >= MIN_LABELED_WIDTH)).map(({ index, x, y, h }) => {
-      const region = regions[index];
-      // above the region, else inside it at its bottom: the top of the pane has the image's name
-      const top = y >= LABEL_ROOM ? y - 18 : Math.max(0, y + h - 18);
-      return <button
-        key={index}
-        type="button"
-        tabIndex={-1}
-        className={`qiv-outline-label ${index === active ? 'qiv-active' : ''}`}
-        style={{ left: Math.max(0, x), top, borderLeftColor: region.color ?? 'var(--qiv-accent)' }}
-        title={region.label ?? `Region ${index + 1}`}
-        onPointerDown={event => event.stopPropagation()}
-        onClick={() => onSelect(index)}
-      >{region.label ?? index + 1}</button>;
-    })}
+    <Outlines boxes={boxes} regions={regions} active={active} all_labels={all_labels} onSelect={onSelect} />
+    <HoveredRegion controller={controller} pane={pane} boxes={boxes} regions={regions} active={active} hasLabel={has_label} onSelect={onSelect} />
   </div>;
+};
+
+// Apart from what follows the pointer: an image can have hundreds of regions
+const Outlines = ({ boxes, regions, active, all_labels, onSelect }) => {
+  // the active one on top
+  const order = box => box.index === active ? 3 : LINE_ORDER[regions[box.index].line] ?? 0;
+  const ordered = [...boxes].sort((a, b) => order(a) - order(b));
+  const state = box => box.index === active ? 'qiv-outline-active' : '';
+  return <>
+    <svg width="100%" height="100%">
+      <g>{ordered.map(box => halo(regions[box.index], box, state(box)))}</g>
+      <g>{ordered.map(box => line(regions[box.index], box, state(box)))}</g>
+    </svg>
+    {ordered.filter(({ index, w }) => index === active || (all_labels && w >= MIN_LABELED_WIDTH))
+      .map(box => <OutlineLabel key={box.index} region={regions[box.index]} box={box} active={box.index === active} onSelect={onSelect} />)}
+  </>;
+};
+
+export const HoveredRegion = ({ controller, pane, boxes, regions, active, hasLabel, onSelect }) => {
+  const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
+  const at = pointer && controller.screenPoint(pane, pointer.point);
+  if (!at) return null;
+  // the smallest under the pointer
+  let hovered = null;
+  for (const box of boxes)
+    if (at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h && (!hovered || box.w * box.h < hovered.w * hovered.h)) hovered = box;
+  if (!hovered) return null;
+  const region = regions[hovered.index];
+  return <>
+    <svg width="100%" height="100%" className="qiv-outlines-hovered"><g>{halo(region, hovered, 'qiv-outline-hovered')}</g><g>{line(region, hovered, 'qiv-outline-hovered')}</g></svg>
+    {!hasLabel(hovered) && <OutlineLabel region={region} box={hovered} onSelect={onSelect} />}
+    {/* another viewer's pointer, synced: the label is enough. The one users are on: it's said above the image */}
+    {!pointer.remote && hovered.index !== active && (region.layer || region.description) && <div className="qiv-outline-tip" style={{ left: `max(0px, min(${hovered.x}px, 100% - 288px))`, top: `min(${hovered.y + 4}px, 100% - 60px)` }}>
+      {region.layer && <div className="qiv-muted">{region.layer.label}{region.layer.owner && ` · ${region.layer.owner}`}</div>}
+      {region.description && <div className="qiv-outline-description">{region.description}</div>}
+    </div>}
+  </>;
 };

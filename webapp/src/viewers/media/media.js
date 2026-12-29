@@ -292,6 +292,9 @@ export const colorIndex = (value, count = LABEL_COLORS.length) => {
   return hash % count;
 };
 export const labelColor = label => LABEL_COLORS[colorIndex(label)];
+export const boxColor = box => is_color(box.color) ? box.color : labelColor(box.label);
+// A color that people or a run gave: "#e5484d", "#e54", a name, or rgb(...) and the like. Else not one: never anything else in a style
+export const is_color = value => typeof value === 'string' && /^(#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]{3,30}|(rgb|hsl|oklch|lab|lch|oklab|hwb)a?\([\d\s.,%/+-]+\))$/i.test(value.trim());
 // The text that reads on a label's color: they are all light
 export const LABEL_TEXT_COLOR = '#111418';
 export const boxGroups = boxes => [...new Set(boxes.map(box => box.group ?? ''))];
@@ -302,13 +305,19 @@ export const validBoxes = item => (Array.isArray(item?.boxes) ? item.boxes : [])
 export const filterBoxes = (boxes, { hidden, hidden_labels, min_score = 0 } = {}) => boxes.filter(box =>
   !hidden?.has(box.group ?? '') && !hidden_labels?.has(String(box.label ?? '')) && !(Number.isFinite(box.score) && box.score < min_score));
 
+// For the reference's images: its groups are hidden apart
+export const referenceFilters = filters => ({ ...filters, hidden: filters?.hidden_ref ?? filters?.hidden });
+
 // The boxes of an image as the image viewer's regions of interest (src/image-viewer/regions.js). The viewer scales them
 // to the image it shows.
 export const boxRegions = (item, filters) => filterBoxes(validBoxes(item), filters).map(box => ({
   x: box.x, y: box.y, w: box.w, h: box.h,
   label: boxLabel(box) || undefined,
-  detail: box.group,
-  color: labelColor(box.label),
+  group: box.group,
+  // the viewer's when its layer shows alone. A color of its own always wins
+  labelColor: labelColor(box.label),
+  ...(is_color(box.color) ? { color: box.color } : {}),
+  ...(typeof box.description === 'string' && box.description ? { description: box.description } : {}),
   ...(box.units === 'fraction' ? { imageWidth: 1, imageHeight: 1 }
     : item.width && item.height ? { imageWidth: item.width, imageHeight: item.height } : {}),
 }));

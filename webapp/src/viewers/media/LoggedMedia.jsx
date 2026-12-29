@@ -226,7 +226,7 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   />;
   const key_props = {
     model_new, model_ref, step, output_new, output_ref: compared ? output_ref : undefined, labels, names, colors, onStep: choose,
-    focus, setFocus, flip, onFlip, onPin: key => togglePin(project_key, key), width: wide ? width - 236 : width,
+    project: project_key, focus, setFocus, flip, onFlip, onPin: key => togglePin(project_key, key), width: wide ? width - 236 : width,
     viewer_props: { ...props, labels: labels_, manifests, style, onControlsChange },
   };
   const following = chosen === undefined;

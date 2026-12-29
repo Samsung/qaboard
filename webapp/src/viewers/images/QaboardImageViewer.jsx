@@ -27,9 +27,9 @@ import {
   candidatesGroup, COMPARE_SCOPES, comparedChoice, compareCandidates, INPUT, inputChoice, notReadCandidate, parse_reference_file, REFERENCE,
   reference_file, resolve_reference_file, useComparedStore, useNewPageKey,
 } from './compareWith';
-import { annotationProvider, isGroupShown, opens_on_annotations, regionProviders, regions_on_image, run_annotations, QABOARD_ANNOTATIONS } from './regionProviders';
+import { annotationProvider, regionProviders, regions_on_image, QABOARD_ANNOTATIONS } from './regionProviders';
+import { annotation_layers, is_layer_on, logged_layers, missing_layers, shown_groups, source_layers, with_choice } from './runLayers';
 import { annotatedInputsQuery } from '../../inputs/annotations';
-import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
@@ -296,7 +296,7 @@ export const coin = (seed, key) => {
   return (h & 1) === 1;
 };
 
-// The page, for the region sets: the commits, batches... it compares
+// The page, for the searches: the commits, batches... it compares
 const usePageKey = () => {
   const comparison = useComparison();
   return [useLocation().pathname, comparison?.new_batch?.id, comparison?.ref_batch?.id].join(' ');
@@ -306,75 +306,78 @@ const usePageKey = () => {
 const SIGN_IN_VALUES = "Sign in (in the sidebar) to read the images' own values: raw, 16-bit…";
 const SIGN_IN_SEARCH = 'Sign in (in the sidebar) to find where the images differ';
 
-// The regions of interest of the providers. Those found on demand are shared by the page (regionSearch.js): a search
-// for all the runs fills each viewer.
+const no_choices = Object.freeze({});
+
+// The layers over the image (runLayers.js), and the searches for regions, picked one at a time. What searches find is shared by the page
+// (regionSearch.js): a search for all the runs fills each viewer.
 // `size`: the image's, once it's known: where the input's regions are on it. `asked`: the run's `view.images.annotations`
-const useRegionSets = (context, signed_in, onDiffSizeChange, size, asked) => {
+// Returns { layers, sets, shown, onShownChange, groups, reset }
+const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
   const queryClient = useQueryClient();
+  const { project, output_new } = context;
   // the site's annotations, e.g. from the app where people mark defects
   const { annotation_sources } = useSiteConfig();
-  // the groups of annotations users see, e.g. workspaces
-  const group_choices = usePrefsStore(state => state.annotationGroups);
+  const choices = usePrefsStore(state => state.imageLayers?.[project ?? '']) ?? no_choices;
+  const setChoices = usePrefsStore(state => state.setImageLayers);
   // QA-Board's annotations are asked for only for the inputs that have some: one request per project, not one per run's
   // viewer for nothing
-  const { data: annotated_inputs } = useQuery(annotatedInputsQuery(context.project));
+  const { data: annotated_inputs } = useQuery(annotatedInputsQuery(project));
   const with_inputs = { ...context, annotated_inputs };
-  // what the run used shows without asking the server for the sets
-  const with_used = provider => provider.source === QABOARD_ANNOTATIONS ? run_annotations(undefined, context.output_new, asked) : undefined;
-  const is_available = provider => !provider.available || provider.available(with_inputs);
-  const providers = [...regionProviders(), ...(annotation_sources ?? []).map(annotationProvider)]
-    .filter(provider => is_available(provider) || with_used(provider)?.regions.length > 0);
-  const finders = providers.filter(provider => !provider.regions && provider.find);
+  const providers = [...regionProviders(), ...(annotation_sources ?? []).map(annotationProvider)];
+  const available = provider => !provider.available || provider.available(with_inputs);
+  const finders = providers.filter(provider => !provider.regions && provider.find && (available(provider) || provider.source === QABOARD_ANNOTATIONS));
   // what's found, without searching: only when users pick the set. Annotations are fetched right away (auto).
-  const found = useQueries({ queries: finders.map(provider => ({ ...regionsQuery(provider, context), enabled: !!provider.auto && is_available(provider) })) });
+  const found = useQueries({ queries: finders.map(provider => ({ ...regionsQuery(provider, context), enabled: !!provider.auto && available(provider) })) });
+  const load = provider => queryClient.fetchQuery(regionsQuery(provider, context, 'high')).catch(() => {});
+  const placed = (provider, regions) => regions_on_image(provider, regions, output_new, size) ?? [];
+
+  const layers = logged_layers(context);
   const sets = [];
+  const failed = [];
   for (const provider of providers) {
-    const base = { id: provider.id, label: typeof provider.label === 'function' ? provider.label(context) : provider.label, description: provider.description, section: provider.section, overview: provider.overview };
-    if (provider.auto) {
-      const { data: answer, error, fetchStatus } = found[finders.indexOf(provider)];
-      const data = provider.source === QABOARD_ANNOTATIONS ? run_annotations(answer, context.output_new, asked) : answer;
-      const regions = regions_on_image(provider, data?.regions, context.output_new, size);
-      const shown = new Set(data?.groups.filter(group => isGroupShown(group, group_choices?.[provider.source])).map(group => group.id));
-      const failed = error && !isAbort(error) ? errorMessage(error) : undefined;
-      sets.push({
-        ...base,
-        announce: true,
-        noun: provider.noun,
-        // all of them, the regions button says how many there are
-        total: regions?.length,
-        regions: regions?.filter(region => shown.has(region.group)),
-        loading: fetchStatus === 'fetching' && !data,
-        error: failed,
-        empty: !data?.regions.length ? provider.empty
-          : !regions.length ? `${provider.label}: none in this region of the input`
-          : shown.size === 0 ? `Pick the ${provider.group_noun}s to show`
-          : `No annotations in these ${provider.group_noun}s`,
-        settings: data?.groups.length ? <AnnotationGroups source={provider.source} groups={data.groups} noun={provider.group_noun} label={provider.label} /> : undefined,
-        // only to retry: else it's not a search, and stays picked on other pages
-        load: failed ? () => queryClient.fetchQuery(regionsQuery(provider, context, 'high')).catch(() => {}) : undefined,
-      });
-      continue;
-    }
-    if (provider.regions) {
-      const regions = regions_on_image(provider, provider.regions(context), context.output_new, size);
-      if (regions?.length) sets.push({ ...base, regions });
-      continue;
-    }
     const i = finders.indexOf(provider);
+    const label = typeof provider.label === 'function' ? provider.label(context) : provider.label;
+    if (provider.regions) {
+      const regions = available(provider) ? placed(provider, provider.regions(context)) : [];
+      if (regions.length) layers.push({ id: provider.id, section: 'This run', label, description: provider.description, color: undefined, regions, by_default: false, focus: true });
+      continue;
+    }
     if (i === -1) continue;
     const { data, error, fetchStatus } = found[i];
+    const problem = error && !isAbort(error) ? errorMessage(error) : undefined;
+    if (provider.auto) {
+      const of_provider = provider.source === QABOARD_ANNOTATIONS ? annotation_layers(data, output_new, asked, choices) : source_layers(provider, data);
+      layers.push(...of_provider.map(layer => ({ ...layer, regions: placed(provider, layer.regions) })));
+      if (problem) failed.push({ id: `retry:${provider.id}`, section: 'Annotations', label, error: `${problem}. Check it to ask again`, retry: () => load(provider) });
+      continue;
+    }
     const sized = provider.sized && onDiffSizeChange;
     sets.push({
-      ...base,
+      id: provider.id, label, description: provider.description, section: provider.section, overview: provider.overview,
       empty: sized && context.diff_size ? `No difference of that size (${describeDiffSize(context.diff_size)})` : provider.empty,
       settings: sized ? <DiffSizeFilter size={context.diff_size} onChange={onDiffSizeChange} /> : undefined,
       regions: data,
       loading: fetchStatus === 'fetching',
-      error: !signed_in ? SIGN_IN_SEARCH : error && !isAbort(error) ? errorMessage(error) : undefined,
-      load: signed_in ? () => queryClient.fetchQuery(regionsQuery(provider, context, 'high')).catch(() => {}) : undefined,
+      error: !signed_in ? SIGN_IN_SEARCH : problem,
+      load: signed_in ? () => load(provider) : undefined,
     });
   }
-  return sets;
+  // the regions the settings give show when there's nothing about the run itself
+  const about_the_run = layers.some(layer => layer.by_default && layer.regions?.length);
+  const listed = layers.map(layer => layer.id === 'presets' ? { ...layer, by_default: !about_the_run } : layer);
+  const all = [...listed, ...missing_layers(listed, choices), ...failed];
+  return {
+    layers: all,
+    sets,
+    shown: all.filter(layer => is_layer_on(layer, choices)).map(layer => layer.id),
+    groups: shown_groups(choices),
+    onShownChange: (_, change) => {
+      const retried = failed.find(layer => change.layers.includes(layer.id));
+      if (retried) return retried.retry();
+      setChoices(project, with_choice(choices, all, change));
+    },
+    reset: Object.keys(choices).length ? () => setChoices(project, null) : undefined,
+  };
 };
 
 const no_others = [];
@@ -539,22 +542,20 @@ const ImageViewerForRuns = ({
   const [diff_size, setDiffSize] = useDiffSize();
   const names = { new: labels?.new ?? 'new', reference: labels?.reference ?? 'reference' };
   // project: what QA-Board's annotation groups are seen from. The input is in its own folder: the server compares the files of two folders
+  const shared_context = { output_new, path, diff_size, boxes, names, colors: { new: labels.colors.new?.hex, reference: labels.colors.reference?.hex }, project };
   const region_context = instead?.id === INPUT
-    ? { output_new, output_ref: { id: INPUT, output_dir_url: input.dir_url }, path, path_ref: input.name, diff_size, boxes, names, project }
+    ? { ...shared_context, output_ref: { id: INPUT, output_dir_url: input.dir_url }, path_ref: input.name }
     : instead
-    ? { output_new, output_ref: instead.output, path, path_ref: instead.path, diff_size, boxes, names, project }
-    : { output_new, output_ref: has_reference ? output_ref : null, path, path_ref, diff_size, boxes, boxes_ref: has_reference ? boxes_ref : undefined, names, project };
+    ? { ...shared_context, output_ref: instead.output, path_ref: instead.path }
+    : { ...shared_context, output_ref: has_reference ? output_ref : null, path_ref, boxes_ref: reference_image ? boxes_ref : undefined };
   const [image_size, setImageSize] = useState(null);
-  const region_sets = useRegionSets(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null, asked.annotations);
+  const { layers, sets: region_sets, shown: shown_layers, groups: shown_namespaces, onShownChange: onShownLayersChange, reset: resetLayers } = useRunLayers(region_context, signed_in, setDiffSize, image_size?.path === path ? image_size : null, asked.annotations);
   const page = usePageKey();
   const chosen = useRegionSetStore(state => state.by_path[path]);
   const setChosen = useRegionSetStore(state => state.set);
   const setRegionSet = id => setChosen(path, id, page);
-  const is_search = id => !!region_sets.find(set => set.id === id)?.load;
-  const region_set = chosen && (chosen.page === page || !is_search(chosen.id))
-    ? chosen.id
-    : (opens_on_annotations(output_new, asked.annotations) && region_sets.find(set => set.id === `annotations-${QABOARD_ANNOTATIONS}` && set.regions?.length)?.id)
-      || (region_sets.find(set => set.id === 'logged' || set.id === 'presets')?.id ?? null);
+  // searches are opt-in on each page
+  const region_set = chosen?.page === page ? chosen.id : null;
   // another size of differences: the set shown searches again
   const size_key = JSON.stringify(sizeKey(diff_size));
   const shown_set = region_sets.find(set => set.id === region_set);
@@ -644,10 +645,15 @@ const ImageViewerForRuns = ({
     sensorRemembered="for the project, in this browser"
     // the same input's images are synced, e.g. the other runs', or the other visualizations of a run
     syncKey={output_new.test_input_path ?? null}
+    layers={layers}
+    shownLayers={shown_layers}
+    onShownLayersChange={(ids, change) => { use('layers'); onShownLayersChange(ids, change); }}
+    layerGroupsKept={shown_namespaces}
+    onLayersReset={resetLayers}
     regionSets={region_sets}
     onImageSize={size => setImageSize({ ...size, path })}
     regionSet={region_set}
-    onRegionSetChange={value => { if (value) use(String(value).startsWith('annotations-') ? 'annotations' : 'region'); setRegionSet(value); }}
+    onRegionSetChange={value => { if (value) use('region'); setRegionSet(value); }}
     regionActions={region_actions}
     swapped={page_swapped !== shuffled}
     onSwappedChange={swapPage}

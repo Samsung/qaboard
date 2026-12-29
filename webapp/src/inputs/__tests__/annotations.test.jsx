@@ -26,17 +26,17 @@ const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
 const group = (id, fields = {}) => ({ id, name: `g${id}`, description: '', kind: 'everyone', project: null, shared: true, others_can_edit: true, mine: false, can_edit: true, can_share: false, created_by: bob, archived: false, inherited: false, count: 0, ...fields });
 // a box, as the app shows it: the server sends it as a fact (to_fact)
 const annotation = (id, fields = {}) => ({
-  id, group: 1, input: 5, x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300, labels: ['day'], note: '', method: 'manual',
+  id, group: 1, input: 5, x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300, labels: ['day'], description: '', method: 'manual',
   version: 1, can_edit: true, created_by: { id: 2, user_name: 'bob', full_name: 'Bob B' }, created_at: '2026-11-01T10:00:00Z', ...fields,
 });
-const to_fact = ({ group: set_id, input: input_id, x, y, w, h, image_width, image_height, labels, note, ...rest }) => ({
+const to_fact = ({ group: set_id, input: input_id, x, y, w, h, image_width, image_height, labels, description, color, ...rest }) => ({
   ...rest, set_id, input_id, region: { x, y, w, h, ...(image_width ? { image_width, image_height } : {}) }, key: labels[0] ?? '',
-  value: labels.length > 1 || note ? { ...(labels.length > 1 ? { labels: labels.slice(1) } : {}), ...(note ? { note } : {}) } : null,
+  value: labels.length > 1 || description || color ? { ...(labels.length > 1 ? { labels: labels.slice(1) } : {}), ...(description ? { description } : {}), ...(color ? { color } : {}) } : null,
 });
 // what a POST or PATCH of a fact sends, as a box's fields
 const from_body = body => ({
   ...(body.set !== undefined ? { group: body.set } : {}), ...body.region,
-  ...('key' in body ? { labels: [body.key, ...(body.value?.labels ?? [])].filter(Boolean), note: body.value?.note ?? '' } : {}),
+  ...('key' in body ? { labels: [body.key, ...(body.value?.labels ?? [])].filter(Boolean), description: body.value?.description ?? '', color: body.value?.color } : {}),
 });
 const of_alice = { mine: true, can_share: true, others_can_edit: false, created_by: { id: 1, user_name: 'alice', full_name: 'Alice A' } };
 const closed = { can_edit: false, others_can_edit: false };
@@ -182,14 +182,47 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(calls.some(c => c.url.startsWith('/api/v1/fact-sets/1/labels'))).toBe(true));
   });
 
-  test('a note: saved when the field loses the focus, with the labels as saved', async () => {
+  test('a description: saved when the field loses the focus, with the labels as saved', async () => {
     const { calls } = renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
-    const note = screen.getByRole('textbox', { name: 'Note' });
-    fireEvent.change(note, { target: { value: ' banding in the sky ' } });
-    fireEvent.blur(note);
+    const description = screen.getByRole('textbox', { name: 'Description' });
+    fireEvent.change(description, { target: { value: ' banding in the sky ' } });
+    fireEvent.blur(description);
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
-    expect(sent(calls, 'PATCH')[0].body).toEqual({ key: 'day', value: { note: 'banding in the sky' }, version: 1, project: 'p' });
+    expect(sent(calls, 'PATCH')[0].body).toEqual({ key: 'day', value: { description: 'banding in the sky' }, version: 1, project: 'p' });
+  });
+
+  test("a color of its own, else its set's; the set's in its settings", async () => {
+    const { calls } = renderPanel(server({ 'PATCH /api/v1/fact-sets/1': (url, body) => [200, group(1, { name: 'isp/defects', ...body })] }));
+    fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+    const colors = within(screen.getByRole('region', { name: 'Selected annotation' })).getByRole('group', { name: /^Color/ });
+    expect(within(colors).getByRole('button', { name: 'Automatic' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(colors).getByRole('button', { name: 'Pink' }));
+    await waitFor(() => expect(editor.current.viewer.editableRegions[0].color).toBe('#f5498b'));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
+    expect(sent(calls, 'PATCH')[0].body).toEqual({ key: 'day', value: { color: '#f5498b' }, version: 1, project: 'p' });
+    // any other: once people picked it, not for each one they try
+    const other = within(colors).getByLabelText('Another color');
+    fireEvent.input(other, { target: { value: '#123456' } });
+    expect(sent(calls, 'PATCH')).toHaveLength(1);
+    other.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2));
+    expect(sent(calls, 'PATCH')[1].body.value).toEqual({ color: '#123456' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the set isp/defects' }));
+    const dialog = await screen.findByRole('dialog', { name: /Set isp\/defects/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Green' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent(calls, 'PATCH').at(-1)).toMatchObject({ url: '/api/v1/fact-sets/1', body: { color: '#72ca9b' } }));
+  });
+
+  test("the description of a box one can't edit is there to read", async () => {
+    renderPanel(server({ 'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(10, { group: 4, labels: ['theirs'], can_edit: false, description: 'False colors on the roof:\nthe green tint should be gone' }))], sets: groups } }));
+    // in the list too
+    expect(await screen.findByRole('button', { name: /^theirs/ })).toHaveTextContent('False colors on the roof');
+    fireEvent.click(screen.getByRole('button', { name: /^theirs/ }));
+    expect(within(screen.getByRole('region', { name: 'Selected annotation' })).getByText(/the green tint should be gone/)).toBeInTheDocument();
+    expect(editor.current.viewer.editableRegions[0].description).toMatch(/^False colors/);
   });
 
   test('moved in the viewer: shown at once, saved one after the other', async () => {

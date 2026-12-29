@@ -23,7 +23,8 @@ const describe_changes = changes => {
   const parts = [];
   if (['x', 'y', 'w', 'h'].some(key => key in changes)) parts.push('the new position');
   if ('labels' in changes) parts.push('the labels');
-  if ('note' in changes) parts.push('the note');
+  if ('description' in changes) parts.push('the description');
+  if ('color' in changes) parts.push('the color');
   return parts.join(' and ') || 'your change';
 };
 
@@ -87,7 +88,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   const setAnnotations = change => queryClient.setQueryData(key, current => current ? { ...current, annotations: change(current.annotations) } : current);
   const find = id => data()?.annotations.find(a => a.id === id);
   // the server's annotation, with the changes still on their way on top: they show until they're saved
-  // the versions the server saved last: what the next change starts from; and what it saved (labels and note are sent
+  // the versions the server saved last: what the next change starts from; and what it saved (labels, description and color are sent
   // together: a change of one sends the other as saved)
   const versions = useRef(new Map());
   const saved_states = useRef(new Map());
@@ -131,12 +132,12 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     return next;
   };
 
-  // A box drawn: {group, x, y, w, h, image_width, image_height, labels?, note?}. Resolves the saved annotation.
+  // A box drawn: {group, x, y, w, h, image_width, image_height, labels?, description?, color?}. Resolves the saved annotation.
   const create = fields => {
     const id = temporary_id();
     const now = new Date().toISOString();
     setAnnotations(list => [...list, {
-      id, input: input_id, labels: [], note: '', method: 'manual', created_by: user, created_at: now, updated_by: user,
+      id, input: input_id, labels: [], description: '', color: null, method: 'manual', created_by: user, created_at: now, updated_by: user,
       updated_at: now, version: 0, can_edit: true, saving: true, ...fields,
     }]);
     const saving = createAnnotation(input_id, fields, project).then(saved => {
@@ -173,7 +174,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     return { id, saving };
   };
 
-  // changes: some of {x, y, w, h, labels, note}. Shown at once, sent after the changes before them.
+  // changes: some of {x, y, w, h, labels, description, color}. Shown at once, sent after the changes before them.
   const update = (given_id, changes) => {
     const id = keyOf(given_id);
     unsaved.current.set(id, [...(unsaved.current.get(id) ?? []), changes]);

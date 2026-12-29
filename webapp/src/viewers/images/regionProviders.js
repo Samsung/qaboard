@@ -22,9 +22,9 @@
 //     section: 'Annotations', auto: true, overview: true,
 //   }
 // `label` can be a function of the context.
-// context: { output_new, output_ref, path, path_ref, diff_size, boxes, boxes_ref, names }, diff_size: the size of the differences users look for,
+// context: { output_new, output_ref, path, path_ref, diff_size }, diff_size: the size of the differences users look for,
 // { min, max } in pixels (either can be null), for the providers that compare the images. Regions are in the pixels of the image shown, or of an image of
-// size imageWidth x imageHeight, e.g. the input's: the viewer scales them. boxes: the regions logged with the image. A region's `value` (optional) says how
+// size imageWidth x imageHeight, e.g. the input's: the viewer scales them. The boxes runs log with the image aren't here: runLayers.js. A region's `value` (optional) says how
 // interesting it is, e.g. how much the images differ there: searches over all the runs of a page rank runs with it.
 // Results of `find` are kept by the page (regionSearch.js), for every viewer of the same files.
 //
@@ -40,10 +40,9 @@ import { colorAt } from '../../image-viewer/colormaps';
 import { is_time_region, run_view } from '../runView';
 import { place_on_image } from './regionPlacement';
 import { is_box, labels_text } from '../../utils/runArea';
-import { LABEL_COLORS, colorIndex } from '../media/media';
+import { LABEL_COLORS, colorIndex, is_color } from '../media/media';
 import { resetAfterEachTest } from '../../testState';
 import { inputs_path } from '../../inputs/api';
-import { group_owner } from '../../inputs/annotations';
 
 
 // The presets of the input (in its metadata), and of the configurations: `roi`, or `view.images.roi` (../runView.js).
@@ -54,8 +53,10 @@ export const presetRegions = output => {
   const { width, height } = output.test_input_metadata ?? {};
   const seen = new Set();
   return regions
-    .map(({ image_width, image_height, ...roi }) => ({
+    .map(({ image_width, image_height, color, description, ...roi }) => ({
       ...roi,
+      ...(is_color(color) ? { color } : {}),
+      ...(typeof description === 'string' && description.trim() ? { description: description.trim() } : {}),
       imageWidth: image_width ?? roi.imageWidth ?? width,
       imageHeight: image_height ?? roi.imageHeight ?? height,
     }))
@@ -77,27 +78,6 @@ const presets = {
     return regions.length > 0 ? regions : null;
   },
 };
-
-// The regions the run logged with the image (run.log() in Python, ../media/), e.g. a detector's boxes: shown first,
-// outlined on the whole image. The viewer draws a set over every image it shows: with the reference's image, its boxes
-// are a set of their own (boxes_ref), and the labels say whose they are. `names`: { new, reference }
-const logged = {
-  id: 'logged',
-  label: ({ boxes_ref, output_ref, names }) => boxes_ref?.length || output_ref ? `Boxes of ${names?.new ?? 'new'}` : 'Logged with the image',
-  description: 'The boxes the run logged with this image, drawn over every image shown',
-  overview: true,
-  available: ({ boxes }) => !!boxes?.length,
-  regions: ({ boxes }) => boxes?.length ? boxes : null,
-};
-const logged_ref = {
-  id: 'logged-ref',
-  label: ({ names }) => `Boxes of ${names?.reference ?? 'reference'}`,
-  description: "The boxes the reference run logged with its image, drawn over every image shown",
-  overview: true,
-  available: ({ boxes_ref }) => !!boxes_ref?.length,
-  regions: ({ boxes_ref }) => boxes_ref?.length ? boxes_ref : null,
-};
-
 
 // How the server measures each difference, for labels
 const FORMATS = {
@@ -181,6 +161,12 @@ const qaboard_annotations = {
   },
 };
 
+// An annotation's description, and its color when it has its own
+const said_of = said => ({
+  ...(typeof said?.description === 'string' && said.description ? { description: said.description } : {}),
+  ...(is_color(said?.color) ? { color: said.color } : {}),
+});
+
 // What the viewer draws of an annotation's region, by its type: boxes. null for a type this version doesn't know, and for facts
 // about the whole input
 const drawn_region = region => {
@@ -190,32 +176,22 @@ const drawn_region = region => {
   }
 };
 
-// {facts, sets} (GET /inputs/<id>/facts) as {groups, regions}: the sets with boxes on the input, shown unless users hid
-// them (in the Inputs viewer too), each region linking to the input in the Inputs page.
+// {facts, sets} (GET /inputs/<id>/facts) as {groups, regions}: the sets with boxes on the input, each region linking to the input in the
+// Inputs page. Which show: runLayers.js.
 // Boxes are in the input's pixels: their own size, else the input's (`image_width`, `image_height` of the answer).
 // Without either they aren't drawn: the image shown may be any size. A box's labels: its key, then its value's.
 export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width, image_height } = {}, { project, input_id } = {}) => {
   const boxes = facts.filter(f => drawn_region(f?.region))
-    .map(f => ({ ...f, ...f.region, group: f.set_id, labels: [f.key, ...(f.value?.labels ?? [])].filter(Boolean), note: f.value?.note }))
+    .map(f => ({ ...f, ...f.region, group: f.set_id, labels: [f.key, ...(f.value?.labels ?? [])].filter(Boolean) }))
     .filter(a => (a.image_width && a.image_height) || (image_width && image_height));
   const counts = {};
   for (const a of boxes) counts[a.group] = (counts[a.group] ?? 0) + 1;
   // the user's own first
   const annotated = sets.filter(set => counts[set.id] > 0).sort((a, b) => !!b.mine - !!a.mine);
-  const colors = groupColors(annotated);
   const href = project && input_id !== undefined && input_id !== null ? inputs_path(project, { input: input_id }) : undefined;
   const by_id = Object.fromEntries(annotated.map(set => [set.id, set]));
   return {
-    groups: annotated.map(set => ({
-      id: set.id,
-      label: set.name,
-      detail: set.kind === 'personal' ? 'only you' : group_owner(set) ? `by ${group_owner(set)}` : undefined,
-      mine: !!set.mine,
-      count: counts[set.id],
-      color: colors[set.id],
-      shown: true,
-      url: href,
-    })),
+    groups: annotated.map(set => ({ ...set, label: set.name, color: set_color(set), count: counts[set.id], url: href })),
     regions: boxes.filter(a => by_id[a.group]).map(a => ({
       id: a.id,
       public_id: a.public_id,
@@ -224,10 +200,7 @@ export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width
       imageWidth: a.image_width ?? image_width,
       imageHeight: a.image_height ?? image_height,
       label: a.labels.join(', ') || by_id[a.group].name,
-      tags: a.labels.length ? a.labels : undefined,
-      fields: a.note ? { note: a.note } : undefined,
-      color: colors[a.group],
-      detail: by_id[a.group].name,
+      ...said_of(a.value),
       href,
       hrefLabel: href ? 'Edit in Inputs' : undefined,
     })),
@@ -239,23 +212,18 @@ const used_annotations = output => (Array.isArray(output?.data?.annotations) ? o
 export const USED_GROUP = 'used';
 
 // QA-Board's annotations for a run: those it used first, as a group of their own, then the sets' (`found`, undefined until the
-// server answers). By default a run shows those it used, and the sets its `view` asks for (`asked`, askedView.js). A run that used
-// none and asks for nothing shows the sets, like the Inputs viewer.
-// Where someone redrew the box since, both say it: the set's is where it is now, not what the run used.
-export const run_annotations = (found, output, asked) => {
+// server answers). `used_on`: whether those it used show. Then the set's box isn't drawn over the one the run used, and where someone
+// redrew it since, both say it: the set's is where it is now, not what the run used.
+export const run_annotations = (found, output, used_on = true) => {
   const used = used_annotations(output);
-  const says = used.length > 0 || Array.isArray(asked);
-  if (!says) return found;
-  const names = new Set((asked || []).map(({ set }) => set));
   const now = new Map((found?.regions ?? []).flatMap(region => [[String(region.id), region], [String(region.public_id), region]]));
   const same = (a, b) => ['x', 'y', 'w', 'h'].every(key => a[key] === b[key]);
-  const color = LABEL_COLORS[colorIndex(USED_GROUP)];
   // the sets' regions by the annotation the run used: 'same' isn't drawn twice
   const since = new Map();
-  const regions = used.map(({ id, set, labels, region }) => {
+  const regions = used.map(({ id, set, labels, region, ...annotation }) => {
     const current = now.get(String(id));
     const redrawn = !!current && !same(current, region);
-    if (current) since.set(current, redrawn ? 'redrawn' : 'same');
+    if (current && used_on) since.set(current, redrawn ? 'redrawn' : 'same');
     const label = labels_text({ labels }) || set || 'Annotation';
     return {
       id: `${USED_GROUP}:${id}`,
@@ -264,26 +232,20 @@ export const run_annotations = (found, output, asked) => {
       imageWidth: region.image_width,
       imageHeight: region.image_height,
       label: redrawn ? `${label} (redrawn since)` : label,
-      tags: labels?.length ? labels : undefined,
-      detail: redrawn ? 'As this run used it: someone redrew it since' : set,
-      color,
+      detail: [set && `from ${set}`, redrawn && 'where it was then: someone redrew it since'].filter(Boolean).join(', ') || undefined,
+      ...said_of(annotation),
       href: current?.href,
       hrefLabel: current?.hrefLabel,
     };
   });
-  const groups = (found?.groups ?? []).map(group => ({ ...group, shown: names.has(group.label) }));
   return {
-    groups: used.length ? [{ id: USED_GROUP, label: 'Used by this run', count: used.length, color, shown: true }, ...groups] : groups,
+    groups: [...(used.length ? [{ id: USED_GROUP, label: 'Used by this run', count: used.length, color: LABEL_COLORS[colorIndex(USED_GROUP)] }] : []), ...(found?.groups ?? [])],
     regions: [...regions, ...(found?.regions ?? []).filter(region => since.get(region) !== 'same')
       .map(region => since.has(region) ? { ...region, label: `${region.label} (now)` } : region)],
   };
 };
-// Whether a run's images open on its annotations: when it used some, or asks for sets, unless it asks for none
-export const opens_on_annotations = (output, asked) => asked !== false && (Array.isArray(asked) || used_annotations(output).length > 0);
 
 const providers = [
-  logged,
-  logged_ref,
   presets,
   autoRegions('yiq', 'Where they differ: perceptual', 'The server compares the full images by perceived color difference (YIQ, like the viewer\'s), pixel by pixel, and finds where they differ most'),
   autoRegions('ssim', 'Where they differ: structure (SSIM)', 'The server compares the full images by structural similarity (SSIM), about 1000 pixels wide, and finds where they differ most'),
@@ -345,6 +307,9 @@ export const groupColors = groups => {
   }));
 };
 
+// The color of a set of annotations: people's, else an automatic one, the same everywhere for the set
+export const set_color = set => is_color(set?.color) ? set.color : LABEL_COLORS[(set?.color_index ?? colorIndex(set?.id)) % LABEL_COLORS.length];
+
 // { groups, annotations } (from the server) as { groups, regions } (for the viewer). Groups get a color, their count,
 // and the user's first (mine), then the largest
 export const annotationsToRegions = ({ groups = [], annotations = [] }, source_label, size = {}) => {
@@ -352,13 +317,10 @@ export const annotationsToRegions = ({ groups = [], annotations = [] }, source_l
   for (const a of annotations) counts[a.group] = (counts[a.group] ?? 0) + 1;
   const sorted = [...groups].sort((a, b) => (b.mine === true) - (a.mine === true) || (counts[b.id] ?? 0) - (counts[a.id] ?? 0));
   const colors = groupColors(sorted);
-  const group_of = Object.fromEntries(sorted.map(group => [group.id, group]));
   return {
     groups: sorted.map(group => ({ ...group, count: counts[group.id] ?? 0, color: colors[group.id] })),
-    regions: annotations.map(({ id, group, x, y, w, h, label, tags, fields, url }) => ({
-      id, group, x, y, w, h, label, tags, fields, ...size,
-      color: colors[group],
-      detail: group_of[group]?.label,
+    regions: annotations.map(({ id, group, x, y, w, h, label, description, color, tags, fields, url }) => ({
+      id, group, x, y, w, h, label, tags, fields, ...size, ...said_of({ description, color }),
       href: url,
       hrefLabel: `Open in ${source_label}`,
     })),

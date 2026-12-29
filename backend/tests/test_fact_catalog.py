@@ -18,9 +18,9 @@ def box(x=10, y=20, w=30, h=40, key='', value=None, image_width=None, image_heig
   return {'region': region, 'key': key, 'value': value, 'method': 'manual', **values}
 
 
-def labelled(*labels, note=None):
+def labelled(*labels, description=None):
   """A box's key and value from its labels: the first in key, the others in value"""
-  value = {**({'labels': list(labels[1:])} if labels[1:] else {}), **({'note': note} if note else {})}
+  value = {**({'labels': list(labels[1:])} if labels[1:] else {}), **({'description': description} if description else {})}
   return box(key=labels[0] if labels else '', value=value or None)
 
 
@@ -116,6 +116,10 @@ def test_rename_restrict_archive_and_names(db, sets):
   assert shape(sets.bobs) == ('everyone', True, None, True)
   facts.update_set(sets.bobs, {'kind': 'personal', 'project_id': None, 'others_can_edit': False}, NOW)
   assert shape(sets.bobs) == ('personal', False, None, False)
+  facts.update_set(sets.night, {'color': '#e5484d'})
+  assert facts.set_by_id(sets.night)['color'] == '#e5484d'
+  facts.update_set(sets.night, {'color': None})
+  assert facts.set_by_id(sets.night)['color'] is None
   facts.update_set(sets.night, {})
   # a kind that doesn't follow the others: refused
   for wrong in ("kind = 'personal'", "kind = 'everyone'", "project_id = NULL"):
@@ -143,7 +147,7 @@ def test_annotated_inputs_and_annotators(db, inputs, sets):
 
 
 def test_facts_and_their_history(db, inputs, sets):
-  first = facts.create_fact(sets.cars, inputs.street, box(key='car', value={'labels': ['red'], 'note': 'Zoé'}, image_width=640, image_height=480), 1, NOW)
+  first = facts.create_fact(sets.cars, inputs.street, box(key='car', value={'labels': ['red'], 'description': 'Zoé'}, image_width=640, image_height=480), 1, NOW)
   second = facts.create_fact(sets.cars, inputs.street, box(x=0, method='model:yolo'), 2, NOW)
   facts.create_fact(sets.night, inputs.street, box(), 1, NOW)
   facts.create_fact(sets.cars, inputs.rain1, box(), 1, NOW)
@@ -152,7 +156,7 @@ def test_facts_and_their_history(db, inputs, sets):
   assert [f['id'] for f in found] == [first, second]
   f = found[0]
   assert (f['region'], f['key'], f['value'], f['method'], f['version']) == (
-    {'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}, 'car', {'labels': ['red'], 'note': 'Zoé'}, 'manual', 1)
+    {'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}, 'car', {'labels': ['red'], 'description': 'Zoé'}, 'manual', 1)
   assert (f['created_by_user_name'], f['updated_by_user_name'], f['created_at'], f['deleted_at']) == ('alice', 'alice', NOW, None)
   assert (found[1]['method'], found[1]['key'], found[1]['value']) == ('model:yolo', '', None)
   assert facts.facts_of_input(inputs.street, []) == []
@@ -184,7 +188,7 @@ def test_facts_and_their_history(db, inputs, sets):
   update, create = changes[2], changes[3]
   assert create['before'] is None
   assert create['after'] == {'region': {'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}, 'key': 'car',
-                             'value': {'labels': ['red'], 'note': 'Zoé'}, 'method': 'manual'}
+                             'value': {'labels': ['red'], 'description': 'Zoé'}, 'method': 'manual'}
   assert update['before'] == create['after']
   assert update['after'] == {**create['after'], 'region': moved, 'value': None}
   assert facts.history(999) == []
@@ -197,7 +201,7 @@ def test_labels_for_autocomplete(db, inputs, sets):
   facts.change_fact(facts.fact_by_id(deleted), 'delete', {}, 1, NOW)
   facts.create_fact(sets.night, inputs.street, labelled('car'), 1, NOW)
   # boxes without labels don't count
-  facts.create_fact(sets.cars, inputs.street, labelled(note='?'), 1, NOW)
+  facts.create_fact(sets.cars, inputs.street, labelled(description='?'), 1, NOW)
   assert facts.labels_of_set(sets.cars) == [
     {'label': 'car', 'count': 2}, {'label': 'bus', 'count': 1}, {'label': 'red car', 'count': 1}, {'label': 'scar', 'count': 1}, {'label': 'truck', 'count': 1}]
   # those starting with it first, case-insensitively

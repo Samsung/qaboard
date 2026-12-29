@@ -107,7 +107,7 @@ def db(request, monkeypatch):
       -- the migrations a6c8e0f2b4d6 and b8d0f2a4c6e8 (docs/rfcs/input-facts.md)
       CREATE TEMPORARY TABLE fact_sets (
         id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
-        kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, others_can_edit boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '',
+        kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, others_can_edit boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '', color text,
         created_by integer REFERENCES users (id) ON DELETE SET NULL,
         created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
         CONSTRAINT ck_fact_sets_kind CHECK (kind IN ('base', 'project', 'everyone', 'personal') AND (kind = 'personal') = (NOT shared)

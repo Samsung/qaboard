@@ -21,7 +21,8 @@ gradient = numpy.linspace(0, 1, 8 * 6 * 3).reshape(8, 6, 3)
 for step in (0, 10, 20):
   # the loader shuffles: the ids say which sample is which
   log.add('val/samples', step, [media.Image(gradient * (1 - step / 40), caption=f"sample {i}", id=f"img_{(i + step // 10) % 2}",
-                                            boxes=[{'x': 1, 'y': 1, 'w': 3, 'h': 2, 'label': 'cat', 'score': 0.5 + i / 10}])
+                                            boxes=[{'x': 1, 'y': 1, 'w': 3, 'h': 2, 'label': 'cat', 'score': 0.5 + i / 10},
+                                                   *([{'x': 2, 'y': 3, 'w': 2, 'h': 2, 'group': 'ground truth', 'description': 'Its tail,\nnot its head', 'color': '#e5484d'}] if i else [])])
                                 for i in range(2)], time=t + step)
   log.add('weights/fc1', step, media.Histogram(numpy.random.default_rng(step).normal(step / 10, 1, 500), bins=8), time=t + step)
 log.add('tts/sample', 10, media.Audio(numpy.sin(numpy.linspace(0, 440 * 6.283, 800)) * 0.5, sample_rate=8000, caption='hello'), time=t + 10)

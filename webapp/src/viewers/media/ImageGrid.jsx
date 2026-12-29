@@ -5,7 +5,7 @@ import { Fragment, useState } from "react";
 import { Button, Classes, Tooltip } from "@blueprintjs/core";
 
 import { useMediaContext } from "./context";
-import { LABEL_TEXT_COLOR, boxInPixels, boxLabel, filterBoxes, labelColor, matchItem, sampleKeys, validBoxes } from "./media";
+import { LABEL_TEXT_COLOR, boxInPixels, boxLabel, filterBoxes, boxColor, matchItem, referenceFilters, sampleKeys, validBoxes } from "./media";
 
 const SHOWN_AT_FIRST = 48;
 const GAP = 10;
@@ -49,7 +49,7 @@ const labelChips = (boxes, width, height, slot) => {
       const top = Math.max(0, Math.min(slot.height - CHIP_HEIGHT, oy + y * scale - CHIP_HEIGHT));
       const overlaps = placed.some(p => left < p.left + p.w && p.left < left + w && top < p.top + CHIP_HEIGHT && p.top < top + CHIP_HEIGHT);
       if (!overlaps) placed.push({ left, top, w });
-      return { key: i, text, left, top, overlaps, color: labelColor(box.label) };
+      return { key: i, text, left, top, overlaps, color: boxColor(box) };
     });
 };
 
@@ -82,7 +82,7 @@ export const Thumbnail = ({ src, item, size = 150, label, color, selected, filte
     {measured && boxes.length > 0 && <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
       {boxes.map((box, i) => {
         const { x, y, w, h } = boxInPixels(box, width, height);
-        return <rect key={i} x={x} y={y} width={w} height={h} fill="none" stroke={labelColor(box.label)} strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeDasharray={box.group === 'ground_truth' ? '3 2' : undefined}/>;
+        return <rect key={i} x={x} y={y} width={w} height={h} fill="none" stroke={boxColor(box)} strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeDasharray={box.group === 'ground_truth' ? '3 2' : undefined}/>;
       })}
     </svg>}
     {measured && size >= CHIPS_FROM && labelChips(boxes, width, height, slot).map(chip => <span
@@ -130,7 +130,7 @@ const ImageGrid = ({ items_new, items_ref, output_new, output_ref, names, colors
         const sides = [
           (!flipping || flip === 'new') && <Thumbnail key="new" src={fileUrl(output_new, item.path)} item={item} size={size} label={items_ref ? names.new : undefined} color={colors.new} selected={is_focused} filters={filters} badges={badges} onClick={() => onOpen(key)}/>,
           items_ref && (!flipping || flip === 'reference') && (ref
-            ? <Thumbnail key={flipping ? 'new' : 'ref'} src={fileUrl(output_ref, ref.path)} item={ref} size={size} label={names.reference} color={colors.reference} selected={is_focused} filters={filters} badges={badges} onClick={() => onOpen(key)}/>
+            ? <Thumbnail key={flipping ? 'new' : 'ref'} src={fileUrl(output_ref, ref.path)} item={ref} size={size} label={names.reference} color={colors.reference} selected={is_focused} filters={referenceFilters(filters)} badges={badges} onClick={() => onOpen(key)}/>
             : <Missing key="ref" size={size} item={item} text={`Not in ${names.reference}`}/>),
         ].filter(Boolean);
         const caption = item.caption ?? item.id ?? `#${item.index ?? 0}`;

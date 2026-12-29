@@ -538,6 +538,27 @@ def test_sets_of_annotations_seen_from_everywhere(alembic, make_user):
   assert len(rows()) == 8
 
 
+def test_notes_of_annotations_become_descriptions(alembic, make_user):
+  """d2f4b6c8e0a3: in the boxes and in their history; nothing else changes"""
+  make_user('alice')
+  alembic('downgrade', 'b8d0f2a4c6e8')
+  sql("INSERT INTO fact_sets (id, name, kind, shared, description, created_at, updated_at) VALUES (1, 'x', 'everyone', true, '', now(), now())")
+  sql("INSERT INTO test_inputs (id, database, path) VALUES (900, '/d', 'x.png')")
+  sql("""INSERT INTO facts (id, set_id, input_id, value, created_at, updated_at) VALUES
+         (1, 1, 900, '{"note": "n", "labels": ["a"]}', now(), now()), (2, 1, 900, '{"labels": ["a"]}', now(), now()), (3, 1, 900, NULL, now(), now())""")
+  sql("""INSERT INTO fact_changes (fact_id, version, action, changed_at, before, after) VALUES
+         (1, 1, 'create', now(), NULL, '{"key": "k", "value": {"note": "m"}}'), (1, 2, 'update', now(), '{"key": "k", "value": {"note": "m"}}', '{"key": "k", "value": null}')""")
+  alembic('upgrade', 'head')
+  values = lambda: [r[0] for r in sql("SELECT value FROM facts ORDER BY id")]
+  changes = lambda: [(r[0], r[1]) for r in sql("SELECT before, after FROM fact_changes ORDER BY id")]
+  assert values() == [{"description": "n", "labels": ["a"]}, {"labels": ["a"]}, None]
+  said = {"key": "k", "value": {"description": "m"}}
+  assert changes() == [(None, said), (said, {"key": "k", "value": None})]
+  sql("UPDATE facts SET value = '{\"color\": \"red\"}' WHERE id = 2")
+  alembic('downgrade', 'b8d0f2a4c6e8')
+  assert values() == [{"note": "n", "labels": ["a"]}, None, None] and changes()[0][1] == {"key": "k", "value": {"note": "m"}}
+
+
 def test_agents_accounts_become_developers(alembic, make_user):
   """9d1e4c7a2b35: agents need runs.ingest where they run batches: their accounts' viewer roles there become developer"""
   ids = {name: make_user(name).id for name in ('everywhere', 'scoped', 'wider', 'owner', 'not_agent', 'revoked')}
