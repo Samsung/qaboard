@@ -117,14 +117,16 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
         {view !== 'stats' && <LineLegend names={names} comparing={comparing} />}
       </span>
     </div>
-    {image_values ? <>
-      <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} />
-      <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
-    </> : <>
-      {view === 'histogram' && <Histogram controller={controller} comparing={comparing} names={names} channels={channels} range={range} onRangeChange={onRangeChange} />}
-      {view === 'profiles' && <Profiles controller={controller} comparing={comparing} names={names} channels={channels} onGuideChange={onGuideChange} defaultSource={profilesOf} />}
-      {view === 'stats' && <Stats controller={controller} comparing={comparing} names={names} channels={channels} />}
-    </>}
+    <div className="qiv-analysis-screen">
+      {image_values ? <>
+        <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} />
+        <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
+      </> : <>
+        {view === 'histogram' && <Histogram controller={controller} comparing={comparing} names={names} channels={channels} range={range} onRangeChange={onRangeChange} />}
+        {view === 'profiles' && <Profiles controller={controller} comparing={comparing} names={names} channels={channels} onGuideChange={onGuideChange} defaultSource={profilesOf} />}
+        {view === 'stats' && <Stats controller={controller} comparing={comparing} names={names} channels={channels} />}
+      </>}
+    </div>
   </div>;
 };
 
