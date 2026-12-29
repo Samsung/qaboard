@@ -270,6 +270,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 /* the button to choose them */
 .qa-sim .qa-sim-status > .qa-sim-gear { flex: none; align-self: center; margin-left: auto; padding: 0; box-shadow: none !important; }
 .qa-sim .qa-sim-status .qa-sim-gear .bp6-button { min-width: 30px; padding: 1px 6px; background: none !important; border-color: transparent; box-shadow: none !important; }
+.qa-sim .bp6-button.qa-sim-history[aria-expanded="true"],
 .qa-sim .qa-sim-status .qa-sim-gear .bp6-button:is(:hover, [aria-expanded="true"], .bp6-active) { --sign-fill: var(--sim-tint); }
 /* inside the images' window, its shadow too: as far from its right as from its bottom */
 .qa-sim-metrics-menu.bp6-popover { position: relative; right: 11px; bottom: 4px; }

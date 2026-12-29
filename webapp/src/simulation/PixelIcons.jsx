@@ -518,6 +518,20 @@ export const small = {
     '..dd..dffd..dd..',
     '......dddd......',
   ],
+  // the history: a clock, as small as the run button's arrow
+  clock: [
+    '...ddddd...',
+    '..dfffffd..',
+    '.dfffdfffd.',
+    'dffffdffffd',
+    'dffffdffffd',
+    'dffffdddffd',
+    'dfffffffffd',
+    'dfffffffffd',
+    '.dfffffffd.',
+    '..dfffffd..',
+    '...ddddd...',
+  ],
   // two sheets of paper, as in old word processors
   copy: [
     'dddddd..........',
