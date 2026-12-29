@@ -16,6 +16,7 @@ import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore, useRunNameOrigin } from "../stores/prefs"
 import { toRelative } from '../utils/dates';
 import { OpensRunsContext, openRun } from '../routing/currentRun';
+import { RanOnMenuItem } from '../inputs/RanOn';
 import { input_link } from '../inputs/runInput';
 import { ref } from '../publicIds';
 
@@ -119,6 +120,7 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
       <MenuDivider key={"Test list"} title="Test list" />
       <MenuItem key="batch" text={output.data.batch} icon="group-objects" htmlTitle={`The list of tests that ran it: qa batch ${output.data.batch}`} onClick={on_copy(output.data.batch)} />
     </>}
+    <RanOnMenuItem output={output} project={project}/>
     {!!output.test_input_database && <>
       <MenuDivider key={"Database"} title="Database" />
       <MenuItem key="database-linux" text={output.test_input_database} icon="duplicate" onClick={on_copy(output.test_input_database)} />

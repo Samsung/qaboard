@@ -336,6 +336,19 @@ const Ledger = styled(Navbar)`
   .qa-match-short {
     display: none;
   }
+  .qa-ran-on {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+    margin-left: 4px;
+  }
+  .qa-ran-on-name {
+    display: inline-block;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
   .qa-match-short::before {
     content: "≠";
   }
@@ -553,6 +566,11 @@ const Ledger = styled(Navbar)`
       }
     }
   }
+  @container commit-header (max-width: 1400px) {
+    .qa-ran-on-name {
+      max-width: 90px;
+    }
+  }
   @container commit-header (max-width: 1250px) {
     .qa-hide-medium {
       display: none;
@@ -570,6 +588,10 @@ const Ledger = styled(Navbar)`
     }
     .qa-match-short {
       display: inline;
+    }
+    /* its icon and the version stay */
+    .qa-ran-on-name {
+      display: none;
     }
     /* the avatar says who. Screen readers still read the name */
     .qa-who-name {
@@ -669,7 +691,7 @@ const Ledger = styled(Navbar)`
       overflow: hidden;
       visibility: hidden;
     }
-    .qa-row-milestone, .qa-runs-total, .qa-runs-left, .qa-row-batch .qa-match {
+    .qa-row-milestone, .qa-runs-total, .qa-runs-left, .qa-row-batch .qa-match, .qa-ran-on {
       display: none;
     }
     /* the filter: an icon, or its text when there is one. Focused, it takes the whole row (the row's name, batch and
