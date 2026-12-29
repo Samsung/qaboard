@@ -6,6 +6,7 @@
 
 import OpenSeadragon from 'openseadragon';
 
+import { restingViewer } from './frames';
 import { imageKey, openImage } from './sources';
 import { joinSyncGroup, syncGroupKey, viewportAfterImageChange } from './sync';
 import { regionToViewport, viewportToRegion } from './regions';
@@ -170,7 +171,7 @@ export class Comparison {
   attach(name, element) {
     if (this.viewers[name]?.element === element) return;
     this.detach(name);
-    const viewer = OpenSeadragon({ ...OSD_OPTIONS, cooperativeGestures: this.cooperative, element });
+    const viewer = restingViewer({ ...OSD_OPTIONS, cooperativeGestures: this.cooperative, element });
     this.viewers[name] = viewer;
     viewer.addHandler('viewport-change', () => this.onViewportChange(name));
     // The whole image stays in view when the pane resizes, e.g. once the image's proportions are known, or when the
