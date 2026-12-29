@@ -501,11 +501,19 @@ const ReadOnlyNote = ({ editor, group, annotation }) => <div style={{ fontSize: 
   {!!editor.draw_group && editor.can_draw && <Button size="small" icon="duplicate" text={`Copy to ${editor.draw_group.name}`} onClick={() => editor.copy(annotation)}/>}
 </div>;
 
+// The details of a region picked far down a long list are above it, out of sight: we scroll to them
+const useInSight = () => {
+  const ref = useRef(null);
+  useEffect(() => ref.current?.scrollIntoView?.({ block: 'nearest' }), []);
+  return ref;
+};
+
 const AnnotationDetails = ({ editor, annotation }) => {
+  const ref = useInSight();
   const group = editor.group_of(annotation.group);
   const can_edit = !!group?.can_edit && annotation.can_edit !== false;
   const update = changes => editor.update(annotation.id, changes);
-  return <div className="qa-details" role="region" aria-label="Selected annotation">
+  return <div ref={ref} className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
       <span className="qa-swatch" style={{ '--group-color': annotation.color ?? group?.shown_color }}/>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={group ? `In the set ${group.name}` : undefined}>{group?.name ?? 'Annotation'}</span>
@@ -537,8 +545,9 @@ const AnnotationDetails = ({ editor, annotation }) => {
 };
 
 const ExternalDetails = ({ editor, selected }) => {
+  const ref = useInSight();
   const { source, region, group } = selected;
-  return <div className="qa-details" role="region" aria-label="Selected annotation">
+  return <div ref={ref} className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
       <span className="qa-swatch" style={{ '--group-color': region.color }}/>
       <span>{region.label ?? 'Annotation'}</span>
@@ -786,7 +795,7 @@ export const AnnotationsPanel = ({ editor }) => {
     <FrameNote editor={editor}/>
     <DrawTools editor={editor}/>
     {editor.annotation && <AnnotationDetails key={editor.annotation.id} editor={editor} annotation={editor.annotation}/>}
-    {editor.external_selected && <ExternalDetails editor={editor} selected={editor.external_selected}/>}
+    {editor.external_selected && <ExternalDetails key={editor.selected} editor={editor} selected={editor.external_selected}/>}
     {editor.isPending && <p className={Classes.SKELETON}>Loading the annotations</p>}
     {editor.error && <Callout intent={Intent.DANGER} icon="error" compact>
       Could not load the annotations: {errorMessage(editor.error)} <Button size="small" variant="minimal" text="Retry" onClick={() => editor.refetch()}/>

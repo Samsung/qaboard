@@ -118,6 +118,19 @@ describe('the Annotations panel', () => {
     expect(editor.current.viewer.selectedRegion).toBe(9);
   });
 
+  test('scrolls to the details of a region picked in the list: it can be far below them', async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) { scrolled(this.getAttribute('aria-label'), options); };
+    try {
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
+      expect(scrolled).toHaveBeenCalledWith('Selected annotation', { block: 'nearest' });
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
   test('hiding a set hides its annotations in the viewer', async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Show theirs' }));
