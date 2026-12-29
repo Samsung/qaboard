@@ -489,6 +489,11 @@ shot('commit/pixel-tooltip', {
   builds `gateway-bench`, about 2 minutes), and differs from one recording to the next (up to 8% of a frame: timings,
   request ids, how loaded the machine is): its `dedupeTolerance` is 0.15. `ci/step-summary` also runs `qa`
   (`qa gate --format markdown`) with `uv`.
+- **The annotations' shots** (`annotations.spec.ts`) create their data on the stack first, and delete it after:
+  [`demo/annotated_photos.py`](demo/annotated_photos.py) puts five photos in `<results>/datasets/street`, what three people marked on
+  them, a collection of regions, and really runs the detector on both ([`demo/street/`](demo/street/)). The first time takes minutes: it
+  exports the detector's models (PyTorch), cached in `<results>/.qaboard-demo-runs/`. Exports copy files as their user, so the stack
+  gives Arjun a Unix account (`QABOARD_ACCOUNTS_COMMAND` in `compose.demo.yml`).
 - **The tuning forms** list a batch's tests from the inputs in the commit's artifacts folder: the examples' `inputs`
   folder isn't saved there, so `tuning.spec.ts` links it into the detector's commits while it captures, and removes
   the links afterwards ([`demo/webapp_runs.py`](demo/webapp_runs.py) `link`, `unlink`). **`tuning/launch-to-analysis`**

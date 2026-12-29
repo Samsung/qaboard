@@ -6,7 +6,7 @@
 // runs.spec.ts's trainings. SHOTS_ANNOTATED_PHOTOS=skip leaves them as they are (a server they were created on by hand).
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { shot, type Demo, type Locator, type Page, type Ui } from './lib';
 
 const DE = 'detection-eval';
@@ -40,9 +40,8 @@ async function hideGuide(ui: Ui) {
 shot('inputs/annotated-inputs', {
   project: DE,
   url: d => d.url(DE, 'inputs', { search: 'street/' }),
-  alt: 'The Inputs page of the detector on five street photos: a night boulevard, hikers, a crossing, taxis and bikes. A blue '
-    + 'badge on each says how many annotations it has. On the left, the Annotations filters: labels/road-users, noise/flat-areas, '
-    + 'noise/texture and review/missed, then labels like person and bicycle, with their counts.',
+  alt: 'The Inputs page of the detector on five photos: a night boulevard, hikers, a crossing, taxis and bikes. A blue badge on each says '
+    + 'how many annotations it has. On the left, the Annotations filters: four sets, then labels like person and bicycle, with counts.',
   caption: 'Tiles say how many regions people marked, and the filters list the sets and their labels.',
   viewport: { width: 1280, height: 860 },
   actions: async ui => {
@@ -58,11 +57,12 @@ shot('inputs/annotated-inputs', {
 shot('inputs/annotate', {
   project: DE,
   url: d => d.url(DE, 'inputs', { search: 'street/' }),
-  alt: 'A photo of a crossing in the Inputs viewer. Green boxes mark the cyclists, their bicycles and two people waiting. Two larger '
-    + 'orange boxes are around the second cyclist, selected, and the people waiting. The panel lists the sets with who made them, and '
-    + 'the selected region: its rectangle, the label cyclist, and why it is there: the int8 model misses this cyclist.',
+  alt: 'A crossing in the Inputs viewer. Green boxes: the labels, on cyclists and people. Orange: two regions to review, the second '
+    + 'cyclist\'s selected. The panel has its rectangle, label, description (the int8 model misses this cyclist) and color, and the sets '
+    + 'with who made them.',
   caption: 'Each region has a label, and says what to look at. Each set has its color, and who made it.',
   viewport: { width: 1440, height: 900 },
+  scale: 1.5,   // photos are heavy: at 2, over the budget of a still
   actions: async ui => {
     const { page } = ui;
     await page.locator('.qa-input-tile', { hasText: 'crossing.jpg' }).dblclick();
@@ -80,12 +80,14 @@ shot('inputs/annotate', {
 
 shot('inputs/collection-of-regions', {
   project: DE,
-  url: d => d.url(DE, 'collections/street/missed'),
+  // the collection's address has its id: from the list
+  url: d => d.url(DE, 'collections'),
   alt: 'The page of the collection street/missed, version 1: four tiles, each a region cut out of its photo, tagged with its labels: '
     + 'cyclist, pedestrians and sign, hiker and backpack, parked cars at night.',
   caption: 'A collection of regions: each tile shows its region, with the labels it had when it was saved.',
   viewport: { width: 1280, height: 720 },
   actions: async ui => {
+    await ui.click(ui.page.locator('main').getByRole('link', { name: /street\/missed|^missed/ }).first());
     await ui.page.locator('.qa-input-tile').nth(3).waitFor();
     await ui.cursor.moveTo({ x: 1270, y: 710 });
     await ui.settle();
@@ -93,65 +95,80 @@ shot('inputs/collection-of-regions', {
 });
 
 // crossing.jpg's card, its image opened from the logged media
-const card = (page: Page) => page.locator('[data-shot="output-card"]').first();
+const card = (page: Page) => page.locator('.output-card.bp6-card').first();
 const openViewer = async (ui: Ui): Promise<Locator> => {
-  await ui.click(card(ui.page).getByRole('button', { name: /^Open/ }).first());
+  await ui.click(card(ui.page).getByRole('button', { name: /^Open photo\.jpg/ }).first());
   const image = card(ui.page).locator('.qa-media-viewer').first();
   await image.waitFor();
   await ui.settle();
   return image;
 };
-const layers = (scope: Page | Locator) => scope.getByRole('button', { name: /^Layers/ }).first();
+// The menu, from the default: what people tick is saved with their account, by the shot before too
+const openLayers = async (ui: Ui, image: Locator) => {
+  await ui.click(image.getByRole('button', { name: /^Layers/ }).first());
+  const menu = image.getByRole('group', { name: 'Layers', exact: true });
+  const reset = menu.getByRole('menuitem', { name: 'Back to the default' });
+  if (await reset.isVisible()) await ui.click(reset);
+  await ui.settle();
+  if (!await menu.isVisible()) await ui.click(image.getByRole('button', { name: /^Layers/ }).first());
+  return menu;
+};
 
 shot('commit/image-layers', {
   project: DE,
   url: d => batchUrl(d, 'street', 'crossing'),
-  alt: 'The crossing, in the int8 model\'s run and the release\'s. Solid boxes: what the int8 model found, dashed: the release\'s, dotted '
-    + 'green: the labels. The first cyclist has all three. The second cyclist has the release\'s dashed box and the labels only, and the '
-    + 'two people waiting have the labels, with one dashed box between them.',
+  alt: 'The crossing, with the int8 model\'s boxes solid, the release\'s dashed, and the labels dotted, in green. The first cyclist has all '
+    + 'three. The second has only the release\'s box and the labels; the two people waiting, the labels and one dashed box between them.',
   caption: 'What the new model found, what the release found, and the labels, on the same image: the int8 model misses the second cyclist.',
   viewport: { width: 1440, height: 1000 },
+  scale: 1.5,
   actions: async ui => {
     const image = await openViewer(ui);
-    await ui.click(layers(image));
-    await ui.page.getByRole('checkbox', { name: /labels\/road-users/ }).check({ force: true });
+    const menu = await openLayers(ui, image);
+    await menu.getByRole('checkbox', { name: /^labels\/road-users/ }).check({ force: true });
     await ui.press('Escape');
+    await blur(ui.page);
     await ui.cursor.moveTo({ x: 1430, y: 990 });
     await ui.settle();
   },
-  target: page => card(page).locator('.qa-media-viewer').first(),
+  target: page => card(page).locator('.qa-media-viewer .qiv').first(),
+  padding: 4,
 });
 
 shot('commit/image-layers-menu', {
   project: DE,
   url: d => batchUrl(d, 'street', 'crossing'),
-  alt: 'The Layers menu open over the crossing. Ticked: the boxes of the new run and of its reference, and noise/ with its two sets. Not '
-    + 'ticked: labels/road-users and review/missed. Each has its color, who made it and how many regions it has here.',
+  alt: 'The Layers menu open over the crossing. Ticked: the boxes of new and of its reference, and noise/ with its two sets. Not ticked: '
+    + 'labels/road-users and review/missed. Each has a line of its color, who made it and how many regions it has.',
   caption: 'Layers lists everything this image can show. Ticking noise/ shows both of its sets.',
   viewport: { width: 1440, height: 1000 },
+  scale: 1.5,
   actions: async ui => {
     const image = await openViewer(ui);
-    await ui.click(layers(image));
-    await ui.page.getByRole('checkbox', { name: /noise\/$/ }).check({ force: true });
+    const menu = await openLayers(ui, image);
+    await menu.getByRole('checkbox', { name: 'noise/', exact: true }).check({ force: true });
+    await blur(ui.page);
     await ui.cursor.moveTo({ x: 1430, y: 990 });
     await ui.settle();
   },
-  target: page => card(page).locator('.qa-media-viewer').first(),
+  target: page => card(page).locator('.qa-media-viewer .qiv').first(),
+  padding: 4,
 });
 
 shot('commit/region-runs', {
   project: DE,
   url: d => batchUrl(d, 'street-regions', 'crossing'),
-  alt: 'Two run cards named after their region: street/crossing.jpg · cyclist, and · pedestrians, sign. Each shows its region cut out of the '
-    + 'photo, with the boxes the int8 model found next to the release\'s: the cyclist and both people are found.',
-  caption: 'One run per region, named after its labels. On its own region, each person is found.',
-  viewport: { width: 1280, height: 1400 },
+  alt: 'The card of the run on a region of street/crossing.jpg, named after its label, cyclist: recall 100%. The region, cut out of the '
+    + 'photo, with the int8 model\'s boxes next to the release\'s: both find the person, the bicycle and the bag.',
+  caption: 'One run per region, named after its labels. On its own region, both models find the cyclist.',
+  viewport: { width: 1280, height: 1100 },
   actions: async ui => {
     await card(ui.page).waitFor();
-    await ui.cursor.moveTo({ x: 1270, y: 1390 });
+    await ui.cursor.moveTo({ x: 1270, y: 1090 });
     await ui.settle();
   },
-  target: page => [page.locator('[data-shot="output-card"]').nth(0), page.locator('[data-shot="output-card"]').nth(1)],
+  target: page => page.locator('.output-card.bp6-card', { hasText: 'cyclist' }).first(),
+  padding: 0,
 });
 
 shot('commit/export-collection', {
@@ -166,9 +183,19 @@ shot('commit/export-collection', {
     await ui.click(page.getByRole('button', { name: 'Export files', exact: true }));
     const dialog = page.locator('.bp6-dialog', { hasText: 'Export files' });
     await dialog.getByRole('list', { name: 'Exported files' }).waitFor();
-    await dialog.getByRole('switch', { name: 'Save the exported files as a collection' }).check({ force: true });
+    await dialog.getByRole('textbox').first().fill('photo.jpg');
+    const save = dialog.getByRole('switch', { name: 'Save the exported files as a collection' });
+    // the files are copied as Arjun: the server reads the accounts (compose.demo.yml) in the background, the first time it needs them
+    await expect(async () => {
+      await save.uncheck({ force: true });
+      await save.check({ force: true });
+      await expect(dialog.getByRole('list', { name: 'Exported files' })).toContainText('.jpg', { timeout: 5_000 });
+      await expect(dialog.getByText(/doesn't know their Unix account/)).toHaveCount(0, { timeout: 1_000 });
+    }).toPass({ timeout: 80_000 });
     await dialog.getByLabel('Collection name').fill('street/regions-int8');
     await blur(page);
+    // the collection's part of the dialog, under its fold
+    await dialog.getByLabel(/^Notes/).scrollIntoViewIfNeeded();
     await ui.cursor.moveTo({ x: 1430, y: 1090 });
     await ui.settle();
   },

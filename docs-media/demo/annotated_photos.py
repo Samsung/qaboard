@@ -69,6 +69,7 @@ PHOTOS = {
 }
 
 # (the story's commit, its branch, what it changes, the message)
+BATCHES = "'street', 'street-regions'"
 COMMITS = [
   ('kd-1-2', 'main', {'model': 'fp32'}),
   ('int8-minmax', 'quant/int8', {'model': 'int8', 'quant_calibration': 'minmax', 'quant_per_channel': False, 'quant_keep_fp32': 'none'}),
@@ -79,9 +80,9 @@ SETS = [
    'description': 'People, bicycles and vehicles over 32×32 pixels. One box per object, also when it is partly hidden.'},
   {'name': 'review/missed', 'user': 'arjun', 'project': DETECTOR, 'color': '#ec9a3c', 'others_can_edit': False,
    'description': 'Where the detector misses people and vehicles: check these before a release.'},
-  {'name': 'noise/flat-areas', 'user': 'ines', 'project': ISP, 'others_can_edit': False,
+  {'name': 'noise/flat-areas', 'user': 'ines', 'project': ISP, 'color': '#f5498b', 'others_can_edit': False,
    'description': 'Even areas, to measure noise.'},
-  {'name': 'noise/texture', 'user': 'ines', 'project': ISP, 'others_can_edit': False,
+  {'name': 'noise/texture', 'user': 'ines', 'project': ISP, 'color': '#68c1ee', 'others_can_edit': False,
    'description': 'Fine texture that denoising must keep.'},
 ]
 # set => photo => (x, y, w, h), labels, description
@@ -248,17 +249,35 @@ def move_dates(db: Database, args):
       UPDATE facts SET created_at = {when}, updated_at = {when} WHERE set_id IN (SELECT id FROM fact_sets WHERE name = {sql_str(name)});
       UPDATE fact_sets SET created_at = {when}, updated_at = {when} WHERE name = {sql_str(name)};
     """)
+  made, ran = (sql_str((args.t0 - datetime.timedelta(days=1, hours=h)).astimezone(datetime.timezone.utc).replace(tzinfo=None).isoformat()) for h in (20, 3))
+  batches = f"""(SELECT b.id FROM batches b JOIN ci_commits c ON b.ci_commit_id = c.id WHERE c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES}))"""
+  inputs = f"(SELECT id FROM test_inputs WHERE database = {sql_str(str(args.storage / 'datasets'))})"
+  db.sql(f"""
+    UPDATE collection_versions SET created_at = {made} WHERE collection_id IN (SELECT id FROM collections WHERE name = 'street/missed');
+    UPDATE collections SET created_at = {made}, updated_at = {made} WHERE name = 'street/missed';
+    UPDATE outputs SET created_date = {ran}, queued_at = {ran}, started_at = {ran}, finished_at = {ran}, reported_at = NULL WHERE batch_id IN {batches};
+    UPDATE batches SET created_date = {ran}, latest_output_datetime = {ran} WHERE id IN {batches};
+    UPDATE input_projects SET first_run_at = {ran}, last_run_at = {ran} WHERE test_input_id IN {inputs};
+  """)
 
 
 def delete(db: Database, args):
   names = ', '.join(sql_str(s['name']) for s in SETS)
-  labels = "'street', 'street-regions'"
+  # the runs' folders too: else runs created again are their second attempt
+  runs = db.sql(f"""
+    SELECT o.output_dir_override FROM outputs o JOIN batches b ON o.batch_id = b.id JOIN ci_commits c ON b.ci_commit_id = c.id
+    WHERE c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES})
+  """)
+  for run in filter(None, runs.splitlines()):
+    batch = Path(run).parent.parent
+    if batch.name in ('street', 'street-regions') and batch.parent.name == 'output' and args.storage in batch.parents:
+      shutil.rmtree(batch, ignore_errors=True)
   folder = sql_str(str(args.storage / 'datasets'))
   db.sql(f"""
     DELETE FROM fact_sets WHERE name IN ({names});
     DELETE FROM collections WHERE name = 'street/missed' AND project_id = {sql_str(DETECTOR)};
-    DELETE FROM outputs o USING batches b, ci_commits c WHERE o.batch_id = b.id AND b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({labels});
-    DELETE FROM batches b USING ci_commits c WHERE b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({labels});
+    DELETE FROM outputs o USING batches b, ci_commits c WHERE o.batch_id = b.id AND b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES});
+    DELETE FROM batches b USING ci_commits c WHERE b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES});
     DELETE FROM test_inputs WHERE database = {folder};
   """)
   shutil.rmtree(args.storage / 'datasets' / 'street', ignore_errors=True)
