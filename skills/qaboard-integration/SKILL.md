@@ -148,7 +148,7 @@ def run(context):
   `context.configs` (key, type, current value, range...): the form then suggests them and checks values. Check it with
   `qa batch <batch> --params`. Format: https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#describe-your-parameters
   If the code is a pipeline, also return its `blocks` (order, streams read and written, the `file` each output is saved
-  to): people can then **Tweak** one run block by block. Format: https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#describe-your-blocks
+  to): people can then **Tweak** one run block by block, and stop it after a block or bypass some (`stop`, `bypass`). Format: https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#describe-your-blocks
 
 Details and a complete example: `references/entrypoint.md`.
 

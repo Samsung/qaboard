@@ -20,8 +20,9 @@ import { batchSubmissions } from "../components/logs/submissions";
 import { useProjectParams } from "../components/tuning/ProjectParams";
 import { check_value } from "../components/tuning/values";
 import { no_catalog } from "../components/tuning/params";
-import { chain_from, input_streams } from "./chain";
+import { blocks_of_run, chain_from, change_label, input_streams } from "./chain";
 import { close_simulation, find_run, same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
+import { ListScroll } from "./ListScroll";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { PalettePicker, useLook, usePalette } from "./Palette";
@@ -89,13 +90,16 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
     setStructural(known => ({ ...Object.fromEntries(found), ...known }));
   }
 
-  const { blocks, flags, has_streams } = useMemo(() => chain_from(catalog.configurations[0]?.blocks, catalog.params.values()), [catalog]);
-  const selected = Math.max(0, blocks.findIndex(block => block.id === selected_id));
-  const block = blocks[selected];
+  const chain = useMemo(() => chain_from(catalog.configurations[0]?.blocks, catalog.params.values()), [catalog]);
+  const { flags, stop, has_streams } = chain;
   const { originals, values } = useMemo(() => {
     const originals = { ...Object.fromEntries([...catalog.params.values()].map(p => [p.key, p.values[0]?.value])), ...structural, ...own };
     return { originals, values: { ...originals, ...edits } };
   }, [catalog, structural, own, edits]);
+  // which blocks run with the values on screen, and which did in the run shown
+  const blocks = useMemo(() => blocks_of_run(chain, values), [chain, values]);
+  const selected = Math.max(0, blocks.findIndex(block => block.id === selected_id));
+  const block = blocks[selected];
 
   const reset = key => setEdits(edits => Object.fromEntries(Object.entries(edits).filter(([name]) => name !== key)));
   const edit = (key, value) => same_value(value, originals[key]) ? reset(key) : setEdits(edits => ({ ...edits, [key]: value }));
@@ -150,6 +154,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const shown = opened?.output ?? run;
   const ready = !shown.is_pending;
   const name = opened ? `Run ${opened.number}` : 'original';
+  const shown_blocks = blocks_of_run(chain, { ...originals, ...shown.extra_parameters });
+  const stopped_after = shown_blocks[selected]?.after_stop ? shown_blocks.find(b => b.stops).name : null;
   const why_not = !user.is_logged ? 'Sign in to run it' : situation.blocked ? 'Nothing runs batches from here' : !catalog.available ? "The project's parameters aren't known yet"
     : loading ? 'Reading the parameters' : invalid.length ? `Not valid: ${invalid.join(', ')}` : undefined;
   // the metrics of the runs' cards, then how long it took
@@ -158,7 +164,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   return <>
     <PixelIcons palette={palette} look={look}/>
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
-    <div className="qa-sim" data-full-screen={full_screen || undefined} style={{ '--qa-sim-height': `calc(100vh - ${around}px)` }} data-testid="simulation">
+    <div className="qa-sim" data-full-screen={full_screen || undefined} data-fits={!situation.blocked || undefined} style={{ '--sim-above': `${header_height}px` }} data-testid="simulation">
       <div className="qa-sim-bar">
         {/* the page's header says which run it is (RunHeader.jsx), but full screen hides it */}
         <div className="qa-sim-run">
@@ -188,7 +194,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           disabled={flag.readonly}
           onChange={event => edit(flag.key, event.target.checked)}
         />)}
-        <RunHistory simulations={simulations} opened={opened} onOpen={open}/>
+        <RunHistory simulations={simulations} opened={opened} onOpen={open} labelOf={(key, value) => change_label(chain, key, value)}/>
         <div className="qa-sim-end">
           {changed.length > 0 && <>
             <span className={Classes.TEXT_MUTED}>{changed.length} change{changed.length === 1 ? '' : 's'}</span>
@@ -210,10 +216,13 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
       <div className="qa-sim-panels">
         <div className="qa-sim-panel">
           <h3>Blocks</h3>
-          <div className="qa-sim-scroll">
-            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index].id)} edited_blocks={edited_blocks}/>
+          <ListScroll>
+            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index].id)} edited_blocks={edited_blocks}
+              onStop={stop && (block => edit(stop, block?.id ?? ''))}
+              onBypass={(block, on) => edit(block.bypass, on)}
+            />
               : <Missing {...{ user, loading, pending, error: error ?? catalog.errors[0] ?? answered.warnings[0] }}/>}
-          </div>
+          </ListScroll>
         </div>
         <div className="qa-sim-panel">
           <h3>Parameters {block && <small>{block.name}</small>}</h3>
@@ -224,7 +233,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         <div className="qa-sim-panel">
           <h3>Images {block && <small>{block.name}</small>}</h3>
           <div className="qa-sim-scroll">
-            {ready ? <StreamImages
+            {ready && stopped_after ? <p className="qa-sim-note">{opened ? name : 'The original run'} stopped after {stopped_after}: {block.name} didn't run.</p> : ready ? <StreamImages
               project={project}
               commit={commit}
               config={config}
@@ -232,7 +241,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
               original={opened ? run : null}
               label={name}
               block={block}
-              inputs={input_streams(blocks, selected)}
+              inputs={input_streams(shown_blocks, selected)}
               around={around}
               palette={palette}
               controls={controls}

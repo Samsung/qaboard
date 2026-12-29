@@ -2,7 +2,7 @@
  * The blocks, streams and parameters of the simulation of a run.
  * Run with: cd webapp && npm test -- simulation
  */
-import { chain_from, connections, end_key, input_streams, param_label, rows_from, source_of, stream_ends } from '../chain';
+import { blocks_of_run, chain_from, change_label, connections, end_key, input_streams, param_label, rows_from, source_of, stream_ends } from '../chain';
 
 const described = [
   { path: ['sensor'], outputs: [{ name: 'raw', file: 'streams/raw.png' }] },
@@ -31,6 +31,39 @@ describe('chain_from', () => {
     const { blocks, has_streams } = chain_from(undefined, [...params, { key: 'alone', type: 'Real' }]);
     expect(blocks.map(b => b.id)).toEqual(['FE/denoise', 'awb', 'parameters']);
     expect(has_streams).toBe(false);
+  });
+});
+
+describe('which blocks run', () => {
+  const chain = chain_from(described.map(b => ({ ...b, enabled: true, bypass: `${b.path.at(-1)}.bypass` })), [
+    ...params, { key: 'stop', type: 'String', stop: true }, { key: 'denoise.bypass', type: 'Bool' }, { key: 'sharpen.bypass', type: 'Bool' },
+  ]);
+
+  it('is offered only for the parameters the project has, and not repeated with the others', () => {
+    expect(chain.stop).toBe('stop');
+    expect(chain.blocks.map(b => b.bypass)).toEqual([undefined, 'denoise.bypass', 'sharpen.bypass', undefined, undefined]);
+    expect(chain.blocks.flatMap(b => b.sections.flatMap(s => s.params.map(p => p.key)))).toEqual(['FE.denoise.strength', 'sigma', 'awb.gain']);
+  });
+
+  it('stops after the block chosen, or runs them all', () => {
+    const after = values => blocks_of_run(chain, values).map(b => b.after_stop);
+    expect(after({ stop: 'FE/denoise' })).toEqual([false, false, true, true, true]);
+    expect(after({ stop: '' })).toEqual([false, false, false, false, false]);
+    expect(after({ stop: 'gone' })).toEqual([false, false, false, false, false]);
+  });
+
+  it('reads through a bypassed block', () => {
+    const blocks = blocks_of_run(chain, { 'sharpen.bypass': true });
+    expect(source_of(blocks, 3, 'main')).toBe(1);
+    expect(source_of(blocks_of_run(chain, { 'sharpen.bypass': true, 'denoise.bypass': true }), 3, 'main')).toBe(2);
+  });
+
+  it('is said in words in the history', () => {
+    expect(change_label(chain, 'stop', 'FE/denoise')).toBe('stop after denoise');
+    expect(change_label(chain, 'stop', '')).toBe('no stop');
+    expect(change_label(chain, 'denoise.bypass', true)).toBe('bypass denoise');
+    expect(change_label(chain, 'denoise.bypass', false)).toBe('no bypass of denoise');
+    expect(change_label(chain, 'awb.gain', 2)).toBe(null);
   });
 });
 

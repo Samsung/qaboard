@@ -90,13 +90,15 @@ class TestCheckBlocks(unittest.TestCase):
     blocks, warnings = check_blocks([
       {"path": ["sensor"], "outputs": ["raw"]},
       {"path": ["FE", "denoise"], "inputs": ["raw"], "outputs": [{"name": "main", "type": "RAW10", "file": "streams/main.png", "more": 1}], "enabled": False},
-      {"path": ["stats"], "inputs": None, "outputs": []},
+      {"path": ["stats"], "inputs": None, "outputs": [], "bypass": "stats.bypass"},
+      {"path": ["last"], "bypass": True},
     ])
     self.assertEqual(warnings, [])
     self.assertEqual(blocks, [
       {"path": ["sensor"], "outputs": [{"name": "raw"}]},
       {"path": ["FE", "denoise"], "inputs": [{"name": "raw"}], "outputs": [{"name": "main", "type": "RAW10", "file": "streams/main.png"}], "enabled": False},
-      {"path": ["stats"], "outputs": []},
+      {"path": ["stats"], "outputs": [], "bypass": "stats.bypass"},
+      {"path": ["last"]},
     ])
     # checked again by the server: nothing changes
     self.assertEqual(check_blocks(blocks), (blocks, []))
@@ -274,6 +276,8 @@ class TestExampleProject(unittest.TestCase):
       self.assertLessEqual({s["name"] for s in block["inputs"]}, written)
       written |= {s["name"] for s in block["outputs"]}
     self.assertEqual([p["label"] for p in base["params"] if p.get("flag")], ["Run HW", "Run HAL"])
+    self.assertEqual([p["key"] for p in base["params"] if p.get("stop")], ["run.stop_after"])
+    self.assertEqual([b.get("bypass") for b in base["blocks"]], [None, "denoise.bypass", "sharpen.bypass", "color.bypass"])
 
   def test_structural_changes_reach_the_hook(self):
     described = self.qa('batch', 'night_tests', '--params', '--params-changes', '{"denoise.__Version__": "1.2.0"}')

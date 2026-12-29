@@ -122,6 +122,49 @@ describe('SimulationView', () => {
     expect(screen.getByText('Results of Run 1')).toBeInTheDocument();
   });
 
+  describe('with blocks that can be skipped', () => {
+    beforeEach(() => {
+      const [configuration] = answer.configurations;
+      const [sensor, denoise] = configuration.blocks;
+      const described = { ...answer, configurations: [{ ...configuration,
+        blocks: [sensor, { ...denoise, bypass: 'denoise.bypass' }],
+        params: [...configuration.params, { key: 'denoise.bypass', type: 'Bool', value: false }, { key: 'stop', type: 'String', value: '', stop: true }],
+      }] };
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
+        if (String(url).includes('/tests/params')) return json(described);
+        if (options?.method === 'POST' && String(url).includes('/batch')) started.push(JSON.parse(options.body));
+        return json({});
+      });
+    });
+    const shaded = () => [...document.querySelectorAll('[data-block][data-off]')].map(row => row.dataset.block);
+
+    it('stops the run after a block, like a breakpoint', async () => {
+      show(commit_with());
+      fireEvent.click(await screen.findByRole('button', { name: 'Stop after sensor' }));
+      expect(shaded()).toEqual(['denoise']);
+      fireEvent.click(screen.getByTestId('simulation-run'));
+      await waitFor(() => expect(started).toHaveLength(1));
+      expect(started[0].tuning_search.parameter_search).toMatchObject({ stop: ['sensor'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Stop after sensor' }));
+      expect(shaded()).toEqual([]);
+    });
+
+    it('bypasses a block', async () => {
+      show(commit_with());
+      fireEvent.click(await screen.findByRole('button', { name: 'Bypass denoise' }));
+      expect(shaded()).toEqual(['denoise']);
+      expect(screen.getByRole('button', { name: 'Bypass denoise' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it("says why the run shown has no images of a block it didn't reach", async () => {
+      show(commit_with(simulated(21, { stop: 'sensor' }, { metrics: {} })));
+      fireEvent.click(await screen.findByTestId('simulation-history'));
+      fireEvent.click(within(await screen.findByRole('menu')).getByText('Run 1'));
+      fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
+      expect(await screen.findByText("Run 1 stopped after sensor: denoise didn't run.")).toBeInTheDocument();
+    });
+  });
+
   it('marks where streams come from and go', async () => {
     show(commit_with());
     fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));

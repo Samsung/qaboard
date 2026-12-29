@@ -1843,6 +1843,7 @@ paths:
                               inputs: {type: array, items: {$ref: "#/components/schemas/BlockStream"}}
                               outputs: {type: array, items: {$ref: "#/components/schemas/BlockStream"}}
                               enabled: {type: boolean}
+                              bypass: {type: string, description: "The key of the `Bool` parameter that makes runs skip the block."}
                         params:
                           type: array
                           description: The parameters of this configuration's tests.
@@ -1860,6 +1861,7 @@ paths:
                               description: {type: string}
                               label: {type: string, description: "The name to show in the simulation of a run."}
                               flag: {type: boolean, description: "A `Bool` shown next to the simulation's Run button."}
+                              stop: {type: boolean, description: "The `String` that says after which block a run stops: its path joined with `/`, or empty to run them all."}
                               path: {type: array, items: {type: string}, description: "Where in the input files the value sits, when the project says."}
                               source:
                                 type: object

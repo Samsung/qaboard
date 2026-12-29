@@ -472,6 +472,40 @@ export const icon_svg = (rows, colors) => {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges">${rects.join('')}</svg>`;
 };
 
+// Small signs in the list of blocks, in the color of the text around them
+const small = {
+  // a run stops there: a breakpoint
+  stop: [
+    '..dddd..',
+    '.dddddd.',
+    'dddddddd',
+    'dddddddd',
+    'dddddddd',
+    'dddddddd',
+    '.dddddd.',
+    '..dddd..',
+  ],
+  // bypass: a ghost, the data goes through it
+  bypass: [
+    '...ddddd...',
+    '..d.....d..',
+    '.d.......d.',
+    '.d.d..d..d.',
+    '.d.d..d..d.',
+    '.d.......d.',
+    '.d.......d.',
+    '.d.......d.',
+    '.d.d.d.d.d.',
+    '.dd.d.d.dd.',
+  ],
+};
+export const PixelSign = ({ name }) => <svg
+  width={small[name][0].length} height={small[name].length} viewBox={`0 0 ${small[name][0].length} ${small[name].length}`}
+  shapeRendering="crispEdges" fill="currentColor" aria-hidden
+>
+  <path d={small[name].flatMap((row, y) => [...row.matchAll(/d+/g)].map(({ 0: { length }, index }) => `M${index} ${y}h${length}v1h-${length}z`)).join('')}/>
+</svg>;
+
 const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';
 const image = (rows, colors) => `background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, colors))}")`;
 const rules = (icon, look) => `${icon} { ${look} }\n${icon} > svg { visibility: hidden; }`;
