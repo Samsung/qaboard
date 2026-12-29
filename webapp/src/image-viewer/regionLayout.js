@@ -31,6 +31,9 @@ export const handleLayout = (box, pane, { coarse = false, drawing = false } = {}
   const { width, height } = roomy(pane);
   const pad_x = Math.max(0, (least - box.width) / 2), pad_y = Math.max(0, (least - box.height) / 2);
   const frame = { left: box.left - pad_x, top: box.top - pad_y, width: box.width + 2 * pad_x, height: box.height + 2 * pad_y };
+  // in a corner of the picture, there's no room around a tiny box: beside it
+  if (pad_x && inView(box, pane)) frame.left = clamp(frame.left, 0, width - frame.width);
+  if (pad_y && inView(box, pane)) frame.top = clamp(frame.top, 0, height - frame.height);
   const half = HANDLE / 2;
   const across = { w: frame.left, e: frame.left + frame.width }, down = { n: frame.top, s: frame.top + frame.height };
   const shown = { left: Math.max(0, across.w), right: Math.min(width, across.e), top: Math.max(0, down.n), bottom: Math.min(height, down.s) };

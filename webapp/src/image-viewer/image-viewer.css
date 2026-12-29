@@ -1266,7 +1266,8 @@
   touch-action: auto;
   user-select: auto;
 }
-.qiv-stage:has(.qiv-edit-panel[data-corner]) .qiv-minimap {
+/* the map of the picture makes room for what's edited under it */
+.qiv-stage:has(.qiv-edit-panel[data-corner], .qiv-editor[data-corner], .qiv-editor:is([data-dragging="draw"], [data-dragging="move"], [data-dragging="resize"])) .qiv-minimap {
   visibility: hidden;
 }
 .qiv-edit-hint {

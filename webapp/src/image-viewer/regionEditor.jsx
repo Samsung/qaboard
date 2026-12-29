@@ -183,6 +183,9 @@ const Guides = ({ surface, size, start, chip }) => {
   </div>;
 };
 
+// Where the map of the picture is: it makes room (image-viewer.css)
+const inCorner = (right, bottom, pane) => pane.width > 0 && right > pane.width - 140 && bottom > pane.height - 110;
+
 // What the app shows for the region selected, next to it. It isn't rendered again when the picture moves, nor mounted again for another
 // region: the app gives a `key` if it needs one (a region gets its real id while people type its label)
 const PanelContent = memo(({ region, render }) => render(region));
@@ -197,9 +200,9 @@ const Panel = ({ region, render, box, pane, pad, hidden }) => {
     ref={root}
     className="qiv-edit-panel"
     data-side={place.side}
-    // the map of the picture is there: it makes room (image-viewer.css)
-    data-corner={(pane.width && place.left + size.width > pane.width - 140 && place.top + size.height > pane.height - 110) || undefined}
-    style={{ left: place.left, top: place.top, visibility: hidden || !size.width ? 'hidden' : undefined }}
+    data-corner={inCorner(place.left + size.width, place.top + size.height, pane) || undefined}
+    // measured before it's painted. Not hidden until then: a field that takes the focus as it mounts couldn't
+    style={{ left: place.left, top: place.top, visibility: hidden ? 'hidden' : undefined }}
   ><PanelContent region={region} render={render} /></div>;
 };
 
@@ -582,6 +585,7 @@ export const RegionEditor = ({
   // the one just drawn, until the app has it
   const new_region = drawn && drawn.id !== null ? regions.find(region => region.id === drawn.id) : undefined;
   const waits = useDrawnWaits(drawn, !!new_region);
+  if (new_region && new_region.id === selected) setDrawn(null);
   if (!ready) return <div ref={root} className="qiv-editor" data-testid="qiv-region-editor" />;
 
   const boxOf = (region, rect = rectOf(region)) => rectToScreen(rect, regionFrame(region, size), transform);
@@ -613,6 +617,7 @@ export const RegionEditor = ({
     className={`qiv-editor ${drawing ? 'qiv-editor-drawing' : ''} ${mode || drag ? 'qiv-editor-on' : ''} ${coarse ? 'qiv-coarse' : ''}`}
     style={{ cursor: drag_cursor }}
     data-dragging={drag?.kind}
+    data-corner={(editable && layout.handles.some(({ x, y }) => inCorner(x, y, pane))) || undefined}
     onPointerDown={onDown}
     data-testid="qiv-region-editor"
   >
