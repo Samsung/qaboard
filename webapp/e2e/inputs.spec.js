@@ -211,7 +211,7 @@ test('inputs: draw an annotation in the viewer', async ({ page }) => {
   await expect(details.getByRole('textbox', { name: 'w (pixels)' })).toHaveValue(String(created[0].region.w));
   await expect(viewer.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true');
   // Esc leaves the label's field, unselects, stops drawing, then closes the viewer
-  await expect(viewer.locator('.qiv-edit-panel input')).toBeFocused();
+  await expect(viewer.getByTestId('qiv-region-editor').getByRole('combobox', { name: 'Label' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(details).toBeVisible();
   await page.keyboard.press('Escape');
