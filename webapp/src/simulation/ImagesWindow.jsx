@@ -8,7 +8,7 @@ import { Button, Spinner } from "@blueprintjs/core";
 import { is_running } from "../runs/runStatus";
 import { usePrefsStore } from "../stores/prefs";
 import { ImageViewerOutside } from "../viewers/images/outside";
-import { PalettePicker, tile_colors, useLook, usePalette } from "./Palette";
+import { PalettePicker, tile_colors } from "./Palette";
 import { PixelSign } from "./PixelIcons";
 import { OnlyTheseRuns, StreamFile, StreamImages, StreamTabs, has_files, pick_key, shownStream, useCardProps } from "./StreamImages";
 import { useSimulationView } from "./imagesWindow";
@@ -17,19 +17,10 @@ import "./simulation.css";
 import "./chrome.css";
 import "./clean.css";
 
-export const ImagesWindow = ({ id, project, commit, config }) => {
-  const palette = usePalette();
-  const look = useLook();
+export const ImagesWindow = ({ id, project, commit, config, palette, look }) => {
   const [view, change] = useSimulationView(id);
-  const { height } = useWindowSize();
   const onControlsChange = useMemo(() => controls => change({ controls }), [change]);
   const onPick = useMemo(() => pick => change({ pick }), [change]);
-  // the page behind is there for its data only
-  useEffect(() => {
-    const page = document.documentElement;
-    page.dataset.simImages = '';
-    return () => { delete page.dataset.simImages; };
-  }, []);
   // the page names its tab after the commit, and again when its runs change
   const title = view && `Images · ${[view.block?.name, view.label].filter(Boolean).join(' · ')}`;
   useEffect(() => {
@@ -41,16 +32,29 @@ export const ImagesWindow = ({ id, project, commit, config }) => {
     return () => observer.disconnect();
   }, [title]);
 
-  return <div className="qa-sim" data-full-screen data-testid="simulation-images-window">
+  return <ImagesPage {...{ view, project, commit, config, palette, look, onControlsChange, onPick }} testid="simulation-images-window">
+    <Button size="small" variant="minimal" icon="import" text="Put back" title="Close this window: the images go back in the simulation" onClick={() => window.close()}/>
+  </ImagesPage>;
+};
+
+/** The images over the whole page: of their own window, or of the simulation (their full screen). `children`: the button that leaves them */
+export const ImagesPage = ({ view, project, commit, config, palette, look, onControlsChange, onPick, testid, children }) => {
+  const { height } = useWindowSize();
+  // the page behind is there for its data only
+  useEffect(() => {
+    const page = document.documentElement;
+    page.dataset.simImages = '';
+    return () => { delete page.dataset.simImages; };
+  }, []);
+
+  return <div className="qa-sim" data-full-screen data-testid={testid}>
     <div className="qa-sim-bar">
       <div className="qa-sim-run">
         <h2>Images {view?.block?.name}</h2>
         {view && <span>{view.output.test_input_path} · {view.label}</span>}
       </div>
       <PalettePicker {...{ palette, look }}/>
-      <div className="qa-sim-end">
-        <Button size="small" variant="minimal" icon="import" text="Put back" title="Close this window: the images go back in the simulation" onClick={() => window.close()}/>
-      </div>
+      <div className="qa-sim-end">{children}</div>
     </div>
     {!view ? <div className="qa-sim-sheet qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>Waiting for the simulation…</div>
       : view.output.is_pending || view.not_run || !has_files(view)
@@ -181,14 +185,12 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
 
 /**
  * The same in the simulation, where there is little room: the input is over the output and folds in its title, the tools are
- * behind tabs, and the analysis opens under the output, in the place of the input.
+ * in a column at the right, and the analysis opens under the output, in the place of the input.
  */
 export const PanelImages = ({ project, commit, output, original, label, block, inputs, picks, onPick, palette, controls, onControlsChange }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
   const shows_input = usePrefsStore(state => state.simulationPanelInput);
   const setShowsInput = usePrefsStore(state => state.setSimulationPanelInput);
-  const toolGroup = usePrefsStore(state => state.simulationPanelTools);
-  const onToolGroupChange = usePrefsStore(state => state.setSimulationPanelTools);
   const [selection, setSelection] = useState('out');
   const [tools, setTools] = useState(null);
   const [values, setValues] = useState(null);
@@ -207,11 +209,11 @@ export const PanelImages = ({ project, commit, output, original, label, block, i
       else if (!open && !still) setFolded(false);
     };
     return {
-      tools, values, analysis, icons, toolGroup, onToolGroupChange,
+      tools, values, analysis, icons,
       showAnalysis, onShowAnalysisChange: shows => { setShowAnalysis(shows); opens(shows, showRegions); },
       showRegions, onShowRegionsChange: shows => { setShowRegions(shows); opens(shows, showAnalysis); },
     };
-  }, [tools, values, analysis, toolGroup, onToolGroupChange, showAnalysis, showRegions, has_panel, selected]);
+  }, [tools, values, analysis, showAnalysis, showRegions, has_panel, selected]);
   const toggleInput = () => {
     setShowsInput(!input_open);
     setFolded(false);
@@ -224,27 +226,29 @@ export const PanelImages = ({ project, commit, output, original, label, block, i
   const fold = <button type="button" className="qa-sim-sign-fold" aria-expanded={input_open} aria-label={`${input_open ? 'Hide' : 'Show'} the input`} title={`${input_open ? 'Hide' : 'Show'} the input`} onClick={toggleInput}><PixelSign name={input_open ? 'minus' : 'plus'}/></button>;
   return <OnlyTheseRuns labels={card_props.labels}>
     <div className="qa-sim-docked">
+      <div className="qa-sim-docked-images">
+        <div className="qa-sim-frames" data-stacked>
+          {inputs.length > 0 && (input_open ? <Frame
+            {...input}
+            card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
+            after={<span className="qa-sim-folds">{fold}</span>}
+          /> : <div className="qa-sim-folded"><strong>Input</strong> {input.shown?.name}{fold}</div>)}
+          <Frame
+            {...frame_of('Output', 'out', block?.outputs ?? [])}
+            tileColors={tile_colors[palette]}
+            card_props={card_props}
+          />
+        </div>
+        <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!has_panel}>
+          <button type="button" className="qa-sim-fold" title="Close it: the images get larger" aria-label="Fold the panel" onClick={() => {
+            setShowRegions(false);
+            setShowAnalysis(false);
+            setFolded(false);
+          }}><Arrow to="down"/></button>
+        </div>
+        <div className="qa-sim-values" ref={setValues}/>
+      </div>
       <div className="qa-sim-tools" ref={setTools}/>
-      <div className="qa-sim-frames" data-stacked>
-        {inputs.length > 0 && (input_open ? <Frame
-          {...input}
-          card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
-          after={<span className="qa-sim-folds">{fold}</span>}
-        /> : <div className="qa-sim-folded"><strong>Input</strong> {input.shown?.name}{fold}</div>)}
-        <Frame
-          {...frame_of('Output', 'out', block?.outputs ?? [])}
-          tileColors={tile_colors[palette]}
-          card_props={card_props}
-        />
-      </div>
-      <div className="qa-sim-panel qa-sim-analysis" ref={setAnalysis} hidden={!has_panel}>
-        <button type="button" className="qa-sim-fold" title="Close it: the images get larger" aria-label="Fold the panel" onClick={() => {
-          setShowRegions(false);
-          setShowAnalysis(false);
-          setFolded(false);
-        }}><Arrow to="down"/></button>
-      </div>
-      <div className="qa-sim-values" ref={setValues}/>
     </div>
   </OnlyTheseRuns>;
 };

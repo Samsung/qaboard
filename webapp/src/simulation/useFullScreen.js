@@ -1,16 +1,17 @@
-// The simulation as large as the screen. The whole page goes full screen, and the simulation covers it (simulation.css):
-// were it the element shown, menus and messages, which are elsewhere in the page, wouldn't show. An image can go full
+// The simulation, or its images, as large as the screen. The whole page goes full screen, and they cover it (simulation.css):
+// were they the element shown, menus and messages, which are elsewhere in the page, wouldn't show. An image can go full
 // screen from there: leaving it comes back here.
 import { useEffect, useState } from "react";
 
-/** [full, toggle] */
+/** [what covers the screen: null, 'simulation' or 'images', show(what)] */
 export const useFullScreen = () => {
-  const [full, setFull] = useState(false);
+  const [shown, setShown] = useState(null);
+  const full = shown !== null;
   useEffect(() => {
     if (!full) return;
     const page = document.documentElement;
     // Esc, or the browser's own controls
-    const onChange = () => { if (!document.fullscreenElement) setFull(false); };
+    const onChange = () => { if (!document.fullscreenElement) setShown(null); };
     document.addEventListener('fullscreenchange', onChange);
     return () => {
       document.removeEventListener('fullscreenchange', onChange);
@@ -18,10 +19,10 @@ export const useFullScreen = () => {
       if (document.fullscreenElement === page) document.exitFullscreen().catch(() => {});
     };
   }, [full]);
-  const toggle = () => {
-    // where browsers refuse it (e.g. in some iframes), the simulation still takes the whole window
-    if (!full) document.documentElement.requestFullscreen?.().catch(() => {});
-    setFull(!full);
+  const show = what => {
+    // where browsers refuse it (e.g. in some iframes), they still take the whole window
+    if (what && !full) document.documentElement.requestFullscreen?.().catch(() => {});
+    setShown(what);
   };
-  return [full, toggle];
+  return [shown, show];
 };

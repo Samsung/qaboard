@@ -28,7 +28,7 @@ import { PalettePicker, useLook, usePalette } from "./Palette";
 import { PixelIcons } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
 import { MetricsSettings, RunMetrics, useMetricKeys } from "./RunMetrics";
-import { ImagesWindow, PanelImages, StreamsOf } from "./ImagesWindow";
+import { ImagesPage, ImagesWindow, PanelImages, StreamsOf } from "./ImagesWindow";
 import { has_files } from "./StreamImages";
 import { useImagesWindow, window_param } from "./imagesWindow";
 import { useFullScreen } from "./useFullScreen";
@@ -50,7 +50,7 @@ export const SimulationView = ({ project, commit, config, metrics, controls, onC
   // here: the page keeps its look between two runs, and without one
   const palette = usePalette();
   const look = useLook();
-  if (query[window_param]) return <ImagesWindow id={String(query[window_param])} project={project} commit={commit} config={config}/>;
+  if (query[window_param]) return <ImagesWindow id={String(query[window_param])} project={project} commit={commit} config={config} palette={palette} look={look}/>;
   const run = find_run(commit, query.simulation)?.run;
   if (!run) return <><PixelIcons palette={palette} look={look}/>{commit?.is_loaded ? <NonIdealState
     icon="search"
@@ -65,7 +65,15 @@ export const SimulationView = ({ project, commit, config, metrics, controls, onC
 const Simulation = ({ run, project, commit, config, metrics, controls, onControlsChange, header_height, palette, look, opened_ref }) => {
   const user = useUser();
   const refresh = useRefreshCommit();
-  const [full_screen, toggleFullScreen] = useFullScreen();
+  const [on_screen, showOnScreen] = useFullScreen();
+  // the images go back to the simulation as it was: full screen, or in its page
+  const [was_full_screen, setWasFullScreen] = useState(false);
+  const images_full = on_screen === 'images';
+  const full_screen = on_screen === 'simulation' || (images_full && was_full_screen);
+  const openImagesFull = () => {
+    setWasFullScreen(full_screen);
+    showOnScreen('images');
+  };
   // what is above and below the panels: the page's header and the simulation's own bars
   const around = full_screen ? 100 : header_height + 140;
   const situation = useBatchSituation(project, { commit });
@@ -182,7 +190,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   return <>
     <PixelIcons palette={palette} look={look}/>
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
-    <div className="qa-sim" data-full-screen={full_screen || undefined} data-fits={!situation.blocked || undefined} style={{ '--sim-above': `${header_height}px` }} data-testid="simulation">
+    <div className="qa-sim" data-full-screen={full_screen || undefined} data-fits={!situation.blocked || undefined} inert={images_full} style={{ '--sim-above': `${header_height}px` }} data-testid="simulation">
       <div className="qa-sim-bar">
         {/* the page's header says which run it is (RunHeader.jsx), but full screen hides it */}
         <div className="qa-sim-run">
@@ -200,7 +208,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           icon={full_screen ? 'minimize' : 'maximize'}
           aria-label={full_screen ? 'Exit full screen' : 'Full screen'}
           title={full_screen ? 'Exit full screen (Esc)' : 'Full screen'}
-          onClick={toggleFullScreen}
+          onClick={() => showOnScreen(full_screen ? null : 'simulation')}
         />
       </div>
       <div className="qa-sim-bar">
@@ -256,9 +264,13 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         </button> : <div className="qa-sim-panel">
           <h3>
             Images {block && <small>{block.name}</small>}
-            <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
+            <span className="qa-sim-take-outs">
+              <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
+              <button type="button" className="qa-sim-take-out" aria-label="Images full screen" title="The images full screen, here" onClick={openImagesFull}><Icon icon="maximize" size={12}/></button>
+            </span>
           </h3>
-          {!view.output.is_pending && !view.not_run && has_files(view) ? <PanelImages {...view} {...{ project, commit, palette, controls, onControlsChange, onPick }}/> : <div className="qa-sim-scroll">
+          {/* one viewer at a time: the keys are for the one people see */}
+          {images_full ? null : !view.output.is_pending && !view.not_run && has_files(view) ? <PanelImages {...view} {...{ project, commit, palette, controls, onControlsChange, onPick }}/> : <div className="qa-sim-scroll">
             <StreamsOf {...{ view, project, commit, config, palette, controls, onControlsChange, onPick }} height={window_height - around - 40}/>
           </div>}
         </div>}
@@ -279,6 +291,9 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {ready && shown_metrics.choices.length > 0 && <MetricsSettings project={project} available_metrics={metrics.available_metrics} {...shown_metrics}/>}
       </div>
     </div>
+    {images_full && <ImagesPage {...{ project, commit, config, palette, look, onControlsChange, onPick }} view={{ ...view, controls }} testid="simulation-images-full">
+      <Button size="small" variant="minimal" icon="minimize" aria-label="Back to the simulation" title="Back to the simulation (Esc)" onClick={() => showOnScreen(was_full_screen ? 'simulation' : null)}/>
+    </ImagesPage>}
   </>;
 };
 

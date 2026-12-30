@@ -112,20 +112,6 @@ describe('outside', () => {
     expect(within(outside.analysis).getByText('Statistics')).toBeTruthy();
   });
 
-  it('has the groups of tools behind tabs, for narrow elements', async () => {
-    const onToolGroupChange = vi.fn();
-    const outside = { ...place(), toolGroup: 'Compare', onToolGroupChange };
-    render(<ImageViewer image="/new.png" reference="/reference.png" outside={outside}/>);
-    await act(async () => {});
-    const tools = within(outside.tools);
-    expect(tools.getByText('Wipe')).toBeTruthy();
-    expect(tools.queryByText('Histogram')).toBeNull();
-    fireEvent.click(tools.getByRole('button', { name: 'Inspect' }));
-    expect(onToolGroupChange).toHaveBeenLastCalledWith('Inspect');
-    fireEvent.click(tools.getByRole('button', { name: 'Compare' }));
-    expect(onToolGroupChange).toHaveBeenLastCalledWith(null);
-  });
-
   it('has the layers of regions in their page, each on or off', async () => {
     const outside = place();
     const layers = [{ id: 'roi', label: 'Prepared', section: 'This run', regions: [{ x: 0, y: 0, w: 10, h: 10, label: 'Sky' }, { x: 5, y: 5, w: 10, h: 10, label: 'Wall' }] }];

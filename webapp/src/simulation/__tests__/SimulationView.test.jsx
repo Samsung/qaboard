@@ -225,6 +225,23 @@ describe('SimulationView', () => {
     expect(new URLSearchParams(history.location.search).get('simulated')).toBe(String(run_ref(simulated(21, {}))));
   });
 
+  it("shows the block's images full screen over the simulation, and goes back to it as it was", async () => {
+    show(commit_with());
+    fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Images full screen' }));
+    // one viewer at a time: the simulation is behind, with what was selected
+    const page = screen.getByTestId('simulation-images-full');
+    expect(within(page).getByRole('heading', { name: 'Images denoise' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('image').every(image => page.contains(image))).toBe(true);
+    expect(screen.getByTestId('simulation')).toHaveAttribute('inert');
+    fireEvent.click(within(page).getByRole('button', { name: 'Back to the simulation' }));
+    expect(screen.queryByTestId('simulation-images-full')).not.toBeInTheDocument();
+    expect(screen.getByTestId('simulation')).not.toHaveAttribute('inert');
+    expect(document.documentElement).toHaveAttribute('data-sim-palette');
+    expect(document.documentElement).toHaveAttribute('data-sim-look');
+    expect(screen.getAllByTestId('image').at(-1)).toHaveTextContent('main.png 11');
+  });
+
   it("shows the block's images in their own window, until it closes", async () => {
     const other = { closed: false };
     vi.spyOn(window, 'open').mockReturnValue(other);
