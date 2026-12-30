@@ -189,6 +189,7 @@
       "flame",
       "flame/folded",
       "junit/xml",
+      "binary",
       "benchmarks",
       "benchmarks/jmh",
       "series",

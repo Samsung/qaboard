@@ -194,6 +194,8 @@ The first app was one hand-written file: fine for a table and a chart, far from 
   and the reference run's as text, at most 4 MB each (formats whole or not at all, text and logs cut), gzip
   decompressed. Clients without MCP Apps list every tool: a model that calls it reads one line that says to use
   `look_at_output`, the files are in `structuredContent` only.
+- **Binary files by parts**: `read_output` and `read_files` give their sizes, then the bytes `part: [start, end]` asks for,
+  in base64, 4 MB at most: the app's viewer reads what people look at, in files of any size.
 - **Summary first, viewer when it's there.** For a `look_at_output` answer the app shows the table the model got at
   once, asks for the files, and swaps the viewer in; when the files can't be had (too large, a host without tool
   calls) the table stays, with why. Under a comparison, files with a viewer are asked for directly: one call.

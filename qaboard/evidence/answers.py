@@ -912,11 +912,11 @@ def find_reference_run(api: Api, run: Dict[str, Any], reference: Optional[str]) 
 
 def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, reference_run_id: Optional[RunRef] = None, compare_with_reference: bool = True,
                    reference: Optional[str] = None, where: str = 'differences', region: Optional[Sequence[int]] = None, max_size: int = 768,
-                   top: int = 10) -> Answer:
+                   top: int = 10, layout: Optional[str] = None) -> Answer:
   """
   A run's file next to the reference run's, by its type, like the web app's viewers: images as PNG (crops of where
   they differ), benchmarks, flame graphs, series, test reports, Plotly figures, logged media and events compared
-  (evidence/outputs.py: `top` rows), text as a diff, logs' end. Without `path`, the run's files and their types.
+  (evidence/outputs.py: `top` rows), text as a diff, logs' end; binary files by what they may be, or read as `layout` says (evidence/binaries.py). Without `path`, the run's files and their types.
   """
   try:
     run = api.get(f"output/{run_id}")
@@ -1011,6 +1011,24 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
   ext = extension(path)
   base = {'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id if ref_run else None, 'path': path, 'links': links}
   kind = evidence_outputs.output_type(path, visualizations)
+  file_size: int = meta.get('st_size') or 0
+
+  file = path
+
+  def as_binary(layout: Optional[str] = layout) -> Optional[Answer]:
+    from . import binaries
+    try:
+      new, reference = (binaries.Source(part_reader(api, r, file)) if r else None for r in (run, ref_run))
+      return binaries.look(new, reference, header, notes, base, path=file, layout=layout, where=where, region=region, max_size=max_size, top=top)  # ty: ignore[invalid-argument-type]: there is a run
+    except ResultsError as e:
+      raise EvidenceError(f"Can't read {path}: {e}") from e
+  # raw frames that no image server reads
+  raw_frame = ext == 'raw' and not any('raw' in extensions.split(',') for extensions in api.config().get('image_servers') or {})
+  if layout or kind.declared == 'binary' or raw_frame:
+    options = evidence_outputs.declared_view(path, visualizations) or {}
+    answer = as_binary(layout or next((str(options[key]) for key in ('layout', 'struct') if options.get(key)), None))
+    if answer:
+      return answer
   if kind.kind in evidence_outputs.FORMATS:
     try:
       return evidence_outputs.look_at(api, kind, run, ref_run, path, header, notes, base, top)
@@ -1023,14 +1041,16 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
       return api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # ty: ignore[not-subscriptable]: asked with a ref_run only
     return images_answer(header, notes, data, Image(api, run, path), Image(api, ref_run, path) if ref_run else None, differences, where, region, max_size)
 
-  file_size: int = meta.get('st_size') or 0
-  if ext in TEXTS or file_size < 64_000:
+  answer = None if ext in TEXTS else as_binary()
+  if answer:
+    return answer
+  if ext in TEXTS or file_size < 64_000 or kind.kind == 'binary':
     try:
       new_text = decode_text(api.fetch(api.file_path(run['output_dir_url'], path), max_bytes=TEXT_BYTES))
     except ResultsError as e:
       raise EvidenceError(f"Can't read {path} of run {run_id}: {e}") from e
     if new_text is None:
-      return Answer('\n'.join([header, *notes, f"A binary file ({format_bytes(file_size)}): open it from {links['file']}"]), {**data, 'view': 'binary'})
+      return as_binary() or Answer('\n'.join([header, *notes, f"A binary file ({format_bytes(file_size)}): open it from {links['file']}"]), {**data, 'view': 'binary'})
     truncated = file_size > TEXT_BYTES
     lines = [header, *notes]
     if ref_run:
@@ -1046,6 +1066,11 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
     lines.append(f"File: {links['file']}")
     return Answer('\n'.join(lines), {**data, 'view': 'text'})
   return Answer('\n'.join([header, *notes, f"{format_bytes(file_size)}, not an image or text QA-Board can show here: {links['file']}"]), {**data, 'view': 'binary'})
+
+
+def part_reader(api: Api, run: Dict[str, Any], path: str) -> Callable[[int, int], Tuple[bytes, int]]:
+  url = api.file_path(run['output_dir_url'], path)
+  return lambda start, end: api.fetch_part(url, start, end)
 
 
 def decode_text(content: bytes) -> Optional[str]:
@@ -1068,9 +1093,50 @@ def is_log(path: str) -> bool:
   return path in NOT_IN_MANIFESTS or bool(re.fullmatch(r'log\.attempt\d+\.txt', path))
 
 
+# What a visualization of `type: binary` can say in qaboard.yaml (webapp/src/viewers/binary-viewer.jsx)
+BINARY_OPTIONS = ('layout', 'struct', 'skip', 'lens', 'colormap', 'frame')
+
+
+def binary_sizes(readers: Sequence[Callable[[int, int], Tuple[bytes, int]]], surely: bool) -> Optional[Tuple[int, Optional[int]]]:
+  """(the file's size, the reference's or None), or None when the file is text. surely: its type says it's binary"""
+  from ..binary import is_text
+  try:
+    content, size = readers[0](0, 65536)
+  except ResultsError as e:
+    raise EvidenceError(f"Can't read the file: {e}") from e
+  if not surely and (not size or is_text(content)):
+    return None
+  try:
+    return size, readers[1](0, 1)[1] if len(readers) > 1 else None
+  except ResultsError:  # only the new run made it
+    return size, None
+
+
 # Files browsers play: the app gets them as `data:` URLs, the only ones that its frame may always play
 PLAYED = {'wav': 'audio/wav', 'mp3': 'audio/mpeg', 'ogg': 'audio/ogg', 'oga': 'audio/ogg', 'opus': 'audio/ogg', 'flac': 'audio/flac', 'm4a': 'audio/mp4', 'aac': 'audio/aac',
           'mp4': 'video/mp4', 'm4v': 'video/mp4', 'webm': 'video/webm', 'mov': 'video/quicktime'}
+
+
+def bytes_answer(content: bytes, size: int, start: int) -> Answer:
+  return Answer("Some bytes of the file, for QA-Board's app. To look at a file, call `look_at_output`.",
+                {'view': 'bytes', 'version': 1, 'start': start, 'size': size, 'bytes': base64.b64encode(content).decode()})
+
+
+def asked_part(part: Sequence[int]) -> Tuple[int, int]:
+  start, end = int(part[0]), int(part[1])
+  if not 0 <= start < end <= start + APP_BYTES:
+    raise EvidenceError(f"`part` is [start, end], in bytes, at most {format_bytes(APP_BYTES)} at once.")
+  return start, end
+
+
+def output_part(api: Api, run_id: RunRef, path: str, part: Sequence[int]) -> Answer:
+  """Some bytes of a run's file, for the app's viewer of binary files: it reads what people look at, files can have gigabytes"""
+  start, end = asked_part(part)
+  try:
+    content, size = api.fetch_part(api.file_path(run_with_files(api, run_id)['output_dir_url'], path), start, end)
+  except ResultsError as e:
+    raise EvidenceError(f"Can't read {path} of run {run_id}: {e}") from e
+  return bytes_answer(content, size, start)
 
 
 def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Optional[RunRef] = None) -> Answer:
@@ -1078,13 +1144,26 @@ def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Option
   A run's file and the reference run's, whole, as text: what the viewers of the app (webapp/src/mcp-app/) read, like
   the web app's viewers. Not an answer for models: look_at_output is. The runs are the ones look_at_output answered
   with: without `reference_run_id`, no reference. Files larger than APP_BYTES are errors, but text and logs, cut.
+  Of binary files, only their sizes: the app reads the parts it shows (output_part).
   """
   run = run_with_files(api, run_id)
-  kind = evidence_outputs.output_type(path, evidence_outputs.visualizations_of(api.project(run['project'])) if run.get('project') else [])
+  visualizations = evidence_outputs.visualizations_of(api.project(run['project'])) if run.get('project') else []
+  kind = evidence_outputs.output_type(path, visualizations)
   mime = PLAYED.get(extension(path))
   # formats are parsed whole; text can be cut, logs to their end
   cut = kind.kind not in evidence_outputs.FORMATS and kind.kind != 'other' and not mime
   truncated = False
+  links = {'file': api.file_url(run['output_dir_url'], path)}
+  if run.get('project') and run.get('commit_id'):
+    links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id)
+  said = f"The content of {code(path)} of run {run_id} is in this answer's data, for QA-Board's app. To read an output, call `look_at_output`."
+  if kind.kind in ('binary', 'image') or (kind.kind == 'other' and not mime):
+    sizes = binary_sizes([part_reader(api, r, path) for r in (run, run_with_files(api, reference_run_id) if reference_run_id is not None else None) if r], kind.kind != 'binary' or kind.declared == 'binary')
+    if sizes:
+      view = evidence_outputs.declared_view(path, visualizations) or {}
+      return Answer(said, {'view': 'content', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id if sizes[1] is not None else None, 'path': path, 'kind': 'binary',
+                           'declared': kind.declared, 'sizes': {'new': sizes[0], 'reference': sizes[1]}, 'options': {key: view[key] for key in BINARY_OPTIONS if view.get(key) is not None}, 'notes': [], 'links': links})
+    cut = True
 
   def content_of(run: Dict[str, Any]) -> str:
     nonlocal truncated
@@ -1123,11 +1202,8 @@ def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Option
         reference = reading.result()
       except EvidenceError as e:
         notes.append(f"Without the reference's: {e}")
-  links = {'file': api.file_url(run['output_dir_url'], path)}
-  if run.get('project') and run.get('commit_id'):
-    links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id)
   return Answer(
-    f"The content of {code(path)} of run {run_id} is in this answer's data, for QA-Board's app. To read an output, call `look_at_output`.",
+    said,
     {'view': 'content', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id if reference is not None else None, 'path': path,
      'kind': mime.split('/')[0] if mime else kind.kind, 'declared': kind.declared, 'new': new, 'reference': reference, 'truncated': truncated, 'notes': notes, 'links': links})
 

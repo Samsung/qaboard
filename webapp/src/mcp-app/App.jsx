@@ -50,7 +50,7 @@ function Result({ result }) {
   if (data.view === "history") return <HistoryView data={data}/>;
   if (data.view === "failures") return <Failures data={data}/>;
   if (data.view === "link") return <LinkView data={data}/>;
-  if (["images", "table", "text", "files", "identical"].includes(data.view)) return <OutputResult result={result}/>;
+  if (["images", "table", "text", "binary", "files", "identical"].includes(data.view)) return <OutputResult result={result}/>;
   // answers without a view of their own: their text, and their links
   return <>
     <pre>{texts(result)[0]}</pre>

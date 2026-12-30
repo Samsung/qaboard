@@ -94,16 +94,19 @@ export function ask(text) {
 // them: a file is up to a few MB
 const MAX_CALLS = 150;
 const calls = new Map();
-export function callTool(name, args, { fresh = false } = {}) {
+const answered = result => {
+  if (result?.isError) throw new Error(result.content?.[0]?.text || "error");
+  return result;
+};
+// keep: false for what the caller remembers itself (parts of files)
+export function callTool(name, args, { fresh = false, keep = true } = {}) {
   const key = `${name} ${JSON.stringify(args)}`;
+  if (!keep) return request("tools/call", { name, arguments: args }).then(answered);
   // fresh: what expires is asked again
   if (fresh) calls.delete(key);
   if (calls.size >= MAX_CALLS && !calls.has(key)) calls.delete(calls.keys().next().value);
   if (!calls.has(key)) {
-    const call = request("tools/call", { name, arguments: args }).then(result => {
-      if (result?.isError) throw new Error(result.content?.[0]?.text || "error");
-      return result;
-    });
+    const call = request("tools/call", { name, arguments: args }).then(answered);
     calls.set(key, call);
     call.catch(() => calls.delete(key));
   }

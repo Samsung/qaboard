@@ -84,6 +84,7 @@ change one side, run `uv run green tests.test_same_names tests.test_same_answers
   | Logged media | `qaboard/media.py` | `viewers/media/media.js` | `media/` |
   | Events | `qaboard/events.py` | `viewers/events/events.js` | `events/` |
   | Trajectories | `qaboard/trajectories.py` | `viewers/slam/poses.js` | `trajectories/` |
+  | Binary files: what they may be, what changed in words, layouts, structs | `qaboard/binary.py`, `binary_diff.py` | `viewers/binary/` | `binary/` |
   | Tests' reports | `qaboard/junit.py`, `test_reports.py` | `viewers/junit/parse.js`, `formats.js` | `junit/`, `test-reports/` |
   | Files' names | what reads metrics from them | `viewers/fileTypes.js` | `file-types.json` |
   | Metrics shown first; what owners choose wins (`with_key_metrics`) | `qaboard/key_metrics.py` | `keyMetrics.js` | `key-metrics.json` |

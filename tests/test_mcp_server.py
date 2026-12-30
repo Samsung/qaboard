@@ -5,7 +5,9 @@ Tests of `qa mcp` (qaboard/mcp_server.py) and of the answers it serves (qaboard/
 import os
 import sys
 import gzip
+import base64
 import json
+import struct
 import asyncio
 import unittest
 from pathlib import Path
@@ -522,7 +524,7 @@ class TestBrowse(FakeServer):
 class TestOutputs(FakeServer):
   def test_files(self):
     answer = evidence.look_at_output(self.api, 2)
-    self.assertIn('11 changed, 1 identical, 0 only in this run, 0 only in the reference.', answer.text)
+    self.assertIn('12 changed, 1 identical, 0 only in this run, 0 only in the reference.', answer.text)
     # changed first, with their type: what look_at_output can compare
     self.assertIn('- `detections.json` (100 B, text, changed)\n- `drive.events.jsonl` (600 B, events, changed)\n- `figure.plotly.json` (200 B, Plotly figure, changed)', answer.text)
     self.assertIn('- `output.png` (1.0 kB, image, changed)', answer.text)
@@ -534,7 +536,37 @@ class TestOutputs(FakeServer):
     types = {f['path']: f['type'] for f in answer.data['files']}
     self.assertEqual(types, {'cpu.folded': 'flame', 'detections.json': 'text', 'drive.events.jsonl': 'events', 'figure.plotly.json': 'plotly', 'junit.xml': 'junit',
                              'kitefin.benchmarks.json': 'benchmarks', 'media.jsonl': 'media', 'output.png': 'image', 'profile.speedscope.json': 'flame',
-                             'same.txt': 'text', 'series.json': 'series', 'timings.txt': 'benchmarks'})
+                             'same.txt': 'text', 'sensor.bin': 'binary', 'series.json': 'series', 'timings.txt': 'benchmarks'})
+
+  def test_matrices(self):
+    answer = evidence.look_at_output(self.api, 2, 'sensor.bin')
+    self.assertEqual((answer.data['view'], answer.data['layout'], answer.data['change']), ('binary', 'uint16 160x120', 'numbers'))
+    self.assertIn('It looks like an image, `uint16 160x120`', answer.text)
+    self.assertRegex(answer.text, r'\*\*What changed\*\*: 384 values changed \(2%\)')
+    # where it differs is found, and shown
+    region = answer.data['regions'][0]
+    self.assertTrue(region['x'] <= 100 and region['x'] + region['w'] >= 124 and region['y'] <= 40, region)
+    self.assertEqual([mime for _, _, mime in answer.images], ['image/png'] * 4)
+
+  def test_how_to_read_a_matrix(self):
+    answer = evidence.look_at_output(self.api, 2, 'sensor.bin', layout='uint16 80x120 stride=320', compare_with_reference=False)
+    self.assertIn('80x120 pixels', answer.text)
+    self.assertEqual(len(answer.images), 1)
+    self.assertIn('38,400 bytes', answer.text)
+    with self.assertRaisesRegex(evidence.EvidenceError, 'isn\'t understood: “80\\*120”.*Examples'):
+      evidence.look_at_output(self.api, 2, 'sensor.bin', layout='uint16 80*120')
+    # what the project says in qaboard.yaml
+    view = {'path': 'sensor.bin', 'type': 'binary', 'layout': 'uint8 320x120'}
+    with mock.patch.dict(fake.PROJECT_DATA['qatools_config']['outputs'], {'visualizations': [view]}):
+      self.assertEqual(evidence.look_at_output(evidence.Api(self.api.server), 2, 'sensor.bin').data['layout'], 'uint8 320x120')
+
+  def test_structs(self):
+    records = lambda hits: b''.join(struct.pack('<IffHH', i, i / 7, i / 3, hits if i > 50 else 1, 0) for i in range(500))
+    with mock.patch.dict(fake.TEXTS, {'tracks.bin': (records(2), records(1))}), mock.patch.dict(fake.FILES, {'tracks.bin': {'st_size': 8000, 'md5': 'x'}}):
+      answer = evidence.look_at_output(self.api, 2, 'tracks.bin', layout='uint32_t id; float x, y; uint16_t hits, flags;')
+    self.assertIn('Only the field hits changed, of 5', answer.text)
+    self.assertIn('hits: in 449 of 500 records, from number 51', answer.text)
+    self.assertIn('id | x | y | hits | flags\n0 | 0 | 0 | 1 | 0\n1 | 0.14286 | 0.33333 | 1 | 0', answer.text)
 
   def test_logs_arent_in_manifests(self):
     answer = evidence.look_at_output(self.api, 7, 'log.txt')
@@ -801,8 +833,19 @@ class TestOutputContent(FakeServer):
 
   def test_binary_files(self):
     with mock.patch.dict(fake.TEXTS, {'weights.bin': (b'\x00\x01\x02',) * 2}):
-      with self.assertRaisesRegex(evidence.EvidenceError, 'weights.bin of run runcqqqqqqqqqqqq is a binary file'):
-        evidence.output_content(self.api, 2, 'weights.bin')
+      # only their sizes: the app reads the bytes it shows
+      data = evidence.output_content(self.api, 2, 'weights.bin', 12).data
+      self.assertEqual((data['kind'], data['sizes'], 'new' in data), ('binary', {'new': 3, 'reference': 3}, False))
+      self.assertIsNone(evidence.output_content(self.api, 2, 'weights.bin').data['sizes']['reference'])
+      part = evidence.output_part(self.api, 2, 'weights.bin', [1, 100]).data
+      self.assertEqual((part['start'], part['size'], base64.b64decode(part['bytes'])), (1, 3, b'\x01\x02'))
+      for wrong in ([5, 5], [-1, 4], [0, 100_000_000]):
+        with self.assertRaisesRegex(evidence.EvidenceError, 'at most'):
+          evidence.output_part(self.api, 2, 'weights.bin', wrong)
+    # a server that sends files whole
+    with mock.patch.dict(fake.TEXTS, {'weights': (bytes(100_000) + b'\x01\x02',) * 2}):
+      self.assertEqual(evidence.output_content(self.api, 2, 'weights').data['sizes'], {'new': 100_002, 'reference': None})
+      self.assertEqual(base64.b64decode(evidence.output_part(self.api, 2, 'weights', [99_999, 200_000]).data['bytes']), b'\x00\x01\x02')
 
   def test_unknown_runs_and_files(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):

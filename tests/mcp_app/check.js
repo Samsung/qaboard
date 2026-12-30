@@ -70,6 +70,18 @@ run(async ({ open, fake }) => {
   assert.match(await looking(), /over 3 commits \(label "nightly"\)/);
   assert.deepStrictEqual(errors, []);
 
+  // a matrix dumped by C code: the model got images, people get its numbers, read by parts through the app's tools
+  ({ page, frame, errors, calls, looking } = await open('look_at_output', { run_id: 2, path: 'sensor.bin' }));
+  await frame.waitForSelector('.qa-binary .qiv canvas');
+  assert.match(await frame.locator('.qa-binary').innerText(), /384 values changed/);
+  assert.strictEqual(await frame.locator('input[value="uint16 160×120"], input[value="uint16 160x120"]').count(), 1);
+  assert.deepStrictEqual((await calls()).filter(([, args]) => args.part), [2, 12].map(run_id => ['read_output', { run_id, path: 'sensor.bin', part: [0, 38400] }]));
+  await frame.click('role=tab[name="Bytes"]');
+  await frame.waitForSelector('text=/^\\d+ changes$/');
+  await page.screenshot({ path: 'screenshots/binary.png', fullPage: true });
+  assert.match(await looking(), /the file "sensor.bin" of run 2, next to reference run 12's/);
+  assert.deepStrictEqual(errors, []);
+
   // look_at_output on an image: the web app's image viewer, on the image QA-Board streams. The host lets the frame
   // reach what the app declared (QA-Board), the server gave a token for these two images
   ({ page, frame, errors, calls, looking } = await open('look_at_output', { run_id: 2, path: 'output.png' }));
