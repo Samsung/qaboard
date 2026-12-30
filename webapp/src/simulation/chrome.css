@@ -15,7 +15,10 @@ html[data-sim-palette] :is(.qa-comparison-header .bp6-icon:not([class*="bp6-inte
 html[data-sim-palette] :is(:focus, :focus-visible, .bp6-control input:focus ~ .bp6-control-indicator) { outline: none !important; }
 html[data-sim-palette] :is(button, a, [role="button"], input:not([type="range"]), textarea, select, .bp6-input, .bp6-control input):focus-visible:not(.qa-sim-name, .qa-sim-typing),
 html[data-sim-palette] .bp6-control input:focus-visible ~ .bp6-control-indicator { color: var(--sim-text) !important; background-color: var(--sim-tint) !important; }
-html[data-sim-palette] :is(.bp6-input:focus, .bp6-input-group:focus-within .bp6-input) { border-color: var(--sim-edge) !important; box-shadow: none !important; }
+html[data-sim-palette] :is(.bp6-input:focus, .bp6-input-group:focus-within .bp6-input, .qiv-compare-search:focus-within) { border-color: var(--sim-edge) !important; box-shadow: none !important; }
+/* (the whole field, with its sign) */
+html[data-sim-palette] .qiv-compare-search:focus-within { background: var(--sim-tint); }
+html[data-sim-palette] .qiv-compare-search > input:focus-visible { background: none !important; }
 /* by day, one font for all the text, stream names, commit ids and image sizes too */
 html[data-sim-palette]:not(.bp6-dark) :is(.qa-comparison-header, .qa-sim) * { font-family: var(--sim-font) !important; }
 html[data-sim-palette] body { background: var(--sim-desk); }
