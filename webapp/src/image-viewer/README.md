@@ -645,6 +645,7 @@ The viewer inherits the font of the page.
 | `metrics.js` | The difference methods (YIQ, CIEDE2000...), used without WebGL, for the values under the pointer, and by the tests |
 | `diffRenderer.js` | The difference on the GPU: one WebGL context shared by all the viewers (browsers keep ~16 per page) |
 | `overlays.jsx` | Drawn over the images: the difference, the highlighted values, pixel values, crosshairs, minimap |
+| `exportMenu.jsx`, `viewPicture.js` | Copy and save: each image, each difference, or all that shows as one picture, drawn from the page's canvases and names |
 | `panels.jsx` | Values under the pointer, histograms, adjustments, regions |
 | `histogram.js`, `highlightRenderer.js` | Histograms, and the range of values highlighted from them, on the GPU (one more WebGL context shared by all the viewers) |
 | `analysis.js`, `analysisPanel.jsx`, `profilePlot.jsx` | The analysis panel: histogram, row and column profiles, statistics of the view (displayed values) |

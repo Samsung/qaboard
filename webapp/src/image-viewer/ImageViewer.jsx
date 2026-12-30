@@ -22,11 +22,13 @@ import { ALL_CHANNELS } from './histogram';
 import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
+import { ExportMenu, copied } from './exportMenu';
 import { Placeholder } from './placeholder';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
 import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, HiddenRegions, LayersMenu, RegionDetails, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
 import { DiffValuesLayer, LevelsLayer, levelsCandidates, NumericDifferenceLayer } from './serverLayers';
-import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from './ui';
+import { Button, FilterPrimitive, Icon, Popover, Segmented, Spinner, useControllable } from './ui';
+import { drawView } from './viewPicture';
 import './image-viewer.css';
 
 const GAP = 4;
@@ -95,32 +97,6 @@ const plainKey = event => {
 // the toolbars of the page stay in view
 const DEFAULT_MAX_HEIGHT = window_height => window_height - 160;
 const ANALYSIS_BELOW = { histogram: 'Histogram below', profiles: 'Profiles below', stats: 'Statistics below' };
-
-const copyCanvas = async (canvas, filter) => {
-  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined')
-    throw new Error("your browser can't copy images here (it needs https)");
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': canvasBlob(canvas, filter) })]);
-};
-const canvasBlob = (source, filter) => new Promise((resolve, reject) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = source.width;
-  canvas.height = source.height;
-  const context = canvas.getContext('2d');
-  if (filter) context.filter = filter;
-  context.drawImage(source, 0, 0);
-  canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('nothing to copy')), 'image/png');
-});
-// What to tell users once something was copied, or not
-const copied = (copy, what) => copy().then(() => `Copied the ${what}`, error => `Can't copy the ${what}: ${error.message}`);
-const saveCanvas = async (canvas, filter, filename) => {
-  const url = URL.createObjectURL(await canvasBlob(canvas, filter));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
-
 
 // One state for several layers of tiles ({ status, error }: serverLayers.jsx): loading while one is, failed when one
 // did, else shown, with the first error. null without any.
@@ -1222,23 +1198,43 @@ export const ImageViewer = ({
   const tile_errors = snapshot.a.tileErrors + (comparing ? snapshot.b.tileErrors : 0);
   const different_aspect = comparing && size_a && size_b && Math.abs(size_a.height / size_a.width - size_b.height / size_b.width) > 1e-3;
 
-  const can_copy = name => snapshot[name].status === 'ready';
-  const copy = (source, what, adjusted = true) => copied(() => copyCanvas(source, adjusted ? filter : undefined), what).then(notify);
+  // What users copy and save (exportMenu.jsx). Each image: from its tile when there are more than two
   const base_name = (images.a?.href ?? images.a?.url ?? images.a?.iiif ?? 'image').split('/').pop().split(/[?#]/)[0].replace(/(%2F)/gi, '_').replace(/\.[^.]*$/, '');
-  const export_menu = ({ close }) => <div className="qiv-menu" role="menu">
-    <MenuItem icon="duplicate" text={`Copy the ${names.a} image`} disabled={!can_copy('a')} onClick={() => { copy(controller.canvas('a'), `${names.a} image`); close(); }} />
-    {comparing && <MenuItem icon="duplicate" text={`Copy the ${names.b} image`} disabled={!can_copy('b')} onClick={() => { copy(controller.canvas('b'), `${names.b} image`); close(); }} />}
-    {mode === 'difference' && !numeric?.refused && <MenuItem icon="duplicate" text="Copy the difference" onClick={() => { copy(diff_canvas.current, 'difference', false); close(); }} />}
-    <MenuDivider />
-    <MenuItem icon="download" text={`Save the ${names.a} view (PNG)`} disabled={!can_copy('a')} onClick={() => { saveCanvas(controller.canvas('a'), filter, `${base_name}.${names.a}.png`); close(); }} />
-    {comparing && <MenuItem icon="download" text={`Save the ${names.b} view (PNG)`} disabled={!can_copy('b')} onClick={() => { saveCanvas(controller.canvas('b'), filter, `${base_name}.${names.b}.png`); close(); }} />}
-    {mode === 'difference' && !numeric?.refused && <MenuItem icon="download" text="Save the difference (PNG)" onClick={() => { saveCanvas(diff_canvas.current, undefined, `${base_name}.difference.png`); close(); }} />}
-    {/* their URLs would tell which is which during a blind test */}
-    {!hidden && (images.a?.href || images.b?.href) && <MenuDivider />}
-    {!hidden && images.a?.href && <MenuItem icon="media" text={`Open the ${names.a} file`} href={images.a.href} onClick={close} />}
-    {!hidden && comparing && images.b?.href && <MenuItem icon="media" text={`Open the ${names.b} file`} href={images.b.href} onClick={close} />}
-    {changedAdjustments(adjustments).length > 0 && <div className="qiv-hint">Copied with the adjustments: {describeAdjustments(adjustments).join(', ')}</div>}
-  </div>;
+  const exported_images = n_way
+    ? list.flatMap((entry, index) => !hasSource(entry) ? [] : [{ key: index, name: tileName(entry, index), color: tileColor(entry, index).color, controller: controllers[index], pane: 'a', href: entry.href }])
+    // their URLs would tell which is which during a blind test
+    : ['a', ...(comparing ? ['b'] : [])].map(name => ({ key: name, name: names[name], controller, pane: name, href: hidden ? undefined : images[name]?.href }));
+  // The differences the tiles show, in the order they subtract
+  const tileCanvas = place => stage.current?.querySelector(`[data-tile="${place}"] canvas.qiv-diff`);
+  const tileDifference = (place, name, color) => ({ key: place, name, color, controller: tile_controllers[place], pane: 'a', canvas: () => tileCanvas(place) });
+  const exported_differences = mode !== 'difference' ? []
+    : n_way ? exported_images.filter(({ key }) => versus || key !== anchor_index).map(({ key, name, color }) => tileDifference(
+      key === anchor_index ? 'versus-a' : key,
+      versus ? `${name} − ${target.label}` : anchor_index < key ? `${names.a} − ${name}` : `${name} − ${names.a}`,
+      color,
+    ))
+    : numeric?.refused ? []
+    : [
+      ...(versus && diff_between ? ['a', 'b'].map(name => tileDifference(`versus-${name}`, `${names[name]} − ${target.label}`)) : []),
+      { key: 'diff', canvas: () => diff_canvas.current },
+    ];
+  // Everything as one picture, when more than one image shows
+  const several_shown = comparing && (n_way ? !single : apart || mode === 'wipe');
+  const exported_all = several_shown ? {
+    text: n_way ? 'all, as shown' : 'both, as shown',
+    draw: () => drawView([root.current.querySelector('.qiv-names'), stage.current].filter(Boolean)),
+  } : null;
+  const export_menu = ({ close }) => <ExportMenu
+    images={exported_images}
+    differences={exported_differences}
+    all={exported_all}
+    filter={filter}
+    baseName={base_name}
+    rows={n_way}
+    hint={changedAdjustments(adjustments).length > 0 ? `Copied with the adjustments: ${describeAdjustments(adjustments).join(', ')}` : null}
+    notify={notify}
+    close={close}
+  />;
 
   const zoom = useZoom(controller);
   // How far each image is from the anchor shows on its tile; the panel compares them all
@@ -1515,6 +1511,7 @@ export const ImageViewer = ({
       {pane('b')}
       {n_way && others.map(({ image: other, index: place }) => <Tile
         key={place}
+        place={place}
         image={other}
         name={tileName(other, place)}
         {...tileColor(other, place)}
@@ -1550,6 +1547,7 @@ export const ImageViewer = ({
       />)}
       {versus && (n_way ? ['a'] : ['a', 'b']).map(name => <Tile
         key={`versus-${name}`}
+        place={`versus-${name}`}
         image={images[name]}
         name={names[name]}
         color={hidden ? '#5f6b7c' : name === 'a' ? 'var(--qiv-a, #2d72d2)' : 'var(--qiv-b, var(--qiv-reference))'}

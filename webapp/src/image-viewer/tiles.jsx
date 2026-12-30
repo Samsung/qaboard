@@ -12,6 +12,8 @@ import { Icon, Spinner } from './ui';
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 
 export const Tile = ({
+  // which tile it is, for what looks for it in the page (data-tile)
+  place,
   image,
   name,
   color,
@@ -115,6 +117,7 @@ export const Tile = ({
   return <div
     ref={root}
     className={`qiv-tile qiv-tile-${mode}`}
+    data-tile={place}
     style={{ left, top, width, height, visibility: hidden ? 'hidden' : undefined, zIndex: hidden ? 0 : zIndex }}
     onPointerMove={event => controller.hover('a', event.clientX, event.clientY)}
     onPointerLeave={() => controller.unhover()}
