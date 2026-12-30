@@ -34,6 +34,8 @@ what's selected (`src/routing/selection.js`), Blueprint 6, React Router 8, D3, P
   the URL `commitQuery` asks and its test fails: keep both the same, else browsers download commits twice.
 - Loading must not move the page: a viewer keeps about its height while its code and files load (`viewers/loadingRoom.jsx`),
   and the commit page waits up to a second for the reference and the project (`useIsOpening`). Tested in `e2e/images.spec.js`.
+- Coming back to a list must not show it loading: what's kept between visits, and what isn't, is in `api/queryClient.js` (`kept_list`). An
+  answer that people have nothing somewhere decides what they see: check it again before you remember it (`useOwnResults`).
 - Icons: write their names as literals in the code (`icon="add"`, in any expression or map). A name built at runtime
   (`` `${x}-sign` ``) or read from data shows a moment later (`blueprintIcons.js`). There are no icon fonts.
 

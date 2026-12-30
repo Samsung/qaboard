@@ -22,6 +22,16 @@ const optional_lists = ['summary_metrics', 'dashboard_metrics', 'dashboard_evolu
 // that were not declared: components show them with neutral definitions (metric_info in metrics/metricDefinitions.js).
 /** @type {(qatools_metrics: Record<string, any> | null | undefined, definitions?: Definitions | null) => Metrics | null | undefined} */
 export const normalize_metrics = (qatools_metrics, definitions) => {
+  // The commits of a list share their metrics file (with_configs in queries.js): they share what we make of it too
+  if (!qatools_metrics || definitions) return compute_metrics(qatools_metrics, definitions);
+  if (!normalized_files.has(qatools_metrics)) normalized_files.set(qatools_metrics, compute_metrics(qatools_metrics));
+  return normalized_files.get(qatools_metrics);
+};
+
+/** @type {WeakMap<object, Metrics | null | undefined>} */
+const normalized_files = new WeakMap();
+/** @type {(qatools_metrics: Record<string, any> | null | undefined, definitions?: Definitions | null) => Metrics | null | undefined} */
+const compute_metrics = (qatools_metrics, definitions) => {
   const merged = merge_metrics_definitions(qatools_metrics, definitions);
   if (!merged) return merged;
   const lists = Object.fromEntries(optional_lists
