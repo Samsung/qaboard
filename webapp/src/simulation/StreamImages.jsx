@@ -1,5 +1,5 @@
-// The images of the block selected: what it reads and what it writes, in the app's image viewer. After a simulation,
-// each is shown with the original run's.
+// The images of a run: what its pipeline started from and what it gave, in the app's image viewer. After a simulation, its
+// output is shown with the original run's.
 import { useMemo } from "react";
 
 import { ProvideComparison, useComparison } from "../comparison/useComparison";
@@ -8,36 +8,22 @@ import { image_colors } from "./Palette";
 
 const alone = [];
 
-// The stream shown: the one picked, else the first that runs save
-export const shownStream = (streams, picked) => streams.find(stream => stream.file && stream.name === picked) ?? streams.find(stream => stream.file);
+/** The stream an image is, on its tab */
+export const StreamTab = ({ image }) => image && <span className="qa-sim-stream-tab">{image.name}</span>;
 
-// Streams are tabs, also when there's only one: the input and the output look the same
-export const StreamTabs = ({ streams, shown, onPick }) => streams.map(stream => <button
-  key={stream.name}
-  type="button"
-  aria-pressed={stream === shown}
-  disabled={!stream.file}
-  title={stream.file ? undefined : "The runs don't save this stream"}
-  onClick={() => onPick(stream.name)}
->{stream.name}</button>);
-
-export const StreamFile = ({ streams, shown, max_height, card_props }) => {
-  if (!shown) return <p className="qa-sim-note">The runs don't save {streams.length > 1 ? 'these streams' : 'this stream'}.</p>;
-  // the card reads what to show in a project's configuration: this one shows the stream's file
-  const config = { outputs: { visualizations: [{ name: 'stream', path: shown.file, style: { maxHeight: max_height }, one_run: true }] } };
-  return <OutputCard key={shown.file} {...card_props} config={config}/>;
+/** Up to which block the runs shown went, when one stopped before the end: "up to denoise" */
+export const until_label = ({ label, original, images, original_images }) => {
+  const [until, before] = [images.until, original ? original_images.until : images.until];
+  if (until === before) return until && `up to ${until}`;
+  return [until && `${label}: up to ${until}`, before && `original: up to ${before}`].filter(Boolean).join(', ');
 };
 
-const StreamImage = ({ title, streams, name, picked, onPick, max_height, card_props }) => {
-  if (streams.length === 0) return null;
-  const shown = shownStream(streams, picked);
-  return <section className="qa-sim-image" aria-label={`${title} of ${name}`}>
-    <h4>
-      {title}
-      <StreamTabs {...{ streams, shown, onPick }}/>
-    </h4>
-    <StreamFile {...{ streams, shown, max_height, card_props }}/>
-  </section>;
+/** `file_ref`: the original run's image, another file when they didn't stop after the same block */
+export const StreamFile = ({ image, file_ref, max_height, card_props }) => {
+  if (!image) return <p className="qa-sim-note">The project doesn't say where runs save this image.</p>;
+  // the card reads what to show in a project's configuration: this one shows the image's file
+  const config = { outputs: { visualizations: [{ name: 'stream', path: image.file, path_ref: file_ref, style: { maxHeight: max_height }, one_run: true }] } };
+  return <OutputCard key={image.file} {...card_props} config={config}/>;
 };
 
 /** What every image of a simulation gets: the run shown and the original one, their names and colors */
@@ -56,31 +42,15 @@ export const OnlyTheseRuns = ({ labels, children }) => {
   return <ProvideComparison value={comparison}>{children}</ProvideComparison>;
 };
 
-export const has_files = ({ inputs, block }) => [...inputs, ...block?.outputs ?? alone].some(stream => stream.file);
-export const pick_key = (side, block) => `${side} ${block?.id}`;
+export const has_files = ({ images }) => !!(images.input || images.output);
 
-/**
- * `output`: the run shown, `original`: the run it was simulated from (null when it's the one shown).
- * `picks`: the stream people chose, by block and side: {"in denoise": "raw"}, `onPick(picks)`: the one that changed.
- * `height`: the room there is, for the input and the output one under the other
- */
-export const StreamImages = ({ project, commit, config, output, original, label, block, inputs, picks, onPick, height, palette, controls, onControlsChange }) => {
+/** For projects that don't say where the images are: what the run's card shows */
+export const Visualizations = ({ project, commit, config, output, original, label, has_blocks, palette, controls, onControlsChange }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
-  const outputs = block?.outputs ?? alone;
-  // without scrolling: each also has its title, and the viewer's toolbar and values
-  const n_shown = [inputs, outputs].filter(streams => streams.some(stream => stream.file)).length;
-  const max_height = Math.max(140, Math.round(height / Math.max(1, n_shown)) - 140);
-  const image_of = (title, side, streams) => {
-    const key = pick_key(side, block);
-    return <StreamImage key={key} title={title} name={block?.name} streams={streams} picked={picks[key]} onPick={stream => onPick({ [key]: stream })} max_height={max_height} card_props={card_props}/>;
-  };
   return <OnlyTheseRuns labels={card_props.labels}>
-    {has_files({ inputs, block }) ? <>
-      {image_of('Input', 'in', inputs)}
-      {image_of('Output', 'out', outputs)}
-    </> : <div className="qa-sim-visualizations">
-      {block && <p className="qa-sim-note">The project doesn't say where runs save this block's streams: these are the run's visualizations.</p>}
+    <div className="qa-sim-visualizations">
+      {has_blocks && <p className="qa-sim-note">The project doesn't say where runs save their images: these are the run's visualizations.</p>}
       <OutputCard {...card_props} config={config}/>
-    </div>}
+    </div>
   </OnlyTheseRuns>;
 };

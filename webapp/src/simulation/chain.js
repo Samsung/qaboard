@@ -164,8 +164,23 @@ export const stream_ends = (blocks, end) => {
   return new Set(others.length || side === 'out' ? [end, ...others].map(end_key) : []);
 };
 
-/** Where the run saved what the block reads: its own `file` for the input, else its source's for that output */
-export const input_streams = (blocks, index) => (blocks[index]?.inputs ?? []).map(input => {
-  const source = blocks[source_of(blocks, index, input.name)];
-  return { ...input, from: source?.name ?? null, file: input.file ?? source?.outputs.find(output => output.name === input.name)?.file ?? null };
-});
+const saved_by = block => {
+  const stream = block.outputs?.find(output => output.file);
+  return stream ? { name: stream.name, file: stream.file } : null;
+};
+/**
+ * A run gives one image, whatever block people look at: {input, output: {name, file} or null, until}.
+ * `output`: what the last block that ran saved, its first stream. `until`: that block's name when the run stopped before
+ * the end. `input`: what the pipeline starts from: a file a block reads that no block writes, else what the first writes.
+ * `blocks`: from blocks_of_run(), with the run's own values
+ */
+export const run_images = blocks => {
+  const last = blocks.findLast(block => block.enabled && !block.bypassed && !block.after_stop && saved_by(block));
+  const own = blocks.flatMap((block, index) => (block.inputs ?? []).filter(input => input.file && source_of(blocks, index, input.name) < 0))[0];
+  const first = blocks.find(block => !block.inputs?.length && saved_by(block));
+  return {
+    input: own ? { name: own.name, file: own.file } : first ? saved_by(first) : null,
+    output: last ? saved_by(last) : null,
+    until: last && blocks.some(block => block.after_stop) ? last.name : null,
+  };
+};

@@ -1,4 +1,4 @@
-// The window of a simulation's images (imagesWindow.js): the block selected in the simulation, its input next to its
+// The window of a simulation's images (imagesWindow.js): those of the run shown in the simulation, its input next to its
 // output, as large as the window. It covers the page it's in.
 // Under its caption, one toolbar for the image selected: its viewer puts its tools there, its analysis under the images
 // and its values in the last line (`outside`). The input is large, small on the left, or folded in a strip along the side.
@@ -10,9 +10,8 @@ import { usePrefsStore } from "../stores/prefs";
 import { ImageViewerOutside } from "../viewers/images/outside";
 import { PalettePicker, tile_colors } from "./Palette";
 import { Arrow, PixelSign } from "./PixelIcons";
-import { OnlyTheseRuns, StreamFile, StreamImages, StreamTabs, has_files, pick_key, shownStream, useCardProps } from "./StreamImages";
+import { OnlyTheseRuns, StreamFile, StreamTab, Visualizations, has_files, until_label, useCardProps } from "./StreamImages";
 import { useSimulationView } from "./imagesWindow";
-import { useWindowSize } from "./useWindowSize";
 import "./simulation.css";
 import "./chrome.css";
 import "./clean.css";
@@ -20,9 +19,8 @@ import "./clean.css";
 export const ImagesWindow = ({ id, project, commit, config, palette, look }) => {
   const [view, change] = useSimulationView(id);
   const onControlsChange = useMemo(() => controls => change({ controls }), [change]);
-  const onPick = useMemo(() => pick => change({ pick }), [change]);
   // the page names its tab after the commit, and again when its runs change
-  const title = view && `Images · ${[view.block?.name, view.label].filter(Boolean).join(' · ')}`;
+  const title = view && `Images · ${view.label}`;
   useEffect(() => {
     if (!title) return;
     const say = () => { if (document.title !== title) document.title = title; };
@@ -32,14 +30,13 @@ export const ImagesWindow = ({ id, project, commit, config, palette, look }) => 
     return () => observer.disconnect();
   }, [title]);
 
-  return <ImagesPage {...{ view, project, commit, config, palette, look, onControlsChange, onPick }} testid="simulation-images-window">
+  return <ImagesPage {...{ view, project, commit, config, palette, look, onControlsChange }} testid="simulation-images-window">
     <Button size="small" variant="minimal" icon="import" text="Put back" title="Close this window: the images go back in the simulation" onClick={() => window.close()}/>
   </ImagesPage>;
 };
 
 /** The images over the whole page: of their own window, or of the simulation (their full screen). `children`: the button that leaves them */
-export const ImagesPage = ({ view, project, commit, config, palette, look, onControlsChange, onPick, testid, children }) => {
-  const { height } = useWindowSize();
+export const ImagesPage = ({ view, project, commit, config, palette, look, onControlsChange, testid, children }) => {
   // the page behind is there for its data only
   useEffect(() => {
     const page = document.documentElement;
@@ -50,16 +47,16 @@ export const ImagesPage = ({ view, project, commit, config, palette, look, onCon
   return <div className="qa-sim" data-full-screen data-testid={testid}>
     <div className="qa-sim-bar">
       <div className="qa-sim-run">
-        <h2>Images {view?.block?.name}</h2>
+        <h2>Images</h2>
         {view && <span>{view.output.test_input_path} · {view.label}</span>}
       </div>
       <PalettePicker {...{ palette, look }}/>
       <div className="qa-sim-end">{children}</div>
     </div>
     {!view ? <div className="qa-sim-sheet qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>Waiting for the simulation…</div>
-      : view.output.is_pending || view.not_run || !has_files(view)
-        ? <div className="qa-sim-sheet"><StreamsOf {...{ view, project, commit, config, palette, onControlsChange, onPick }} height={height - 50}/></div>
-        : <Images {...view} {...{ project, commit, palette, onControlsChange, onPick }}/>}
+      : view.output.is_pending || !has_files(view)
+        ? <div className="qa-sim-sheet"><StreamsOf {...{ view, project, commit, config, palette, onControlsChange }}/></div>
+        : <Images {...view} {...{ project, commit, palette, onControlsChange }}/>}
   </div>;
 };
 
@@ -98,25 +95,26 @@ const useRoom = () => {
 };
 
 // An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
-// `on_sheet`: the page's tab is its title, and the streams are tabs of the image's sheet, like the names of images compared
-const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, tileColors, ...streams }) => {
+// `on_sheet`: the page's tab is its title, and the stream's is on the image's sheet, like the names of images compared
+// `until`: up to which block the runs went, when they stopped before the end
+const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, until, tileColors, ...file }) => {
   const [room, height] = useRoom();
   const [width, onStageWidth] = useState(null);
   const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, evenly: true, tileColors, onStageWidth }), [selected, outside, tileColors]);
   const select = event => { if (!event.target.closest('.qa-sim-folds')) onSelect(); };
-  return <section ref={room} className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={streams.shown && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
-    <h3><strong className={on_sheet ? 'qa-sim-page-tab' : undefined}>{title}</strong>{!on_sheet && <StreamTabs {...streams}/>}{after}</h3>
+  return <section ref={room} className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={file.image && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
+    <h3><strong className={on_sheet ? 'qa-sim-page-tab' : undefined}>{title}</strong>{!on_sheet && <StreamTab image={file.image}/>}{until && <small className="qa-sim-until" title={until}>{until}</small>}{after}</h3>
     <div className="qa-sim-room">
-      {on_sheet && <div className="qa-sim-sheet-tabs"><StreamTabs {...streams}/></div>}
+      {on_sheet && <div className="qa-sim-sheet-tabs"><StreamTab image={file.image}/></div>}
       <ImageViewerOutside value={around}>
-        {height !== null && <StreamFile {...streams} max_height={Math.max(100, height - (on_sheet ? sheet_tabs_height : 0))}/>}
+        {height !== null && <StreamFile {...file} max_height={Math.max(100, height - (on_sheet ? sheet_tabs_height : 0))}/>}
       </ImageViewerOutside>
     </div>
   </section>;
 };
 
 
-const Images = ({ project, commit, output, original, label, block, inputs, picks, onPick, palette, controls, onControlsChange }) => {
+const Images = ({ project, commit, output, original, label, images, original_images, palette, controls, onControlsChange }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
   const saved_size = usePrefsStore(state => state.simulationInput);
   const setSize = usePrefsStore(state => state.setSimulationInput);
@@ -129,12 +127,9 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
   // under the images: the regions of interest, or the analysis
   const [showRegions, onShowRegionsChange] = useState(false);
   const outside = useMemo(() => ({ tools, values, analysis, icons, showAnalysis, onShowAnalysisChange, showRegions, onShowRegionsChange }), [tools, values, analysis, showAnalysis, onShowAnalysisChange, showRegions]);
-  const size = inputs.length === 0 ? 'none' : ['small', 'closed'].includes(saved_size) ? saved_size : 'large';
+  const size = !images.input ? 'none' : ['small', 'closed'].includes(saved_size) ? saved_size : 'large';
   const selected = selection === 'in' && ['large', 'small'].includes(size) ? 'in' : 'out';
-  const frame_of = (title, side, streams) => {
-    const key = pick_key(side, block);
-    return { title, name: block?.name, streams, shown: shownStream(streams, picks[key]), onPick: stream => onPick({ [key]: stream }), selected: selected === side, onSelect: () => setSelection(side), outside };
-  };
+  const frame_of = (title, side, image) => ({ title, name: label, image, selected: selected === side, onSelect: () => setSelection(side), outside });
   // Without the panel, a large input would leave the output as small, in the middle of empty space: it's small meanwhile
   const has_panel = !!(showAnalysis || showRegions);
   const had_panel = useRef(has_panel);
@@ -153,7 +148,7 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
     <div className="qa-sim-frames" data-input={size} data-compared={!!original || undefined}>
       {/* the same run's: what it's compared with is picked in its tools */}
       {['large', 'small'].includes(size) && <Frame
-        {...frame_of('Input', 'in', inputs)}
+        {...frame_of('Input', 'in', images.input)}
         on_sheet
         card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
         after={<span className="qa-sim-folds">
@@ -165,7 +160,9 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
       />}
       {size === 'closed' && <button type="button" className="qa-sim-strip" title="Show the input" onClick={() => setSize('small')}><Arrow to="right"/>Input</button>}
       <Frame
-        {...frame_of('Output', 'out', block?.outputs ?? [])}
+        {...frame_of('Output', 'out', images.output)}
+        file_ref={original ? original_images.output?.file : undefined}
+        until={until_label({ label, original, images, original_images })}
         tileColors={tile_colors[palette]}
         card_props={card_props}
       />
@@ -184,7 +181,7 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
  * The same in the simulation, where there is little room: the input is over the output and folds in its title, the tools are
  * in a window at the right of the simulation (`tools`: its element), and the analysis opens under the output, in the place of the input.
  */
-export const PanelImages = ({ tools, project, commit, output, original, label, block, inputs, picks, onPick, palette, controls, onControlsChange }) => {
+export const PanelImages = ({ tools, project, commit, output, original, label, images, original_images, palette, controls, onControlsChange }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
   const shows_input = usePrefsStore(state => state.simulationPanelInput);
   const setShowsInput = usePrefsStore(state => state.setSimulationPanelInput);
@@ -197,7 +194,7 @@ export const PanelImages = ({ tools, project, commit, output, original, label, b
   const [folded, setFolded] = useState(false);
   const has_panel = !!(showAnalysis || showRegions);
   const input_open = shows_input && !folded;
-  const selected = selection === 'in' && input_open && inputs.length > 0 ? 'in' : 'out';
+  const selected = selection === 'in' && input_open && images.input ? 'in' : 'out';
   const outside = useMemo(() => {
     // (that of the input is under the input: both stay)
     const opens = (open, still) => {
@@ -214,23 +211,22 @@ export const PanelImages = ({ tools, project, commit, output, original, label, b
     setShowsInput(!input_open);
     setFolded(false);
   };
-  const frame_of = (title, side, streams) => {
-    const key = pick_key(side, block);
-    return { title, name: block?.name, streams, shown: shownStream(streams, picks[key]), onPick: stream => onPick({ [key]: stream }), selected: selected === side, onSelect: () => setSelection(side), outside };
-  };
-  const input = frame_of('Input', 'in', inputs);
+  const frame_of = (title, side, image) => ({ title, name: label, image, selected: selected === side, onSelect: () => setSelection(side), outside });
+  const input = frame_of('Input', 'in', images.input);
   const fold = <button type="button" className="qa-sim-sign-fold" aria-expanded={input_open} aria-label={`${input_open ? 'Hide' : 'Show'} the input`} title={`${input_open ? 'Hide' : 'Show'} the input`} onClick={toggleInput}><PixelSign name={input_open ? 'minus' : 'plus'}/></button>;
   return <OnlyTheseRuns labels={card_props.labels}>
     <div className="qa-sim-docked">
       <div className="qa-sim-docked-images">
         <div className="qa-sim-frames" data-stacked>
-          {inputs.length > 0 && (input_open ? <Frame
+          {images.input && (input_open ? <Frame
             {...input}
             card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
             after={<span className="qa-sim-folds">{fold}</span>}
-          /> : <div className="qa-sim-folded"><strong>Input</strong> {input.shown?.name}{fold}</div>)}
+          /> : <div className="qa-sim-folded"><strong>Input</strong> {images.input.name}{fold}</div>)}
           <Frame
-            {...frame_of('Output', 'out', block?.outputs ?? [])}
+            {...frame_of('Output', 'out', images.output)}
+            file_ref={original ? original_images.output?.file : undefined}
+            until={until_label({ label, original, images, original_images })}
             tileColors={tile_colors[palette]}
             card_props={card_props}
           />
@@ -248,8 +244,7 @@ export const PanelImages = ({ tools, project, commit, output, original, label, b
   </OnlyTheseRuns>;
 };
 
-/** The images of a view, or why there are none (its run isn't done, or stopped before the block): the same in the window and in the simulation */
+/** What there is without images: the run isn't done, or the project doesn't say where they are. The same in the window and in the simulation */
 export const StreamsOf = ({ view, ...props }) => view.output.is_pending
   ? <div className="qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>{view.label} {is_running(view.output) ? 'is running' : 'waits to start'}…</div>
-  : view.not_run ? <p className="qa-sim-note">{view.not_run}</p>
-  : <StreamImages {...view} {...props}/>;
+  : <Visualizations {...view} {...props}/>;

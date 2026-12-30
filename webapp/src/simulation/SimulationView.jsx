@@ -19,7 +19,7 @@ import { batchSubmissions } from "../components/logs/submissions";
 import { useProjectParams } from "../components/tuning/ProjectParams";
 import { check_value } from "../components/tuning/values";
 import { no_catalog } from "../components/tuning/params";
-import { blocks_of_run, chain_from, change_label, input_streams } from "./chain";
+import { blocks_of_run, chain_from, change_label, run_images } from "./chain";
 import { close_simulation, find_run, same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
 import { ListScroll } from "./ListScroll";
 import { BlockList } from "./BlockList";
@@ -33,7 +33,6 @@ import { ImagesPage, ImagesWindow, PanelImages, StreamsOf } from "./ImagesWindow
 import { has_files } from "./StreamImages";
 import { useImagesWindow, window_param } from "./imagesWindow";
 import { useFullScreen } from "./useFullScreen";
-import { useWindowSize } from "./useWindowSize";
 import "./simulation.css";
 import "./chrome.css";
 import "./clean.css";
@@ -41,7 +40,6 @@ import "./clean.css";
 const no_edits = {};
 const no_files = {};
 const no_parameters = {};
-const no_picks = {};
 
 const show_simulation = output => updateSelected({ simulated: output ? String(run_ref(output)) : undefined }, { replace: true, defaults: url_defaults });
 
@@ -75,8 +73,6 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
     setWasFullScreen(full_screen);
     showOnScreen('images');
   };
-  // what is above and below the panels: the page's header and the simulation's own bars
-  const around = full_screen ? 100 : header_height + 140;
   const situation = useBatchSituation(project, { commit });
   const simulations = useMemo(() => simulations_of(commit, run), [commit, run]);
   const opened = simulations.find(({ output }) => String(run_ref(output)) === opened_ref) ?? null;
@@ -168,24 +164,20 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const shown = opened?.output ?? run;
   const ready = !shown.is_pending;
   const name = opened ? `Run ${opened.number}` : 'original';
-  const shown_blocks = blocks_of_run(chain, { ...originals, ...shown.extra_parameters });
-  const stopped_after = shown_blocks[selected]?.after_stop ? shown_blocks.find(b => b.stops).name : null;
+  // (what a simulation doesn't say, it ran as the original did)
+  const images_of = output => run_images(blocks_of_run(chain, { ...originals, ...output.extra_parameters }));
   const why_not = !user.is_logged ? 'Sign in to run it' : situation.blocked ? 'Nothing runs batches from here' : !catalog.available ? "The project's parameters aren't known yet"
     : loading ? 'Reading the parameters' : invalid.length ? `Not valid: ${invalid.join(', ')}` : undefined;
   const shown_metrics = useMetricKeys(project, metrics, shown.metrics ?? no_parameters);
 
-  // What the images show, here or in their own window. `picks`: the streams people chose
-  const { height: window_height } = useWindowSize();
-  const [picks, setPicks] = useState(no_picks);
-  const onPick = pick => setPicks(picks => ({ ...picks, ...pick }));
-  const view = { output: shown, original: opened ? run : null, label: name, block, inputs: input_streams(shown_blocks, selected), picks,
-    not_run: stopped_after ? `${opened ? name : 'The original run'} stopped after ${stopped_after}: ${block.name} didn't run.` : !block && blocks.length > 0 ? 'Select a block to see its images.' : null };
+  // What the images show, here or in their own window: the run's, whatever block is selected
+  const view = { output: shown, original: opened ? run : null, label: name, images: images_of(shown), original_images: images_of(run), has_blocks: blocks.length > 0 };
   const { image_mode, image_diff, diff } = controls;
   // where the image selected puts its tools
   const [tools, setTools] = useState(null);
   const images_window = useImagesWindow({
     view: { ...view, controls: { image_mode, image_diff, diff } },
-    onChange: ({ pick, controls: changes }) => pick ? onPick(pick) : onControlsChange(changes),
+    onChange: ({ controls: changes }) => onControlsChange(changes),
   });
   const panels = usePanels(images_window.is_open);
   const { closed } = panels;
@@ -278,9 +270,9 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {images_window.is_open ? <button type="button" className="qa-sim-panel qa-sim-images-out" title="Close the images' window and put them back here" onClick={images_window.close}>
           <Icon icon="import" size={14}/>
           <span>Bring the images back</span>
-        </button> : closed.images ? <ClosedPanel panels={panels} name="images" label="Images">{block && <small>{block.name}</small>}</ClosedPanel> : <div className="qa-sim-panel">
+        </button> : closed.images ? <ClosedPanel panels={panels} name="images" label="Images"><small>{name}</small></ClosedPanel> : <div className="qa-sim-panel">
           <h3>
-            Images {block && <small>{block.name}</small>}
+            Images <small>{name}</small>
             <span className="qa-sim-take-outs">
               <CloseArrow panels={panels} name="images" label="Images" to="right"/>
               <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
@@ -288,8 +280,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
             </span>
           </h3>
           {/* one viewer at a time: the keys are for the one people see */}
-          {images_full ? null : !view.output.is_pending && !view.not_run && has_files(view) ? <PanelImages {...view} {...{ tools, project, commit, palette, controls, onControlsChange, onPick }}/> : <div className="qa-sim-scroll">
-            <StreamsOf {...{ view, project, commit, config, palette, controls, onControlsChange, onPick }} height={window_height - around - 40}/>
+          {images_full ? null : !view.output.is_pending && has_files(view) ? <PanelImages {...view} {...{ tools, project, commit, palette, controls, onControlsChange }}/> : <div className="qa-sim-scroll">
+            <StreamsOf {...{ view, project, commit, config, palette, controls, onControlsChange }}/>
           </div>}
         </div>}
       </div>
@@ -317,7 +309,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
       </div>
     </aside>}
     </div>
-    {images_full && <ImagesPage {...{ project, commit, config, palette, look, onControlsChange, onPick }} view={{ ...view, controls }} testid="simulation-images-full">
+    {images_full && <ImagesPage {...{ project, commit, config, palette, look, onControlsChange }} view={{ ...view, controls }} testid="simulation-images-full">
       <Button size="small" variant="minimal" icon="minimize" aria-label="Back to the simulation" title="Back to the simulation (Esc)" onClick={() => showOnScreen(was_full_screen ? 'simulation' : null)}/>
     </ImagesPage>}
   </>;
