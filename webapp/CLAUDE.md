@@ -79,7 +79,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   `/image-viewer.html?images=5`, `/image-viewer.html?edit` (editable regions), `/metrics-table.html?runs=2000&metrics=30`); the parameters are at the top of its `playground.jsx`.
 - `rerun/`: the package is pinned, its JS API changes between versions. Its WebAssembly is 75 MB. Headless Chromium needs
   SwiftShader for it (`e2e/recordings.spec.js`), and Playwright's emulated device scale factor breaks its UI: screenshots at
-  2x need a real one (`docs-media/standins/make.py`).
+  2x need a real one (`docs-media/shots/lib/window.ts`).
 - **The app of `qa mcp`** (`src/mcp-app/`) is one HTML file built apart (`npm run build:mcp-app`, part of `npm run build`): the
   build fails when it imports a file of the web app other than the standalone viewers and those listed in `vite.mcp-app.config.js`. What it shows is written by whoever sent
   the results, maybe with a `qa` of another version: render it as text (`text()` in `format.js`), never as HTML. Checked in a

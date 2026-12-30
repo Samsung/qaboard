@@ -1,0 +1,30 @@
+# The pipelines of the shots commit/pipeline* (docs-media/shots.yaml)
+calibration-images:
+  inputs: [charts/color-chart.png, charts/flat-gray.png]
+  matrix:
+    configs: [base, low-light, night]
+
+evaluation-images:
+  inputs: [charts/slanted-edge.png, charts/siemens-star.png, charts/color-chart.png, charts/zone-plate.png]
+  matrix:
+    configs: [base, low-light]
+
+calibration:
+  type: pipeline
+  steps:
+  - {batch: calibration-images, label: calibration}
+  - run: python qa/calibrate.py {steps.calibration-images.output_dirs} --output {output_dir}/calibration.yaml
+  - batch: evaluation-images
+    configs: ["{output_dir}/calibration.yaml"]
+  - run: python qa/report.py {steps.evaluation-images.runs_file} {output_dir}
+
+calibration-publish:
+  type: pipeline
+  steps:
+  - {batch: calibration-images, label: calibration, use_cache: true}
+  - run: python qa/calibrate.py {steps.calibration-images.output_dirs} --output {output_dir}/calibration.yaml
+  - batch: evaluation-images
+    configs: ["{output_dir}/calibration.yaml"]
+  - run: python qa/report.py {steps.evaluation-images.runs_file} {output_dir}
+  - run: python qa/publish_profile.py {output_dir}/calibration.yaml
+    allow_failure: true

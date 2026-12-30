@@ -170,7 +170,7 @@ const SignalsViewer = ({ signals: choices, onControlsChange, format, ...props })
       : shown.length === 0 ? <p className={styles.note}>Pick the signals to show.</p>
       : <Curves
           sides={sides} missing={missing} x={axis_name(plot.x)} x_axis={x_axis} columns={shown} plan={plan} log={false} shown_at_first={Infinity}
-          width={fit(px(style?.width, '840'))} room={style?.width ? undefined : room} fit={fit} layout={layout} side_by_side={side_by_side}
+          width={fit(px(style?.width, 840, room))} room={style?.width ? undefined : room} fit={fit} layout={layout} side_by_side={side_by_side}
           project={project} name={name} path={path} config={config} is_dark={is_dark}
         />}
   </div>;
