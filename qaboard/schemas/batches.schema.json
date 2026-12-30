@@ -42,6 +42,7 @@
       "properties": {
         "inputs": {"$ref": "#/$defs/inputs"},
         "tests": {"$ref": "#/$defs/inputs", "deprecated": true, "description": "Old name of `inputs`."},
+        "collections": {"$ref": "#/$defs/collections"},
         "configs": {"$ref": "#/$defs/configurations"},
         "configurations": {"$ref": "#/$defs/configurations", "description": "Same as configs."},
         "configuration": {"$ref": "#/$defs/configurations", "description": "Same as configs."},
@@ -101,6 +102,39 @@
         "batches_file": {"description": "Same as batches-file."}
       },
       "additionalProperties": false
+    },
+
+    "collections": {
+      "description": "Collections of inputs saved in QA-Board, e.g. `night/hard-cases@2` (without `@2`, the latest version). Their runs come before those of `inputs`. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#collections",
+      "anyOf": [
+        {"type": "string"},
+        {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/collection"}}
+      ]
+    },
+
+    "collection": {
+      "anyOf": [
+        {"type": "string", "description": "A collection's name, and maybe its version: `night/hard-cases@2`. Another project's: `group/repo:night/hard-cases`."},
+        {
+          "type": "object",
+          "description": "A collection under `name`, and the settings of its runs. Its inputs know their database: no `database` nor `globs`.",
+          "required": ["name"],
+          "properties": {
+            "name": {"type": "string", "description": "e.g. `night/hard-cases@2`"},
+            "configs": {"$ref": "#/$defs/configurations"},
+            "configurations": {"$ref": "#/$defs/configurations"},
+            "configuration": {"$ref": "#/$defs/configurations"},
+            "platform": {"$ref": "#/$defs/platform"},
+            "type": {"type": "string", "description": "The type of the inputs, one of inputs.types in qaboard.yaml."},
+            "local": {"$ref": "#/$defs/local_runner"},
+            "lsf": {"$ref": "#/$defs/lsf_runner"},
+            "celery": {"$ref": "#/$defs/celery_runner"},
+            "dask": {"$ref": "#/$defs/dask_runner"},
+            "kubernetes": {"$ref": "#/$defs/kubernetes_runner"}
+          },
+          "additionalProperties": false
+        }
+      ]
     },
 
     "inputs": {

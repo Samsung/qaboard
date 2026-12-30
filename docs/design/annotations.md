@@ -29,7 +29,7 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
 
 ## What ships
 - **Rectangles on inputs**, drawn and labelled in the Inputs viewer, saved in QA-Board's database, in **the input's own
-  pixels, as the image is shown (EXIF orientation applied)**: `x, y, w, h`, integers, `w, h > 0`, inside the image.
+  pixels, as the image is shown (EXIF orientation applied)**: `x, y, w, h`, kept to 1/100th of a pixel (datasets' boxes and models' aren't on whole pixels; those drawn are), `w, h > 0`, inside the image.
   Regions are typed (`type: bbox`, the only one for now): others, for sounds, videos or texts, need no migration.
   They show on the input and on every image made from it (runs' outputs), scaled from the input's size.
 - **Sets**: every box is in one set, named like a path (`noise/flat-areas`). By default everyone who can open the input
@@ -49,12 +49,28 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
   input (`collection_members.region`, reserved since milestone 1). Collection pages show them cropped, scripts get
   `item.region`, batches give each crop's run its region (`RunContext.input_region`).
 
-- **From Python**: `qaboard.annotations.find("dana/missed", label="car")` lists a set's regions, like a collection's items: read them, or save
-  them with `qaboard.collections.create()` or `save()`.
+- **From Python**: `qaboard.annotations.find("dana/missed", labels="car")` lists the regions of sets, of some labels, on some files, like a collection's items:
+  read them, or save them with `qaboard.collections.create()` or `save()`. In the batches QA-Board starts too: their tokens read annotations.
 
 Waits: annotating from code, per-set rules (snapping, fixed sizes, allowed labels),
 copying external annotations into a set, pins and favorites of sets (collections have them), exporting crops as files, `inputs.load()` and the training cache
 (milestone 3). Masks, polygons, points: not planned (see above).
+
+## Annotations in batches
+Decided in December 2026. **Not built**, but for what reads them (`POST /facts/find`, below). Today a batch runs on regions through a collection of them, and `run()`
+gets `context.input_region`.
+
+- **`annotations: {sets, labels}` in a batch chooses what its runs receive**, not which inputs run: an input without any of these annotations runs too,
+  with an empty list. Without this, a detector would never be measured on images that have nothing to find.
+- **`context.annotations`**: the annotations of the run's input that the batch's filter kept, e.g. the ground truth and one's own, to compute a score at the end of `run()`.
+- **`one_run_per: annotation`** in the batch makes a run per annotation; the default is `input`. Then `context.annotation`, singular, is the one the run is about, and
+  `context.annotations` still has all of them: simulate a crop, then look at what else is there. Without it, `context.annotation` is `None`.
+- **`context.annotation` replaces `context.input_region`**, with its labels, set and version next to its `region`. A region that a script made has a `region` only. We
+  don't keep the old name: nothing released has it.
+- The labels are then part of what makes a run another run. A long list goes to the run in a file, not in its command line.
+- **Which files**: the endpoint finds a file's annotations however a run split its path between database and path: `/data` + `a/b.raw` is `/` + `data/a/b.raw`. It gives those of
+  files the project never ran on to who could make the project see them (`runs.ingest`, `collections.write`): a first run needs its ground truth. Not files of a repository
+  (a relative database), that are likely another's.
 
 ## The input's size
 Annotations are in the input's pixels, but the Inputs viewer shows the server's preview (at most 1024 px) of formats
@@ -105,8 +121,8 @@ facts
   id bigserial, public_id varchar(32) unique
   set_id        int FK fact_sets.id ON DELETE CASCADE
   input_id      int FK test_inputs.id ON DELETE CASCADE
-  region        jsonb null      null: the whole input; a box: {type: bbox, x, y, w, h, image_width?, image_height?}, integers in
-                                the input's pixels as shown (the API checks them)
+  region        jsonb null      null: the whole input; a box: {type: bbox, x, y, w, h, image_width?, image_height?}, in the
+                                input's pixels as shown, to 1/100th (the API checks them)
   key           text            a box's main label, '' without labels
   value         jsonb null      a box: {labels: [the others], description, color}, null without any
   method str, output_id FK outputs ON DELETE SET NULL (script/model)
@@ -155,6 +171,7 @@ Ids are integer or public ids.
 | GET | `/fact-sets/<id>/labels?q=&project=` | `{labels: [{label, count}]}`: keys and value's labels |
 | GET | `/inputs/annotated?project=` | `{inputs: [public id]}` that have facts, null over 10,000 |
 | GET | `/inputs/<id>/facts?project=&sets=` | `{facts, sets (those with facts, and their count, on this input), image_width, image_height}` |
+| POST | `/facts/find` `{project, sets?, labels?, inputs?, after?, limit?}` | `{facts, sets, inputs, missing, next}`: those of many inputs, by page. Reads only |
 | POST | `/inputs/<id>/facts` `{set?, region, key?, value?, method?, project?}` | 201 `Fact` |
 | PATCH | `/facts/<id>` `{version, region?, key?, value?, project?}` | 409 `stale_version` with the current `fact` |
 | DELETE | `/facts/<id>?version=&project=` | soft delete; `POST /facts/<id>/restore` undoes it |

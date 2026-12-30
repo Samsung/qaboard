@@ -210,7 +210,7 @@ def with_groups(boxes, truth):    # iou() is yours: how much two boxes overlap
     for t in truth:
         if not any(iou(box, t) > 0.5 for box in boxes if box["group"] != "missed"):
             box = {key: t[key] for key in "xywh"}
-            boxes.append({**box, "label": t["annotation"]["labels"][0], "group": "missed"})
+            boxes.append({**box, "label": ", ".join(t["annotation"]["labels"]), "group": "missed"})
     return boxes
 
 # in the loop above
@@ -234,11 +234,12 @@ metrics.
 2. <Anchor id="run-on-regions" />**Cut the region in your code.** A run gets the whole image, and which region it's about: without this
    step, its results are the whole image's.
 
-   ```python title="qa/main.py" {6-8}
-   from PIL import Image
+   ```python title="qa/main.py" {7-9}
+   from PIL import Image, ImageOps
 
    def run(context):
-       image = Image.open(context.input_path)
+       # regions are in the pixels of the photo as shown: phones' photos need to be turned upright
+       image = ImageOps.exif_transpose(Image.open(context.input_path))
        # {"type": "bbox", "x": 352, "y": 196, "w": 160, "h": 206}, or None for a whole input
        if region := context.input_region:
            x, y, w, h = (region[key] for key in "xywh")
@@ -247,8 +248,8 @@ metrics.
    ```
 
    A region of a sound or a video has a `start` and an `end`, in seconds, and in a video maybe a box too:
-   `{"type": "interval", "start": 12.4, "end": 15.0}`. This needs a `qa` newer than 2.2.0: older ones don't give these times to
-   your code, and run the whole input once per region.
+   `{"type": "interval", "start": 12.4, "end": 15.0}`. Regions, boxes too, need a `qa` newer than 2.2.0: older ones don't give
+   them to your code, and run the whole input once per region.
 
    If `run()` never reads the region, `qa batch` warns you, and the run's card says **on the whole input**. In a script,
    `qaboard.start_run(item)` makes a run per region too, and `run.region` has it.

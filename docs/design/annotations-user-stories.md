@@ -47,19 +47,19 @@ The saved area is in the image's own pixels, so other teams can use it without k
 **What she writes.** Her batch picks areas by set and label:
 
 ```yaml
-# proposed: not built yet
+# decided, not built yet
 noise-check:
   inputs: [night/*.raw]
   annotations:
     sets: [noise/*]
-    only: {label: flat-dark}
-    per: input.annotation   # one run per area; by default, one run per image
+    labels: [flat-dark]
+  one_run_per: annotation   # by default: input, one run per image
 ```
 
 **What her run receives.** The image and the area:
 
 ```python
-# proposed: context.annotation is not built yet
+# decided, not built yet. context.annotations has all those of the image that the batch chose
 def run(context):
     area = context.annotation.region   # {type: 'bbox', x, y, w, h}
     image = load(context.input_path)
@@ -78,18 +78,16 @@ def run(context):
 **What he writes.**
 
 ```python
-# proposed: qaboard.annotations is not built yet
 import qaboard
 
-areas = qaboard.annotations.list(sets=['noise/*', 'demosaic/*'], labels=['flat-dark', 'texture'])
-for area in areas:
-    crop = load_crop(area.input.absolute_path, area.region)
-    train_on(crop, label=area.label)
+for area in qaboard.annotations.find(['noise/*', 'demosaic/*'], labels=['flat-dark', 'texture']):
+    crop = load_crop(area.absolute_path, area.region)
+    train_on(crop, label=area.region['annotation']['labels'][0])
 ```
 
 **What he sees.** His training run lists the annotations it used and their versions. If Dana moves a box next week, his earlier result still says what it was trained on.
 
-**What works today.** He can save areas as a versioned collection and read it with `qaboard.collections.get()`. Each item has its region, but not its label.
+**What works today.** The code above. To train again on the same areas, he saves them as a versioned collection and reads it with `qaboard.collections.get()`: each item has its region and its labels. His run doesn't list them by itself.
 
 ## Story 5: a part of a sound recording
 
@@ -113,13 +111,13 @@ for area in areas:
 - Let others edit a set
 - See them on the input and on its runs' images, and find inputs by label
 - Save boxes as a collection of crops, and run a batch on it
+- Read annotations from Python, with their labels (story 4)
+- Regions of sounds and videos (story 5)
 
 **Missing, in the order we need them:**
 
-1. Pick annotations in a batch (story 3)
-2. Read annotations from Python, with their labels (story 4)
-3. Snap boxes to a rule, like aligning to green (story 1)
-4. Regions other than boxes (story 5)
+1. Pick annotations in a batch (story 3). What we decided: "Annotations in batches" in `annotations.md`
+2. Snap boxes to a rule, like aligning to green (story 1)
 
 ## Questions to settle
 
@@ -132,4 +130,3 @@ for area in areas:
 **For the maintainer**
 
 - If a batch can pick annotations, do collections still need crops?
-- Which of the missing parts must be in the first version?

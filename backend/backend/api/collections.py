@@ -31,7 +31,7 @@ from ..inputs import catalog
 from ..inputs.collections import (
   CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref, lookup_projects,
   is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
-  is_shared, is_owner, is_visible_to, name_taken_message, region_key, MAX_DESCRIPTION, MAX_NOTES, SAVED_WITH_REGION,
+  is_shared, is_owner, is_visible_to, name_taken_message, region_key, goes_out, MAX_DESCRIPTION, MAX_NOTES, SAVED_WITH_REGION,
 )
 from ..access import can
 from ..audit import audit, capped, diff
@@ -168,7 +168,7 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
         raise CollectionError(f"inputs[{index}].region is in a {sent[0]}x{sent[1]} image, the input is {width}x{height}:"
                               " send regions in the input's own pixels", reason='image_size_mismatch')
       region = {**region, 'image_width': width, 'image_height': height}
-      if region['x'] + region['w'] > width or region['y'] + region['h'] > height:
+      if goes_out(region, width, height):
         raise CollectionError(f"inputs[{index}].region goes out of the image ({width}x{height})", reason='invalid_region')
     if region.get('fact') is not None:
       fact = facts.get(region['fact'])

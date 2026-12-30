@@ -12,7 +12,8 @@ inputs and collections in general are in [inputs.md](inputs.md).
   (runs about a region).
 - What shaped it: four people played by agents tried the whole flow in December 2026 (an algorithm engineer, a newcomer, a detector's developer, a data manager).
   At the end of the month, four more tried the editor (someone who labels fast, a keyboard and screen reader user, someone who marks sounds and videos, a newcomer).
-  Looking at results was the strong part; keeping large sets in order is the weakest now. **Next, in this order**: the page of the sets, labels from a script in one call, who edits a shared set.
+  Looking at results was the strong part; keeping large sets in order is the weakest now. **Next, in this order**: annotations in batch files, labels from a script in one call, results per
+  label, the page of the sets, who edits a shared set.
 
 ## To fix
 
@@ -39,7 +40,10 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **A new project can't start with its labels**: adding inputs or annotations needs a project that had a run. [S, behaviour]
 - **`start_run(item)` doesn't say when the code never crops**, as `qa batch` does: code may crop from `item.region`, which it can't see. [S, behaviour]
 - **`qa --json batch` and `qa mcp` don't say which runs never read their region** (`region_not_read`): an agent sees "passed". [S, API]
-- **`qaboard.annotations.find()` sends a request per annotated image**: an endpoint that lists a set's facts, by page, would make it one. [S, no change]
+- **Choosing annotations in a batch file**: `annotations: {sets, labels}` and `one_run_per: annotation`, with `context.annotations` and `context.annotation`, that replaces `context.input_region`. Decided:
+  "Annotations in batches" in `docs/design/annotations.md`. Until then, `qa batch` ignores a batch's `annotations:` without a word, and runs on the whole inputs: at least refuse it. [L, API]
+- **Annotations that changed between two commits**: once batches choose them, a score can move because someone added a box. Runs should keep which annotations they got, with their versions (`data.annotations` has a
+  place for a list), and comparisons say that they differ. [M, behaviour]
 - **`start_run(input="/abs/path")` and `qa batch /abs/path` register the input under `/`**, unlike `qaboard.inputs.add()`. The database is part of a run's identity: warn first. [S, behaviour]
 
 ## To decide
@@ -67,9 +71,8 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Telling a set's author that a region is wrong**, when one can't edit it: a comment, or a suggestion. [M, behaviour]
 
 ### Tests on regions
-- **Choosing annotations in a batch file**, without a collection: `annotations: {sets, labels, one_run_per}`, `context.annotations`. The user stories have the syntax to settle, and how a run on a whole
-  image reports a number per region. [L, API]
-- **What `run()` knows of its region**: its rectangle only. With its labels, they would have to be in the hash of the run's folder. [M, API]
+- **Results per label**: how a run on a whole image reports a number per region or per label, and a gate rule about one label ("no more cyclists missed"). [L, API]
+- **Personal sets in batches**: a batch's token is its owner's, so `find()` without `sets` gives their personal sets too, and someone else's run of the same batch differs. Leave them out unless they're named? [S, behaviour]
 - **After a region is redrawn, the old run stays in its batch**, and counts. The server can't tell that it isn't wanted (a collection can have both), and has no state for a run that's kept but not
   counted. `qa batch` knows all the regions of the batch: it could say which runs they replace. [M, behaviour]
 - **Boxes logged from memory** don't show on the run's saved output, whose bytes differ. `qaboard.Image(..., of="output.png")` could say which file they're about: never a guess. [S, API]

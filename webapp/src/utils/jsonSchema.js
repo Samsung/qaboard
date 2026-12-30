@@ -5,14 +5,14 @@
 
 export const SUPPORTED_KEYWORDS = new Set([
   "$schema", "$id", "$ref", "$defs", "$comment", "title", "description", "default", "examples", "deprecated",
-  "type", "enum", "const", "properties", "patternProperties", "additionalProperties", "minProperties",
+  "type", "enum", "const", "properties", "patternProperties", "additionalProperties", "minProperties", "required",
   "items", "prefixItems", "minItems", "anyOf", "minimum", "pattern",
 ]);
 
 
 /** A schema, or a part of one. Problems: see makeValidator
  * @typedef {{ type?: string | string[], anyOf?: Schema[], enum?: unknown[], items?: Schema | boolean, prefixItems?: Array<Schema | boolean>,
- *   properties?: Record<string, Schema | boolean>, patternProperties?: Record<string, Schema | boolean>, additionalProperties?: Schema | boolean,
+ *   properties?: Record<string, Schema | boolean>, patternProperties?: Record<string, Schema | boolean>, additionalProperties?: Schema | boolean, required?: string[],
  *   [keyword: string]: any }} Schema
  * @typedef {Array<string | number>} Path
  * @typedef {{ path: Path, message: string, kind: "type" | "enum" | "value" | "unknown-key" | "deprecated" | "empty", key?: true }} Problem
@@ -165,6 +165,8 @@ export function makeValidator(schemas) {
       const keys = Object.keys(value);
       if (schema.minProperties && keys.length < schema.minProperties)
         problems.push({ path, kind: "empty", message: `"${name}" should not be empty` });
+      for (const key of schema.required ?? [])
+        if (!Object.hasOwn(value, key)) problems.push({ path, kind: "value", message: `"${name}" needs "${key}"` });
       const known = Object.keys(schema.properties ?? {});
       for (const key of keys) {
         const keyPath = [...path, key];

@@ -156,3 +156,62 @@ def test_the_name_of_an_archived_set(world):
   back = alice.patch(f"{sets}/{taken['public_id']}", json={"archived": False, "project": "optics/denoise"}).get_json()
   assert (back['archived'], back['kind']) == (False, 'personal')
   assert alice.post(sets, json={"project": "optics/denoise", "name": "isp/private"}).status_code == 201
+
+
+def test_find_the_annotations_of_files(world):
+  """
+  POST /facts/find, through the API and the database. Private projects: what bob finds is what he sees on each input, and a file his
+  project never ran on says nothing to a viewer
+  """
+  alice, bob, x, y = world['alice'], world['bob'], world['x.png'], world['y.png']
+  for input_id, key in ((y, 'dark'), (x, 'flat'), (x, 'dark')):
+    assert alice.post(f'/api/v1/inputs/{input_id}/facts', json={"project": "optics/denoise", "region": REGION, "key": key}).status_code == 201
+
+  def found(client, project, **body):
+    answer = client.post('/api/v1/facts/find', json={"project": project, **body})
+    assert answer.status_code == 200, answer.get_json()
+    data = answer.get_json()
+    paths = {i['id']: i['path'] for i in data['inputs']}
+    return [(paths[f['input_id']], f['key']) for f in data['facts']], data['missing'], data['next']
+  mine = [('x.png', 'flat'), ('x.png', 'dark'), ('y.png', 'dark')]
+  assert found(alice, 'optics/denoise') == (mine, [], None)
+  first, _, after = found(alice, 'optics/denoise', limit=2)
+  assert (first, found(alice, 'optics/denoise', limit=2, after=after)) == (mine[:2], (mine[2:], [], None))
+  assert found(alice, 'optics/denoise', sets=['alice/*', 'nope'], labels=['dark']) == (mine[1:], ['nope'], None)
+  assert found(bob, 'mobile/night') == (mine[:2], [], None)
+  # y.png isn't his project's, however it's named; x.png is
+  files = [{"database": "/", "path": "data/y.png"}, {"database": "/data", "path": "y.png"}, {"database": "/", "path": "data/x.png"}]
+  assert found(bob, 'mobile/night', inputs=files) == (mine[:2], [], None)
+  assert found(alice, 'optics/denoise', inputs=files[:1]) == (mine[2:], [], None)
+  # nor where it is, from the id of one of its annotations
+  hidden = alice.get(f'/api/v1/inputs/{y}/facts?project=optics/denoise').get_json()['facts'][0]['public_id']
+  assert bob.post('/api/v1/facts/find', json={"project": "mobile/night", "after": hidden}).get_json()['reason'] == 'invalid_after'
+  assert bob.post('/api/v1/facts/find', json={"project": "optics/denoise"}).status_code in (403, 404)
+
+  # her set for her project only: not even its name
+  set_id = alice.get('/api/v1/fact-sets?project=optics/denoise').get_json()['sets'][0]['id']
+  assert alice.patch(f'/api/v1/fact-sets/{set_id}', json={"kind": "project", "project": "optics/denoise"}).status_code == 200
+  assert found(bob, 'mobile/night', sets=['alice/annotations'], inputs=files) == ([], ['alice/annotations'], None)
+
+
+def test_the_tokens_of_batches_read_annotations(world, make_client):
+  """What runs compare their results with: qaboard.annotations.find() in a batch QA-Board started. They don't write any"""
+  import datetime
+  from backend import tokens
+  from backend.database import db_session
+  from backend.models import RoleGrant, User
+  alice, x, y = world['alice'], world['x.png'], world['y.png']
+  assert alice.post(f'/api/v1/inputs/{y}/facts', json={"project": "optics/denoise", "region": REGION, "key": "dark"}).status_code == 201
+  bob = User.query.filter_by(user_name='bob').one()
+  RoleGrant.query.filter_by(subject_type='user', subject_id=bob.id).update({"role": "developer"})
+  _, secret = tokens.mint(bob, name="Batch", scopes=['read', 'ingest'], kind='batch', projects=['mobile/night'],
+                          expires_at=tokens.utcnow() + datetime.timedelta(days=1), data={"project": "mobile/night"})
+  db_session.commit()
+  client, headers = make_client(), {"Authorization": f"Bearer {secret}"}
+  assert client.get('/api/v1/fact-sets?project=mobile/night', headers=headers).status_code == 200
+  assert client.get(f'/api/v1/inputs/{x}/facts?project=mobile/night', headers=headers).status_code == 200
+  # the first run on a file: its annotations are there before the project has a result on it, as the batch will send one
+  answer = client.post('/api/v1/facts/find', headers=headers, json={"project": "mobile/night", "inputs": [{"database": "/data", "path": "y.png"}]})
+  assert answer.status_code == 200 and [f['key'] for f in answer.get_json()['facts']] == ['dark']
+  assert client.post('/api/v1/facts/find', headers=headers, json={"project": "optics/denoise"}).status_code == 403
+  assert client.post(f'/api/v1/inputs/{x}/facts', headers=headers, json={"project": "mobile/night", "region": REGION}).get_json()['reason'] == 'batch_token_limited'

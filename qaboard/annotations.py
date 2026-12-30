@@ -3,68 +3,125 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
 
     import qaboard
     # like the items of a collection, one per region: a test set of what a set marks
-    missed = qaboard.annotations.find("dana/missed", label="car")
+    missed = qaboard.annotations.find("dana/missed", labels="car")
     qaboard.collections.create("street/missed-cars", missed)
 
     for item in qaboard.annotations.find("dana/missed"):
       item.absolute_path, item.region["annotation"]["labels"], [item.region[key] for key in "xywh"]
       # a region of a sound or a video is some time of it: item.region["start"], item.region["end"], in seconds
 
+    # the ground truth of some images, from several sets
+    truth = qaboard.annotations.find(["labels/*", "dana/missed"], inputs=["/mnt/data/street/0001.png", "/mnt/data/street/0002.png"])
+
 Only reads. To write them: the HTTP API, `/inputs/<id>/facts`.
 """
-from typing import Any, Dict, Iterator, Optional
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Union
 
 from .input_collections import CollectionError, CollectionInput, CollectionNotFound, _call, _input_from, current_project
 
-# inputs per page: at most 5,000 (backend/inputs/collections.py MAX_LIMIT)
-PAGE = 2000
+if TYPE_CHECKING:
+  from .inputs import InputLike
+
+# annotations per page, and inputs per request: at most 5,000 of each (backend/inputs/facts.py MAX_FACTS_FOUND, MAX_INPUTS_ASKED)
+PAGE = 5000
+CHUNK = 5000
+
+Names = Union[str, Sequence[str], None]
 
 
-def find(name: str, *, label: Optional[str] = None, project: Optional[str] = None, server: Optional[str] = None,
-         token: Optional[str] = None) -> Iterator[CollectionInput]:
+def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable[Union[InputLike, CollectionInput]]]" = None,
+         database: Union[str, Path, None] = None, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> Iterator[CollectionInput]:
   """
-  The regions of the set `name`, on the project's inputs: items like those of collections, by input, each with its `region`:
+  The regions people marked on the project's inputs: items like those of collections, by input, each with its `region`:
   {type: 'bbox', x, y, w, h} in the input's pixels, or {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
   when it's also a box in the picture), and `annotation`: {labels, description, color, set, version}.
-  `label`: only the regions that have it. `project`: by default the project of the current directory's qaboard.yaml.
-  A generator, with a request per annotated input. Raises CollectionNotFound when the project sees no such set.
+  - `sets`: a set's name, a pattern like "noise/*", or a list of them. By default every set that you see from the project, but the archived.
+  - `labels`: only the regions that have this label, or one of these.
+  - `inputs`: only those of these files: paths, absolute or in `database`, (database, path) pairs, or items of qaboard.inputs.find()
+    and collections. By default all the inputs of the project.
+  - `project`: by default the project of the current directory's qaboard.yaml.
+  A generator, with a request per 5,000 regions (and per 5,000 `inputs`). Raises CollectionNotFound when the project sees no set with one of the names.
   """
   project = project or current_project()
   if not project:
-    raise CollectionError(f"Which project's inputs? qaboard.annotations.find({name!r}, project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
-  wanted = '/'.join(part.strip() for part in name.split('/') if part.strip())
-  answer, server = _call(f"list the sets of annotations of {project}", 'fact-sets', params={"project": project, "archived": "1"}, project=project, server=server, token=token)
-  sets = answer.get('sets') or []
-  named = [s for s in sets if s['name'] == wanted]
-  # maybe two: one restricted to the project can have the name of one that everyone sees
-  found = [s for s in named if not s.get('archived')] or named
-  if not found:
-    known = ', '.join(sorted({s['name'] for s in sets if not s.get('archived')})[:20])
-    raise CollectionNotFound(f"No set of annotations {name!r} on the inputs of {project}. {f'There are: {known}.' if known else 'There are none.'}", ref=name, project=project, status=404)
-  for fact_set in found:
-    yield from _regions(fact_set, label, project, server, token)
+    raise CollectionError("Which project's inputs? qaboard.annotations.find(..., project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
+  query: Dict[str, Any] = {"project": project, "limit": PAGE}
+  if sets is not None:
+    query['sets'] = _names(sets)
+  if labels is not None:
+    query['labels'] = _names(labels)
+  if inputs is None:
+    yield from _pages(query, project, server, token)
+    return
+  files = _files(inputs, database, project, server, token)
+  # two names of a file can be in two requests
+  seen: Set[Any] = set()
+  for start in range(0, len(files), CHUNK):
+    for item in _pages({**query, "inputs": files[start:start + CHUNK]}, project, server, token):
+      if item.region and item.region['fact'] not in seen:
+        seen.add(item.region['fact'])
+        yield item
 
 
-def _regions(fact_set: Dict[str, Any], label: Optional[str], project: str, server: str, token: Optional[str]) -> Iterator[CollectionInput]:
-  set_id, offset = fact_set.get('public_id') or fact_set['id'], 0
+def _names(names: Union[str, Sequence[str]]) -> List[str]:
+  return [names] if isinstance(names, str) else list(names)
+
+
+def _files(inputs: "Iterable[Union[InputLike, CollectionInput]]", database: Union[str, Path, None], project: str, server: Optional[str], token: Optional[str]) -> List[Dict[str, str]]:
+  """
+  The files asked about. The server finds an absolute path in any absolute database. Runs of a project with a relative one (`database: data`) name its
+  files in it: absolute paths in the repository, like context.input_path, are asked by that name too
+  """
+  files = [_file(item, database) for item in inputs]
+  from .config import root_qatools
+  if project != current_project() or not root_qatools:
+    return files
+  root = Path(root_qatools).resolve()
+  ours = [path for file in files if file['database'].startswith('/') and (path := Path(file['database']) / file['path']).parent.resolve().is_relative_to(root)]
+  if ours:
+    from .inputs import _databases_of, _named_in
+    databases = [(name, folder) for name, folder in _databases_of(project, server, token) if not Path(name).is_absolute()]
+    files += [{"database": named[0], "path": named[1]} for path in ours if (named := _named_in(databases, path))]
+  return files
+
+
+def _file(item: "Union[InputLike, CollectionInput]", database: Union[str, Path, None]) -> Dict[str, str]:
+  from .inputs import as_input
+  if isinstance(item, CollectionInput):
+    return {"database": item.database, "path": item.path}
+  named = as_input(item, database)
+  return {"database": named['database'], "path": named['path']}
+
+
+def _pages(query: Dict[str, Any], project: str, server: Optional[str], token: Optional[str]) -> Iterator[CollectionInput]:
+  after = None
   while True:
-    page, _ = _call(f"list the inputs of {project}", 'inputs', project=project, server=server, token=token, params={
-      "project": project, "sort": "path", "facets": "0", "limit": PAGE, "offset": offset, "live": "0", "fact_set": set_id, **({"label": label} if label else {})})
-    inputs = page.get('inputs') or []
-    for i in inputs:
-      metadata = i['data'].get('metadata') if isinstance(i.get('data'), dict) else None
-      facts, _ = _call(f"read the annotations of {i['path']}", f"inputs/{i.get('public_id') or i['id']}/facts", params={"project": project, "sets": set_id},
-                       project=project, server=server, token=token)
-      for fact in facts.get('facts') or []:
-        value = fact.get('value') or {}
-        labels = [text for text in (fact.get('key'), *(value.get('labels') or [])) if text]
-        if not fact.get('region') or (label and label not in labels):
-          continue
-        color = value.get('color') or fact_set.get('color')
-        # as collections keep it with a region (said_of_box in backend/inputs/facts.py)
-        annotation = {"set": fact_set['name'], "labels": labels, **({"description": value['description']} if value.get('description') else {}),
-                      **({"color": color} if color else {}), "version": fact.get('version')}
-        yield _input_from({**i, "data": None, "metadata": metadata, "region": {**fact['region'], "fact": fact.get('public_id') or fact['id'], "annotation": annotation}})
-    offset += len(inputs)
-    if len(inputs) < PAGE:
+    page, server = _call(f"read the annotations of {project}", 'facts/find', method='POST', json={**query, **({"after": after} if after is not None else {})},
+                         project=project, server=server, token=token)
+    if page.get('missing'):
+      raise _no_such_set(page['missing'], project, server, token)
+    sets = {s['id']: s for s in page.get('sets') or []}
+    inputs = {i['id']: i for i in page.get('inputs') or []}
+    for fact in page.get('facts') or []:
+      if fact.get('region'):
+        yield _region(fact, sets[fact['set_id']], inputs[fact['input_id']])
+    after = page.get('next')
+    if after is None:
       return
+
+
+def _region(fact: Dict[str, Any], fact_set: Dict[str, Any], of: Dict[str, Any]) -> CollectionInput:
+  value = fact.get('value') or {}
+  color = value.get('color') or fact_set.get('color')
+  # as collections keep it with a region (said_of_box in backend/inputs/facts.py)
+  annotation = {"set": fact_set['name'], "labels": [text for text in (fact.get('key'), *(value.get('labels') or [])) if text],
+                **({"description": value['description']} if value.get('description') else {}), **({"color": color} if color else {}), "version": fact.get('version')}
+  return _input_from({**of, "region": {**fact['region'], "fact": fact.get('public_id') or fact['id'], "annotation": annotation}})
+
+
+def _no_such_set(missing: List[str], project: str, server: str, token: Optional[str]) -> CollectionNotFound:
+  answer, _ = _call(f"list the sets of annotations of {project}", 'fact-sets', params={"project": project}, project=project, server=server, token=token)
+  known = ', '.join(sorted({s['name'] for s in answer.get('sets') or []})[:20])
+  return CollectionNotFound(f"No set of annotations {' nor '.join(repr(name) for name in missing)} on the inputs of {project}. {f'There are: {known}.' if known else 'There are none.'}",
+                            ref=missing[0], project=project, status=404)

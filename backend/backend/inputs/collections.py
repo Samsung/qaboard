@@ -120,9 +120,28 @@ def clean_times(value: dict, current: Optional[dict] = None, where: str = '', er
   return times
 
 
+def clean_pixels(item, key: str, where: str = '', error=CollectionError):
+  """
+  x, y, w or h: a number of pixels, w and h > 0, kept to 1/100th: boxes of datasets (COCO...) and of models aren't on whole pixels.
+  Always written the same way: 12, never 12.0
+  """
+  # not NaN either: it's between no numbers
+  if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_COORDINATE:
+    raise error(f"`{where}{key}` must be a number of the input's pixels from 0 to {MAX_COORDINATE:,}", reason='invalid_region')
+  pixels: float = round(float(item), 2)
+  if key in ('w', 'h') and not pixels:
+    raise error(f"`{where}{key}` must be more than 0", reason='invalid_region')
+  return int(pixels) if pixels == int(pixels) else pixels
+
+
+def goes_out(region: dict, width: float, height: float) -> bool:
+  """Whether a box goes out of an image of this size. Each number is rounded: their sum can be 1/100th more"""
+  return round(region['x'] + region['w'] - width, 2) > 0.01 or round(region['y'] + region['h'] - height, 2) > 0.01
+
+
 def clean_region(value, where: str = 'region') -> Optional[dict]:
   """
-  A member's region: {x, y, w, h} (integers, w, h > 0) and optionally image_width, image_height (both: x + w and
+  A member's region: {x, y, w, h} (w, h > 0) and optionally image_width, image_height (both: x + w and
   y + h within them), or an interval's {start, end}, whose box is optional; and fact (an id: the box it came from).
   None for none. Raises CollectionError.
   """
@@ -150,15 +169,17 @@ def clean_region(value, where: str = 'region') -> Optional[dict]:
       if key in REGION_COORDINATES:
         raise CollectionError(f"`{where}.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
       continue
+    if key in REGION_COORDINATES:
+      region[key] = clean_pixels(item, key, f"{where}.")
+      continue
     if isinstance(item, float) and item.is_integer():
       item = int(item)
-    minimum = 0 if key in ('x', 'y') else 1
-    if isinstance(item, bool) or not isinstance(item, int) or not minimum <= item <= MAX_COORDINATE:
-      raise CollectionError(f"`{where}.{key}` must be an integer from {minimum} to {MAX_COORDINATE:,}", reason='invalid_region')
+    if isinstance(item, bool) or not isinstance(item, int) or not 1 <= item <= MAX_COORDINATE:
+      raise CollectionError(f"`{where}.{key}` must be an integer from 1 to {MAX_COORDINATE:,}", reason='invalid_region')
     region[key] = item
   if ('image_width' in region) != ('image_height' in region):
     raise CollectionError(f"`{where}`: send both image_width and image_height, or neither", reason='invalid_region')
-  if 'image_width' in region and (region['x'] + region['w'] > region['image_width'] or region['y'] + region['h'] > region['image_height']):
+  if 'image_width' in region and goes_out(region, region['image_width'], region['image_height']):
     raise CollectionError(f"`{where}` goes out of the image ({region['image_width']}x{region['image_height']})", reason='invalid_region')
   if value.get('fact') is not None:
     parsed = parse_ref(value['fact']) if not isinstance(value['fact'], bool) else None

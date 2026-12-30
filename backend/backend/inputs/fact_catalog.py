@@ -9,7 +9,7 @@ API does.
 """
 import json
 import datetime
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from . import catalog
 from .facts import SNAPSHOT
@@ -165,6 +165,83 @@ def facts_of_input(input_id: int, set_ids: Sequence[int]) -> List[dict]:
     WHERE f.input_id = :input_id AND f.deleted_at IS NULL AND f.set_id = ANY(CAST(:set_ids AS integer[]))
     ORDER BY f.set_id, f.id
   """, {"input_id": input_id, "set_ids": list(set_ids)})
+
+
+def inputs_named(names: Sequence[Tuple[str, str]], scopes: Sequence[str]) -> List[int]:
+  """The ids of the inputs with these (database, path), found with the unique index on (scope, database, path)"""
+  if not names:
+    return []
+  return [row['id'] for row in catalog.rows_of("""
+    SELECT DISTINCT ti.id
+    FROM unnest(CAST(:databases AS text[]), CAST(:paths AS text[])) AS asked(database, path)
+    JOIN test_inputs ti ON ti.scope = ANY(CAST(:scopes AS text[])) AND ti.database = asked.database AND ti.path = asked.path
+    ORDER BY ti.id
+  """, {"databases": [database for database, _ in names], "paths": [path for _, path in names], "scopes": list(scopes)})]
+
+
+def seen_sql(input_id: str) -> str:
+  """
+  Whether the input is seen from a project, as api/inputs.py input_seen_from says for one: runs of its `scope` used it, or a
+  collection of `projects` (it and its ancestors) that the user sees has it
+  """
+  return f"""(
+    EXISTS (SELECT 1 FROM input_projects ip WHERE ip.test_input_id = {input_id} AND ip.project_id = ANY(:scope))
+    OR EXISTS (
+      SELECT 1 FROM collection_members m JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
+      WHERE m.test_input_id = {input_id} AND c.project_id = ANY(:projects) AND {catalog.VISIBLE}
+    )
+  )"""
+
+
+def inputs_seen(input_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None) -> List[int]:
+  """Those of these inputs that the project sees"""
+  if not input_ids:
+    return []
+  return [row['id'] for row in catalog.rows_of(f"""
+    SELECT asked.id FROM unnest(CAST(:ids AS integer[])) AS asked(id) WHERE {seen_sql('asked.id')} ORDER BY asked.id
+  """, {"ids": list(input_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id})]
+
+
+def sets_on_inputs(input_ids: Sequence[int], projects: Sequence[str], user_id: Optional[int] = None) -> List[dict]:
+  """The sets with facts of these inputs that the user sees from `projects`, archived ones too, by name"""
+  if not input_ids:
+    return []
+  return catalog.rows_of(f"""
+    SELECT {SET_COLUMNS} {SET_FROM}
+    WHERE {VISIBLE} AND fs.id IN (SELECT f.set_id FROM facts f WHERE f.input_id = ANY(CAST(:input_ids AS integer[])) AND f.deleted_at IS NULL)
+    ORDER BY fs.name, fs.id
+  """, {"input_ids": list(input_ids), "projects": list(projects), "user_id": user_id})
+
+
+def find_facts(set_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None, input_ids: Optional[Sequence[int]] = None,
+               labels: Optional[Sequence[str]] = None, after: Optional[int] = None, limit: int = 5000) -> Optional[List[dict]]:
+  """
+  The facts of the sets, not deleted, with one of the `labels` if there are some: on these inputs, or without `input_ids` on all
+  those the project sees (seen_sql). By input (its full path), then as they were made: the same order on every server. Each comes
+  with its input's `input_database`, `input_path` and `input_metadata`. `after`: the id of the last fact of the page before, else
+  None is returned: where another fact is would say where inputs the user doesn't see are.
+  """
+  if not set_ids or (input_ids is not None and not input_ids):
+    return []
+  asked = f"""f.set_id = ANY(CAST(:set_ids AS integer[]))
+    AND {"f.input_id = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql("f.input_id")}"""
+  params = {"set_ids": list(set_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id, "input_ids": list(input_ids or []),
+            "labels": list(labels or []), "limit": limit}
+  next_page = ""
+  if after is not None:
+    # deleted since: it still says where the page ended
+    last = catalog.one_of(f"SELECT ti.full_path, ti.id AS input_id FROM facts f JOIN test_inputs ti ON ti.id = f.input_id WHERE f.id = :after AND {asked}", {**params, "after": after})
+    if last is None:
+      return None
+    params.update(after=after, after_path=last['full_path'], after_input=last['input_id'])
+    next_page = 'AND (ti.full_path COLLATE "C", f.input_id, f.id) > (:after_path, :after_input, :after)'
+  with_label = "AND (f.key = ANY(CAST(:labels AS text[])) OR (f.value -> 'labels') ?| CAST(:labels AS text[]))" if labels else ""
+  return catalog.rows_of(f"""
+    SELECT {FACT_COLUMNS}, ti.database AS input_database, ti.path AS input_path, ti.meta AS input_metadata {FACT_FROM}
+    WHERE {asked} AND f.deleted_at IS NULL {with_label} {next_page}
+    ORDER BY ti.full_path COLLATE "C", f.input_id, f.id
+    LIMIT :limit
+  """, params)
 
 
 def fact_counts(input_ids: Sequence[int], set_ids: Sequence[int]) -> Dict[int, int]:

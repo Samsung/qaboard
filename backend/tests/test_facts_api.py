@@ -73,7 +73,7 @@ def apis(monkeypatch):
     setattr(fake, name, mock)
   facts = SimpleNamespace()
   for name in ('sets_of', 'set_by_id', 'set_name_taken', 'create_set', 'update_set', 'facts_of_input', 'sets_on_input', 'sets_named', 'annotators', 'annotated_inputs',
-               'fact_counts', 'count_live', 'fact_by_id', 'create_fact', 'change_fact', 'history', 'labels_of_set'):
+               'fact_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_facts', 'count_live', 'fact_by_id', 'create_fact', 'change_fact', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(fact_catalog, name, mock)
     setattr(facts, name, mock)
@@ -95,6 +95,9 @@ def apis(monkeypatch):
   facts.fact_counts.return_value = {}
   facts.sets_on_input.return_value = []
   facts.sets_named.return_value = []
+  facts.inputs_named.return_value = []
+  facts.sets_on_inputs.return_value = []
+  facts.find_facts.return_value = []
   facts.count_live.return_value = 0
   probed = []
   monkeypatch.setattr(input_facts, 'probe_image_size', lambda row: probed.append(row['id']) or None)
@@ -123,7 +126,7 @@ def test_regions():
   from backend.inputs.facts import clean_region, with_input_size, FactError
   assert clean_region({'x': 0, 'y': 1, 'w': 2, 'h': 3.0}) == {'type': 'bbox', 'x': 0, 'y': 1, 'w': 2, 'h': 3}
   assert clean_region({'x': 0, 'y': 0, 'w': 640, 'h': 480, 'image_width': 640, 'image_height': 480})['image_width'] == 640
-  for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0.5, 'y': 0, 'w': 1, 'h': 1},
+  for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0, 'y': 0, 'w': 0.001, 'h': 1},
                  {'x': True, 'y': 0, 'w': 1, 'h': 1}, {'x': '1', 'y': 0, 'w': 1, 'h': 1}, {'y': 0, 'w': 1, 'h': 1},
                  {'x': 1, 'y': 0, 'w': 640, 'h': 1, 'image_width': 640, 'image_height': 480},
                  {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 0, 'image_height': 1},
@@ -137,6 +140,11 @@ def test_regions():
     clean_region({'x': 611}, current)
   assert clean_region({'w': 5, 'image_width': 10, 'image_height': 10}, current) == {**REGION, 'w': 5}
   assert clean_region({'x': 10**6 - 10}, {'x': 0, 'y': 0, 'w': 1, 'h': 1}) == {'type': 'bbox', 'x': 10**6 - 10, 'y': 0, 'w': 1, 'h': 1}
+  # datasets' boxes aren't on whole pixels: kept to 1/100th, whole numbers always written the same way
+  assert clean_region({'x': 1.005, 'y': 2.0, 'w': 3.14159, 'h': 0.5}) == {'type': 'bbox', 'x': 1.0, 'y': 2, 'w': 3.14, 'h': 0.5}
+  assert all(isinstance(clean_region({'x': 2.0, 'y': 2, 'w': 3.0, 'h': 4})[key], int) for key in 'xywh')
+  # to the edge of the image, once both numbers are rounded
+  assert clean_region({'x': 630.335, 'y': 0, 'w': 9.665, 'h': 1, 'image_width': 640, 'image_height': 480})['w'] in (9.66, 9.67)
   # the input's size, as the server recorded it
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, 640, 480) == {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, None, None) == {'x': 0, 'y': 0, 'w': 1, 'h': 1}
@@ -180,7 +188,7 @@ def test_intervals():
     assert clean({**time, **box, **size}) == {**time, **box, **size}
     assert clean({**time, **dict.fromkeys('xywh')}) == clean({**time, **size}) == time
     for bad in ({'start': None}, {'end': None}, {'start': -0.1}, {'start': 15}, {'start': 16}, {'start': '12'}, {'start': True}, {'start': float('nan')},
-                {'end': float('inf')}, {'end': 1e8}, {'end': 12.4000001}, {'x': 1}, {'x': 1, 'y': 1, 'w': 1}, {**box, 'w': 0}, {**box, 'x': 1.5},
+                {'end': float('inf')}, {'end': 1e8}, {'end': 12.4000001}, {'x': 1}, {'x': 1, 'y': 1, 'w': 1}, {**box, 'w': 0}, {**box, 'w': 0.001}, {**box, 'x': '1.5'}, {**box, 'x': True}, {**box, 'x': float('nan')},
                 {**box, 'image_width': 640}, {**box, 'x': 639, **size}, {'frames': 3}):
       with pytest.raises(error) as e:
         clean({**time, **bad})
@@ -539,6 +547,93 @@ def test_an_inputs_facts(apis, dummy_app):
   call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a&sets=8,99')
   assert apis.facts.facts_of_input.call_args[0] == (5, [8])
   assert call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a&sets=x').status_code == 400
+
+
+def found_row(**kwargs):
+  return fact_row(**{'public_id': None, 'input_public_id': None, 'input_database': '/d', 'input_path': 'x.png', 'input_metadata': {'iso': 800}, **kwargs})
+
+
+def find(apis, dummy_app, **body):
+  return call(dummy_app, apis.api.find_facts, url='/api/v1/facts/find', method='POST', json={'project': 'a', **body})
+
+
+def test_find_facts(apis, dummy_app):
+  apis.facts.sets_of.return_value = [set_row(others_can_edit=True), everyones(id=8, name='noise/hum'), everyones(id=9, name='noise/click'), everyones(id=10, name='noise/old', archived_at=DATE)]
+  apis.facts.find_facts.return_value = [found_row(), found_row(id=41, set_id=8), found_row(id=42, set_id=8, input_id=6, input_path='y.png')]
+  data = find(apis, dummy_app, sets=['isp/cars', 'noise/*', 'typo', 'no*'], labels='car', limit=2).get_json()
+  args, kwargs = apis.facts.find_facts.call_args
+  assert args == ([7, 8, 9], ['a', 'a/b'], ['a'], 2) and kwargs == {'input_ids': None, 'labels': ['car'], 'after': None, 'limit': 3}
+  assert [(f['id'], f['can_edit']) for f in data['facts']] == [(40, True), (41, False)]
+  # the sets and the inputs of the page only
+  assert [s['name'] for s in data['sets']] == ['isp/cars', 'noise/hum']
+  assert data['inputs'] == [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'x.png', 'metadata': {'iso': 800}}]
+  assert (data['missing'], data['next']) == (['typo'], 41)
+  # the next page, the last
+  apis.facts.find_facts.return_value = [found_row(id=42)]
+  assert find(apis, dummy_app, after=41, limit=2).get_json()['next'] is None
+  assert apis.facts.find_facts.call_args[1]['after'] == 41 and apis.facts.find_facts.call_args[0][0] == [7, 8, 9]
+  apis.facts.find_facts.return_value = None
+  assert find(apis, dummy_app, after=41).get_json()['reason'] == 'invalid_after'
+  # no labels asked for is none, not all
+  assert find(apis, dummy_app, labels=[]).get_json()['facts'] == []
+
+
+def test_find_facts_of_files(apis, dummy_app):
+  """However a run split a file's path. Who could make the project see an input finds the facts of those it never ran on"""
+  apis.facts.inputs_named.side_effect = lambda names, scopes: [5, 6] if ('/d', 'x.png') in names else [9]
+  apis.facts.inputs_seen.side_effect = lambda ids, *args: [i for i in ids if i == 5]
+  asked = [{'database': '/', 'path': 'd/x.png'}, {'database': 'data', 'path': 'in/repo.png'}]
+  apis.facts.sets_on_inputs.return_value = [everyones(id=8, name='truth')]
+  assert find(apis, dummy_app, inputs=asked).status_code == 200
+  assert [c[0] for c in apis.facts.inputs_named.call_args_list] == [([('data', 'in/repo.png')], ['']), ([('/', 'd/x.png'), ('/d', 'x.png')], [''])]
+  assert apis.facts.find_facts.call_args[1]['input_ids'] == [5] and apis.facts.find_facts.call_args[0][0] == [8]
+  # every set: those of the inputs are enough
+  apis.facts.sets_of.assert_not_called()
+  # a set without facts on these inputs isn't missing
+  assert find(apis, dummy_app, inputs=asked, sets=['truth', 'isp/cars', 'x']).get_json()['missing'] == ['x']
+  for permission in ('runs.ingest', 'collections.write'):
+    apis.permissions.grant('a', permission)
+    find(apis, dummy_app, inputs=asked)
+    # 9, a file of a repository, may be another's
+    assert apis.facts.find_facts.call_args[1]['input_ids'] == [5, 6]
+    apis.permissions.allowed.discard(('a', permission))
+  # no files: nothing, not everything
+  find(apis, dummy_app, inputs=[])
+  assert apis.facts.find_facts.call_args[1]['input_ids'] == []
+
+
+def test_find_facts_refusals(apis, dummy_app):
+  for body, reason in [({'sets': [1]}, 'invalid_sets'), ({'sets': ['']}, 'invalid_sets'), ({'labels': {}}, 'invalid_labels'), ({'labels': ['a\0']}, 'invalid_labels'),
+                       ({'inputs': ['/d/x.png']}, 'invalid_inputs'), ({'inputs': [{'database': '/d', 'path': ''}]}, 'invalid_inputs'), ({'inputs': [{'database': '/d', 'path': 'a\0'}]}, 'invalid_inputs')]:
+    response = find(apis, dummy_app, **body)
+    assert (response.status_code, response.get_json()['reason']) == (400, reason), body
+  for body in ({'limit': 0}, {'limit': 5001}, {'limit': True}, {'after': 'no id'}):
+    assert find(apis, dummy_app, **body).status_code == 400, body
+  assert find(apis, dummy_app, inputs=[{'database': '/d', 'path': str(i)} for i in range(5001)]).status_code == 413
+  assert find(apis, dummy_app, sets=['x'] * 201).status_code == 413
+  assert find(apis, dummy_app, project='secret').status_code == 403
+  apis.facts.find_facts.assert_not_called()
+
+
+def test_choose_sets():
+  from backend.inputs.facts import choose_sets
+  rows = [set_row(id=1, name='truth'), everyones(id=2, name='truth'), everyones(id=3, name='truth', archived_at=DATE), everyones(id=4, name='old', archived_at=DATE),
+          everyones(id=5, name='a[1]'), everyones(id=6, name='noise/a/hum')]
+  chosen = lambda names: ([row['id'] for row in choose_sets(rows, names)[0]], choose_sets(rows, names)[1])
+  assert chosen(None) == ([1, 2, 5, 6], []) and chosen([]) == ([], [])
+  assert chosen([' truth ']) == ([1, 2], []) and chosen(['old']) == ([4], []) and chosen(['ol*']) == ([], ['ol*'])
+  # a name with a pattern's characters is a name first
+  assert chosen(['a[1]']) == ([5], []) and chosen(['noise/*', 'n*']) == ([6], []) and chosen(['Truth']) == ([], ['Truth'])
+
+
+def test_names_of_file():
+  from backend.inputs.facts import names_of_file
+  assert names_of_file('/data', 'a/b.raw') == [('/data', 'a/b.raw'), ('/', 'data/a/b.raw'), ('/data/a', 'b.raw')]
+  assert names_of_file('/', 'b.raw') == [('/', 'b.raw')]
+  # as it was sent too: rows keep it
+  assert names_of_file('/data/', 'b.raw')[0] == ('/data/', 'b.raw') and ('/data', 'b.raw') in names_of_file('/data/', 'b.raw')
+  for name in (('data', 'a.raw'), ('.', 'a.raw'), ('s3://bucket/data', 'a.raw'), ('/data', 'x/' * 50 + 'a.raw')):
+    assert names_of_file(*name) == [name]
 
 
 def test_the_inputs_size_is_read_only_when_its_needed(apis, dummy_app):

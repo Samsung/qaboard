@@ -72,8 +72,10 @@ class CollectionInput:
 
   @property
   def absolute_path(self) -> Path:
-    """database / path for this platform: on Windows, through the site's path mappings (QABOARD_PATH_MAPPINGS)"""
-    return platform_path(self.database, self.path)
+    """database / path for this platform: on Windows, through the site's path mappings (QABOARD_PATH_MAPPINGS). A relative database is in the repository"""
+    path = platform_path(self.database, self.path)
+    from .config import root_qatools
+    return path if path.is_absolute() or not root_qatools or '://' in self.database else Path(root_qatools) / path
 
   @property
   def sidecars(self) -> List[Path]:

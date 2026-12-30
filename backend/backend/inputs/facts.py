@@ -8,13 +8,14 @@ Step 1 writes "boxes" only: facts with a region (a box, or some time of a sound 
 labels, a description (why it's there, what to look at) and a color in `value` ({labels, description, color}, null
 without any).
 """
+import fnmatch
 import json
 import re
 from typing import Optional, List, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
-from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
+from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
 from qaboard.matching import REGION_TYPES
 
 
@@ -122,13 +123,13 @@ def region_type(value: dict) -> str:
 
 
 def inside(region: dict, width: Optional[int], height: Optional[int]):
-  if width is not None and height is not None and (region['x'] + region['w'] > width or region['y'] + region['h'] > height):
+  if width is not None and height is not None and goes_out(region, width, height):
     raise FactError(f"The box goes out of the image ({width}x{height}): x + w and y + h are at most its width and height", reason='invalid_region')
 
 
 def clean_region(value, current: Optional[dict] = None) -> dict:
   """
-  {type: 'bbox', x, y, w, h} (integers, w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
+  {type: 'bbox', x, y, w, h} (w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
   or with `current` (the region edited) those sent; edits keep the size it was drawn on. Inside the image when its
   size is known.
   {type: 'interval', start, end} (seconds) the same way, with or without a box: x, y, w, h all null take it off.
@@ -152,9 +153,9 @@ def clean_region(value, current: Optional[dict] = None) -> dict:
       current = None  # its box goes, or is new
     if not sent and current is None:
       return region  # the whole picture: no size to say
-  for key, minimum in (('x', 0), ('y', 0), ('w', 1), ('h', 1)):
+  for key in REGION_COORDINATES:
     if value.get(key) is not None:
-      region[key] = integer(value[key], key, minimum)
+      region[key] = clean_pixels(value[key], key, error=FactError)
     elif current is None:
       raise FactError(f"`region.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
     else:
@@ -367,6 +368,72 @@ def clean_version(value, required: bool = True) -> Optional[int]:
   if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 2**31 - 1:
     raise FactError("`version` must be a version number, from 1")
   return value
+
+
+# POST /facts/find: how many names, labels and inputs a request asks for, and facts per page
+MAX_SETS_ASKED = 200
+MAX_LABELS_ASKED = 200
+MAX_INPUTS_ASKED = 5_000
+MAX_FACTS_FOUND = 5_000
+# folders of an input's path, for names_of_file: deeper ones are only looked for as they were sent
+MAX_FOLDERS = 40
+
+
+def clean_strings(value, name: str, most: int) -> Optional[List[str]]:
+  """The names people ask for: a list, or a single one. None when they don't ask"""
+  if value is None:
+    return None
+  items = [value] if isinstance(value, str) else value
+  if not isinstance(items, list) or not all(isinstance(item, str) and item.strip() and '\x00' not in item for item in items):
+    raise FactError(f"`{name}` must be a list of names", reason=f'invalid_{name}')
+  if len(items) > most:
+    raise FactError(f"`{name}` has at most {most:,} names: {len(items):,} were sent", status=413, reason='too_many')
+  return items
+
+
+def clean_asked_inputs(value) -> Optional[List[Tuple[str, str]]]:
+  """[(database, path)] of the inputs asked for, named as runs name them. None when they don't ask for some"""
+  if value is None:
+    return None
+  if not isinstance(value, list) or not all(
+    isinstance(i, dict) and isinstance(i.get('database'), str) and isinstance(i.get('path'), str) and i['path'] and '\x00' not in i['database'] + i['path'] for i in value
+  ):
+    raise FactError("`inputs` must be a list of {database, path}", reason='invalid_inputs')
+  if len(value) > MAX_INPUTS_ASKED:
+    raise FactError(f"At most {MAX_INPUTS_ASKED:,} inputs per request: {len(value):,} were sent", status=413, reason='too_many')
+  return list(dict.fromkeys((i['database'], i['path']) for i in value))
+
+
+def choose_sets(rows: List[dict], names: Optional[List[str]]) -> Tuple[List[dict], List[str]]:
+  """
+  (the sets of `rows` with one of these names, the names that no set has). Without `names`: all but the archived. A name can
+  be a pattern, whose * matches / too: `noise/*`. Archived sets only answer to their exact name, when no other set has it. A
+  name can give two sets: one restricted to the project can have the name of one that everyone sees.
+  """
+  current = [row for row in rows if row.get('archived_at') is None]
+  if names is None:
+    return current, []
+  chosen: dict = {}
+  missing = []
+  for asked in names:
+    name = '/'.join(part.strip() for part in asked.split('/') if part.strip())
+    found = ([row for row in current if row['name'] == name] or [row for row in current if fnmatch.fnmatchcase(row['name'], name)]
+             or [row for row in rows if row['name'] == name])
+    if not found:
+      missing.append(asked)
+    chosen.update((row['id'], row) for row in found)
+  return list(chosen.values()), missing
+
+
+def names_of_file(database: str, path: str) -> List[Tuple[str, str]]:
+  """
+  Every (database, path) that names the same file: ('/data', 'a/b.raw'), ('/data/a', 'b.raw'), ('/', 'data/a/b.raw')...
+  A file ran from two databases is two inputs, and people annotated one of them. Files of the repository and URLs: only as sent.
+  """
+  parts = [part for part in f"{database}/{path}".split('/') if part]
+  if not database.startswith('/') or len(parts) > MAX_FOLDERS:
+    return [(database, path)]
+  return list(dict.fromkeys([(database, path), *(('/' + '/'.join(parts[:i]), '/'.join(parts[i:])) for i in range(len(parts)))]))
 
 
 def clean_label_query(value) -> str:

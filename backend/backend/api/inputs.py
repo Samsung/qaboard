@@ -42,7 +42,7 @@ from backend.database import db_session
 from ..inputs import catalog, fact_catalog
 from ..inputs.collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
-  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS, MAX_RUNS,
+  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, goes_out, MAX_INPUTS, MAX_RUNS,
 )
 from ..access import can
 from ..access.policy import prefixes
@@ -630,7 +630,7 @@ def size_for(input_id: int, region: dict, known: Optional[tuple] = None) -> tupl
   if region.get('image_width') is not None:
     agrees = known == (region['image_width'], region['image_height'])
   else:
-    agrees = region['x'] + region['w'] <= known[0] and region['y'] + region['h'] <= known[1]
+    agrees = not goes_out(region, known[0], known[1])
   if agrees:
     return known
   row = catalog.input_by_id(input_id)

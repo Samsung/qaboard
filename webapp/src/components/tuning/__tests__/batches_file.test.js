@@ -30,6 +30,11 @@ describe('analyzeBatches', () => {
     ]);
   });
 
+  it('knows collections', () => {
+    expect(analyzeBatches('a:\n  collections: [night/hard-cases@2, {name: hdr/regression, configurations: [base]}]\n').problems).toEqual([]);
+    expect(analyzeBatches('a:\n  collections:\n  - name: hdr/regression\n    database: /data\n').problems).toMatchObject([{ severity: 'warning', line: 4 }]);
+  });
+
   it('keeps keys as written, like PyYAML', () => {
     // YAML 1.1 parsers may read `y` or `on` as booleans
     expect(analyzeBatches('y:\n  inputs: [a]\n007: {}\n').items.map(i => i.name)).toEqual(['y', '007']);
