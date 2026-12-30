@@ -407,7 +407,7 @@ class TestRegions(ActiveRunTestCase):
   CODE = """
 import json, qaboard
 from qaboard.input_collections import CollectionInput
-annotation = {'set': 'alice/missed', 'labels': ['car'], 'version': 2}
+annotation = {'id': 'abcdefghijklmnop', 'set': 'alice/missed', 'labels': ['car'], 'version': 2}
 item = lambda x, said=None: CollectionInput(id=1, database='/data', path='street/a.jpg', region={'x': x, 'y': 2, 'w': 30, 'h': 40, 'image_width': 100, 'image_height': 90}, annotation=said)
 for i in (item(0, annotation), item(50), CollectionInput(id=1, database='/data', path='street/a.jpg')):
   with qaboard.start_run(i, experiment='missed', capture_output=False) as run:
