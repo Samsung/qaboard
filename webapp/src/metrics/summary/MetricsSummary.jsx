@@ -82,9 +82,16 @@ export const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics
   const others = useMemo(() => unmatched.filter(run => count_failed || !run.is_failed), [unmatched, count_failed]);
   // the reference's runs in the numbers. Which metrics show doesn't depend on it: rows stay when people switch
   const counted_ref = useMemo(() => counts_all ? [...outputs_ref, ...others] : outputs_ref, [counts_all, outputs_ref, others]);
+  // the new runs with a reference run about another area or with other annotations. A line of its own says how many, for both sides
+  const not_comparable = useMemo(() => {
+    const added_up = new Set(summary.added_up);
+    return breakdown_by_tag || several ? [] : outputs_new.filter(output => !added_up.has(output));
+  }, [breakdown_by_tag, several, outputs_new, summary]);
+  const refs_not_comparable = new Set(not_comparable.map(output => output.reference_id));
+  const nb_others = counts_all ? others.length : others.filter(run => !refs_not_comparable.has(run.id)).length;
   const not_matched = several
     ? several.filter(side => side.nb_others > 0).map(side => ({ label: side.label, count: side.nb_others }))
-    : others.length > 0 ? [{ label: labels.reference, count: others.length }] : [];
+    : nb_others > 0 ? [{ label: labels.reference, count: nb_others }] : [];
   // By default we show the metrics we were given, or the project's: its summary metrics, else those it chose elsewhere.
   // Else the first ones (metrics/keyMetrics.js), and among those as important, those that changed the most vs the reference.
   const configured_keys = configured_summary(selected_metrics_, metrics, used_metrics);
@@ -108,8 +115,6 @@ export const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics
   const leaves_out_new = !breakdown_by_tag && !several && outputs_ref.length > 0 && !only_totals;
   // (when their reference run failed, the line on failed runs says it)
   const nb_new_alone = leaves_out_new ? summary.added_up.filter(output => { const ref = ref_batch.outputs[output.reference_id]; return !ref || ref.is_pending; }).length : 0;
-  // they have a reference run, about another area or with other annotations
-  const nb_not_comparable = breakdown_by_tag || several ? 0 : outputs_new.length - summary.added_up.length;
   const counted_new = useMemo(
     () => leaves_out_new && !counts_all ? outputs_new.filter((_, i) => summary.refs[i]) : outputs_new,
     [leaves_out_new, counts_all, outputs_new, summary],
@@ -189,14 +194,15 @@ export const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics
         {!!onAggregation && <AggregationSelect metrics={defined_metrics} value={forced_aggregation} onChange={onAggregation}/>}
         {shows_counted_runs && <CountedRuns
           not_matched={not_matched}
-          nb_new_alone={nb_new_alone + (counts_all ? nb_not_comparable : 0)}
+          nb_new_alone={nb_new_alone + (counts_all ? not_comparable.length : 0)}
+          can_choose={not_comparable.length > 0}
           new_label={several?.[0].label ?? labels.new}
           reference_label={labels.reference}
           counts_all={counts_all}
           onChange={onCountsAll}
         />}
         {failed_runs}
-        {!counts_all && <NotComparable count={nb_not_comparable} reference_label={labels.reference}/>}
+        {!counts_all && <NotComparable count={not_comparable.length} reference_label={labels.reference}/>}
       </SummaryOptions>}
       {!no_runs_state && selected_metrics.length > 0 && <MixedParameters aggregation={aggregation} sides={mixed} onCompare={onCompareSets}/>}
       {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}

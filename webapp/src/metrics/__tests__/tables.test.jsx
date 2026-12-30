@@ -433,6 +433,24 @@ describe('MetricsSummary', () => {
     expect(cells()).toEqual(['–', '', '4']);
   });
 
+  it("says once which runs aren't compared, as their annotations changed", () => {
+    const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
+    const runs = (...outputs) => ({ used_metrics: new Set(['loss']), outputs: Object.fromEntries(outputs.map(r => [r.id, r])), filtered: { outputs: outputs.map(r => r.id) } });
+    const now = runs(output('a', { loss: 1 }, { reference_id: 'r1' }), output('b', { loss: 50 }, { reference_id: 'r2', ...used('van') }));
+    const then = runs(output('r1', { loss: 2 }), output('r2', { loss: 10 }, used('car')));
+    const averages = () => [...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent);
+    const summary = props => renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['loss'] }} new_batch={now} ref_batch={then} onCountsAll={() => {}} {...props}/>);
+    const { unmount } = summary();
+    expect(averages()).toEqual(['1', '-50%', '2']);
+    expect(screen.getByText('1 run not compared: annotations changed')).toBeInTheDocument();
+    expect(screen.queryByText(/left out/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'All runs' })).toBeInTheDocument();
+    unmount();
+    summary({ counts_all: true });
+    expect(screen.queryByText(/not compared/)).toBeNull();
+    expect(screen.getByText(/^Includes 2 runs without a match/)).toBeInTheDocument();
+  });
+
   it("says which of the reference's runs it leaves out, and can count them", () => {
     const metrics = { available_metrics, summary_metrics: ['loss'] };
     const with_extra = { outputs: { ...ref_a.outputs, r2: output('r2', { loss: 6 }, { test_input_path: 'z.jpg' }) }, filtered: { outputs: ['r1', 'r2'] } };
