@@ -56,9 +56,11 @@ deployments/deploy.py ../qaboard-site/mysite/production.env up --build
 2. Runs the database migrations once. If they fail, nothing running is changed, and the deploy stops: the output says
    which migration failed and why. Fix the cause, then deploy again: it resumes from the migration that failed
    ([when tables are in use](#migrations-and-locks)).
-3. Updates the infrastructure services (database, redis, proxy...). They are only recreated if their configuration or image changed.
+3. Updates the infrastructure services (database, redis...). They are only recreated if their configuration or image changed.
 4. Updates the backend, one version at a time: it starts the new replicas next to the old ones, waits until they are healthy, points nginx at them, then stops the old ones gracefully. If the new replicas are not healthy, they are removed and the old ones keep serving.
-5. Updates the web app and docs bundles. Old bundles are kept, so clients with an old version keep working.
+5. Updates the web app and docs bundles. Old bundles are kept, so clients with an old version keep working. Then the
+   proxy, only if its image (a new nginx or Debian) or its settings in the compose files changed: requests fail until nginx
+   is back, usually a second or two, and the output says so. Changes to nginx's configuration are reloaded at step 4, without a restart.
 6. Records the version for `rollback` and `status`, and removes old images so the disk doesn't fill up: those of
    versions deployed before the last 3, and of older versions that were downloaded but never deployed.
 
@@ -314,7 +316,7 @@ Before upgrading the host (CPU, memory, storage, OS...):
 ## High availability: what you get, what you don't
 | Failure | With docker compose (1 host) | With kubernetes |
 |---------|------------------------------|-----------------|
-| A deploy | ✅ no downtime (nginx itself is only restarted if its image changes: ~1s) | ✅ |
+| A deploy | ✅ no downtime (except when nginx itself is updated: a second or two) | ✅ |
 | A bad release | ✅ unhealthy replicas never get traffic, then rollback | ✅ (`helm --atomic`) |
 | A backend crash / OOM | ✅ the other replicas serve, docker restarts it | ✅ |
 | redis down | ✅ slower, no errors | ✅ |

@@ -65,6 +65,8 @@ from typing import Dict, List, Optional
 ROOT = Path(__file__).resolve().parent.parent
 # Bundles copied to volumes by one-shot containers, updated after the backend
 STATIC_SERVICES = ["frontend", "website"]
+# Where the proxy reads its configuration: compose mounts services/nginx there, over the image's copy
+PROXY_CONFIG_DIR = "/tmp/etc/nginx"
 KEEP_IMAGES = 3  # versions kept locally for fast rollbacks
 KEEP_FETCHED = 100  # versions we remember to have pulled or built, to remove their images if they're never deployed
 DRAIN_SECONDS = 5  # after switching nginx to the new replicas, before stopping the old ones
@@ -262,18 +264,28 @@ class Deployment:
     def proxy_running(self, services: List[str]) -> bool:
         return "proxy" in services and bool(self.containers("proxy", all_states=False))
 
-    def set_upstream(self, services: List[str], containers: List[str]) -> bool:
+    def switch_proxy(self, services: List[str], containers: List[str]) -> bool:
         """
-        Points nginx at specific backend containers. Returns whether nginx was switched to them.
+        Applies nginx config changes, and points nginx at specific backend containers. Returns whether it was switched.
         Old replicas must stop receiving new requests *before* they are stopped: during a graceful shutdown
         uwsgi still accepts connections but never answers them, and nginx can't retry non-idempotent requests.
         """
         if not self.proxy_running(services):
             return False
         ips = [self.docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", c).split()[0] for c in containers]
-        servers = "".join(f"server {ip}:{UWSGI_PORT} max_fails=1 fail_timeout=5s;\n" for ip in ips)
+        servers = " ".join(f"server {ip}:{UWSGI_PORT} max_fails=1 fail_timeout=5s;" for ip in ips)
+        r = self.compose("exec", "-T", "proxy", "sh", "/tmp/etc/nginx/configure.sh", "--reload", servers, check=False)
+        if r.returncode == 0:
+            return True
+        if r.returncode == 2:
+            log("The nginx configuration is valid but nginx couldn't reload: restarting the proxy")
+            self.compose("restart", "proxy")
+            self.wait_proxy()
+        else:
+            log("WARNING: the new nginx configuration is invalid (see above)")
+        # With the configuration it has, then
         r = self.compose("exec", "-T", "proxy", "sh", "-c",
-                         'printf "%s" "$1" > /etc/nginx/upstreams/backend.conf && nginx -t -q && nginx -s reload',
+                         'printf "%s\\n" "$1" > /etc/nginx/upstreams/backend.conf && nginx -t -q && kill -HUP "$(cat /tmp/nginx.pid)"',
                          "_", servers, check=False)
         if r.returncode:
             log("WARNING: could not point nginx at the new replicas: requests to the old ones may fail while they stop")
@@ -286,24 +298,41 @@ class Deployment:
         return any(f[1].endswith(f":{UWSGI_PORT:04X}") and f[3] in ("01", "03")
                    for f in (line.split() for line in r.stdout.splitlines()) if len(f) > 3)
 
-    def reconfigure_proxy(self, services: List[str], fatal: bool = True) -> None:
-        """Applies nginx config changes, and points nginx at the "backend" DNS name (all running replicas)."""
+    def reconfigure_proxy(self, services: List[str]) -> bool:
+        """
+        Applies nginx config changes, and points nginx at the "backend" DNS name (all running replicas).
+        Returns whether there is a proxy to configure.
+        """
         if not self.proxy_running(services):
-            return
+            return False
         r = self.compose("exec", "-T", "proxy", "sh", "/tmp/etc/nginx/configure.sh", "--reload", check=False)
         if r.returncode == 0:
-            return
+            return True
         if r.returncode == 2:
             log("The nginx configuration is valid but nginx couldn't reload: restarting the proxy")
             self.compose("restart", "proxy")
             self.wait_proxy()
-            return
+            return True
         # Invalid configuration: restarting nginx would take everything down. It keeps the previous configuration,
         # but must still re-resolve the backend replicas.
         self.compose("exec", "-T", "proxy", "nginx", "-s", "reload", check=False)
-        if fatal:
-            die("The new nginx configuration is invalid (see above): nginx still runs with the previous one.")
-        log("WARNING: the new nginx configuration is invalid (see above)")
+        die("The new nginx configuration is invalid (see above): nginx still runs with the previous one.")
+
+    def same_image(self, running: str, new: str, service: dict) -> bool:
+        """
+        Whether the containers of both images would be the same. The proxy's image ends with a copy of its configuration
+        (services/nginx/Dockerfile), for Kubernetes: any change there makes another image. Compose mounts the folder
+        over that copy, and nginx reloads it: recreating the proxy would only make requests fail for a few seconds.
+        """
+        if running == new:
+            return True
+        if not any(v.get("target") == PROXY_CONFIG_DIR for v in service.get("volumes") or []):
+            return False
+        images = [json.loads(self.docker("image", "inspect", "-f", "{{json .}}", i, check=False) or "null") for i in (running, new)]
+        if not all(images):
+            return False
+        before, after = ((i["RootFS"]["Layers"][:-1], {**i["Config"], "Labels": None, "Image": None}) for i in images)
+        return before == after
 
     def only_tag_changed(self, service: str, config: dict) -> bool:
         """
@@ -316,7 +345,8 @@ class Deployment:
             return False
         running_image, running_id, running_hash = self.docker(
             "inspect", "-f", '{{.Config.Image}} {{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}}', running[0]).split()
-        if running_id != self.docker("image", "inspect", "-f", "{{.Id}}", image, check=False):
+        new_id = self.docker("image", "inspect", "-f", "{{.Id}}", image, check=False)
+        if not new_id or not self.same_image(running_id, new_id, config["services"][service]):
             return False
         prefix = image[: -len(self.version) - 1]  # repo:service
         env = {**self.env}
@@ -428,14 +458,21 @@ class Deployment:
             self.up_services(infra, config, "--remove-orphans")
 
         # 4. Backend
-        self.rolling_update("backend", replicas, services)
+        configured = self.rolling_update("backend", replicas, services)
 
-        # 5. Proxy (after the backend: nginx doesn't start if "backend" can't be resolved) and static bundles
-        last = [s for s in ("proxy", *STATIC_SERVICES) if s in services]
-        if last and "proxy" not in self.up_services(last, config):
-            self.reconfigure_proxy(services)  # the proxy wasn't recreated: apply nginx config changes
-        elif "proxy" in last:
-            self.wait_proxy()
+        # 5. Static bundles, then the proxy (after the backend: nginx doesn't start if "backend" can't be resolved). Alone:
+        # when it's recreated nothing answers until it's back, it must not wait for the others
+        static = [s for s in STATIC_SERVICES if s in services]
+        if static:
+            self.up_services(static, config)
+        if "proxy" in services:
+            before, start = self.containers("proxy", all_states=False), time.time()
+            if self.up_services(["proxy"], config):
+                self.wait_proxy()
+                if before and before != self.containers("proxy", all_states=False):
+                    log(f"The proxy was recreated, its image or settings changed: requests failed for up to {time.time() - start:.0f}s")
+            elif not configured:
+                self.reconfigure_proxy(services)  # neither recreated nor reloaded yet: apply nginx config changes
 
         # 6. Bookkeeping. Read again: `pull` may have recorded the next version meanwhile
         self.state = self.read_state()
@@ -453,7 +490,8 @@ class Deployment:
         self.cleanup_images(config, ours)
         log(f"✅ Deployed {self.project} {self.version or ''}")
 
-    def rolling_update(self, service: str, replicas: int, services: List[str]) -> None:
+    def rolling_update(self, service: str, replicas: int, services: List[str]) -> bool:
+        """Returns whether the proxy got its new configuration on the way"""
         for c in self.containers(service):
             if self.health(c).startswith(("exited", "dead", "created")):
                 self.docker("rm", "-f", c)
@@ -465,7 +503,7 @@ class Deployment:
         up_to_date = [c for c in old if self.docker("inspect", "-f", '{{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}}', c) == f"{image_id} {config_hash}"]
         if old and len(up_to_date) == len(old) == replicas:
             log(f"{service} is up to date ({replicas} replicas)")
-            return
+            return False
 
         log(f"Starting {replicas} new {service} replicas next to the {len(old)} running")
         self.compose("up", "-d", "--no-deps", "--no-build", "--no-recreate", "--scale", f"{service}={len(old) + replicas}", service)
@@ -485,9 +523,7 @@ class Deployment:
             die(f"{service} failed its healthcheck")
 
         if old:
-            # A proxy started before deploy.py existed doesn't have /etc/nginx/upstreams/ yet
-            self.reconfigure_proxy(services, fatal=False)
-            switched = self.set_upstream(services, new)  # new requests only go to the new replicas
+            switched = self.switch_proxy(services, new)  # new requests only go to the new replicas
             # nginx's reload is asynchronous: its old workers can still send requests they accepted to the old replicas
             time.sleep(DRAIN_SECONDS)
             # uwsgi's graceful shutdown only finishes the requests its workers accepted: those still queued are reset (502),
@@ -501,7 +537,7 @@ class Deployment:
             log(f"Stopping the {len(old)} old {service} replicas (they finish in-flight requests)")
             self.docker("stop", "-t", "60", *old)
             self.docker("rm", *old)
-        self.reconfigure_proxy(services)  # back to the "backend" DNS name, that now resolves to the new replicas
+        return self.reconfigure_proxy(services)  # back to the "backend" DNS name, that now resolves to the new replicas
 
     def wait_proxy(self, timeout: int = 30) -> None:
         """A new proxy container takes a moment before nginx serves requests."""

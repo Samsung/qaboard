@@ -1,10 +1,13 @@
 #!/bin/sh
 # Generates /etc/nginx from this folder (mounted at /tmp/etc/nginx) and the site's /tmp/deployment/nginx/conf.d
 #   configure.sh            at startup, see the proxy's command in docker-compose.yml
-#   configure.sh --reload   applies config changes without downtime (used by deployments/deploy.py).
+#   configure.sh --reload [SERVERS]   applies config changes without downtime (used by deployments/deploy.py).
+#                           SERVERS: replaces upstreams/backend.conf, the backend's replicas that get requests. Then
+#                           it waits until nginx uses them, so that the others can be stopped
 #                           Exits with 1 if the new config is invalid (we keep the current one),
 #                           with 2 if it's valid but nginx couldn't reload (restarting the container is safe)
 set -e
+started=$(date +%s)
 rm -rf /etc/nginx.new /etc/nginx.old
 # -L: kubernetes mounts ConfigMaps as symlinks
 cp -rL /tmp/etc/nginx /etc/nginx.new
@@ -48,12 +51,34 @@ fi
 if [ ! -e /proc/net/if_inet6 ]; then
   sed -i '/^\s*listen\s*\[::\]/d' /etc/nginx.new/conf.d/*.conf
 fi
+if [ -n "$2" ]; then printf '%s\n' "$2" > /etc/nginx.new/upstreams/backend.conf; fi
 if [ -d /etc/nginx ]; then mv /etc/nginx /etc/nginx.old; fi
 mv /etc/nginx.new /etc/nginx
 
 if [ "$1" = "--reload" ]; then
+  written=$(date +%s)
   if nginx -t -q; then
-    nginx -s reload || exit 2
+    # When it reads its configuration, nginx resolves the names of all the servers it proxies to, one after the other.
+    # Not `nginx -s reload`: it reads it all again, only to send this signal
+    pid=$(cat /tmp/nginx.pid) || exit 2
+    workers() { grep -ls "^PPid:[[:space:]]*$pid\$" /proc/[0-9]*/status | sort; }
+    before=$(workers)
+    kill -HUP "$pid" || exit 2
+    checked=$(date +%s)
+    if [ $((checked - started)) -ge 2 ]; then
+      echo "nginx's configuration: written in $((written - started))s, checked in $((checked - written))s (when that's slow: the DNS, for the names it proxies to)"
+    fi
+    if [ -n "$2" ]; then
+      # nginx starts new workers once it has read its configuration, as slowly as `nginx -t` just did
+      deadline=$((checked + checked - written + 10))
+      until workers | grep -qvxF "$before"; do
+        if [ "$(date +%s)" -gt "$deadline" ]; then
+          echo "WARNING: nginx still has its previous configuration $((deadline - checked))s after its reload, see /tmp/error.log" >&2
+          break
+        fi
+        sleep 0.2
+      done
+    fi
   else
     echo "ERROR: invalid nginx configuration, keeping the current one" >&2
     rm -rf /etc/nginx
