@@ -8,6 +8,7 @@ Deploys QA-Board with docker compose, with zero-downtime rolling updates of the 
 
 Usage (from anywhere: compose runs in the root of this repository):
     deployments/deploy.py [--site-dir DIR] ENV_FILE up [--version VERSION] [--build]
+    deployments/deploy.py ENV_FILE pull [--version VERSION]   # only download the images, ahead of `up`
     deployments/deploy.py ENV_FILE rollback
     deployments/deploy.py ENV_FILE status
     deployments/deploy.py ENV_FILE restore-db [DUMP|latest]
@@ -38,7 +39,12 @@ The deployed versions, for `rollback` and `status`, are kept next to ENV_FILE to
    point nginx at them, wait until the old ones answered the requests they received, then stop them gracefully.
    If the new replicas are not healthy, they are removed and the old ones keep serving.
 5. Update the frontend/docs bundles (old bundles are kept, so clients with an old version keep working)
-6. Record the version for `rollback`/`status`, remove old images to keep the disk from filling up.
+6. Record the version for `rollback`/`status`, remove old images to keep the disk from filling up: those of versions
+   deployed before the last few, and of older ones that were pulled or built but never deployed (a failed deploy...).
+
+`pull` does the slow part of step 1 while the previous version serves and e.g. CI tests the new one on staging: `up` then
+finds the images. Nothing that runs changes. When CI builds on a host it deploys to, it also tells deploy.py which
+images are there, to remove them if their version is never deployed.
 
 No dependencies: runs with `python3` or `uv run`.
 """
@@ -60,6 +66,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Bundles copied to volumes by one-shot containers, updated after the backend
 STATIC_SERVICES = ["frontend", "website"]
 KEEP_IMAGES = 3  # versions kept locally for fast rollbacks
+KEEP_FETCHED = 100  # versions we remember to have pulled or built, to remove their images if they're never deployed
 DRAIN_SECONDS = 5  # after switching nginx to the new replicas, before stopping the old ones
 DRAIN_TIMEOUT = 60  # then at most this long, until the old replicas answered all the requests they received
 UWSGI_PORT = 3000  # the backend's uwsgi socket, where nginx sends the requests (backend/uwsgi.ini)
@@ -85,6 +92,12 @@ def log(msg: str) -> None:
 def die(msg: str) -> None:
     print(f"\033[31m[deploy] ERROR: {msg}\033[0m", file=sys.stderr, flush=True)
     sys.exit(1)
+
+
+def log_slow(command: str, start: float) -> None:
+    """What a deploy waits for: on a slow host it's rarely what you'd guess"""
+    if time.time() - start >= 5:
+        log(f"`{command}` took {time.time() - start:.0f}s")
 
 
 def is_relative_to(path: Path, other: Path) -> bool:
@@ -195,6 +208,12 @@ class Deployment:
                 return json.loads(legacy.read_text())
         return {"history": []}
 
+    def write_state(self) -> None:
+        # Whole or not at all: `pull` can run during a deploy
+        tmp = self.state_path.with_name(f"{self.state_path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(self.state, indent=2))
+        tmp.replace(self.state_path)
+
     # --- helpers ---
     def compose_cmd(self, *args: str) -> List[str]:
         return ["docker", "compose", "--project-directory", str(ROOT), "--env-file", str(self.env_file), *args]
@@ -205,13 +224,17 @@ class Deployment:
             # Don't print passwords from database URLs in CI logs
             shown = re.sub(r"://([^:/@\s]+):[^@\s]+@", r"://\1:***@", " ".join(shlex.quote(a) for a in args))
             print("+ docker compose " + shown, flush=True)
+        start = time.time()
         r = subprocess.run(cmd, cwd=ROOT, env=self.env, text=True, capture_output=capture)
+        log_slow(f"docker compose {args[0]}", start)
         if check and r.returncode:
             die(f"`docker compose {' '.join(args)}` failed{': ' + r.stderr.strip() if capture else ''}")
         return r
 
     def docker(self, *args: str, check=True) -> str:
+        start = time.time()
         r = subprocess.run(["docker", *args], text=True, capture_output=True)
+        log_slow(f"docker {args[0]}", start)
         if check and r.returncode:
             die(f"`docker {' '.join(args)}` failed: {r.stderr.strip()}")
         return r.stdout.strip()
@@ -324,6 +347,48 @@ class Deployment:
             log(f"Running pre-deploy hook: {hook}")
             subprocess.run(hook, shell=True, cwd=ROOT, env=self.env, check=True)
 
+    # --- images ---
+    def our_services(self, config: dict) -> List[str]:
+        """The services that run images we build: the others' (postgres...) are upstream's"""
+        built = [name for name, s in config["services"].items() if s.get("build")]
+        built_images = {config["services"][name]["image"] for name in built}
+        return [name for name, s in config["services"].items() if name in built or s.get("image") in built_images]
+
+    def record_fetched(self) -> None:
+        """Before the images come: a deploy that fails, or never happens, must not leave them on the disk forever"""
+        if not self.version:
+            return
+        self.state = self.read_state()
+        fetched = [v for v in self.state.get("fetched", []) if v != self.version]
+        self.state["fetched"] = [*fetched, self.version][-KEEP_FETCHED:]
+        self.write_state()
+
+    def pull_images(self, config: dict, ours: List[str]) -> None:
+        # We only pull our images, so that a new upstream release of e.g. postgres doesn't restart the database.
+        # Versioned tags never change: no need to contact the registry if we have them (e.g. fast rollbacks)
+        # (like `pull --policy missing`, which older docker compose versions don't have)
+        to_pull = [s for s in ours if not (self.version and self.image_exists(config["services"][s]["image"]))]
+        if to_pull:
+            self.compose("pull", *to_pull)
+
+    def check_images(self, config: dict, ours: List[str]) -> None:
+        """Without its image, `docker compose run` would start to build it here, and fail much later for another reason"""
+        missing = sorted({config["services"][s]["image"] for s in ours if not self.image_exists(config["services"][s]["image"])})
+        if missing:
+            die(f"These images aren't on this host: {', '.join(missing)}. Were they built and pushed? "
+                "Is the disk full (`docker system df`)? Nothing running was changed.")
+
+    def pull(self) -> None:
+        if not self.version:
+            die("Which version? Pass --version, or set $QABOARD_VERSION")
+        log(f"Pulling the images of {self.project} version={self.version}")
+        config = self.config()
+        ours = self.our_services(config)
+        self.record_fetched()
+        self.pull_images(config, ours)
+        self.check_images(config, ours)
+        log(f"✅ The images of {self.version} are ready to deploy")
+
     # --- deploy ---
     def up(self, build: bool = False, pull: bool = True, init: bool = False) -> None:
         log(f"Deploying {self.project} version={self.version or '(untagged)'} with {self.env_file}")
@@ -342,18 +407,13 @@ class Deployment:
         self.run_hook()
 
         # 1. Images
-        built = [name for name, s in config["services"].items() if s.get("build")]
-        built_images = {config["services"][name]["image"] for name in built}
-        ours = [name for name, s in config["services"].items() if name in built or s.get("image") in built_images]
+        ours = self.our_services(config)
+        self.record_fetched()
         if build:
-            self.compose("build", *built)
+            self.compose("build", *[name for name in ours if config["services"][name].get("build")])
         elif pull:
-            # We only pull our images, so that a new upstream release of e.g. postgres doesn't restart the database.
-            # Versioned tags never change: no need to contact the registry if we have them (e.g. fast rollbacks)
-            # (like `pull --policy missing`, which older docker compose versions don't have)
-            to_pull = [s for s in ours if not (self.version and self.image_exists(config["services"][s]["image"]))]
-            if to_pull:
-                self.compose("pull", *to_pull)
+            self.pull_images(config, ours)
+        self.check_images(config, ours)
 
         # 2. Migrations
         if "db" in services:
@@ -377,7 +437,8 @@ class Deployment:
         elif "proxy" in last:
             self.wait_proxy()
 
-        # 6. Bookkeeping
+        # 6. Bookkeeping. Read again: `pull` may have recorded the next version meanwhile
+        self.state = self.read_state()
         if self.version and self.version != self.state.get("current"):
             if self.state.get("current"):
                 self.state["previous"] = self.state["current"]
@@ -388,7 +449,7 @@ class Deployment:
             "by": os.environ.get("GITLAB_USER_LOGIN") or os.environ.get("USER"),
             "pipeline": os.environ.get("CI_PIPELINE_URL"),
         }])[-50:]
-        self.state_path.write_text(json.dumps(self.state, indent=2))
+        self.write_state()
         self.cleanup_images(config, ours)
         log(f"✅ Deployed {self.project} {self.version or ''}")
 
@@ -471,11 +532,14 @@ class Deployment:
     def cleanup_images(self, config: dict, ours: List[str]) -> None:
         """
         Every version has its own tags: remove the images of versions we deployed in the past,
-        so we don't fill the disk. We keep the last few for fast rollbacks, and never touch versions we didn't deploy.
+        so we don't fill the disk. We keep the last few for fast rollbacks. Also those we fetched before this version and
+        never deployed (what's fetched after it may be deployed next), and never versions we know nothing about.
         """
         history = [h["version"] for h in self.state.get("history", []) if h.get("version")]
         keep = set(history[-KEEP_IMAGES:])
-        old_versions = set(history) - keep
+        fetched = self.state.get("fetched", [])
+        skipped = fetched[:fetched.index(self.version)] if self.version in fetched else []
+        old_versions = {*history, *skipped} - keep
         if not self.version or not old_versions:
             return
         for name in ours:
@@ -568,6 +632,8 @@ def main() -> None:
     up.add_argument("--build", action="store_true", help="build the images instead of pulling them")
     up.add_argument("--no-pull", action="store_true", help="use the local images")
     up.add_argument("--init", action="store_true", help="allow deploying a new environment (empty database)")
+    pull = sub.add_parser("pull", help="only download the images of a version, so that `up` finds them: nothing running changes")
+    pull.add_argument("--version", help="image version (default: $QABOARD_VERSION, else the deployed version)")
     rollback = sub.add_parser("rollback", help="redeploy the previous version")
     rollback.add_argument("--no-pull", action="store_true", help="use the local images")
     sub.add_parser("status", help="show the deployed version and containers")
@@ -586,6 +652,8 @@ def main() -> None:
     deployment = Deployment(args.env_file, version=getattr(args, "version", None), site_dir=args.site_dir)
     if args.command == "up":
         deployment.up(build=args.build, pull=not args.no_pull, init=args.init)
+    elif args.command == "pull":
+        deployment.pull()
     elif args.command == "rollback":
         deployment.rollback(pull=not args.no_pull)
     elif args.command == "status":
