@@ -4,16 +4,19 @@ Annotations of inputs, in sets (docs/rfcs/input-annotations.md, docs/design/anno
 - annotation_sets: named like paths ("noise/flat-areas", "review/flare"). They're shared like the inputs they're about: seen
   from every project (`project_id` null), by who can open the input. Else restricted to a project (it and its subprojects
   see them), or personal (`shared` false: their creator's only). `kind` says which: `everyone`, `project`, `personal`.
+  Names are unique whoever sees the set, so that who sees it can change, and a name in a batch file is one set.
   Their creator edits them, and everyone who sees them with `others_can_edit`.
 - annotations: one is about one input, in one set, and a region of it. Deleting one hides it (deleted_at), never removes it.
   `version` grows by one per change: edits send the version they saw, and are refused when someone changed it meanwhile.
+- What an import made has an `external_id`, and `imported_version`: when it isn't the annotation's version anymore, someone changed or deleted
+  it since, and the next imports leave it alone (inputs/annotation_imports.py).
 - annotation_changes: the history, one row per change, written in the same transaction, never updated.
 
 What's a property of the input (its metadata: iso, camera, date...) isn't here: it's in test_inputs.meta.
 Sets and annotations have public ids (backend/public_ids.py); changes don't (never in a route).
 
-The API reads and writes them with SQL (backend/inputs/annotation_catalog.py). The migrations a6c8e0f2b4d6, b8d0f2a4c6e8, d2f4b6c8e0a3 (as "facts") and
-e4a6c8d0f2b5 create them: keep both the same, since new databases get the tables from these models (Base.metadata.create_all).
+The API reads and writes them with SQL (backend/inputs/annotation_catalog.py). The migrations a6c8e0f2b4d6, b8d0f2a4c6e8, d2f4b6c8e0a3 (as "facts"),
+e4a6c8d0f2b5 and f6b8d0e2a4c7 create them: keep both the same, since new databases get the tables from these models (Base.metadata.create_all).
 Annotations of other apps, read-only, are backend/annotations.py's sources.
 """
 import datetime
@@ -44,6 +47,8 @@ class AnnotationSet(Base):
   public_id = public_id_column()
   # null: seen from every project. Else from this one and those under it
   project_id: Mapped[str | None] = mapped_column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=True)
+  # whose name it is, like an input's scope (inputs/scopes.py): '' for the whole server, or 'ns/<namespace>' when namespaces don't share theirs
+  scope: Mapped[str] = mapped_column(String(), nullable=False, default='', server_default='')
   # normalized like collections' names
   name: Mapped[str] = mapped_column(String(), nullable=False)
   # everyone | project | personal: see ANNOTATION_SET_KIND_CHECK
@@ -62,10 +67,7 @@ class AnnotationSet(Base):
   archived_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
 
   __table_args__ = (
-    # names are unique among the sets seen from everywhere, in a project, and for each person
-    Index('uq_annotation_sets_everyone_name', 'name', unique=True, postgresql_where=text('shared AND project_id IS NULL')),
-    Index('uq_annotation_sets_project_name', 'project_id', 'name', unique=True, postgresql_where=text('shared AND project_id IS NOT NULL')),
-    Index('uq_annotation_sets_personal_name', 'created_by', text("coalesce(project_id, '')"), 'name', unique=True, postgresql_where=text('NOT shared')),
+    Index('uq_annotation_sets_scope_name', 'scope', 'name', unique=True),
     CheckConstraint(ANNOTATION_SET_KIND_CHECK, name='ck_annotation_sets_kind'),
   )
 
@@ -100,12 +102,17 @@ class Annotation(Base):
   deleted_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
   # +1 per change
   version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default='1')
+  # what the file or the tool it was imported from calls it, unique for its set and input. null: people or scripts added it one by one
+  external_id: Mapped[str | None] = mapped_column(String(), nullable=True)
+  # the version the last import left it at
+  imported_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
   __table_args__ = (
     # an input's annotations (the viewer, the Inputs page's filters and counts: EXISTS per input)
     Index('ix_annotations_live_input_id', 'input_id', postgresql_where=text('deleted_at IS NULL')),
     # a set's annotations, by input: counts, and its labels (autocomplete)
     Index('ix_annotations_set_id_input_id', 'set_id', 'input_id'),
+    Index('uq_annotations_external_id', 'set_id', 'input_id', 'external_id', unique=True, postgresql_where=text('external_id IS NOT NULL')),
     # deleting runs (the foreign key's check): few annotations have one
     Index('ix_annotations_output_id', 'output_id', postgresql_where=text('output_id IS NOT NULL')),
   )

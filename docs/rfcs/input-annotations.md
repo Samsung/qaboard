@@ -28,12 +28,12 @@ A **set** is a named, owned list of annotations. It is the unit people share, fi
 annotation_sets
   id, public_id
   project_id     null: seen from every project; else restricted to this one and its subprojects
-  name           a path: "labels/pedestrians", "review/flare"; personal sets as in collections
+  name           a path: "labels/pedestrians", "review/flare"
   kind           everyone | project | personal
   shared         false: personal
   others_can_edit   everyone who sees it edits its annotations, not only its creator
   description, created_by, created_at, updated_at, archived_at
-  unique names among the sets the same people see
+  unique names on the server
 ```
 
 - **Annotations are shared like the inputs they're about**, not like collections (what the first version did): who can open an
@@ -88,8 +88,7 @@ A write always names its set ("Draw into: review/flare"). Never "edit what the v
 ### API and SDK (step 1)
 - `GET/POST/PATCH /annotation-sets`, `GET/POST /inputs/<id>/annotations`, `PATCH/DELETE /annotations/<id>`, `POST /annotations/<id>/restore`,
   `GET /annotations/<id>/history`, label autocomplete per set. Audited like every change.
-- SDK: reading annotations and writing boxes from code (`qaboard.inputs.annotate(...)`) can follow; step 1 needs
-  `item.region` only.
+- SDK: `qaboard.annotations.find()` and `save()` came after.
 
 ## Steps
 1. **Boxes, labels, descriptions and crops** (this milestone): `annotation_sets`, `annotations` with regions, history, the viewer's

@@ -216,8 +216,7 @@ Design it with tuning sessions' lineage (`docs/rfcs/enterprise-roadmap.md`, "Dat
 ## Next
 1. **RFC: sets and views** (the section above made precise: schema, how runs' metadata moves, the filter SQL,
    the default view). The decision that everything else waits for.
-2. Then, in the order users ask: regions and `item.region`; tags, a box and a note in the viewer; a COCO importer
-   and the first hosted tool; lineage edges; `qa collections export`.
+2. Then, in the order users ask: regions and `item.region`; tags, a box and a note in the viewer; the first hosted tool (COCO files are imported since: `qa annotations import`); lineage edges; `qa collections export`.
 3. Small and independent: `qa collections create/save`, the web app's facets on `only`, who registered an input.
 
 Not planned: receiving or moving users' files, caches of derived data, a labeling editor, virtual filesystems,

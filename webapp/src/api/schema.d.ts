@@ -1154,8 +1154,17 @@ export type AnnotationSet = {
   can_share?: boolean;
   /** It's restricted to an ancestor of the project you look from. */
   inherited?: boolean;
-  /** Its annotations on the input, with an input's annotations only (lists of sets don't count them). */
+  /**
+   * Its annotations: on the input, with an input's annotations; on the project's inputs, in lists with `counts=1`.
+   * Else not there.
+   */
   count?: number;
+  /** With `counts=1`: how many of the project's inputs it has annotations on. */
+  inputs?: number;
+  /** With `counts=1`: its annotations on inputs the project doesn't have. */
+  elsewhere?: number;
+  /** With `counts=1`: the last change of its annotations. */
+  changed_at?: string | null;
 };
 
 /**
@@ -1192,6 +1201,8 @@ export type Annotation = {
   deleted_at?: string | null;
   /** +1 per change: send it with edits. */
   version?: number;
+  /** What the file or tool it was imported from calls it (`POST /annotations/import`). Null when it wasn't imported. */
+  external_id?: string | null;
   can_edit?: boolean;
 };
 

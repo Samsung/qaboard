@@ -676,6 +676,42 @@ def test_runs_from_before_are_counted(alembic):
   assert counted() == {1: 2, 1000: 1, 1001: 2, 2500: 1}
 
 
+def test_names_of_sets_are_unique(alembic, make_user):
+  """f6b8d0e2a4c7: sets that had the same name get another one, but the one most people see; and it can be undone"""
+  from sqlalchemy.exc import IntegrityError
+  make_user('alice'), make_user('bob')
+  indexes = lambda: {r[0] for r in sql("SELECT indexname FROM pg_indexes WHERE tablename IN ('annotation_sets', 'annotations')")}
+  made_by_the_app = indexes()
+  alembic('downgrade', 'e4a6c8d0f2b5')
+  sql("INSERT INTO projects (id) VALUES ('a'), ('b')")
+  sql("""INSERT INTO annotation_sets (id, project_id, name, kind, shared, description, created_by, created_at, updated_at, archived_at) VALUES
+         (1, NULL, 'x', 'personal', false, '', 1, now(), now(), NULL), (2, 'a', 'x', 'project', true, '', 1, now(), now(), NULL),
+         (3, NULL, 'x', 'everyone', true, '', 2, now(), now(), NULL), (4, NULL, 'x', 'personal', false, '', 2, now(), now(), NULL),
+         (5, NULL, 'x-2', 'personal', false, '', 2, now(), now(), NULL), (6, NULL, 'y', 'everyone', true, '', 2, now(), now(), now()),
+         (7, 'b', 'y', 'project', true, '', 2, now(), now(), NULL)""")
+  names = lambda: dict(tuple(r) for r in sql("SELECT id, name FROM annotation_sets"))
+  alembic('upgrade', 'head')
+  # not a name that another set has
+  assert names() == {1: 'x-3', 2: 'x-4', 3: 'x', 4: 'x-5', 5: 'x-2', 6: 'y-2', 7: 'y'}
+  assert indexes() == made_by_the_app
+  with pytest.raises(IntegrityError):
+    sql("UPDATE annotation_sets SET name = 'x' WHERE id = 1")
+  # whoever sees them, they keep it
+  sql("UPDATE annotation_sets SET kind = 'everyone', shared = true WHERE id = 1")
+  alembic('downgrade', 'e4a6c8d0f2b5')
+  assert names()[1] == 'x-3' and 'uq_annotation_sets_everyone_name' in indexes()
+  # where namespaces don't share their inputs, each has its names: what a set is about says whose it is
+  sql("UPDATE annotation_sets SET name = 'z' WHERE id IN (2, 7)")
+  sql("INSERT INTO test_inputs (id, scope, database, path) VALUES (900, 'ns/b', '/d', 'x.png')")
+  sql("INSERT INTO annotations (set_id, input_id, labels, description, method, version, created_at, updated_at) VALUES (3, 900, '{}', '', 'manual', 1, now(), now())")
+  alembic('upgrade', 'head')
+  assert dict(tuple(r) for r in sql("SELECT id, scope || ' ' || name FROM annotation_sets WHERE id IN (2, 3, 6, 7)")) == {2: 'ns/a z', 3: 'ns/b x', 6: ' y-2', 7: 'ns/b z'}
+  # nothing to do when the app made them all
+  alembic('stamp', 'e4a6c8d0f2b5')
+  alembic('upgrade', 'head')
+  assert indexes() == made_by_the_app
+
+
 def test_annotations_have_their_own_names(alembic, make_user):
   """e4a6c8d0f2b5: tables, indexes and columns are renamed as the models have them, what annotations say is kept, and it can be undone"""
   make_user('alice')

@@ -31,7 +31,7 @@ import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
-  database_label, input_name, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
+  database_label, input_name, annotation_sets_path, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
 } from "./api";
 import { Metadata } from "./Metadata";
@@ -526,7 +526,7 @@ const FacetRow = ({ name, count, pressed, onClick, icon, title }) => <li>
   </button>
 </li>;
 
-const AnnotationFacets = ({ filters, setFilters, sets, labels }) => {
+const AnnotationFacets = ({ project, filters, setFilters, sets, labels }) => {
   const active = !!(filters.annotation_set || filters.label || filters.has_annotations);
   if (!active && sets.length === 0 && labels.length === 0) return null;
   // sets by their public id (their integer id in older links)
@@ -535,7 +535,7 @@ const AnnotationFacets = ({ filters, setFilters, sets, labels }) => {
   const set_listed = sets.some(is_filtered);
   const label_listed = labels.some(l => l.label === filters.label);
   return <section aria-label="Annotations" className="qa-annotation-facet">
-    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Annotations</h2>
+    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Annotations <Link to={annotation_sets_path(project)} style={{ float: 'right', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }} title="Whose each set is, who sees it, rename it, archive it">Manage sets</Link></h2>
     <ul className="qa-facet-list">
       <FacetRow
         icon="draw"
@@ -796,7 +796,7 @@ const InputsPage = () => {
         <Folders project={project} filters={filters} setFilters={setFilters}/>
         <Dates dates={facets.data?.dates} filters={filters} setFilters={setFilters}/>
         <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={facets.isPending} docs_root={docs_root}/>
-        <AnnotationFacets filters={filters} setFilters={setFilters} sets={annotation_sets} labels={labels}/>
+        <AnnotationFacets project={project} filters={filters} setFilters={setFilters} sets={annotation_sets} labels={labels}/>
       </aside>
 
       <div className="qa-inputs-main">

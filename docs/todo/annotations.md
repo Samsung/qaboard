@@ -12,8 +12,8 @@ inputs and collections in general are in [inputs.md](inputs.md).
   (runs about a region).
 - What shaped it: four people played by agents tried the whole flow in December 2026 (an algorithm engineer, a newcomer, a detector's developer, a data manager).
   At the end of the month, four more tried the editor (someone who labels fast, a keyboard and screen reader user, someone who marks sounds and videos, a newcomer).
-  Looking at results was the strong part; keeping large sets in order is the weakest now. **Next, in this order**: labels from a script in one call, results per
-  label, the page of the sets, who edits a shared set.
+  Looking at results was the strong part; keeping large sets in order was the weakest: since then, sets have a page, and labels are imported in one call. **Next, in this order**: results per
+  label, who edits a shared set.
 
 ## To fix
 
@@ -28,7 +28,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Links copied from the file browser or the Runs page** don't have the layers. [S, behaviour]
 - **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
 
-- **From a set of annotations to a test**: nothing leads from the drawing page to a batch that uses the set. A **Run tests on this set…** that fills the form, or gives the YAML. [M, behaviour]
+- **From a set of annotations to a test**: nothing leads from the drawing page to a batch that uses the set. The page of the sets gives the YAML to copy: a **Run tests on this set…** could fill the form. [M, behaviour]
 - **The *Annotations changed* tag can't be clicked**: show what changed, and by whom (the audit log knows). [M, behaviour]
 - **The commit page's filter** has no "scored against annotations" nor "annotations changed". [S, behaviour]
 - **`--action-on-existing skip` on a new commit** reuses the previous attempt's local results without saying so. [S, behaviour]
@@ -56,17 +56,12 @@ inputs and collections in general are in [inputs.md](inputs.md).
 ## To decide
 
 ### Keeping sets in order
-- **A page that lists the sets of annotations**: whose, what for, how many regions on how many images, last change, archived ones; relabel, delete and save as a collection from there. The
-  first thing the data manager missed. [M, behaviour]
-- **Labels from a script or a COCO file, in one call**: `qaboard.annotations.save("labels/road-users", boxes)` and `from_coco("labels.json", images=...)`, on one endpoint, `POST /annotation-sets/<id>/import`, some
-  thousands at a time, that answers `{added, updated, deleted, kept}`. It must leave alone what people changed since, and not bring back what they deleted: today's script of the docs can't know that.
-  Matching by the labeling tool's id, else by the same rectangle and label. To choose: the tool's id goes in `attributes` (no migration, visible, like the script does now) or in a column, unique in the set, that makes importing twice safe. [M, API]
 - **Who edits a shared set**: only its creator, or everyone who sees it. A team in between (members of a project, a group)? [M, behaviour]
 - **Giving a set to someone**, e.g. when its creator leaves: only server admins can change it then. [S, behaviour]
-- **Merging sets, renaming a label in a whole set, moving a region to another set** (now: copy, then delete). [M, behaviour]
+- **Merging sets, renaming a label in a whole set, moving a region to another set** (now: copy, then delete), from the page of the sets. [M, behaviour]
 - **A set's list of labels**: anyone types what they want, and `truk` next to `truck`. [M, behaviour]
 - **Which set is the project's ground truth**: Layers shows all sets as equals. [M, behaviour]
-- **Set names are like paths, but nobody owns a prefix**: anyone can make `alice/annotations` before alice does (hers is then `alice/annotations-2`). [S, behaviour]
+- **Set names are like paths, but nobody owns a prefix**, and they're first come, first served on the whole server: anyone can take `labels/cars`, or make `alice/annotations` before alice does (hers is then `alice/annotations-2`). [S, behaviour]
 - **Someone who can open an input but not a project** can learn the names of its sets, their authors, and the project's when a run used a set restricted to it (`data.annotations`). Accepted for
   on-premise servers, whose people read the same storage. For servers where they don't: hide them like `made_from` hides runs (`backend/inputs/lineage.py`), or share by namespace like
   `inputs.shared_by`. [S, behaviour]
@@ -104,6 +99,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Very old databases**: opening an input by its path uses the index `ix_test_inputs_path`, that the models create and no migration does.
 
 ## Known limits
+- **Imports read COCO's boxes only**, not its masks nor keypoints, and no other format (YOLO, Pascal VOC, CVAT's XML): `qaboard.annotations.save()` takes what a few lines of Python read.
 - **Batches with `one_run_per: annotation` that the server lists with the project's code** (*Available Tests*, when the code computes the batches) show a run per input, with a warning: that code has no token to read
   the annotations. The batch itself is right.
 - **Comparisons count the annotations that changed only up to 100 per run**: beyond, they say that they differ. A run without the batch's `annotations` is never said to differ.
@@ -112,7 +108,6 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **There are ten automatic colors for sets**, one per set everywhere: two sets of an image can have the same, choose one's. Labels are written for up to 60 regions on an image.
 - **What was copied by a run or a collection doesn't follow the annotation**: a collection says what changed since, and updates in one click.
 - **Regions saved in collections before December 2026** only say if they moved or were deleted.
-- **Names are unique among the sets the same people see**: one restricted to a project and one that everyone sees can have the same. `view.images.annotations` then shows both.
 - **The list of sets of a project** has those that everyone sees only once they have a region on one of its inputs. To draw in someone else's before, type its name in **New set…**.
 - **Nobody draws on a folder's pictures** (which file would a region be on?), nor on the preview of an input whose size the server doesn't know, e.g. from a site's decoder that doesn't say
   `image.info['qaboard_size']`.

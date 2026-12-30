@@ -8,64 +8,27 @@
 // Esc leaves a field, so that the viewer's keys work again: it keeps a description and labels, and puts numbers back.
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import styled, { css } from "styled-components";
+import styled from "styled-components";
 import {
-  Alert, AnchorButton, Button, Checkbox, Classes, Colors, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon,
-  InputGroup, Intent, Menu, MenuDivider, MenuItem, PopoverNext, Radio, RadioGroup, Switch, Tag, TagInput, TextArea,
+  AnchorButton, Button, Checkbox, Classes, Colors, FormGroup, HTMLSelect, Icon, Intent, PopoverNext, Tag, TagInput, TextArea,
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
 import { PickedRegions } from "./PickedRegions";
+import { color_styles, ColorField, GroupDialog, NarrowAlert, SharingMenu } from "./annotationSetDialogs";
 import { full_date, relative } from "./dates";
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
-import { LABEL_COLORS } from "../viewers/media/media";
 import { clampRect, sameRect, snapRect } from "../image-viewer/regionEditing";
 import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
 import {
-  annotationHistoryQuery, annotationGroupQuery, groupLabelsQuery, describe_change, made_words, person, clean_labels,
-  group_name_problem, normalize_group_name, is_saved_id, annotation_label, from_set,
-  SEEN_BY, OWN_GROUP, place_words, sharing_words, is_narrower, group_owner, whose_set, other_annotators, has_box, has_time, size_words,
+  annotationHistoryQuery, groupLabelsQuery, describe_change, made_words, person, clean_labels, is_saved_id, annotation_label, OWN_GROUP, place_words, sharing_words, group_owner, whose_set, has_box, has_time, size_words,
 } from "./annotations";
 import { max_keys } from "./labelKeys";
 import { time_text } from "../utils/runArea";
 
-
-const color_styles = css`
-  .qa-colors {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-  }
-  .qa-color {
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: 2px solid transparent;
-    border-radius: 3px;
-    background: var(--group-color);
-    background-clip: padding-box;
-    cursor: pointer;
-  }
-  .qa-color[aria-pressed="true"] {
-    border-color: currentColor;
-  }
-  .qa-color:focus-visible {
-    outline: 2px solid ${Colors.BLUE4};
-    outline-offset: 1px;
-  }
-  .qa-swatch {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    border-radius: 2px;
-    background: var(--group-color, ${Colors.BLUE4});
-  }
-`;
-const ColorStyles = styled.div`${color_styles}`;
 
 const Panel = styled.section`
   ${color_styles}
@@ -326,8 +289,6 @@ const Panel = styled.section`
   }
 `;
 
-// LABEL_COLORS', for screen readers
-const COLOR_NAMES = ['Blue', 'Orange', 'Green', 'Pink', 'Violet', 'Sky', 'Yellow', 'Lime', 'Coral', 'Gray'];
 
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // annotations listed under each group, then "and N more": an input can have thousands
@@ -578,40 +539,6 @@ const DescriptionField = ({ description, onChange }) => {
   </FormGroup>;
 };
 
-// Automatic, the colors of the app's labels, or any other. `automatic`: what it is without a choice
-export const ColorField = ({ value, automatic, what, onChange, disabled }) => {
-  const id = useId();
-  const other = useRef(null);
-  const palette = LABEL_COLORS.includes(value) || !value;
-  const swatch = (color, name, chosen, onClick, props) => <button
-    key={name} type="button" className="qa-color" aria-label={name} title={name} aria-pressed={chosen} disabled={disabled} style={{ '--group-color': color }} onClick={onClick} {...props}
-  />;
-  return <div role="group" aria-labelledby={`${id}-color`}>
-    <div id={`${id}-color`} style={{ marginBottom: 5 }}>Color{!value && what ? ', ' : ''}<span className="qa-muted" style={{ fontSize: 12 }}>{value ? '' : what}</span></div>
-    <div className="qa-colors">
-      <Button size="small" variant={value ? 'minimal' : 'solid'} active={!value} aria-pressed={!value} disabled={disabled} icon={<span className="qa-swatch" style={{ '--group-color': automatic }}/>} text="Automatic" onClick={() => value && onChange(null)}/>
-      {LABEL_COLORS.map((color, i) => swatch(color, COLOR_NAMES[i], value === color, () => onChange(color)))}
-      <span style={{ position: 'relative' }}>
-        <Button size="small" variant="minimal" active={!palette} aria-pressed={!palette} disabled={disabled} icon={palette ? undefined : <span className="qa-swatch" style={{ '--group-color': value }}/>} text="Other…" onClick={() => other.current?.showPicker?.() ?? other.current?.click()}/>
-        {/* the browser's picker: saved when it closes, not for each color people try */}
-        <ColorInput inputRef={other} value={value} onChange={onChange} disabled={disabled}/>
-      </span>
-    </div>
-  </div>;
-};
-const ColorInput = ({ inputRef, value, onChange, disabled }) => {
-  const latest = useRef(onChange);
-  useLayoutEffect(() => { latest.current = onChange; });
-  useEffect(() => {
-    // React's onChange is the DOM's `input`: one per color tried. The DOM's `change` comes once, when people picked one
-    const input = inputRef.current;
-    const picked = event => latest.current(event.target.value);
-    input.addEventListener('change', picked);
-    return () => input.removeEventListener('change', picked);
-  }, [inputRef]);
-  return <input ref={inputRef} type="color" tabIndex={-1} aria-label="Another color" disabled={disabled} defaultValue={/^#[0-9a-f]{6}$/i.test(value ?? '') ? value : '#4c90f0'} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, pointerEvents: 'none' }}/>;
-};
-
 const History = ({ annotation, project }) => {
   const [open, setOpen] = useState(false);
   const saved = is_saved_id(annotation.id);
@@ -833,61 +760,15 @@ const ExternalSource = ({ editor, source }) => {
 
 const NEW_GROUP = '__new__';
 
-const run_copies = 'Runs and collections that used its regions keep their copy.';
-
 // The set drawn into: who sees it, who edits it. Who made it changes both here, without leaving the drawing
 const Sharing = ({ editor, group }) => {
   const words = sharing_words(group);
   if (!group.can_share) return <div className="qa-sharing">{group_owner(group) && `By ${group_owner(group)}. `}{words}</div>;
-  const owner = group.project ?? editor.project;
-  const choice = (title, text, chosen, fields, props) => <MenuItem
-    text={text} icon={chosen ? 'tick' : 'blank'} aria-label={`${title}: ${text}`} aria-current={chosen || undefined}
-    onClick={() => !chosen && editor.share(group, fields)} {...props}
-  />;
+  const is_made = group.id !== OWN_GROUP;
   return <div className="qa-sharing">
-    <PopoverNext placement="bottom-start" popoverClassName={Classes.DARK} content={<Menu aria-label={`Who sees and edits ${group.name}`} style={{ maxWidth: 320 }}>
-      <MenuDivider title="Who sees it"/>
-      {SEEN_BY.filter(({ kind }) => kind !== 'personal' || group.mine).map(({ kind, icon, label }) => <Fragment key={kind}>
-        {choice('Who sees it', label(owner), group.kind === kind, { kind }, { labelElement: <Icon icon={icon}/> })}
-      </Fragment>)}
-      <MenuDivider title="Who can edit its annotations"/>
-      {choice('Who can edit its annotations', group.mine ? 'Only me' : `Only ${group_owner(group)}`, !group.others_can_edit, { others_can_edit: false })}
-      {choice('Who can edit its annotations', 'Everyone who sees it', group.others_can_edit, { others_can_edit: true }, { disabled: group.kind === 'personal' })}
-      {group.id !== OWN_GROUP && <>
-        <MenuDivider/>
-        <MenuItem icon="cog" text="Rename, describe, archive…" onClick={() => editor.setDialog({ edit: group })}/>
-      </>}
-      <li className={Classes.TEXT_MUTED} style={{ padding: '6px 7px 2px', fontSize: 12 }}>{run_copies}</li>
-    </Menu>}>
-      <Button size="small" variant="minimal" endIcon="caret-down" title="Change who sees it and who edits it" style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }} text={words}/>
-    </PopoverNext>
-    {group.id === OWN_GROUP && <div style={{ padding: '0 4px' }}>Your first region makes this set.</div>}
+    <SharingMenu dark group={group} project={editor.project} text={words} onShare={editor.share} onSettings={is_made ? edit => editor.setDialog({ edit }) : undefined}/>
+    {!is_made && <div style={{ padding: '0 4px' }}>Your first region makes this set.</div>}
   </div>;
-};
-
-// Restricting who sees a set that others annotated in
-const NarrowingNote = ({ group, kind, project }) => {
-  const others = other_annotators(group);
-  const count = others.reduce((n, a) => n + a.count, 0);
-  const names = others.slice(0, 3).map(a => person(a.user) ?? 'someone who left');
-  return <>
-    <p>{others.length > 3 ? `${names.join(', ')} and ${others.length - 3} more` : names.join(' and ')} made {plural_number(count, 'annotation')} in {group.name}. {kind === 'personal'
-      ? "They won't see it anymore, nor their regions in it."
-      : `The set, and their regions, will only be seen from ${project} and the projects under it.`}</p>
-    <p style={{ marginBottom: 0 }}>{run_copies}</p>
-  </>;
-};
-
-const NarrowAlert = ({ editor }) => {
-  const { narrow: group, fields } = editor.dialog;
-  const close = () => editor.setDialog(null);
-  return <Alert
-    isOpen className={Classes.DARK} icon="eye-off" intent={Intent.WARNING} canEscapeKeyCancel cancelButtonText="Cancel"
-    confirmButtonText={fields.kind === 'personal' ? 'Make it only mine' : `Only show it in ${editor.project}`}
-    onCancel={close} onConfirm={() => { close(); editor.share(group, fields, { told: true }); }}
-  >
-    <NarrowingNote group={group} kind={fields.kind} project={editor.project}/>
-  </Alert>;
 };
 
 // The labels on the keys 1-9: a click does what the key does (editor.pickLabel)
@@ -999,125 +880,14 @@ export const AnnotationsPanel = ({ editor }) => {
     {!editor.isPending && !editor.error && total === 0 && editor.groups.length === 0 && <p className="qa-muted" style={{ margin: 0 }}>
       No annotations yet. {editor.can_draw ? <>Press <Key>R</Key> and {how_to_draw[editor.media]}{editor.media === 'image' ? <>, or <strong>Add region</strong></> : <>. While it plays, <Key>I</Key> and <Key>O</Key> mark the start and the end</>}.</> : null}
     </p>}
-    {editor.dialog?.narrow ? <NarrowAlert editor={editor}/>
-      : editor.dialog && <GroupDialog editor={editor} group={editor.dialog.edit ?? null} onClose={() => editor.setDialog(null)}/>}
+    {editor.dialog?.narrow ? <NarrowAlert dark group={editor.dialog.narrow} fields={editor.dialog.fields} project={editor.project} onClose={() => editor.setDialog(null)} onConfirm={() => editor.share(editor.dialog.narrow, editor.dialog.fields, { told: true })}/>
+      : editor.dialog && <GroupDialog
+        dark project={editor.project} group_info={editor.group_info} group={editor.dialog.edit ?? null} onClose={() => editor.setDialog(null)}
+        onBringBack={editor.bringBack} onUse={editor.drawInto} use_text="Draw into"
+        onCreated={created => {
+          if (created?.id !== undefined) editor.pickGroup(created.id);
+          toaster.show({ message: <>Created <strong>{created?.name}</strong>. Your next regions go in it.{!editor.drawing && ' Press R to draw.'}</>, intent: Intent.SUCCESS, icon: 'draw', timeout: 6000 });
+        }}
+      />}
   </Panel>;
-};
-
-
-// A new set (name, description, who sees it and edits its annotations), or a set's settings (also archiving it): its creator's, or an admin's
-export const GroupDialog = ({ editor, group = null, onClose }) => {
-  const id = useId();
-  const { project, group_info } = editor;
-  const editing = !!group;
-  const [name, setName] = useState(group?.name ?? '');
-  const [description, setDescription] = useState(group?.description ?? '');
-  const [color, setColor] = useState(group?.color ?? null);
-  const [kind, setKind] = useState(group?.kind ?? 'everyone');
-  const [others_can_edit, setOthersCanEdit] = useState(!!group?.others_can_edit);
-  const [archived, setArchived] = useState(!!group?.archived);
-  const [touched, setTouched] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  // the set that has the name, when users can draw into it, or bring it back
-  const [taken, setTaken] = useState(null);
-  const narrows = editing && is_narrower(kind, group);
-  const { data: with_annotators } = useQuery({ ...annotationGroupQuery(group?.id, project), enabled: narrows });
-  const full_name = normalize_group_name(name);
-  const problem = group_name_problem(full_name);
-
-  const save = async event => {
-    event.preventDefault();
-    setTouched(true);
-    if (problem || saving) return;
-    setSaving(true);
-    setError(null);
-    setTaken(null);
-    try {
-      if (editing) {
-        const fields = {};
-        if (full_name !== group.name) fields.name = full_name;
-        if (description !== (group.description ?? '')) fields.description = description;
-        if (color !== (group.color ?? null)) fields.color = color;
-        if (kind !== group.kind) fields.kind = kind;
-        if (others_can_edit !== !!group.others_can_edit && kind !== 'personal') fields.others_can_edit = others_can_edit;
-        if (archived !== !!group.archived) fields.archived = archived;
-        if (Object.keys(fields).length) await group_info.update(group, fields);
-      } else {
-        const created = await group_info.create({ name: full_name, description, color: color ?? undefined, kind, others_can_edit: others_can_edit && kind !== 'personal' });
-        if (created?.id !== undefined) editor.pickGroup(created.id);
-        toaster.show({ message: <>Created <strong>{created?.name ?? full_name}</strong>. Your next regions go in it.{!editor.drawing && ' Press R to draw.'}</>, intent: Intent.SUCCESS, icon: 'draw', timeout: 6000 });
-      }
-      onClose();
-    } catch (err) {
-      setError(errorMessage(err));
-      const has_it = err?.response?.status === 409 ? from_set(err.response.data?.set) : null;
-      if (!editing && (has_it?.archived ? has_it.can_share : has_it?.can_edit)) setTaken(has_it);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const bringBack = async () => {
-    setSaving(true);
-    try {
-      await editor.bringBack(taken);
-      onClose();
-    } catch (err) {
-      setError(errorMessage(err));
-      setSaving(false);
-    }
-  };
-
-  return <Dialog isOpen onClose={onClose} title={editing ? `Set ${group.name}` : 'New set of annotations'} icon={editing ? 'cog' : 'new-object'} className={Classes.DARK} style={{ width: 520, maxWidth: 'calc(100vw - 32px)' }}>
-    <form onSubmit={save}>
-      <DialogBody>
-        <FormGroup
-          label="Name"
-          labelFor={`${id}-name`}
-          intent={touched && problem ? Intent.DANGER : undefined}
-          helperText={touched && problem ? problem : <>Like a path: <code>noise/flat-areas</code> and <code>noise/edges</code> go together.</>}
-        >
-          <InputGroup
-            id={`${id}-name`}
-            className={Classes.MONOSPACE_TEXT}
-            value={name}
-            onChange={event => { setName(event.target.value); setError(null); setTaken(null); }}
-            onBlur={() => setTouched(!!name)}
-            placeholder="noise/flat-areas"
-            intent={touched && problem ? Intent.DANGER : undefined}
-            autoFocus
-            maxLength={250}
-          />
-        </FormGroup>
-        <FormGroup label="Description" labelFor={`${id}-description`} labelInfo="(optional)" helperText="What its regions mark, how to label them.">
-          <TextArea id={`${id}-description`} fill rows={3} value={description} onChange={event => setDescription(event.target.value)} maxLength={20000}/>
-        </FormGroup>
-        <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={editing ? group.shown_color : undefined} what="for regions without their own" onChange={setColor}/></ColorStyles>
-        <RadioGroup label="Who sees it" selectedValue={kind} onChange={event => setKind(event.currentTarget.value)}>
-          {SEEN_BY.filter(seen => seen.kind !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.kind} value={seen.kind} label={seen.label(group?.project ?? project)}/>)}
-        </RadioGroup>
-        {narrows && <Callout intent={Intent.WARNING} icon="eye-off" compact style={{ marginBottom: 15 }}>
-          {other_annotators(with_annotators).length > 0 ? <NarrowingNote group={with_annotators} kind={kind} project={project}/> : run_copies}
-        </Callout>}
-        <RadioGroup label="Who can edit its annotations" selectedValue={kind === 'personal' || !others_can_edit ? 'owner' : 'all'} disabled={kind === 'personal'} onChange={event => setOthersCanEdit(event.currentTarget.value === 'all')}>
-          <Radio value="owner" label={!editing || group.mine ? 'Only me' : `Only ${group_owner(group)}`}/>
-          <Radio value="all" label="Everyone who sees it"/>
-        </RadioGroup>
-        {others_can_edit && kind !== 'personal' && (!editing || group.mine) && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: -6 }}>The set stays yours: its name, its color and archiving it.</p>}
-        {editing && <Switch checked={archived} onChange={event => setArchived(event.target.checked)} label="Archived: hidden from the lists and the set picker, its annotations stay readable"/>}
-        {!!error && <Callout intent={Intent.DANGER} icon="error">
-          {error}
-          {!!taken && <div style={{ marginTop: 6 }}>{taken.archived
-            ? <Button size="small" icon="unarchive" text="Bring it back, with its annotations" loading={saving} onClick={bringBack}/>
-            : <Button size="small" icon="draw" text={`Draw into ${taken.name}`} onClick={() => { editor.drawInto(taken); onClose(); }}/>}
-          </div>}
-        </Callout>}
-      </DialogBody>
-      <DialogFooter actions={<>
-        <Button text="Cancel" onClick={onClose}/>
-        <Button type="submit" intent={Intent.PRIMARY} icon={editing ? 'floppy-disk' : 'add'} text={editing ? 'Save' : 'Create set'} loading={saving}/>
-      </>}/>
-    </form>
-  </Dialog>;
 };

@@ -16,8 +16,8 @@ import { toaster } from "../toaster";
 import { track } from "../telemetry/analytics";
 import { plural_number } from "../utils/plural";
 import {
-  annotationGroupsQuery, answer_asked, inputAnnotationsQuery, createAnnotationGroup, updateAnnotationGroup, stale_annotation, person, annotation_label, change_done,
-  whose_set, REGION_FIELDS,
+  annotationGroupQuery, annotationGroupsQuery, answer_asked, inputAnnotationsQuery, createAnnotationGroup, updateAnnotationGroup, stale_annotation, person, annotation_label, change_done,
+  is_narrower, other_annotators, whose_set, REGION_FIELDS,
 } from "./annotations";
 import { add_group, annotations_with, pending_annotations, same } from "./pendingAnnotations";
 
@@ -42,9 +42,10 @@ const refresh_inputs = (queryClient, { counts = false } = {}) => queryClient.inv
 });
 
 // The sets of the project, and what users can do: {groups, can_create, own_set_name}
-export const useAnnotationGroups = project => {
+// `options`: annotationGroupsQuery's. The sets listed stay while others are asked for
+export const useAnnotationGroups = (project, options) => {
   const queryClient = useQueryClient();
-  const query = useQuery(annotationGroupsQuery(project));
+  const query = useQuery({ ...annotationGroupsQuery(project, options), placeholderData: (previous, last) => last?.queryKey[1] === project ? previous : undefined });
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['annotation-sets'] });
     queryClient.invalidateQueries({ queryKey: ['input-annotations'] });
@@ -68,6 +69,12 @@ export const useAnnotationGroups = project => {
     refresh();
     return saved;
   };
+  // The set with its `annotators`, when these fields would hide it from others who annotated in it, else null: people are told first (NarrowAlert)
+  const hides_from_others = async (group, fields) => {
+    if (!fields.kind || !is_narrower(fields.kind, group)) return null;
+    const known = await queryClient.fetchQuery(annotationGroupQuery(group.id, project));
+    return other_annotators(known).length > 0 ? known : null;
+  };
   return {
     groups: query.data?.groups ?? [],
     can_create: query.data?.can_create,
@@ -77,6 +84,8 @@ export const useAnnotationGroups = project => {
     create,
     update,
     add,
+    hides_from_others,
+    refetch: query.refetch,
   };
 };
 

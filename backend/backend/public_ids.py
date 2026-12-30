@@ -94,6 +94,14 @@ def id_of(model, ref) -> Optional[int]:
   return found[0] if found is not None else None
 
 
+def ids_of(model, refs) -> dict:
+  """{ref: id_of(model, ref)} of many refs, in one query"""
+  parsed = {ref: parse_ref(ref) for ref in refs}
+  asked = {value for kind, value in (p for p in parsed.values() if p is not None) if kind != 'id'}
+  found = dict(model.query.with_entities(model.public_id, model.id).filter(model.public_id.in_(asked)).all()) if asked else {}
+  return {ref: None if p is None else int(p[1]) if p[0] == 'id' else found.get(p[1]) for ref, p in parsed.items()}
+
+
 # What `resolves` gives views for a public id that no row has: ids start at 1, nothing is found
 MISSING = 0
 

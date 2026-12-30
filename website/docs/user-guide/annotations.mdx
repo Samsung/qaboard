@@ -111,11 +111,21 @@ Your annotations are visible to everyone from the start. The [collections](#crop
   fixed, ask the author, whose name is next to the set.
 - **When you restrict a set** that others drew in, QA-Board first says who won't see their regions anymore. Runs and
   collections that used them keep their copy.
-- **When a set is no longer useful**, archive it with the gear: its regions don't show anymore, and you can't draw in it. To have it back,
-  make a **New set…** with the same name, then **Bring it back**. A server admin can edit the sets of someone who left.
+- **When a set is no longer useful**, archive it: its regions don't show anymore, and you can't draw in it. They're kept: **Show archived**, on the page below,
+  finds it to bring it back. A server admin can edit the sets of someone who left.
 - **To check who changed what** in all the sets, developers and owners read the project's [audit log](/docs/user-guide/project-audit-log).
 
+### Manage all the sets {/* #manage */}
+**Data → Annotations**, in the project's sidebar, lists your sets, then those of others that you see: whose they are, how many annotations on how many inputs, and when they last changed.
+
+- **For your sets**, change who sees and edits each right in the list, rename, describe and color it with the pencil, or archive it.
+- **Click a name** for its labels, and how to use the set in a batch or a script.
+- **Click the count** to open its inputs, e.g. to save its regions [as a collection](#crops).
+
 ### Name sets like folders {/* #namespaces */}
+**A name is for one set on the whole server**, so that `labels/road-users` means the same to everyone, in batches too, and so that you can change who sees a set at any time. When a name is
+taken by a set you don't see, QA-Board only says that it's taken.
+
 Slashes make groups: `noise/flat-areas` and `noise/texture` are both under `noise/`. People then
 [turn on the whole group](#layers) at once, with the sets you add to it later. Start names with a topic or your team, and
 say in the set's description what its regions mark.

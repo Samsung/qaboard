@@ -410,15 +410,13 @@ def clean_path(name: str) -> str:
 def choose_sets(rows: List[dict], names: Optional[List[str]], personal_sets: str = 'all') -> Tuple[List[dict], List[str]]:
   """
   (the sets of `rows` with one of these names, the names that no set has). Without `names`: all but the archived. A name can
-  be a pattern, whose * matches / too: `noise/*`. Archived sets only answer to their exact name, when no other set has it. A
-  name can give two sets: one restricted to the project can have the name of one that everyone sees.
-  `personal_sets`: 'named' leaves out the personal ones, but by their exact name when no shared set has it: what batches ask, for their
-  results not to depend on who starts them.
+  be a pattern, whose * matches / too: `noise/*`. Archived sets only answer to their exact name.
+  `personal_sets`: 'named' leaves out the personal ones, but by their exact name: what batches ask, for their results not to depend on
+  who starts them.
   """
   if personal_sets == 'named':
-    shared = {row['name'] for row in rows if row['kind'] != 'personal'}
     asked_names = {clean_path(name) for name in names or []}
-    rows = [row for row in rows if row['kind'] != 'personal' or (row['name'] in asked_names and row['name'] not in shared)]
+    rows = [row for row in rows if row['kind'] != 'personal' or row['name'] in asked_names]
   current = [row for row in rows if row.get('archived_at') is None]
   if names is None:
     return current, []
@@ -457,14 +455,20 @@ def clean_label_filter(value) -> Optional[str]:
   return label or None
 
 
+def scope_of(project_id: str) -> str:
+  """Whose names a project's sets share: like its inputs in shared folders (inputs/scopes.py)"""
+  from . import scopes
+  return scopes.scope_of(project_id, '/')
+
+
 # Who sees and writes what: sets are shared like the inputs they're about, their creator edits them
 
 def sees(annotation_set, project_id: str, user_id: Optional[int]) -> bool:
   """
   Whether a set is seen from the project: from everywhere, or from its project and those under it; personal ones by
-  their creator only. The same rule as annotation_catalog.VISIBLE.
+  their creator only. Where namespaces don't share their inputs, only from its namespace. The same rule as annotation_catalog.VISIBLE.
   """
-  return (annotation_set['project_id'] is None or annotation_set['project_id'] in prefixes(project_id)) and is_visible_to(annotation_set, user_id)
+  return annotation_set.get('scope', '') in ('', scope_of(project_id)) and (annotation_set['project_id'] is None or annotation_set['project_id'] in prefixes(project_id)) and is_visible_to(annotation_set, user_id)
 
 
 def can_share(annotation_set, user_id: Optional[int], is_admin: bool = False) -> bool:
@@ -555,6 +559,8 @@ def serialize_annotation(row, can_edit: bool = False) -> dict:
     'updated_at': iso(row.get('updated_at')),
     'deleted_at': iso(row.get('deleted_at')),
     'version': row['version'],
+    # what the file or tool it was imported from calls it
+    'external_id': row.get('external_id'),
     'can_edit': bool(can_edit),
   }
 

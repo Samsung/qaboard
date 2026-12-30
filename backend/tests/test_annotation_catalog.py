@@ -79,20 +79,17 @@ def test_who_sees_a_set_in_sql_and_in_python(db, inputs, people):
 
 
 def test_rename_restrict_archive_and_names(db, sets):
-  taken = annotations.set_name_taken
-  assert taken('night', 'project', 'a', 1) == sets.night and taken('night', 'project', 'a', 1, except_id=sets.night) is None
-  # names are unique among the sets the same people see
-  assert taken('night', 'project', 'a/b', 1) is None and taken('night', 'everyone', None, 1) is None
-  assert taken('sandbox', 'personal', None, 2) == sets.bobs and taken('sandbox', 'personal', None, 1) is None and taken('sandbox', 'everyone', None, 2) is None
-  everyone = make_set('night')
-  assert taken('night', 'everyone', 'c', 2) == everyone
-  assert [r['id'] for r in annotations.sets_named('night', 1)] == [sets.night, everyone] and [r['id'] for r in annotations.sets_named('night', 2)] == [everyone]
-  for again in (('night', 'project', 'a'), ('night',), ('sandbox', 'personal', None, 2)):
+  # names are unique, whoever sees the set
+  assert annotations.set_named('night', '')['id'] == sets.night and annotations.set_named('night', '', except_id=sets.night) is None
+  assert annotations.set_named('sandbox', '')['id'] == sets.bobs and annotations.set_named('other', '') is None
+  # but where namespaces don't share their inputs: each has its names
+  elsewhere = annotations.create_set('night', '', 'everyone', None, False, 1, NOW, scope='ns/z')
+  assert annotations.set_named('night', 'ns/z')['id'] == elsewhere and annotations.set_named('night', '')['id'] == sets.night
+  for again in (('night', 'project', 'a'), ('night',), ('sandbox', 'personal', None, 1), ('sandbox', 'project', 'ab')):
     db.cursor.execute("SAVEPOINT s")
     with pytest.raises(Exception, match='duplicate key'):
       make_set(*again)
     db.cursor.execute("ROLLBACK TO SAVEPOINT s")
-  make_set('sandbox', 'personal', user_id=1)
   later = NOW + datetime.timedelta(hours=1)
   annotations.update_set(sets.night, {'name': 'night/street', 'description': 'Lights', 'archived': True}, later)
   row = annotations.set_by_id(sets.night)
@@ -481,3 +478,51 @@ def test_cached_facets_and_annotations(db, inputs, annotated, monkeypatch):
   assert {'label': 'truck', 'count': 1} in found['labels']
   catalog.cached_facets.cache_clear()
   catalog.cached_annotation_facets.cache_clear()
+
+
+def test_import_in_bulk(db, inputs, sets, people):
+  """Added, updated, deleted and restored at once, each with its history, like one by one"""
+  def new(external_id, input_id, **values):
+    return {'input_id': input_id, 'external_id': external_id, 'region': box()['region'], 'labels': ['car', 'red'], 'description': 'é', 'color': None, 'attributes': None, **values}
+  drawn = annotations.create_annotation(sets.cars, inputs.street, box(), 1, NOW)
+  annotations.add_imported(sets.cars, [new('1', inputs.street, attributes={'score': 0.5}), new('2', inputs.street), new('1', inputs.rain1, labels=[], color='red')], 'model:x', 1, NOW)
+  imported = lambda: {(a['input_id'], a['external_id']): a for a in annotations.imported_annotations(sets.cars, [inputs.street, inputs.rain1])}
+  made = imported()
+  assert len(made) == 3 and drawn not in {a['id'] for a in made.values()}
+  one_of_them = made[inputs.street, '1']
+  assert (one_of_them['labels'], one_of_them['description'], one_of_them['color'], one_of_them['attributes'], one_of_them['method']) == (['car', 'red'], 'é', None, {'score': 0.5}, 'model:x')
+  assert one_of_them['version'] == one_of_them['imported_version'] == 1 and made[inputs.rain1, '1']['labels'] == [] and made[inputs.rain1, '1']['color'] == 'red'
+  assert annotations.annotation_by_id(one_of_them['id'])['public_id'] and annotations.live_counts(sets.cars, [inputs.street, inputs.rain1]) == {inputs.street: 3, inputs.rain1: 1}
+
+  annotations.change_imported('update', [(one_of_them, {**one_of_them, 'labels': ['bus'], 'attributes': None})], 2, NOW)
+  annotations.change_imported('delete', [(made[inputs.street, '2'], {})], 2, NOW)
+  changed, gone = imported()[inputs.street, '1'], imported()[inputs.street, '2']
+  assert (changed['labels'], changed['attributes'], changed['version'], changed['imported_version']) == (['bus'], None, 2, 2)
+  assert gone['deleted_at'] == NOW and gone['labels'] == ['car', 'red'] and gone['version'] == gone['imported_version'] == 2
+  annotations.change_imported('restore', [(gone, {**gone, 'labels': ['van']})], 2, NOW)
+  history = annotations.history(gone['id'])
+  assert [(c['action'], c['version'], c['before'] and c['before']['labels'], c['after']['labels']) for c in history] == [
+    ('restore', 3, ['car', 'red'], ['van']), ('delete', 2, ['car', 'red'], ['car', 'red']), ('create', 1, None, ['car', 'red'])]
+  # like those of an annotation someone draws
+  assert history[-1]['after'].keys() == annotations.history(drawn)[-1]['after'].keys()
+  assert history[-1]['after'] == {'region': box()['region'], 'labels': ['car', 'red'], 'description': 'é', 'color': None, 'attributes': None, 'method': 'model:x'}
+  # someone changes one: the import knows, until it follows its source again
+  annotations.change_annotation(annotations.annotation_by_id(changed['id']), 'update', {'labels': ['tram']}, 2, NOW)
+  after = imported()[inputs.street, '1']
+  assert (after['version'], after['imported_version']) == (3, 2)
+  annotations.lock_set(sets.cars)
+  annotations.follow_source([changed['id']])
+  assert imported()[inputs.street, '1']['imported_version'] == 3
+
+
+def test_counts_of_sets(db, inputs, sets, people):
+  later = NOW + datetime.timedelta(hours=1)
+  for input_id in (inputs.street, inputs.street, inputs.rain1):
+    annotations.create_annotation(sets.cars, input_id, box(), 1, NOW)
+  gone = annotations.create_annotation(sets.night, inputs.street, box(), 1, NOW)
+  annotations.change_annotation(annotations.annotation_by_id(gone), 'delete', {}, 1, later)
+  outside = add_input(db.cursor, 'nobody-ran-it.png')
+  annotations.create_annotation(sets.cars, outside, box(), 1, later)
+  counts = annotations.counts_of_sets([sets.cars, sets.night, sets.sub], ['a', 'a/b'])
+  assert counts == {sets.cars: {'count': 3, 'inputs': 2, 'elsewhere': 1, 'changed_at': later}, sets.night: {'count': 0, 'inputs': 0, 'elsewhere': 0, 'changed_at': later}}
+  assert annotations.counts_of_sets([], ['a']) == {}

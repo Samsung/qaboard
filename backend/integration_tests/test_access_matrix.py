@@ -120,6 +120,7 @@ READS = {
   'find_annotations': "annotations of many inputs: a POST for the list of inputs",
   'import_milestones': "answers 200, with what it refused in `skipped`",
   'create_annotation_set': "anyone who reads the project makes sets of annotations: annotations are shared like the inputs",
+  'import_annotations': "the same, with their annotations",
 }
 # the project's owners' (or the objects' creator's), and admins'
 OWNED = {

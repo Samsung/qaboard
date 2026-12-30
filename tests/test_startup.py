@@ -21,7 +21,7 @@ NOT_IMPORTED = (
   # qaboard/installed.py, qaboard/yaml_files.py
   'importlib.metadata', 'yaml',
   # the commands of other modules
-  'qaboard.agent', 'qaboard.api_command', 'qaboard.auth', 'qaboard.bit_accuracy', 'qaboard.commit_artifacts', 'qaboard.gate',
+  'qaboard.agent', 'qaboard.annotations', 'qaboard.api_command', 'qaboard.auth', 'qaboard.bit_accuracy', 'qaboard.commit_artifacts', 'qaboard.gate',
   'qaboard.input_collections', 'qaboard.inputs', 'qaboard.mcp_server', 'qaboard.optimize', 'qaboard.projects_command',
   'qaboard.restore', 'qaboard.upload_command',
 )

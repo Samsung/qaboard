@@ -1,0 +1,120 @@
+.scroll {
+  overflow-x: auto;
+}
+/* on phones, it scrolls: names would be a letter per line */
+.table {
+  width: 100%;
+  min-width: 760px;
+}
+.table td {
+  vertical-align: baseline;
+}
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.toggle:hover {
+  text-decoration: underline;
+}
+.name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.line {
+  display: block;
+  max-width: 420px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sharing {
+  padding: 0 4px;
+  font-size: 12px;
+}
+.seen {
+  margin-right: 6px;
+}
+.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.archived {
+  opacity: 0.75;
+}
+.table td.opened {
+  box-shadow: none;
+}
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 0 12px 18px;
+}
+.details h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.details p {
+  margin: 0;
+}
+.description {
+  max-width: 720px;
+  white-space: pre-wrap;
+}
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.snippets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.snippets pre,
+.empty pre {
+  margin: 0;
+  overflow-x: auto;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 720px;
+  margin: 24px auto 0;
+}
+.empty h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+/* for screen readers */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

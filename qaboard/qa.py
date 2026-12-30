@@ -73,9 +73,9 @@ from . import ui
 # - `qa upload` saves files as a run, also outside a project: it reads --label, --configuration and --platform itself,
 #   and says what it misses (qaboard/upload_command.py)
 # - `qa project` uses the project's name when there is one
-# - `qa collections show other/project:name` says its project, else it reads this one's
+# - `qa collections show other/project:name` and `qa annotations import --project` say their project, else they read this one's
 # - `qa sync` sends runs their server didn't get (qaboard/unsent.py), from any folder. `qa sync --input` calls use_project
-COMMANDS_WITHOUT_PROJECT = ('auth', 'collections', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
+COMMANDS_WITHOUT_PROJECT = ('annotations', 'auth', 'collections', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
 
 
 def log_config(command: str | None) -> None:
@@ -2271,6 +2271,7 @@ def send_artifacts(ctx, groups):
 # start. Here is what `qa --help` and completion say about them: the first sentence of their help, tests/test_startup.py checks it
 for _name, _target, _help in (
   ('agent', '.agent:agent', "Run the batches people start from QA-Board, and write their exports, on your machines."),
+  ('annotations', '.annotations:annotations', "The regions people and tools marked on inputs, in QA-Board."),
   ('api', '.api_command:api', "Call QA-Board's HTTP API with your sign-in, and print its answer."),
   ('auth', '.auth:auth', "Sign in to QA-Board, so that runs you send are signed as yours."),
   ('check-bit-accuracy', '.bit_accuracy:check_bit_accuracy', "Check that the runs of this commit have the same files as the reference's, bit for bit."),
