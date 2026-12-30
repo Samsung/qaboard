@@ -72,7 +72,7 @@ def apis(monkeypatch):
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
                'input_runs', 'input_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
-               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes', 'list_regions',
+               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'region_counts', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes', 'list_regions',
                'image_sizes_of', 'image_size_of', 'record_image_size', 'member_regions'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(catalog, name, mock)
@@ -80,6 +80,7 @@ def apis(monkeypatch):
   fake.scope_projects.side_effect = lambda project: [project, f"{project}/b", f"{project}/secret"]
   fake.favorite_ids.return_value = set()
   fake.pins_of.return_value = {}
+  fake.region_counts.return_value = {}
   fake.group_ids_of.return_value = []
   fake.groups_of.return_value = []
   fake.archived_count.return_value = 0
@@ -393,6 +394,39 @@ def test_where_viewers_read_inputs_that_arent_images(apis, image, dummy_app):
   assert data['id'] and 'file_url' not in data
 
 
+def test_the_image_server_shows_only_upright_images(apis, image, dummy_app):
+  """Annotations are in the pixels as browsers show them, and the image server ignores or half-applies EXIF orientations"""
+  from PIL import Image
+  import struct, zlib
+  def exif(orientation):
+    tags = Image.Exif()
+    tags[0x0112] = orientation
+    return tags
+  picture = Image.new('RGB', (40, 20), (200, 20, 20))
+  picture.save(image / 'plain.jpg')
+  picture.save(image / 'plain.png')
+  picture.save(image / 'upright.jpg', exif=exif(1))
+  picture.save(image / 'rotated.jpg', exif=exif(6))
+  picture.save(image / 'mirrored.jpg', exif=exif(2))
+  picture.save(image / 'rotated.png', exif=exif(6))
+  picture.convert('CMYK').save(image / 'cmyk.jpg')
+  (image / 'broken.jpg').write_bytes(b'not a jpeg')
+  # the EXIF of PNGs can come after their pixels
+  png, tags = (image / 'plain.png').read_bytes(), exif(6).tobytes().removeprefix(b'Exif\0\0')
+  end = png.index(b'IEND') - 4
+  chunk = struct.pack('>I', len(tags)) + b'eXIf' + tags + struct.pack('>I', zlib.crc32(b'eXIf' + tags))
+  (image / 'late.png').write_bytes(png[:end] + chunk + png[end:])
+  apis.sql.input_runs.return_value = []
+  def tiles(name):
+    apis.sql.input_in_scope.side_effect = None
+    apis.sql.input_in_scope.return_value = {'id': 6, 'database': str(image), 'path': name, 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}
+    data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
+    assert data['file_url'] == f"/s{image}/{name}"
+    return data.get('tiles', False)
+  assert [name for name in ('plain.jpg', 'plain.png', 'upright.jpg') if not tiles(name)] == []
+  assert [name for name in ('rotated.jpg', 'mirrored.jpg', 'rotated.png', 'late.png', 'cmyk.jpg', 'broken.jpg') if tiles(name)] == []
+
+
 def test_thumbnails(apis, image, dummy_app):
   from PIL import Image
   import io
@@ -514,11 +548,14 @@ def test_list_the_projects_and_its_ancestors_collections(apis, dummy_app):
   apis.sql.collections_of.return_value = [collection_row(), collection_row(id=4, project_id='a/b', name='mine')]
   apis.sql.favorite_ids.return_value = {4}
   apis.sql.pins_of.return_value = {3: [{'id': None, 'name': None}]}
+  apis.sql.region_counts.return_value = {3: {'regions': 2, 'region_inputs': 1}}
   data = call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a/b').get_json()
   assert apis.sql.collections_of.call_args == ((['a/b', 'a'],), {'archived': False, 'user_id': 2})
   first, second = data['collections']
   assert (first['ref'], first['inherited'], first['pinned'], first['favorite'], first['can_edit']) == ('a:night/hard', True, True, False, True)
   assert (second['ref'], second['favorite'], second['can_edit']) == ('mine', True, False)
+  # how many are regions, where it's quick to count
+  assert ([first.get(key) for key in ('regions', 'region_inputs')], 'regions' in second) == ([2, 1], False)
   # bob reads a/b: he makes personal collections there, not shared ones
   assert (data['my_groups'], data['can_pin_everyone'], data['can_create'], data['can_share'], first['can_pin_everyone']) == ([], False, True, False, False)
   # bob's groups, for the pin menu; owners of a pin for everyone
@@ -809,6 +846,41 @@ def test_crops_are_members_with_a_region(apis, dummy_app):
                   json={'base_version': 2, 'inputs': [{'input': 6, 'region': right}, 5]})
   assert response.status_code == 201
   assert apis.sql.add_version.call_args[0][2] == [(6, right), (5, None)]
+
+
+def test_intervals_are_members(apis, dummy_app):
+  """Some time of a sound or a video, with a box or not: the input's size is about the box"""
+  apis.sql.create_collection.return_value = 3
+  def create(*regions):
+    return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST',
+                json={'project': 'a', 'name': 'horns', 'inputs': [{'input': 5, 'region': region} for region in regions]})
+  time, box = {'type': 'interval', 'start': 1.5, 'end': 4.0}, {'x': 0, 'y': 0, 'w': 10, 'h': 10}
+  apis.sql.image_sizes_of.return_value = [{'id': 5, 'image_width': 100, 'image_height': 80}]
+  size = {'image_width': 100, 'image_height': 80}
+  response = create(time, {**time, 'end': 5}, dict(time), {**time, **box})
+  assert response.status_code == 201, response.get_json()
+  assert apis.sql.create_collection.call_args[0][3] == [(5, time), (5, {**time, 'end': 5.0}), (5, {**time, **box, **size})]
+  assert create({**time, **box, 'image_width': 1000, 'image_height': 800}).get_json()['reason'] == 'image_size_mismatch'
+  for bad in ({**time, 'end': 1}, {**time, 'x': 1}, {'type': 'interval', 'start': 1}):
+    assert create(bad).get_json()['reason'] == 'invalid_region', bad
+
+
+def test_regions_of_a_video_whose_size_was_recorded_sideways(apis, dummy_app, monkeypatch):
+  apis.sql.create_collection.return_value = 3
+  apis.sql.image_sizes_of.return_value = [{'id': 5, 'image_width': 640, 'image_height': 480}]
+  apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'phone.mp4'}
+  read = []
+  monkeypatch.setattr(apis.inputs, 'probe_image_size', lambda row: read.append(row['path']) or (480, 640))
+  box, size = {'type': 'bbox', 'x': 10, 'y': 500, 'w': 30, 'h': 40}, {'image_width': 480, 'image_height': 640}
+  def create(*regions):
+    return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST',
+                json={'project': 'a', 'name': 'phones', 'inputs': [{'input': 5, 'region': region} for region in regions]})
+  # read once for all its regions
+  assert create({**box, **size}, {**box, 'x': 11}).status_code == 201
+  assert apis.sql.create_collection.call_args[0][3] == [(5, {**box, **size}), (5, {**box, 'x': 11, **size})]
+  assert read == ['phone.mp4']
+  apis.sql.record_image_size.assert_called_once_with(5, 480, 640)
+  assert create({**box, 'image_width': 960, 'image_height': 1280}).get_json()['reason'] == 'image_size_mismatch'
 
 
 def test_crops_in_a_collections_pages_and_for_batches(apis, dummy_app):

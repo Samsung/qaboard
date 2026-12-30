@@ -26,6 +26,11 @@ class TestLikeTheWebApp(unittest.TestCase):
       with self.subTest(a=case['a'], b=case['b']):
         self.assertEqual(config_distance(case['a'], case['b']), case['distance'])
 
+  def test_areas_no_float_can_say(self):
+    # integers can be of any size in JSON
+    for region in ({'type': 'interval', 'start': 0, 'end': 10**400}, {'x': 10**400, 'y': 0, 'w': 1, 'h': 1}):
+      self.assertEqual(len(area_labels([{'test_input_path': 'a.mp4', 'extra_parameters': {'input_region': region}}])), 1)
+
   def test_javascript_numbers(self):
     # what String(number) gives in JavaScript
     numbers = {0: '0', 1: '1', 1.0: '1', -2.0: '-2', 0.1: '0.1', 1.5e-5: '0.000015', 1e-7: '1e-7', -2.5e-8: '-2.5e-8',

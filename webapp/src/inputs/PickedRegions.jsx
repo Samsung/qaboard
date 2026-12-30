@@ -1,7 +1,7 @@
 // What to do with the regions ticked in the Annotations panel, on any image (picked.js): save them as a collection, add them to
 // one, copy them to one's set, change their labels, delete them. Each is one thing to undo.
 import { useId, useState } from "react";
-import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, Intent, Tag, TagInput } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, Intent, SegmentedControl, Tag, TagInput } from "@blueprintjs/core";
 
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
 import { members_words } from "./api";
@@ -42,12 +42,14 @@ export const PickedRegions = ({ project, ticks, editor, set_name, style }) => {
     </>}
     {dialog === 'save' && <SaveCollectionDialog project={project} ids={ids} inputs={inputs} notes={notes} isOpen onClose={close} onSaved={clear}/>}
     {dialog === 'add' && <AddToCollectionDialog project={project} ids={ids} inputs={inputs} notes={notes} isOpen onClose={close} onSaved={clear}/>}
-    {dialog === 'labels' && <LabelsDialog picks={mine} others={picked.length - mine.length} onClose={close} onSave={changes => run(() => editor.relabelMany(mine, labels => relabel(labels, changes)))}/>}
+    {dialog === 'labels' && <LabelsDialog picks={mine} others={picked.length - mine.length} onClose={close} known={editor.label_keys.keys} onSave={labels_of => run(() => editor.relabelMany(mine, labels_of))}/>}
   </div>;
 };
 
-// Labels to take from the ticked regions, and to give to all of them
-const LabelsDialog = ({ picks, others, onSave, onClose }) => {
+// The labels of the ticked regions: replaced, which is what people do most (as a key 1-9 does), or some added and some removed.
+// `known`: the labels at hand. `onSave(labels_of)`: labels => the new ones
+const LabelsDialog = ({ picks, others, known = [], onSave, onClose }) => {
+  const [replaces, setReplaces] = useState(true);
   const id = useId();
   const [removed, setRemoved] = useState([]);
   const [added, setAdded] = useState([]);
@@ -56,11 +58,16 @@ const LabelsDialog = ({ picks, others, onSave, onClose }) => {
   for (const { annotation } of picks) for (const label of annotation.labels) counts.set(label, (counts.get(label) ?? 0) + 1);
   const toggle = label => setRemoved(removed.includes(label) ? removed.filter(l => l !== label) : [...removed, label]);
   const to_add = clean_labels([...added, ...text.split(',')]);
+  const suggested = clean_labels([...known, ...counts.keys()]).filter(label => !added.includes(label));
   return <Dialog isOpen onClose={onClose} className={Classes.DARK} title={`Labels of ${plural_number(picks.length, 'region')}`} icon="tag" style={{ width: 460, maxWidth: 'calc(100vw - 32px)' }}>
-    <form onSubmit={event => { event.preventDefault(); onSave({ added: to_add, removed }); }}>
+    <form onSubmit={event => { event.preventDefault(); onSave(replaces ? () => to_add : labels => relabel(labels, { added: to_add, removed })); }}>
       <DialogBody>
         {others > 0 && <p className={Classes.TEXT_MUTED}>You can't change the other {others.toLocaleString('en')}.</p>}
-        {counts.size > 0 && <FormGroup label="Remove" helperText="Click the labels to remove.">
+        <SegmentedControl
+          size="small" value={replaces ? 'replace' : 'add'} onValueChange={value => setReplaces(value === 'replace')} style={{ marginBottom: 12 }}
+          options={[{ value: 'replace', label: 'Replace their labels' }, { value: 'add', label: 'Add or remove some' }]}
+        />
+        {!replaces && counts.size > 0 && <FormGroup label="Remove" helperText="Click the labels to remove.">
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {[...counts].sort((a, b) => b[1] - a[1]).map(([label, count]) => <Tag
               key={label} interactive minimal={!removed.includes(label)} intent={removed.includes(label) ? Intent.DANGER : undefined} aria-pressed={removed.includes(label)}
@@ -68,16 +75,19 @@ const LabelsDialog = ({ picks, others, onSave, onClose }) => {
             >{label} {count}</Tag>)}
           </div>
         </FormGroup>}
-        <FormGroup label="Add to all of them" labelFor={`${id}-add`}>
+        <FormGroup label={replaces ? 'Label them all' : 'Add to all of them'} labelFor={`${id}-add`}>
           <TagInput
             values={added} onChange={values => setAdded(clean_labels(values))} inputValue={text} onInputChange={event => setText(event.target.value)}
             separator={/[,\n\r]/} addOnBlur placeholder="e.g. car" fill tagProps={{ minimal: true }} inputProps={{ id: `${id}-add`, autoFocus: true }}
           />
+          {suggested.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }} role="group" aria-label="Labels at hand">
+            {suggested.map(label => <Tag key={label} interactive minimal icon="plus" onClick={() => setAdded(clean_labels([...added, label]))}>{label}</Tag>)}
+          </div>}
         </FormGroup>
       </DialogBody>
       <DialogFooter actions={<>
         <Button text="Cancel" onClick={onClose}/>
-        <Button type="submit" intent={Intent.PRIMARY} icon="tag" text="Change the labels" disabled={to_add.length === 0 && removed.length === 0}/>
+        <Button type="submit" intent={Intent.PRIMARY} icon="tag" text="Change the labels" disabled={to_add.length === 0 && (replaces || removed.length === 0)}/>
       </>}/>
     </form>
   </Dialog>;

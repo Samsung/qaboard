@@ -1024,11 +1024,11 @@ def say_region_not_read(run_context) -> None:
   """The run is about a region of its input that its code never read (qaboard/region_use.py): said in its log, and by `qa batch` once for all its runs"""
   region_use.note(run_context.output_dir)
   if 'QA_BATCH' not in os.environ:
-    ui.warning(region_use.message(), hint=region_use.HOW_TO_READ)
+    ui.warning(region_use.message(), hint=region_use.how_to_read(run_context))
     return
   try:
     with (run_context.output_dir / 'log.txt').open('a') as log:
-      log.write(f"warning: {region_use.message()}\n{region_use.HOW_TO_READ}\n")
+      log.write(f"warning: {region_use.message()}\n{region_use.how_to_read(run_context)}\n")
   except OSError:
     pass
 
@@ -1449,7 +1449,7 @@ def print_batch_summary(jobs):
       *([f"  ... and {len(unsent) - 20} more"] if len(unsent) > 20 else []),
     ]), hint="Each run said why above, or in its log.")
   if not_read := [job for job in jobs if job not in failed and job.region_not_read()]:
-    ui.warning(region_use.message(len(not_read), total), hint=region_use.HOW_TO_READ)
+    ui.warning(region_use.message(len(not_read), total), hint=region_use.how_to_read(not_read[0].run_context))
   # failures last: they're why it exits with 1
   missed = [(job, missed) for job in jobs if job not in failed and (missed := job.missed())]
   if missed:

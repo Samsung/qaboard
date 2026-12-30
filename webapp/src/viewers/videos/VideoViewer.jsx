@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
+import { Button } from '../../image-viewer/ui';
 import { useInputBuckets, useServerReadsFolders, useUser } from '../../hooks/server';
 import { useLabels, usePage } from '../../comparison/useComparison';
 import { at_most } from '../../utils/atMost';
@@ -16,8 +17,10 @@ import { presetRegions } from '../images/regionProviders';
 import { place_on_image } from '../images/regionPlacement';
 import { frame_moment_of } from '../moment';
 import { usePutAway } from '../putAway';
+import { useTimedAnnotations } from '../timedAnnotations';
 import { run_view } from '../runView';
 import '../images/image-viewer-theme.css';
+import { infoQuery } from './infoQuery';
 import { describeWhen } from './loops';
 import { frameNumber, numberingOf } from './numbering';
 import { VideoCompare } from './VideoCompare';
@@ -57,14 +60,6 @@ const otherVideos = ({ output_new, path, manifests, reads_folders, buckets, labe
     size: manifests.new[other]?.st_size,
   }))];
 };
-
-const infoQuery = file => ({
-  queryKey: ['video-info', file],
-  queryFn: async ({ signal }) => (await http.get('/api/v1/output/video/info', { params: { video_url: file }, signal })).data,
-  // until the file changes, and it's in the key with the run's directory
-  staleTime: Infinity,
-  retry: false,
-});
 
 // The decoded values of a frame, by tiles of 64x64
 const TYPED_ARRAYS = { uint8: Uint8Array, uint16: Uint16Array, int16: Int16Array, uint32: Uint32Array, float32: Float32Array, float64: Float64Array };
@@ -125,6 +120,8 @@ const VideoViewer = ({
   const signed_in = useUser().is_logged;
   const path_reference = path_ref ?? path;
   const animation = is_animated_image(path);
+  const project = usePage()?.project;
+  const { regions: annotations, toggle } = useTimedAnnotations(output_new, project, { boxes: true, enabled: !animation });
   const same = !!output_ref && is_same_data(path, manifests?.new?.[path], manifests?.reference?.[path_reference]);
   const with_reference = !!output_ref && !same;
   const file_new = run_file_url(output_new, path);
@@ -132,7 +129,7 @@ const VideoViewer = ({
   // What it's compared with: the reference, or another video picked in the "vs" menu, the same for every run of the
   // page (or for this run only), like the image viewer's
   const reads_folders = useServerReadsFolders();
-  const input_buckets = useInputBuckets(usePage()?.project, output_new?.test_input_database);
+  const input_buckets = useInputBuckets(project, output_new?.test_input_database);
   const others = animation ? [] : otherVideos({ output_new, path, manifests, reads_folders, buckets: input_buckets, labels });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();
@@ -264,8 +261,12 @@ const VideoViewer = ({
     compareScope={compare_scope}
     onCompareScopeChange={setCompareScope}
     comparedNote={alone ? 'this run' : undefined}
-    notice={same_as_other ? <span className="qiv-chip video-same" title={`${path} and ${other.path} have the same hash`}>same data as {other.path.split('/').pop()}</span> : undefined}
+    notice={<>
+      {same_as_other && <span className="qiv-chip video-same" title={`${path} and ${other.path} have the same hash`}>same data as {other.path.split('/').pop()}</span>}
+      {toggle && <Button {...toggle} />}
+    </>}
     fps={fps}
+    editableRegions={annotations}
     goTo={frame_moment_of(moment, output_new)}
     poster={manifests?.new?.[poster] ? run_file_url(output_new, poster) : undefined}
     posterReference={with_reference && !other && manifests?.reference?.[poster] ? run_file_url(output_ref, poster) : undefined}

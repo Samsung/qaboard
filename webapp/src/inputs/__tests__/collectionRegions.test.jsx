@@ -10,11 +10,16 @@ import { RouteMatch, history } from '../../routing/router';
 import { route_paths } from '../../routing/route_paths';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
-import { compare_members, member_key, members_words, plan_adding } from '../api';
+import { compare_members, member_key, members_words, plan_adding, region_text } from '../api';
+import { region_name } from '../InputGrid';
+import { crop_member } from '../picked';
 import { version_change } from '../CollectionChanges';
 import { AddToCollectionDialog } from '../CollectionDialogs';
 import CollectionPage from '../CollectionPage';
 import InputsPage from '../InputsPage';
+
+// the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
+vi.mock('../InputImage', () => ({ default: () => null }));
 
 const region = (x, label, fact) => ({ type: 'bbox', x, y: 0, w: 10, h: 10, image_width: 100, image_height: 100, ...(fact ? { fact } : {}), annotation: { labels: [label], version: 1 } });
 const street = { id: 1, public_id: null, database: '/data', path: 'street.png', name: 'street.png', full_path: '/data/street.png', runs: 1 };
@@ -23,13 +28,27 @@ const member = (x, fact) => ({ input: 1, region: { ...region(x, 'car', fact) } }
 
 describe('words and plans', () => {
   test('regions are called regions, and of how many images', () => {
-    expect(members_words([member(0), member(1), { input: 2, region: region(0, 'car') }])).toBe('3 regions of 2 images');
-    expect(members_words([crop(0, 'car')])).toBe('1 region of 1 image');
+    expect(members_words([member(0), member(1), { input: 2, region: region(0, 'car') }])).toBe('3 regions of 2 inputs');
+    expect(members_words([crop(0, 'car')])).toBe('1 region of 1 input');
     expect(members_words([1, 2, member(0)])).toBe('2 inputs and 1 region');
     expect(members_words([1])).toBe('1 input');
     // what the server counts of a version, or didn't
-    expect(members_words({ size: 3, regions: 3, region_inputs: 1 })).toBe('3 regions of 1 image');
+    expect(members_words({ size: 3, regions: 3, region_inputs: 1 })).toBe('3 regions of 1 input');
     expect(members_words({ size: 1200 })).toBe('1,200 inputs');
+  });
+
+  test('some time of an input is a member, with a box or not', () => {
+    const time = { type: 'interval', start: 12.4, end: 15 }, box = { x: 1, y: 2, w: 3, h: 4 };
+    expect([region_text(time), region_text({ ...time, ...box }), region_text({ ...time, x: null, y: null, w: null, h: null }), region_text(box)]).toEqual(['12.4-15s', '12.4-15s,1,2,3,4', '12.4-15s', '1,2,3,4']);
+    expect(member_key({ id: 1, region: time })).toBe('1@12.4-15s');
+    expect([region_name(time), region_name({ ...time, annotation: { labels: ['horn'] } }), region_name(box)]).toEqual(['0:12.4–0:15', 'horn', '3×4']);
+    // ticked in the Annotations panel
+    const annotation = { id: 3, public_id: 'aaa', ...time, x: null, y: null, w: null, h: null, image_width: null, image_height: null, labels: ['horn'] };
+    expect(crop_member(street, annotation)).toEqual({ member: { input: 1, region: { ...time, fact: 'aaa' } }, input: { ...street, region: { ...time, fact: 'aaa' }, member_key: '1@12.4-15s' } });
+    // a box needs the size it's in
+    expect(crop_member(street, { ...annotation, ...box })).toBe(null);
+    expect(crop_member(street, { ...annotation, ...box }, { width: 64, height: 48 }).member.region).toEqual({ ...time, ...box, image_width: 64, image_height: 48, fact: 'aaa' });
+    expect(crop_member(street, { ...annotation, type: 'bbox', ...box }, { width: 64, height: 48 }).member.region).toEqual({ ...box, image_width: 64, image_height: 48, fact: 'aaa' });
   });
 
   test("adding: a region already there in an older state is replaced, not added next to it", () => {
@@ -98,6 +117,14 @@ afterEach(() => {
 });
 
 describe("a collection's page", () => {
+  test("a region's tile doesn't count the annotations of the whole input", async () => {
+    stub({ 'GET /api/v1/collections/7/inputs': { inputs: [{ ...members[0], facts: 5 }, { ...street, id: 9, path: 'whole.png', name: 'whole.png', facts: 5 }], total: 2 } });
+    render(<CollectionPage/>);
+    const count = '5 annotations in the sets shown';
+    expect(within(await screen.findByRole('gridcell', { name: /whole\.png/ })).getByTitle(count)).toBeInTheDocument();
+    expect(within(screen.getByRole('gridcell', { name: /street\.png/ })).queryByTitle(count)).toBeNull();
+  });
+
   test('says which regions changed since they were saved, and updates them in one click', async () => {
     const calls = stub();
     render(<CollectionPage/>);
@@ -116,6 +143,21 @@ describe("a collection's page", () => {
     await waitFor(() => expect(calls.filter(c => c.url.includes('/changed-regions')).length).toBeGreaterThan(1));
   });
 
+  test('regions in time: tiles say when, over the whole picture, and the code cuts them', async () => {
+    const time = { type: 'interval', start: 12.4, end: 15 };
+    const video = { ...street, path: 'a.mp4', name: 'a.mp4', full_path: '/data/a.mp4', image_width: 100, image_height: 100 };
+    const listed = [{ ...video, region: time }, { ...video, region: { ...time, x: 1, y: 2, w: 30, h: 40, annotation: { labels: ['car'] } } }];
+    stub({ 'GET /api/v1/collections/7/inputs': { inputs: listed, total: 2 }, 'GET /api/v1/collections/7/changed-regions': { version: 2, total: 0, counts: {}, regions: [] } });
+    render(<CollectionPage/>);
+    const [whole, boxed] = await screen.findAllByRole('gridcell', { name: /a\.mp4/ });
+    expect(whole).toHaveTextContent('0:12.4–0:15');
+    expect(whole.querySelector('img')).not.toBeNull();
+    expect(whole.querySelector('.qa-input-crop, .qa-input-crop-unknown')).toBeNull();
+    expect(boxed).toHaveTextContent('car');
+    expect(boxed.querySelector('svg.qa-input-crop')).toHaveAttribute('viewBox', '1 2 30 40');
+    expect(within(boxed).getByRole('img', { name: 'A region of the input: car: 0:12.4–0:15, x 1, y 2, 30×40 px' })).toBeInTheDocument();
+  });
+
   test("an older version, and who can't edit it: nothing to click", async () => {
     stub({ 'GET /api/v1/collections/7': { ...collection, can_edit: false, version: versions[0], versions } });
     render(<CollectionPage/>);
@@ -126,11 +168,11 @@ describe("a collection's page", () => {
   test('regions, not inputs; what a version changed, and which', async () => {
     const calls = stub({ 'GET /api/v1/collections/7/changed-regions': { total: 0, counts: {}, regions: [] } });
     render(<CollectionPage/>);
-    expect((await screen.findAllByText('3 regions of 1 image')).length).toBeGreaterThan(1);
+    expect((await screen.findAllByText('3 regions of 1 input')).length).toBeGreaterThan(1);
     expect(screen.queryByText('3 inputs')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '+1: what @2 changed' }));
     const dialog = await screen.findByRole('dialog', { name: '@2, compared with @1' });
-    expect(await within(dialog).findByRole('heading', { name: 'Added: 1 region of 1 image' })).toBeInTheDocument();
+    expect(await within(dialog).findByRole('heading', { name: 'Added: 1 region of 1 input' })).toBeInTheDocument();
     expect(within(dialog).queryByText(/Removed/)).toBeNull();
     expect(calls.filter(c => c.url.includes('/inputs?version=')).length).toBeGreaterThan(1);
   });
@@ -141,11 +183,11 @@ describe("a collection's page", () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click((await screen.findAllByRole('gridcell', { name: /street\.png/ }))[1]);
     const bar = screen.getByRole('region', { name: 'Editing' });
-    expect(bar).toHaveTextContent('1 region of 1 image selected');
+    expect(bar).toHaveTextContent('1 region of 1 input selected');
     fireEvent.click(within(bar).getByRole('button', { name: 'Remove 1' }));
     fireEvent.click(within(bar).getByRole('button', { name: 'Save version 3' }));
     await waitFor(() => expect(posted(calls)).toHaveLength(1));
-    expect(posted(calls)[0]).toMatchObject({ base_version: 2, notes: 'Removed 1 region of 1 image' });
+    expect(posted(calls)[0]).toMatchObject({ base_version: 2, notes: 'Removed 1 region of 1 input' });
     expect(posted(calls)[0].inputs.map(i => i.region.x)).toEqual([0, 40]);
   });
 
@@ -167,7 +209,7 @@ test('Add to collection: a region moved since replaces the older one (bug: the c
   fireEvent.click(screen.getByRole('button', { name: 'Save version 3' }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   const [body] = posted(calls);
-  expect(body).toMatchObject({ update_regions: ['aaa'], notes: 'Added 1 region of 1 image, replaced 1 region by its annotation as it is now' });
+  expect(body).toMatchObject({ update_regions: ['aaa'], notes: 'Added 1 region of 1 input, replaced 1 region by its annotation as it is now' });
   // the server puts the annotation as it is now where the older one was
   expect(body.inputs.map(i => i.region.x)).toEqual([0, 20, 40, 60]);
 });
@@ -208,9 +250,9 @@ describe('from the Inputs page, filtered by a set or a label', () => {
     const of_regions = await within(dialog).findByRole('radio', { name: 'Their 3 regions labeled car in truth/objects: a run each, about the region' });
     expect(of_regions).toBeChecked();
     expect(calls.find(c => c.url.includes('fields=regions')).url).toMatch(/fact_set=3&label=car/);
-    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^3 regions of 2 images, labeled car in truth\/objects\. From Inputs: /);
+    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^3 regions of 2 inputs, labeled car in truth\/objects\. From Inputs: /);
     // the other choice, and its notes
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 images, whole' }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 inputs, whole' }));
     expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^From Inputs: /);
     fireEvent.click(of_regions);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save collection' }));
@@ -221,7 +263,7 @@ describe('from the Inputs page, filtered by a set or a label', () => {
     const calls = page('/p/inputs?label=car');
     const dialog = await save();
     await within(dialog).findByRole('radio', { name: /^Their 3 regions labeled car:/ });
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 images, whole' }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 inputs, whole' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save collection' }));
     await waitFor(() => expect(created(calls)?.inputs).toEqual([2, 3]));
   });

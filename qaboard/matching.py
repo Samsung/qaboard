@@ -26,7 +26,10 @@ def js_number(value) -> str:
   """String(number) in JavaScript (Number::toString in ECMAScript): 1.0 is "1", 1.5e-05 is "0.000015", 1e21 is "1e+21" """
   if isinstance(value, int) and abs(value) < 1e21:
     return str(value)
-  value = float(value)
+  try:
+    value = float(value)
+  except OverflowError: # an integer that no float can be
+    return 'null'
   if math.isnan(value) or math.isinf(value):
     return 'null' # like JSON.stringify
   if value == 0:
@@ -69,7 +72,7 @@ HIDDEN_KEYS = ("badges", "roi", "auto_rois", "view", "input_region")
 def _is_hidden(key, value) -> bool:
   # `view` is what a run asks the web app to show when it's a mapping: else it's a project's own parameter
   # and `input_region` is the region of its input a run is about (area_of): it says what ran on, not with which settings
-  return key in HIDDEN_KEYS and (key != "view" or isinstance(value, dict)) and (key != INPUT_REGION or is_box(value))
+  return key in HIDDEN_KEYS and (key != "view" or isinstance(value, dict)) and (key != INPUT_REGION or is_region(value))
 
 @dataclass(frozen=True)
 class Token:
@@ -237,19 +240,33 @@ def settings_key(value: Any) -> tuple:
 
 # The parameter that says which (RunContext.input_region, qaboard/run.py): a collection's member about a region (a crop)
 INPUT_REGION = 'input_region'
+# What a region is, its `type`: a box in a picture, or some time of a sound or a video, maybe with a box
+# (docs/design/annotations-editor.md). backend/backend/inputs/facts.py checks what each has
+REGION_TYPES = ('bbox', 'interval')
+# seconds: 115 days, where floats still have the microseconds. Later times are refused (iterators.region_of, the server's clean_times)
+MAX_TIME = 10_000_000
 
 def is_box(value) -> TypeGuard[Mapping]:
-  """{type?, x, y, w, h}: else `input_region` is a project's own parameter"""
+  """{x, y, w, h}: where in the picture. Intervals can have one too"""
   return isinstance(value, Mapping) and all(_is_number(value.get(key)) for key in ('x', 'y', 'w', 'h'))
+
+def is_interval(value) -> TypeGuard[Mapping]:
+  """{type: 'interval', start, end}, in seconds, and maybe a box"""
+  return isinstance(value, Mapping) and value.get('type') == 'interval' and _is_number(value.get('start')) and _is_number(value.get('end'))
+
+def is_region(value) -> TypeGuard[Mapping]:
+  """A box ({type?, x, y, w, h}) or an interval: else `input_region` is a project's own parameter"""
+  return is_interval(value) or (is_box(value) and value.get('type') != 'interval')
 
 @dataclass(frozen=True)
 class Area:
   """The region of its input a run is about"""
-  box: tuple                    # its type, x, y, w, h, and 'not read' when the run ran on the whole input
+  box: tuple                    # its type, start and end if it has them, x, y, w, h, and 'not read' when the run ran on the whole input
   annotation: Any = None        # the id of the annotation, when the run says which it's about (`annotations`, qaboard/payloads.py)
 
 def _box(region: Mapping) -> tuple:
-  return (region.get('type') or 'bbox', *(region[key] for key in ('x', 'y', 'w', 'h')))
+  box = tuple(region[key] for key in ('x', 'y', 'w', 'h')) if is_box(region) else ()
+  return ('interval', region['start'], region['end'], *box) if is_interval(region) else (region.get('type') or 'bbox', *box)
 
 def _annotation(run: Mapping) -> Mapping | None:
   """The annotation whose region is the run's: a crop's run has one"""
@@ -258,13 +275,13 @@ def _annotation(run: Mapping) -> Mapping | None:
   found = [a for a in said if isinstance(a, Mapping)] if isinstance(said, list) else []
   if len(found) > 1:
     box = _box(run['extra_parameters'][INPUT_REGION])
-    found = [a for a in found if is_box(a.get('region')) and _box(a['region']) == box]
+    found = [a for a in found if is_region(a.get('region')) and _box(a['region']) == box]
   return found[0] if found else None
 
 def area_of(run: Mapping) -> Area | None:
   """The area a run (a dict like the API's) is about, None for the whole input. Like webapp/src/utils/runArea.js"""
   region = (run.get('extra_parameters') or {}).get(INPUT_REGION)
-  if not is_box(region):
+  if not is_region(region):
     return None
   # its code never read which region (region_use.py): its results are the whole input's, so not the same area's
   data = run.get('data')
@@ -283,7 +300,7 @@ def area_rank(area: Area | None, reference: Area | None) -> int | None:
   return 1 if area.box == reference.box else None
 
 def is_redrawn(area: Area | None, reference: Area | None) -> bool:
-  """Whether two runs about an annotation (area_rank 0) aren't about the same area: its box was moved or resized, or one of them never read it"""
+  """Whether two runs about an annotation (area_rank 0) aren't about the same area: it was moved or resized, or one of them never read it"""
   return area is not None and reference is not None and area.box != reference.box
 
 def is_other_area(test: Mapping) -> bool:
@@ -294,23 +311,41 @@ def box_text(region: Mapping) -> str:
   """Its size and position: 256×128 at (120, 64)"""
   return f"{js_number(region['w'])}×{js_number(region['h'])} at ({js_number(region['x'])}, {js_number(region['y'])})"
 
+def time_text(seconds: float) -> str:
+  """0:12.4, 1:02:03.5: minutes, seconds to the millisecond, and hours when there are some. 1e+300 s for what can't be a time"""
+  if not 0 <= seconds <= MAX_TIME:
+    return f"{js_number(seconds)} s" # sent by an SDK that didn't refuse them
+  ms = math.floor(seconds * 1000 + 0.5) # not round(): JavaScript's
+  minutes, ms = divmod(ms, 60_000)
+  hours, minutes = divmod(minutes, 60)
+  text = f"{ms // 1000:02}.{ms % 1000:03}".rstrip('0').rstrip('.') if ms % 1000 else f"{ms // 1000:02}"
+  return f"{hours}:{minutes:02}:{text}" if hours else f"{minutes}:{text}"
+
+def interval_words(region: Mapping) -> str:
+  """0:12.4–0:15"""
+  return f"{time_text(region['start'])}–{time_text(region['end'])}"
+
+def region_words(region: Mapping) -> str:
+  """Where it is: 256×128 at (120, 64), 0:12.4–0:15, or 0:12.4–0:15, 256×128 at (120, 64)"""
+  return ', '.join([*([interval_words(region)] if is_interval(region) else []), *([box_text(region)] if is_box(region) else [])])
+
 def _own_label(run: Mapping) -> str | None:
   if area_of(run) is None:
     return None
   labels = (_annotation(run) or {}).get('labels')
   named = ', '.join(label for label in labels if isinstance(label, str) and label) if isinstance(labels, list) else ''
-  return named or box_text(run['extra_parameters'][INPUT_REGION])
+  return named or region_words(run['extra_parameters'][INPUT_REGION])
 
 def area_label(run: Mapping) -> str | None:
   """
   What to call the region of its input a run is about, after the input's name: its annotation's labels ("flat-dark, sky"), else its
-  size and position. None for the whole input. `area`: as the server says it for the runs of a comparison, see area_labels
+  time, size and position. None for the whole input. `area`: as the server says it for the runs of a comparison, see area_labels
   """
   area = run.get('area')
   return area if isinstance(area, str) and area else _own_label(run)
 
 def area_labels(runs: Sequence[Mapping]) -> list[str | None]:
-  """area_label() of each run. Two areas of an input that have the same labels are told apart by their size and position.
+  """area_label() of each run. Two areas of an input that have the same labels are told apart by their time, size and position.
   Like the web app's (webapp/src/utils/runArea.js), both tested on tests/fixtures/area-labels.json"""
   labels = [_own_label(run) for run in runs]
   boxes: dict[tuple, set] = {}
@@ -318,7 +353,7 @@ def area_labels(runs: Sequence[Mapping]) -> list[str | None]:
   for run, key in zip(runs, keys):
     if (area := area_of(run)) is not None:
       boxes.setdefault(key, set()).add(area.box)
-  return [f"{label} {box_text(run['extra_parameters'][INPUT_REGION])}" if label is not None and len(boxes[key]) > 1 else label
+  return [f"{label} {region_words(run['extra_parameters'][INPUT_REGION])}" if label is not None and len(boxes[key]) > 1 else label
           for run, label, key in zip(runs, labels, keys)]
 
 def with_area(name: str, run: Mapping) -> str:
@@ -328,7 +363,7 @@ def with_area(name: str, run: Mapping) -> str:
 
 def without_region(parameters: Any) -> Any:
   """A run's parameters, but which region of the input it's about: that isn't one of its settings"""
-  if isinstance(parameters, Mapping) and is_box(parameters.get(INPUT_REGION)):
+  if isinstance(parameters, Mapping) and is_region(parameters.get(INPUT_REGION)):
     return {key: value for key, value in parameters.items() if key != INPUT_REGION}
   return parameters
 

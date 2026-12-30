@@ -335,6 +335,27 @@ class TestBatches(FakeServerTestCase):
     # runs without a collection have none
     self.assertIsNone(RunContext(type='t', input_path=self.database / 'c.txt', database=self.database, platform='linux', configurations=[]).input_region)
 
+  def test_intervals_are_given_to_their_runs(self):
+    """Some time of a sound or a video, with a box or not. Two times of an input are two runs"""
+    from qaboard.conventions import run_dir_in_commit
+    from qaboard.iterators import region_of
+    time, box = {'type': 'interval', 'start': 12.4, 'end': 15}, {'x': 1, 'y': 2, 'w': 3, 'h': 4}
+    answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'a.txt', 'a.txt'))
+    said = {'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['horn'], 'version': 3}}
+    for item, region in zip(answer['inputs'], ({**time, **said}, {**time, 'end': 16.5}, {**time, **box, 'image_width': 10, 'image_height': 10})):
+      item['region'] = region
+    self.serve({('group/repo/sub', 'horns'): (200, answer)})
+    runs = self.runs('my-batch:\n  collections: horns\n')
+    self.assertEqual([r.input_region for r in runs], [{**time, 'end': 15.0}, {**time, 'end': 16.5}, {**time, **box}, None])
+    self.assertIsInstance(runs[0].input_region['end'], float)
+    self.assertEqual(runs[0].annotations, [{'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3, 'region': time}])
+    self.assertEqual(len({run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}), 4)
+    # what isn't a region
+    for bad in ({'start': 2, 'end': 1}, {'start': 1}, {'start': -1, 'end': 1}, {'start': True, 'end': 2}, {'start': '1', 'end': 2}, {**time, 'x': 1},
+                # later than the server takes: comparisons with such a run failed
+                {'start': 1, 'end': sys.float_info.max}, {'start': 1, 'end': 10**400}, {'start': 1, 'end': 10_000_001}):
+      self.assertIsNone(region_of(bad), bad)
+
   def test_only_collections(self):
     """Without inputs, a batch runs on its collections only, not on every input of the database"""
     self.serve({('group/repo/sub', 'night'): (200, resolved(name='night', inputs=self.inputs('b.txt')))})
@@ -523,9 +544,10 @@ class TestShow(FakeServerTestCase):
     from qaboard.input_collections import collections
     answer = {**resolved(), "inputs": [{"id": 1, "database": "/data", "path": "a.txt", "region": {"type": "bbox", "x": x, "y": 2, "w": 3, "h": 4, **more}}
                               for x, more in ((1, {"annotation": {"labels": ["car", "dark"]}}), (5, {}))]}
+    answer["inputs"].append({"id": 2, "database": "/data", "path": "a.wav", "region": {"type": "interval", "start": 12.4, "end": 15.0}})
     self.serve({('group/repo', 'crops'): (200, answer)})
     result = CliRunner().invoke(collections, ['show', 'crops', '--project', 'group/repo'])
-    self.assertEqual(result.stdout, "/data\ta.txt\tcar, dark 3×4 at (1, 2)\n/data\ta.txt\t3×4 at (5, 2)\n")
+    self.assertEqual(result.stdout, "/data\ta.txt\tcar, dark 3×4 at (1, 2)\n/data\ta.txt\t3×4 at (5, 2)\n/data\ta.wav\t0:12.4–0:15\n")
 
   def test_json(self):
     from qaboard.input_collections import collections

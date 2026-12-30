@@ -10,6 +10,7 @@ import { MASK } from './imageAnalysis';
 import { LINES, isDark } from './layers';
 import { cellFont, formatNumber, formatSigned, MIN_CELL, subtractValues, textColorOn, visiblePixels } from './pixels';
 import { clipRegion } from './regions';
+import { RegionTip } from './RegionTip';
 import { onTiles } from './serverTiles';
 import { imageKey, thumbnailUrl } from './sources';
 
@@ -561,9 +562,9 @@ export const HoveredRegion = ({ controller, pane, boxes, regions, active, hasLab
     <svg width="100%" height="100%" className="qiv-outlines-hovered"><g>{halo(region, hovered, 'qiv-outline-hovered')}</g><g>{line(region, hovered, 'qiv-outline-hovered')}</g></svg>
     {!hasLabel(hovered) && <OutlineLabel region={region} box={hovered} onSelect={onSelect} />}
     {/* another viewer's pointer, synced: the label is enough. The one users are on: it's said above the image */}
-    {!pointer.remote && hovered.index !== active && (region.layer || region.description) && <div className={`qiv-outline-tip ${pointer.pinned && (pointer.pane ?? pane) === pane ? 'qiv-tapped' : ''}`} style={{ left: `max(0px, min(${hovered.x}px, 100% - 288px))`, top: `min(${hovered.y + 4}px, 100% - 60px)` }}>
-      {region.layer && <div className="qiv-muted">{region.layer.label}{region.layer.owner && ` · ${region.layer.owner}`}</div>}
-      {region.description && <div className="qiv-outline-description">{region.description}</div>}
-    </div>}
+    {!pointer.remote && hovered.index !== active && (region.layer || region.description) && <RegionTip
+      region={region} box={{ left: hovered.x, top: hovered.y, width: hovered.w, height: hovered.h }} labels="anywhere"
+      className={pointer.pinned && (pointer.pane ?? pane) === pane ? 'qiv-tapped' : ''}
+    />}
   </>;
 };

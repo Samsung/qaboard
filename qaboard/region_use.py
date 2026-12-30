@@ -18,7 +18,7 @@ import sysconfig
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from .matching import INPUT_REGION, is_box
+from .matching import INPUT_REGION, is_interval, is_region
 from .run import RunContext
 from .words import plural
 
@@ -48,7 +48,7 @@ class WatchedContext(RunContext):
 
 def watch(run_context: RunContext) -> None:
   """From now on, notes what the project's code reads of a run about a region"""
-  if type(run_context) is RunContext and is_box(run_context.extra_parameters.get(INPUT_REGION)):
+  if type(run_context) is RunContext and is_region(run_context.extra_parameters.get(INPUT_REGION)):
     run_context.__dict__['_region_use'] = {'maybe': False, 'functions': set()}
     run_context.__class__ = WatchedContext
 
@@ -135,6 +135,15 @@ HOW_TO_READ = '''In run(), keep only the region, e.g. for an image:
   if region := context.input_region:
       x, y, w, h = (region[k] for k in "xywh")
       image = image.crop((x, y, x + w, y + h))    # PIL. With numpy: image[y:y+h, x:x+w]'''
+
+HOW_TO_READ_TIMES = '''In run(), keep only the region, e.g. for a sound:
+  if region := context.input_region:
+      start, end = region["start"], region["end"]    # in seconds
+      samples = samples[int(start * sample_rate):int(end * sample_rate)]'''
+
+
+def how_to_read(run_context: RunContext) -> str:
+  return HOW_TO_READ_TIMES if is_interval(run_context.extra_parameters.get(INPUT_REGION)) else HOW_TO_READ
 
 
 def message(runs: int = 1, total: int = 1) -> str:

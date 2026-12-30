@@ -5,11 +5,12 @@
 // In "auto", when all the runs shown have the same input, names show only what differs: their batch or database.
 // Hover a run's name for what we know about it: the same menu everywhere (RunInfoMenuItems).
 import { createContext, useContext, useMemo } from "react";
-import { Classes, Menu } from "@blueprintjs/core";
+import { Classes } from "@blueprintjs/core";
 
 import { useRunNameOrigin } from "../stores/prefs";
 import { LazyHoverPopover } from "./LazyPopover";
 import { RunInfoMenuItems } from "./RunInfoMenu";
+import { ScrollingMenu, inside_window } from "./ScrollingMenu";
 import { runName, is_pipeline } from "../utils/runName";
 
 
@@ -120,7 +121,8 @@ export const RunName = ({ output, project, commit, type, className, style, hover
   return <LazyHoverPopover
     className="run-name-target"
     placement="bottom-start"
-    content={<Menu><RunInfoMenuItems project={project} commit={commit} output={output} type={type} /></Menu>}
+    middleware={inside_window}
+    content={<ScrollingMenu><RunInfoMenuItems project={project} commit={commit} output={output} type={type} /></ScrollingMenu>}
   >
     {name}
   </LazyHoverPopover>;

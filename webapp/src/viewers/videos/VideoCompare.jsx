@@ -18,10 +18,17 @@ import { imageColors } from '../../image-viewer/sources';
 import { formatSize, sizesDiffer } from '../../image-viewer/grid';
 import { compareTag, CompareWithMenu, pickedImage } from '../../image-viewer/compareWith';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from '../../image-viewer/ui';
+import { clampRect, nudgeRect, rectToScreen, regionFrame } from '../../image-viewer/regionEditing';
 import '../../image-viewer/image-viewer.css';
 
+import { fitInterval, isTimed, windowAround, windowWith } from '../timeline/intervals';
+import { regionShortcuts } from '../timeline/shortcuts';
+import { isForEditor, useTimeRegions } from '../timeline/useTimeRegions';
+
 import { SyncedPlayback } from './syncedPlayback';
-import { FIT, clampView, fitRegion, panBy, transformOf, videoPointAt, zoomAt, zoomLimits, zoomTo } from './viewTransform';
+import { endOfFrames, framesIn, framesOf, isAway, isBox, moveEnd, PictureRegions, resizeBox, VideoTrack, WholeRegions } from './annotations';
+import { videoSurface } from './surface';
+import { FIT, clampView, fitRegion, panBy, regionRect, transformOf, videoPointAt, zoomAt, zoomLimits, zoomTo } from './viewTransform';
 import { Transport, RATES } from './Transport';
 import { DiffLayer, HighlightLayer, Minimap, PixelValues, RegionOutline } from './overlays';
 import { FrameBadge, InfoPanel, lossyNote, Readout, Shortcuts, ValuesBadge, ValuesPanel } from './panels';
@@ -38,7 +45,10 @@ const ZOOM_STEP = 1.5;
 const CLICK_SLOP = 4;
 // grab the wipe's divider that close
 const WIPE_GRAB = 14;
+// what the track of the regions people mark takes under the videos, with two lanes
+const TRACK_ROOM = 68;
 
+const NO_ANNOTATIONS = {};
 const basename = url => decodeURIComponent((url ?? 'video').split(/[?#]/)[0].split('/').pop()).replace(/\.[^.]+$/, '');
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const other_letter = letter => letter === 'A' ? 'B' : 'A';
@@ -144,6 +154,14 @@ export const VideoCompare = ({
   quietToolbar = false,
   // animated images (.webp, .gif): the browser plays them on its own
   animation = false,
+  // editableRegions, selectedRegion, onRegionSelect, onRegionCreate, onRegionChange...: regions of the video people mark, a box and
+  // the frames where it's there, over the new video and on a track under the controls (annotations.jsx). The same props for all
+  // the viewers: docs/design/annotations-editor.md
+  // onMedia({ duration, snap(time), frameAt(time) }): the duration and the frames are known, or known better. snap: the start of a
+  // frame, for the times people type. onMarkingChange(bool): a start is marked and waits for its end: Esc is for the viewer
+  // pageKeys: the page is about this video. The keys work wherever the focus is, but in fields, menus and lists
+  pageKeys = false,
+  ...annotations
 }) => {
   const [compared_id, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
   const alternative = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
@@ -284,9 +302,10 @@ export const VideoCompare = ({
   const diff_between = mode === 'difference' && diff_layout === 'between';
   const columns = side_by_side ? 2 : diff_between ? 3 : 1;
   // the transport fits in the window too
+  const has_track = !animation && (!!annotations.onRegionCreate || !!annotations.editableRegions?.some(isTimed));
   const max_height = Math.max(160, fullscreen
     ? area_height || window_height - header_height - 90
-    : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
+    : (typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight) - (has_track ? TRACK_ROOM : 0));
   // in full screen, the panes stack when it makes them much larger, e.g. wide videos on a portrait screen, and they grow
   // as we zoom, to fill the screen
   const grid = layoutPanes({ count: columns, width: available, height: max_height, aspect, gap: GAP, stack: fullscreen, grow: fullscreen ? view.zoom : null });
@@ -347,12 +366,137 @@ export const VideoCompare = ({
     return () => observer.disconnect();
   }, []);
 
+  // The regions people mark, their boxes in the pixels of the new video
+  const region_editor = useRef(null);
+  const [surface] = useState(videoSurface);
+  const [frames_in_time] = useState(() => framesOf(controller));
+  const frame_duration = useSyncExternalStore(controller.subscribe, () => controller.frameDuration);
+  // the part of the video the track shows, null for everything
+  const [track_window, setTrackWindow] = useState(null);
+  // those that browsers record often don't say how long they are
+  const duration = animation || !info_new?.width ? 0 : info_new.duration > 0 ? info_new.duration : endOfFrames(times_new);
+  const no_times = !animation && !!info_new?.width && !duration && !infoLoading ? "The file doesn't say how long it is: times can't be marked" : undefined;
+  const showTimes = (region, around) => {
+    const next = around ? windowAround(region, duration) : track_window && windowWith(region, track_window, duration);
+    if (next) setTrackWindow(next.end - next.start >= duration ? null : next);
+  };
+  const what = useTimeRegions(animation ? NO_ANNOTATIONS : annotations, {
+    duration,
+    no_times,
+    frames: frames_in_time,
+    frames_key: times_new ?? frame_duration,
+    frameAt: time => controller.frameAt(time),
+    time: () => controller.time,
+    isPlaying: () => controller.playing,
+    seek: time => controller.seek(time),
+    play: () => controller.play(),
+    playOnce: region => {
+      const range = framesIn(region, controller);
+      if (range) controller.playOnce(range);
+    },
+    setLoop: region => controller.setRange(region ? framesIn(region, controller) : null),
+    // the last frame it has: the end is the next one's
+    seekEnd: region => controller.seek(controller.timeOfFrame(framesIn(region, controller)?.end ?? 0)),
+    drawing_hint: 'Drag on the picture for an area, or on the track for a moment. R or Esc to stop',
+    show: region => {
+      const box = isBox(region) && sizes.new ? fitRegion(scaleRegion(region, sizes.new), layout.current.max_pane, sizes.new, 0.6) : null;
+      // again: everything
+      const is_large = box ? Math.abs(view.zoom - box.zoom) < 1e-3 && Math.abs(view.cx - box.cx) < 1e-3 && Math.abs(view.cy - box.cy) < 1e-3 : track_window !== null;
+      if (is_large) {
+        setView(FIT);
+        setTrackWindow(null);
+        return;
+      }
+      if (box) setView(box);
+      if (isTimed(region)) showTimes(region, true);
+    },
+    reveal: region => showTimes(region, false),
+    focus: region => {
+      if (isTimed(region)) {
+        controller.seek(region.start);
+        showTimes(region, false);
+      }
+      if (!isBox(region) || !sizes.new) return;
+      const { max_pane } = layout.current;
+      const box = scaleRegion(region, sizes.new);
+      const { left, top, width, height } = regionRect(box, current_view, max_pane, sizes.new);
+      // out of view, or too small to see
+      if (left < 0 || top < 0 || left + width > max_pane.width || top + height > max_pane.height || Math.max(width, height) < 24)
+        setView(fitRegion(box, max_pane, sizes.new, 0.4));
+    },
+    nudge: (region, key, { shift, alt }) => {
+      if (!isBox(region)) {
+        const by = { ArrowLeft: -1, ArrowRight: 1 }[key];
+        return alt && by && isTimed(region) ? moveEnd(region, by, shift, { duration, frames: frames_in_time }) : null;
+      }
+      if (isAway(region, controller)) {
+        controller.seek(region.start);
+        return true;
+      }
+      const bounds = regionFrame(region, sizes.new);
+      return alt ? resizeBox(region, key, shift, bounds) : nudgeRect(region, key, { shift }, bounds);
+    },
+    copyOf: region => isBox(region) ? clampRect({ ...region, x: region.x + 10, y: region.y + 10 }, regionFrame(region, sizes.new)) : null,
+  });
+  useLayoutEffect(() => {
+    surface.update(current_view, pane, sizes.new, {
+      zoomBy: (client_x, client_y, factor) => {
+        const point = local({ clientX: client_x, clientY: client_y });
+        setView(view => zoomAt(view, factor, point, max_pane, main));
+      },
+      panBy: (dx, dy) => setView(view => panBy(view, dx, dy, max_pane, main)),
+    });
+  });
+  // A box drawn is on the frame shown, that people see now: then they play or step, and O sets its end
+  const told_end = useRef(false);
+  const createBox = box => {
+    if (!(duration > 0)) {
+      what.say(no_times ?? null);
+      return null;
+    }
+    const now = controller.time;
+    const at = frames_in_time.at(now);
+    const times = fitInterval({ start: what.pending !== null ? Math.min(what.pending, at) : at, end: frames_in_time.next(now) }, { duration, frames: frames_in_time });
+    picked.current = true;
+    const id = what.create({ ...box, ...times });
+    if (!told_end.current) what.say('On this frame only. Play or step to where it ends, then press O');
+    told_end.current = true;
+    return id;
+  };
+  const marks_frames = (what.can_create || what.can_edit) && duration > 0 && !infoLoading && !times_new;
+  // Without the frames' timestamps, we need their rate to say which one people mark: it takes some seeks, once, before they start
+  useEffect(() => {
+    if (marks_frames) controller.learnFrames();
+  }, [controller, marks_frames, video_new]);
+
   // Gestures: click to pin a pixel (in Single, to show the other video), drag to pan (or move the wipe), pinch to zoom
   const gesture = useRef(null);
   const pointers = useRef(new Map());
   const startGesture = next => {
     gesture.current = next;
     setGestureKind(next?.kind ?? null);
+  };
+  // The selected region's box, out of its time: a click on it goes there. The editor doesn't tell, it's selected already
+  const picked = useRef(false);
+  const pressed_away = useRef(null);
+  const onPressAnything = event => {
+    picked.current = false;
+    pressed_away.current = null;
+    const region = what.selected;
+    const transform = surface.getTransform();
+    const editor = root.current.querySelector('.qiv-editor');
+    if (event.button !== 0 || !isAway(region, controller) || !transform?.scale || !editor) return;
+    const label = event.target.closest('.qiv-outline-label');
+    if (!label && event.target.closest('a, button, input, textarea, .qiv-edit-panel, .qiv-minimap')) return;
+    const pane = editor.getBoundingClientRect();
+    const { left, top, width, height } = rectToScreen(region, regionFrame(region, sizes.new), transform);
+    const x = event.clientX - pane.left - left, y = event.clientY - pane.top - top;
+    if (label ? label.dataset.region === String(region.id) : x >= 0 && y >= 0 && x <= width && y <= height) pressed_away.current = { x: event.clientX, y: event.clientY };
+  };
+  const goToAway = event => {
+    const pressed = pressed_away.current;
+    pressed_away.current = null;
+    if (pressed && !picked.current && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < CLICK_SLOP) what.go(what.selected);
   };
   const onPointerDown = event => {
     // links in error messages, the minimap...
@@ -412,10 +556,14 @@ export const VideoCompare = ({
   const onPointerUp = event => {
     pointers.current.delete(event.pointerId);
     if (gesture.current?.kind === 'press') {
-      if (mode === 'single' && !event.shiftKey) flip();
+      // a region there, or out of the one selected
+      const on_region = region_editor.current?.click(event);
+      if (on_region) setPointer(local(event));
+      else if (mode === 'single' && !event.shiftKey) flip();
       else if (!animation) pinAt(event);
     }
     startGesture(pointers.current.size > 0 && gesture.current?.kind === 'pinch' ? { kind: 'none' } : null);
+    goToAway(event);
   };
   const onPointerCancel = event => {
     pointers.current.delete(event.pointerId);
@@ -584,9 +732,17 @@ export const VideoCompare = ({
 
   // Keyboard shortcuts
   const onKey = useRef(null);
+  const edits = what.can_create || what.can_edit;
   useLayoutEffect(() => {
-    onKey.current = event => {
+    // around: pressed elsewhere on the page, that is for the viewer because people mark regions on it
+    onKey.current = (event, around) => {
       const { key, shiftKey } = event;
+      // the arrows are the page's then, but to move a region
+      if (around && !pageKeys && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key) && !what.canEdit(what.selected)) return false;
+      // a set of regions people picked keeps [ and ] until they select one they marked, like on images
+      const steps_set = (key === '[' || key === ']') && !!active_set && !what.selected;
+      if (!steps_set && what.onKey(event)) return true;
+      if (event.ctrlKey || event.metaKey || event.altKey) return false;
       switch (key) {
         case ' ':
         case 'k':
@@ -680,20 +836,32 @@ export const VideoCompare = ({
       }
     };
   });
+  // whether the keys pressed around the viewer can be for it
+  const marking = useRef({});
+  useLayoutEffect(() => { marking.current = { around: edits || pageKeys, main: pageKeys }; });
   useEffect(() => {
     let handled_space = false;
     const onKeyDown = event => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented) return;
       const element = root.current;
       const target = event.target;
       if (target instanceof Element && target.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]')) return;
       const focus = document.activeElement;
       const active = document.fullscreenElement === element
         || (!document.fullscreenElement && (element.contains(focus) || (hovered_viewer === element && (!focus || focus === document.body))));
-      if (!active || !onKey.current(event)) return;
+      const around = !active && marking.current.around && !document.fullscreenElement && isForEditor(event, element, marking.current.main);
+      if (!active && !around) return;
+      // a region's bar is a button: it selects it, then the keys are the viewer's. So are those of the other buttons, but Enter
+      const button = target instanceof Element ? target.closest('button, a') : null;
+      if (target instanceof Element && target.closest('.qa-timeline-card')) return;
+      if (event.key === 'Enter' && button && !button.matches('.qa-timeline-bar[aria-pressed="true"]')) return;
+      if (event.key === ' ' && button?.matches('.qa-timeline-bar[aria-pressed="false"]')) return;
+      if (!onKey.current(event, around)) return;
       // it also stops the image viewers from handling the key (they listen on window, after document)
       event.preventDefault();
       handled_space = event.key === ' ';
+      // nothing is selected anymore: Space is not for the bar
+      if (event.key === 'Escape' && button?.matches('.qa-timeline-bar')) stage.current?.focus({ preventScroll: true });
     };
     // else a focused button would be clicked too
     const onKeyUp = event => {
@@ -882,6 +1050,27 @@ export const VideoCompare = ({
     />}
     {contents.includes(which) && !animation && pixelValues(which, contents.indexOf(which))}
     {contents.includes(which) && <RegionOutline controller={controller} region={region_for(which)} view={current_view} pane={pane} media={media} />}
+    {which === 'new' && what.editing && contents.includes('new') && <>
+      <WholeRegions controller={controller} what={what} view={current_view} pane={pane} media={sizes.new} />
+      <PictureRegions
+        ref={region_editor}
+        controller={controller}
+        what={what}
+        surface={surface}
+        media={sizes.new}
+        onCreate={createBox}
+        onPick={() => { picked.current = true; }}
+        onChange={what.change}
+        onDuplicate={what.can_duplicate ? (id, rect) => what.duplicate(what.regions.find(region => region.id === id), rect) : undefined}
+        onDragStart={() => {
+          what.flush();
+          // the frame they mark is the one they see
+          if (controller.playing) controller.pause();
+        }}
+        // the app's region: not with the label that says when it is
+        renderSelected={annotations.renderSelectedRegion && (({ id }) => annotations.renderSelectedRegion(what.regions.find(region => region.id === id) ?? null))}
+      />
+    </>}
     {(side_by_side || diff_between) && label(which, 'left')}
     {media?.error && <VideoError error={media.error} src={which === 'new' ? video.href ?? video.url : reference.href ?? reference.url} name={comparing ? names[which] : null} />}
   </div>;
@@ -1002,7 +1191,7 @@ export const VideoCompare = ({
         {notice}
         <span className="qiv-spacer" />
         <span className="qiv-tools">
-          {message && <output className="qiv-toast">{message}</output>}
+          {message ? <output className="qiv-toast">{message}</output> : what.message && <span className="qiv-toast" aria-hidden="true">{what.message}</span>}
           {loading && <Spinner label="Loading the videos" />}
           {comparing && sizes.new && sizes.reference && Math.abs(sizes.new.width / sizes.new.height - sizes.reference.width / sizes.reference.height) > 1e-3 && <span className="qiv-warning-text" title="The videos are compared at the same width: their bottoms don't match.">
             <Icon icon="warning-sign" size={12} /> different aspect ratios
@@ -1047,7 +1236,8 @@ export const VideoCompare = ({
             {export_menu}
           </Popover>}
           <Popover align="end" button={props => <Button {...props} icon="key-command" label="Keyboard shortcuts" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
-            <Shortcuts />
+            <Shortcuts regions={what.editing ? regionShortcuts(what, { keys: '← → ↑ ↓', what: "Move the selected region's box by a pixel (10 with Shift). , and . step through frames" },
+              { keys: 'Alt + ← → ↑ ↓', what: 'Change the size of its box. Without a box: ← → move its end by a frame' }) : undefined} />
           </Popover>
           {can_fullscreen && <Button
             icon={fullscreen ? 'minimize' : 'fullscreen'}
@@ -1104,6 +1294,7 @@ export const VideoCompare = ({
         tabIndex={0}
         role="application"
         aria-label={`Videos: ${single ? "click to show the other video, Shift+click to pin a pixel's values" : "click to pin a pixel's values"}, double-click for full screen, scroll to zoom, drag to pan, space to play or pause`}
+        onPointerDownCapture={onPressAnything}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -1111,7 +1302,7 @@ export const VideoCompare = ({
         onContextMenu={event => gesture.current && event.preventDefault()}
       // like video players: double-click for full screen (its two clicks pin and unpin, or flip twice)
       onDoubleClick={event => {
-        if (can_fullscreen && !event.shiftKey && !event.target.closest('a, button, .video-message, .qiv-minimap')) toggleFullscreen();
+        if (can_fullscreen && !event.shiftKey && !what.drawing && !event.target.closest('a, button, .video-message, .qiv-minimap, .qiv-editor')) toggleFullscreen();
       }}
       >
         {slot('new', video.url, setElementNew, info_new, poster)}
@@ -1187,6 +1378,19 @@ export const VideoCompare = ({
       />}
       {differences?.frames && <span className="video-difference-summary qiv-muted" title={differences.summaryTitle}>{differences.summary}</span>}
     </Transport>}
+    {/* there before what it says, or screen readers miss it */}
+    <span className="qa-timeline-status" role="status">{what.status}</span>
+    {what.editing && <VideoTrack
+      controller={controller}
+      what={what}
+      duration={duration}
+      no_times={no_times}
+      frames={frames_in_time}
+      zoomed={track_window}
+      setZoomed={setTrackWindow}
+      // a box has it next to it, on the picture
+      renderCard={region => isBox(region) && contents.includes('new') ? null : annotations.renderSelectedRegion?.(region)}
+    />}
     {show_histogram && !animation && <Histogram
       controller={histogram_source}
       comparing={comparing}

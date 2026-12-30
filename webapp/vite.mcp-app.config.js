@@ -13,7 +13,7 @@ import { blueprintIcons } from './blueprintIcons.js';
 const root = dirname(fileURLToPath(import.meta.url));
 const source = 'src/mcp-app';
 // The standalone viewers the app shows (src/mcp-app/outputs.jsx, Tuning.jsx)
-const viewers = ['audio', 'benchmarks', 'binary', 'events', 'flamegraph', 'junit', 'parallel', 'transcript'].map(folder => `src/viewers/${folder}`);
+const viewers = ['audio', 'benchmarks', 'binary', 'events', 'flamegraph', 'junit', 'parallel', 'timeline', 'transcript'].map(folder => `src/viewers/${folder}`);
 // ... and how the others read and compare files, without their components: files that import nothing of the web app
 const readers = 'csv/(parse|compare|curves)|media/media|plotly/(bins|compare|figure|match|merge|styles)|series/series|fileTypes';
 
@@ -24,7 +24,7 @@ const icons = () => blueprintIcons({ include: id => id.startsWith(resolve(root, 
 // doesn't belong in a page that runs in a chat, and would bring megabytes
 const allowed = new RegExp(`^(${[source, 'src/image-viewer', ...viewers].join('|')})/[\\w.-]+$|^src/(viewers/(${readers})|utils/lineDiff)\\.js$`);
 // Hosts load the file for every answer it shows
-const MAX_BYTES = 2_300_000;
+const MAX_BYTES = 2_400_000;
 
 // Blueprint's stylesheet has all its components, and a rule for each glyph of an icon font nobody loads: those of what the
 // app doesn't use go. Using one of these components here? Take it off the list

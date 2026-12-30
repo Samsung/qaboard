@@ -19,6 +19,9 @@ import { synced_keys } from '../../stores/prefsSync';
 import { AnnotationsPanel } from '../AnnotationsPanel';
 import InputsPage from '../InputsPage';
 
+// the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
+vi.mock('../InputImage', () => ({ default: () => null }));
+
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
 const the_input = { id: 5, database: '/data', path: 'night/a.png', name: 'a.png', image_width: 1000, image_height: 500, runs: 1 };
@@ -118,15 +121,17 @@ describe('the Annotations panel', () => {
     expect(editor.current.viewer.selectedRegion).toBe(9);
   });
 
-  test('scrolls to the details of a region picked in the list: it can be far below them', async () => {
+  test('the list scrolls to the region selected in the viewer', async () => {
     const scrolled = vi.fn();
     const before = Element.prototype.scrollIntoView;
     // like Chrome, that returns a promise: it isn't what the effect cleans up
-    Element.prototype.scrollIntoView = function (options) { scrolled(this.getAttribute('aria-label'), options); return Promise.resolve(); };
+    Element.prototype.scrollIntoView = function (options) { scrolled(this.textContent, options); return Promise.resolve(); };
     try {
       renderPanel();
-      fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
-      expect(scrolled).toHaveBeenCalledWith('Selected annotation', { block: 'nearest' });
+      await screen.findByRole('button', { name: /^day/ });
+      expect(scrolled).not.toHaveBeenCalled();
+      act(() => editor.current.viewer.onRegionSelect(9));
+      expect(scrolled).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^day/), { block: 'nearest' });
       fireEvent.click(screen.getByRole('button', { name: 'Unselect (Esc)' }));
       expect(screen.queryByRole('region', { name: 'Selected annotation' })).not.toBeInTheDocument();
     } finally {
@@ -302,13 +307,13 @@ describe('the Annotations panel', () => {
 
   test("409: someone changed it meanwhile. Theirs shows, and users are told what wasn't saved", async () => {
     const { calls } = renderPanel(server({
-      'PATCH /api/v1/facts/9': () => [409, { reason: 'stale_version', version: 3, error: 'Someone changed this box meanwhile', fact: to_fact(annotation(9, { x: 99, version: 3, updated_by: { full_name: 'Bob B' } })) }],
+      'PATCH /api/v1/facts/9': () => [409, { reason: 'stale_version', version: 3, error: 'Someone changed this region meanwhile', fact: to_fact(annotation(9, { x: 99, version: 3, updated_by: { full_name: 'Bob B' } })) }],
     }));
     fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
     act(() => { editor.current.viewer.onRegionChange(9, { x: 1, y: 20, w: 30, h: 40 }); });
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'x (pixels)' })).toHaveValue('99'));
     expect(sent(calls, 'PATCH')).toHaveLength(1);
-    expect(last_toast()).toMatchObject({ intent: 'warning', message: expect.stringMatching(/Bob B changed this box meanwhile.*the new position wasn't saved/) });
+    expect(last_toast()).toMatchObject({ intent: 'warning', message: expect.stringMatching(/Bob B changed this region meanwhile.*the new position wasn't saved/) });
   });
 
   test('deleting hides it at once; Undo restores it', async () => {
@@ -367,7 +372,7 @@ describe('the Annotations panel', () => {
     const count = calls.length;
     await act(async () => { await editor.current.viewer.onUndo(); });
     expect(calls.slice(count).filter(c => c.method !== 'GET')).toEqual([]);
-    expect(last_toast()).toMatchObject({ message: 'Deleted the annotation', action: { text: 'Undo' } });
+    expect(last_toast()).toMatchObject({ message: "Deleted day, in Bob B's set", action: { text: 'Undo' } });
     // Esc is the viewer's again: nothing is selected
     await waitFor(() => expect(editor.current.captures_escape).toBe(false));
   });
@@ -399,7 +404,7 @@ describe('the Annotations panel', () => {
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
     expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([10]);
     await act(async () => { deleted(); });
-    await waitFor(() => expect(last_toast()).toMatchObject({ message: expect.stringMatching(/^Deleted the annotation/) }));
+    await waitFor(() => expect(last_toast()).toMatchObject({ message: expect.stringMatching(/^Deleted day/) }));
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
   });
 
@@ -464,7 +469,7 @@ describe('the Annotations panel', () => {
     }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick day' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Tick dusk' }));
-    expect(screen.getByRole('group', { name: 'Ticked regions' })).toHaveTextContent('2 regions of 1 image ticked');
+    expect(screen.getByRole('group', { name: 'Ticked regions' })).toHaveTextContent('2 regions of 1 input ticked');
     fireEvent.click(screen.getByRole('button', { name: 'Save as collection' }));
     fireEvent.change(await screen.findByRole('textbox', { name: /Collection name/ }), { target: { value: 'crops/night' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save collection' }));
@@ -506,7 +511,7 @@ describe('the Annotations panel', () => {
       const { calls } = await tick_both();
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Tick truk, red' }));
       fireEvent.click(screen.getByRole('checkbox', { name: 'Tick car' }));
-      expect(actions().getByText('3 regions of 2 images ticked')).toBeInTheDocument();
+      expect(actions().getByText('3 regions of 2 inputs ticked')).toBeInTheDocument();
       fireEvent.click(actions().getByRole('button', { name: 'Save as collection' }));
       const dialog = await screen.findByRole('dialog', { name: /Save as a collection/ });
       fireEvent.change(within(dialog).getByRole('textbox', { name: /Collection name/ }), { target: { value: 'trucks' } });
@@ -527,6 +532,8 @@ describe('the Annotations panel', () => {
       fireEvent.click(actions().getByRole('button', { name: 'Labels…' }));
       const dialog = await screen.findByRole('dialog', { name: /Labels of 2 regions/ });
       expect(dialog).toHaveTextContent("You can't change the other 1.");
+      // replaced at first; here, one for another, and the others stay
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Add or remove some' }));
       fireEvent.click(within(dialog).getByText('truk 2'));
       fireEvent.change(within(dialog).getByRole('textbox', { name: 'Add to all of them' }), { target: { value: 'truck' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Change the labels' }));
@@ -543,7 +550,7 @@ describe('the Annotations panel', () => {
       fireEvent.click(actions().getByRole('button', { name: 'Delete 2' }));
       await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Deleted 2 regions' }));
       expect(alive(state).map(a => a.id)).toEqual([21]);
-      expect(actions().getByText('1 region of 1 image ticked')).toBeInTheDocument();
+      expect(actions().getByText('1 region of 1 input ticked')).toBeInTheDocument();
       await act(async () => { await last_toast().action.onClick(); });
       expect(alive(state)).toHaveLength(3);
       expect(await screen.findByRole('checkbox', { name: 'Tick truk, red' })).toBeInTheDocument();
@@ -582,7 +589,7 @@ describe('the Annotations panel', () => {
     expect(within(details).getByRole('textbox', { name: 'x (pixels)' })).toBeDisabled();
     expect(within(details).queryByRole('button', { name: /Delete/ })).toBeNull();
     // why, and what they can do: a copy in their set
-    expect(details).toHaveTextContent('Only Bob B edits theirs. Copy the box to your set to change it, or ask them to let others edit theirs.');
+    expect(details).toHaveTextContent('Only Bob B edits theirs. Copy the region to your set to change it, or ask them to let others edit theirs.');
     fireEvent.click(within(details).getByRole('button', { name: 'Copy to sandbox' }));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0].body).toMatchObject({ set: 2, region: { x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300 }, key: 'theirs' });
@@ -644,8 +651,8 @@ describe('the Annotations panel', () => {
     }));
     // not someone else's set, even if they can edit it
     expect(await screen.findByRole('combobox', { name: 'Draw into' })).toHaveDisplayValue('alice/annotations');
-    expect(screen.getByRole('button', { name: 'Everyone who can open the image sees it. Only you edit it.' })).toBeInTheDocument();
-    expect(screen.getByText('Your first box makes this set.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
+    expect(screen.getByText('Your first region makes this set.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Draw/ }));
     expect(editor.current.drawing).toBe(true);
     // two, before the server answered
@@ -655,7 +662,8 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'POST')[0].body).toMatchObject({ project: 'p', region: { x: 10 } });
     expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
     await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
-    expect(vi.mocked(toaster.show).mock.calls.map(([toast]) => toast.message)).toEqual(['Your boxes go to your own set, alice/annotations. Everyone who can open the image sees it. Only you edit it.']);
+    expect(editor.current.said.message).toMatch(/^Added a region( to your own set, alice\/annotations)?$/);
+    expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
   });
 
@@ -667,12 +675,12 @@ describe('the Annotations panel', () => {
       'PATCH /api/v1/fact-sets/3': (url, body) => [200, { ...mine, ...body }],
     }));
     await screen.findByRole('combobox', { name: 'Draw into' });
-    const everyone = /Everyone who can open the image sees it/;
+    const everyone = /Everyone who can open the input sees it/;
     fireEvent.click(await share(everyone, 'Who can edit its annotations: Everyone who sees it'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0].body).toEqual({ others_can_edit: true, project: 'p' });
     // nobody else annotated in it: nothing to ask
-    fireEvent.click(await share(everyone, 'Who sees it: Only p'));
+    fireEvent.click(await share(everyone, 'Who sees it: People on this project (p)'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2));
     expect(sent(calls, 'PATCH')[1].body).toEqual({ kind: 'project', project: 'p' });
   });
@@ -680,7 +688,7 @@ describe('the Annotations panel', () => {
   test("a set that isn't made yet: made as they choose", async () => {
     const { calls } = renderPanel(server(nothing_yet));
     await screen.findByRole('combobox', { name: 'Draw into' });
-    fireEvent.click(await share(/Everyone who can open the image sees it/, 'Who sees it: Only p'));
+    fireEvent.click(await share(/Everyone who can open the input sees it/, 'Who sees it: People on this project (p)'));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/fact-sets', body: { project: 'p', name: 'alice/annotations', kind: 'project' } });
     await waitFor(() => expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7'));
@@ -696,8 +704,8 @@ describe('the Annotations panel', () => {
     await screen.findByRole('combobox', { name: 'Draw into' });
     fireEvent.click(await share(/sees it, and can edit its annotations/, 'Who sees it: Only me'));
     const alert = await screen.findByRole('alertdialog');
-    expect(alert).toHaveTextContent("Bob B made 2 annotations in noise/flat. They won't see it anymore, nor their boxes in it.");
-    expect(alert).toHaveTextContent('Runs and collections that used its boxes keep their copy.');
+    expect(alert).toHaveTextContent("Bob B made 2 annotations in noise/flat. They won't see it anymore, nor their regions in it.");
+    expect(alert).toHaveTextContent('Runs and collections that used its regions keep their copy.');
     expect(sent(calls, 'PATCH')).toEqual([]);
     fireEvent.click(within(alert).getByRole('button', { name: 'Make it only mine' }));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
@@ -710,7 +718,7 @@ describe('the Annotations panel', () => {
     await screen.findByRole('button', { name: /^day/ });
     fireEvent.change(screen.getByRole('combobox', { name: 'Draw into' }), { target: { value: '__new__' } });
     const dialog = await screen.findByRole('dialog', { name: /New set of annotations/ });
-    expect(within(dialog).getByRole('radio', { name: 'Everyone who can open the image' })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: 'Everyone who can open the input, from any project' })).toBeChecked();
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'noise/flat' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
     expect(await within(dialog).findByText(/Bob B already has a set named noise\/flat/)).toBeInTheDocument();
@@ -762,7 +770,7 @@ describe('the Annotations panel', () => {
     const dialog = await screen.findByRole('dialog', { name: /Set sandbox/ });
     // personal: nobody else to edit it
     expect(within(dialog).getByRole('radio', { name: 'Everyone who sees it' })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Only p' }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'People on this project (p)' }));
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Everyone who sees it' }));
     expect(dialog).toHaveTextContent('The set stays yours: its name, its color and archiving it.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));

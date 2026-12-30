@@ -10,7 +10,7 @@ PATCH        /api/v1/fact-sets/<id>                      rename, describe, archi
 GET          /api/v1/fact-sets/<id>/labels?q=&project=   its labels, for autocomplete
 GET          /api/v1/inputs/annotated?project=           the inputs that have facts the user sees
 GET          /api/v1/inputs/<id>/facts?project=&sets=    an input's facts, in the sets seen from the project
-POST         /api/v1/inputs/<id>/facts                   add one (a box: region, key, value)
+POST         /api/v1/inputs/<id>/facts                   add one (a region: region, key, value)
 PATCH        /api/v1/facts/<id>                          move, resize, relabel (POST works too): with the version seen
 DELETE       /api/v1/facts/<id>?version=&project=        hides it
 POST         /api/v1/facts/<id>/restore                  undoes a delete
@@ -35,7 +35,7 @@ from ..inputs.collections import CollectionError, clean_project, clean_text, fla
 from ..inputs.facts import (
   FactError, normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_key_value, clean_method,
   clean_version, clean_label_query, clean_kind, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_fact,
-  serialize_change, stale_error, snapshot, labels_of, MAX_FACTS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED,
+  serialize_change, stale_error, snapshot, labels_of, MAX_FACTS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
 )
 from ..access import current_actor
 from ..access.policy import prefixes
@@ -43,7 +43,7 @@ from ..audit import audit, capped, diff
 from ..public_ids import resolves, id_of, MISSING
 from ..models import FactSet, Fact, TestInput
 from .auth import login_required, require_project_access, hidden_refusal
-from .inputs import error_response, current_user_info, readable_scope, input_seen_from, known_image_size, probe_image_size, record_image_size
+from .inputs import error_response, current_user_info, readable_scope, input_seen_from, known_image_size, probe_image_size, record_image_size, size_for
 
 # more annotated inputs than that in a project: the viewers ask for each input's facts
 MAX_ANNOTATED_INPUTS = 10_000
@@ -55,7 +55,7 @@ def not_found(message="This set doesn't exist.", reason='fact_set_not_found'):
 
 def fact_not_found(project_id: Optional[str]):
   hint = "" if project_id else " Or the request must say which project it's seen from: `project`."
-  return not_found(f"This box doesn't exist.{hint}", 'fact_not_found')
+  return not_found(f"This annotation doesn't exist.{hint}", 'fact_not_found')
 
 
 def sign_in_error():
@@ -158,6 +158,15 @@ def name_taken_response(name: str, taken_id: int, viewer: Viewer, project_id: st
   return jsonify({"error": error, "reason": "name_taken", "set": answer}), 409
 
 
+def own_archived_set(name: str, viewer: Viewer, project_id: str) -> Optional[int]:
+  """
+  The set of that name they archived, whoever saw it: they may want it back, and a second one with other viewers
+  could show everyone what they thought was only theirs
+  """
+  return next((row['id'] for row in facts.sets_named(name, viewer.user_id)
+               if row['created_by_id'] == viewer.user_id and row['archived_at'] is not None and sees(row, project_id, viewer.user_id)), None)
+
+
 # Sets
 
 @app.route("/api/v1/fact-sets", methods=['GET'])
@@ -198,7 +207,7 @@ def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = 
 def create_fact_set():
   """
   {project, name, description?, color?, kind?, others_can_edit?} => the Set, 201. 409 if the name is taken, with the `set` that
-  has it. `kind`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
+  has it: among those the same people see, or one they archived themselves, whoever saw it. `kind`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
   `others_can_edit` (default false): everyone who sees it. Made by anyone signed in who reads the project.
   """
   viewer = Viewer()
@@ -220,7 +229,10 @@ def create_fact_set():
     return forbidden
   if not catalog.project_exists(project_id):
     return jsonify({"error": f"The project {project_id} doesn't exist.", "reason": "project_not_found"}), 404
-  if (taken := facts.set_name_taken(name, kind, project_id, viewer.user_id)) is not None:
+  taken = facts.set_name_taken(name, kind, project_id, viewer.user_id)
+  if taken is None:
+    taken = own_archived_set(name, viewer, project_id)
+  if taken is not None:
     return name_taken_response(name, taken, viewer, project_id)
   try:
     set_id = save_new_set(viewer, project_id, name, description, kind, others_can_edit, color)
@@ -361,6 +373,19 @@ def fact_set_labels(set_id):
 
 # Facts of an input
 
+def region_to_edit(fact: dict, sent) -> dict:
+  """
+  The fact's region, for an edit of it. Its size stays the one it was drawn on, except on a video whose size was recorded sideways
+  (size_for): when `sent` says the input's size as it is now, the saved one with its width and height swapped, it's this one.
+  """
+  region = fact['region']
+  saved = (region.get('image_width'), region.get('image_height'))
+  if not isinstance(sent, dict) or None in saved or (sent.get('image_width'), sent.get('image_height')) != saved[::-1]:
+    return region
+  turned = {**region, 'image_width': saved[1], 'image_height': saved[0]}
+  return turned if size_for(fact['input_id'], turned) == saved[::-1] else region
+
+
 @app.route("/api/v1/inputs/<ref:input_id>/facts", methods=['GET'])
 @app.route("/api/v1/inputs/<ref:input_id>/facts/", methods=['GET'])
 @resolves(TestInput, 'input_id')
@@ -425,6 +450,7 @@ def create_fact(input_id):
   {set?, region: {x, y, w, h, image_width?, image_height?}, key?, value?: {labels?, description?, color?}, method?, project?} => the
   Fact, 201. A box: its main label in `key`, the others, a description and a color in `value`. In the input's pixels; inside the image
   when its size is known (sent, or recorded by the server: then they must be the same).
+  Of a sound or a video, `region` can be {type: 'interval', start, end} in seconds, with a box or not (facts.clean_region).
   Without `set` (`project` is then required), it goes to the user's own set (own_set), made if it's their first box.
   """
   viewer = Viewer()
@@ -452,22 +478,22 @@ def create_fact(input_id):
     return forbidden
   try:
     if body.get('region') is None:
-      raise FactError("`region` is required: boxes are the only facts written here for now", reason='invalid_region')
+      raise FactError("`region` is required: annotations are the only facts written here for now", reason='invalid_region')
     key, value = clean_key_value(body.get('key'), body.get('value'))
     values = {'region': clean_region(body.get('region')), 'key': key, 'value': value, 'method': clean_method(body.get('method'))}
   except CollectionError as e:
     return error_response(e)
   if fact_set is not None and fact_set.get('archived_at') is not None:
-    return jsonify({"error": f"{fact_set['name']} is archived: unarchive it to add boxes.", "reason": "archived_set"}), 409
+    return jsonify({"error": f"{fact_set['name']} is archived: unarchive it to add annotations.", "reason": "archived_set"}), 409
   if input_id == MISSING or catalog.input_by_id(input_id) is None or not input_is_visible(input_id, project_id):
     return jsonify({"error": f"No run of {project_id} used this input.", "reason": "input_not_found"}), 404
   try:
-    values['region'] = with_input_size(values['region'], *known_image_size(input_id))
+    values['region'] = with_input_size(values['region'], *size_for(input_id, values['region']))
     fact_set = fact_set or own_set(viewer, project_id)
   except CollectionError as e:
     return error_response(e)
   if facts.count_live(fact_set['id'], input_id) >= MAX_FACTS:
-    return jsonify({"error": f"An input has at most {MAX_FACTS:,} boxes per set.", "reason": "too_many_facts"}), 413
+    return jsonify({"error": f"An input has at most {MAX_FACTS:,} annotations per set.", "reason": "too_many_facts"}), 413
   fact_id = facts.create_fact(fact_set['id'], input_id, values, viewer.user_id)
   audit('fact.create', 'fact', fact_id, fact_set['name'], project_id=fact_set['project_id'] or project_id,
         meta=capped({"fact_set_id": fact_set['id'], "input_id": input_id, "region": values['region'], "labels": labels_of(values), "method": values['method']}))
@@ -512,9 +538,11 @@ def editable_fact(fact_id: int, viewer: Viewer, project_id: Optional[str]):
 @resolves(Fact, 'fact_id')
 def edit_fact(fact_id):
   """
-  {version, region?: {x?, y?, w?, h?}, key?, value?, project?} => the Fact. `version`: the one the change starts from,
+  {version, region?: {x?, y?, w?, h?, start?, end?}, key?, value?, project?} => the Fact. `version`: the one the change starts from,
   else 409 `stale_version` with the current `fact`. A moved box is checked like a new one: in the input's pixels,
-  inside its size (as drawn, and as the server recorded it). `key` or `value` alone keeps the other.
+  inside its size (as drawn, and as the server recorded it). `region` can say the size, `image_width` and `image_height`: it's only
+  used when it's the input's and the box was saved with width and height swapped (region_to_edit). An interval's x, y, w, h all null take its box off.
+  `key` or `value` alone keeps the other.
   """
   viewer = Viewer()
   try:
@@ -531,7 +559,7 @@ def edit_fact(fact_id):
   except CollectionError as e:
     return error_response(e)
   if fact.get('deleted_at') is not None:
-    return jsonify({"error": "This box was deleted: restore it first.", "reason": "deleted"}), 409
+    return jsonify({"error": "This annotation was deleted: restore it first.", "reason": "deleted"}), 409
   if fact['version'] != version:
     return jsonify(stale_error(fact, True)), 409
   values: Dict[str, Any] = {}
@@ -541,7 +569,10 @@ def edit_fact(fact_id):
         raise FactError("This fact is about the whole input: it has no region to move", reason='invalid_region')
       # like when it was drawn: in the input's pixels, as the server recorded its size (a box drawn on another
       # size, or without one, is checked against it), and inside the size it was drawn on
-      values['region'] = with_input_size(clean_region(body['region'], fact['region']), *known_image_size(fact['input_id']))
+      region = clean_region(body['region'], region_to_edit(fact, body['region']))
+      # new times leave its box where it is: nothing to check
+      moved = any(key in body['region'] for key in REGION_COORDINATES)
+      values['region'] = with_input_size(region, *size_for(fact['input_id'], region)) if moved else region
     if 'key' in body or 'value' in body:
       values['key'], values['value'] = clean_key_value(body.get('key', fact.get('key')), body.get('value', fact.get('value')))
   except CollectionError as e:
@@ -549,7 +580,11 @@ def edit_fact(fact_id):
   before = snapshot(fact)
   values = {k: v for k, v in values.items() if before.get(k) != v}
   if values:
-    facts.change_fact(fact, 'update', values, viewer.user_id)
+    try:
+      facts.change_fact(fact, 'update', values, viewer.user_id)
+    except LookupError:
+      # recording the input's size (size_for) ended the transaction, and its lock: someone changed the fact since
+      return jsonify(stale_error(facts.fact_by_id(fact_id), True)), 409
     audit('fact.update', 'fact', fact_id, fact_set['name'], project_id=fact_set['project_id'] or project_id,
           changes=capped(diff({k: before[k] for k in values}, values)),
           meta={"fact_set_id": fact_set['id'], "input_id": fact['input_id'], "version": fact['version'] + 1})
@@ -580,7 +615,7 @@ def delete_fact(fact_id):
   except CollectionError as e:
     return error_response(e)
   if fact.get('deleted_at') is not None:
-    return jsonify({"error": "This box is already deleted.", "reason": "already_deleted", "fact": serialize_fact(fact, True)}), 409
+    return jsonify({"error": "This annotation is already deleted.", "reason": "already_deleted", "fact": serialize_fact(fact, True)}), 409
   if fact['version'] != version:
     return jsonify(stale_error(fact, True)), 409
   facts.change_fact(fact, 'delete', {}, viewer.user_id)
@@ -610,11 +645,11 @@ def restore_fact(fact_id):
   if error:
     return error
   if fact.get('deleted_at') is None:
-    return jsonify({"error": "This box isn't deleted.", "reason": "not_deleted", "fact": serialize_fact(fact, True)}), 409
+    return jsonify({"error": "This annotation isn't deleted.", "reason": "not_deleted", "fact": serialize_fact(fact, True)}), 409
   if version is not None and fact['version'] != version:
     return jsonify(stale_error(fact, True)), 409
   if facts.count_live(fact_set['id'], fact['input_id']) >= MAX_FACTS:
-    return jsonify({"error": f"An input has at most {MAX_FACTS:,} boxes per set.", "reason": "too_many_facts"}), 413
+    return jsonify({"error": f"An input has at most {MAX_FACTS:,} annotations per set.", "reason": "too_many_facts"}), 413
   facts.change_fact(fact, 'restore', {}, viewer.user_id)
   audit('fact.restore', 'fact', fact_id, fact_set['name'], project_id=fact_set['project_id'] or project_id,
         meta={"fact_set_id": fact_set['id'], "input_id": fact['input_id'], "version": fact['version'] + 1})

@@ -43,6 +43,16 @@ test('code that writes the whole image: the regions stay where they are', () => 
   expect(place(on_crop, { width: 1000, height: 500 })).toEqual({ x: 120, y: 60, w: 40, h: 20 });
 });
 
+test('a run about some time of a video: its frames are whole, but with a box', () => {
+  const { regions } = qaboardAnnotationsToRegions({ ...facts, facts: [...facts.facts, { id: 9, set_id: 1, key: 'horn', region: { type: 'interval', start: 1, end: 2, x: 120, y: 60, w: 40, h: 20 } }] });
+  // an image has no time: only the boxes
+  expect(regions).toHaveLength(3);
+  const time = { type: 'interval', start: 1.5, end: 4 }, qaboard = provider('annotations-qaboard');
+  const about = input_region => ({ ...on_crop, extra_parameters: { input_region }, data: { annotations: [{ id: 'a', region: { ...input_region, ...('x' in input_region ? { image_width: 1000, image_height: 500 } : {}) } }] } });
+  expect(regions_on_image(qaboard, regions, about(time), { width: 200, height: 100 })).toBe(regions);
+  expect(drawn(qaboard, regions, about({ ...region, ...time }), { width: 200, height: 100 })[0]).toEqual({ x: 20, y: 10, w: 40, h: 20 });
+});
+
 test("the presets, and the site's annotations, are in the input's pixels too", () => {
   const presets = provider('presets'), run = { ...on_crop, test_input_metadata: { width: 1000, height: 500, roi: [{ x: 120, y: 60, w: 40, h: 20, label: 'face' }] } };
   const size = { width: 200, height: 100 };

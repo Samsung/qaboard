@@ -1776,6 +1776,23 @@ def collections_of(projects: Sequence[str], archived: bool = False, user_id: Opt
   """, {"projects": list(projects), "user_id": user_id})
 
 
+def region_counts(collection_ids: Sequence[int]) -> Dict[int, dict]:
+  """
+  {collection: {regions, region_inputs}}: how many members of its latest version are regions, of how many inputs. From the smallest
+  collections, as long as it's quick (MAX_COMPARED_MEMBERS): the others aren't in the answer
+  """
+  return {row['id']: {"regions": int(row['regions']), "region_inputs": int(row['region_inputs'])} for row in rows_of("""
+    WITH latest AS (
+      SELECT c.id, v.id AS version_id, sum(v.size) OVER (ORDER BY v.size, c.id) AS members
+      FROM collections c JOIN collection_versions v ON v.collection_id = c.id AND v.version = c.latest_version
+      WHERE c.id = ANY(:ids)
+    )
+    SELECT latest.id, count(m.region) AS regions, count(DISTINCT m.test_input_id) FILTER (WHERE m.region IS NOT NULL) AS region_inputs
+    FROM latest LEFT JOIN collection_members m ON m.version_id = latest.version_id
+    WHERE latest.members <= :max GROUP BY latest.id
+  """, {"ids": list(collection_ids), "max": MAX_COMPARED_MEMBERS})}
+
+
 def archived_count(projects: Sequence[str], user_id: Optional[int] = None) -> int:
   """How many archived collections of the projects the user sees: the web app offers to show them when there are some"""
   row = one_of(f"SELECT count(*) AS n FROM collections c WHERE c.project_id = ANY(:projects) AND {VISIBLE} AND c.archived_at IS NOT NULL",
@@ -1919,7 +1936,7 @@ def version_changes(collection_id: int) -> Dict[int, dict]:
   rows = rows_of("""
     WITH members AS (
       SELECT v.version, m.test_input_id, m.region IS NOT NULL AS is_region,
-             concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h') AS box,
+             concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h', m.region ->> 'start', m.region ->> 'end') AS box,
              concat(m.region #>> '{annotation,labels}', '|', m.region #>> '{annotation,description}') AS said
       FROM collection_versions v JOIN collection_members m ON m.version_id = v.id
       WHERE v.collection_id = :id AND v.version >= :oldest

@@ -90,7 +90,7 @@ read, so install the package where runs run too, and import only what is there.
   says it failed, not that the format has no preview. Return `None` for files that aren't your format.
 - Only files users can read are decoded: the same check as for runs' files.
 - The input's size is recorded when its thumbnail is decoded: from Pillow's header for the formats it reads (EXIF
-  orientation applied), the frame size for videos, `image.info["qaboard_size"]` for your decoders. For inputs decoded
+  orientation applied), the frame size for videos, turned like browsers show them, `image.info["qaboard_size"]` for your decoders. For inputs decoded
   before, QA-Board reads the header when someone opens the input's annotations (once per file version when the header
   doesn't say it); for formats only your decoder reads, it decodes the viewer's preview once more to learn it.
 - Thumbnails are shown as the photos are (EXIF orientation applied). Upgrading to this version makes each thumbnail

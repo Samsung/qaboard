@@ -25,7 +25,8 @@ const shows_crop = (size, crop, input) => {
 // The regions, moved by the crop's corner when the image is the crop: their part in the crop, those outside left out
 export const place_on_image = (regions, output, size = null) => {
   const area = area_of(output);
-  if (!area || !regions) return regions;
+  // some time of a video, the whole picture: images are whole
+  if (!area || !regions || !is_box(area.region)) return regions;
   const crop = area.region, drawn_on = area.annotation?.region, metadata = output.test_input_metadata;
   const input = size_of(drawn_on?.image_width, drawn_on?.image_height) ?? size_of(metadata?.width, metadata?.height);
   if (!shows_crop(size, crop, input)) return regions;

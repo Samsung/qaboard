@@ -37,7 +37,7 @@ from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes
 from .auth import login_required, require_project_access, hidden_refusal
-from .inputs import error_response, current_user_info, readable_scope, shown_fact_sets, with_fact_counts
+from .inputs import error_response, current_user_info, readable_scope, shown_fact_sets, size_for, with_fact_counts
 from ..public_ids import resolves
 from ..models import Collection
 
@@ -161,7 +161,8 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
   checked = {}
   for index, input_id, region in added:
     width, height = sizes.get(input_id, (None, None))
-    if width is not None and height is not None:
+    if width is not None and height is not None and region.get('x') is not None:
+      width, height = sizes[input_id] = size_for(input_id, region, (width, height))
       sent = (region.get('image_width'), region.get('image_height'))
       if sent != (None, None) and sent != (width, height):
         raise CollectionError(f"inputs[{index}].region is in a {sent[0]}x{sent[1]} image, the input is {width}x{height}:"
@@ -172,7 +173,7 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
     if region.get('fact') is not None:
       fact = facts.get(region['fact'])
       if fact is None or fact['input_id'] != input_id:
-        raise CollectionError(f"inputs[{index}].region.fact: no box {region['fact']} on this input", reason='fact_not_found')
+        raise CollectionError(f"inputs[{index}].region.fact: no annotation {region['fact']} on this input", reason='fact_not_found')
       region = {**region, 'fact': fact.get('public_id') or fact['id'],
                 SAVED_WITH_REGION: {**said_of_box(fact, fact['set']), 'set': fact['set']['name'],
                                    **({'project': fact['set']['project_id']} if fact['set']['project_id'] else {})}}
@@ -277,6 +278,7 @@ def list_collections():
   ids = [row['id'] for row in rows]
   favorites = catalog.favorite_ids(user_id, ids)
   pins = catalog.pins_of(ids)
+  regions = catalog.region_counts(ids)
   my_groups = [{"id": g['id'], "public_id": g.get('public_id'), "name": g['name']} for g in catalog.groups_of(user_id)]
   group_ids: list = [g['id'] for g in my_groups]
   projects = {row['project_id'] for row in rows} | {project_id}
@@ -284,8 +286,9 @@ def list_collections():
   owned = {p: can('project.access', p) for p in projects}
   return jsonify({
     "collections": [
-      serialize_collection(row, project_id, row['id'] in favorites, pins.get(row['id'], []), group_ids,
-                           can_edit(row, user_id, writable[row['project_id']]), is_shared(row) and owned[row['project_id']], user_id=user_id)
+      {**serialize_collection(row, project_id, row['id'] in favorites, pins.get(row['id'], []), group_ids,
+                              can_edit(row, user_id, writable[row['project_id']]), is_shared(row) and owned[row['project_id']], user_id=user_id),
+       **regions.get(row['id'], {})}
       for row in rows
     ],
     # for the pin menu: the groups the user can pin for (with can_edit), and pinning for everyone (the project's owners)
@@ -306,7 +309,7 @@ def create_collection():
   """
   {project, name, description?, inputs: [id or {input, region}], notes?, shared?} => the Collection, 201. 409 if the
   name is taken. `shared` (default true): with the project, needs collections.write. false: personal, anyone who
-  reads the project. A `region` ({x, y, w, h}, in the input's pixels): the member is about that region of the input.
+  reads the project. A `region` ({x, y, w, h} in the input's pixels, or an interval's {type, start, end} in seconds): the member is about that region of the input.
   """
   _, user_id = current_user_info()
   if not user_id:

@@ -2347,6 +2347,9 @@ paths:
                         properties:
                           count: {type: integer}
                           inputs: {type: array, items: {type: object}}
+                      file_url: {type: string, description: "Its file, `/s/...` (or a link to the bucket it is in). Absent when the caller can't read it, or the server doesn't."}
+                      size: {type: integer, description: "Of its file, in bytes."}
+                      tiles: {type: boolean, description: "The image server shows its file like browsers do: true for images whose pixels are stored upright (no EXIF orientation), else absent."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -2440,7 +2443,7 @@ paths:
                 properties:
                   facts: {type: array, items: {$ref: "#/components/schemas/Fact"}}
                   sets: {type: array, items: {$ref: "#/components/schemas/FactSet"}}
-                  image_width: {type: [integer, "null"], description: "The input's width as shown (EXIF orientation applied), when known."}
+                  image_width: {type: [integer, "null"], description: "The input's width as shown (EXIF orientation, or a video's rotation, applied), when known."}
                   image_height: {type: [integer, "null"]}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -2449,12 +2452,13 @@ paths:
     post:
       tags: [Facts]
       operationId: createFact
-      summary: Add a box to an input
+      summary: Add an annotation to an input
       description: >-
         A box: a `region` in the input's pixels, as the image is shown (EXIF orientation applied): integers, `w` and
         `h` above 0, inside the image. When the server knows the input's size (`image_width` of `Input`), a region sent
         with another size is refused (`image_size_mismatch`: send the input's pixels, not a preview's), and one sent
-        without a size gets the input's. Its labels: the main one in `key` (`""` for a box without labels), the others,
+        without a size gets the input's. Of a sound or a video, `region` can also be some time of it, in seconds
+        (`IntervalRegion`), with a box or not. Its labels: the main one in `key` (`""` without labels), the others,
         a description and a color in `value`. You write in the sets you created, and in those whose creator lets others edit them.
         Without `set`, the box goes to a set of your own (`own_set_name` in `GET /fact-sets`), made the first time and
         seen by everyone who can open the input: the answer's `set_id` says which. At most 10,000 boxes per input and set (`413`). `409` (`archived_set`) in an archived set.
@@ -2541,7 +2545,8 @@ paths:
       description: >-
         Anyone who reads the project makes them. By default everyone who can open an input sees its boxes, from any
         project, and only you edit them. Names are like paths (`noise/flat-areas`), unique among the sets seen from every
-        project, in a project for those restricted to it, and among your personal ones. `409` (`name_taken`) says which `set` has it.
+        project, in a project for those restricted to it, and among your personal ones. `409` (`name_taken`) says which `set` has it:
+        also one you archived, whoever saw it, to bring back (`PATCH` it with `archived: false`).
       requestBody:
         required: true
         content:
@@ -2662,11 +2667,12 @@ paths:
     patch:
       tags: [Facts]
       operationId: editFact
-      summary: Move, resize or relabel a box
+      summary: Move, resize or relabel an annotation
       description: >-
         Send the `version` you saw: `409` (`stale_version`) with the current `fact` when someone changed it meanwhile.
         A moved box is checked like a new one (the input's pixels, inside its size); the image size it was drawn on
-        stays. `key` or `value` alone keeps the other. `POST` does the same, for proxies that drop the body of `PATCH`.
+        stays, unless it was a video's recorded sideways: send the size you drew on (`image_width`, `image_height`) with the
+        box, it replaces one whose width and height are swapped. `key` or `value` alone keeps the other. `POST` does the same, for proxies that drop the body of `PATCH`.
       parameters:
         - $ref: "#/components/parameters/factId"
       requestBody:
@@ -2679,7 +2685,7 @@ paths:
               properties:
                 version: {type: integer}
                 project: {type: string, description: "The project you look from. Required for sets seen from every project."}
-                region: {type: object, description: "Some of x, y, w, h.", properties: {x: {type: integer, minimum: 0}, y: {type: integer, minimum: 0}, w: {type: integer, minimum: 1}, h: {type: integer, minimum: 1}}}
+                region: {type: object, description: "Some of `x`, `y`, `w`, `h`, and of `start`, `end` for an interval: the others stay. An interval's `x`, `y`, `w`, `h` all null take its box off. The `type` can't change.", properties: {type: {type: string, enum: [bbox, interval]}, x: {type: [integer, "null"], minimum: 0}, y: {type: [integer, "null"], minimum: 0}, w: {type: [integer, "null"], minimum: 1}, h: {type: [integer, "null"], minimum: 1}, image_width: {type: integer, minimum: 1}, image_height: {type: integer, minimum: 1}, start: {type: number, minimum: 0}, end: {type: number, minimum: 0}}}
                 key: {$ref: "#/components/schemas/FactKey"}
                 value: {$ref: "#/components/schemas/FactValue"}
       responses:
@@ -2696,7 +2702,7 @@ paths:
     delete:
       tags: [Facts]
       operationId: deleteFact
-      summary: Delete a box
+      summary: Delete an annotation
       description: Hides it, with its history. `POST /facts/{fact_id}/restore` undoes it.
       parameters:
         - $ref: "#/components/parameters/factId"
@@ -10282,13 +10288,13 @@ components:
                 description: >-
                   `null` when the reference run is the same test. Otherwise what differs (`test_input_path`,
                   `configurations`, `platform`, `extra_parameters`), with the reference run's value. For runs about a region
-                  of their input, `region` is the reference run's when the annotation's box was redrawn since: a run about a
-                  region is compared with the same annotation's, else with the same box's, never with another area's.
+                  of their input, `region` is the reference run's when the annotation was redrawn since: a run about a
+                  region is compared with the same annotation's, else with the same region's, never with another area's.
                 additionalProperties: true
               test_input_path: {type: string}
               test_input_database: {type: string}
               label: {type: [string, "null"]}
-              area: {type: string, description: "For runs about a region of their input: what to call it, its annotation's labels, else its size and position. Absent for whole inputs."}
+              area: {type: string, description: "For runs about a region of their input: what to call it, its annotation's labels, else its time (`0:12.4–0:15`), size and position. Absent for whole inputs."}
               platform: {type: string}
               configurations: {type: array, items: {}}
               extra_parameters: {type: object, additionalProperties: true}
@@ -10519,7 +10525,7 @@ components:
         file_owner: {type: [string, "null"], description: "The account that owns its file, or its folder: `alice`. `null`: the server doesn't know the account's name (it tries again daily), the server doesn't read the file, or hasn't yet, or it's in a bucket."}
         file_missing_since: {type: [string, "null"], format: date-time, description: "When the server found its file missing (its folder reachable). `null`: found, or not checked."}
         url: {type: [string, "null"], description: "The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path."}
-        image_width: {type: [integer, "null"], description: "The size of its image as shown (EXIF orientation applied), when the server knows it: recorded when it decodes the input (thumbnails) or reads its header. Boxes and regions are in these pixels."}
+        image_width: {type: [integer, "null"], description: "The size of its image as shown (EXIF orientation, or a video's rotation, applied), when the server knows it: recorded when it decodes the input (thumbnails) or reads its header. Boxes and regions are in these pixels."}
         image_height: {type: [integer, "null"]}
         facts: {type: integer, description: "On the Inputs page and collections' pages: how many facts (boxes) it has in the sets shown."}
         region:
@@ -10564,7 +10570,7 @@ components:
     Fact:
       type: object
       description: >-
-        Something said about an input, in a set: for now a box (`region`) with labels, a description and a color. With
+        Something said about an input, in a set: for now a `region`, with labels, a description and a color. With
         `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
       properties:
         id: {type: integer, format: int64}
@@ -10574,7 +10580,7 @@ components:
         input_id: {type: integer, description: The input's id.}
         input_public_id: {type: [string, "null"]}
         region:
-          description: "Null for the whole input; else the box, in the input's pixels, with the input's size when it was drawn."
+          description: "Null for the whole input; else a box, in the input's pixels, with the input's size when it was drawn, or some time of a sound or a video."
           oneOf: [{type: "null"}, {$ref: "#/components/schemas/FactRegion"}]
         key: {$ref: "#/components/schemas/FactKey"}
         value: {$ref: "#/components/schemas/FactValue"}
@@ -10590,16 +10596,39 @@ components:
         can_edit: {type: boolean}
 
     FactRegion:
+      description: "What part of the input: a box, or some time of a sound or a video. Skip those whose `type` you don't know: others may come."
+      oneOf:
+        - $ref: "#/components/schemas/BoxRegion"
+        - $ref: "#/components/schemas/IntervalRegion"
+
+    BoxRegion:
       type: object
-      description: "A box in the input's pixels, as the image is shown (EXIF orientation applied): integers."
+      description: "A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied): integers. On a video, it's about all of it."
       required: [x, y, w, h]
       properties:
-        type: {type: string, enum: [bbox], default: bbox, description: "What the region is: always in answers. Skip those you don't know: others may come (an interval of a sound, frames of a video)."}
+        type: {type: string, enum: [bbox], default: bbox, description: "What the region is: always in answers."}
         x: {type: integer, minimum: 0}
         y: {type: integer, minimum: 0}
         w: {type: integer, minimum: 1}
         h: {type: integer, minimum: 1}
         image_width: {type: integer, minimum: 1, description: "The input's size it's in: to scale it on images of other sizes."}
+        image_height: {type: integer, minimum: 1}
+
+    IntervalRegion:
+      type: object
+      description: >-
+        Some time of a sound or a video, `start` < `end`. On videos it can have a box, like a `bbox`: `x`, `y`, `w` and `h`,
+        or none of them for the whole picture. The box doesn't follow what moves.
+      required: [type, start, end]
+      properties:
+        type: {type: string, enum: [interval]}
+        start: {type: number, minimum: 0, maximum: 10000000, description: "In seconds from the start of the file, kept to the microsecond."}
+        end: {type: number, minimum: 0, maximum: 10000000, description: "In seconds, excluded: one frame of a video ends when the next one starts."}
+        x: {type: integer, minimum: 0}
+        y: {type: integer, minimum: 0}
+        w: {type: integer, minimum: 1}
+        h: {type: integer, minimum: 1}
+        image_width: {type: integer, minimum: 1, description: "With a box: the size of the video it's in."}
         image_height: {type: integer, minimum: 1}
 
     RunAnnotation:
@@ -10649,30 +10678,24 @@ components:
         after: {type: object, description: "The same, after."}
 
     Region:
-      type: object
       description: >-
-        A region of an input, in its pixels as shown (EXIF orientation applied). When the server knows the input's size,
-        a region of another size is refused (`image_size_mismatch`), one without a size gets the input's.
-      required: [x, y, w, h]
-      properties:
-        type: {type: string, enum: [bbox], default: bbox, description: "What the region is: always in answers. Skip those you don't know."}
-        x: {type: integer, minimum: 0}
-        y: {type: integer, minimum: 0}
-        w: {type: integer, minimum: 1}
-        h: {type: integer, minimum: 1}
-        image_width: {type: integer, minimum: 1}
-        image_height: {type: integer, minimum: 1}
-        fact: {description: "The box it came from (integer or public id; stored as its public id): one you see from the project, on this input.", oneOf: [{type: integer}, {type: string}]}
-        annotation:
-          type: object
-          description: "Answers only, with `fact`: the box as it was when this version of the collection was saved. What clients send is ignored. Absent from members saved before QA-Board kept it."
+        A region of an input: a box in its pixels as shown (EXIF orientation applied), or some time of it. When the server
+        knows the input's size, a box of another size is refused (`image_size_mismatch`), one without a size gets the input's.
+      allOf:
+        - $ref: "#/components/schemas/FactRegion"
+        - type: object
           properties:
-            labels: {type: array, items: {type: string}, description: "Its labels, the main one first."}
-            description: {type: string, description: "Its description, if it had one."}
-            color: {type: string, description: "Its color, else its set's, if either had one."}
-            set: {type: string, description: "The name of its set."}
-            project: {type: string, description: "The set's project, if it has one."}
-            version: {type: integer, description: "The version of the box (`Fact.version`)."}
+            fact: {description: "The annotation it came from (integer or public id; stored as its public id): one you see from the project, on this input.", oneOf: [{type: integer}, {type: string}]}
+            annotation:
+              type: object
+              description: "Answers only, with `fact`: the annotation as it was when this version of the collection was saved. What clients send is ignored. Absent from members saved before QA-Board kept it."
+              properties:
+                labels: {type: array, items: {type: string}, description: "Its labels, the main one first."}
+                description: {type: string, description: "Its description, if it had one."}
+                color: {type: string, description: "Its color, else its set's, if either had one."}
+                set: {type: string, description: "The name of its set."}
+                project: {type: string, description: "The set's project, if it has one."}
+                version: {type: integer, description: "The version of the annotation (`Fact.version`)."}
 
     Member:
       type: object
@@ -10731,7 +10754,9 @@ components:
         archived: {type: boolean}
         archived_at: {type: [string, "null"], format: date-time}
         latest_version: {type: integer}
-        size: {type: integer, description: How many inputs the latest version has.}
+        size: {type: integer, description: "How many members the latest version has: inputs, and regions of inputs."}
+        regions: {type: integer, description: "How many of them are regions of inputs. In the project's list only (`GET /collections`), like the next one; absent when the collections are too big to count them quickly."}
+        region_inputs: {type: integer, description: How many inputs these regions are of.}
         favorite: {type: boolean, description: In your favorites.}
         pinned_for:
           type: array

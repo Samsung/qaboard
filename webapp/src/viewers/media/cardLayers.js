@@ -5,7 +5,7 @@ import { input_page_of } from "../../inputs/runInput";
 import { useAnnotationLayers } from "../images/annotationLayers";
 import { asked_images } from "../images/askedView";
 import { OWN_LAYERS, changeLayerChoices, useLayerChoices, useLayersOfLink } from "../images/layerChoices";
-import { filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters } from "../images/runLayers";
+import { annotation_sets, filters_of, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters } from "../images/runLayers";
 import { run_view } from "../runView";
 import { boxRegions } from "./media";
 
@@ -23,7 +23,7 @@ export const useCardLayers = ({ output_new, project, items, items_ref, names, co
   const shown = layers.filter(layer => is_layer_on(layer, choices)).map(layer => layer.id);
   const filters = filters_of(choices);
   const drawn = of_input.slice(logged.length).filter(layer => shown.includes(layer.id));
-  const sets = of_input.slice(logged.length).filter(layer => layer.section !== 'This run' && layer.regions.length > 0);
+  const sets = annotation_sets(of_input);
   const input_page = input_page_of(output_new, project);
   return {
     menu: {

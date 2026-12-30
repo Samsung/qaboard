@@ -785,16 +785,16 @@ export type Comparison = {
     /**
      * `null` when the reference run is the same test. Otherwise what differs (`test_input_path`, `configurations`,
      * `platform`, `extra_parameters`), with the reference run's value. For runs about a region of their input,
-     * `region` is the reference run's when the annotation's box was redrawn since: a run about a region is compared
-     * with the same annotation's, else with the same box's, never with another area's.
+     * `region` is the reference run's when the annotation was redrawn since: a run about a region is compared with
+     * the same annotation's, else with the same region's, never with another area's.
      */
     reference_mismatch?: Record<string, any> | null;
     test_input_path?: string;
     test_input_database?: string;
     label?: string | null;
     /**
-     * For runs about a region of their input: what to call it, its annotation's labels, else its size and position.
-     * Absent for whole inputs.
+     * For runs about a region of their input: what to call it, its annotation's labels, else its time
+     * (`0:12.4–0:15`), size and position. Absent for whole inputs.
      */
     area?: string;
     platform?: string;
@@ -1081,8 +1081,8 @@ export type Input = {
   /** The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path. */
   url?: string | null;
   /**
-   * The size of its image as shown (EXIF orientation applied), when the server knows it: recorded when it decodes
-   * the input (thumbnails) or reads its header. Boxes and regions are in these pixels.
+   * The size of its image as shown (EXIF orientation, or a video's rotation, applied), when the server knows it:
+   * recorded when it decodes the input (thumbnails) or reads its header. Boxes and regions are in these pixels.
    */
   image_width?: number | null;
   image_height?: number | null;
@@ -1139,7 +1139,7 @@ export type FactSet = {
 };
 
 /**
- * Something said about an input, in a set: for now a box (`region`) with labels, a description and a color. With
+ * Something said about an input, in a set: for now a `region`, with labels, a description and a color. With
  * `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
  */
 export type Fact = {
@@ -1151,7 +1151,10 @@ export type Fact = {
   /** The input's id. */
   input_id?: number;
   input_public_id?: string | null;
-  /** Null for the whole input; else the box, in the input's pixels, with the input's size when it was drawn. */
+  /**
+   * Null for the whole input; else a box, in the input's pixels, with the input's size when it was drawn, or some
+   * time of a sound or a video.
+   */
   region?: null | FactRegion;
   key?: FactKey;
   value?: FactValue;
@@ -1170,18 +1173,43 @@ export type Fact = {
   can_edit?: boolean;
 };
 
-/** A box in the input's pixels, as the image is shown (EXIF orientation applied): integers. */
-export type FactRegion = {
-  /**
-   * What the region is: always in answers. Skip those you don't know: others may come (an interval of a sound,
-   * frames of a video).
-   */
+/**
+ * What part of the input: a box, or some time of a sound or a video. Skip those whose `type` you don't know: others
+ * may come.
+ */
+export type FactRegion = BoxRegion | IntervalRegion;
+
+/**
+ * A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied):
+ * integers. On a video, it's about all of it.
+ */
+export type BoxRegion = {
+  /** What the region is: always in answers. */
   type?: "bbox";
   x: number;
   y: number;
   w: number;
   h: number;
   /** The input's size it's in: to scale it on images of other sizes. */
+  image_width?: number;
+  image_height?: number;
+};
+
+/**
+ * Some time of a sound or a video, `start` < `end`. On videos it can have a box, like a `bbox`: `x`, `y`, `w` and
+ * `h`, or none of them for the whole picture. The box doesn't follow what moves.
+ */
+export type IntervalRegion = {
+  type: "interval";
+  /** In seconds from the start of the file, kept to the microsecond. */
+  start: number;
+  /** In seconds, excluded: one frame of a video ends when the next one starts. */
+  end: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  /** With a box: the size of the video it's in. */
   image_width?: number;
   image_height?: number;
 };
@@ -1246,26 +1274,19 @@ export type FactChange = {
 };
 
 /**
- * A region of an input, in its pixels as shown (EXIF orientation applied). When the server knows the input's size,
- * a region of another size is refused (`image_size_mismatch`), one without a size gets the input's.
+ * A region of an input: a box in its pixels as shown (EXIF orientation applied), or some time of it. When the
+ * server knows the input's size, a box of another size is refused (`image_size_mismatch`), one without a size gets
+ * the input's.
  */
-export type Region = {
-  /** What the region is: always in answers. Skip those you don't know. */
-  type?: "bbox";
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  image_width?: number;
-  image_height?: number;
+export type Region = FactRegion & ({
   /**
-   * The box it came from (integer or public id; stored as its public id): one you see from the project, on this
-   * input.
+   * The annotation it came from (integer or public id; stored as its public id): one you see from the project, on
+   * this input.
    */
   fact?: number | string;
   /**
-   * Answers only, with `fact`: the box as it was when this version of the collection was saved. What clients send
-   * is ignored. Absent from members saved before QA-Board kept it.
+   * Answers only, with `fact`: the annotation as it was when this version of the collection was saved. What clients
+   * send is ignored. Absent from members saved before QA-Board kept it.
    */
   annotation?: {
     /** Its labels, the main one first. */
@@ -1278,10 +1299,10 @@ export type Region = {
     set?: string;
     /** The set's project, if it has one. */
     project?: string;
-    /** The version of the box (`Fact.version`). */
+    /** The version of the annotation (`Fact.version`). */
     version?: number;
   };
-};
+});
 
 export type Member = {
   /** The input's integer or public id. */
@@ -1343,8 +1364,15 @@ export type Collection = {
   archived?: boolean;
   archived_at?: string | null;
   latest_version?: number;
-  /** How many inputs the latest version has. */
+  /** How many members the latest version has: inputs, and regions of inputs. */
   size?: number;
+  /**
+   * How many of them are regions of inputs. In the project's list only (`GET /collections`), like the next one;
+   * absent when the collections are too big to count them quickly.
+   */
+  regions?: number;
+  /** How many inputs these regions are of. */
+  region_inputs?: number;
   /** In your favorites. */
   favorite?: boolean;
   /** The groups it's pinned for. `id` null is everyone on the project. */

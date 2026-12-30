@@ -27,6 +27,8 @@ import { CopyFolderMenuItems, CopyFolderButton, directoryPath } from "./logs/Dir
 import { hidden_keys } from "../configurations/tokens"
 import { ConfigurationsTags, ConfigurationDiff } from "../configurations/ConfigurationsTags"
 import { RunInfoMenuItems } from "./RunInfoMenu"
+import { ScrollingMenu, inside_window } from "./ScrollingMenu"
+import { annotates_input } from "../inputs/runInput"
 import { AttemptTag } from "./AttemptTag"
 import { FilesMissingTag } from "./FilesMissing"
 import { RegionNotReadTag } from "./RegionNotRead"
@@ -34,7 +36,7 @@ import { LocalChangesTag } from "./LocalChanges/LocalChangesTag"
 import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
 import { runName, without_steps } from "../utils/runName"
-import { area_change, box_text, is_box } from "../utils/runArea"
+import { area_change, region_words, is_region } from "../utils/runArea"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
 import { started_from_code } from "../viewers/runView"
 
@@ -90,7 +92,7 @@ const MismatchTags = ({mismatch, configurations, tuning, input = true, config = 
     return <span/>
   return <div>
     {test_input_path  && <MismatchTag text="Input" what="input" explanation={test_input_path} />}
-    {other_area && <MismatchTag text={other_area.charAt(0).toUpperCase() + other_area.slice(1)} what="area" explanation={is_box(mismatch.region) ? box_text(mismatch.region) : 'the whole input'} />}
+    {other_area && <MismatchTag text={other_area.charAt(0).toUpperCase() + other_area.slice(1)} what="area" explanation={is_region(mismatch.region) ? region_words(mismatch.region) : 'the whole input'} />}
     {other_config && <ConfigMismatchTag configurations={configurations} tuning={tuning} mismatch={mismatch} />}
     {platform         && <MismatchTag text="Platform" what="platform" explanation={<PlatformTag inverted platform={platform} />} />}
   </div>
@@ -174,7 +176,7 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
     `Redoing ${name}`,
   )
   return (
-    <Menu>
+    <ScrollingMenu>
       {children && <>{children}<MenuDivider title="Actions"/></>}
       {!is_logged && <LoginMenuItem text="Sign in to redo or delete"/>}
       {id && is_pending && <MenuItem
@@ -252,7 +254,7 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
           : <><p><strong>Delete {name}?</strong></p><p>Its output files and metrics will be deleted. This can't be undone.</p></>}
         {confirming !== 'redo' && others && <p>It was run by <strong>{ran_by}</strong>.</p>}
       </Alert>
-    </Menu>
+    </ScrollingMenu>
   )
 }
 
@@ -291,14 +293,14 @@ const MenuButton = ({ tooltip, ...props }) => tooltip
 // The same in the run cards, the logs and the tables. Lists have 100s of runs: the menu is only created when opened.
 // `pick_reference`: on run cards, users can pick the reference run it compares with
 // `tooltip`: instead of the browser's
-const RunMenuButton = ({ output, project, commit, type, style, pick_reference = false, tooltip }) => <LazyPopover placement="bottom-end" content={
+const RunMenuButton = ({ output, project, commit, type, style, pick_reference = false, tooltip }) => <LazyPopover placement="bottom-end" middleware={inside_window} content={
   <RunActionsMenu output={output} project={project} commit={commit}>
     {/* it changes what the run is compared with: first */}
     {pick_reference && <PickReferenceMenuItem output={output}/>}
     <RunInfoMenuItems project={project} commit={commit} output={output} type={type} />
   </RunActionsMenu>
 }>
-  <MenuButton tooltip={tooltip} title={tooltip ? undefined : "Run info, history and actions"} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} style={style} aria-label="Run actions"/>
+  <MenuButton tooltip={tooltip} title={tooltip ? undefined : `Run info, history and actions${annotates_input(output) ? ': annotate its input, redo, delete…' : ''}`} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} style={style} aria-label="Run actions"/>
 </LazyPopover>
 
 // The run's tags, after its name in a run card: its platform and configuration, attempt, local changes...
@@ -417,7 +419,7 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
     </PopoverNext> : <CopyFolderButton url={output_dir_url} what="the output directory" size="small" variant="minimal" className={Classes.TEXT_MUTED} placement="top"/>}
 
     {output_type !== "batch" && <RunMenuButton output={output} project={project} commit={commit} type={type} pick_reference
-      tooltip="Run info and actions: who sent it, when, its input, its Trends, redo, delete…"/>}
+      tooltip={`Run info and actions: ${annotates_input(output) ? 'annotate its input' : 'its input'}, its Trends, who sent it, redo, delete…`}/>}
   </span>
 }
 

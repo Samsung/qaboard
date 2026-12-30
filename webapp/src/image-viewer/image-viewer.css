@@ -320,12 +320,19 @@
   line-height: 1.4;
 }
 .qiv-shortcuts {
+  width: 440px;
+  max-width: calc(100vw - 48px);
   border-collapse: collapse;
   font-size: 12px;
 }
 .qiv-shortcuts td {
   padding: 3px 6px;
   vertical-align: top;
+}
+.qiv-shortcuts th {
+  padding: 6px 6px 2px;
+  font-weight: 600;
+  text-align: left;
 }
 .qiv-shortcuts kbd {
   padding: 1px 4px;
@@ -472,6 +479,13 @@
 .qiv-osd {
   position: absolute;
   inset: 0;
+}
+.qiv-placeholder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
 }
 .qiv-pixel-values,
 .qiv-highlight,
@@ -975,8 +989,12 @@
   max-height: min(70vh, 560px);
   overflow-y: auto;
 }
-.qiv-popover:has(.qiv-layers-menu) {
+.qiv-popover:has(.qiv-layers-menu, .qiv-shortcuts) {
   max-width: none;
+}
+.qiv-popover:has(.qiv-shortcuts) {
+  max-height: min(75vh, 640px);
+  overflow-y: auto;
 }
 /* phones: as wide as the viewer, wherever the button is */
 @media (max-width: 560px) {
@@ -1075,75 +1093,229 @@
   z-index: 3;
   overflow: hidden;
   pointer-events: none;
+  user-select: none;
 }
 .qiv-editor svg {
   display: block;
   pointer-events: none;
 }
-.qiv-editor-drawing {
+/* it takes the pointer over the whole picture: to draw, to pan with Space, during a drag */
+.qiv-editor-drawing,
+.qiv-editor-on {
   pointer-events: auto;
   cursor: crosshair;
   touch-action: none;
 }
-.qiv-editor-focus .qiv-outline:not(.qiv-outline-active) {
-  opacity: 0.6;
+.qiv-editor[data-dragging] * {
+  cursor: inherit !important;
 }
-.qiv-outline-readonly .qiv-outline-line {
+[data-over-region],
+[data-over-region] .openseadragon-canvas {
+  cursor: pointer;
+}
+.qiv-edit-outlines,
+.qiv-edit-standing {
+  position: absolute;
+  inset: 0;
+}
+/* a region is selected: the others leave it the stage. On the group: hundreds of transparent boxes are slow to paint */
+.qiv-edit-outlines.qiv-dimmed {
+  opacity: 0.75;
+}
+.qiv-edit-outlines .qiv-outline-line {
+  stroke-width: 2;
+}
+.qiv-edit-outlines .qiv-outline-halo {
+  stroke-width: 3.5;
+}
+.qiv-outline-line.qiv-outline-readonly {
   stroke-dasharray: 4 3;
 }
-.qiv-edit-drawn {
-  fill: rgba(255, 255, 255, 0.08);
-  stroke: #fff;
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+.qiv-editor .qiv-outline-line.qiv-outline-ticked {
+  stroke-width: 2.5;
+  fill-opacity: 0.22;
 }
-.qiv-edit-body {
+.qiv-edit-standing .qiv-outline-hovered.qiv-outline-halo {
+  stroke-width: 4.5;
+}
+.qiv-edit-standing .qiv-outline-hovered.qiv-outline-line {
+  stroke-width: 2.5;
+  fill-opacity: 0.16;
+}
+.qiv-edit-standing.qiv-while-drawing .qiv-outline-line {
+  fill-opacity: 0;
+}
+.qiv-edit-drawn .qiv-outline-line {
+  stroke-width: 2;
+  fill-opacity: 0.12;
+}
+.qiv-editor .qiv-outline-label {
+  z-index: 1;
+  text-align: left;
+}
+.qiv-editor .qiv-outline-label:hover,
+.qiv-editor .qiv-outline-label.qiv-active {
+  z-index: 2;
+}
+.qiv-editor-on .qiv-outline-label {
+  cursor: inherit;
+}
+.qiv-outline-tick {
+  margin-right: 4px;
+  color: #72ca9b;
+  font-weight: 700;
+}
+.qiv-edit-parts > * {
   position: absolute;
-  box-sizing: border-box;
-  cursor: move;
   pointer-events: auto;
   touch-action: none;
 }
-.qiv-editor-drawing .qiv-outline-label {
-  cursor: crosshair;
+.qiv-edit-body {
+  cursor: move;
 }
+.qiv-redo .qiv-icon {
+  transform: scaleX(-1);
+}
+/* what the pointer grabs is larger than what shows */
 .qiv-edit-handle {
+  z-index: 3;
+}
+.qiv-edit-handle::before {
+  content: "";
   position: absolute;
-  width: 9px;
-  height: 9px;
-  margin: -5px 0 0 -5px;
-  box-sizing: border-box;
-  border: 1.5px solid var(--qiv-accent);
-  border-radius: 1px;
+  top: calc(50% - 4px);
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
   background: #fff;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
-  pointer-events: auto;
 }
-/* larger targets than they look, for touch */
-.qiv-edit-handle::after {
-  content: '';
+/* moved, or something else is drawn: they'd hide where it goes */
+.qiv-editor[data-dragging="move"] .qiv-edit-handle,
+.qiv-editor[data-dragging="draw"] .qiv-edit-handle {
+  visibility: hidden;
+}
+.qiv-edit-handle:hover::before {
+  background: currentColor;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(0, 0, 0, 0.45);
+}
+.qiv-coarse .qiv-edit-handle::before {
+  top: calc(50% - 6px);
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+}
+/* white with dark edges: they read on any image */
+.qiv-edit-guides {
   position: absolute;
-  inset: -6px;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
-.qiv-edit-handle-nw { left: 0; top: 0; }
-.qiv-edit-handle-n { left: 50%; top: 0; }
-.qiv-edit-handle-ne { left: 100%; top: 0; }
-.qiv-edit-handle-e { left: 100%; top: 50%; }
-.qiv-edit-handle-se { left: 100%; top: 100%; }
-.qiv-edit-handle-s { left: 50%; top: 100%; }
-.qiv-edit-handle-sw { left: 0; top: 100%; }
-.qiv-edit-handle-w { left: 0; top: 50%; }
+.qiv-edit-guide-x,
+.qiv-edit-guide-y {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  will-change: transform;
+}
+.qiv-edit-guide-x {
+  height: 1px;
+}
+.qiv-edit-guide-y {
+  width: 1px;
+}
+/* the guides already say where the pointer is, and over regions the cursor says what it does */
+.qiv-editor-drawing ~ .qiv-crosshair,
+.qiv-editor[data-dragging] ~ .qiv-crosshair,
+[data-over-region] > .qiv-crosshair,
+.qiv-editor:has(.qiv-edit-parts > :hover) ~ .qiv-crosshair {
+  display: none;
+}
+.qiv-edit-next {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 180px;
+  padding: 1px 6px;
+  overflow: hidden;
+  border-left: 3px solid;
+  border-radius: 2px;
+  background: rgba(17, 20, 24, 0.88);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.qiv-editor .qiv-edit-next-label {
+  pointer-events: none;
+}
 .qiv-edit-size {
   position: absolute;
+  z-index: 3;
   padding: 1px 5px;
   border-radius: 2px;
-  background: rgba(17, 20, 24, 0.85);
+  background: rgba(17, 20, 24, 0.88);
   color: #fff;
   font-family: var(--qiv-mono);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+}
+/* the app's, next to the region selected: it has its own style */
+.qiv-edit-panel {
+  position: absolute;
+  z-index: 4;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  cursor: auto;
+  pointer-events: auto;
+  touch-action: auto;
+  user-select: auto;
+}
+/* the map of the picture makes room for what's edited under it */
+.qiv-stage:has(.qiv-edit-panel[data-corner], .qiv-editor[data-corner], .qiv-editor:is([data-dragging="draw"], [data-dragging="move"], [data-dragging="resize"])) .qiv-minimap {
+  visibility: hidden;
+}
+.qiv-edit-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  max-width: calc(100% - 16px);
+  padding: 3px 10px;
+  border-radius: 3px;
+  background: rgba(17, 20, 24, 0.82);
+  color: #fff;
+  font-size: 12px;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.qiv-edit-hint kbd,
+.qiv-draw kbd {
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 10px;
+  opacity: 0.75;
+}
+.qiv-draw kbd {
+  margin-left: 5px;
+}
+.qiv-edit-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .qiv-muted-label {
   font-style: italic;

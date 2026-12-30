@@ -8,6 +8,7 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
 
     for item in qaboard.annotations.find("dana/missed"):
       item.absolute_path, item.region["annotation"]["labels"], [item.region[key] for key in "xywh"]
+      # a region of a sound or a video is some time of it: item.region["start"], item.region["end"], in seconds
 
 Only reads. To write them: the HTTP API, `/inputs/<id>/facts`.
 """
@@ -23,7 +24,8 @@ def find(name: str, *, label: Optional[str] = None, project: Optional[str] = Non
          token: Optional[str] = None) -> Iterator[CollectionInput]:
   """
   The regions of the set `name`, on the project's inputs: items like those of collections, by input, each with its `region`:
-  {type: 'bbox', x, y, w, h} in the input's pixels, and `annotation`: {labels, description, color, set, version}.
+  {type: 'bbox', x, y, w, h} in the input's pixels, or {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
+  when it's also a box in the picture), and `annotation`: {labels, description, color, set, version}.
   `label`: only the regions that have it. `project`: by default the project of the current directory's qaboard.yaml.
   A generator, with a request per annotated input. Raises CollectionNotFound when the project sees no such set.
   """

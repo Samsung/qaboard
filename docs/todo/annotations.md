@@ -11,6 +11,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
   `webapp/src/viewers/images/runLayers.js` (what shows over runs' images), `webapp/src/image-viewer/layers.js` (how); `qaboard/matching.py` and `webapp/src/utils/runArea.js`
   (runs about a region).
 - What shaped it: four people played by agents tried the whole flow in December 2026 (an algorithm engineer, a newcomer, a detector's developer, a data manager).
+  At the end of the month, four more tried the editor (someone who labels fast, a keyboard and screen reader user, someone who marks sounds and videos, a newcomer).
   Looking at results was the strong part; keeping large sets in order is the weakest now. **Next, in this order**: the page of the sets, labels from a script in one call, who edits a shared set.
 
 ## To fix
@@ -27,8 +28,11 @@ inputs and collections in general are in [inputs.md](inputs.md).
 
 ### Inputs page and collections
 - **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
-- **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image, "Undone" what was undone. [S, behaviour]
-- **Lists of collections say "3 inputs" for three regions** (their page, the sidebar's panel, *Add to a collection*): keep the count of regions with the version. [S, behaviour]
+- **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image. [S, behaviour]
+- **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
+- **A phone's video whose size was recorded sideways** keeps it in `GET /inputs/<id>/facts` until its thumbnail is made again or a box doesn't fit it (`size_for`), a box saved with it cannot be moved in the web app (which does not send the size, that the API takes), and goes in a collection only once it's moved. [S, behaviour]
+- **A region can be made twice when a proxy gives up on a request the server is still working on** (504): the editor asks what's there before it sends it again, and it isn't there yet. A
+  key made by the browser, unique on the server (a column of `facts`), would settle it. Seen with a simulated server only. [S, API]
 - **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
 
 ### Python and `qa`
@@ -75,8 +79,10 @@ inputs and collections in general are in [inputs.md](inputs.md).
   their files, the server could copy them itself. [M, behaviour]
 
 ### More kinds of annotations
-- **Masks, polygons, seconds of a sound, frames of a video**: every region has a `type`, clients skip those they don't know, and `view.images.annotations` takes mappings, for that. Snapping to
-  a rule (a color filter's pattern) too. [L, behaviour]
+- **Masks, polygons**: every region has a `type`, and clients skip those they don't know. Snapping to a rule (a color filter's pattern) too. [L, behaviour]
+- **"Checked, nothing here"**: an image without regions looks the same whether nobody looked or nothing was found. Roboflow (*Mark null*) and labelImg (*verified*) have a key for it. It
+  would be a fact about the whole input, in a set. [M, behaviour]
+- **A box that moves with what it's on**, in a video: another region is needed each time. Positions at a few times, and lines between them (CVAT's tracks)? It's the start of a labeling tool. [L, behaviour]
 
 ## To check
 - **"Made from"**, for files exported as a collection, on a server that knows people's Unix accounts: none of the testers could try it.
@@ -96,4 +102,4 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Nobody draws on a folder's pictures** (which file would a region be on?), nor on the preview of an input whose size the server doesn't know, e.g. from a site's decoder that doesn't say
   `image.info['qaboard_size']`.
 - **Facts of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
-- **Undo is for the image shown**, without redo. Ticked regions are forgotten when the page is reloaded.
+- **Undo and redo are for the input shown**, and forgotten when the viewer closes. Ticked regions are forgotten when the page is reloaded.

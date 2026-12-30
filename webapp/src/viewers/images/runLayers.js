@@ -106,6 +106,18 @@ export const with_filters = (choices, { hiddenLabels, minScore }) => ({
   ...(minScore > 0 ? { score: { on: true, name: 'score', min: minScore } } : {}),
 });
 
+// The sets of annotations that have something on this image, and how people read their number: "3 sets of annotations", "1 of 3 sets of annotations"
+export const annotation_sets = layers => layers.filter(layer => layer.section !== THIS_RUN && layer.regions?.length > 0);
+export const sets_words = (nb_on, nb_sets) => `${nb_on > 0 ? `${nb_on} of ` : ''}${nb_sets} ${nb_sets === 1 ? 'set' : 'sets'} of annotations`;
+// For the viewer's button, when what doesn't show are sets of annotations: "Layers 0/3" doesn't tell people that others marked something.
+// undefined: the viewer's own words
+export const layers_words = (layers, shown) => {
+  const is_on = layer => shown.includes(layer.id);
+  const off = layers.filter(layer => layer.regions?.length > 0 && !is_on(layer));
+  const sets = annotation_sets(layers);
+  return off.length > 0 && off.every(layer => sets.includes(layer)) ? sets_words(sets.filter(is_on).length, sets.length) : undefined;
+};
+
 // What people hid of what runs show, shown again. The sets of annotations stay as they are
 export const without_hidden = choices => Object.fromEntries(Object.entries(with_filters(choices, { hiddenLabels: [], minScore: 0 }))
   .filter(([key, { on }]) => on || key.startsWith('set:') || key.startsWith('ns:')));

@@ -12,6 +12,7 @@ from typing import Optional, Tuple, List, NamedTuple, Iterable, Dict
 from urllib.parse import quote, urlencode
 
 import yaml
+from qaboard.matching import MAX_TIME
 
 from ..access.policy import prefixes, is_valid_project_id
 from .metadata_sync import numeric_sql
@@ -85,40 +86,69 @@ def clean_text(value, max_length: int, name: str) -> str:
 # A member of a version: an input's integer id, and the region of it the member is about (a crop), or None
 Member = Tuple[int, Optional[dict]]
 
-# A region's keys: `type` (`bbox`, the only one for now, like facts': facts.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
-# and the box it came from (`fact`: a fact's id, sent as an integer or public id, stored as its public id once the API
+# A region's keys: `type` (`bbox` or `interval`, like facts': facts.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
+# an interval's start and end in seconds (its box is optional), and the box it came from (`fact`: a fact's id, sent as an integer or public id, stored as its public id once the API
 # checked that the user sees it: api/collections.py check_regions).
 # `annotation` ({labels, description, color, set, project, version}): the box as it was when the member was saved. Only the server writes it, versions
 # are frozen: clients that send members back send it too, it's ignored
 REGION_COORDINATES = ('x', 'y', 'w', 'h')
-REGION_KEYS = ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'fact')
+REGION_TIMES = ('start', 'end')
+REGION_KEYS = {
+  'bbox': ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'fact'),
+  'interval': ('type', *REGION_TIMES, *REGION_COORDINATES, 'image_width', 'image_height', 'fact'),
+}
 SAVED_WITH_REGION = 'annotation'
 MAX_COORDINATE = 1_000_000
+
+
+def clean_times(value: dict, current: Optional[dict] = None, where: str = '', error=CollectionError) -> dict:
+  """An interval's {start, end}, in seconds, 0 <= start < end, kept to the microsecond: those sent, else those of `current`"""
+  times = {}
+  for key in REGION_TIMES:
+    item = value.get(key)
+    if item is None:
+      if current is None:
+        raise error(f"`{where}{key}` is required: an interval has a start and an end, in seconds from the start of the file", reason='invalid_region')
+      item = current[key]
+    # not NaN either: it's between no numbers
+    if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_TIME:
+      raise error(f"`{where}{key}` must be a number of seconds from 0 to {MAX_TIME:,}", reason='invalid_region')
+    # always floats (+ 0.0: not -0.0 either): the same interval is always written the same way
+    times[key] = round(float(item), 6) + 0.0
+  if times['start'] >= times['end']:
+    raise error(f"`{where}end` must be after `{where}start`: {times['start']:g} to {times['end']:g} s is empty", reason='invalid_region')
+  return times
 
 
 def clean_region(value, where: str = 'region') -> Optional[dict]:
   """
   A member's region: {x, y, w, h} (integers, w, h > 0) and optionally image_width, image_height (both: x + w and
-  y + h within them), fact (an id: the box it came from). None for none. Raises CollectionError.
+  y + h within them), or an interval's {start, end}, whose box is optional; and fact (an id: the box it came from).
+  None for none. Raises CollectionError.
   """
   from ..public_ids import parse_ref
   if value is None:
     return None
   if not isinstance(value, dict):
-    raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels", reason='invalid_region')
+    raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels, or an interval's {{type, start, end}} in seconds", reason='invalid_region')
   from .facts import REGION_TYPES
   kind = value.get('type') or 'bbox'
   if kind not in REGION_TYPES:
     raise CollectionError(f"`{where}.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
-  unknown = [str(k) for k in value if k not in REGION_KEYS and not (k == SAVED_WITH_REGION and isinstance(value[k], dict))]
+  keys = REGION_KEYS[kind]
+  unknown = [str(k) for k in value if k not in keys and not (k == SAVED_WITH_REGION and isinstance(value[k], dict))]
   if unknown:
-    raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. It has {', '.join(REGION_KEYS)}", reason='invalid_region')
+    raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(keys)}", reason='invalid_region')
   region: dict = {'type': kind}
-  for key in (*REGION_COORDINATES, 'image_width', 'image_height'):
+  if kind == 'interval':
+    region.update(clean_times(value, where=f"{where}."))
+  has_box = kind == 'bbox' or any(value.get(key) is not None for key in REGION_COORDINATES)
+  # (without a box there's no size to say)
+  for key in (*REGION_COORDINATES, 'image_width', 'image_height') if has_box else ():
     item = value.get(key)
     if item is None:
       if key in REGION_COORDINATES:
-        raise CollectionError(f"`{where}.{key}` is required: x, y, w, h in the input's pixels", reason='invalid_region')
+        raise CollectionError(f"`{where}.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
       continue
     if isinstance(item, float) and item.is_integer():
       item = int(item)
@@ -140,10 +170,10 @@ def clean_region(value, where: str = 'region') -> Optional[dict]:
 
 def region_key(region: Optional[dict]) -> Optional[tuple]:
   """
-  What makes two regions of an input the same member: x, y, w, h (the web app's member_key in src/inputs/api.js), not
-  where they came from nor the size they were sent with
+  What makes two regions of an input the same member: x, y, w, h, and start, end for intervals (the web app's member_key in
+  src/inputs/api.js), not where they came from nor the size they were sent with
   """
-  return None if region is None else tuple(region.get(k) for k in REGION_COORDINATES)
+  return None if region is None else tuple(region.get(k) for k in (*REGION_COORDINATES, *REGION_TIMES))
 
 
 def clean_members(value) -> List[Member]:

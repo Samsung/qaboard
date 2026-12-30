@@ -166,10 +166,10 @@ ACTIONS = {
   # Facts about inputs, in sets (api/input_facts.py): boxes for now. Each change also has its history (fact_changes)
   'fact_set.create': Action("Created a set of annotations", 'facts', project=True),
   'fact_set.update': Action("Changed a set of annotations", 'facts', project=True),
-  'fact.create': Action("Added a box", 'facts', project=True),
-  'fact.update': Action("Changed a box", 'facts', project=True),
-  'fact.delete': Action("Deleted a box", 'facts', project=True),
-  'fact.restore': Action("Restored a box", 'facts', project=True),
+  'fact.create': Action("Added an annotation", 'facts', project=True),
+  'fact.update': Action("Changed an annotation", 'facts', project=True),
+  'fact.delete': Action("Deleted an annotation", 'facts', project=True),
+  'fact.restore': Action("Restored an annotation", 'facts', project=True),
   # Project settings
   'project_settings.update': Action("Changed the project's settings", 'projects', project=True),
   'project_secret.create': Action("Added a secret for the integrations", 'projects', project=True),
