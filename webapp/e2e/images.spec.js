@@ -767,7 +767,7 @@ const set = (id, name, fields) => ({ id, public_id: `set${name.replace(/[^a-z]/g
 const annotation = (id, set_id, x, label, description = '') => ({ id, public_id: `annotation${id}`.padEnd(16, 'x'), set_id, region: { type: 'bbox', x, y: 60, w: 60, h: 60, image_width: 512, image_height: 384 }, labels: [label], description, version: 1 });
 const FLAT = set(1, 'noise/flat'), TEXTURE = set(2, 'noise/texture'), TRUTH = set(3, 'truth/objects', { color: '#ff0000' });
 const OWN_ANNOTATIONS = {
-  inputaxxxxxxxxxx: { sets: [FLAT, TRUTH], annotations: [annotation(1, 1, 20, 'sky', { description: 'Any grain is noise' }), annotation(2, 3, 120, 'car')] },
+  inputaxxxxxxxxxx: { sets: [FLAT, TRUTH], annotations: [annotation(1, 1, 20, 'sky', 'Any grain is noise'), annotation(2, 3, 120, 'car')] },
   inputbxxxxxxxxxx: { sets: [FLAT, TEXTURE], annotations: [annotation(3, 1, 20, 'wall'), annotation(4, 2, 200, 'bark')] },
 };
 
