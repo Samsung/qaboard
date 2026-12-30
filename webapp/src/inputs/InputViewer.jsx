@@ -615,7 +615,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           <div className="qa-viewer-stage">
             <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label="Previous input" disabled={!has_previous} onClick={previous}/>
             <div className="qa-viewer-image">
-              {input ? <InputPicture key={input.id} project={project} input={input} editing={can_annotate ? editing : undefined} onPreview={annotations.setPreview}/> : <Spinner size={32} aria-label="Loading the input"/>}
+              {input ? <InputPicture key={input.id} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={annotations.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
             </div>
             <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label="Next input" disabled={!has_next} onClick={next}/>
           </div>

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { test, expect } from './fixtures/test';
+import { info, tile } from './fixtures/iiif';
 
 const project = 'group/repo';
 const commit = {
@@ -498,6 +499,53 @@ test("inputs: an annotation drawn on a raw's preview is saved in the raw's pixel
   expect(created[0].region.w).toBeGreaterThan(400);
   expect(created[0].region.x + created[0].region.w).toBeLessThanOrEqual(4000);
   await expect(panel.getByRole('region', { name: 'Selected annotation' }).getByRole('textbox', { name: 'w (pixels)' })).toHaveValue(String(created[0].region.w));
+});
+
+test("inputs: a raw opens with the site's image server at its full size, not as a preview, and annotations are in its pixels", async ({ page }) => {
+  const raw = { id: 33, database: '/data', path: 'night/full.raw', name: 'full.raw', folder: 'night', runs: 1, image_width: 4000, image_height: 2000, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
+  const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, can_share: true, archived: false, inherited: false };
+  const picture = { width: 4000, height: 2000, pixel: (x, y) => [x >> 4, y >> 3, 90] };
+  const created = [], tiles = [];
+  await page.route('**/api/v1/config', route => route.fulfill({ json: { image_servers: { default: '/iiif/2/', 'raw,hex': '/iiif/raws/' } } }));
+  await page.route('**/iiif/**', route => {
+    const { pathname } = new URL(route.request().url());
+    if (!pathname.startsWith('/iiif/raws/data%2Fnight%2Ffull.raw/')) return route.fulfill({ status: 501 });
+    const [identifier, ...request] = pathname.replace('/iiif/raws/', '').split('/');
+    if (request[0] === 'info.json') return route.fulfill({ json: info(identifier, picture) });
+    tiles.push(request.join('/'));
+    return route.fulfill({ body: tile(request.join('/'), picture), contentType: 'image/png' });
+  });
+  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
+  await page.route('**/api/v1/inputs/33**', async route => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (pathname.endsWith('/thumbnail')) return route.fulfill({ body: png(1000, 500), contentType: 'image/jpeg' });
+    if (pathname.endsWith('/facts') && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      created.push(body);
+      return route.fulfill({ status: 201, json: { id: 101, set_id: 5, input_id: 33, ...body, version: 1, can_edit: true, created_by: { id: 1, user_name: 'alice' }, created_at: '2026-11-26T10:00:00Z' } });
+    }
+    if (pathname.endsWith('/facts')) return route.fulfill({ json: { facts: [], sets: [sandbox], image_width: 4000, image_height: 2000 } });
+    return route.fulfill({ json: { ...raw, runs: [], file_url: '/s/data/night/full.raw', size: 16e6 } });
+  });
+  await page.goto(`/${project}/inputs?input=33`);
+  const viewer = page.getByRole('dialog', { name: /full.raw/ });
+  const panel = viewer.getByRole('region', { name: 'Annotations' });
+  await expect(panel.getByTestId('annotations-frame')).toHaveText("In the input's pixels, 4000×2000.");
+  await expect(viewer.locator('.qiv-zoom')).toHaveText(/%/);
+  await expect.poll(() => tiles.length).toBeGreaterThan(0);
+  await expect(viewer.getByText('preview', { exact: true })).toHaveCount(0);
+  await page.mouse.move(1, 1);
+  await page.keyboard.press('r');
+  const box = await viewer.getByTestId('qiv-region-editor').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.6, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => created.length).toBe(1);
+  expect(created[0]).toMatchObject({ region: { image_width: 4000, image_height: 2000 } });
+  expect(created[0].region.w).toBeGreaterThan(400);
+  if (process.env.E2E_SCREENSHOTS) await page.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/raw-image-server.png` });
 });
 
 test("a collection's crops: two regions of one input are two tiles, each its region", async ({ page }) => {

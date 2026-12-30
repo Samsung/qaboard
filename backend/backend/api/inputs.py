@@ -669,7 +669,7 @@ MAX_FOLDER_FILES = 1000
 def file_of(row) -> dict:
   """
   Where the web app reads an input's file, when the user can read it: `file_url` (/s/..., the file browser's) and its
-  `size`, `tiles` when it's an image the image server shows like browsers do (thumbnails.is_upright), and for a folder
+  `size`, `tiles` when it's an image QA-Board's image server shows as it is (has_tiles), and for a folder
   input (`is_folder`) its `files` [{name, size?, url}] (`files_truncated` when it has more), that the viewers open: audio,
   video, text..., and what the folder is (`folder`: folder_of). {} when the server doesn't read it.
   """
@@ -683,12 +683,27 @@ def file_of(row) -> dict:
     return {}
   answer = {"file_url": quote(f"/s{path}")}
   if not os.path.isdir(path):
-    from ..thumbnails import is_upright
-    tiles = Path(path).suffix.lower() in BROWSER_IMAGES and is_upright(str(path))
-    return {**answer, "size": os.path.getsize(path), **({"tiles": True} if tiles else {})}
+    return {**answer, "size": os.path.getsize(path), **({"tiles": True} if has_tiles(path) else {})}
   files, truncated = input_folders.files(input_folders.Disk(str(path)), MAX_FOLDER_FILES)
-  return {**answer, "is_folder": True, "folder": folder_of(path), "files_truncated": truncated,
+  folder = folder_of(path)
+  # its TIFFs, from the one that shows it: not a header read per frame
+  cover = Path(path) / folder['cover'] if folder and folder.get('cover') else None
+  tiles = cover is not None and is_tiff(cover) and has_tiles(cover)
+  return {**answer, "is_folder": True, "folder": folder, "files_truncated": truncated, **({"tiles": True} if tiles else {}),
           "files": [{"name": name, **({"size": size} if size is not None else {}), "url": quote(f"/s{path}/{name}")} for name, size in files]}
+
+
+def is_tiff(path) -> bool:
+  from ..thumbnails import TIFF_EXTENSIONS
+  return Path(path).suffix.lower() in TIFF_EXTENSIONS
+
+
+def has_tiles(path) -> bool:
+  """Whether QA-Board's image server shows the file as it is, with annotations where they were drawn"""
+  from ..thumbnails import is_plain_tiff, is_upright
+  if is_tiff(path):
+    return is_plain_tiff(str(path))
+  return Path(path).suffix.lower() in BROWSER_IMAGES and is_upright(str(path))
 
 
 def folder_of(path) -> Optional[dict]:

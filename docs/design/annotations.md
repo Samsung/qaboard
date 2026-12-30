@@ -58,7 +58,8 @@ copying external annotations into a set, pins and favorites of sets (collections
 
 ## The input's size
 Annotations are in the input's pixels, but the Inputs viewer shows the server's preview (at most 1024 px) of formats
-browsers don't decode (raws). An earlier version saved rectangles drawn on a raw's preview in the preview's pixels. Now:
+neither browsers nor an image server decode (raws, without an image server of the site: `webapp/src/inputs/pictures.js`). An image server's rendering
+can be smaller too: it's converted the same way, and refused when it isn't shaped like the input. An earlier version saved rectangles drawn on a raw's preview in the preview's pixels. Now:
 - **The server records each input's size** (`test_inputs.image_width`, `image_height`, nullable, no default) when it
   decodes the input for a thumbnail (`backend/thumbnails.py`, `on_size`): Pillow's header size before `draft()`, with
   the EXIF orientation applied (and the thumbnail transposed the same way); a video's frame size as browsers show it (`video_shown`: turned like phones say,
