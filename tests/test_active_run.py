@@ -386,7 +386,7 @@ class ActiveRunTestCase(unittest.TestCase):
 
   def python(self, script='train.py', code=None, cwd=None, server=None, **env):
     """Runs a script of the project (or `code`), like a user outside the CI"""
-    from tests.environment import outside_ci
+    from tests.environment import outside_ci, run_python
     environ = outside_ci()
     environ.update({
       'PYTHONPATH': str(ROOT), 'HOME': str(self.home), 'XDG_CONFIG_HOME': str(self.home), 'QABOARD_IGNORE_SITE': '1', 'QA_USER': 'alice',
@@ -394,7 +394,7 @@ class ActiveRunTestCase(unittest.TestCase):
       **env,
     })
     args = [sys.executable, '-c', code] if code is not None else [sys.executable, script]
-    return subprocess.run(args, cwd=cwd or self.project, env=environ, capture_output=True, text=True, timeout=120)
+    return run_python(args, cwd=cwd or self.project, env=environ)
 
   def shared_dir(self, batch='@alice| lr-sweep'):
     from qaboard.conventions import run_dir_in_commit
@@ -1045,10 +1045,10 @@ with qb.start_run(input="train/coco-mini") as run:
 class TestSendLater(ActiveRunTestCase):
   """The server was away for the whole run, or refused it: `qa sync <folder>` sends it later (qaboard/unsent.py)."""
   def qa(self, *args, cwd=None, **env):
-    from tests.environment import outside_ci
+    from tests.environment import outside_ci, run_python
     environ = outside_ci()
     environ.update({'PYTHONPATH': str(ROOT), 'HOME': str(self.home), 'XDG_CONFIG_HOME': str(self.home), 'QABOARD_IGNORE_SITE': '1', 'QA_USER': 'alice', **env})
-    return subprocess.run([sys.executable, '-m', 'qaboard', *args], cwd=cwd or self.project, env=environ, capture_output=True, text=True, timeout=120)
+    return run_python([sys.executable, '-m', 'qaboard', *args], cwd=cwd or self.project, env=environ)
 
   def test_a_run_the_server_never_heard_of_is_sent_later(self):
     result = self.python(server='http://127.0.0.1:9')

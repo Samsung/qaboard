@@ -192,7 +192,7 @@ def numbers_line(content: np.ndarray, layout: Layout) -> Optional[str]:
   if not len(finite):
     return None
   missing = len(values) - len(finite)
-  return (f"{len(values):,} numbers from {short_number(np.min(finite))} to {short_number(np.max(finite))}, mean {short_number(np.mean(finite, dtype=np.float64))}"
+  return (f"{len(values):,} numbers from {short_number(np.min(finite))} to {short_number(np.max(finite))}, mean {short_number(float(np.mean(finite, dtype=np.float64)))}"
           + (f", {missing:,} missing or infinite" if missing else ''))
 
 

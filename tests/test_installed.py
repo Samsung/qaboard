@@ -43,7 +43,8 @@ class TestEntryPoints(unittest.TestCase):
     patch = mock.patch.object(sys, 'path', [*map(str, path), *sys.path])
     patch.start()
     self.addCleanup(patch.stop)
-    importlib.metadata.MetadataPathFinder.invalidate_caches()
+    # on an instance: it isn't a classmethod in the first releases of Python 3.11
+    importlib.metadata.MetadataPathFinder().invalidate_caches()
 
   def install(self, folder, name='qaboard_site_mysite-1.0.dist-info', entry_points=ENTRY_POINTS):
     (folder / name).mkdir()
