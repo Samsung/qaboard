@@ -575,20 +575,20 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 .qa-sim-docked-images { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-top: 3px; }
 /* the tools' window: a narrow strip of icons. Each group is in a dashed frame, with its title on the line.
    (Nothing in it is positioned but itself: what the tools open, and their names, aren't cut by its scrolling) */
-.qa-sim-side.qa-sim-side { --tool: 27px; position: relative; z-index: 1; flex: none; width: 66px; }
+.qa-sim-side.qa-sim-side { --tool: 32px; --between: 4px; --groups: 24px; position: relative; z-index: 1; flex: none; width: 70px; }
 .qa-sim-side > .qa-sim-panel { flex: 1; width: 100%; overflow: visible; border: 0; box-shadow: none; }
-.qa-sim-side .qa-sim-tools { position: static; flex: 1; min-height: 0; padding: 6px 3px 4px; overflow: hidden auto; scrollbar-width: none; }
-.qa-sim.qa-sim-side .qiv-tool-groups { position: static; container-type: normal; flex-flow: column nowrap; gap: 14px; }
+.qa-sim-side .qa-sim-tools { position: static; flex: 1; min-height: 0; padding: 10px 4px 6px; overflow: hidden auto; scrollbar-width: none; }
+.qa-sim.qa-sim-side .qiv-tool-groups { position: static; container-type: normal; flex-flow: column nowrap; gap: var(--groups); }
 .qa-sim-side .qiv-tool-group { flex: none; }
 .qa-sim.qa-sim-side .qiv-tool-title { position: static; align-self: center; margin: -8px 0; padding: 0 2px; font-size: 10px; font-weight: 700; line-height: 16px; white-space: nowrap; background: var(--sim-face); border: 0; border-radius: 0; }
 .qa-sim-side .qiv-tool-group > .qiv-tool-title { isolation: isolate; }
-.qa-sim.qa-sim-side .qiv-tool-group > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 9px 3px 3px; background: none; border: 1px dashed var(--sim-edge); box-shadow: none; }
+.qa-sim.qa-sim-side .qiv-tool-group > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--between); padding: 12px 4px 5px; background: none; border: 1px dashed var(--sim-edge); box-shadow: none; }
 .qa-sim.qa-sim-side .qiv-tool-groups .qiv-button:not(.qiv-popover *) { position: static; flex-direction: row; width: 100%; min-width: 0; height: var(--tool); padding: 0; opacity: 1; }
 .qa-sim-side .qiv-tool-groups .qiv-button:disabled:not(.qiv-popover *) > svg { opacity: 0.4; }
-.qa-sim.qa-sim-side .qiv-tool-group > div > .qiv-tool-subgroup { position: static; flex-direction: column; gap: 0; margin: 5px 0 2px; padding: 0 1px 1px; }
+.qa-sim.qa-sim-side .qiv-tool-group > div > .qiv-tool-subgroup { position: static; flex-direction: column; gap: var(--between); margin: 5px 0 2px; padding: 0 1px 2px; }
 .qa-sim.qa-sim-side .qiv-tool-subtitle { position: static; align-self: center; margin: -7px 0 0; }
-.qa-sim-side .qiv-sensor-tool { align-self: stretch; }
-html[data-sim-palette] .qa-sim.qa-sim-side .qiv-sensor-tool > .qiv-button { border-radius: var(--sim-round); }
+.qa-sim-side .qiv-sensor-tool { align-self: center; }
+html[data-sim-palette] .qa-sim.qa-sim-side .qiv-sensor-tool > .qiv-button { width: calc(var(--tool) + 6px); height: calc(var(--tool) + 6px); border-radius: var(--sim-round); }
 /* adjusted: its sign is in the palette's color */
 .qa-sim-side .qiv-dot::after { display: none; }
 .qa-sim.qa-sim-side .qiv-tool-group > div .qiv-dot { color: var(--sim-select); }
@@ -599,11 +599,12 @@ html[data-sim-palette] .qa-sim.qa-sim-side .qiv-sensor-tool > .qiv-button { bord
 .qa-sim-side .qiv-compare-button > span:has(.qiv-compare-current)::before { content: "Compared with"; }
 .qa-sim-side .qiv-zoom:not(.qiv-popover *) > span::before { content: "Fit · now "; }
 .qa-sim-side .qiv-zoom + .qiv-button > span::before { content: "Actual size · "; }
-/* a laptop's screen: all the tools still fit */
-@media (max-height: 760px) {
-  .qa-sim-side.qa-sim-side { --tool: 23px; }
-  .qa-sim.qa-sim-side .qiv-tool-groups { gap: 11px; }
-  .qa-sim.qa-sim-side .qiv-tool-group > div { gap: 0; }
+/* shorter screens: closer to each other, all the tools still fit. What's left goes between the groups */
+@media (max-height: 985px) { .qa-sim-side.qa-sim-side { --tool: 28px; --between: 2px; --groups: clamp(17px, 17px + (100vh - 850px) / 5, 30px); } }
+@media (max-height: 850px) {
+  .qa-sim-side.qa-sim-side { --tool: 23px; --between: 0px; --groups: clamp(11px, 11px + (100vh - 680px) / 5, 24px); }
+  .qa-sim-side .qa-sim-tools { padding-top: 5px; }
+  .qa-sim.qa-sim-side .qiv-tool-group > div { padding: 9px 4px 3px; }
 }
 /* what the tools open is beside them, over the images */
 .qa-sim-side .qiv-tool-groups .qiv-popover-root { position: static; }
